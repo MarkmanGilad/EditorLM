@@ -103,7 +103,7 @@ test("the packaged EditorLM viewer waits for PDF.js pages before applying the re
   assert.match(providerSource, /supportsMultipleEditorsPerDocument:\s*true/);
   assert.match(providerSource, /const requests = this\.pendingPages\.get\(key\) \?\? \[\]/);
   assert.match(providerSource, /EditorLM PDF Navigation/);
-  assert.match(extensionSource, /prepareOpenAtPage\(resource, target\.page\)[\s\S]*"vscode\.openWith",\s*viewResource,[\s\S]*viewColumn:\s*vscode\.ViewColumn\.Beside/);
+  assert.match(extensionSource, /prepareOpenAtPage\(resource, target\.page\)[\s\S]*"vscode\.openWith",\s*viewResource,[\s\S]*preview:\s*false,\s*viewColumn:\s*vscode\.ViewColumn\.Active/);
   assert.match(extensionSource, /editorlmPdfView: randomUUID\(\)/);
   assert.doesNotMatch(extensionSource, /navigateOpenPanel\(resource, target\.page\)/);
   assert.doesNotMatch(extensionSource, /matchingTabs/);

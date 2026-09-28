@@ -36,8 +36,8 @@ export async function resolvePdfEvidenceLink(root: string, query: string, snapsh
   }
   if (!Object.hasOwn(record.versions, identity.versionId)) throw new Error("The source version in this evidence link is not registered.");
   if (record.currentVersion !== identity.versionId || identity.canonicalRevision !== undefined && identity.canonicalRevision !== current.canonicalRevision) {
-    return { status: "version_changed", currentTarget: { ...target, page: 1 },
-      reason: "The source version or canonical text changed. The cited location has not been verified in the current version." };
+    return { status: "version_changed", currentTarget: target,
+      reason: "The source version or canonical text changed. The cited location has not been verified in the current version. Opening the current document will use the original cited page number." };
   }
   return { status: "current", target };
 }

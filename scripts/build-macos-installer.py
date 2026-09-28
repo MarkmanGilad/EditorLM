@@ -52,7 +52,7 @@ def main() -> None:
         add_file(archive, f"{prefix}/README.txt", normalized_text(macos_root / "README.txt"), 0o100644)
         add_file(archive, f"{prefix}/python-requirements-runtime.txt", normalized_text(installer_root / "python-requirements-runtime.txt"), 0o100644)
         add_file(archive, f"{prefix}/{vsix.name}", vsix.read_bytes(), 0o100644)
-        rtf = root / "release" / "rtf-editor" / "editorlm-rtf-3.3.7.vsix"
+        rtf = root / "release" / "rtf-editor" / "editorlm-rtf-3.3.8.vsix"
         add_file(archive, f"{prefix}/{rtf.name}", rtf.read_bytes(), 0o100644)
         office = root / "release" / "office-viewer" / "editorlm-office-0.86.5.vsix"
         add_file(archive, f"{prefix}/{office.name}", office.read_bytes(), 0o100644)

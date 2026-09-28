@@ -61,11 +61,12 @@ async function hostTests() {
   }
   assert.equal(calls.some(call => call[0] === 'external'), false);
   await open('https://example.com/a?x=1&y=2',base); assert.equal(calls.at(-1)[1].toString(),'https://example.com/a?x=1&y=2');
-  await open('vscode://editorlm.editorlm/open-pdf?path=sources%2F%D7%90%20b.pdf&page=7',base); assert.deepEqual(calls.at(-1),['editorlm.openPdfAtPage','sources/א b.pdf',7]);
+  const evidenceLink = 'vscode://editorlm.editorlm/open-pdf?sourceId=source-1&versionId=v1&canonicalRevision=2&page=7';
+  await open(evidenceLink,base); assert.deepEqual(calls.at(-1),['editorlm.openPdfEvidenceLink',evidenceLink]);
   const count = calls.length;
-  for(const bad of ['javascript:alert(1)','command:workbench.action.closeWindow','vscode://other/run','vscode://editorlm.editorlm/open-pdf?path=a.pdf&page=0','missing.md','missing.html#Seif88']) await open(bad,base);
-  assert.equal(calls.length,count); assert.equal(errors.length,6);
-  return {cases:14,errorsHandled:errors.length};
+  for(const bad of ['javascript:alert(1)','command:workbench.action.closeWindow','vscode://other/run','missing.md','missing.html#Seif88']) await open(bad,base);
+  assert.equal(calls.length,count); assert.equal(errors.length,5);
+  return {cases:13,errorsHandled:errors.length};
 }
 
 (async()=>{

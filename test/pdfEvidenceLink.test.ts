@@ -3,6 +3,8 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
 import { buildPdfPageLink, parsePdfEvidenceQuery } from "../src/integrations/pdfPageNavigation.js";
 import { resolvePdfEvidenceLink } from "../src/sources/pdfEvidenceLink.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
@@ -64,13 +66,15 @@ test("changed content and canonical revisions do not silently reuse an old citat
   const revision = new URLSearchParams(query); revision.set("canonicalRevision", "1");
   const staleText = await resolvePdfEvidenceLink(root, revision.toString());
   assert.equal(staleText.status, "version_changed");
+  if (staleText.status !== "version_changed") throw new Error("Expected changed revision");
+  assert.equal(staleText.currentTarget.page, 7);
   await fs.writeFile(path.join(root, source), "New PDF content");
   await assert.rejects(resolvePdfEvidenceLink(root, query), /changed since registration/);
   await processBasicTextSource(root, source);
   const stale = await resolvePdfEvidenceLink(root, query);
   assert.equal(stale.status, "version_changed");
   if (stale.status !== "version_changed") throw new Error("Expected changed version");
-  assert.equal(stale.currentTarget.page, 1);
+  assert.equal(stale.currentTarget.page, 7);
   const future = new URLSearchParams(query); future.set("versionId", "v99");
   await assert.rejects(resolvePdfEvidenceLink(root, future.toString()), /version.*not registered/);
 });
@@ -93,4 +97,111 @@ test("evidence query decoding rejects malformed, duplicated, incomplete and esca
     "path=sources/%FF.pdf&page=1", "path=sources/%xx.pdf&page=1", "path=C:%5Csecret.pdf&page=1",
     "sourceId=%00&versionId=v1&page=1", "path=sources/a.pdf&page=1e2",
   ]) assert.throws(() => parsePdfEvidenceQuery(root, query), Error, query);
+});
+
+// Exercise the maintained editor code and the registered host callback together.
+// Isolate only VS Code UI APIs; identity resolution uses the real local registry.
+async function editorEvidenceHarness(root: string) {
+  const opened: Array<{ relativePath: string; page: number }> = [];
+  const warnings: string[] = [];
+  const errors: string[] = [];
+  let choice: string | undefined;
+  let command: (link: string) => Promise<void>;
+  const vscode = {
+    commands: {
+      registerCommand: (id: string, callback: typeof command) => {
+        assert.equal(id, "editorlm.openPdfEvidenceLink"); command = callback;
+      },
+      executeCommand: async (id: string, link: string) => {
+        assert.equal(id, "editorlm.openPdfEvidenceLink"); await command(link);
+      },
+    },
+    window: {
+      showWarningMessage: async (message: string) => { warnings.push(message); return choice; },
+      showErrorMessage: (message: string) => { errors.push(message); },
+    },
+  };
+  const extension = await fs.readFile("out/src/extension.js", "utf8");
+  const start = extension.indexOf('vscode.commands.registerCommand("editorlm.openPdfEvidenceLink",');
+  const end = extension.indexOf('vscode.commands.registerCommand("editorlm.openPdfAtPage",', start);
+  assert.ok(start >= 0 && end > start);
+  const handlerStart = extension.indexOf("async function handlePdfPageUri(");
+  const handlerEnd = extension.indexOf("async function openPdfAtPage(", handlerStart);
+  assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
+  runInNewContext(extension.slice(handlerStart, handlerEnd) + "\n" + extension.slice(start, end).trim().replace(/,$/, ";"), {
+    vscode, URL, Error, pdfViewerProvider: {}, requireWorkspaceRoot: () => ({ fsPath: root }),
+    pdfEvidenceLink_js_1: { resolvePdfEvidenceLink },
+    openPdfAtPage: async (target: { relativePath: string; page: number }) => { opened.push(target); },
+  });
+  async function loadVendor(name: string, requireModule: (id: string) => unknown) {
+    const source = await fs.readFile(`vendor/rtf-markdown-editor/src/utils/${name}.ts`, "utf8");
+    const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+    const module = { exports: {} as any };
+    runInNewContext(compiled, { module, exports: module.exports, URL, Error, require: requireModule });
+    return module.exports;
+  }
+  const policy = await loadVendor("linkPolicy", () => { throw new Error("Unexpected import"); });
+  const editor = await loadVendor("openLink", id => {
+    if (id === "vscode") return vscode;
+    if (id === "path") return path;
+    if (id === "./linkPolicy") return policy;
+    throw new Error(`Unexpected import: ${id}`);
+  });
+  return { opened, warnings, errors, choose: (value?: string) => { choice = value; },
+    open: (query: string, scheme = "vscode") => editor.openDocumentLink(`${scheme}://editorlm.editorlm/open-pdf?${query.replace(/^\?/, "")}`, {}),
+  };
+}
+
+test("Markdown citations preserve identity and revision through the shared host handler", async t => {
+  const { root, source, query } = await fixture(t);
+  const editor = await editorEvidenceHarness(root);
+  const withoutHint = new URLSearchParams(query); withoutHint.delete("path");
+  await editor.open(withoutHint.toString());
+  assert.equal(editor.opened.at(-1)?.relativePath, source);
+  assert.equal(editor.opened.at(-1)?.page, 7);
+  const moved = "sources/renamed %20 # עברית.pdf";
+  await fs.rename(path.join(root, source), path.join(root, moved));
+  await processExistingBasicTextSources(root);
+  await fs.writeFile(path.join(root, source), "Replacement at the old hint");
+  await processBasicTextSource(root, source);
+  await editor.open(query, "vscode-insiders");
+  assert.equal(editor.opened.at(-1)?.relativePath, moved);
+  assert.equal(editor.errors.length, 0);
+  const count = editor.opened.length;
+  const revision = new URLSearchParams(query); revision.set("canonicalRevision", "1");
+  await editor.open(revision.toString());
+  assert.equal(editor.opened.length, count, "stale revision must wait for user choice");
+  assert.match(editor.warnings.at(-1)!, /changed/);
+  await fs.writeFile(path.join(root, moved), "Changed PDF");
+  await processBasicTextSource(root, moved);
+  await editor.open(query);
+  assert.equal(editor.opened.length, count, "stale version must wait for user choice");
+  editor.choose("Open current document");
+  await editor.open(query);
+  assert.equal(editor.opened.at(-1)?.page, 7);
+  assert.equal(editor.opened.at(-1)?.relativePath, moved);
+  await fs.unlink(path.join(root, moved));
+  await processExistingBasicTextSources(root);
+  const beforeDeletion = editor.opened.length;
+  await editor.open(query);
+  assert.equal(editor.opened.length, beforeDeletion);
+  assert.match(editor.errors.at(-1)!, /deleted/);
+});
+
+test("Markdown path-only links require consent and malformed queries cannot open a PDF", async t => {
+  const { root, source } = await fixture(t);
+  const editor = await editorEvidenceHarness(root);
+  const query = new URL(buildPdfPageLink(source, 2)).search;
+  await editor.open(query);
+  assert.equal(editor.opened.length, 0);
+  assert.match(editor.warnings.at(-1)!, /cannot verify/);
+  editor.choose("Open file");
+  await editor.open(query);
+  assert.equal(editor.opened.at(-1)?.relativePath, source);
+  assert.equal(editor.opened.at(-1)?.page, 2);
+  for (const invalid of ["sourceId=a&page=1", "sourceId=a&versionId=v1&page=1&page=2", "path=sources/a.pdf&page=0", "path=sources/%FF.pdf&page=1"]) {
+    await editor.open(invalid);
+  }
+  assert.equal(editor.opened.length, 1);
+  assert.equal(editor.errors.length, 4);
 });

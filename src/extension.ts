@@ -398,6 +398,14 @@ export function activate(context: vscode.ExtensionContext): void {
         } catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
       }),
     )),
+    vscode.commands.registerCommand("editorlm.openPdfEvidenceLink", async (link: string) => {
+      const uri = new URL(link);
+      if (!["vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-pdf") {
+        throw new Error("Invalid PDF evidence link.");
+      }
+      // Preserve percent escapes until the evidence parser decodes the query once.
+      await handlePdfPageUri({ query: uri.search.slice(1) }, pdfViewerProvider);
+    }),
     vscode.commands.registerCommand("editorlm.openPdfAtPage", async (relativePath: string, page: number) => {
       const query = new URLSearchParams({ path: relativePath, page: String(page) }).toString();
       await openPdfAtPage(resolvePdfPageTarget(requireWorkspaceRoot().fsPath, query), pdfViewerProvider);
@@ -500,7 +508,7 @@ async function reloadCodexForChangedMcpRegistration(): Promise<void> {
   if (choice === "Reload now") await vscode.commands.executeCommand("workbench.action.reloadWindow");
 }
 
-async function handlePdfPageUri(uri: vscode.Uri, pdfViewerProvider: EditorLmPdfViewerProvider): Promise<void> {
+async function handlePdfPageUri(uri: Pick<vscode.Uri, "query">, pdfViewerProvider: EditorLmPdfViewerProvider): Promise<void> {
   try {
     const root = requireWorkspaceRoot().fsPath;
     const result = await resolvePdfEvidenceLink(root, uri.query);
@@ -517,9 +525,9 @@ async function handlePdfPageUri(uri: vscode.Uri, pdfViewerProvider: EditorLmPdfV
       const choice = await vscode.window.showWarningMessage(result.reason, "Open current document");
       if (choice !== "Open current document") return;
       const refreshed = await resolvePdfEvidenceLink(root, uri.query);
-      // Opening the current document deliberately starts at its beginning, not the old citation's page.
+      // Keep the cited page as a navigation hint after the user accepts the warning.
       const current = refreshed.status === "version_changed" ? refreshed.currentTarget : refreshed.target;
-      await openPdfAtPage({ ...current, page: 1 }, pdfViewerProvider);
+      await openPdfAtPage(current, pdfViewerProvider);
     }
   } catch (error) {
     void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the PDF page.");
@@ -537,8 +545,9 @@ async function openPdfAtPage(
   await vscode.workspace.fs.stat(resource);
 
   const requestId = pdfViewerProvider.prepareOpenAtPage(resource, target.page);
-  // VS Code otherwise reuses the same file tab in the adjacent group. Give
-  // each citation its own view identity while the provider reads the original.
+  // Open as a pinned tab in the active group: never split the editor and never
+  // replace the document the user clicked from. Each citation gets its own view
+  // identity so VS Code does not reuse an existing tab of the same file.
   const viewResource = resource.with({ query: new URLSearchParams({
     editorlmPdfView: randomUUID(), request: String(requestId), page: String(target.page),
   }).toString() });
@@ -547,7 +556,7 @@ async function openPdfAtPage(
       "vscode.openWith",
       viewResource,
       editorLmPdfViewType,
-      { preview: false, viewColumn: vscode.ViewColumn.Beside },
+      { preview: false, viewColumn: vscode.ViewColumn.Active },
     );
   } catch (error) {
     pdfViewerProvider.clearPreparedPage(resource, requestId);

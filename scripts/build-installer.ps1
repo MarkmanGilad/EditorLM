@@ -12,7 +12,7 @@ $installerSource = Join-Path $repositoryRoot "installer"
 $releaseRoot = Join-Path $repositoryRoot "release\candidates"
 New-Item -ItemType Directory -Force -Path $releaseRoot | Out-Null
 $vsixPath = Join-Path $releaseRoot "editorlm-$Version.vsix"
-$rtfVsixPath = Join-Path $repositoryRoot "release\rtf-editor\editorlm-rtf-3.3.7.vsix"
+$rtfVsixPath = Join-Path $repositoryRoot "release\rtf-editor\editorlm-rtf-3.3.8.vsix"
 if (-not (Test-Path -LiteralPath $rtfVsixPath -PathType Leaf)) { throw "Build the bundled RTF editor first." }
 $officeVsixPath = Join-Path $repositoryRoot "release\office-viewer\editorlm-office-0.86.5.vsix"
 if (-not (Test-Path -LiteralPath $officeVsixPath -PathType Leaf)) { throw "Build the bundled Office viewer first." }

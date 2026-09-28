@@ -7,12 +7,8 @@ export async function openDocumentLink(href: unknown, documentUri: vscode.Uri): 
     if (!isSupportedLink(href)) throw new Error('Unsupported or empty link.');
     const raw = href.trim();
     if (/^vscode(?:-insiders)?:/i.test(raw)) {
-      const url = new URL(raw);
-      const source = url.searchParams.get('path');
-      const page = Number(url.searchParams.get('page'));
-      if (!source || !Number.isSafeInteger(page) || page < 1) throw new Error('Invalid PDF page link.');
-      // Call the known handler directly, avoiding OS protocol prompts and double decoding.
-      await vscode.commands.executeCommand('editorlm.openPdfAtPage', source, page);
+      // Keep identity, revision and encoded path intact for the shared evidence handler.
+      await vscode.commands.executeCommand('editorlm.openPdfEvidenceLink', raw);
       return;
     }
     if (/^(https?|mailto|tel|ftps?):/i.test(raw)) {
@@ -44,11 +40,11 @@ export async function openDocumentLink(href: unknown, documentUri: vscode.Uri): 
       }
     }
     if (extension === '.html' || extension === '.htm') {
-      await vscode.commands.executeCommand('vscode.openWith', target, 'workbench.editor.browser');
+      await vscode.commands.executeCommand('vscode.openWith', target, 'workbench.editor.browser', { preview: false });
     } else if ((extension === '.md' || extension === '.markdown') && target.fragment) {
       await vscode.commands.executeCommand('editorlm-rtf-markdown-editor.openAnchor', target);
     } else {
-      await vscode.commands.executeCommand('vscode.open', target);
+      await vscode.commands.executeCommand('vscode.open', target, { preview: false });
     }
   } catch (error) {
     await vscode.window.showErrorMessage(`Unable to open link: ${error instanceof Error ? error.message : String(error)}`);

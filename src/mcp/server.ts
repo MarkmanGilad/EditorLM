@@ -326,7 +326,7 @@ const tools = [
     limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
     view: { type: "string", enum: ["structured", "source", "both"], default: "structured", description: "Use structured for search and classification. Source or both requires provision_id and reads the matching local law text only on request." },
   }, []),
-  tool("editorlm_open_project_file", "Open a project file for the user in VS Code. Requires an existing workspace-relative path. Markdown opens in the VS Code Markdown preview. If the host cannot open files, report the path for the user; do not claim it was opened.", {
+  tool("editorlm_open_project_file", "Open a project file for the user in VS Code. Requires an existing workspace-relative path. Markdown opens in the EditorLM Markdown editor. If the host cannot open files, report the path for the user; do not claim it was opened.", {
     path: { type: "string", minLength: 1, description: "Existing workspace-relative path, for example work/PROJECT_BRIEF.md or .editorlm/knowledge/documents/source/GENERAL_SUMMARY.md." },
   }, ["path"]),
   tool("editorlm_read_source_text", "Read or search numbered canonical text of one source. Use when a current summary lacks needed detail or source verification is needed. Numbered text has no per-line locations; resolve missing original links separately with editorlm_get_source_line_metadata. Summary line references need no metadata lookup. Search is literal and case-sensitive. Budgets default to 20000 characters and 300 lines; max_chars must be at least 1000 and max_lines at least 1. Larger budgets are capped at 40000 characters and 1000 lines. Follow continuation unchanged. Search context_lines is 0-10, default 2.", {

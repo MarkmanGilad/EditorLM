@@ -490,7 +490,7 @@ fi
 CURRENT_STEP="Installing supporting extensions"
 set_welcome_content 2
 echo "Step 7 of 12: Document editor"
-install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-rtf-3.3.7.vsix" "EditorLM RTF Markdown Editor" force
+install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-rtf-3.3.8.vsix" "EditorLM RTF Markdown Editor" force
 echo "Step 8 of 12: Office viewer"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.5.vsix" "EditorLM Office Viewer" force
 verify_profile_extension_version "$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0.86.5"

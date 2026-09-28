@@ -31,7 +31,7 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
     const file = uri.with({ fragment: '', query: '' });
     const key = file.toString();
     this.pendingAnchors.set(key, uri.fragment);
-    await vscode.commands.executeCommand('vscode.openWith', file, 'editorlm-rtf-markdown-editor.editor');
+    await vscode.commands.executeCommand('vscode.openWith', file, 'editorlm-rtf-markdown-editor.editor', { preview: false });
     this.sendPendingAnchor(key);
   }
 
