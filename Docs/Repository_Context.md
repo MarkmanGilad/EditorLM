@@ -9,7 +9,7 @@ This is the navigation index for EditorLM's documentation. Update it in the same
 | `Docs/Project_Book/` | The complete current-state description of the application (English, 12 chapters). | The only living description of the product, architecture, tools, services, build and operations. When work finishes, describe the result here; never add status notes or dated narrative. |
 | `Docs/Project_Book_Hebrew/` | The complete Hebrew edition of the project book. | Mirrors all 12 chapters; update it in the same change as the English chapter. |
 | `Docs/Future_Plans/` | Unimplemented plans, deferred scope and open decisions. | Nothing here is committed work. When a plan is implemented, fold the result into the book and move the plan to `Docs/Archive/Future_Plans/`. |
-| `Docs/Corrections/` | Open correction work: overview and bilingual Correction 11. | Completed plans, evidence and approved snapshots live in `Docs/Archive/Corrections/`; unresolved acceptance stays explicit in the overview. |
+| `Docs/Corrections/` | Open correction work: overview, bilingual Correction 11 and Hebrew Correction 13. | Completed plans, evidence and approved snapshots live in `Docs/Archive/Corrections/`; unresolved acceptance stays explicit in the overview. |
 | `Docs/Installation/` | Windows installer repairs, Hyper-V pilot/helpers, and [native macOS installer preparation](Installation/02_MacOS_Native_Installer.md), with remaining native acceptance. | Separate delivered behavior from open work; verified results go to Project Book chapters 8 and 11. |
 | `Docs/Archive/` | Every former planning, implementation, operations and release document, kept read-only by origin folder. | History only. Never implement from a document in this folder; the book supersedes it. |
 
@@ -71,6 +71,7 @@ Implementation evidence for the approved skill delivery/content replacement is t
 
 - [Active correction overview](Corrections/00_Repair_Overview.md): remaining development, quality limitations and native acceptance.
 - [11 — Separate and bounded tool outputs](Corrections/11_Tool_Result_Aggregation_Plan.md), with [Hebrew copy](Corrections/11_Tool_Result_Aggregation_Plan_HE.md): unimplemented startup-output rule and bounded status/reference-check responses.
+- [13 — Remove internal source summaries](Corrections/13_Remove_Internal_Source_Summaries_Plan_HE.md) (Hebrew): removal direction approved; implementation not started. Requested summaries are ordinary work documents with no special mention in guidance; only named medical outputs and unrelated technical uses may remain. The plan contains exact replacements and projected word counts, a per-result `summar` audit, root Claude guidance, summary-directory identity handling, test/fixture and manual-script decisions, mandatory descriptions, module rename and residual scans. Classification scope stays in its document. Old-project incompatibility is accepted; no migration, tolerant reader or existing-project cleanup. Coordinated release remains required.
 - [Archived correction index](Archive/Corrections/README.md): complete file catalog for delivered plans 01–08, 10 and 12, completed experiment/verification records, retired Tool Guide and byte-preserved approved skill snapshots. Regression tests reference the archived snapshots; production bodies remain in `gateway/skill-service/`.
 
 ## Installation
