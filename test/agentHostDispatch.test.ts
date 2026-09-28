@@ -30,7 +30,7 @@ test("installation and disable dispatch invoke only the selected native adapter"
     installationDiagnostics_js_1: { installationStep: async (_step: string, run: () => Promise<unknown>) => run() },
     vscode: { extensions: { getExtension: () => ({}) }, workspace: { getConfiguration: () => ({ inspect: () => ({}), get: () => false }) } },
     copilotDefault_js_1: { enableChatForSelectedCopilot: async () => true },
-    chatSettingOwnerKey: "owner", agentChatHiddenKey: "hidden",
+    chatSettingOwnerKey: "owner",
     extensionRegistration_js_1: { waitForExtensionRegistration: async () => true },
     vscodeExtensionRegistry: {},
   };

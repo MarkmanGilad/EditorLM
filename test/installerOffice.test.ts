@@ -73,3 +73,12 @@ test("installers install the bundled EditorLM MSG viewer, replace the Marketplac
   assert.ok(mac.includes('"editorlm.email-reader" "editorlm.rtf-markdown-editor"'));
   assert.ok(readFileSync("installer/EditorLM.iss", "utf8").includes("release\\email-reader\\editorlm-email-0.2.7.vsix"));
 });
+
+test("installers provision and verify the temporary Copilot RTL support extension", () => {
+  const windows = readFileSync("installer/Install-EditorLM.ps1", "utf8");
+  const mac = readFileSync("installer/macos/Install-EditorLM.command", "utf8");
+  assert.ok(windows.includes('@{ Id = "NabiKAZ.vscode-copilot-rtl"; Name = "Copilot Chat RTL Support" }'));
+  assert.ok(windows.includes('"nabikaz.vscode-copilot-rtl",'));
+  assert.ok(mac.includes('install_profile_extension "$CODE_COMMAND" "NabiKAZ.vscode-copilot-rtl" "Copilot Chat RTL Support" force'));
+  assert.ok(mac.includes('"nabikaz.vscode-copilot-rtl"'));
+});

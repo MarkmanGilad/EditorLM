@@ -612,8 +612,22 @@ Plan 03 implementation and automated verification are complete: 950 tests, 946 p
 
 Schema 5 replaces 4 for sectioned evidence packets; shared and noncontiguous page membership retains precise navigation without per-topic duplication. Full tests: 947 passed, 4 conditional skips; 11 rendering-focused checks passed. One Sol medium acceptance from the extracted VSIX produced 154 pages; all 26 navigation pages were visually reviewed independently. Windows/macOS candidates were packaged together, not published; native Mac and clean installation were not retested. See [completed plan and verification](../Archive/Evidence_Packet_Noncontiguous_Document_Pages_Plan_HE.md).
 
-## Copilot candidate — not released
+## Copilot 2.5.27 — historical candidate status
 
-Copilot plan 04 is under implementation, with candidate version 2.5.27. It is not released and has not passed native/Hyper-V/authenticated-service acceptance. The existing published release remains unchanged.
+At the 2.5.27 checkpoint, Copilot plan 04 was under implementation and unreleased. Subsequent service verification and publication supersede that snapshot; native/Hyper-V acceptance is still incomplete. See the current release record below.
 
 [Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).
+
+### Native Chat visibility policy — 28 September 2026
+
+The owner retired all automatic hiding of the native Chat surface after a project reload hid Copilot despite Copilot being selected. Current source removes `workbench.action.closeAuxiliaryBar`, removes the post-agent-setup write of `chat.disableAIFeatures: true`, and removes the Windows/macOS new-profile default `workbench.secondarySideBar.defaultVisibility: hidden`. Agent completion still opens every ready selected panel. First activation may set `chat.disableAIFeatures: false` only in the independently identified EditorLM profile and only when no explicit user value exists; explicit user or policy values remain protected. This change is packaged and published in 2.6.6; native clean-install verification remains open. No legacy-profile migration is included.
+
+### Published 2.6.6 — temporary Copilot Chat RTL support
+
+`NabiKAZ.vscode-copilot-rtl` is now a declared EditorLM extension-pack and Windows/macOS installer dependency, with installer inventory verification. It is temporary and must be removed as soon as GitHub Copilot provides native RTL chat rendering; its Disable command and reload are required before uninstalling it. The release gate passed 974 tests with no failures and four conditional skips. `package:release` built matching Windows, macOS and VSIX candidates; the VSIX was installed in the EditorLM profile and `editorlm.editorlm@2.6.6` plus `nabikaz.vscode-copilot-rtl@2.3.0` were verified. A new 2.6.6 bridge was observed in the initialized `אוסמו 17` test project. The matched set was published to the private downloads repository as prerelease v2.6.6 (receipt timestamp 2026-09-27T23:54:52.306Z).
+
+### 2026-09-28: release and acceptance alignment
+
+2.6.5 delivered the maintained Email Reader 0.2.7, Codex Audio dependency repair and skill-delivery changes (source commit `4a305487`, publication record `b50df471`). 2.6.6 adds the Chat visibility/RTL changes above. A fresh compile and 124 focused tests passed; 168 compiled JavaScript/manifest entries match the published VSIX exactly. Isolated VSIX loading and macOS archive verification passed. All three local artifact sizes/hashes match the publication receipt and GitHub asset digests; the downloads repository remains private. No installer was rebuilt or overwritten during this documentation/source alignment.
+
+The [current acceptance matrix and ordered completion plan](../Copilot/Current_Status_and_Acceptance_HE.md) separates completed synthetic delivery/compaction checks, the completed 2.5.30 Copilot Osmo run, and the unfinished 2.6.2 three-host comparison. Native Windows clean installation, native macOS, latest-host lifecycle and the full comparison are not certified. Desktop experiment logs are not accessible from the current ASUS environment. Historical statements of unpublished candidates above must not be read as the current publication status.

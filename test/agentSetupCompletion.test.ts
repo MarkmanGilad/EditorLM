@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { hideChatForInstalledAgents, initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "../src/ui/copilotDefault.js";
+import { initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "../src/ui/copilotDefault.js";
 import { createSetupResume, type SetupResumeResult } from "../src/integrations/setupResume.js";
 import { createOncePerOperation, followSetupInBackground, type FollowedState } from "../src/integrations/setupFollower.js";
 import { agentPanelCommands, openAgentPanels } from "../src/integrations/agentPanels.js";
@@ -53,49 +53,10 @@ test("completion opens every ready assistant panel with the verified commands an
   assert.deepEqual(await openAgentPanels([], async () => { throw new Error("unexpected"); }), []);
 });
 
-test("Chat is hidden once, only after an assistant exists, only in the EditorLM profile and never over a user's value", async () => {
-  const root = await mkdtemp(join(tmpdir(), "editorlm-agent-chat-"));
-  const registryPath = join(root, "User", "globalStorage", "storage.json");
-  const editorStorage = join(root, "User", "globalStorage", "editorlm.editorlm");
-  let writes = 0, applied = 0;
-  const owners: ChatSettingOwner[] = [];
-  const editorLmFalse: ChatSettingOwner = { owned: true, value: false };
-  const base = { profileId: "editorlm-id", agentInstalled: true, globalValue: false as boolean | undefined, owner: editorLmFalse as ChatSettingOwner | undefined,
-    applyToAllProfiles: [] as unknown, alreadyApplied: false,
-    recordOwner: async (owner: ChatSettingOwner) => { owners.push(owner); },
-    update: async () => { writes++; }, onApplied: async () => { applied++; } };
-  try {
-    await mkdir(join(root, "User", "globalStorage"), { recursive: true });
-    await writeFile(registryPath, JSON.stringify({ userDataProfiles: [{ location: "editorlm-id", name: "EditorLM" }, { location: "other-id", name: "Work" }] }));
-    assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, agentInstalled: false }), false);
-    assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, alreadyApplied: true }), false);
-    for (const storage of [join(root, "OtherUser", "globalStorage", "editorlm.editorlm"), join(root, "User", "profiles", "other-id", "globalStorage", "editorlm.editorlm")]) {
-      assert.equal(await hideChatForInstalledAgents(storage, base), false);
-    }
-    assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, applyToAllProfiles: ["chat.disableAIFeatures"] }), false);
-    // An explicit false EditorLM did not write (no record, or ownership lost) is the user's choice.
-    for (const owner of [undefined, { owned: false, value: false }, { owned: true, value: true }]) {
-      assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, owner }), false);
-    }
-    for (const profileId of [undefined, "", "other-id", "missing-id", "../editorlm-id"]) {
-      assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, profileId }), false);
-    }
-    assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, applyToAllProfiles: ["editorlm.installationProfileId"] }), false);
-    assert.equal(writes, 0);
-    assert.equal(applied, 0);
-    // EditorLM's own false default is replaced once; ownership is recorded before the write.
-    assert.equal(await hideChatForInstalledAgents(editorStorage, base), true);
-    assert.deepEqual(owners, [{ owned: true, value: true }]);
-    assert.equal(writes, 1);
-    // No explicit value at all is also EditorLM's to set.
-    assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, globalValue: undefined, owner: undefined }), true);
-    assert.equal(writes, 2);
-    // An existing true value is kept without another write.
-    assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, globalValue: true, owner: undefined }), false);
-    assert.equal(writes, 2);
-    assert.equal(applied, 3);
-    assert.equal(await hideChatForInstalledAgents(editorStorage, { ...base, update: async () => { throw new Error("policy"); } }), false);
-  } finally { await rm(root, { recursive: true, force: true }); }
+test("agent completion never disables or hides the native Chat surface", async () => {
+  const source = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
+  assert.doesNotMatch(source, /hideChatForInstalledAgents|agentChatHidden|disableAIFeatures", true/);
+  assert.match(source, /async function showInstalledAgents\(hosts: AgentHost\[\]\)[\s\S]*openAgentPanels\(hosts,/);
 });
 
 test("any change EditorLM did not make ends its ownership of the Chat setting", () => {
@@ -173,7 +134,7 @@ test("Continue in background completes the setup and opens the agents without th
   assert.deepEqual(await run([]), { result: "timeout", calls: ["attention"] });
 });
 
-test("activation, user edits and agent setup together decide who owns the Chat setting", async () => {
+test("activation keeps Chat available and preserves explicit user settings", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-chat-owner-flow-"));
   const storage = join(root, "User", "globalStorage", "editorlm.editorlm");
   try {
@@ -181,41 +142,33 @@ test("activation, user edits and agent setup together decide who owns the Chat s
     await writeFile(join(root, "User", "globalStorage", "storage.json"), JSON.stringify({ userDataProfiles: [{ location: "editorlm-id", name: "EditorLM" }] }));
     // A fake profile: the settings value, EditorLM's ownership record and a configuration event on every write.
     const profile = (initial: boolean | undefined) => {
-      const state = { value: initial, owner: undefined as ChatSettingOwner | undefined, migrated: false, hidden: false };
+      const state = { value: initial, owner: undefined as ChatSettingOwner | undefined, migrated: false };
       const write = async (value: boolean) => { state.value = value; state.owner = reconcileChatSettingOwner(state.owner, value); };
       return {
         state,
         userSets: (value: boolean) => write(value),
         activate: () => initializeEditorLmChatSetting(storage, { profileId: "editorlm-id", globalValue: state.value, applyToAllProfiles: [], migrateExisting: !state.migrated,
           update: () => write(false), markMigrated: async () => { state.migrated = true; }, recordOwner: async owner => { state.owner = owner; } }),
-        completeAgentSetup: () => hideChatForInstalledAgents(storage, { profileId: "editorlm-id", agentInstalled: true, globalValue: state.value, owner: state.owner,
-          applyToAllProfiles: [], alreadyApplied: state.hidden, recordOwner: async owner => { state.owner = owner; },
-          update: () => write(true), onApplied: async () => { state.hidden = true; } }),
       };
     };
-    // Fresh installer profile (no key written by the installer): EditorLM owns false, then hides Chat.
+    // Fresh installer profile (no key written by the installer): EditorLM enables Chat and leaves it visible.
     const fresh = profile(undefined);
     assert.equal(await fresh.activate(), true);
+    assert.equal(fresh.state.value, false);
     assert.deepEqual(fresh.state.owner, { owned: true, value: false });
-    assert.equal(await fresh.completeAgentSetup(), true);
-    assert.equal(fresh.state.value, true);
-    assert.deepEqual(fresh.state.owner, { owned: true, value: true });
-    // Either explicit user value survives first activation and setup without being claimed.
+    // Either explicit user value survives first activation without being claimed.
     for (const value of [false, true]) {
       const explicit = profile(value);
       assert.equal(await explicit.activate(), false);
       assert.equal(explicit.state.value, value);
       assert.equal(explicit.state.owner, undefined);
-      assert.equal(await explicit.completeAgentSetup(), false);
-      assert.equal(explicit.state.value, value);
-      assert.equal(explicit.state.owner, undefined);
     }
-    // Ownership lost to a user change stays lost even if the value returns to false.
+    // Ownership lost to a user change stays lost even if the value returns to false; activation does not reclaim it.
     const edited = profile(undefined);
     await edited.activate();
     await edited.userSets(true);
     await edited.userSets(false);
-    assert.equal(await edited.completeAgentSetup(), false);
+    assert.equal(await edited.activate(), false);
     assert.equal(edited.state.value, false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -246,7 +199,7 @@ test("closing a running setup page starts the background follower", async () => 
   const dispose = source.slice(source.indexOf("panel.onDidDispose("), source.indexOf("panel.webview.onDidReceiveMessage("));
   assert.match(dispose, /activeSetupStates\.includes\(lastObservedState\)/);
   assert.match(dispose, /followSetupInBackground\(/);
-  assert.match(dispose, /showInstalledAgents\(context, hosts\)/);
+  assert.match(dispose, /showInstalledAgents\(hosts\)/);
   assert.match(dispose, /verify: \(\) => automaticSetupCheck\(id,/);
   assert.match(source, /try \{ await automaticSetupCheck\(id, \(\) => service\.completeSetup\(id\)\); verificationError = undefined; \}/);
 });

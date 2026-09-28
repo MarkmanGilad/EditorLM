@@ -1,4 +1,3 @@
-import * as agentHostRegistry from "../src/core/agentHosts.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
@@ -31,25 +30,25 @@ test("blue installer guidance waits for native Trust, not its button or panel cl
   assert.equal(commands.length, 1);
 });
 
-for (const hasHost of [false, true]) test(`installer activation gates Trust and preserves selected host (${hasHost})`, async () => {
+test("installer activation gates Trust without changing the assistant sidebar", async () => {
   const source = await readFile("out/src/extension.js", "utf8");
+  assert.doesNotMatch(source, /closeAuxiliaryBar/);
   const start = source.indexOf("async function handlePendingInstallerActivation(");
   const end = source.indexOf("async function reloadCodexForChangedMcpRegistration(", start);
   let approve = () => {}, receipts = 0;
   const commands: string[] = [];
   const approval = new Promise<void>(resolve => { approve = resolve; });
   const handle = runInNewContext(source.slice(start, end) + ";handlePendingInstallerActivation", {
-    agentHosts_js_1: agentHostRegistry,
     installerActivation_js_1: { readPendingInstallerActivationRequest: async () => ({}), writeInstallerActivationReceipt: async () => { receipts++; }, removePendingInstallerActivationRequest: async () => {} },
     installerTrust_js_1: { waitForInstallerTrust: () => approval },
     codexSidebar_js_1: { codexExtensionId: "openai.chatgpt" },
-    vscode: { extensions: { getExtension: () => hasHost ? {} : undefined }, commands: { executeCommand: async (command: string) => { commands.push(command); } }, window: { showErrorMessage: (error: string) => assert.fail(error) } },
+    vscode: { commands: { executeCommand: async (command: string) => { commands.push(command); } }, window: { showErrorMessage: (error: string) => assert.fail(error) } },
     openWelcome: async () => {}, closeInstallerTabs: async () => {}, setTimeout: (fn: () => void) => { fn(); },
   });
   const activation = handle({ state: async () => "inactive" }, {}, Promise.resolve());
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(receipts, 0);
-  assert.deepEqual(commands, hasHost ? [] : ["workbench.action.closeAuxiliaryBar"]);
+  assert.deepEqual(commands, []);
   approve();
   await activation;
   assert.equal(receipts, 1);

@@ -370,8 +370,7 @@ try:
         raise ValueError("Profile is not independent")
     settings = root / "profiles" / identity / "settings.json"
     with settings.open("x", encoding="utf-8") as stream:
-        json.dump({"workbench.secondarySideBar.defaultVisibility": "hidden", "workbench.startupEditor": "none",
-                   "editorlm.installationProfileId": identity}, stream, indent=2)
+        json.dump({"workbench.startupEditor": "none", "editorlm.installationProfileId": identity}, stream, indent=2)
         stream.write("\n")
 except (OSError, ValueError, TypeError, AttributeError):
     print("Existing or unavailable profile settings were preserved.")
@@ -495,8 +494,9 @@ install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-rtf-3.3.7.vsix" 
 echo "Step 8 of 12: Office viewer"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.5.vsix" "EditorLM Office Viewer" force
 verify_profile_extension_version "$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0.86.5"
-echo "Step 9 of 12: Print and email viewer"
+echo "Step 9 of 12: Print, chat RTL and email viewer"
 install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
+install_profile_extension "$CODE_COMMAND" "NabiKAZ.vscode-copilot-rtl" "Copilot Chat RTL Support" force
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-email-0.2.7.vsix" "EditorLM Email Reader" force
 remove_legacy_profile_extension "$CODE_COMMAND" "victorchen.email-reader"
 remove_legacy_profile_extension "$CODE_COMMAND" "imfing.office-viewer-vscode"
@@ -510,7 +510,7 @@ remove_legacy_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer"
 
 echo "Step 11 of 12: Verifying extensions"
 installed_extensions="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions)"
-for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.email-reader" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
+for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-print" "nabikaz.vscode-copilot-rtl" "editorlm.email-reader" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
   if ! printf '%s\n' "$installed_extensions" | /usr/bin/grep -Fxq "$required_extension"; then
     echo "Required extension '$required_extension' was not verified."
     exit 1

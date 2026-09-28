@@ -32,7 +32,7 @@ test("installer adds only assistant-enabled settings to a new independent Editor
       [IO.File]::WriteAllText($registry, $valid)
       Set-NewEditorLmProfileDefaults 'fixture'
       $result = Get-Content -Raw -LiteralPath $settings | ConvertFrom-Json
-      if ($result.PSObject.Properties['chat.disableAIFeatures'] -or @($result.PSObject.Properties).Count -ne 3 -or $result.'editorlm.installationProfileId' -ne 'fresh-id' -or $result.'workbench.secondarySideBar.defaultVisibility' -ne 'hidden' -or $result.'workbench.startupEditor' -ne 'none') { throw 'Unexpected settings' }
+      if ($result.PSObject.Properties['chat.disableAIFeatures'] -or $result.PSObject.Properties['workbench.secondarySideBar.defaultVisibility'] -or @($result.PSObject.Properties).Count -ne 2 -or $result.'editorlm.installationProfileId' -ne 'fresh-id' -or $result.'workbench.startupEditor' -ne 'none') { throw 'Unexpected settings' }
       $existing = '// User-owned JSONC' + [Environment]::NewLine + '{"chat.disableAIFeatures":false,"editor.fontSize":20}'
       [IO.File]::WriteAllText($settings, $existing)
       Set-NewEditorLmProfileDefaults 'fixture'
@@ -106,8 +106,7 @@ test("macOS fresh-profile defaults identify only the independent EditorLM profil
     await writeFile(registry, JSON.stringify({ userDataProfiles: [{ name: "EditorLM", location: "fresh-id" }] }));
     run();
     assert.deepEqual(JSON.parse(await readFile(settings, "utf8")), {
-      "workbench.secondarySideBar.defaultVisibility": "hidden", "workbench.startupEditor": "none",
-      "editorlm.installationProfileId": "fresh-id",
+      "workbench.startupEditor": "none", "editorlm.installationProfileId": "fresh-id",
     });
     const userSettings = '// user settings\n{"chat.disableAIFeatures":false}';
     await writeFile(settings, userSettings);

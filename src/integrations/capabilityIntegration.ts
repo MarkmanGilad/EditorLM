@@ -25,7 +25,7 @@ import { openProjectAgentExtension } from "./projectAgentExtension.js";
 import { waitForExtensionRegistration, type ExtensionRegistryView } from "./extensionRegistration.js";
 import { openAgentPanels } from "./agentPanels.js";
 import { activeSetupStates, createOncePerOperation, followSetupInBackground } from "./setupFollower.js";
-import { installationProfileSetting, chatSettingOwnerKey, hideChatForInstalledAgents, enableChatForSelectedCopilot, type ChatSettingOwner } from "../ui/copilotDefault.js";
+import { chatSettingOwnerKey, enableChatForSelectedCopilot, type ChatSettingOwner } from "../ui/copilotDefault.js";
 import { projectLanguage, setupOcrLanguages, validateOcrLanguages } from "../core/languages.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "../capabilities/projectState.js";
@@ -43,7 +43,6 @@ import { installationStep, installationFailureMessage } from "../shared/installa
 
 const services = new Map<string, CapabilityService>();
 const pendingSetupKey = "editorlm.pendingCapabilitySetup";
-const agentChatHiddenKey = "editorlm.agentChatHidden.v1";
 const automaticSetupCheck = createOncePerOperation();
 const vscodeExtensionRegistry: ExtensionRegistryView = {
   present: extensionId => Boolean(vscode.extensions.getExtension(extensionId)),
@@ -57,25 +56,9 @@ async function revealEditorLmSidebar(): Promise<void> {
     await vscode.commands.executeCommand("editorlm.home.focus");
   } catch { /* A visibility failure must not change the completed installation result. */ }
 }
-/** Hide only the built-in Chat tab once an assistant exists, then open the ready assistants' panels. */
-async function showInstalledAgents(context: vscode.ExtensionContext, hosts: AgentHost[]): Promise<void> {
+/** Keep the native Chat surface available and open every ready assistant panel. */
+async function showInstalledAgents(hosts: AgentHost[]): Promise<void> {
   if (!hosts.length) return;
-  try {
-    if (!hosts.includes(copilotAgentHost) && context.globalStorageUri.scheme === "file") {
-      const chat = vscode.workspace.getConfiguration("chat");
-      await hideChatForInstalledAgents(context.globalStorageUri.fsPath, {
-        agentInstalled: true,
-        profileId: vscode.workspace.getConfiguration().inspect<string>(installationProfileSetting)?.globalValue,
-        globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
-        owner: context.globalState.get<ChatSettingOwner>(chatSettingOwnerKey),
-        recordOwner: owner => context.globalState.update(chatSettingOwnerKey, owner),
-        applyToAllProfiles: vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
-        alreadyApplied: context.globalState.get<boolean>(agentChatHiddenKey) === true,
-        update: () => chat.update("disableAIFeatures", true, vscode.ConfigurationTarget.Global),
-        onApplied: () => context.globalState.update(agentChatHiddenKey, true),
-      });
-    }
-  } catch { /* Tab visibility must not change the completed installation result. */ }
   await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args));
 }
 export function revealCapabilitySetup(): boolean {
@@ -201,7 +184,6 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
               isDisabled: () => vscode.workspace.getConfiguration("chat").get<boolean>("disableAIFeatures", false),
             });
             if (!enabled) throw new CapabilityContractError("copilot_unavailable");
-            await context.globalState.update(agentChatHiddenKey, false);
             // Restoring the owned Chat setting can register the built-in extension asynchronously.
             // Never install or enable an independently disabled Copilot extension here.
             if (!await waitForExtensionRegistration(extensionId, vscodeExtensionRegistry)) throw new CapabilityContractError("copilot_unavailable");
@@ -320,7 +302,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if (current.state === "completed" && completionRevealedFor !== id) {
           completionRevealedFor = id;
           await revealEditorLmSidebar();
-          await showInstalledAgents(context, hosts.filter(host => host.ready).map(host => host.host));
+          await showInstalledAgents(hosts.filter(host => host.ready).map(host => host.host));
         }
         // Local verification is automatic once per operation; errors require an explicit retry.
         if ((["completed", "cancelled"].includes(current.state) || current.state === "failed" && !hosts.some(host => host.pending)) && timer) { clearInterval(timer); timer = undefined; }
@@ -390,7 +372,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           panelOpen: () => Boolean(activeCapabilityPanel),
           onCompleted: async hosts => {
             await revealEditorLmSidebar();
-            await showInstalledAgents(context, hosts);
+            await showInstalledAgents(hosts);
             void vscode.window.showInformationMessage(he ? "ההגדרה של EditorLM הושלמה." : "EditorLM setup is complete.");
           },
           onAttention: () => {

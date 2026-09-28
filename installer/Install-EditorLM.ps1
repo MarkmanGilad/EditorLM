@@ -499,7 +499,7 @@ function Set-NewEditorLmProfileDefaults([string]$CodeCommand) {
     $settingsPath = Join-Path (Join-Path (Join-Path $userRoot 'profiles') $profile.location) 'settings.json'
     # chat.disableAIFeatures is deliberately absent: EditorLM writes it at first
     # activation, so it can tell its own value from a later user choice.
-    $content = [System.Text.Encoding]::UTF8.GetBytes("{`n  `"workbench.secondarySideBar.defaultVisibility`": `"hidden`",`n  `"workbench.startupEditor`": `"none`",`n  `"editorlm.installationProfileId`": `"$($profile.location)`"`n}`n")
+    $content = [System.Text.Encoding]::UTF8.GetBytes("{`n  `"workbench.startupEditor`": `"none`",`n  `"editorlm.installationProfileId`": `"$($profile.location)`"`n}`n")
     # CreateNew is atomic: an existing or concurrently created file is preserved.
     $stream = [System.IO.File]::Open($settingsPath, [System.IO.FileMode]::CreateNew,
       [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
@@ -810,9 +810,10 @@ try {
     "Preparing local processing tools (Python, OCR)"
   ) -CurrentStep $currentStepName -PendingSteps @("Installing EditorLM extensions", "Opening EditorLM")
 
-  Set-InstallerStep 8 13 'Installing Print and email viewer'
+  Set-InstallerStep 8 13 'Installing Print, chat RTL and email viewer'
   foreach ($dependency in @(
-    @{ Id = "pdconsec.vscode-print"; Name = "Print" }
+    @{ Id = "pdconsec.vscode-print"; Name = "Print" },
+    @{ Id = "NabiKAZ.vscode-copilot-rtl"; Name = "Copilot Chat RTL Support" }
   )) {
     Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name -Force
   }
@@ -848,7 +849,7 @@ try {
   }
   $installedExtensions = $listResult.Output
   # Agent extensions are chosen and verified later by capability setup.
-  foreach ($requiredExtension in @("editorlm.office-open-xml-viewer", "pdconsec.vscode-print", "editorlm.email-reader", "editorlm.rtf-markdown-editor", "editorlm.editorlm")) {
+  foreach ($requiredExtension in @("editorlm.office-open-xml-viewer", "pdconsec.vscode-print", "nabikaz.vscode-copilot-rtl", "editorlm.email-reader", "editorlm.rtf-markdown-editor", "editorlm.editorlm")) {
     if ($requiredExtension -notin $installedExtensions) {
       throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
     }

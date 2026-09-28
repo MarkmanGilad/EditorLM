@@ -80,44 +80,6 @@ export async function initializeEditorLmChatSetting(storagePath: string, setting
   return wrote;
 }
 
-/**
- * After at least one assistant is installed, hide only the built-in Chat tab.
- * With an assistant present, `chat.disableAIFeatures: true` keeps Codex and
- * Claude Code in the secondary side bar (verified natively 23 Sep 2026); with
- * none present it would leave the side bar empty, so it is never applied then.
- * Applied once per profile. An explicit value EditorLM did not write is never
- * replaced; a later user change back to false is respected.
- */
-export async function hideChatForInstalledAgents(storagePath: string, settings: {
-  agentInstalled: boolean;
-  profileId?: string;
-  globalValue: boolean | undefined;
-  owner: ChatSettingOwner | undefined;
-  applyToAllProfiles: unknown;
-  alreadyApplied: boolean;
-  recordOwner: (owner: ChatSettingOwner) => PromiseLike<void>;
-  update: () => PromiseLike<void>;
-  onApplied: () => PromiseLike<void>;
-}): Promise<boolean> {
-  if (!settings.agentInstalled || settings.alreadyApplied) return false;
-  const editorLmValue = settings.globalValue === undefined
-    || settings.owner?.owned === true && settings.owner.value === settings.globalValue;
-  if (settings.globalValue !== true && !editorLmValue) return false;
-  if (!await isEditorLmOwnedProfile(storagePath, settings.applyToAllProfiles, settings.profileId)) return false;
-  try {
-    if (settings.globalValue !== true) {
-      // Record first, so the resulting configuration event is recognized as EditorLM's own.
-      await settings.recordOwner({ owned: true, value: true });
-      await settings.update();
-    }
-    await settings.onApplied();
-    return settings.globalValue !== true;
-  } catch {
-    // A locked or policy-managed setting must not change the completed installation result.
-    return false;
-  }
-}
-
 /** Restore only the exact disabled value owned by EditorLM. Never override policy/user choices. */
 export async function enableChatForSelectedCopilot(settings: {
   globalValue: boolean | undefined;
