@@ -2,6 +2,7 @@ export const editorLmFileExclusionKeys = [
   "**/.editorlm",
   "**/.agents",
   "**/.claude",
+  "**/.codex",
   "**/.editorlm/excluded",
   "**/.editorlm/knowledge",
   "**/.editorlm/law",

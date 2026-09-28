@@ -152,7 +152,7 @@ The bundled Markdown editor forwards complete citation URLs through `editorlm.op
 
 Workspace settings (`writeWorkspaceSettings`) establish:
 
-- `files.exclude` for EditorLM-owned trees (`editorLmFileExclusionKeys` in `src/project/projectFileVisibility.ts`: `.editorlm`, `.agents`, `.claude`, `.vscode`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.gitignore`, the `.editorlm/*` subtrees and `editorlm-*` skill folders); `clean` mode on first initialization, `preserve` on upgrades; `getProjectFileVisibilityState` reports `clean` / `show-editorlm` and whether inherited settings limit the result;
+- `files.exclude` for EditorLM-owned trees (`editorLmFileExclusionKeys` in `src/project/projectFileVisibility.ts`: `.editorlm`, `.agents`, `.claude`, `.codex`, `.vscode`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.gitignore`, the `.editorlm/*` subtrees and `editorlm-*` skill folders); `clean` mode on first initialization, `preserve` on upgrades; `getProjectFileVisibilityState` reports `clean` / `show-editorlm` and whether inherited settings limit the result;
 - `files.readonlyInclude` for routers, `.editorlm/PROJECT_MAP.md`, managed skill envelopes, `.editorlm/tools/**`, `.editorlm/templates/defaults/**` and `.editorlm/law/**` (`editorLmReadOnlyKeys`);
 - `workbench.editorAssociations`: `*.md`/`*.markdown` → `editorlm-rtf-markdown-editor.editor`, `*.pdf` → `editorlm.pdfView`, `*.html`/`*.htm` → `workbench.editor.browser`, `*.docx`/`*.xlsx`/`*.pptx` → `ooxmlViewer.*Editor`, with migration of the older `vscode.markdown.preview.editor`, `rtf-markdown-editor.editor` and `office-viewer.*` values;
 - `ooxmlViewer.useGoogleFonts: false` and `ooxmlViewer.mcpServer.enabled: "never"` unless the user set them.

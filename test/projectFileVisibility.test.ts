@@ -31,6 +31,7 @@ test("show EditorLM files removes only EditorLM-owned exclusions", () => {
   assert.equal((editorLmFileExclusionKeys as readonly string[]).includes("**/.editorlm"), true);
   assert.ok(editorLmFileExclusionKeys.includes("**/.agents"));
   assert.ok(editorLmFileExclusionKeys.includes("**/.claude"));
+  assert.ok(editorLmFileExclusionKeys.includes("**/.codex"));
   assert.ok(!editorLmFileExclusionKeys.some(key => key.includes("user Skills")));
   assert.ok(editorLmFileExclusionKeys.includes("**/.editorlm/state"));
   assert.ok(!editorLmFileExclusionKeys.some((key) => key.includes("skills/user")));
