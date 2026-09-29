@@ -9,7 +9,7 @@ description: Organize a selected medical source scope by user-chosen topics into
 
 Offer medical-file organization only when `medical.il-disability` is listed under Installed project capabilities in `.editorlm/PROJECT_MAP.md`, as the last option in Workflow's ordered choices.
 
-1. the configured `Medical evidence` path — the **classification document**: every document in the selected scope sorted under the user's chosen topics, with clickable contents and a separate chronological summary of each document.
+1. the configured `Medical evidence` path — the **classification document**: every clinical document in the selected scope sorted under the user's chosen topics, with clickable contents and a separate chronological summary of each document.
 2. the configured `Medical summary` path — the **integrated summary document**, created when the user selects it through §7.
 
 - Ask the user how to divide the material unless already specified: medical topics, impairments, a specified set of regulations or another grouping.
@@ -39,9 +39,10 @@ A document that belongs to several topics is listed under each of them, each ent
 
 ## 4. Individual document summary structure
 
-- Treat a medical file as a collection of documents. Each visit, examination or report gets its own summary, even when several share a source file or page.
-- Exclude duplicate copies only. Updated reports and corrections stay separate; clarify uncertain duplication before omitting a copy.
+- Summarize every non-duplicate clinical document, even when several share a source file or page; never omit for low importance.
+- Omit non-clinical administrative documents. Keep updated reports and corrections separate; clarify uncertain duplication before omission.
 - Under each relevant topic, summarize only the document’s findings and context relevant to that topic.
+- Put unmatched clinical documents under a final **Other documents** topic.
 
 | Content | Required information when available and relevant |
 | --- | --- |
@@ -71,12 +72,12 @@ A document that belongs to several topics is listed under each of them, each ent
 - Approval to classify covers the classification document and its individual document summaries for the selected sources. An integrated medical summary and an argument follow their own selected scope; reuse approval when the user's request already includes those outputs.
 - Classification does not gate source completion or embedding.
 - Load `shared.source-references` before writing cited entries.
-- Record full coverage only after processing and classification are complete, including sources with no relevant findings. When a source's text changes, check its affected entries before updating its coverage.
+- Record full coverage only after processing is complete and every non-duplicate clinical document has an entry. When source text changes, check affected entries before updating coverage.
 - If `search_impairment_schedule` is unavailable, only provision matching pauses.
 - A summary or argument may be written from evidence already checked here: state the material gaps, qualify the conclusions they affect, and never present partial coverage as full.
 
 ## 7. Summary document
 
 - When the user selects an integrated medical summary, create or update the configured `Medical summary` path within that scope. Reuse a matching existing approval. An explicit request may use evidence already checked while other classification work remains incomplete.
-- Before creating or updating it, load `medical.topic-summary`; it holds the summary document's structure and rules. When the Project Subject or request includes statutory assessment, also load the declared `medical.regulation-matching` reference before provision matching or dependency checks.
+- Before creating or updating it, load `medical.topic-summary`; it holds the summary document's structure and rules. When the request or plan includes statutory assessment, also load the declared `medical.regulation-matching` reference before provision matching or dependency checks.
 - After completing the selected output, continue already requested work or offer the next useful action through Workflow's ordered choices.

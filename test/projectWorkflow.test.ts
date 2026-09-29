@@ -22,7 +22,7 @@ import {
   migrateProjectMapName,
   restoreEditorLmWorkflowDefaults,
   upgradeProjectEditorAssociations,
-  upgradeProjectSubjectStartGuidance,
+  refreshManagedProjectShell,
 } from "../src/project/projectInitializer.js";
 import { renderManagedAsset, refreshManagedTools } from "../src/project/projectAssets.js";
 import { editorLmFileExclusionKeys } from "../src/project/projectFileVisibility.js";
@@ -78,7 +78,6 @@ const managedPythonAssets = [
 
 const managedSkillNames = [
   "corpus",
-  "project-subject",
   "source-processing",
   "evidence-assessment",
   "embedding",
@@ -706,8 +705,8 @@ test("existing projects migrate once to the packaged router without mixing legac
     }), "utf8");
     await adoptManagedTestRouter(root);
 
-    await upgradeProjectSubjectStartGuidance(root);
-    await upgradeProjectSubjectStartGuidance(root);
+    await refreshManagedProjectShell(root);
+    await refreshManagedProjectShell(root);
 
     const packagedRouter = await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8");
     assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), packagedRouter);
@@ -825,7 +824,7 @@ test("Stage 4 classifies sources without reading their contents", () => {
     "tools/README.md",
     "AGENTS.md",
     "PROJECT_MAP.md",
-    "PROJECT_SUBJECT.md",
+    "PROJECT_NOTES.md",
     "PLAN.md",
     "docs/PROJECT_MAP.md",
   ]);
@@ -2692,7 +2691,7 @@ test("an existing project map is replaced by the packaged navigation asset", asy
     const mapPath = join(root, ".editorlm", "PROJECT_MAP.md");
     await writeFile(mapPath, "# Existing map\n\nKeep this text.\n", "utf8");
 
-    await upgradeProjectSubjectStartGuidance(root);
+    await refreshManagedProjectShell(root);
 
     const asset = await readFile(join("resources", "project-shell", "PROJECT_MAP.md"), "utf8");
     assert.equal(await readFile(mapPath, "utf8"), renderManagedAsset(asset, 2) + capabilityMapSection(await readProjectCapabilities(root)));
@@ -2726,7 +2725,7 @@ test("upgrading an existing project replaces the legacy router and archives it o
     await writeFile(join(root, ".editorlm", "tools", "README.md"), "# Tools\n", "utf8");
     await adoptManagedTestRouter(root);
 
-    await upgradeProjectSubjectStartGuidance(root);
+    await refreshManagedProjectShell(root);
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
@@ -2753,7 +2752,7 @@ test("an existing project replaces local workflow bodies with native skill envel
       "utf8",
     );
     await adoptManagedTestRouter(root);
-    await upgradeProjectSubjectStartGuidance(root);
+    await refreshManagedProjectShell(root);
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     assert.equal(agents, await readFile(join("resources", "project-shell", "AGENTS.md"), "utf8"));
@@ -2795,7 +2794,7 @@ test("an existing project upgrades its work-log rule without losing log entries"
     await writeFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "# Source Processing\n", "utf8");
     await adoptManagedTestRouter(root);
 
-    await upgradeProjectSubjectStartGuidance(root);
+    await refreshManagedProjectShell(root);
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     const log = await readFile(join(root, ".editorlm", "WORK_LOG.md"), "utf8");
@@ -2818,7 +2817,7 @@ test("an existing project refreshes the EditorLM-managed source extractor", asyn
     const lockHelperPath = join(root, ".editorlm", "tools", "registry_state.py");
     await writeFile(lockHelperPath, "# old lock helper\n", "utf8");
 
-    await upgradeProjectSubjectStartGuidance(root);
+    await refreshManagedProjectShell(root);
 
     const extractor = await readFile(extractorPath, "utf8");
     assert.match(extractor, /plain_text = page\.extract_text\(\) or ""/);
@@ -2841,7 +2840,7 @@ test("an existing Hebrew project migrates its response directive to project sett
     await writeFile(join(root, ".editorlm", "skills", "defaults", "source-processing", "SKILL.md"), "# Source Processing\n", "utf8");
     await adoptManagedTestRouter(root);
 
-    await upgradeProjectSubjectStartGuidance(root);
+    await refreshManagedProjectShell(root);
 
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     const skill = await readFile(join(root, ".agents", "skills", "editorlm-source-processing", "SKILL.md"), "utf8");

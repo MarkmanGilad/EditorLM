@@ -1,8 +1,8 @@
 {
-  "skillCatalogRevision": "174",
+  "skillCatalogRevision": "177",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
-    "version": "1.0.35",
+    "version": "1.0.37",
     "minimumClientVersion": "2.6.9"
   },
   "minimumClientVersion": "2.6.9",
@@ -19,7 +19,7 @@
     "editorlm-document-review": {
       "capability": "editorlm.core",
       "directory": "document-review",
-      "version": "1.0.33",
+      "version": "1.0.34",
       "minimumClientVersion": "2.6.9",
       "references": {
         "handwriting.transcription": "Required before transcribing or leaving handwriting unresolved.",
@@ -29,7 +29,7 @@
     "editorlm-draft": {
       "capability": "editorlm.core",
       "directory": "draft",
-      "version": "1.0.29",
+      "version": "1.0.31",
       "minimumClientVersion": "2.6.9",
       "references": {
         "shared.hebrew": "Required for Hebrew or mixed-direction Markdown in Draft and HTML/PDF creation or validation in Finalize.",
@@ -46,10 +46,10 @@
     "editorlm-evidence-assessment": {
       "capability": "editorlm.core",
       "directory": "evidence-assessment",
-      "version": "1.0.29",
+      "version": "1.0.30",
       "minimumClientVersion": "2.6.9",
       "references": {
-        "evidence.medical-gaps": "Required when assessing gaps in medical documents. Apply its checks according to the Project Subject and current task. Missing cited legal sources follow the core's general materiality rule.",
+        "evidence.medical-gaps": "Required when assessing gaps in medical documents. Apply its checks according to the current task. Missing cited legal sources follow the core's general materiality rule.",
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before original-link lookup or cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, before creating or changing citations, checking original passages, or looking up an original link; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links."
       }
     },
@@ -76,39 +76,32 @@
     "editorlm-medical-committee-argument": {
       "capability": "medical.il-disability",
       "directory": "medical-committee-argument",
-      "version": "1.1.36",
+      "version": "1.1.37",
       "minimumClientVersion": "2.6.9",
       "references": {
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before original-link lookup or cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, before creating or changing citations, checking original passages, or looking up an original link; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links.",
-        "medical.regulation-matching": "Required when the Project Subject or request includes statutory assessment, before provision matching or dependency checks. Medical Evidence Classification loads it for the selected integrated medical summary; Medical Committee Argument loads it for the argument."
+        "medical.regulation-matching": "Required when the request or plan includes statutory assessment, before provision matching or dependency checks. Medical Evidence Classification loads it for the selected integrated medical summary; Medical Committee Argument loads it for the argument."
       }
     },
     "editorlm-medical-evidence-classification": {
       "capability": "medical.il-disability",
       "directory": "medical-evidence-classification",
-      "version": "1.1.39",
+      "version": "1.1.41",
       "minimumClientVersion": "2.6.9",
       "references": {
         "medical.topic-summary": "Required before creating or updating the summary document `work/MEDICAL_SUMMARY.md`; never for the classification stage itself.",
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before original-link lookup or cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, before creating or changing citations, checking original passages, or looking up an original link; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links.",
-        "medical.regulation-matching": "Required when the Project Subject or request includes statutory assessment, before provision matching or dependency checks. Medical Evidence Classification loads it for the selected integrated medical summary; Medical Committee Argument loads it for the argument."
+        "medical.regulation-matching": "Required when the request or plan includes statutory assessment, before provision matching or dependency checks. Medical Evidence Classification loads it for the selected integrated medical summary; Medical Committee Argument loads it for the argument."
       }
     },
     "editorlm-plan": {
       "capability": "editorlm.core",
       "directory": "plan",
-      "version": "1.0.29",
+      "version": "1.0.30",
       "minimumClientVersion": "2.6.9",
       "references": {
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before original-link lookup or cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, before creating or changing citations, checking original passages, or looking up an original link; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links."
       }
-    },
-    "editorlm-project-subject": {
-      "capability": "editorlm.core",
-      "directory": "project-subject",
-      "version": "1.0.12",
-      "minimumClientVersion": "2.6.9",
-      "references": []
     },
     "editorlm-source-acquisition": {
       "capability": "editorlm.core",
@@ -120,7 +113,7 @@
     "editorlm-source-processing": {
       "capability": "editorlm.core",
       "directory": "source-processing",
-      "version": "1.0.117",
+      "version": "1.0.118",
       "minimumClientVersion": "2.6.9",
       "references": {
         "source.resolve-unclear": "Required only when a current item cannot be completed from original evidence and needs a focused user completion or clearer original.",

@@ -1,6 +1,6 @@
 # 14 — ביטול נושא הפרויקט
 
-סטטוס: התוכנית אושרה מבחינת התוכן לאחר תיקוני סבב שלישי ב־29.09.2026; המשתמש הורה במפורש לא להתחיל במימוש עדיין. המימוש טרם החל. התוכנית נבדקה מול מצב העבודה המקומי של תוכנית 13 ומול הקוד והבדיקות. לפני עריכת הנחיות הייצור יוצגו לאישור diff של ההנחיות וספירת מילים. נוצרה ועודכנה: 29.09.2026.
+סטטוס: המימוש המקומי הושלם ב־29.09.2026 לאחר אישור מפורש. השלב, הסקיל ותפקיד המסמך הוסרו, וכלל הצעת התכנון המשולבת בשער המוכנות הוחל. פרויקטים ישנים ומיגרציה נשארו מחוץ לתחום. אריזה, התקנה, פריסה ופרסום לא בוצעו. התוצאות מפורטות ב[דוח האימות המשולב לתיקונים 13–14](14_Implementation_Verification_HE.md). נוצרה ועודכנה: 29.09.2026.
 
 ## 1. מטרת השינוי
 
@@ -64,13 +64,13 @@
 
 ## 5. נוסחי ההנחיות — החלפות מדויקות
 
-הנתיבים בסעיפים 5.1–5.2 יחסיים ל־`gateway/skill-service/`. מספרי השורות הם עזר ניווט למצב שאחרי תוכנית 13 וייבדקו מחדש לפני המימוש. כל קובץ הנחיות קיים מתקצר בסך הכול, וכל החלפה בתוך סקיל אינה ארוכה מן המקור. גם פסקת הצעת התכנון ב־Workflow אינה מתארכת. מחיקת סקיל שלם נרשמת בנפרד ואינה “מקזזת” הארכה בקובץ אחר.
+הנתיבים בסעיפים 5.1–5.2 יחסיים ל־`gateway/skill-service/`. מספרי השורות הם עזר ניווט למצב שאחרי תוכנית 13 וייבדקו מחדש לפני המימוש. כל קובץ הנחיות קיים מתקצר בסך הכול, וכל החלפה בתוך סקיל אינה ארוכה מן המקור. החריג היחיד ברמת ההחלפה הוא נקודת הצעת התכנון ב־Workflow, שמתארכת בארבעה פריטי `\S+`; קובץ ה־Workflow כולו עדיין מתקצר. מחיקת סקיל שלם נרשמת בנפרד ואינה “מקזזת” הארכה בקובץ אחר.
 
 ### 5.1 הצעת התכנון וסדר המוכנות
 
 | קובץ ועוגן | לפני | אחרי |
 | --- | --- | --- |
-| `workflow/WORKFLOW.md`, פסקת Default stages | ``Briefly offer planning before drafting unless already offered or decided for that document. Create or revise a plan only on explicit request or approval; otherwise proceed to Draft, including medical arguments, without a plan or substitute outline. Silence is not approval; approving plan creation does not approve its contents.`` | ארבע נקודות מדויקות:<br>``- Before drafting a new document or medical argument without a planning decision, offer planning and wait unless direct writing was requested.``<br>``- Create or revise plans only on request or acceptance.``<br>``- If declined, draft without a substitute outline.``<br>``- Approving plan creation does not approve its content.`` |
+| `workflow/WORKFLOW.md`, פסקת Default stages | ``Briefly offer planning before drafting unless already offered or decided for that document. Create or revise a plan only on explicit request or approval; otherwise proceed to Draft, including medical arguments, without a plan or substitute outline. Silence is not approval; approving plan creation does not approve its contents.`` | ארבע נקודות מדויקות:<br>``- Before drafting a new document or medical argument without a planning decision, offer planning and wait unless the user asked to write now or without a plan.``<br>``- Create or revise plans only on request or acceptance.``<br>``- If declined, draft without a substitute outline.``<br>``- Approving plan creation does not approve its content.`` |
 | `workflow/WORKFLOW.md`, Writing readiness | ``briefly state what remains and pause writing.`` | ``state what remains, with any planning offer, and pause.`` |
 | `skills/draft/SKILL.md`, Offer planning before writing | ``Always briefly recommend planning before drafting, unless it has already been offered or decided for this document. Create a plan only after an explicit planning request or acceptance of that offer. A writing request, silence or lack of approval never authorizes a plan.`` | שלוש נקודות מדויקות:<br>``- New document without a planning decision: offer planning and wait, unless the user asked to write now or without a plan.``<br>``- Give any readiness warning in the same message.``<br>``- Create a plan only on request or acceptance.`` |
 | `skills/draft/SKILL.md`, אישור וסקירה | ``If planning is requested or accepted, load `editorlm-plan`, create the plan, and ask for review. Permission to create a plan is separate from approval of its contents; do not call it approved until the user approves it. If the user explicitly waives review of an authorized plan, continue requested writing without claiming approval.`` | ``If planning is requested or accepted, load `editorlm-plan`, create the plan, and ask for review. If the user explicitly waives review, continue requested writing.`` |
@@ -80,7 +80,7 @@
 
 ה־diff המאושר צריך לשמר במפורש שהכלל חל על טיעון רפואי דרך Workflow, אך לא להעתיק את כלל התכנון לכל סקיל פלט אחר.
 
-ספירת `\S+`, כולל סימני הרשימה, להחלפות בסעיף זה: Workflow planning ‏49→49; Workflow readiness ‏7→9; Draft planning ‏43→40; Draft authorization ‏54→25; Draft decline ‏10→8; Plan handoff ‏35→34; Medical Committee Argument planning ‏89→31. לפי הדמיית כל ההחלפות המפורטות בתוכנית, `WORKFLOW.md` כולו מתקצר מ־1,161 ל־1,136 מילים (25−), `draft/SKILL.md` מ־765 ל־729 (36−), ו־`plan/SKILL.md` מ־285 ל־279 (6−). אלה תנאי סף ל־diff בפועל, לא אומדן שמותר לחרוג ממנו כלפי מעלה.
+ספירת `\S+`, כולל סימני הרשימה, להחלפות בסעיף זה: Workflow planning ‏49→53; Workflow readiness ‏7→9; Draft planning ‏43→40; Draft authorization ‏54→25; Draft decline ‏10→8; Plan handoff ‏35→34; Medical Committee Argument planning ‏89→31. לפי הדמיית כל ההחלפות המפורטות בתוכנית, `WORKFLOW.md` כולו מתקצר מ־1,161 ל־1,140 מילים (21−), `draft/SKILL.md` מ־765 ל־729 (36−), ו־`plan/SKILL.md` מ־285 ל־279 (6−). אלה תנאי סף ל־diff בפועל, לא אומדן שמותר לחרוג ממנו כלפי מעלה.
 
 כלל ההפרדה המפורש בין אישור יצירת תוכנית לאישור תוכנה נשאר ב־Workflow וב־Plan בלבד; Draft והסקיל הרפואי מפנים לכללים אלה ואינם חוזרים עליהם.
 

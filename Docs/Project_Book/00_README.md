@@ -7,7 +7,7 @@ Current-state technical and product reference for maintainers. This edition desc
 1. [Product Overview](01_Product_Overview.md)
    - The idea, intended users, local-first model, relationship to NotebookLM, who pays for what, and the commercial and product boundary.
 2. [User Workflow](02_User_Workflow.md)
-   - Registration, project setup, automatic source registration and extraction, Project Subject, Source Processing and review, embedding, evidence review, writing, review and verification, and delivery.
+   - Registration, project setup, automatic source registration and extraction, Source Processing and review, embedding, evidence review, writing, review and verification, and delivery.
 3. [Technical Architecture and Repository Structure](03_Technical_Architecture_and_Repository.md)
    - Runtime topology, trust boundaries, repository layout, the generated user-project layout, the registry (schema 2), canonical text and location maps, corpus navigation, embedding architecture, capability architecture, and the principal local data contracts.
 4. [Managed Skills and Agent Hosts](04_Managed_Skills_and_Agent_Hosts.md)

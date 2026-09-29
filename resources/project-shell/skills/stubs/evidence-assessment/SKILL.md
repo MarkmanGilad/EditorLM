@@ -1,6 +1,6 @@
 ---
 name: editorlm-evidence-assessment
-description: Identify material evidence gaps. Use when it is necessary to determine what evidence is missing, unresolved, outdated, or insufficient for the Project Subject and current task.
+description: Identify material evidence gaps. Use when it is necessary to determine what evidence is missing, unresolved, outdated, or insufficient for the current task.
 ---
 
 # EditorLM managed skill

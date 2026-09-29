@@ -45,7 +45,6 @@ const digest = b => createHash('sha256').update(b).digest('hex');
   await writeProjectCapabilities(root,state);await refreshManagedProjectAssets(root,2);
   await fs.mkdir(path.join(root,'.editorlm/law/impairment-schedule'),{recursive:true});
   await fs.copyFile(path.join(repo,'resources/Law/DisabilityStatue.html'),path.join(root,'.editorlm/law/impairment-schedule/DisabilityStatue.html'));
-  await fs.copyFile(path.join(baseline,'work/PROJECT_SUBJECT.md'),path.join(root,'work/PROJECT_SUBJECT.md'));
   const service=new ManagedToolService(root,async()=>{throw Error('Headless acceptance');});
   const registry=await readSourceRegistry(root), sources=[];
   for (const s of receipt.sources) {

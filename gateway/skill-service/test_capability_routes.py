@@ -111,6 +111,12 @@ class CapabilityRouteTests(unittest.TestCase):
 
     def test_core_skills_do_not_require_medical_selection(self):
         with patch("app.authorize_skill_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock()) as rpc:
-            result = self.client.post("/v1/skills/get", headers=self.headers, json={"name": "editorlm-project-subject"})
+            result = self.client.post("/v1/skills/get", headers=self.headers, json={"name": "editorlm-draft"})
             self.assertEqual(result.status_code, 200)
             rpc.assert_not_awaited()
+
+    def test_removed_project_subject_skill_is_unavailable(self):
+        with patch("app.authorize_skill_request", new=AsyncMock()):
+            result = self.client.post("/v1/skills/get", headers=self.headers, json={"name": "editorlm-project-subject"})
+        self.assertEqual(result.status_code, 404)
+        self.assertEqual(result.json()["error"], "skill_not_found")

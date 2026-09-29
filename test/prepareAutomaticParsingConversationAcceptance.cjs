@@ -24,7 +24,6 @@ const { readProjectCapabilities, writeProjectCapabilities } = require('../out/sr
     capabilities.enabled[`provider.${host}`] = { version: '1.0.0', enabledAt: new Date().toISOString(), skills: [] };
     await writeProjectCapabilities(root, capabilities);
     await fs.copyFile(path.join(root, 'AGENTS.md'), path.join(root, 'CLAUDE.md'));
-    await fs.writeFile(path.join(root, 'work/PROJECT_SUBJECT.md'), '# Project subject\n\nDescribe the measurements in the local synthetic study sources. Keep measurements tied to their original locations and distinguish current observations from older versions. Do not add external evidence.\n');
     await fs.writeFile(path.join(root, 'work/unchanged-draft.md'), '# Existing draft\n\nThe earlier measurement was 12. This draft must remain unchanged during source maintenance.\n');
     const sources = {
       'sources/maintained.md': 'Study measurement: 12 units.\nThe observation was recorded on Monday.\n',

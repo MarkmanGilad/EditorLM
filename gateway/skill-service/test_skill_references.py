@@ -20,7 +20,7 @@ class SkillReferenceTests(unittest.TestCase):
         cls.store = SkillStore()
 
     def test_every_core_and_reference_is_exact_original_bytes(self):
-        self.assertEqual(len(self.store.manifest['skills']), 13)
+        self.assertEqual(len(self.store.manifest['skills']), 12)
         self.assertEqual(len(self.store.manifest['references']), 8)
         for name, record in self.store.manifest['skills'].items():
             core = self.store.load(name)

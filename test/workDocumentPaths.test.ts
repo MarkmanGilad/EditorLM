@@ -14,15 +14,12 @@ for (const artifact of ["Hebrew", "English"] as const) {
       await initializeTestProject(root, { artifact, conversation: artifact === "Hebrew" ? "English" : "Hebrew" });
       const settings = await readFile(join(root, ".editorlm/PROJECT_SETTINGS.md"), "utf8");
       const map = await readFile(join(root, ".editorlm/PROJECT_MAP.md"), "utf8");
-      const subject = artifact === "Hebrew" ? "נושא הפרויקט.md" : "PROJECT_SUBJECT.md";
-      assert.ok(settings.includes(`work/${subject}`));
-      const subjectLink = /\[Project Subject\]\(([^)]+)\)/.exec(map)![1]!;
-      assert.equal(decodeURI(subjectLink), `../work/${subject}`);
-      await writeFile(join(root, "work", subject), "test subject");
-      assert.equal(await readFile(join(root, ".editorlm", decodeURI(subjectLink)), "utf8"), "test subject");
+      assert.doesNotMatch(settings, /Project Subject|PROJECT_SUBJECT|נושא הפרויקט/);
+      assert.doesNotMatch(map, /Project Subject|PROJECT_SUBJECT|נושא הפרויקט/);
+      assert.match(map, /## Project configuration/);
       if (artifact === "Hebrew") {
         for (const name of ["ראיות רפואיות.md", "סיכום רפואי.md", "פערי ראיות.md", "עמודים להשלמה.md", "<document-id>.תוכנית.md", "<document-id>.אימות.md", "<packet-id>.תוכן עניינים.md", "<document-id>.להפקה.md"]) assert.ok(settings.includes(`work/${name}`), name);
-        assert.doesNotMatch(map, /work\/(?:PROJECT_SUBJECT|MEDICAL_EVIDENCE|MEDICAL_SUMMARY)\.md|\.PLAN\.md|\.VERIFICATION\.md/);
+        assert.doesNotMatch(map, /work\/(?:MEDICAL_EVIDENCE|MEDICAL_SUMMARY)\.md|\.PLAN\.md|\.VERIFICATION\.md/);
       }
       assert.doesNotMatch(map, /\{\{[A-Z_]+\}\}/);
     } finally { await rm(root, { recursive: true, force: true }); }
@@ -39,11 +36,11 @@ test("changing current document language updates role paths and preserves unrela
     assert.match(updated, /artifact_language: he/);
     assert.match(updated, /conversation_language: en/);
     assert.ok(updated.endsWith("User note: keep this unchanged.\n"));
-    assert.ok(updated.includes("work/נושא הפרויקט.md"));
+    assert.doesNotMatch(updated, /Project Subject|PROJECT_SUBJECT|נושא הפרויקט/);
     assert.ok(updated.includes("work/<document-id>.אימות.md"));
     await writeFile(target, updated);
     await refreshManagedProjectMap(root, 2);
-    assert.ok(decodeURI(await readFile(join(root, ".editorlm/PROJECT_MAP.md"), "utf8")).includes("../work/נושא הפרויקט.md"));
+    assert.doesNotMatch(decodeURI(await readFile(join(root, ".editorlm/PROJECT_MAP.md"), "utf8")), /Project Subject|PROJECT_SUBJECT|נושא הפרויקט/);
     assert.equal(updateProjectLanguageSettings(updated, { conversation: "English", artifact: "English" }), original);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

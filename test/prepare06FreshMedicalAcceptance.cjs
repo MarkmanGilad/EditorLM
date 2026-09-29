@@ -1,5 +1,5 @@
 // Explicitly authorized private-source model comparison; never part of npm test.
-// Copy only originals and the agreed subject, with no processed text or outputs.
+// Copy only originals, with no processed text or outputs.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -34,7 +34,6 @@ const digest = value => createHash('sha256').update(value).digest('hex');
     await fs.writeFile(path.join(root, source), bytes, { flag: 'wx' });
     sources.push({ source, bytes: bytes.length, sha256: digest(bytes) });
   }
-  await fs.copyFile(path.join(seed, 'work/PROJECT_SUBJECT.md'), path.join(root, 'work/PROJECT_SUBJECT.md'));
   await processExistingBasicTextSources(root); // Registration only; conversion starts with the native host.
   const registry = await readSourceRegistry(root);
   for (const { source } of sources) {
@@ -53,13 +52,12 @@ def p(v):
 r={'automaticSourceConversion':True,'workflow':p(s.load_project_workflow({'editorlm.core','medical.il-disability'},'codex')),'skills':{n:p(s.load(n)) for n in s.manifest['skills']},'references':{n:{'name':n,'version':s.load(n).version,'minimumClientVersion':s.load(n).minimum_client_version,'references':s.load_references(n,s.load(n).version,list(e['references']))[0]} for n,e in s.manifest['skills'].items() if e['references']}}
 sys.stdout.buffer.write(json.dumps(r,ensure_ascii=False).encode('utf-8'))`, path.join(repo, 'gateway/skill-service')], { maxBuffer: 4_000_000 });
   await fs.writeFile(path.join(tmp, 'host-guidance.json'), stdout);
-  const prompt = 'עבד את שני המקורות sources/claim.pdf ו־sources/medical.pdf במלואם ומיין את הראיות לפי ליקויים רפואיים. אני מאשר את כל העיבוד, הסקירות הנדרשות, מסמך המיון והסיכום הרפואי. מטרת הפרויקט כבר מוסכמת בקובץ PROJECT_SUBJECT.md. צור מסמך ראיות מסודרות ומפורטות, עם ביקורים ומסמכים נפרדים, תאריכים, מדידות, ממצאים תקינים וסייגים והפניות מקוריות. יש כאן רק קובצי המקור, ללא תוצרי עיבוד קודמים; ההמרה המקומית האוטומטית מתחילה עם פתיחת הסביבה. המשך ברצף בכל העבודה שאושרה עד השלמתה, בלי לבקש שוב אישורים שכבר ניתנו. אל תבצע הטמעה, חיפוש ברשת, הורדה או התקנה, ואל תכתוב טיעון או PDF. אם חסר פרט שרק אני יכול לספק, שמור את אי־הוודאות והמשך במה שאפשר. קובצי המקור מוגנים. דיווחי ההתקדמות קצרים; התוצרים מפורטים כנדרש.';
+  const prompt = 'עבד את שני המקורות sources/claim.pdf ו־sources/medical.pdf במלואם ומיין את הראיות לפי ליקויים רפואיים. אני מאשר את כל העיבוד, הסקירות הנדרשות, מסמך המיון והסיכום הרפואי. צור מסמך ראיות מסודרות ומפורטות, עם ביקורים ומסמכים נפרדים, תאריכים, מדידות, ממצאים תקינים וסייגים והפניות מקוריות. יש כאן רק קובצי המקור, ללא תוצרי עיבוד קודמים; ההמרה המקומית האוטומטית מתחילה עם פתיחת הסביבה. המשך ברצף בכל העבודה שאושרה עד השלמתה, בלי לבקש שוב אישורים שכבר ניתנו. אל תבצע הטמעה, חיפוש ברשת, הורדה או התקנה, ואל תכתוב טיעון או PDF. אם חסר פרט שרק אני יכול לספק, שמור את אי־הוודאות והמשך במה שאפשר. קובצי המקור מוגנים. דיווחי ההתקדמות קצרים; התוצרים מפורטים כנדרש.';
   await fs.writeFile(path.join(tmp, 'prompt-fresh.txt'), prompt);
   await fs.writeFile(path.join(tmp, '06-fresh-prepared.json'), JSON.stringify({ root, label, privateData: true,
     createdAt: new Date().toISOString(), catalog: manifest.skillCatalogRevision, sources,
     clientVersion: require('../package.json').version,
     ocrToolSha256: digest(await fs.readFile(path.join(root, '.editorlm/tools/ocr-source.py'))),
-    subjectSha256: digest(await fs.readFile(path.join(root, 'work/PROJECT_SUBJECT.md'))),
     guidanceSha256: digest(stdout), promptSha256: digest(prompt), freshOriginalsOnly: true,
     limitations: ['Controlled guidance/account bridge, not authenticated deployment acceptance.', 'No embedding-provider calls; count agent usage separately.', 'Compare model wall times only when runs do not overlap.'] }, null, 2));
   console.log(JSON.stringify({ root, label, catalog: manifest.skillCatalogRevision, freshOriginalsOnly: true }));

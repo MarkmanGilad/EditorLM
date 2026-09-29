@@ -75,7 +75,7 @@ class ScheduleAppTests(unittest.TestCase):
     def test_missing_optional_medical_data_does_not_disable_core_health(self) -> None:
         with patch("app.schedule_store", None), patch("app.authorize_skill_request", new=AsyncMock(return_value=None)), patch("capability_routes.rpc", new=AsyncMock(return_value="allowed")):
             self.assertEqual(self.client.get("/healthz").status_code, 200)
-            core = self.client.post("/v1/skills/get", headers=self.headers, json={"name": "editorlm-project-subject"})
+            core = self.client.post("/v1/skills/get", headers=self.headers, json={"name": "editorlm-draft"})
             self.assertEqual(core.status_code, 200)
             medical = self.client.post("/v1/impairment-schedule/lookup", headers=self.headers, json={"query": "test"})
             self.assertEqual(medical.status_code, 503)

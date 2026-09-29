@@ -46,13 +46,6 @@
 <thead><tr><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">הסקיל והנספחים שלו</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">מילים בקובץ</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">כולל נספחים</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">הצעות לבדיקה בלבד ומיקום</th><th dir="rtl" style="direction:rtl;text-align:right;padding:10px;border:1px solid #d7dee8;background:#e7edf4;">פתיחה מהירה</th></tr></thead>
 <tbody>
 <tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>‏1. הגדרת נושא הפרויקט</strong><br><code>editorlm-project-subject</code></td>
-<td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>190</strong></td>
-<td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>190</strong></td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;">לברר את מעמד מסלול ההגדרה מתוך מסמך שתואר בתיעוד הארכיוני. בוצע; רישום בארכיון: <a href="../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-01">ת01</a>.</td>
-<td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><a href="../../gateway/skill-service/skills/project-subject/SKILL.md">פתיחת הסקיל</a></td>
-</tr>
-<tr class="skill-group" style="background:#e9f0f8;border-top:3px solid #90a9c2;">
 <td dir="rtl" style="direction:rtl;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;overflow-wrap:anywhere;"><strong>‏2. עיבוד מקורות</strong><br><code>editorlm-source-processing</code></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>1,710</strong></td>
 <td dir="ltr" style="direction:ltr;text-align:right;vertical-align:top;padding:10px;border:1px solid #d7dee8;white-space:nowrap;"><strong>9,621</strong></td>
@@ -406,12 +399,6 @@
 
 ## ב. הצעות מפורטות לבדיקה — אינן הוראות ביצוע
 
-### 1. הגדרת נושא הפרויקט — `editorlm-project-subject`
-
-- בוצע; רישום בארכיון: [ת01](../Archive/Future_Plans/Skills_Corrections_For_Approval.md#fix-01).
-- **מסלול שתואר בתיעוד ארכיוני:** הסקיל מציע שיחה להגדרת הנושא, אך אינו מסביר מה לעשות כאשר המשתמש מבקש להסיק אותו ממסמך מסוים. [מסמך המוצר שבארכיון][product] מתאר קריאה או המרה מקומית מצומצמת לצורך הזה. אין להציג מסמך ארכיוני לבדו כמקור סמכות עדכני; בירור מעמד המסלול הועבר לסעיף ד7 לפני הוספת הנחיה לסקיל.
-- **קיצור:** סעיפי Respond מספר 3 ו־5 חוזרים על המעבר מאישור הנושא להצעת היקף עיבוד. לאחד אותם להוראה אחת: לאחר אישור הנושא, להציע את היקף העיבוד המדויק ולבקש רק את האישור שעדיין חסר. את חריג החוק הפטור מסיכום להעביר ליד ההוראה העוסקת בשינוי נושא, במקום לפתוח בו את פרק התגובה.
-
 ### 2. עיבוד מקורות — `editorlm-source-processing`
 
 - **הבהרה — בדיקה נוספת בעת סיכום:** גוף הסקיל, בפרק Combined summary, כבר מגביל בדיקת מקור בעת גילוי טעות או חוסר להיקף המאושר ומחייב לפרסם תיקון נתמך לפני הסתמכות עליו; הנספח החזותי, שורות 56–57, מורה להציע בדיקה נוספת ולקבל את אישורה כאשר נדרש. לרכז את ההבחנה הקיימת בין בדיקה שכבר נכללה בהיקף המאושר, חובת סקירה שטרם בוצעה והצעה אופציונלית חדשה, ולהפנות אליה משני המקומות. כך לא ייווצר אישור חוזר מצד אחד או ביצוע לא מאושר מצד אחר.
@@ -571,7 +558,6 @@
 
 **מצב המסמכים:** תיקוני הטעויות הופרדו למסמך אישור; יתר השיפורים והחלטות המדיניות נשארו כאן. 14 התיקונים המאושרים מומשו; ההצעות שנותרו במסמך זה לא מומשו. מיפוי 16 הסקילס וה־references וכיוון RTL נשמרו. אינדקסי התיעוד עודכנו בהתאם לפיצול.
 
-[subject]: <../../gateway/skill-service/skills/project-subject/SKILL.md>
 [processing]: <../../gateway/skill-service/skills/source-processing/SKILL.md>
 [corpus]: <../../gateway/skill-service/skills/corpus/SKILL.md>
 [resolve]: <../../gateway/skill-service/skills/resolve-unclear-sources/SKILL.md>

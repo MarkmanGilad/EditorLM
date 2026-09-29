@@ -255,7 +255,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | Files | Role |
 | --- | --- |
 | `AGENTS.md`, `PROJECT_MAP.md` | User-project router for Codex and the project map every skill reads first ([Chapter 4](04_Managed_Skills_and_Agent_Hosts.md)). |
-| `skills/stubs/<skill>/SKILL.md` (13) | Native activation envelopes for `corpus`, `document-review`, `draft`, `embedding`, `evidence-assessment`, `evidence-packet`, `finalize`, `medical-committee-argument`, `medical-evidence-classification`, `plan`, `project-subject`, `source-acquisition`, `source-processing`. Load complete cores, then references explicitly when required; no automatic reference inclusion. |
+| `skills/stubs/<skill>/SKILL.md` (12) | Native activation envelopes for `corpus`, `document-review`, `draft`, `embedding`, `evidence-assessment`, `evidence-packet`, `finalize`, `medical-committee-argument`, `medical-evidence-classification`, `plan`, `source-acquisition`, `source-processing`. Load complete cores, then references explicitly when required; no automatic reference inclusion. |
 | `tools/extract-source.py`, `pdf_source.py`, `docx_source.py`, `xlsx_source.py`, `xlsx_inventory_contract.py`, `pptx_source.py`, `notebook_source.py`, `html_source.py`, `office_renderer.py`, `visual_source_contract.py` | Format extraction, inventories and rendering ([Chapter 6](06_MCP_and_Local_Tools.md#managed-python-tools)). |
 | `tools/ocr-source.py`, `render-source-page.py`, `source_coverage.py`, `source_state.py`, `registry_state.py`, `project_layout.py`, `runtime_guard.py` | OCR with thresholds, page/sheet rendering, coverage publication, registry publication with identity/version contract, layout parity, exact runtime-version guard. |
 | `tools/finalize-word.py`, `docx_creation.py`, `docx_validation.py`, `finalize-document.py`, `document_validation.py`, `local_document_links.py` | Word, HTML and PDF delivery with structural validation and cross-document links. |
@@ -281,7 +281,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `release_skill.py`, `smoke_service.py`, `deployment_guard.py`, `deployment_snapshot.py`, `deployment_render.py`, `deployment_smoke.py`, `deployment_main.py` | Wording-release helper, authenticated smoke client, and the tested-but-disabled deployment controller. |
 | `Dockerfile`, `requirements.txt`, `PROTECTION.md`, `README.md` | Container build, dependencies, threat model, service contract. |
 | `manifest.json`, `workflow/WORKFLOW.md`, `shared-references/` | Closed catalog, workflow and shared reference bodies. Release versions come from the manifest; see chapter 4. |
-| `skills/<skill>/SKILL.md` (13), shared and skill-local references (8) | Whole cores; `source.resolve-unclear`, `handwriting.transcription`, `shared.source-references`, `shared.hebrew`, `evidence.medical-gaps`, `medical.topic-summary`, `medical.regulation-matching`, `finalize.docx-templates`. Exact paths and consumer declarations are in the manifest. |
+| `skills/<skill>/SKILL.md` (12), shared and skill-local references (8) | Whole cores; `source.resolve-unclear`, `handwriting.transcription`, `shared.source-references`, `shared.hebrew`, `evidence.medical-gaps`, `medical.topic-summary`, `medical.regulation-matching`, `finalize.docx-templates`. Exact paths and consumer declarations are in the manifest. |
 | `law/*.json` (6) | Server-only structured schedule dataset (ledger below). |
 | `capability-releases/**` (20) | Immutable signed release envelopes and assets (ledger below). |
 | `test_*.py` (13) | Service tests (ledger below). |
@@ -326,7 +326,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 
 ## Repository activation envelopes
 
-The development repository retains thirteen historical tracked Codex activation envelopes under `.agents/skills/`. Each has native YAML front matter describing when it applies and one operational instruction: load the complete authenticated body through `get_skill`. The repository `AGENTS.md` prohibits activating them while developing EditorLM itself.
+The development repository retains historical tracked Codex activation envelopes under `.agents/skills/`. Each has native YAML front matter describing when it applies and one operational instruction: load the complete authenticated body through `get_skill`. The repository `AGENTS.md` prohibits activating them while developing EditorLM itself.
 
 | File | Loaded workflow |
 | --- | --- |
@@ -338,13 +338,12 @@ The development repository retains thirteen historical tracked Codex activation 
 | `.agents/skills/editorlm-medical-committee-argument/SKILL.md` | Medical committee/insurance advocacy. |
 | `.agents/skills/editorlm-medical-evidence-classification/SKILL.md` | Evidence organization by impairment. |
 | `.agents/skills/editorlm-plan/SKILL.md` | Document-specific planning. |
-| `.agents/skills/editorlm-project-subject/SKILL.md` | Compact project definition. |
 | `.agents/skills/editorlm-research/SKILL.md` | Corpus-grounded research. |
 | `.agents/skills/editorlm-resolve-unclear-sources/SKILL.md` | User-assisted resolution of unreadable material. |
 | `.agents/skills/editorlm-review/SKILL.md` | Draft review and evidence verification. |
 | `.agents/skills/editorlm-source-processing/SKILL.md` | Source processing, review, summary, and continuation. |
 
-These historical repository envelopes are not the current product catalog and must not be activated for development. User-project templates under `resources/project-shell/skills/stubs/` implement the current 13-core catalog: Evidence Assessment and Document Review replace the old names, Source Acquisition replaces GitHub Projects, Research/standalone unclear-source/handwriting activation is retired. See chapter 4.
+These historical repository envelopes are not the current product catalog and must not be activated for development. User-project templates under `resources/project-shell/skills/stubs/` implement the current 12-core catalog: Evidence Assessment and Document Review replace the old names, Source Acquisition replaces GitHub Projects, Research/standalone unclear-source/handwriting activation is retired. See chapter 4.
 
 ## Exact ledgers for grouped file families
 

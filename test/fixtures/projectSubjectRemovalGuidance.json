@@ -1,0 +1,148 @@
+[
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "These stages are recommendations. Briefly offer planning before drafting unless already offered or decided for that document. Create or revise a plan only on explicit request or approval; otherwise proceed to Draft, including medical arguments, without a plan or substitute outline. Silence is not approval; approving plan creation does not approve its contents. Evidence assessments and verification reports require their own requested scope; state material evidence limitations.",
+    "after": "These stages are recommendations.\n\n- Before drafting a new document or medical argument without a planning decision, offer planning and wait. Only \"write now\" or \"without a plan\" skips it.\n- Create or revise plans only on request or acceptance.\n- If declined, draft without a substitute outline.\n- Approving plan creation does not approve its content.\n\nEvidence assessments and verification reports require their own requested scope; state material evidence limitations."
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "3. **Project Subject** — define and agree the compact direction for source processing.\n",
+    "after": ""
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "4. **Source Processing**",
+    "after": "3. **Source Processing**"
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "5. **Embedding**",
+    "after": "4. **Embedding**"
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "6. **Choose the next action**",
+    "after": "5. **Choose the next action**"
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "7. **Evidence Assessment** — offer to find material gaps for the subject/task before planning or writing.",
+    "after": "6. **Evidence Assessment** — offer to find material gaps for the task before planning or writing."
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "8. **Plan**",
+    "after": "7. **Plan**"
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "7. **Plan** — create or revise a document plan only when planning is explicitly requested or approved; ask for review of the authorized plan.",
+    "after": "7. **Plan** — create or revise a document plan; ask for review of the authorized plan."
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "9. **Draft**",
+    "after": "8. **Draft**"
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "10. **Document Review and Verification**",
+    "after": "9. **Document Review and Verification**"
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "11. **Finalize**",
+    "after": "10. **Finalize**"
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": " Approval of the Project Subject sets direction; it does not authorize processing or writing.",
+    "after": ""
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "briefly state what remains and pause writing.",
+    "after": "state what remains, with any planning offer, and pause."
+  },
+  {
+    "file": "skills/draft/SKILL.md",
+    "before": "Always briefly recommend planning before drafting, unless it has already been offered or decided for this document. Create a plan only after an explicit planning request or acceptance of that offer. A writing request, silence or lack of approval never authorizes a plan.",
+    "after": "- New document without a planning decision: offer planning and wait. Only \"write now\" or \"without a plan\" skips it.\n- Give any readiness warning in the same message.\n- Create a plan only on request or acceptance."
+  },
+  {
+    "file": "skills/draft/SKILL.md",
+    "before": "- If planning is requested or accepted, load `editorlm-plan`, create the plan, and ask for review. Permission to create a plan is separate from approval of its contents; do not call it approved until the user approves it. If the user explicitly waives review of an authorized plan, continue requested writing without claiming approval.",
+    "after": "- If planning is requested or accepted, load `editorlm-plan`, create the plan, and ask for review. If the user explicitly waives review, continue requested writing."
+  },
+  {
+    "file": "skills/draft/SKILL.md",
+    "before": "If planning is not approved, declined, or the user asks",
+    "after": "If planning is declined, or the user asks"
+  },
+  {
+    "file": "skills/draft/SKILL.md",
+    "before": "(project subject, plan, the evidence-gap document",
+    "after": "(plan, the evidence-gap document"
+  },
+  {
+    "file": "skills/plan/SKILL.md",
+    "before": "Read Project Subject and relevant corpus knowledge, and an existing the configured `Evidence gaps` path when relevant.",
+    "after": "Read relevant corpus knowledge and the configured `Evidence gaps` path when relevant."
+  },
+  {
+    "file": "skills/plan/SKILL.md",
+    "before": "If writing was already requested, continue to Draft after review or an explicit review waiver; if the user chooses to skip planning, continue writing without further plan work. Plan approval alone does not authorize drafting.",
+    "after": "If writing was requested, include readiness gaps in the plan-review request, then continue to Draft after review or waiver. If the user skips planning, return to Draft. Plan approval alone does not authorize drafting."
+  },
+  {
+    "file": "skills/source-processing/SKILL.md",
+    "before": "A Project Subject says what the project is about. Before Source Processing",
+    "after": "Before Source Processing"
+  },
+  {
+    "file": "skills/evidence-assessment/SKILL.md",
+    "before": "insufficient for the Project Subject and current task.",
+    "after": "insufficient for the current task."
+  },
+  {
+    "file": "skills/evidence-assessment/SKILL.md",
+    "before": "relevant to the Project Subject and current task:",
+    "after": "relevant to the current task:"
+  },
+  {
+    "file": "skills/evidence-assessment/SKILL.md",
+    "before": "material to the Project Subject and current task.",
+    "after": "material to the current task."
+  },
+  {
+    "file": "skills/document-review/SKILL.md",
+    "before": "against the Project Subject, existing plan and user requirements.",
+    "after": "against the existing plan and user requirements."
+  },
+  {
+    "file": "skills/medical-committee-argument/SKILL.md",
+    "before": "Apply Draft's optional-planning rule to the argument: briefly recommend planning, but create or revise a plan only when the user explicitly requests or approves planning. If planning is not approved, declined, or immediate writing is requested, write directly without a plan and without asking again. There is no mandatory medical-plan exception. For an authorized plan, use the request and located evidence, including relevant current medical artifacts when available; make the structure, committee, requested outcome and relevant period clear. Keep permission to create it separate from approval of its contents.",
+    "after": "Apply Draft's planning rule. For an authorized plan, use the request and located evidence, including relevant current medical artifacts when available; make the structure, committee, requested outcome and relevant period clear."
+  },
+  {
+    "file": "skills/medical-committee-argument/SKILL.md",
+    "before": "Project Subject or request",
+    "after": "request or plan"
+  },
+  {
+    "file": "skills/medical-evidence-classification/SKILL.md",
+    "before": "Project Subject or request",
+    "after": "request or plan"
+  },
+  {
+    "file": "skills/medical-evidence-classification/references/topic-summary.md",
+    "before": "Project Subject or request",
+    "after": "request or plan",
+    "occurrences": 3
+  },
+  {
+    "file": "shared-references/medical-regulation-matching.md",
+    "before": "Project Subject or current request",
+    "after": "request or plan"
+  }
+]

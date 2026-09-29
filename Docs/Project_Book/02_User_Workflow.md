@@ -6,15 +6,14 @@
 - [1. Install and sign in](#1-install-and-sign-in)
 - [2. Create or open a project](#2-create-or-open-a-project)
 - [3. The EditorLM panel and working with the agent](#3-the-editorlm-panel-and-working-with-the-agent)
-- [4. Define the Project Subject](#4-define-the-project-subject)
-- [5. Add sources: what happens automatically](#5-add-sources-what-happens-automatically)
-- [6. Source Processing with the agent](#6-source-processing-with-the-agent)
-- [7. Review queue and user completion](#7-review-queue-and-user-completion)
-- [8. Corpus navigation and medical documents](#8-corpus-navigation-and-medical-documents)
-- [9. Embedding approval and scope](#9-embedding-approval-and-scope)
-- [10. Evidence review](#10-evidence-review)
-- [11. Plan, draft, review and verify, finalize](#11-plan-draft-review-and-verify-finalize)
-- [12. Delivery](#12-delivery)
+- [4. Add sources: what happens automatically](#4-add-sources-what-happens-automatically)
+- [5. Source Processing with the agent](#5-source-processing-with-the-agent)
+- [6. Review queue and user completion](#6-review-queue-and-user-completion)
+- [7. Corpus navigation and medical documents](#7-corpus-navigation-and-medical-documents)
+- [8. Embedding approval and scope](#8-embedding-approval-and-scope)
+- [9. Evidence review](#9-evidence-review)
+- [10. Plan, draft, review and verify, finalize](#10-plan-draft-review-and-verify-finalize)
+- [11. Delivery](#11-delivery)
 - [Optional workflows](#optional-workflows)
 - [Approval model](#approval-model)
 - [Supported formats](#supported-formats)
@@ -26,7 +25,6 @@
 Install and sign in
   -> initialize a local folder
   -> get to know the panel and start working with the agent
-  -> define the Project Subject
   -> add sources under sources/
        -> automatic registration
        -> automatic local extraction / OCR
@@ -42,7 +40,7 @@ Install and sign in
   -> finalize and visually inspect
 ```
 
-The order is recommended. Defining the subject and adding sources are separate actions: when the direction is clear, define it first; when documents help establish the direction, add them first and then define the subject with the agent. Always briefly offer planning before drafting unless already offered or decided for the document. Create or revise a plan only after an explicit request or approval of planning. Without approval, or when the user declines or requests immediate writing, continue the requested document without a plan or substitute outline. Permission to create a plan is separate from approval of its contents. This also applies to medical arguments. A direct request for a later action is treated as the user's choice to proceed. The agent notes a material omitted prerequisite or evidence limit once and continues without creating unrequested artifacts. Two things run without the agent at all: local registration and extraction of every supported source, and refresh of an embedding scope the user has already selected. Everything that needs judgement or agent tokens waits for a recorded user decision and happens in an agent conversation.
+The order is recommended. Before a new Draft or medical argument without a planning decision, the agent offers planning once and waits unless the user asked to write now or without a plan. Any source-readiness warning is included in the same response. A plan is created only on request or acceptance, and approval to create it is separate from approval of its content. A direct request for a later action otherwise proceeds after a brief note about a material omitted recommendation. Two things run without the agent at all: local registration and extraction of every supported source, and refresh of an embedding scope the user has already selected. Everything that needs judgement or agent tokens waits for a recorded user decision and happens in an agent conversation.
 
 ## 1. Install and sign in
 
@@ -76,15 +74,14 @@ Before setup the EditorLM view handles the acknowledgements, sign-in, host and p
 - a **File registration** block with counts: source files, registered, pending registration, registration failures, no built-in converter, conflicting source names, possible files outside `sources`, excluded files;
 - footer controls: Settings (components and languages), Account (My Account, Refresh balance, Sign out or change account, and the current project's local agent/embedding token usage), Help (Getting Started).
 
-The panel is not a process manager. It does not show domain states, review queues, approvals or queue positions, does not inspect `PROJECT_SUBJECT.md`, `CORPUS_MAP.md`, plans or drafts, does not choose a stage, list source paths or show named prompts. Those are visible only through the agent (`editorlm_project_status`, `editorlm_get_source_processing_status`) and the generated corpus map. Registration errors surface as a VS Code error message. The user's main working surface remains VS Code plus Codex or Claude Code. The panel's rendering, counters and actions are described in [Chapter 5](05_VS_Code_Extension.md#the-editorlm-panel).
+The panel is not a process manager. It does not show domain states, review queues, approvals or queue positions, does not inspect `CORPUS_MAP.md`, plans or drafts, does not choose a stage, list source paths or show named prompts. Those are visible only through the agent (`editorlm_project_status`, `editorlm_get_source_processing_status`) and the generated corpus map. Registration errors surface as a VS Code error message. The user's main working surface remains VS Code plus Codex or Claude Code. The panel's rendering, counters and actions are described in [Chapter 5](05_VS_Code_Extension.md#the-editorlm-panel).
 
-## 4. Define the Project Subject
+## 4. Add sources: what happens automatically
 
 Document filenames under `work/` follow the **artifact language**, independently of the conversation language. `.editorlm/PROJECT_SETTINGS.md` lists the exact paths and per-document patterns; the Project Map uses those same paths. With Hebrew artifact language, use descriptive Hebrew document names and the mappings below. Format extensions remain unchanged; drafts and exports share a document name. English role filenames elsewhere in this book are the English-language examples, not mandatory names for Hebrew projects.
 
 | Role | Hebrew filename or pattern under `work/` |
 | --- | --- |
-| Project Subject | `נושא הפרויקט.md` |
 | Medical evidence / integrated summary | `ראיות רפואיות.md` / `סיכום רפואי.md` |
 | Evidence gaps / unclear pages | `פערי ראיות.md` / `עמודים להשלמה.md` |
 | Plan / verification | `<document-id>.תוכנית.md` / `<document-id>.אימות.md` |
@@ -92,14 +89,6 @@ Document filenames under `work/` follow the **artifact language**, independently
 
 The agent substitutes a descriptive Hebrew document or packet name for the placeholder, for example `טיעון לוועדה.תוכנית.md`, `טיעון לוועדה.md` and `טיעון לוועדה.docx`. Configuring a path does not create the document or approve its work. This contract adds no migration or automatic file renaming.
 
-
-The recommended next step is a compact `work/PROJECT_SUBJECT.md`. It records the intended output, the main question or thesis, the audience or perspective, and how the sources should support the work. Its body is one paragraph, 3–5 sentences, no more than 120 words, without headings, lists, source summaries or detailed requirements; developed requirements belong in the original sources, the plan or another working artifact, and the subject is never expanded during later steps.
-
-The agent (`editorlm-project-subject`) drafts the file as soon as the direction is clear enough, opens it and asks the user to review it; it does not ask separately whether to create it. Approval defines direction only; it approves neither agent processing nor writing.
-
-A user may skip this step. Direct processing of a named source without a subject; the agent notes the omitted direction once and continues.
-
-## 5. Add sources: what happens automatically
 
 The user copies original files into `sources/` with Windows or VS Code, at any depth and in any subfolder structure. The direct reserved subtrees `sources/starter/`, `sources/examples/`, `sources/templates/` and `sources/excluded/` are not evidence and are not registered (a same-named folder deeper in another tree is ordinary evidence). `work/` is never scanned. From the moment a supported file is saved, the following runs locally without an agent, without agent tokens and without asking the user.
 
@@ -117,11 +106,11 @@ The user copies original files into `sources/` with Windows or VS Code, at any d
 
 **Renames, moves, replacements and deletions.** A file moved or renamed anywhere under `sources/` keeps its identity, version, approvals and index rows when its bytes match uniquely. A file deleted and recreated within one minute is a content update. A source missing longer than that moves to the deleted list and becomes ineligible for search and opening from the moment it is missing; a later file with the same name but different content is a new identity. When several candidates match, or content changed after a committed deletion, the source is held as an unresolved identity—no inherited permissions, no extraction, no search—until the user decides through the agent. An extra copy of an existing source is a separate identity; the corpus map marks it `Duplicate of:`. Links in working documents identify document, version and location, so a deleted source reports itself as deleted and a superseded version offers the current document instead of silently opening the wrong page.
 
-## 6. Source Processing with the agent
+## 5. Source Processing with the agent
 
 Local extraction has already happened. Source Processing (`editorlm-source-processing`) is the agent's part: reading current canonical text, completing what the automatic step could not, then recording a concise description and completion for the approved scope.
 
-**Scope and approval.** For an unscoped request the agent proposes the smallest useful set of registered sources for the Project Subject and waits. A direct instruction to process one named source is the approval for that source only. The approval is recorded on the source record through `editorlm_update_source_record` (`fields.approval`: domains, whole-source or bounded locations, whether it is maintained on later versions, and the user's request quote) *before* the work starts, so an interrupted task resumes after a content change without asking again. A maintained approval includes recurring agent tokens only for the selected domains; it does not authorize web research, unrelated files or drafting. An approved medical task includes its selected classification; an integrated medical summary follows its own selection; an argument requires its own request.
+**Scope and approval.** For an unscoped request the agent proposes a useful set of registered sources for the current task and waits. A direct instruction to process one named source is the approval for that source only. The approval is recorded on the source record through `editorlm_update_source_record` (`fields.approval`: domains, whole-source or bounded locations, whether it is maintained on later versions, and the user's request quote) *before* the work starts, so an interrupted task resumes after a content change without asking again. A maintained approval includes recurring agent tokens only for the selected domains; it does not authorize web research, unrelated files or drafting. An approved medical task includes its selected classification; an integrated medical summary follows its own selection; an argument requires its own request.
 
 **What the agent does inside the scope.**
 
@@ -134,17 +123,17 @@ Local extraction has already happened. Source Processing (`editorlm-source-proce
 
 **Optional regulations.** The medical capability installs and registers the retained full regulations copy at `sources/regulations/DisabilityStatue.html` as a legal reference, not patient evidence. The managed copy is identified by its digest and retains its legal-reference description. Its actual canonical and index readiness are checked before retrieval; registration alone does not prove that it is indexed.
 
-## 7. Review queue and user completion
+## 6. Review queue and user completion
 
 If a page or image remains unreadable after review, readable current text stays usable but unresolved obligations remain open. Source Processing explicitly loads `source.resolve-unclear` to create or update `work/UNREADABLE_PAGES.md`, grouped by source and page, with original-page links and the text already read. The user supplies only missing text or a clearer original. The agent submits the complete page through the review tools and resumes the approved scope. User-supplied text is `user_supplied_unverified`, remains eligible for embedding and is never presented as verified. Handwriting uses the declared `handwriting.transcription` reference when needed. Neither reference has a standalone activation envelope.
 
-## 8. Corpus navigation and medical documents
+## 7. Corpus navigation and medical documents
 
 Source Processing records a concise, nonblank description; completion requires it alongside current canonical text, locations and required reviews. `CORPUS_MAP.md` links every registered source, its description, status, duplicates, review limitations, canonical text and locations. It is generated from the authoritative registry, never edited by the agent.
 
 Selected medical classification creates the configured `Medical evidence` document with separate document entries under the approved topics. The integrated `Medical summary` is created only when selected, under `medical.topic-summary`. No additional internal documents are generated. All other requested writing follows the ordinary `work/` document route.
 
-## 9. Embedding approval and scope
+## 8. Embedding approval and scope
 
 Nothing is embedded merely because a file was added or a source finished. Embedding needs a **user-selected scope**. The agent (`editorlm-embedding`) proposes exact source paths—or page/location ranges within a source—with usable canonical text; the user selects; the selection is recorded as a continuing approval before the first execution. Installation consent authorizes the service calls, not the selection of every source. Current canonical text is eligible before review completion, including unreviewed OCR; embedding never makes a source complete or closes a review.
 
@@ -154,13 +143,13 @@ Semantic search (`semantic_search_sources`) sends one focused query for embeddin
 
 When the next output is open, recommend one or more suitable choices in this order: create the requested document, or organize a medical file only if the project has the installed medical capability. The user may select several outputs. A clear request goes directly to its route; do not repeat an already resolved menu.
 
-## 10. Evidence review
+## 9. Evidence review
 
 Evidence Assessment (`editorlm-evidence-assessment`) identifies material gaps, contradictions and uncertainty before planning or writing. It checks originals, registration metadata for unprocessed candidates, and the complete review queue for the assessed scope using `item_type: all`, `status: all` and all pages of results. Pending or deferred review is not itself a missing piece of evidence; preserve prior decisions and assess whether uncertainty materially affects the requested conclusion.
 
 When material gaps exist, create or update the single `work/EVIDENCE_GAPS.md`. Keep only open gaps. Remove verified resolved entries, reporting closure in chat or `WORK_LOG.md`; never add a no-gaps entry or closure history to the gap document. With no material gaps, report in chat without creating the document. Each gap has supported references and a focused next action. Medical indexes and summaries guide navigation, but conclusions are checked against originals. Unavailable regulations lookup limits only that comparison, not the rest of the assessment; report the limitation separately from evidence gaps. External research requires permission.
 
-## 11. Plan, draft, review and verify, finalize
+## 10. Plan, draft, review and verify, finalize
 
 **Readiness.** Before writing or revising a source-grounded document, check its relevant sources. If conversion, required completion/reviews or embedding is unfinished, briefly explain what remains and pause writing. Resume after completion or an explicit instruction to write despite the unfinished steps; an ordinary writing request does not waive this gate. Reuse an explicit override for the same document and source scope, use only current valid source passages and qualify affected claims. This rule takes precedence over direct-writing and optional-stage guidance. Load `shared.source-references` before creating or changing citations, and `shared.hebrew` for Hebrew or mixed-direction Markdown.
 
@@ -172,7 +161,7 @@ When material gaps exist, create or update the single `work/EVIDENCE_GAPS.md`. K
 
 **Finalize.** `editorlm-finalize` produces the requested DOCX, PPTX, PDF or HTML from the working document, with a clean `work/<document-id>.delivery.md` where the tool requires it. Load `finalize.docx-templates` only for the DOCX template route, and relevant shared guidance explicitly. Validate structure and inspect rendered output when available; preserve originals. Open the result, report filename and folder, and ask for review. Finalization is conversion and verification, not a folder move.
 
-## 12. Delivery
+## 11. Delivery
 
 | Output | Tool | What it does |
 | --- | --- | --- |
@@ -244,7 +233,6 @@ Reading aids for review: `editorlm_get_rendered_source_page` renders a page, reg
 | --- | --- | --- |
 | Install, account and project setup | Getting Started; workflow | `installer/`, `src/ui/`, `src/project/`, `src/capabilities/` |
 | Registration, identity and automatic extraction | MCP descriptions and source status | `src/sources/sourceDiscovery.ts`, `sourceReconciliation.ts`, `basicProcessing.ts`, `automaticSourceExtraction.ts`, `sourceProcessingQueue.ts`; Python tools under `resources/project-shell/tools/` |
-| Project direction | `editorlm-project-subject` | `work/PROJECT_SUBJECT.md` |
 | Agent source processing | `editorlm-source-processing`; explicit `handwriting.transcription`, `source.resolve-unclear` | Versioned read, review, correction and coverage tools; `src/sources/visualReview.ts`, `src/tools/managedToolService.ts` |
 | Corpus navigation | `editorlm-corpus` | Source record/status APIs; `sourceRegistry.ts`, `regulationsDescription.ts`; generated corpus map |
 | Embedding and retrieval | `editorlm-embedding` | `src/embedding/`, existing `.editorlm/index.sqlite`, embedding gateway |
@@ -256,7 +244,7 @@ Reading aids for review: `editorlm_get_rendered_source_page` renders a page, reg
 | Internet acquisition | `editorlm-source-acquisition` | Host tools; `src/sources/acquisition.ts`; `fields.acquisition` in source records |
 | Session guidance | `WORKFLOW.md`, native activation envelopes | `get_project_workflow`, core-only `get_skill`, explicit `get_skill_reference`; authenticated manifest and skill store |
 
-[Chapter 4](04_Managed_Skills_and_Agent_Hosts.md) lists the 13 cores and eight references. [Chapter 5](05_VS_Code_Extension.md) and [Chapter 6](06_MCP_and_Local_Tools.md) describe desktop and tool implementation. Technical contracts live in MCP descriptions; the retired Tool Guide is not an active route.
+[Chapter 4](04_Managed_Skills_and_Agent_Hosts.md) lists the 12 cores and eight references. [Chapter 5](05_VS_Code_Extension.md) and [Chapter 6](06_MCP_and_Local_Tools.md) describe desktop and tool implementation. Technical contracts live in MCP descriptions; the retired Tool Guide is not an active route.
 
 
 ## Copilot candidate — not released

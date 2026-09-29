@@ -13,7 +13,7 @@ import { syncUserSkillEnvelopes } from "../src/project/userSkills.js";
 
 const fixture = "test/fixtures/agentHostBaseline.json";
 const timestamp = "2026-09-24T00:00:00.000Z";
-const coreSkills = ["corpus", "project-subject", "source-processing", "evidence-assessment", "embedding", "plan", "draft", "document-review", "finalize", "evidence-packet"];
+const coreSkills = ["corpus", "source-processing", "evidence-assessment", "embedding", "plan", "draft", "document-review", "finalize", "evidence-packet"];
 async function captureAssets(hosts: ("codex" | "claude-code")[]) {
   const root = await mkdtemp(join(tmpdir(), "editorlm-host-assets-"));
   try {
@@ -108,32 +108,6 @@ test("agent-host baseline preserves exact MCP results and generated asset bytes"
     await writeFile(fixture, JSON.stringify(first, null, 2) + "\n", { flag: "wx" });
   } else {
     const expected = JSON.parse(await readFile(fixture, "utf8"));
-    // Only the two approved router amendments change the frozen existing-host assets.
-    const template = await readFile("resources/project-shell/AGENTS.md", "utf8");
-    const notice = template.slice(0, template.indexOf("<!-- /editorlm-agent-connection -->") + "<!-- /editorlm-agent-connection -->".length) + "\n\n";
-    for (const assets of expected.assets) for (const [router, kind] of [["AGENTS.md", "codex"], ["CLAUDE.md", "claude"]]) {
-      const original = assets[router] ? Buffer.from(assets[router], "base64").toString("utf8") : "";
-      const amended = notice + original.replace("in Claude Code, use the available names and tool search when definitions are deferred.", "in Claude Code and other hosts, use the available names and native tool search when definitions are deferred.");
-      assets[router] = Buffer.from(amended).toString("base64");
-      assets[`.editorlm/state/${kind}-router.sha256`] = Buffer.from(createHash("sha256").update(amended).digest("hex")).toString("base64");
-    }
-    // Approved skill-delivery contract: identity text, no structured guidance, Code Mode hint.
-    for (const assets of expected.assets) {
-      const manifestPath = '.editorlm/state/managed-skill-stubs.json';
-      const manifest = JSON.parse(Buffer.from(assets[manifestPath], 'base64').toString('utf8'));
-      manifest.envelopeFormatVersion = '4';
-      for (const entry of manifest.skills) if (entry.path.startsWith('.agents/skills/')) {
-        const content = Buffer.from(assets[entry.path], 'base64').toString('utf8') + '\nIn Code Mode emit block.text from each text content block; do not print the result object.\n';
-        assets[entry.path] = Buffer.from(content).toString('base64');
-        entry.sha256 = createHash('sha256').update(content).digest('hex');
-      }
-      assets[manifestPath] = Buffer.from(JSON.stringify(manifest, null, 2) + '\n').toString('base64');
-    }
-    for (const responses of expected.mcp) {
-      for (const response of responses.slice(0, 3)) delete response.result.structuredContent;
-      responses[1].result.content[0].text = 'EditorLM skill: editorlm-draft; version: 1.2.3. This version replaces any earlier version of this skill. Use this version with get_skill_reference.\n\n' + responses[1].result.content[0].text;
-      responses[2].result.content[0].text = '## EditorLM reference: shared.source-references\n\n' + responses[2].result.content[0].text + '\n\nremaining_reference_ids: []\n';
-    }
     assert.deepEqual(first, expected);
   }
 });

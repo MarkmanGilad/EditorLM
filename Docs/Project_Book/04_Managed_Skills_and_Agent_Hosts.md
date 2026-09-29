@@ -56,7 +56,7 @@ The native envelope calls `get_skill` with the exact managed name. The result is
 
 ## Managed delivery and protection model
 
-The authenticated service retains complete bodies. Projects contain discovery envelopes only. The manifest has 13 cores, eight explicitly identified references and the workflow. Each core declares `references` as an ID-to-condition mapping, or `[]`. The top-level reference catalog specifies each ID's file and required capability. Every reference must be declared by a consumer, every declared file must exist, and unlisted reference files fail release/startup validation. There are no renamed-skill compatibility aliases or project migrations.
+The authenticated service retains complete bodies. Projects contain discovery envelopes only. The manifest has 12 cores, eight explicitly identified references and the workflow. Each core declares `references` as an ID-to-condition mapping, or `[]`. The top-level reference catalog specifies each ID's file and required capability. Every reference must be declared by a consumer, every declared file must exist, and unlisted reference files fail release/startup validation. There are no renamed-skill compatibility aliases or project migrations.
 
 `POST /v1/skills/get` serves one core. `POST /v1/skills/references/get` serves explicitly requested complete references. Public MCP arguments for references are the core `name` and ordered `reference_ids` (plus the normal optional workspace selector); agents supply no version or opaque binding token. The MCP process privately retains a successful core's version by workspace and core. Loading another core leaves existing bindings intact. A fresh process requires loading the core again. Missing or stale binding returns a recovery instruction to reload it, then retry the reference request.
 
@@ -84,7 +84,6 @@ There are 12 core capability skills and two medical capability skills. Reference
 | `editorlm-medical-committee-argument` | `medical.il-disability` | `medical.regulation-matching`, `shared.source-references` | On request, prepares a plan and waits for explicit user approval before building the argument from source evidence and relevant current medical summary/classification when available; follows the selected organization and evidence-use rules. |
 | `editorlm-medical-evidence-classification` | `medical.il-disability` | `medical.topic-summary`, `medical.regulation-matching`, `shared.source-references` | Creates MEDICAL_EVIDENCE.md in the user-selected grouping, and MEDICAL_SUMMARY.md when selected. Topic summary adds verified regulation analysis and dependencies without inferring diagnoses, percentages or entitlement. |
 | `editorlm-plan` | `editorlm.core` | `shared.source-references` | Creates the requested or pre-draft document plan, with source scope and evidence needs. |
-| `editorlm-project-subject` | `editorlm.core` | — | Defines the compact agreed Project Subject; writes it as soon as direction is sufficient. |
 | `editorlm-source-acquisition` | `editorlm.core` | — | Acquires approved documents from HTTP(S) sites, including GitHub and Colab, preserving originals and immutable provenance. |
 | `editorlm-source-processing` | `editorlm.core` | `source.resolve-unclear`, `handwriting.transcription` | Completes missing text, mandatory reviews and coverage left after automatic local conversion, within the approved scope. |
 
@@ -124,7 +123,7 @@ Precedence: `WORKFLOW.md` states that a relevant procedure under `user Skills/` 
 
 ### Managed stubs (envelopes)
 
-`resources/project-shell/skills/stubs/` contains 14 short envelopes. `replaceManagedSkillsWithEnvelopes` checks non-medical stubs against the signed core declaration, with Source Acquisition activated only when declared (`deferredCore`). The two medical envelopes are generated from the enabled signed medical declaration; declared descriptions must cover the same scope as the service bodies.
+`resources/project-shell/skills/stubs/` contains 12 short envelopes. `replaceManagedSkillsWithEnvelopes` checks non-medical stubs against the signed core declaration, with Source Acquisition activated only when declared (`deferredCore`). The two medical envelopes are generated from the enabled signed medical declaration; declared descriptions must cover the same scope as the service bodies.
 
 Each selected host gets its own native skill folder. Receipts in `.editorlm/state/managed-skill-stubs.json` use schema 2 and envelope format 3 and bind name, host, capability, release, path and hash. Refresh preserves modified/foreign content, rejects collisions and missing receipts, and retires only unchanged receipt-owned envelopes. This is normal managed-asset ownership, not a legacy-project migration. User skills remain untouched.
 

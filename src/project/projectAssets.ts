@@ -264,8 +264,6 @@ export function renderManagedAsset(content: string, layoutVersion: ProjectLayout
     .replaceAll("{{MEDICAL_SUMMARY_PATH}}", work.medicalSummary);
   const layout = layoutVersion === 2
     ? {
-        PROJECT_SUBJECT_PATH: work.subject,
-        PROJECT_SUBJECT_LINK: encodeURI(`../${work.subject}`),
         PLAN_PATH: work.plan,
         PLAN_LINK: encodeURI(`../${work.plan}`),
         VERIFICATION_PATH: work.verification,
@@ -280,8 +278,6 @@ export function renderManagedAsset(content: string, layoutVersion: ProjectLayout
         WORK_LINK: "../work/",
       }
     : {
-        PROJECT_SUBJECT_PATH: "PROJECT_SUBJECT.md",
-        PROJECT_SUBJECT_LINK: "../PROJECT_SUBJECT.md",
         PLAN_PATH: "PLAN.md",
         PLAN_LINK: "../PLAN.md",
         VERIFICATION_PATH: "VERIFICATION.md",

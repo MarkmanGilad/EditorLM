@@ -165,7 +165,7 @@ export async function upgradeProjectEditorAssociations(rootPath: string): Promis
   await writeWorkspaceSettings(rootPath, "preserve");
 }
 
-export async function upgradeProjectSubjectStartGuidance(rootPath: string): Promise<void> {
+export async function refreshManagedProjectShell(rootPath: string): Promise<void> {
   const settings = await ensureProjectSettings(rootPath);
   await refreshManagedProjectAssets(rootPath, settings.layoutVersion, { archiveLegacyRouter: true });
   await refreshManagedDocxTemplates(rootPath);

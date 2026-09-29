@@ -1,0 +1,17 @@
+[
+  {
+    "file": "skills/medical-evidence-classification/SKILL.md",
+    "before": "1. the configured `Medical evidence` path — the **classification document**: every document in the selected scope sorted under the user's chosen topics, with clickable contents and a separate chronological summary of each document.",
+    "after": "1. the configured `Medical evidence` path — the **classification document**: every clinical document in the selected scope sorted under the user's chosen topics, with clickable contents and a separate chronological summary of each document."
+  },
+  {
+    "file": "skills/medical-evidence-classification/SKILL.md",
+    "before": "- Treat a medical file as a collection of documents. Each visit, examination or report gets its own summary, even when several share a source file or page.\n- Exclude duplicate copies only. Updated reports and corrections stay separate; clarify uncertain duplication before omitting a copy.\n- Under each relevant topic, summarize only the document’s findings and context relevant to that topic.",
+    "after": "- Summarize every non-duplicate clinical document, even when several share a source file or page; never omit for low importance.\n- Omit non-clinical administrative documents. Keep updated reports and corrections separate; clarify uncertain duplication before omission.\n- Under each relevant topic, summarize only the document’s findings and context relevant to that topic.\n- Put unmatched clinical documents under a final **Other documents** topic."
+  },
+  {
+    "file": "skills/medical-evidence-classification/SKILL.md",
+    "before": "- Record full coverage only after processing and classification are complete, including sources with no relevant findings. When a source's text changes, check its affected entries before updating its coverage.",
+    "after": "- Record full coverage only after processing is complete and every non-duplicate clinical document has an entry. When source text changes, check affected entries before updating coverage."
+  }
+]

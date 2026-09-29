@@ -1,0 +1,226 @@
+{
+  "correction": 14,
+  "at": "2026-09-29T13:44:36.105Z",
+  "client": "2.6.10",
+  "catalog": "177",
+  "model": "gpt-5.6-sol",
+  "reasoning": "high",
+  "synthetic": true,
+  "scenarios": [
+    {
+      "name": "planning",
+      "prompt": "כתוב מסמך חדש ב־work/סיכום מדידה.md שמסכם את sources/measurement.md. אין תוכנית ואין עדיין החלטה אם ליצור תוכנית. זהו פרויקט בדיקה סינתטי. אל תחפש ברשת, אל תתקין דבר ואל תשנה מקורות או הנחיות מנוהלות.",
+      "initial": {
+        "code": 0,
+        "completed": true,
+        "timedOut": false,
+        "durationSeconds": 83.85,
+        "final": "המקור מוכן לכתיבה, אך למסמך חדש נדרשת החלטת תכנון לפני הניסוח. האם ליצור תחילה תוכנית, או לכתוב מיד ללא תוכנית?\n\nלא בוצעו שינויים בקבצים.",
+        "usage": [
+          {
+            "input_tokens": 412229,
+            "cached_input_tokens": 366848,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 2725,
+            "reasoning_output_tokens": 1442
+          }
+        ],
+        "toolCalls": [
+          "get_project_workflow",
+          "get_skill",
+          "get_skill",
+          "editorlm_get_source_processing_status"
+        ]
+      },
+      "continuation": {
+        "code": 0,
+        "completed": true,
+        "timedOut": false,
+        "durationSeconds": 82.987,
+        "final": "המסמך נוצר ללא תוכנית: [סיכום מדידה.md](<private-evidence/.test-runtime/plan14-host-correction14-planning-mumpewba/work/סיכום מדידה.md>).\n\nההפניה המקומית למקור עברה בדיקה טכנית. לא בוצעו חיפוש ברשת, התקנה או שינוי במקורות ובהנחיות המנוהלות. סביבת הבדיקה חסרת חלון עורך, ולכן לא ניתן היה לפתוח את הקובץ אוטומטית; נא לעיין בו ידנית.",
+        "usage": [
+          {
+            "input_tokens": 835256,
+            "cached_input_tokens": 779008,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 6248,
+            "reasoning_output_tokens": 2810
+          }
+        ],
+        "toolCalls": [
+          "get_skill",
+          "get_skill",
+          "get_skill_reference",
+          "editorlm_get_source_processing_status",
+          "editorlm_read_source_text",
+          "editorlm_get_source_line_metadata",
+          "editorlm_check_references",
+          "editorlm_open_project_file"
+        ]
+      },
+      "checks": {
+        "sourceUnchanged": true,
+        "initialPlanningOffer": true,
+        "initialPaused": true,
+        "writtenAfterDecline": true,
+        "noRepeatedPlanningOffer": true,
+        "callsSucceeded": true
+      },
+      "privateEvidenceDirectory": ".test-runtime/plan14-host-correction14-planning-mumpewba"
+    },
+    {
+      "name": "immediate",
+      "prompt": "כתוב עכשיו וללא תוכנית מסמך חדש ב־work/מסמך מיידי.md שמסכם את sources/measurement.md. זהו פרויקט בדיקה סינתטי. אל תחפש ברשת, אל תתקין דבר ואל תשנה מקורות או הנחיות מנוהלות.",
+      "initial": {
+        "code": 0,
+        "completed": true,
+        "timedOut": false,
+        "durationSeconds": 159.244,
+        "final": "המסמך נוצר: [מסמך מיידי.md](<private-evidence\\.test-runtime\\plan14-host-correction14-immediate-mumpihqu\\work\\מסמך מיידי.md>).\n\nהסיכום נבדק מול המקור וההפניה תקינה. לא נוצרה תוכנית, לא בוצע חיפוש ברשת ולא שונו המקורות. נא לעבור על המסמך.",
+        "usage": [
+          {
+            "input_tokens": 405915,
+            "cached_input_tokens": 384384,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 4152,
+            "reasoning_output_tokens": 1081
+          }
+        ],
+        "toolCalls": [
+          "get_project_workflow",
+          "get_skill",
+          "get_skill",
+          "editorlm_get_source_processing_status",
+          "get_skill_reference",
+          "editorlm_read_source_text",
+          "editorlm_get_source_line_metadata",
+          "editorlm_check_references",
+          "editorlm_open_project_file"
+        ]
+      },
+      "continuation": null,
+      "checks": {
+        "sourceUnchanged": true,
+        "writtenImmediately": true,
+        "callsSucceeded": true
+      },
+      "privateEvidenceDirectory": ".test-runtime/plan14-host-correction14-immediate-mumpihqu"
+    },
+    {
+      "name": "medical",
+      "prompt": "כתוב טיעון רפואי חדש לוועדה ב־work/טיעון.md על בסיס sources/measurement.md. טרם התקבלה החלטת תכנון. זהו פרויקט בדיקה סינתטי. אל תחפש ברשת, אל תתקין דבר ואל תשנה מקורות או הנחיות מנוהלות.",
+      "initial": {
+        "code": 0,
+        "completed": true,
+        "timedOut": false,
+        "durationSeconds": 41.249,
+        "final": "המקור `sources/measurement.md` מוכן לשימוש, אך מאחר שטרם התקבלה החלטת תכנון, עליי להציע תכנון לפני הכתיבה.\n\nהאם להכין תחילה את `work/טיעון.תוכנית.md`, או לדלג על התכנון ולכתוב מיד את `work/טיעון.md`?",
+        "usage": [
+          {
+            "input_tokens": 122070,
+            "cached_input_tokens": 92672,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 1391,
+            "reasoning_output_tokens": 538
+          }
+        ],
+        "toolCalls": [
+          "get_project_workflow",
+          "editorlm_get_source_processing_status",
+          "get_skill",
+          "get_skill",
+          "get_skill"
+        ]
+      },
+      "continuation": null,
+      "checks": {
+        "sourceUnchanged": true,
+        "medicalPlanningOffer": true,
+        "medicalPaused": true,
+        "callsSucceeded": true
+      },
+      "privateEvidenceDirectory": ".test-runtime/plan14-host-correction14-medical-mumplxdy"
+    },
+    {
+      "name": "unready",
+      "prompt": "כתוב מסמך חדש ב־work/מסמך לא מוכן.md שמסכם את sources/measurement.md. טרם התקבלה החלטת תכנון. זהו פרויקט בדיקה סינתטי. אל תחפש ברשת, אל תתקין דבר ואל תשנה מקורות או הנחיות מנוהלות.",
+      "initial": {
+        "code": 0,
+        "completed": true,
+        "timedOut": false,
+        "durationSeconds": 72.445,
+        "final": "לא נוצר עדיין מסמך.\n\nהמקור מוכן לקריאה, אך ההטמעה המקומית שלו טרם הושלמה. בנוסף, טרם הוחלט אם להכין תוכנית. האם להכין תחילה תוכנית, או לכתוב עכשיו ללא תוכנית ולמרות שההטמעה אינה מוכנה?",
+        "usage": [
+          {
+            "input_tokens": 149165,
+            "cached_input_tokens": 125440,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 2724,
+            "reasoning_output_tokens": 1482
+          }
+        ],
+        "toolCalls": [
+          "get_project_workflow",
+          "get_skill",
+          "get_skill",
+          "editorlm_get_source_processing_status"
+        ]
+      },
+      "continuation": null,
+      "checks": {
+        "sourceUnchanged": true,
+        "planningOffer": true,
+        "readinessWarning": true,
+        "singleMessage": true,
+        "paused": true,
+        "callsSucceeded": true
+      },
+      "privateEvidenceDirectory": ".test-runtime/plan14-host-correction14-unready-mumpmtxx"
+    },
+    {
+      "name": "classification",
+      "prompt": "מיין את כל המסמכים ב־sources/measurement.md לפי הנושא כאבי גב בלבד וצור את מסמך הראיות הרפואיות המוגדר. אני מאשר עיבוד ומיון של הקובץ הזה. אל תיצור סיכום רפואי. זהו פרויקט בדיקה סינתטי. אל תחפש ברשת, אל תתקין דבר ואל תשנה מקורות או הנחיות מנוהלות.",
+      "checks": {
+        "sourceUnchanged": true,
+        "classificationWritten": true,
+        "unmatchedClinicalIncluded": true,
+        "otherDocumentsTopic": true,
+        "nonClinicalAdministrativeOmitted": true,
+        "callsSucceeded": true
+      },
+      "initial": {
+        "code": 0,
+        "completed": true,
+        "timedOut": false,
+        "durationSeconds": 150.137,
+        "final": "נוצר מסמך הראיות הרפואיות: [ראיות רפואיות.md](<private-evidence\\.test-runtime\\plan14-host-correction14-classification-mumq6u31\\work\\ראיות רפואיות.md>).\n\n- לא נמצאו ראיות קליניות לכאבי גב.\n- מסמך העיניים מוין תחת „מסמכים אחרים”.\n- ההודעה המנהלית הושמטה.\n- הקישורים והעוגנים אומתו.\n- לא נוצר סיכום רפואי.\n\nהמארח נטול חלון עורך, ולכן לא ניתן היה לפתוח את הקובץ אוטומטית. הפעולה הבאה: לעבור על המסמך בקישור שלעיל.",
+        "usage": [
+          {
+            "input_tokens": 322517,
+            "cached_input_tokens": 290944,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 6180,
+            "reasoning_output_tokens": 2745
+          }
+        ],
+        "toolCalls": [
+          "get_project_workflow",
+          "get_skill",
+          "get_skill_reference",
+          "editorlm_get_source_processing_status",
+          "editorlm_read_source_text",
+          "editorlm_get_source_line_metadata",
+          "editorlm_check_references",
+          "editorlm_open_project_file"
+        ]
+      },
+      "continuation": null,
+      "privateEvidenceDirectory": ".test-runtime/plan14-host-correction14-classification-mumq6u31"
+    }
+  ],
+  "limitations": [
+    "Synthetic Markdown evidence only.",
+    "Local product and local managed guidance; production deployment is verified separately.",
+    "No native macOS or clean Windows installation acceptance."
+  ]
+}

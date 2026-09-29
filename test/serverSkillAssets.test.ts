@@ -10,17 +10,16 @@ import { initializeTestProject as initializeProject } from "./projectFixture.js"
 
 test("approved production cores and references have one canonical file and no automatic append catalog", async () => {
   const manifest = JSON.parse(await readFile("gateway/skill-service/manifest.json", "utf8"));
-  assert.equal(Object.keys(manifest.skills).length, 13);
+  assert.equal(Object.keys(manifest.skills).length, 12);
   assert.equal(Object.keys(manifest.references).length, 8);
   assert.equal(manifest.projectToolGuide, undefined);
   const specification = (await readFile("Docs/Archive/Corrections/10A_Exact_Managed_Skill_Changes.md", "utf8")).replace(/\r\n/g, "\n");
   const edits = [...specification.matchAll(/### 2\.\d+ [^\n]+\n\nTarget: `([^`]+)`\n\nBefore:\n```markdown\n([\s\S]*?)\n```\n\nAfter:\n```markdown\n([\s\S]*?)\n```/g)];
   assert.equal(edits.length, 36);
   const expectedBody = async (relative: string) => {
-    if (relative === "shared-references/medical-regulation-matching.md") {
-      return /## 3\. New shared regulation reference[\s\S]*?```markdown\n([\s\S]*?)\n```/.exec(specification)![1] + "\n";
-    }
-    let body = (await readFile(join("Docs/Archive/Corrections/06_Skill_Delivery", relative), "utf8")).replace(/\r\n/g, "\n");
+    let body = relative === "shared-references/medical-regulation-matching.md"
+      ? /## 3\. New shared regulation reference[\s\S]*?```markdown\n([\s\S]*?)\n```/.exec(specification)![1] + "\n"
+      : (await readFile(join("Docs/Archive/Corrections/06_Skill_Delivery", relative), "utf8")).replace(/\r\n/g, "\n");
     for (const [, target, before, after] of edits) if (target === `gateway/skill-service/${relative}`) {
       assert.equal(body.split(before!).length, 2, target);
       body = body.replace(before!, after!);
@@ -69,6 +68,20 @@ test("approved production cores and references have one canonical file and no au
       assert.equal(body.split(change.before).length - 1, 1, relative);
       body = body.replace(change.before, change.after);
     }
+    const subjectChanges = JSON.parse(await readFile("test/fixtures/projectSubjectRemovalGuidance.json", "utf8"));
+    const applicableSubjectChanges = subjectChanges.filter((item: { file: string }) => item.file === relative);
+    const beforeSubjectWords = (body.match(/\S+/g) ?? []).length;
+    for (const change of applicableSubjectChanges) {
+      const occurrences = change.occurrences ?? 1;
+      assert.equal(body.split(change.before).length - 1, occurrences, relative);
+      body = body.replaceAll(change.before, change.after);
+    }
+    if (applicableSubjectChanges.length > 0) assert.ok((body.match(/\S+/g) ?? []).length < beforeSubjectWords, relative);
+    const completenessChanges = JSON.parse(await readFile("test/fixtures/medicalClassificationCompletenessGuidance.json", "utf8"));
+    for (const change of completenessChanges.filter((item: { file: string }) => item.file === relative)) {
+      assert.equal(body.split(change.before).length - 1, 1, relative);
+      body = body.replace(change.before, change.after);
+    }
     if (/^skills\/[^/]+\/SKILL.md$/.test(relative)) {
       const name = Object.keys(manifest.skills).find(name => manifest.skills[name].directory === relative.split("/")[1])!;
       body = body.replace(/^name: .+$/m, `name: ${name}`);
@@ -108,7 +121,7 @@ test("project installation contains native envelopes but no complete managed bod
     const manifest = JSON.parse(await readFile(join(root, ".editorlm", "state", "managed-skill-stubs.json"), "utf8")) as {
       skills: Array<{ path: string }>;
     };
-    assert.equal(manifest.skills.length, 10);
+    assert.equal(manifest.skills.length, 9);
     for (const skill of manifest.skills) {
       const installed = await readFile(join(root, ...skill.path.split("/")), "utf8");
       assert.match(installed, /Call the MCP tool `get_skill`/);

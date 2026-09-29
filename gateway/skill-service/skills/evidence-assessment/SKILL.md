@@ -1,13 +1,13 @@
 ---
 name: editorlm-evidence-assessment
-description: Identify material evidence gaps. Use when it is necessary to determine what evidence is missing, unresolved, outdated, or insufficient for the Project Subject and current task.
+description: Identify material evidence gaps. Use when it is necessary to determine what evidence is missing, unresolved, outdated, or insufficient for the current task.
 ---
 
 # Evidence Assessment
 
 ## Purpose
 
-Identify material evidence gaps relevant to the Project Subject and current task:
+Identify material evidence gaps relevant to the current task:
 
 1. Source content left unresolved during processing.
 2. Referenced originals missing from the corpus.
@@ -37,7 +37,7 @@ For each gap, include:
 ## Gap identification rules
 
 - Find unresolved processing content through `editorlm_get_source_review_queue` (`item_type: all`, `status: all`) for each relevant source, chosen through `editorlm-corpus`; follow `nextCursor` until null.
-- Flag missing cited originals only when material to the Project Subject and current task. Apply this equally to articles, legal sources and other evidence. Do not collect incidental citations or follow every citation chain.
+- Flag missing cited originals only when material to the current task. Apply this equally to articles, legal sources and other evidence. Do not collect incidental citations or follow every citation chain.
 - Check registration and processing status before declaring an original absent. A registered but unprocessed source is unexamined, not missing.
 - Pending or deferred review is not automatically an evidence gap; assess materiality without reopening declined work.
 - Unresolved content does not establish that evidence is absent or irrelevant. Preserve that uncertainty.

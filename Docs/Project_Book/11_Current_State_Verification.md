@@ -18,7 +18,7 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-Local candidate 2.6.9 implements Correction 13: three source domains, mandatory descriptions, no internal source-summary lifecycle, and thirteen managed cores. Catalog 173 / Workflow 1.0.34 require client 2.6.9. Automated checks and seven bounded synthetic Codex scenarios passed the output-scope contract; one citation-precision finding and untested compaction/platform/production gates are disclosed in [13 verification](../Corrections/13_Implementation_Verification_HE.md). No candidate installer, production deployment or existing-project conversion was performed.
+Local candidate 2.6.10 implements Corrections 13 and 14: three source domains, mandatory descriptions, no internal source-summary lifecycle or project-direction stage, twelve managed cores, and complete per-document medical classification. Catalog 177 / Workflow 1.0.37 require client 2.6.9. The full release gate, matched candidate packaging and bounded live Codex acceptance passed; one Correction 13 citation-precision finding and untested native-platform/production gates are disclosed in the [combined verification](../Corrections/14_Implementation_Verification_HE.md). Production deployment and existing-project conversion were not performed.
 
 Earlier Correction 10 shipped in client 2.5.17 (catalog 164, workflow 1.0.27), with evidence in [10B](../Archive/Corrections/10B_Implementation_Verification.md). Its internal-summary behavior is superseded; its historical evaluation remains unchanged.
 
@@ -26,9 +26,9 @@ Earlier client 2.5.3/catalog 162 acceptance is recorded in [07 verification](../
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.6.9; local candidate only, matched installer build and live release acceptance pending |
-| Managed skill catalog | Catalog 173, workflow 1.0.34, thirteen cores and eight explicit references; minimum client 2.6.9; Tool Guide retired |
-| Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing |
+| Extension version | `package.json` = 2.6.10; matched Windows/macOS/VSIX candidates built, production promotion pending |
+| Managed skill catalog | Catalog 177, workflow 1.0.37, twelve cores and eight explicit references; minimum client 2.6.9; Tool Guide retired |
+| Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, source-acquisition, source-processing |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |
 | Registry and index contracts | Registry schema 2 (`src/shared/sourceState.ts`, `src/sources/sourceRegistry.ts`); embedding index schema 8 (`src/embedding/models.ts`) |
@@ -38,7 +38,7 @@ Earlier client 2.5.3/catalog 162 acceptance is recorded in [07 verification](../
 | Extension source | Current TypeScript sources under `src/`, compiled by `tsconfig.json`; Chapter 10 records file purposes and its original inventory snapshot |
 | Test inventory | 194 current nonignored files under `test/`, plus Python service, Deno and SQL suites; private native-host artifacts remain ignored |
 | Hosted service source | 29 account-service, 93 managed-service and 32 Supabase files in the current nonignored working tree, including the staged capability assets |
-| Project shell | `AGENTS.md`, `PROJECT_MAP.md`, thirteen native skill stubs and the managed tools under `resources/project-shell/tools/` |
+| Project shell | `AGENTS.md`, `PROJECT_MAP.md`, twelve native skill stubs and the managed tools under `resources/project-shell/tools/` |
 | Documentation | Twelve book chapters plus `00_README.md` in English and Hebrew; `Docs/Future_Plans/`; the two temporary plans; `Docs/Archive/`; `Docs/Repository_Context.md` |
 
 ## Requirement matrix
@@ -167,7 +167,6 @@ Stage numbers are historical labels; they never appear in user-facing text, skil
 | --- | --- | --- |
 | 1 | Project Setup | Extension foundation, compact layout, Explorer hiding, account gate, `.gitignore` merge, initialization-only panel, VSIX packaging. |
 | 1A | Project File Visibility Toggle | Delivered, then superseded by Stage 21 (managed paths hidden); archived. |
-| 2 | Project Subject | Compact `work/PROJECT_SUBJECT.md` definition and subject-directed processing gate; the application does not detect the stage. |
 | 3 | Add Sources | Native `sources/` folder watched; no upload, move or workflow direction. |
 | 4 | Source Registration and Status | Automatic local registration, SHA-256 fingerprints, readable-text validation, processing log, placement alerts; no AI. |
 | 5 | Processing Readable Text Sources | Agent-led processing of an approved scope with descriptions and one combined summary per source. |

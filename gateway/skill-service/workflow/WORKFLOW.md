@@ -9,31 +9,37 @@ Apply to all EditorLM-managed project work.
 
 ## Default stages
 
-These stages are recommendations. Briefly offer planning before drafting unless already offered or decided for that document. Create or revise a plan only on explicit request or approval; otherwise proceed to Draft, including medical arguments, without a plan or substitute outline. Silence is not approval; approving plan creation does not approve its contents. Evidence assessments and verification reports require their own requested scope; state material evidence limitations.
+These stages are recommendations.
+
+- Before drafting a new document or medical argument without a planning decision, offer planning and wait. Only "write now" or "without a plan" skips it.
+- Create or revise plans only on request or acceptance.
+- If declined, draft without a substitute outline.
+- Approving plan creation does not approve its content.
+
+Evidence assessments and verification reports require their own requested scope; state material evidence limitations.
 
 1. **Add Sources** — EditorLM registers originals under `sources/`. Preserve originals; starters, examples, and templates are protected inputs, not evidence.
 2. **Convert (automatic)** — EditorLM queues local extraction or OCR for supported registered sources needing it; direct-text sources need none. Start or recover conversion through EditorLM only for missing current results or recoverable failures. Conversion does not approve agent review or completion.
-3. **Project Subject** — define and agree the compact direction for source processing.
-4. **Source Processing** — use conversion results to complete missing text, reviews and coverage, including vision, within approved scope.
+3. **Source Processing** — use conversion results to complete missing text, reviews and coverage, including vision, within approved scope.
 
-5. **Embedding** — select a useful completed or valid source scope for local semantic retrieval.
-6. **Choose the next action** — present these choices in this order when the user has not already selected the work:
+4. **Embedding** — select a useful completed or valid source scope for local semantic retrieval.
+5. **Choose the next action** — present these choices in this order when the user has not already selected the work:
    1. **Create a document** — establish the output; recommend Evidence Assessment before Plan and Draft.
    2. **Organize a medical file** — offer only if `.editorlm/PROJECT_MAP.md` lists installed `medical.il-disability`, not merely medical sources. Use Medical Evidence Classification with the chosen grouping.
 
    Recommend suitable options in this order; users may select several. Continue clear requests without repeating choices. Record each approved scope and maintenance through its owning skill and tool contract. Combined requests authorize named outputs; resume matching approvals without asking again.
-7. **Evidence Assessment** — offer to find material gaps for the subject/task before planning or writing.
-8. **Plan** — create or revise a document plan only when planning is explicitly requested or approved; ask for review of the authorized plan.
-9. **Draft** — write or revise the requested user-facing document.
-10. **Document Review and Verification** — review quality and verify claims against sources within requested scope.
-11. **Finalize** — produce and verify the requested delivery format.
+6. **Evidence Assessment** — offer to find material gaps for the task before planning or writing.
+7. **Plan** — create or revise a document plan; ask for review of the authorized plan.
+8. **Draft** — write or revise the requested user-facing document.
+9. **Document Review and Verification** — review quality and verify claims against sources within requested scope.
+10. **Finalize** — produce and verify the requested delivery format.
 
 ## Shared rules
 
 - Use available skills/references. Missing guidance or unexpected tasks do not alone block approved work: use tools and judgment, state material limits, ask for concrete decisions/permissions only. Preserve sources, managed-tool boundaries and truthful verification; missing instructions do not imply missing capabilities.
 - Read source text and read or write managed state only through EditorLM MCP tools. Use normal file tools for Corpus Map. Never run or edit managed scripts directly, call the gateway directly, or access internal managed state directly.
 - If a read is truncated, retrieve the missing content needed for the task in bounded ranges before treating that scope as read.
-- Approval must be explicit; never infer it from artifacts, status, indexes or embedding. It covers only the recorded domains and sources. A changed scope requires a new approved mapping. Approval of the Project Subject sets direction; it does not authorize processing or writing.
+- Approval must be explicit; never infer it from artifacts, status, indexes or embedding. It covers only the recorded domains and sources. A changed scope requires a new approved mapping.
 - Load `editorlm-corpus` for navigation/state, or original links without an active skill declaring `shared.source-references`.
 - Answer source questions in chat. Before cited findings, load `editorlm-corpus` and its `shared.source-references` via `get_skill_reference`. Only on request, save question, findings, source links and open points in `work/<NAME>.md`.
 - Within approval, the agent chooses organization, parallel steps and sub-agents.
@@ -41,7 +47,7 @@ These stages are recommendations. Briefly offer planning before drafting unless 
 - A procedure in a user skill takes precedence unless it conflicts with source protection, truthful verification, or external-action rules.
 - Embedding requires explicit source selection. Separate copies need separate recorded approval even for identical text. Installation consent permits embedding and semantic-query services; it does not select all sources.
 - A selected scope stays selected: EditorLM re-embeds it on change without new approval.
-- **Writing readiness:** Before creating or revising a source-grounded document, check its relevant sources. If conversion, required completion/reviews or embedding is unfinished, briefly state what remains and pause writing. Continue only after completion or an explicit instruction to write despite those unfinished steps; an ordinary writing request is not an override. Reuse an explicit override for the same document and source scope. This rule takes precedence over direct-writing and optional-stage guidance. With an override, use only current passages with valid original locations and qualify affected claims. Verification and embedding eligibility remain separate.
+- **Writing readiness:** Before creating or revising a source-grounded document, check its relevant sources. If conversion, required completion/reviews or embedding is unfinished, state what remains, with any planning offer, and pause. Continue only after completion or an explicit instruction to write despite those unfinished steps; an ordinary writing request is not an override. Reuse an explicit override for the same document and source scope. This rule takes precedence over direct-writing and optional-stage guidance. With an override, use only current passages with valid original locations and qualify affected claims. Verification and embedding eligibility remain separate.
 - Assess gaps against the requested claim. Continue supported work; qualify affected claims. Unknown content is not automatically irrelevant. Never invent evidence or unperformed completion/verification.
 - Find evidence via Corpus Map, text search and semantic retrieval in selected scope. Return to sources for missing detail, unchecked quotations, doubtful/conflicting content or requested verification. Preserve qualifications and scope.
 - Originals remain evidence. Semantic retrieval only locates passages. Read sources through managed canonical-text/page-rendering tools, not host reads of `sources/`. `editorlm_read_source_text` returns numbered lines.

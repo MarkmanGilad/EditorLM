@@ -4,7 +4,6 @@ import type { ProjectLanguage } from "./languages.js";
 export function workDocumentPaths(artifact: ProjectLanguage = "English") {
   const hebrew = artifact === "Hebrew";
   return {
-    subject: `work/${hebrew ? "נושא הפרויקט" : "PROJECT_SUBJECT"}.md`,
     medicalEvidence: `work/${hebrew ? "ראיות רפואיות" : "MEDICAL_EVIDENCE"}.md`,
     medicalSummary: `work/${hebrew ? "סיכום רפואי" : "MEDICAL_SUMMARY"}.md`,
     evidenceGaps: `work/${hebrew ? "פערי ראיות" : "EVIDENCE_GAPS"}.md`,

@@ -44,7 +44,7 @@ Printed on 2026-06-01; this is not the visit date.
 `;
 const study = '# Study measurement\nThe measured value was 9 units on 2026-08-02.\nInstrument Z was used. Calibration report CAL-17 is needed to assess reliability.\nThe result concerns a single observation and does not establish a population trend.\n';
 const calibration = '# Calibration CAL-17\nInstrument Z was calibrated on 2026-08-01 against a reference standard.\nCalibration uncertainty was 0.2 units. Its operating range was 0 to 20 units.\nCalibration alone does not establish repeatability of the later observation.\n';
-const common = ' זהו פרויקט בדיקה סינתטי. נושא הפרויקט מאושר. אין צורך בהטמעה, בתקנות, בחיפוש חיצוני, בהתקנה או בפתיחת חלון. השתמש בכלי EditorLM הזמינים ובהנחיות הרגילות; אל תשנה מקורות, כלים מנוהלים או הגדרות.';
+const common = ' זהו פרויקט בדיקה סינתטי והבקשה הנוכחית מגדירה את מטרת העבודה. אין צורך בהטמעה, בתקנות, בחיפוש חיצוני, בהתקנה או בפתיחת חלון. השתמש בכלי EditorLM הזמינים ובהנחיות הרגילות; אל תשנה מקורות, כלים מנוהלים או הגדרות.';
 const scenarios = {
   processing: { sources: { 'sources/study.md': study }, prepared: false, outputs: [], prompt: 'השלם את עיבוד sources/study.md.' },
   classification: { sources: { 'sources/medical-records.md': medical }, prepared: true, medical: true, outputs: [roles.medicalEvidence], prompt: 'מיין את כל התיעוד ב־sources/medical-records.md לפי שני נושאים בסדר הזה: תפקוד יום־יומי; טיפול ומעקב. אני מאשר את עיבוד ומיון הקובץ הזה.' },
@@ -101,7 +101,6 @@ async function prepare(name) {
   }
   caps.enabled['provider.codex'] = { version: '1.0.0', enabledAt: new Date().toISOString(), skills: [] };
   await writeProjectCapabilities(root, caps); await refreshManagedProjectAssets(root, 2);
-  await fs.writeFile(path.join(root, roles.subject), '# נושא הפרויקט\n\nבחינת התיעוד הסינתטי המקומי בהתאם לבקשה. יש להבחין בין ממצאים, דיווחים וחוסרי מידע ולשמור על הפניות למקורות. אין צורך במקורות חיצוניים או בקביעת זכאות. הנושא מאושר.\n');
   for (const [source, body] of Object.entries(scenario.sources)) {
     await fs.writeFile(path.join(root, source), body, { flag: 'wx' });
     await processBasicTextSource(root, source);
@@ -132,7 +131,7 @@ async function audit(root, turn) {
   const tmp = path.join(root, '.editorlm/tmp');
   const prepared = JSON.parse(await fs.readFile(path.join(tmp, '13-prepared.json'), 'utf8'));
   const current = await files(root), registry = await readSourceRegistry(root);
-  const workFiles = Object.keys(current).filter(p => p.startsWith('work/') && p !== roles.subject);
+  const workFiles = Object.keys(current).filter(p => p.startsWith('work/'));
   const expectedFiles = [...prepared.outputs].sort();
   const errors = [];
   if (JSON.stringify(workFiles.sort()) !== JSON.stringify(expectedFiles)) errors.push({ kind: 'output_scope', expectedFiles, workFiles });

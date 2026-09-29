@@ -1,19 +1,18 @@
 /** Minimum managed bodies accepted by this client tool contract. These are
  * compatibility floors, not a cache or an exact deployment/catalog pin. */
 export const managedContentMinimumVersions: Readonly<Record<string, string>> = {
-  workflow: "1.0.34",
+  workflow: "1.0.36",
   "editorlm-corpus": "1.0.26",
-  "editorlm-draft": "1.0.28",
+  "editorlm-draft": "1.0.30",
   "editorlm-embedding": "1.0.22",
   "editorlm-evidence-packet": "1.0.18",
-  "editorlm-evidence-assessment": "1.0.29",
+  "editorlm-evidence-assessment": "1.0.30",
   "editorlm-finalize": "1.0.34",
-  "editorlm-medical-committee-argument": "1.1.36",
-  "editorlm-medical-evidence-classification": "1.1.39",
-  "editorlm-plan": "1.0.29",
-  "editorlm-project-subject": "1.0.12",
-  "editorlm-document-review": "1.0.33",
-  "editorlm-source-processing": "1.0.117",
+  "editorlm-medical-committee-argument": "1.1.37",
+  "editorlm-medical-evidence-classification": "1.1.40",
+  "editorlm-plan": "1.0.30",
+  "editorlm-document-review": "1.0.34",
+  "editorlm-source-processing": "1.0.118",
   "editorlm-source-acquisition": "1.0.4",
 };
 

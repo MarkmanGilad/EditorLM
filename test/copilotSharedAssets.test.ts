@@ -8,7 +8,7 @@ import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 import { refreshManagedProjectAssets } from "../src/project/projectAssets.js";
 import { connectionNoticeFromRouter } from "../src/project/agentConnectionNotice.js";
 
-const core = ["corpus", "project-subject", "source-processing", "evidence-assessment", "embedding", "plan", "draft", "document-review", "finalize", "evidence-packet"];
+const core = ["corpus", "source-processing", "evidence-assessment", "embedding", "plan", "draft", "document-review", "finalize", "evidence-packet"];
 const enabled = {
   "editorlm.core": { version: "1.4.0", enabledAt: "2026-09-26T00:00:00Z", skills: core.map(name => ({ name: `editorlm-${name}`, description: name })) },
   "medical.il-disability": { version: "1.4.0", enabledAt: "2026-09-26T00:00:00Z", skills: [{ name: "editorlm-medical-evidence-classification", description: "Medical test" }] },

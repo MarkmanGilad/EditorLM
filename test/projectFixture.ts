@@ -5,7 +5,7 @@ import { initializeProject } from "../src/project/projectInitializer.js";
 import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 
 const coreSkills = [
-  "corpus", "project-subject", "source-processing", "evidence-assessment",
+  "corpus", "source-processing", "evidence-assessment",
   "embedding", "plan", "draft", "document-review", "finalize", "evidence-packet",
 ];
 

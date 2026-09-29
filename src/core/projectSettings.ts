@@ -26,7 +26,6 @@ export function buildProjectSettingsMarkdown(settings: EditorLmProjectSettings):
         excluded: "sources/excluded/",
       }
     : {
-        subject: "PROJECT_SUBJECT.md",
         plan: "PLAN.md",
         verification: "VERIFICATION.md",
         work: "draft/ and deliverables/",
@@ -55,7 +54,6 @@ ${workFilenameRule(settings.artifact)}
 
 ## Configured paths
 
-- Project Subject: \`${paths.subject}\`
 - Plan: \`${paths.plan}\`
 - Verification: \`${paths.verification}\`
 - Medical evidence: \`${workDocumentPaths(settings.artifact).medicalEvidence}\`
@@ -106,7 +104,7 @@ export function updateProjectLanguageSettings(content: string, selection: Pick<E
     const oldPaths = workDocumentPaths(previous.artifact);
     const newPaths = workDocumentPaths(next.artifact);
     const labels: Record<keyof typeof oldPaths, string> = {
-      subject: "Project Subject", plan: "Plan", verification: "Verification",
+      plan: "Plan", verification: "Verification",
       medicalEvidence: "Medical evidence", medicalSummary: "Medical summary",
       evidenceGaps: "Evidence gaps", unreadablePages: "Unclear source pages",
       contents: "Packet contents", delivery: "Delivery intermediate",

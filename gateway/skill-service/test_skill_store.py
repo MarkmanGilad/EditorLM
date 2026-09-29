@@ -21,8 +21,9 @@ class SkillStoreTests(unittest.TestCase):
         self.assertEqual(len(edits), 36)
         def expected(relative):
             if relative == "shared-references/medical-regulation-matching.md":
-                return re.search(r"## 3\. New shared regulation reference.*?```markdown\n(.*?)\n```", specification, re.S)[1] + "\n"
-            body = (self.proposal / relative).read_text(encoding="utf-8")
+                body = re.search(r"## 3\. New shared regulation reference.*?```markdown\n(.*?)\n```", specification, re.S)[1] + "\n"
+            else:
+                body = (self.proposal / relative).read_text(encoding="utf-8")
             for target, before, after in edits:
                 if target == "gateway/skill-service/" + relative:
                     self.assertEqual(body.count(before), 1, target)
@@ -73,6 +74,20 @@ class SkillStoreTests(unittest.TestCase):
                 if change["file"] == relative:
                     self.assertEqual(body.count(change["before"]), 1, relative)
                     body = body.replace(change["before"], change["after"])
+            subject_changes = json.loads((ROOT.parents[1] / "test/fixtures/projectSubjectRemovalGuidance.json").read_text(encoding="utf-8"))
+            applicable_subject_changes = [change for change in subject_changes if change["file"] == relative]
+            before_subject_words = len(body.split())
+            for change in applicable_subject_changes:
+                occurrences = change.get("occurrences", 1)
+                self.assertEqual(body.count(change["before"]), occurrences, relative)
+                body = body.replace(change["before"], change["after"])
+            if applicable_subject_changes:
+                self.assertLess(len(body.split()), before_subject_words, relative)
+            completeness = json.loads((ROOT.parents[1] / "test/fixtures/medicalClassificationCompletenessGuidance.json").read_text(encoding="utf-8"))
+            for change in completeness:
+                if change["file"] == relative:
+                    self.assertEqual(body.count(change["before"]), 1, relative)
+                    body = body.replace(change["before"], change["after"])
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"
@@ -85,7 +100,7 @@ class SkillStoreTests(unittest.TestCase):
     def test_catalog_exactly_covers_production_cores_and_references(self):
         cores = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")}
         self.assertEqual(cores, {record["directory"] for record in self.store.manifest["skills"].values()})
-        self.assertEqual(len(cores), 13)
+        self.assertEqual(len(cores), 12)
         self.assertEqual(len(self.store.manifest["references"]), 8)
         self.store.validate_catalog()
         self.assertNotIn("projectToolGuide", self.store.manifest)
@@ -93,7 +108,7 @@ class SkillStoreTests(unittest.TestCase):
         self.assertFalse(list((ROOT / "skills/source-processing/references").glob("*.md")))
 
     def test_retired_names_and_traversal_do_not_resolve(self):
-        for name in ["editorlm-research", "editorlm-review", "editorlm-evidence-review", "editorlm-github-projects",
+        for name in ["editorlm-research", "editorlm-review", "editorlm-evidence-review", "editorlm-github-projects", "editorlm-project-subject",
                      "editorlm-resolve-unclear-sources", "editorlm-handwriting-transcription", "../../manifest.json"]:
             with self.assertRaises(KeyError):
                 self.store.load(name)
@@ -149,7 +164,7 @@ class SkillStoreTests(unittest.TestCase):
         for name, record in self.store.manifest["skills"].items():
             relative = f"{record['directory']}/SKILL.md"
             expected = (self.proposal / "bootstrap/skills" / relative).read_text(encoding="utf-8")
-            if record['directory'] in ('source-processing', 'medical-evidence-classification', 'medical-committee-argument'):
+            if record['directory'] in ('evidence-assessment', 'source-processing', 'medical-evidence-classification', 'medical-committee-argument'):
                 description = re.search(r'^description: .+$', self.store.load(name).body, re.M)[0]
                 expected = re.sub(r'^description: .+$', lambda match: description, expected, flags=re.M)
             self.assertEqual((shell / "skills/stubs" / relative).read_text(encoding="utf-8"), expected)

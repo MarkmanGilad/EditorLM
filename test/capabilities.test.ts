@@ -114,7 +114,7 @@ test("package builder keeps optional law and executable code out of core and pro
     assert.equal(releases.length, 5);
     const core = releases.find(release => release.id === "editorlm.core")!;
     assert.equal(core.assets.length, 0);
-    assert.equal(core.components[0].config?.skills?.length, 11);
+    assert.equal(core.components[0].config?.skills?.length, 10);
     assert.ok(core.components[0].config?.skills?.some(skill => skill.name === "editorlm-source-acquisition"));
     assert.equal(core.minimumClientVersion, "2.6.9");
     assert.ok(core.components[0].config?.skills?.every(skill => !skill.name.startsWith("editorlm-medical-")));
@@ -150,7 +150,7 @@ test("Source Acquisition packaging requires its service body and all consumers r
       const releases = buildPackages(fixture, join(root, minimum), "test-key", "3.0.0") as CapabilityRelease[];
       const core = releases.find(item => item.id === "editorlm.core")!;
       assert.equal(core.minimumClientVersion, minimum === "2.1.11" ? "2.2.8" : minimum);
-      assert.equal(core.components[0].config?.skills?.length, 11);
+      assert.equal(core.components[0].config?.skills?.length, 10);
       assert.ok(core.components[0].config?.skills?.some(skill => skill.name === "editorlm-source-acquisition"));
     }
     Object.assign(manifest, { minimumClientVersion: "4.0.0", projectWorkflow: { minimumClientVersion: "7.0.0" } });

@@ -30,7 +30,7 @@ import {
   refreshProjectMap,
   restoreEditorLmWorkflowDefaults,
   upgradeProjectEditorAssociations,
-  upgradeProjectSubjectStartGuidance,
+  refreshManagedProjectShell,
 } from "./project/projectInitializer.js";
 import {
   applyProjectFileVisibility,
@@ -302,7 +302,7 @@ export function activate(context: vscode.ExtensionContext): void {
       .then(async (initialized) => {
         if (!initialized) return;
         await migrateProjectMapName(existingRoot.fsPath);
-        await upgradeProjectSubjectStartGuidance(existingRoot.fsPath);
+        await refreshManagedProjectShell(existingRoot.fsPath);
         await upgradeProjectEditorAssociations(existingRoot.fsPath);
         await ensureCleanProjectFileVisibility(existingRoot);
         await processExistingBasicTextSources(existingRoot.fsPath, sourceReconciliation.registrationOptions);

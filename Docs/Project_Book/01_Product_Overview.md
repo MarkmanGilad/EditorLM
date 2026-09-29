@@ -57,7 +57,7 @@ Later users are professionals with evidence-heavy files: lawyers preparing plead
 - **Local conversion is EditorLM's; understanding is the agent's.** Deterministic local extraction (PDF, DOCX, PPTX, XLSX, HTML, RTF, CSV, notebooks, images through OCR) runs automatically without an agent. Judgement—visual review of doubtful pages, corrections and descriptions—is done by the agent within a scope the user approved.
 - **Usable before verified.** As soon as current canonical text exists, a source can be read, quoted, summarized, embedded and searched. Usable is a rule, not a stage; it is never presented as "completed" or "verified", and a mandatory review stays open until it is actually performed.
 - **Guidance is optional.** The writing path is deliberately short—**Plan, Draft, Review and Verify, Finalize**—and Review and source verification are one action. Each skill stays compact, the agent asks only the questions needed for a material decision, and the user may always use the agent freely. A direct request for a later step is the user's choice to proceed; the agent notes the omitted recommendation once and continues.
-- **Context matters.** The Project Subject directs the agent's source processing and requested writing; originals remain the evidence.
+- **Context matters.** The current request and any applicable document plan direct the work; originals remain the evidence.
 - **Approvals are recorded, not inferred.** Anything that consumes agent work or embedding budget on the user's behalf—completion scopes and embedding selection—rests on a recorded user decision with its request quote. Approvals that include maintenance follow the source through later versions so the user is not asked twice for the same scope.
 - **Concise replies and one next action.** Agent replies are minimal by default and every reply in an initialized project ends with one clear next action. Internal stage numbers never appear in user-facing text; the user-facing vocabulary is *source processing*, *local source conversion*, *visual description* and *embedding*.
 - **Three-column working surface.** Explorer (with the EditorLM section below the native file tree), the document editor, and the agent chat on the right. EditorLM never adds controls to the agent's own view.
@@ -71,7 +71,7 @@ NotebookLM is a notebook-oriented hosted research experience centered on uploadi
 | --- | --- | --- |
 | Primary workspace | A local VS Code project and normal files | A hosted notebook/application |
 | Writing model | A staged, agentic document-development workflow | Primarily source Q&A and generated outputs |
-| Intermediate work | Explicit files for Project Subject, plans, drafts, reviews, and delivery | Mostly application-managed state |
+| Intermediate work | Explicit files for plans, drafts, reviews, and delivery | Mostly application-managed state |
 | File handling | Direct access to the user's local project tree | Sources are generally imported or uploaded into the service |
 | Semantic index | SQLite index and vectors stored locally | Service-managed index |
 | Agent | The user's existing Codex or Claude Code account | The application's own model experience |
@@ -82,7 +82,7 @@ EditorLM's advantage is therefore not merely privacy. Local files make large, ev
 
 ## A worked example
 
-A lawyer places eighty judgments under `sources/`. EditorLM registers them and extracts their text locally while the lawyer is still copying files. With the agent, the lawyer writes a four-sentence Project Subject: a response to a pending motion, the position to defend, the audience.
+A lawyer places eighty judgments under `sources/`. EditorLM registers them and extracts their text locally while the lawyer is still copying files. The lawyer asks the agent to prepare a response to a pending motion, stating the position to defend and the audience.
 
 The lawyer says: *"Prepare a plan for a response to the motion; do not draft yet."* The agent proposes the smallest useful set of judgments to complete, the lawyer approves, the agent reviews the doubtful scanned pages, records a concise description of each judgment, and proposes which sources to embed. The lawyer approves the embedding scope; from then on those judgments stay indexed automatically when they change. The agent writes `work/response.PLAN.md`.
 
@@ -99,7 +99,6 @@ A project passes through named states. They are not a forced linear sequence: th
 | EditorLM account active | Passwordless e-mail sign-in completed; the free grant of 2,000,000 embedding tokens is posted. |
 | Initialized project | The layout, native skill envelopes, host routers, managed tools and hidden state exist. |
 | Sources ready | Supported files under `sources/` are registered and their canonical text is extracted locally. |
-| Subject ready | `work/PROJECT_SUBJECT.md` exists and the user has reviewed it. |
 | Processed source scope | The agent completed the approved completion scope; the user selected an embedding scope. |
 | Research and writing | Evidence review, plan, draft, review and verify, finalize. |
 
@@ -174,7 +173,6 @@ Every artifact a project can hold, and when it appears:
 | --- | --- | --- |
 | Source registry (schema 2) | `.editorlm/state/source-registry.json` | Always; one per project; identities, versions, domain states, approvals, descriptions |
 | Corpus map | `.editorlm/knowledge/corpus/CORPUS_MAP.md` | Generated from the registry after every saved change |
-| Project Subject | `work/PROJECT_SUBJECT.md` | When the user defines the direction with the agent |
 | Canonical text and location map | `.editorlm/processed/<slug>--<12hex>/parsed-text.txt`, `location-map.json` | Automatically, for every source that needs conversion or OCR |
 | Semantic index | `.editorlm/index.sqlite` | For the user-selected embedding scope |
 | Evidence assessment | `work/EVIDENCE_GAPS.md` | When assessment finds material open gaps; remove resolved entries |

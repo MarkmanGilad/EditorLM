@@ -14,7 +14,6 @@ const directoryMappings = [
   ["deliverables", "work"],
 ] as const;
 const fileMappings = [
-  ["PROJECT_SUBJECT.md", "work/PROJECT_SUBJECT.md"],
   ["PLAN.md", "work/PLAN.md"],
   ["VERIFICATION.md", "work/VERIFICATION.md"],
 ] as const;

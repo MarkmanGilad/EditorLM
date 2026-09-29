@@ -3,7 +3,7 @@
 ## 1. Purpose and output
 
 - When the user selects this output, create or update the configured `Medical summary` path: an integrated medical summary of each topic in the parent document, the configured `Medical evidence` path.
-- Keep the parent's topic division and order. Summarize the evidence, missing evidence and proposed examinations under each topic. Add relevant regulations only when the Project Subject or request includes statutory assessment.
+- Keep the parent's topic division and order. Summarize the evidence, missing evidence and proposed examinations under each topic. Add relevant regulations only when the request or plan includes statutory assessment.
 
 ## 2. Document structure
 
@@ -16,7 +16,7 @@
 | Content | What to include |
 | --- | --- |
 | Medical summary | An integrated account of the condition, course, tests, measurements, treatment and response, function, contrary evidence and uncertainty. Summarize across documents instead of repeating their individual entries. |
-| Relevant regulations | When the Project Subject or request includes statutory assessment, identify the matching provision, link to its original wording and compare its conditions and severity levels with the evidence. |
+| Relevant regulations | When the request or plan includes statutory assessment, identify the matching provision, link to its original wording and compare its conditions and severity levels with the evidence. |
 | Related impairments and provisions | State dependencies, alternatives or restrictions on combining provisions, including any dependence on another impairment's assessed percentage. Explain the effect on this topic and link to the related discussion within this summary. |
 | Missing evidence | The material finding or document that is missing, why it matters and the provision it relates to when applicable. Distinguish a missing report from an examination not performed. |
 | Proposed examinations | Targeted examinations that could clarify severity and support full recognition of the documented impairments; explain what each would establish. Distinguish explicit regulatory requirements from medical recommendations. |
@@ -26,7 +26,7 @@ Omit inapplicable fields. Attribute documented diagnoses and previously determin
 
 ## 4. Regulation lookup
 
-When the Project Subject or request includes statutory assessment, load `medical.regulation-matching` through the declaring Medical Evidence Classification core and follow it. Keep the parent's topic grouping and order; use this summary's actual topic anchors for related-topic links.
+When the request or plan includes statutory assessment, load `medical.regulation-matching` through the declaring Medical Evidence Classification core and follow it. Keep the parent's topic grouping and order; use this summary's actual topic anchors for related-topic links.
 
 ## 5. Writing and updates
 

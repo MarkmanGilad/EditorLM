@@ -1,6 +1,6 @@
 # Medical regulation matching
 
-Use when the Project Subject or current request includes statutory assessment. Apply the procedure to the current document and its requested grouping.
+Use when the request or plan includes statutory assessment. Apply the procedure to the current document and its requested grouping.
 
 ## Provision lookup
 

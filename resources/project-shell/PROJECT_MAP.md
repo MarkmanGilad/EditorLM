@@ -1,8 +1,7 @@
 # Project Map
 
-## Project direction
+## Project configuration
 
-- [Project Subject]({{PROJECT_SUBJECT_LINK}}) — compact directional context for source processing.
 - [Project settings](PROJECT_SETTINGS.md) — conversation language, artifact language, and layout compatibility values.
 
 ## Sources and processed knowledge

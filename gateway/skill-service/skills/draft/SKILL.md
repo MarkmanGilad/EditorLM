@@ -11,10 +11,12 @@ Write the document as Markdown at `work/<document-id>.md` with a descriptive nam
 
 ## Offer planning before writing
 
-Always briefly recommend planning before drafting, unless it has already been offered or decided for this document. Create a plan only after an explicit planning request or acceptance of that offer. A writing request, silence or lack of approval never authorizes a plan.
+- New document without a planning decision: offer planning and wait. Only "write now" or "without a plan" skips it.
+- Give any readiness warning in the same message.
+- Create a plan only on request or acceptance.
 
-- If planning is requested or accepted, load `editorlm-plan`, create the plan, and ask for review. Permission to create a plan is separate from approval of its contents; do not call it approved until the user approves it. If the user explicitly waives review of an authorized plan, continue requested writing without claiming approval.
-- If planning is not approved, declined, or the user asks to write now or without a plan, continue the requested document directly. Do not load Plan or create a plan file, substitute outline, or hidden working plan. Do not ask again after a decision to skip planning.
+- If planning is requested or accepted, load `editorlm-plan`, create the plan, and ask for review. If the user explicitly waives review, continue requested writing.
+- If planning is declined, or the user asks to write now or without a plan, continue the requested document directly. Do not load Plan or create a plan file, substitute outline, or hidden working plan. Do not ask again after a decision to skip planning.
 - If a relevant plan already exists, read it as context. Follow the current request; an unapproved plan does not block direct writing or authorize plan changes. Revise a plan only when requested or approved. Ask a focused question only for a material unresolved writing decision.
 
 ## Find supporting material
@@ -23,7 +25,7 @@ Always briefly recommend planning before drafting, unless it has already been of
 - Read a starter or example from `sources/` only when the user chose it; preserve the requested structure and style, and never copy its content or cite it as evidence.
 - Load `editorlm-corpus`. Use the registered sources and descriptions in `.editorlm/knowledge/corpus/CORPUS_MAP.md` to locate relevant canonical passages through the managed source tools.
 - Read what the requested part needs, not every source.
-- Existing `work/` documents (project subject, plan, the evidence-gap document, medical documents such as the medical classification document and the integrated medical summary, research answers, any other) organize evidence already found and point to its sources; cite the original passage, not the work document.
+- Existing `work/` documents (plan, the evidence-gap document, medical documents such as the medical classification document and the integrated medical summary, research answers, any other) organize evidence already found and point to its sources; cite the original passage, not the work document.
 - Read canonical text in bounded ranges suited to the evidence needed for the requested part.
 - `semantic_search_sources` may be used on the indexed scope; finding nothing does not prove that evidence is absent.
 - Exact quotations require checked wording and source locations; search results alone do not support claims.
