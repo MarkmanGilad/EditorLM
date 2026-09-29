@@ -28,7 +28,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   elements.set("close-page", new Element("close-page"));
   for (const id of ["project-folder-step", "project-folder-title", "folder-error", "open-project", "folder-back"]) elements.set(id, new Element(id));
   elements.get("project-folder-step")!.hidden = true;
-  for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section", "background-note"]) elements.set(id, new Element(id));
+  for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "failure-banner", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section", "background-note"]) elements.set(id, new Element(id));
   const inputs = ["provider.codex", "provider.claude-code", "provider.github-copilot"].map(value => { const el = new Element(); el.value = value; el.type = "checkbox"; return el; });
   const repair = Object.assign(new Element(), { dataset: { action: "repair" } });
   const listeners: Record<string, (event: any) => void> = {};
@@ -211,10 +211,23 @@ test("setup shows one stage at a time, keeps consent visible and hides technical
   assert.equal(page.messages.at(-1).action, "close");
   page.receive({ state: "failed", error: "Please try again", details: "Local backup retained" });
   assert.equal(page.elements.get("choices")!.hidden, true, "Retry applies the saved transaction, not edited checkboxes");
+  assert.equal(page.elements.get("failure-banner")!.hidden, false);
   assert.equal(page.elements.get("status")!.textContent, "Please try again");
   assert.equal(page.elements.get("diagnostics")!.textContent, "Local backup retained");
+  page.receive({ state: "completed" });
+  assert.equal(page.elements.get("failure-banner")!.hidden, true);
   page.receive({ state: "unexpected-internal-state" });
   assert.equal(page.elements.get("status")!.textContent, "Working…");
+});
+
+test("setup failure is announced in a prominent red alert in both languages", () => {
+  for (const [locale, text] of [["en", "Installation failed and did not finish"], ["he", "ההתקנה נכשלה ולא הושלמה"]] as const) {
+    const page = render({ revision: `failure-${locale}`, ids: ["provider.codex"] }, undefined, locale);
+    assert.match(page.html, new RegExp(`<p id="failure-banner" class="failure-banner" role="alert" aria-live="assertive" hidden>[^<]*${text}`));
+    assert.match(page.html, /\.failure-banner\{color:var\(--vscode-errorForeground,#f14c4c\);border:2px solid currentColor/);
+    page.receive({ state: "failed", error: "Setup failed" });
+    assert.equal(page.elements.get("failure-banner")!.hidden, false);
+  }
 });
 
 test("real transaction cancellation reaches the webview before any project or host state exists", async () => {

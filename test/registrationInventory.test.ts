@@ -9,7 +9,7 @@ import { updateOwnedCodexRegistration } from "../src/integrations/codexMcpOwners
 import { persistClaudeMcpRegistration } from "../src/integrations/claudeMcpRegistration.js";
 import { claudeMcpRegistration } from "../src/integrations/claudeMcpConfig.js";
 import { recordAgentReadiness, readAgentReadiness } from "../src/core/agentReadiness.js";
-import { acquireOwnedFileLock } from "../src/shared/ownedFileLock.js";
+import { acquireOwnedFileLock, removeOwnedFileLock } from "../src/shared/ownedFileLock.js";
 
 test("1.4.0 inventory can be read and upgraded without losing old registrations or touching their files", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-legacy-inventory-"));
@@ -76,6 +76,24 @@ test("registration locks recover dead owners but never steal a live lock", async
     const recoveredOwnerless = await acquireOwnedFileLock(target, "stale-ownerless");
     await recoveredOwnerless.release();
   } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("registration lock cleanup retries transient sharing violations", async () => {
+  let attempts = 0;
+  const waits: number[] = [];
+  await removeOwnedFileLock("locked", async () => {
+    attempts++;
+    if (attempts < 3) throw Object.assign(new Error("temporarily busy"), { code: "EBUSY" });
+  }, async milliseconds => { waits.push(milliseconds); });
+  assert.equal(attempts, 3);
+  assert.deepEqual(waits, [25, 50]);
+
+  await removeOwnedFileLock("already-gone", async () => {
+    throw Object.assign(new Error("missing"), { code: "ENOENT" });
+  }, async () => {});
+  await assert.rejects(removeOwnedFileLock("denied", async () => {
+    throw Object.assign(new Error("not retryable"), { code: "EINVAL" });
+  }, async () => {}), /not retryable/);
 });
 
 test("uninstall identity survives an extension version path change", async () => {
