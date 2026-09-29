@@ -641,3 +641,19 @@ Includes the concurrent-session PDF fixes and bundled Markdown editor 3.3.8: ide
 ### Published 2.6.8 — hidden Codex project settings
 
 The project clean view now hides `.codex/` alongside the other host and EditorLM support directories. New project settings include the exclusion, and startup applies it to initialized existing projects without changing the user's unrelated `files.exclude` entries. The source, regression test and both book editions were updated. The full release gate passed 963 tests with four conditional skips; an earlier attempt using the system Python stopped on three missing-`tiktoken` environment failures, then the unchanged suite passed in the existing verified release environment. The shared VSIX passed isolated module and tokenizer/WASM checks, and the macOS archive passed integrity, executable-mode and shared-VSIX identity checks; native macOS execution remains untested. Authenticated promotion verified live catalog 172 and dataset 1.0.1, then published the matched Windows/macOS/VSIX set to the private [v2.6.8 release](https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.6.8). The VSIX was installed and verified as `editorlm.editorlm@2.6.8` in the local EditorLM profile. Receipt: `release/verified-2.6.8.json`. Superseded 2.6.7 installer binaries and duplicate candidate copies were removed locally; historical receipts remain.
+
+### Published 2.6.10 — source descriptions and request-led writing
+
+Corrections 13–14 remove internal source summaries and Project Subject, retain mandatory source descriptions, combine the planning offer with any readiness warning, and preserve every clinical document in medical classification. The unchanged matched installer candidates passed the recorded full gate (951 passed, one optional skip, no failures); publication additionally passed 23 focused capability/installer tests, signature and asset checks, and Windows plus both Mac architecture resolution.
+
+The initial publication gate correctly rejected the historical signed core declaration. Six immutable 2.3.3 capability packages now match the bundled skills and require client 2.6.10; historical signed bytes remain unchanged. PR #12 passed both workflows, merged as `52f48c24143dcd707f9077cd61dfbfb2cc9f7a98`, and Render automatically deployed that exact commit to Live after main CI passed. The database publication added only six release rows; it did not change account entitlements or schemas. The retained release inventory was updated without changing the historical baseline release set.
+
+Authenticated promotion from an isolated Windows development host verified catalog 177, dataset 1.0.1 and the complete signed 2.3.3 declarations. VSIX isolated loading/tokenizer checks, Windows EXE version, macOS integrity/executable modes/shared VSIX and all GitHub asset hashes passed. The matched set is published in the private [v2.6.10 release](https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.6.10). Receipt: `release/verified-2.6.10.json`, verified at 2026-09-29T15:08:54.846Z.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `editorlm-2.6.10.vsix` | 19,936,577 | `9644ca0e2b02fa9fea95bcd99426243ef4fd972ff4eb25900756b9af63147aa9` |
+| `EditorLM-Setup-2.6.10.exe` | 32,482,172 | `b5368c0cf8b25db49c6ec6e22cef0edb40707b291e8d5c0130692c351c37635c` |
+| `EditorLM-Setup-2.6.10-macOS.zip` | 32,549,630 | `6d4f755d56681075972c116c066fc898091d83b856c1ce2b726f63aa205a2344` |
+
+Superseded 2.6.8 local installer binaries were removed after publication; historical receipts and capability packages remain. Native clean Windows installation, native macOS execution, and installation of this VSIX into the owner’s working profile were not performed in this release turn.
