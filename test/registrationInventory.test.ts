@@ -120,6 +120,32 @@ test("Claude registration adopts only an identical entry and reports missing own
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test("Claude recovery clears interrupted pre-MCP intents and permits registration retry", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-claude-interrupted-"));
+  try {
+    const inventory = join(root, "inventory"), project = join(root, "project");
+    await fs.mkdir(project);
+    const entry: RegistrationEntry = { host: "claude-code", owner: "profile", project, extensionPath: join(root, "extension") };
+    const registration = claudeMcpRegistration(process.execPath, join(root, "server.js"), join(root, "bridges"), project);
+    await assert.rejects(trackRegistration(entry, async () => { throw Error("guidance interrupted before MCP"); }, inventory));
+    assert.equal((await listTrackedRegistrations(inventory)).length, 1);
+    await removeTrackedRegistration(entry.host, entry.owner, inventory);
+    assert.equal((await listTrackedRegistrations(inventory)).length, 0);
+    await assert.rejects(fs.access(join(project, ".mcp.json")), { code: "ENOENT" });
+    await trackRegistration(entry, () => persistClaudeMcpRegistration(project, registration), inventory);
+    // Simulate cleanup completing before the inventory commit, then retry it.
+    await persistClaudeMcpRegistration(project);
+    await removeTrackedRegistration(entry.host, entry.owner, inventory);
+    assert.equal((await listTrackedRegistrations(inventory)).length, 0);
+    await trackRegistration(entry, async () => {}, inventory);
+    const foreign = '{"mcpServers":{"editorlm":{"command":"user-server"}}}';
+    await fs.writeFile(join(project, ".mcp.json"), foreign);
+    await assert.rejects(removeTrackedRegistration(entry.host, entry.owner, inventory), /claude_mcp_not_owned/);
+    assert.equal((await listTrackedRegistrations(inventory)).length, 1);
+    assert.equal(await fs.readFile(join(project, ".mcp.json"), "utf8"), foreign);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("standalone cleanup preserves another installation's leases and unrelated configuration", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-uninstall-"));
   try {

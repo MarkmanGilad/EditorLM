@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { ClaudeMcpRegistration, removeClaudeMcpConfig, updateClaudeMcpConfig } from "./claudeMcpConfig.js";
+import { ClaudeMcpRegistration, hasClaudeMcpRegistration, removeClaudeMcpConfig, updateClaudeMcpConfig } from "./claudeMcpConfig.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
 import { writeLocalError, localErrorLogNotice } from "../shared/localErrorLog.js";
@@ -69,7 +69,10 @@ async function persistRegistration(projectRoot: string, registration?: ClaudeMcp
       next = updated.content;
       ownedHash = updated.ownedHash;
     } else {
-      if (!receipt.ownedHash) return { status: "not-owned" };
+      // An interrupted setup may have tracked its cleanup intent before writing
+      // any MCP entry. Likewise, a previous cleanup may already have removed it.
+      // Preserve a present unowned entry, but do not block recovery on absence.
+      if (!receipt.ownedHash) return { status: hasClaudeMcpRegistration(original) ? "not-owned" : "removed" };
       next = original === undefined ? undefined : removeClaudeMcpConfig(original, receipt.ownedHash);
     }
     // A reload with unchanged owned registration needs no receipt/config replacement.

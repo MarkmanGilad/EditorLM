@@ -35,9 +35,34 @@ test("Claude persisted ownership preserves unrelated configuration and rejects u
     await assert.rejects(persistClaudeMcpRegistration(root), /collision/);
     assert.deepEqual(JSON.parse(await readFile(path, "utf8")), edited);
     await writeFile(path, installed);
-    await persistClaudeMcpRegistration(root);
+    assert.equal((await persistClaudeMcpRegistration(root)).status, "removed");
     assert.deepEqual(JSON.parse(await readFile(path, "utf8")), original);
-    await persistClaudeMcpRegistration(root);
+    assert.equal((await persistClaudeMcpRegistration(root)).status, "removed");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Claude cleanup without a receipt succeeds only when the registration is absent", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-claude-absent-"));
+  try {
+    const path = join(root, ".mcp.json");
+    assert.equal((await persistClaudeMcpRegistration(root)).status, "removed");
+    await assert.rejects(stat(path), { code: "ENOENT" });
+    for (const content of ['{}', '{"mcpServers":{"other":{"command":"keep"}},"custom":true}']) {
+      await writeFile(path, content);
+      assert.equal((await persistClaudeMcpRegistration(root)).status, "removed");
+      assert.equal(await readFile(path, "utf8"), content);
+    }
+    for (const entry of [{ command: "user-server" }, null]) {
+      const content = JSON.stringify({ mcpServers: { editorlm: entry } });
+      await writeFile(path, content);
+      assert.equal((await persistClaudeMcpRegistration(root)).status, "not-owned");
+      assert.equal(await readFile(path, "utf8"), content);
+    }
+    for (const content of ['{broken', '{"mcpServers":[]}', '[]']) {
+      await writeFile(path, content);
+      await assert.rejects(persistClaudeMcpRegistration(root));
+      assert.equal(await readFile(path, "utf8"), content);
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

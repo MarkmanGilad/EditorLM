@@ -26,6 +26,12 @@ function parse(content: string): Record<string, unknown> {
   return config;
 }
 
+/** Presence is not ownership; validate the file before treating cleanup as a no-op. */
+export function hasClaudeMcpRegistration(content: string | undefined): boolean {
+  if (content === undefined) return false;
+  return Object.hasOwn((parse(content).mcpServers as Record<string, unknown> | undefined) ?? {}, "editorlm");
+}
+
 /** Ownership is an external EditorLM receipt, never inferred from the server name. */
 export function updateClaudeMcpConfig(content: string | undefined, registration: ClaudeMcpRegistration, previousOwnedHash?: string): { content: string; ownedHash: string } {
   const config = content === undefined ? {} : parse(content);
