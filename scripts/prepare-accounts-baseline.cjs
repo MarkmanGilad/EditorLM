@@ -15,7 +15,7 @@ const RELEASES = Object.freeze([
   'editorlm.core', 'medical.il-disability', 'ocr.fra', 'provider.claude-code', 'provider.codex',
 ]);
 const VERSION = '1.4.0'; // Preserve the historical baseline and one-time reset contract.
-const REVIEWED_VERSIONS = Object.freeze(['1.4.0', '2.1.0', '2.2.0', '2.3.1']);
+const REVIEWED_VERSIONS = Object.freeze(['1.4.0', '2.1.0', '2.2.0', '2.3.1', '2.3.3']);
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const same = (left, right) => JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
@@ -80,14 +80,15 @@ async function prepareBaseline(root = path.resolve(__dirname, '..')) {
   if (!same(await fs.readdir(releaseRoot), [...RELEASES, supplementalId])) throw Error('baseline_release_inventory_changed');
   const inputs = [], reviewedInputs = [], releases = [];
   // Verify the new provider as retained inventory only; never add it to the historical baseline/reset.
-  if (!same(await fs.readdir(path.join(releaseRoot, supplementalId)), ['2.3.2'])) throw Error('baseline_release_inventory_changed');
-  const supplementalDirectory = path.join(releaseRoot, supplementalId, '2.3.2');
-  const supplementalEnvelope = JSON.parse(await fs.readFile(path.join(supplementalDirectory, 'envelope.json'), 'utf8'));
-  // The historical client decoder intentionally knows only its original hosts.
-  // Pin the entire independently verified signed envelope, not just its self-reported payload hash.
-  // Any change requires review; never feed this provider into historical publication SQL.
-  if (sha256(JSON.stringify(supplementalEnvelope)) !== '57a24d1906f83761804c9f4f68156946550e40fd9ee5156e84d05a0d1f85e5ef') {
-    throw Error('baseline_supplemental_release_changed');
+  if (!same(await fs.readdir(path.join(releaseRoot, supplementalId)), ['2.3.2', '2.3.3'])) throw Error('baseline_release_inventory_changed');
+  // Pin retained provider envelopes; neither enters the historical publication SQL.
+  for (const [version, expected] of Object.entries({
+    '2.3.2': '57a24d1906f83761804c9f4f68156946550e40fd9ee5156e84d05a0d1f85e5ef',
+    '2.3.3': 'f0c9827bec8858d80a998f869beeef77ac6760679a69407967b572d066631c18',
+  })) {
+    const directory = path.join(releaseRoot, supplementalId, version);
+    const envelope = JSON.parse(await fs.readFile(path.join(directory, 'envelope.json'), 'utf8'));
+    if (sha256(JSON.stringify(envelope)) !== expected) throw Error('baseline_supplemental_release_changed');
   }
   for (const id of RELEASES) {
     if (!same(await fs.readdir(path.join(releaseRoot, id)), REVIEWED_VERSIONS)) throw Error('baseline_release_inventory_changed');
