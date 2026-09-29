@@ -29,6 +29,7 @@ export interface CapabilityServiceOptions {
   gateway: Pick<CapabilityGatewayClient, "catalog" | "resolve" | "authorize" | "asset">;
   tessdata: string;
   confirm(plan: ResolvedCapabilities, setup?: CapabilitySetupSelection): Promise<boolean>;
+  requiresConfirmation?(plan: ResolvedCapabilities): Promise<boolean>;
   confirmChange(action: string, ids: string[]): Promise<boolean>;
   installHost(host: AgentHost): Promise<void>;
   /** Active local configuration/runtime check; never an assistant session observation. */

@@ -125,6 +125,10 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       const runtime = join(editorLmApplicationDataRoot(), "EditorLM", "runtime", "ocr", "tesseract-5.5.3");
       await verifyOcrLanguage(join(runtime, ...(process.platform === "win32" ? ["tesseract.exe"] : ["bin", "tesseract"])), join(runtime, "tessdata"), language);
     },
+    requiresConfirmation: async plan => {
+      const hosts = plan.releases.flatMap(release => release.components.flatMap(component => component.type === "provider" && component.config?.host ? [component.config.host] : []));
+      return (await missingHostConsent(hosts)).length > 0;
+    },
     confirm: async plan => {
       const locale = getInterfaceLocale();
       const hosts = plan.releases.flatMap(release => release.components.flatMap(component => component.type === "provider" && component.config?.host ? [component.config.host] : []));

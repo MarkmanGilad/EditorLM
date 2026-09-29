@@ -13,6 +13,42 @@ const release: CapabilityRelease = { schemaVersion: 1, keyId: "test", id: "packa
   minimumClientVersion: "1.4.0", defaultLocale: "en", locales: { en: { title: "Test", description: "Test" } },
   targets: [{ os: "win32", arch: "x64" }], dependencies: [], components: [{ type: "managed-data", handlerVersion: 1 }], assets: [] };
 
+test("retry requests fresh confirmation for missing acknowledgements despite an unchanged plan", async () => {
+  for (const accept of [true, false]) {
+    const root = await mkdtemp(join(tmpdir(), "editorlm-renew-consent-"));
+    let confirmations = 0, applications = 0, missing = false, fail = true;
+    let decide!: (value: boolean) => void;
+    const decision = new Promise<boolean>(resolve => { decide = resolve; });
+    const options = { root, scope: "fixture",
+      confirm: async () => { confirmations++; return confirmations === 1 ? true : decision; },
+      requiresConfirmation: async () => missing,
+      gateway: { resolve: async () => ({ releases: [release], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+      handlers: new Map([["managed-data@1", { validate: async () => {}, apply: async () => { applications++; if (fail) throw Error("interrupted"); return {}; } }]]) };
+    try {
+      const manager = new CapabilityManager(options);
+      const operation = await manager.install([{ id: release.id }], "fresh-consent");
+      const failed = await manager.settled(operation.operationId);
+      assert.equal(failed.state, "failed");
+      assert.ok(failed.approvalDigest);
+      // Existing approval is reused while acknowledgements remain present.
+      await manager.resume(operation.operationId);
+      await manager.settled(operation.operationId);
+      assert.equal(confirmations, 1);
+      assert.equal(applications, 2);
+      fail = false; missing = true;
+      const restarted = new CapabilityManager(options);
+      assert.equal((await restarted.resume(operation.operationId)).state, "awaiting_confirmation");
+      // No apply may occur before the fresh trusted-UI decision resolves.
+      await new Promise(resolve => setTimeout(resolve, 25));
+      assert.equal(confirmations, 2);
+      assert.equal(applications, 2);
+      decide(accept);
+      assert.equal((await restarted.settled(operation.operationId)).state, accept ? "completed" : "cancelled");
+      assert.equal(applications, accept ? 3 : 2);
+    } finally { decide(false); await rm(root, { recursive: true, force: true }); }
+  }
+});
+
 test("retry preserves the original actionable failure when recovery still cannot finish", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-retry-diagnostic-"));
   const manager = new CapabilityManager({ root, scope: "fixture", confirm: async () => true,

@@ -65,6 +65,8 @@ export class CapabilityManager {
     };
     handlers: ReadonlyMap<string, CapabilityInstallHandler>;
     confirm(plan: ResolvedCapabilities, setup?: CapabilitySetupSelection): Promise<boolean>;
+    /** Saved plan approval cannot replace missing current host acknowledgements. */
+    requiresConfirmation?(plan: ResolvedCapabilities): Promise<boolean>;
     validateBeforeApply?(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void>;
     beforeApply?(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void>;
     afterApply?(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void>;
@@ -307,7 +309,7 @@ export class CapabilityManager {
         }
       }
       const approvalDigest = digest({ plan, setup: operation.setup, mode: operation.mode });
-      if (operation.approvalDigest !== approvalDigest && !await this.options.confirm(plan, operation.setup)) {
+      if ((operation.approvalDigest !== approvalDigest || await this.options.requiresConfirmation?.(plan)) && !await this.options.confirm(plan, operation.setup)) {
         operation.state = "cancelled";
         await this.save(operation);
         return;
