@@ -7,7 +7,7 @@ export interface ManagedSourceIdentity {
   sha256: string;
 }
 
-/** Signed managed-source identity supplies navigation metadata, never summary permission. */
+/** Signed managed-source identity supplies navigation metadata. */
 export function applyManagedSourceDescription(record: RegistryRecord, identity: ManagedSourceIdentity): boolean {
   if (identity.packageId !== "medical.il-disability" || identity.sha256 !== record.sourceSha256) return false;
   const before = JSON.stringify([record.managedSourceIdentity, record.navigation]);

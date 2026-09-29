@@ -17,7 +17,7 @@ test("each host selection generates independent core stubs without medical asset
       await writeProjectCapabilities(root, state);
       await initializeProject(root, { conversation: "Hebrew", artifact: "French" });
       for (const host of hosts) {
-        assert.equal((await fs.readdir(join(root, host === "codex" ? ".agents" : ".claude", "skills"))).length, 11);
+        assert.equal((await fs.readdir(join(root, host === "codex" ? ".agents" : ".claude", "skills"))).length, 10);
         await fs.access(join(root, host === "codex" ? "AGENTS.md" : "CLAUDE.md"));
         const router = await fs.readFile(join(root, host === "codex" ? "AGENTS.md" : "CLAUDE.md"), "utf8");
         const discovery = router.indexOf("Before the first EditorLM call, discover its available tools");
@@ -38,7 +38,7 @@ test("each host selection generates independent core stubs without medical asset
       await assert.rejects(fs.access(join(root, ".editorlm", "law")));
       const manifest = JSON.parse(await fs.readFile(join(root, ".editorlm/state/managed-skill-stubs.json"), "utf8"));
       assert.equal(manifest.schemaVersion, 2);
-      assert.equal(manifest.skills.length, 11 * hosts.length);
+      assert.equal(manifest.skills.length, 10 * hosts.length);
       assert.ok(manifest.skills.every((skill: any) => skill.packageId === "editorlm.core" && hosts.includes(skill.host)));
       const settings = await readProjectSettings(root);
       assert.equal(settings?.conversation, "Hebrew");
@@ -66,7 +66,7 @@ test("optional stubs retire only owned files and preserve user additions", async
 });
 
 function coreSkills() {
-  return ["corpus", "project-subject", "source-processing", "source-summary", "evidence-assessment", "embedding", "plan", "draft", "document-review", "finalize", "evidence-packet"]
+  return ["corpus", "project-subject", "source-processing", "evidence-assessment", "embedding", "plan", "draft", "document-review", "finalize", "evidence-packet"]
     .map(name => ({ name: `editorlm-${name}`, description: `Test declaration for ${name}.` }));
 }
 

@@ -10,7 +10,7 @@ const exec = promisify(execFile);
 const { initializeTestProject } = require('../out/test/projectFixture.js');
 const { getVisualReview } = require('../out/src/sources/visualReview.js');
 const { ManagedToolService } = require('../out/src/tools/managedToolService.js');
-const { readSourceRegistry, currentSourceVersion, sourceSummaryDirectory, updateSourceNavigation } = require('../out/src/sources/sourceRegistry.js');
+const { readSourceRegistry, currentSourceVersion, updateSourceNavigation } = require('../out/src/sources/sourceRegistry.js');
 const { loadEmbeddableSources } = require('../out/src/embedding/projectCorpus.js');
 
 (async () => {
@@ -126,11 +126,8 @@ with zipfile.ZipFile(p,'w',zipfile.ZIP_DEFLATED) as z:
     ] });
   assert.equal(coverage.coverageComplete, true);
   const completed = (await readSourceRegistry(root)).sources[source];
-  const folder = sourceSummaryDirectory(source), summary = folder + '/GENERAL_SUMMARY.md';
-  await fs.mkdir(path.join(root, folder), { recursive: true });
-  await fs.writeFile(path.join(root, summary), `# Controlled workbook\n\nEvidence contains Alpha=12 and Beta=7 and the matching bar chart. D2 stores 0.25 and displays 25%, with a comment about units. E2 stores =D2*2 with deliberately inconsistent cached result 0.875; no recalculation or currency is asserted. Three independent images read SHARED EVIDENCE. Hidden evidence contains HIDDEN EVIDENCE and 99; its A1 display is clipped, and its original hidden state is retained. The passive fixture hyperlink was not fetched or used as evidence. [L1-L${completed.lastProcessed.lineCount}]\n`);
   await updateSourceNavigation(root, source, await currentSourceVersion(root, source, completed), {
-    description: 'Controlled XLSX visual and stored-value acceptance fixture', context: 'general', generalSummaryPath: summary, complete: true });
+    description: 'Controlled XLSX visual and stored-value acceptance fixture', complete: true });
   const corpus = await loadEmbeddableSources(root, [source]);
   assert.equal(corpus.length, 1);
   assert.match(corpus[0].text, /0\.875/); assert.match(corpus[0].text, /25%/); assert.match(corpus[0].text, /A stored fraction/);

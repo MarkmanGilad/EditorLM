@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { readProjectCapabilitiesOptional, medicalCapabilityId } from "./projectState.js";
 import { verifyCapabilityRelease } from "./signatures.js";
 import { readBuildTrust } from "./trust.js";
-import type { ManagedSourceIdentity } from "../sources/summaryPolicy.js";
+import type { ManagedSourceIdentity } from "../sources/regulationsDescription.js";
 
 export interface SourceRegistrationOptions { capabilityCacheRoot: string; extensionRoot: string }
 

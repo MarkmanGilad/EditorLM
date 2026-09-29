@@ -5,8 +5,8 @@ import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
 import { readSourceRegistry } from "./sourceRegistry.js";
 import { enqueueSourceProcessingRequest, registeredProcessingRequest, sourceOcrLanguages } from "./sourceProcessingRequests.js";
 
-/** Registration runs first. This only records local extraction needs; review,
- * summaries and paid embedding remain with their existing owners. */
+/** Registration runs first. This only records local extraction needs; review
+ * and paid embedding remain with their existing owners. */
 export async function enqueueAutomaticSourceExtraction(root: string): Promise<number> {
   const layout = await readProjectLayoutVersion(root);
   const registry = await readSourceRegistry(root);

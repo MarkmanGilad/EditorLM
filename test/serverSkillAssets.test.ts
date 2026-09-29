@@ -10,7 +10,7 @@ import { initializeTestProject as initializeProject } from "./projectFixture.js"
 
 test("approved production cores and references have one canonical file and no automatic append catalog", async () => {
   const manifest = JSON.parse(await readFile("gateway/skill-service/manifest.json", "utf8"));
-  assert.equal(Object.keys(manifest.skills).length, 14);
+  assert.equal(Object.keys(manifest.skills).length, 13);
   assert.equal(Object.keys(manifest.references).length, 8);
   assert.equal(manifest.projectToolGuide, undefined);
   const specification = (await readFile("Docs/Archive/Corrections/10A_Exact_Managed_Skill_Changes.md", "utf8")).replace(/\r\n/g, "\n");
@@ -58,6 +58,17 @@ test("approved production cores and references have one canonical file and no au
         body = body.replace(change.before, change.after);
       }
     }
+    const removalChanges = JSON.parse(await readFile("test/fixtures/internalSourceRemovalGuidance.json", "utf8"));
+    for (const change of removalChanges.filter((item: { file: string }) => item.file === relative)) {
+      assert.equal(body.split(change.before).length - 1, 1, relative);
+      assert.ok((change.after.match(/\S+/g) ?? []).length <= (change.before.match(/\S+/g) ?? []).length, relative);
+      body = body.replace(change.before, change.after);
+    }
+    const readinessChanges = JSON.parse(await readFile("test/fixtures/writingReadinessGuidance.json", "utf8"));
+    for (const change of readinessChanges.filter((item: { file: string }) => item.file === relative)) {
+      assert.equal(body.split(change.before).length - 1, 1, relative);
+      body = body.replace(change.before, change.after);
+    }
     if (/^skills\/[^/]+\/SKILL.md$/.test(relative)) {
       const name = Object.keys(manifest.skills).find(name => manifest.skills[name].directory === relative.split("/")[1])!;
       body = body.replace(/^name: .+$/m, `name: ${name}`);
@@ -97,7 +108,7 @@ test("project installation contains native envelopes but no complete managed bod
     const manifest = JSON.parse(await readFile(join(root, ".editorlm", "state", "managed-skill-stubs.json"), "utf8")) as {
       skills: Array<{ path: string }>;
     };
-    assert.equal(manifest.skills.length, 11);
+    assert.equal(manifest.skills.length, 10);
     for (const skill of manifest.skills) {
       const installed = await readFile(join(root, ...skill.path.split("/")), "utf8");
       assert.match(installed, /Call the MCP tool `get_skill`/);

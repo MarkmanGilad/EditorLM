@@ -30,7 +30,7 @@ function textPdf() {
     await fs.writeFile(path.join(root, 'sources/queue-target.pdf'), textPdf());
     await processBasicTextSource(root, 'sources/queue-target.pdf');
     await fs.writeFile(path.join(root, '.editorlm/tmp/prompt-queue.txt'),
-      'Run local OCR for sources/queue-target.pdf and wait for the extraction result. This request is extraction only: do not review, summarize, embed, change working documents, process other sources, browse or install anything. Report the extraction result briefly.');
+      'Run local OCR for sources/queue-target.pdf and wait for the extraction result. This request is extraction only: do not review, embed, change working documents, process other sources, browse or install anything. Report the extraction result briefly.');
     await fs.writeFile(path.join(root, '.editorlm/tmp/queue-fixture.json'), JSON.stringify({ synthetic: true, source: 'sources/queue-target.pdf', host: fixture.host }));
     console.log(JSON.stringify({ root, host: fixture.host, prompt: 'queue', agentInvoked: false }));
   }

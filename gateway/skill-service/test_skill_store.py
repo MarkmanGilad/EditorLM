@@ -61,6 +61,18 @@ class SkillStoreTests(unittest.TestCase):
                 directory = relative.split("/")[1]
                 public = next(name for name, record in self.store.manifest["skills"].items() if record["directory"] == directory)
                 body = re.sub(r"^name: .+$", "name: " + public, body, count=1, flags=re.M)
+            removal = json.loads((ROOT.parents[1] / "test/fixtures/internalSourceRemovalGuidance.json").read_text(encoding="utf-8"))
+            for change in removal:
+                if change["file"] == relative:
+                    self.assertEqual(body.count(change["before"]), 1, relative)
+                    before_words = len(body.split())
+                    body = body.replace(change["before"], change["after"])
+                    self.assertLessEqual(len(body.split()), before_words, relative)
+            readiness = json.loads((ROOT.parents[1] / "test/fixtures/writingReadinessGuidance.json").read_text(encoding="utf-8"))
+            for change in readiness:
+                if change["file"] == relative:
+                    self.assertEqual(body.count(change["before"]), 1, relative)
+                    body = body.replace(change["before"], change["after"])
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"
@@ -73,7 +85,7 @@ class SkillStoreTests(unittest.TestCase):
     def test_catalog_exactly_covers_production_cores_and_references(self):
         cores = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")}
         self.assertEqual(cores, {record["directory"] for record in self.store.manifest["skills"].values()})
-        self.assertEqual(len(cores), 14)
+        self.assertEqual(len(cores), 13)
         self.assertEqual(len(self.store.manifest["references"]), 8)
         self.store.validate_catalog()
         self.assertNotIn("projectToolGuide", self.store.manifest)
@@ -137,7 +149,7 @@ class SkillStoreTests(unittest.TestCase):
         for name, record in self.store.manifest["skills"].items():
             relative = f"{record['directory']}/SKILL.md"
             expected = (self.proposal / "bootstrap/skills" / relative).read_text(encoding="utf-8")
-            if record['directory'] in ('source-processing', 'source-summary', 'medical-evidence-classification', 'medical-committee-argument'):
+            if record['directory'] in ('source-processing', 'medical-evidence-classification', 'medical-committee-argument'):
                 description = re.search(r'^description: .+$', self.store.load(name).body, re.M)[0]
                 expected = re.sub(r'^description: .+$', lambda match: description, expected, flags=re.M)
             self.assertEqual((shell / "skills/stubs" / relative).read_text(encoding="utf-8"), expected)

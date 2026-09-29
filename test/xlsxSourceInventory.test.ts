@@ -59,8 +59,7 @@ test('legacy XLSX completion requires re-extraction while binary XLS coverage re
     publishFixtureCoverage(record);
     const p = record.lastProcessed;
     delete p.sourceContainer; delete p.xlsxInventoryBinding; delete p.visualCoverage; p.processorVersion = 1;
-    record.navigation = { complete: true, description: 'Previously accepted spreadsheet', summaryKind: 'combined', context: 'Fixture',
-      generalSummaryPath: '.editorlm/knowledge/legacy-summary.md', summaryHashes: { '.editorlm/knowledge/legacy-summary.md': 'c'.repeat(64) },
+    record.navigation = { complete: true, description: 'Previously accepted spreadsheet',
       version: { sourceSha256: record.sourceSha256!, canonicalTextSha256: p.canonicalTextSha256 } };
     assert.equal(sourceCoverageComplete(record, source), false);
     assert.equal(sourceCoverageComplete(record, 'sources/fixture.xls'), true);

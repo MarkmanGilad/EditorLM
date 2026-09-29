@@ -1,6 +1,6 @@
 # 13 — הסרת מנגנון סיכומי המקורות הפנימי
 
-סטטוס: התוכנית כולה מאושרת למימוש, ללא אישור diff נוסף. המימוש יתחיל לאחר commit של התוכנית והתיעוד הנלווה. נוצרה: 28.09.2026; עודכנה: 29.09.2026.
+סטטוס: המימוש המקומי והבדיקות האוטומטיות הושלמו לאחר commit בסיס `75dea24`. התוכנית כולה אושרה ללא אישור diff נוסף. אימות Codex חי בשבעה תרחישים סינתטיים הושלם; הפצה מתואמת טרם בוצעה והתוכנית נשארת פתוחה. [דוח האימות](13_Implementation_Verification_HE.md) כולל תוצאות, ליקוי דיוק בהפניה, גבולות האימות, הבדלי הנחיות וספירות מילים. נוצרה: 28.09.2026; עודכנה: 29.09.2026.
 
 ## 1. מטרת השינוי
 
@@ -89,7 +89,7 @@
 | `skills/medical-evidence-classification/references/topic-summary.md:36` | ``approved-source scope, source-summary comments or classification progress/completion markers`` | ``approved-source scope or classification progress/completion markers`` |
 | `shared-references/source-references.md:5` | ``Source summaries carry line references and one version header only (Source Summary owns them).`` | מחיקת הקטע בלבד |
 | `shared-references/source-references.md:7` | ``(from the summary header or source read)`` | ``(from the source read)`` |
-| `shared-references/source-references.md:7` | ``A summary span such as`` | ``A span such as`` |
+| `shared-references/source-references.md:7` | `` A summary span such as `[L123-L145]` `` | `` A span such as `L123-L145` `` |
 | `shared-references/source-references.md:8` | ``If it came from a summary, have the summary refreshed under Source Summary; if it came from a direct read, reread the current text; then derive the citation again.`` | ``Reread the current text, then derive the citation again.`` |
 | `shared-references/source-references.md:21` | ``; internal source summaries are exempt.`` | ``.`` |
 | `shared-references/resolve-unclear-sources.md:19` | ``or Source Summary`` | מחיקת הקטע בלבד |
@@ -108,6 +108,7 @@ Source Processing:14 אינו מאבד רישום מיון תקף: אין תחו
 | `src/mcp/server.ts:295,296,313` | בתיאורי הסטטוס, הצעת ההטמעה והחיפוש למחוק “or summaries” / “and summaries” מצירופיהם עם סקירות ממתינות. מגבלות הסקירה נשארות. |
 | `src/mcp/server.ts:332` | “Use when a current summary lacks needed detail or source verification is needed.” → “Use when detail or source verification is needed.” למחוק “Summary line references need no metadata lookup.” |
 | `src/mcp/server.ts:340,342` | “refresh the summary or reading” → “refresh the reading”; “from the summary header or source read” → “from the source read”; “refreshing the relied-on summary or source reading” → “refreshing the source reading”. |
+| `src/mcp/server.ts:343` | “a passage such as [L123-L145]” → “a passage such as L123-L145”. הדוגמה מציינת טווח שורות, לא הפניה ללא מקור. מספר המילים אינו משתנה. |
 | `src/mcp/server.ts:349,444` | “Preserves the original and invalidates summaries.” → “Preserves the original.” בשורת הטקסט החזותי למחוק “and invalidates affected summaries”, ולשמור את יתר חובות הפרסום. |
 | `src/mcp/server.ts:430` | “could change a summary or conclusion” → “could change the output”. אין מסלול או חריג סקירה ייעודי לסיכום. |
 | `src/mcp/server.ts` — תיאור `editorlm_check_references` | למחוק “registered summary ranges,”, את ההפרדה מ־`## Source summaries`, את “available summaries,” ואת המשפט המתחיל “Store available source-summary paths”. לשמר את `Approved scope`, גרסאות המקור, סימוני ההתקדמות וכל יתר חובות המיון וההפניות. |

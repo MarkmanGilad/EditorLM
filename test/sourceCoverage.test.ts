@@ -1,4 +1,3 @@
-import { selectFixtureSummary } from "./summaryFixture.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -8,12 +7,12 @@ import { promisify } from "node:util";
 import test from "node:test";
 import { initializeTestProject } from "./projectFixture.js";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
-import { currentSourceVersion, readSourceRegistry, saveSourceRegistry, sourceComplete, sourceSummaryDirectory, updateSourceNavigation } from "../src/sources/sourceRegistry.js";
+import { currentSourceVersion, readSourceRegistry, saveSourceRegistry, sourceComplete, updateSourceNavigation } from "../src/sources/sourceRegistry.js";
 import { coverageDomainComplete, coverageDomains, sourceCoverageComplete, validCoverage } from "../src/shared/sourceCoverage.js";
 import { submitSourceCoverage } from "../src/sources/sourceCoverage.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { loadEmbeddableSources, readCorpusProcessingStatus } from "../src/embedding/projectCorpus.js";
-import { applyManagedSourceDescription } from "../src/sources/summaryPolicy.js";
+import { applyManagedSourceDescription } from "../src/sources/regulationsDescription.js";
 import { readSourceText } from "../src/sources/sourceText.js";
 import { submitVisualReview } from "../src/sources/visualReview.js";
 const exec = promisify(execFile);
@@ -98,7 +97,7 @@ test("RTF preserved destinations retain logical locations and keep completion se
     const q = await request(root, source);
     q.domains = q.domains.map((d: any) => ({ ...d, basis: "Compared all text destinations against this complete synthetic RTF; no embedded objects or font switching; layout not material to these text assertions.", canonicalRanges: [[1, r.lastProcessed.lineCount]] }));
     await submitSourceCoverage(root, source, q);
-    await summarize(root, source);
+    await completeFixtureSource(root, source);
     const corpus = await loadEmbeddableSources(root, [source]);
     for (const text of ["Footnote evidence", "Annotation evidence", "Stored field result", "שלום"]) assert.ok(corpus[0]!.text.includes(text));
     assert.equal(await fs.readFile(path.join(root, source), "ascii"), raw);
@@ -130,7 +129,7 @@ test("UTF-16 CSV publishes multiline record locations and keeps text usable when
     assert.match(JSON.stringify(page), /עולם \| 0012/);
     assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
     await submitSourceCoverage(root, source, await request(root, source));
-    await summarize(root, source);
+    await completeFixtureSource(root, source);
     const corpus = await loadEmbeddableSources(root, [source]);
     assert.match(corpus[0]!.text, /שלום\nעולם \| 0012/);
     const registry = await readSourceRegistry(root);
@@ -187,14 +186,10 @@ for (const [format, content, currentVersion] of [["csv", "name,value\na,1", 2], 
     } finally { await fs.rm(root, { recursive: true, force: true }); }
   });
 }
-async function summarize(root: string, source: string) {
-  await selectFixtureSummary(root, source);
+async function completeFixtureSource(root: string, source: string) {
   const record = (await readSourceRegistry(root)).sources[source]!;
-  const folder = sourceSummaryDirectory(source), summary = `${folder}/GENERAL_SUMMARY.md`;
-  await fs.mkdir(path.join(root, folder), { recursive: true });
   const count = record.lastProcessed.lineCount;
-  await fs.writeFile(path.join(root, summary), `Synthetic verified coverage. [L1-L${count}]`);
-  await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), { description: "Synthetic evidence", context: "general", generalSummaryPath: summary, complete: true });
+  await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), { description: "Synthetic evidence", complete: true });
 }
 
 test('plain mixed-language DOCX completes through explicit coverage without a render or zero-asset bypass', async () => {
@@ -228,7 +223,7 @@ d.save(sys.argv[1])`, path.join(root, source), JSON.stringify([heading, body])])
     q.domains = q.domains.map(d => ({ ...d, canonicalRanges: [[1, record.lastProcessed.lineCount]],
       basis: 'Synthetic full producer/XML fixture known: two text paragraphs, one merged cell, no visual objects' }));
     await submitSourceCoverage(root, source, q);
-    await summarize(root, source);
+    await completeFixtureSource(root, source);
     const corpus = await loadEmbeddableSources(root, [source]);
     assert.equal(corpus.length, 1); assert.ok(corpus[0].text.includes(body));
     await assert.rejects(fs.access(path.join(root, '.editorlm/tmp/render')), { code: 'ENOENT' });
@@ -254,7 +249,7 @@ w.save(sys.argv[1])`, path.join(root, source)]);
     assert.ok(record.lastProcessed.coverage.domains.every((d: any) => d.status === "pending"));
     assert.match(record.lastProcessed.coverage.domains.find((d: any) => d.id === "structure").note, /Legacy XLS.*OOXML/);
     assert.match(JSON.stringify(await readSourceText(root, source, { location: "Hidden!A1" })), /hidden evidence/);
-    await assert.rejects(summarize(root, source), /Completion requires/);
+    await assert.rejects(completeFixtureSource(root, source), /Completion requires/);
     assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
     // Read the actual binary workbook and its formatting independently of the extractor.
     const inspected = await exec("python", ["-c", `import sys,json,xlrd
@@ -270,7 +265,7 @@ print(json.dumps(dict(value=s.cell_value(1,0),percentFormat=fmt(1),dateFormat=fm
       { id: "date", domain_id: "presentation", source_location: "Data!A3", location_basis: "BIFF worksheet/cell and workbook date mode", text: "2026-09-17", verification: `xlrd date conversion ${values.date}; format ${values.dateFormat}`, limitations: "Date value only; no rendered page" },
     ];
     assert.equal((await submitSourceCoverage(root, source, q)).coverageComplete, true);
-    await summarize(root, source);
+    await completeFixtureSource(root, source);
     const corpus = await loadEmbeddableSources(root, [source]);
     for (const text of ["0012", "hidden evidence", "25%", "2026-09-17"]) assert.ok(corpus[0]!.text.includes(text));
     assert.match(JSON.stringify(await readSourceText(root, source, { location: "Data!A2" })), /25%/);
@@ -297,7 +292,7 @@ test("opaque registration is metadata-only; alternative results publish once and
     assert.equal(first.coverageComplete, true);
     const repeated = await submitSourceCoverage(root, source, q); assert.equal(repeated.unchanged, true);
     await assert.rejects(submitSourceCoverage(root, source, { ...q, results: [{ ...q.results[0], text: "different" }] }), /Submission ID/);
-    await summarize(root, source);
+    await completeFixtureSource(root, source);
     const corpus = await loadEmbeddableSources(root, [source]);
     assert.match(corpus[0]!.text, /Value: 42/); assert.match(corpus[0]!.text, /Document-level location only/);
     assert.equal((corpus[0]!.text.match(/Value: 42/g) ?? []).length, 1);
@@ -355,7 +350,7 @@ test("unknown, partial, stale, invalid derivative and failed batches never publi
     }
     await submitSourceCoverage(root, source, { ...q, scope: { ...scope, kind: "partial", description: "Preview only" } });
     assert.equal(sourceCoverageComplete((await readSourceRegistry(root)).sources[source]!), false);
-    await assert.rejects(summarize(root, source), /Completion requires/);
+    await assert.rejects(completeFixtureSource(root, source), /Completion requires/);
     const next = await request(root, source, "review-2");
     await Promise.all([submitSourceCoverage(root, source, next), submitSourceCoverage(root, source, next)]);
     assert.equal(sourceCoverageComplete((await readSourceRegistry(root)).sources[source]!), true);
@@ -417,7 +412,7 @@ test("Excel chart XML data can be published but cannot bypass a pending visual o
     q.results = [{ id: "chart", domain_id: "objects", source_location: "Sheet!C1", location_basis: "OOXML drawing relationship to chart1.xml",
       text: `Single bar chart uses ${alternative.stdout.trim()}; source cell A2 is 7.`, verification: "Checked all chart series against extracted cells and OOXML relationships", limitations: "No rendering; simple fixture has no color or layout-dependent claim" }];
     await submitSourceCoverage(root, source, q);
-    await assert.rejects(summarize(root, source), /Completion requires/);
+    await assert.rejects(completeFixtureSource(root, source), /Completion requires/);
     assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
     const updated = (await readSourceRegistry(root)).sources[source]!;
     assert.equal(updated.lastProcessed.visualCoverage.pendingCount, 1);
@@ -491,7 +486,7 @@ d.save(sys.argv[1])`, path.join(root, source)]);
       const q = await request(root, source);
       q.domains = coverage.domains.map((d: any) => d.id === 'text' ? d : row(d.id));
       assert.equal((await submitSourceCoverage(root, source, q)).coverageComplete, false);
-      await assert.rejects(summarize(root, source), /Completion requires/);
+      await assert.rejects(completeFixtureSource(root, source), /Completion requires/);
       assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
       if (format === 'docx') {
         const service = new ManagedToolService(root, async () => {});
@@ -592,7 +587,7 @@ test('HTML static text is retained while every object remains an independent com
     q.domains = c.domains.map((d: any) => d.domain === 'objects' || d.id === 'text' ? d
       : { ...d, status: 'not_material', presence: 'present', scanned: true, basis: 'Synthetic fixture inspected: no styles; local reference does not add text. Object interpretation is still pending.' });
     assert.equal((await submitSourceCoverage(root, source, q)).coverageComplete, false);
-    await assert.rejects(summarize(root, source), /Completion requires/);
+    await assert.rejects(completeFixtureSource(root, source), /Completion requires/);
     assert.ok((await loadEmbeddableSources(root, [source]))[0]!.text.trim());
     q = await request(root, source, 'html-omit-object');
     record = (await readSourceRegistry(root)).sources[source]!;
@@ -620,7 +615,7 @@ test('HTML static text is retained while every object remains an independent com
       location_basis: 'Exact inline SVG DOM occurrence', text: 'Inline SVG contains a rect and the title SVG.',
       verification: 'Compared the SVG element in the synthetic original', limitations: 'No rendered appearance claim' }];
     assert.equal((await submitSourceCoverage(root, source, q)).coverageComplete, true);
-    await summarize(root, source);
+    await completeFixtureSource(root, source);
     assert.match((await loadEmbeddableSources(root, [source]))[0]!.text, /Inline SVG contains a rect/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
@@ -660,7 +655,7 @@ test('Word-style HTML stays bounded and can complete through explicit review', a
       basis: 'Inspected the generated fixture: only bold black paragraphs, no generated CSS content, resource dependencies or objects; all 600 paragraph strings retained.',
       canonicalRanges: [[1, r.lastProcessed.lineCount]] }));
     assert.equal((await submitSourceCoverage(root, source, q)).coverageComplete, true);
-    await summarize(root, source);
+    await completeFixtureSource(root, source);
     assert.match((await loadEmbeddableSources(root, [source]))[0]!.text, /Paragraph 599/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

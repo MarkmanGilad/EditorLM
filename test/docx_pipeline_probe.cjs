@@ -7,7 +7,7 @@ const { randomUUID } = require('node:crypto');
 const assert = require('node:assert/strict');
 const exec = promisify(execFile);
 const { initializeTestProject } = require('../out/test/projectFixture.js');
-const { readSourceRegistry, currentSourceVersion, updateSourceNavigation, sourceSummaryDirectory } = require('../out/src/sources/sourceRegistry.js');
+const { readSourceRegistry, currentSourceVersion, updateSourceNavigation } = require('../out/src/sources/sourceRegistry.js');
 const { getVisualReview, submitVisualReview } = require('../out/src/sources/visualReview.js');
 const { submitSourceCoverage } = require('../out/src/sources/sourceCoverage.js');
 const { loadEmbeddableSources } = require('../out/src/embedding/projectCorpus.js');
@@ -134,10 +134,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
       domains:record.lastProcessed.coverage.domains.map(d => ({...d,status:'reviewed',presence:'present',scanned:true,capabilities:['detect','extract','verify'],
         basis:'Complete controlled producer/XML inspected; both Writer pages inspected; all five visual occurrences submitted with distinct mapping. No other fixture content.',canonicalRanges:[[1,record.lastProcessed.lineCount]]}))});
     record = (await readSourceRegistry(root)).sources[source];
-    const folder = sourceSummaryDirectory(source), summary = `${folder}/GENERAL_SUMMARY.md`;
-    await fs.mkdir(path.join(root,folder),{recursive:true});
-    await fs.writeFile(path.join(root,summary),`Controlled fixture: shared blue image twice, orange floating image, green table image, yellow VML group; header/footer retained. [L1-L${record.lastProcessed.lineCount}]`);
-    await updateSourceNavigation(root,source,await currentSourceVersion(root,source,record),{description:'Controlled two-page DOCX fixture',context:'general',generalSummaryPath:summary,complete:true});
+    await updateSourceNavigation(root,source,await currentSourceVersion(root,source,record),{description:'Controlled two-page DOCX fixture',complete:true});
     const corpus = await loadEmbeddableSources(root,[source]);
     for (const [, , text] of observed) assert.ok(corpus[0].text.includes(text));
     const history = await getVisualReview(root,source);

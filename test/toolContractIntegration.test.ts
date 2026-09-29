@@ -67,7 +67,7 @@ test("real MCP validation, page forwarding and Python republication preserve the
     assert.equal(typo.error, "invalid_tool_arguments");
     assert.match(typo.message, /allowed properties:.*limit/);
     const invalidApproval = await call("editorlm_update_source_record", { source,
-      fields: { approval: { id: "private.pdf", domains: ["extraction"], scope: { kind: "whole_source" }, maintainOnUpdate: false, contexts: [], requestQuote: "Approved" } } });
+      fields: { approval: { id: "private.pdf", domains: ["extraction"], scope: { kind: "whole_source" }, maintainOnUpdate: false, requestQuote: "Approved" } } });
     assert.equal(invalidApproval.error, "invalid_tool_arguments");
     assert.match(invalidApproval.message, /dots are not allowed/);
     assert.doesNotMatch(invalidApproval.message, /private.pdf/);

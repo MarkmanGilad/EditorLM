@@ -25,7 +25,7 @@ EditorLM is an **IDE for source-grounded documents**. It brings the project-base
 The user works in an ordinary local folder opened in VS Code. Original material is placed under `sources/`; drafts and deliverables live under `work/`. Codex, Claude Code, or both act as the reasoning and writing engine. EditorLM adds the differentiated layer and nothing else:
 
 - fast local source discovery and readiness records;
-- automatic local extraction and OCR of every supported source, followed by agent-completed Source Processing, corpus navigation and summaries within a user-approved scope;
+- automatic local extraction and OCR of every supported source, followed by agent-completed Source Processing, corpus navigation within a user-approved scope;
 - user-selected local semantic retrieval;
 - curated, editable workflow skills that guide the user through a good writing process.
 
@@ -40,7 +40,7 @@ General chat tools are convenient for isolated questions, but long document proj
 EditorLM addresses that by making the local project folder the durable workspace:
 
 - original evidence remains available as normal files and is never modified;
-- canonical text, location maps, summaries, and semantic vectors can be rebuilt and checked;
+- canonical text, location maps and semantic vectors can be rebuilt and checked;
 - plans, drafts, review records, and deliverables remain visible artifacts;
 - the agent resumes from project state instead of relying on one chat session;
 - Git and VS Code remain available for history, comparison, and recovery.
@@ -54,12 +54,12 @@ Later users are professionals with evidence-heavy files: lawyers preparing plead
 ## Product principles
 
 - **Reuse first.** Before adding a feature, EditorLM uses the existing agent host, VS Code or Git capability. It builds no second chat, planner, artifact editor, file explorer, skill runtime or general file-reading tool.
-- **Local conversion is EditorLM's; understanding is the agent's.** Deterministic local extraction (PDF, DOCX, PPTX, XLSX, HTML, RTF, CSV, notebooks, images through OCR) runs automatically without an agent. Judgement—visual review of doubtful pages, corrections, descriptions, summaries—is done by the agent within a scope the user approved.
+- **Local conversion is EditorLM's; understanding is the agent's.** Deterministic local extraction (PDF, DOCX, PPTX, XLSX, HTML, RTF, CSV, notebooks, images through OCR) runs automatically without an agent. Judgement—visual review of doubtful pages, corrections and descriptions—is done by the agent within a scope the user approved.
 - **Usable before verified.** As soon as current canonical text exists, a source can be read, quoted, summarized, embedded and searched. Usable is a rule, not a stage; it is never presented as "completed" or "verified", and a mandatory review stays open until it is actually performed.
 - **Guidance is optional.** The writing path is deliberately short—**Plan, Draft, Review and Verify, Finalize**—and Review and source verification are one action. Each skill stays compact, the agent asks only the questions needed for a material decision, and the user may always use the agent freely. A direct request for a later step is the user's choice to proceed; the agent notes the omitted recommendation once and continues.
-- **Context matters.** A case file processed for a defendant is not the same as for a plaintiff. The combined summary of a source therefore reflects every context known during initial processing, while originals remain available for verification.
-- **Approvals are recorded, not inferred.** Anything that consumes agent work or embedding budget on the user's behalf—completion scopes, summaries, embedding selection—rests on a recorded user decision with its request quote. Approvals that include maintenance follow the source through later versions so the user is not asked twice for the same scope.
-- **Concise replies and one next action.** Agent replies are minimal by default and every reply in an initialized project ends with one clear next action. Internal stage numbers never appear in user-facing text; the user-facing vocabulary is *source processing*, *local source conversion*, *visual description*, *summarization* and *embedding*.
+- **Context matters.** The Project Subject directs the agent's source processing and requested writing; originals remain the evidence.
+- **Approvals are recorded, not inferred.** Anything that consumes agent work or embedding budget on the user's behalf—completion scopes and embedding selection—rests on a recorded user decision with its request quote. Approvals that include maintenance follow the source through later versions so the user is not asked twice for the same scope.
+- **Concise replies and one next action.** Agent replies are minimal by default and every reply in an initialized project ends with one clear next action. Internal stage numbers never appear in user-facing text; the user-facing vocabulary is *source processing*, *local source conversion*, *visual description* and *embedding*.
 - **Three-column working surface.** Explorer (with the EditorLM section below the native file tree), the document editor, and the agent chat on the right. EditorLM never adds controls to the agent's own view.
 - **Extensible by skills.** Because the agent hosts support skills, EditorLM grows through managed and user-authored skills (formats, connectors, citation practices, domain workflows) without changing the core idea.
 
@@ -71,7 +71,7 @@ NotebookLM is a notebook-oriented hosted research experience centered on uploadi
 | --- | --- | --- |
 | Primary workspace | A local VS Code project and normal files | A hosted notebook/application |
 | Writing model | A staged, agentic document-development workflow | Primarily source Q&A and generated outputs |
-| Intermediate work | Explicit files for Project Subject, summaries, plans, drafts, reviews, and delivery | Mostly application-managed state |
+| Intermediate work | Explicit files for Project Subject, plans, drafts, reviews, and delivery | Mostly application-managed state |
 | File handling | Direct access to the user's local project tree | Sources are generally imported or uploaded into the service |
 | Semantic index | SQLite index and vectors stored locally | Service-managed index |
 | Agent | The user's existing Codex or Claude Code account | The application's own model experience |
@@ -84,7 +84,7 @@ EditorLM's advantage is therefore not merely privacy. Local files make large, ev
 
 A lawyer places eighty judgments under `sources/`. EditorLM registers them and extracts their text locally while the lawyer is still copying files. With the agent, the lawyer writes a four-sentence Project Subject: a response to a pending motion, the position to defend, the audience.
 
-The lawyer says: *"Prepare a plan for a response to the motion; do not draft yet."* The agent proposes the smallest useful set of judgments to complete, the lawyer approves, the agent reviews the doubtful scanned pages, describes and summarizes each judgment with searchable headings and line references, and proposes which sources to embed. The lawyer approves the embedding scope; from then on those judgments stay indexed automatically when they change. The agent writes `work/response.PLAN.md`.
+The lawyer says: *"Prepare a plan for a response to the motion; do not draft yet."* The agent proposes the smallest useful set of judgments to complete, the lawyer approves, the agent reviews the doubtful scanned pages, records a concise description of each judgment, and proposes which sources to embed. The lawyer approves the embedding scope; from then on those judgments stay indexed automatically when they change. The agent writes `work/response.PLAN.md`.
 
 The lawyer says: *"Plan section 4 paragraph by paragraph and identify the sources."* The plan gains paragraphs 21–24, each naming the judgments and passages that support it. Only then does the lawyer ask for a draft. The draft cites exact source locations; Review and Verify checks each cited passage against the original; Finalize produces the Word file under `work/`, with a rendered visual check of every page. Every intermediate artifact was a file the lawyer could read, edit and commit before the next step.
 
@@ -100,7 +100,7 @@ A project passes through named states. They are not a forced linear sequence: th
 | Initialized project | The layout, native skill envelopes, host routers, managed tools and hidden state exist. |
 | Sources ready | Supported files under `sources/` are registered and their canonical text is extracted locally. |
 | Subject ready | `work/PROJECT_SUBJECT.md` exists and the user has reviewed it. |
-| Processed source scope | The agent completed the approved completion and summary scope; the user selected an embedding scope. |
+| Processed source scope | The agent completed the approved completion scope; the user selected an embedding scope. |
 | Research and writing | Evidence review, plan, draft, review and verify, finalize. |
 
 Responsibilities are split deliberately:
@@ -111,7 +111,7 @@ Responsibilities are split deliberately:
 | Version history, comparison, recovery | Git and VS Code Source Control (optional; EditorLM never initializes Git, commits or reverts without an explicit request) |
 | Chat, threads, model choice, edit proposals, approvals | The agent host (Codex or Claude Code) |
 | Initialization, registration, automatic local extraction and OCR, readiness records, retrieval index, knowledge artifacts | EditorLM |
-| Visual review, corrections, descriptions, summaries, writing | The agent, through EditorLM's managed tools, within an approved scope |
+| Visual review, corrections and descriptions, writing | The agent, through EditorLM's managed tools, within an approved scope |
 
 ## The local-first promise
 
@@ -119,12 +119,12 @@ The product's durable project content remains local:
 
 - original sources;
 - canonical text and location maps (page, slide, paragraph, row, cell, line);
-- source summaries and the corpus map;
+- the corpus map;
 - plans, drafts, review records, delivery copies and deliverables;
 - the SQLite semantic index and returned embedding vectors;
 - project capability state, source identities, approvals and processing state.
 
-There are three narrow hosted boundaries. Chunk text and focused semantic queries are sent through the **embedding gateway** (an Edge Function) to create vectors. Managed workflow instructions, capability metadata and signed capability packages, and the optional Israeli impairment-schedule lookup are delivered by the **managed service** (`skills.editorlm.com`). Account, allowance and usage records are held by the hosted account layer with its **account website** (`app.editorlm.com`). None of them receives source paths, filenames, plans, summaries, conversations, patient narratives or local vectors, and none becomes a hosted project store.
+There are three narrow hosted boundaries. Chunk text and focused semantic queries are sent through the **embedding gateway** (an Edge Function) to create vectors. Managed workflow instructions, capability metadata and signed capability packages, and the optional Israeli impairment-schedule lookup are delivered by the **managed service** (`skills.editorlm.com`). Account, allowance and usage records are held by the hosted account layer with its **account website** (`app.editorlm.com`). None of them receives source paths, filenames, plans, conversations, patient narratives or local vectors, and none becomes a hosted project store.
 
 "Local-first" does not mean the language model runs locally. Codex and Claude Code use their own provider services under the user's account. It means the project, processing artifacts, and vector store are local, and the network interfaces are intentionally narrow.
 
@@ -142,7 +142,7 @@ The user is responsible for the Codex and/or Claude account and its model usage.
 
 EditorLM operates the embedding path with the model `text-embedding-3-large` behind its gateway. Each eligible verified EditorLM account receives 2,000,000 embedding tokens; unused tokens carry forward without expiry and there is no daily or weekly cap. Exact embedding input is counted locally with `cl100k_base`, reserved and settled through the hosted ledger, and the returned vectors are stored locally. Additional tokens are requested through **My Account** and granted manually by the administrator. There is no checkout, subscription, card collection or priced credit unit.
 
-Embedding is cheap relative to agent work. On a measured baseline project—two scanned files of 111 and 185 pages plus the full impairment regulations—embedding everything cost 598,572 tokens, about $0.08, while local Tesseract OCR ran at roughly two seconds per page and consumed no tokens at all. The agent's own processing of the same material dominated the cost at tens of dollars under the provider's list prices, paid by the user to the provider. The regulations alone are about 230,000 tokens of canonical text, structured lookup, text search and embeddings provide navigation, and a summary is produced when selected.
+Embedding is cheap relative to agent work. On a measured baseline project—two scanned files of 111 and 185 pages plus the full impairment regulations—embedding everything cost 598,572 tokens, about $0.08, while local Tesseract OCR ran at roughly two seconds per page and consumed no tokens at all. The agent's own processing of the same material dominated the cost at tens of dollars under the provider's list prices, paid by the user to the provider. The regulations alone are about 230,000 tokens of canonical text, structured lookup, text search and embeddings provide navigation.
 
 In AI-provider terms, embeddings are the only model calls paid for by EditorLM. EditorLM also bears its service-hosting and account-infrastructure costs, but it neither funds nor proxies the user's Codex/ChatGPT or Claude reasoning and writing calls.
 
@@ -176,8 +176,6 @@ Every artifact a project can hold, and when it appears:
 | Corpus map | `.editorlm/knowledge/corpus/CORPUS_MAP.md` | Generated from the registry after every saved change |
 | Project Subject | `work/PROJECT_SUBJECT.md` | When the user defines the direction with the agent |
 | Canonical text and location map | `.editorlm/processed/<slug>--<12hex>/parsed-text.txt`, `location-map.json` | Automatically, for every source that needs conversion or OCR |
-| Combined summary | `.editorlm/knowledge/documents/<slug>--<12hex>/GENERAL_SUMMARY.md` | For the source scope explicitly selected for summarization |
-| Later-context summary | `.editorlm/knowledge/documents/<slug>--<12hex>/contexts/<context-id>.md` | Only for a context introduced after initial processing, with approval |
 | Semantic index | `.editorlm/index.sqlite` | For the user-selected embedding scope |
 | Evidence assessment | `work/EVIDENCE_GAPS.md` | When assessment finds material open gaps; remove resolved entries |
 | Plan | `work/<document-id>.PLAN.md` | only for explicitly requested or approved planning |
@@ -211,7 +209,7 @@ The product description above is reflected in these current files; later chapter
 | `src/sources/sourceDiscovery.ts`, `src/sources/sourceReconciliation.ts` | Discover local evidence, exclude reserved trees, batch watcher events and reconcile the settled inventory. |
 | `src/sources/sourceRegistry.ts`, `src/sources/sourceIdentity.ts` | Maintain the schema-2 registry with stable source identities, content versions, four work domains and recorded approvals; generate the corpus map. |
 | `src/sources/automaticSourceExtraction.ts`, `src/sources/sourceProcessingQueue.ts` | Queue and run local extraction and OCR automatically for every registered source that lacks canonical text. |
-| `src/sources/canonicalTextReadiness.ts` | Decide, from current bytes alone, whether a source's canonical text is usable for reading, summarizing, embedding and search. |
+| `src/sources/canonicalTextReadiness.ts` | Decide, from current bytes alone, whether a source's canonical text is usable for reading, embedding and search. |
 | `src/embedding/embeddingService.ts`, `src/embedding/sourceEmbeddingMaintenance.ts` | Quote, embed and automatically refresh the user-selected scope; rank semantic results locally. |
 | `src/embedding/indexStore.ts` | Store chunks, provenance, vectors, quotes and scopes in the project-local SQLite index. |
 | `src/integrations/editorLmBridge.ts` | Connect the chosen agent's MCP process to the trusted local project and to the narrow authenticated EditorLM services. |

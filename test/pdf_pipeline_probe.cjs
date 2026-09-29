@@ -7,7 +7,7 @@ const { promisify } = require('node:util');
 const { execFile } = require('node:child_process');
 const { initializeTestProject } = require('../out/test/projectFixture.js');
 const { ManagedToolService } = require('../out/src/tools/managedToolService.js');
-const { readSourceRegistry, currentSourceVersion, sourceSummaryDirectory, updateSourceNavigation } = require('../out/src/sources/sourceRegistry.js');
+const { readSourceRegistry, currentSourceVersion, updateSourceNavigation } = require('../out/src/sources/sourceRegistry.js');
 const { loadEmbeddableSources } = require('../out/src/embedding/projectCorpus.js');
 
 (async () => {
@@ -75,11 +75,8 @@ registry_path.write_text(json.dumps(registry))`, root]);
       limitations: 'Fixture-specific full attachment inventory; no assertion that catalog enumeration alone covers arbitrary PDFs.' }] });
   assert.equal(coverage.coverageComplete, true);
   record = (await readSourceRegistry(root)).sources[source];
-  const folder = sourceSummaryDirectory(source), summary = folder + '/GENERAL_SUMMARY.md';
-  await fs.mkdir(path.join(root, folder), { recursive: true });
-  await fs.writeFile(path.join(root, summary), `# Controlled mixed PDF\n\nPage one shows a raster chart labelled 12 and 7. Rotated page two repeats it and adds an unlabelled vector drawing with two unequal bars; no numeric values are inferred for that drawing. Page three reads SCANNED EVIDENCE 42. The original embedded note fixture-note.txt says Attachment remains a separate coverage gap. Physical pages and attachment provenance are distinct. [L1-L${record.lastProcessed.lineCount}]\n`);
   await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), {
-    description: 'Controlled mixed PDF with raster/vector content, scanned page and embedded note', context: 'general', generalSummaryPath: summary, complete: true });
+    description: 'Controlled mixed PDF with raster/vector content, scanned page and embedded note', complete: true });
   const inputs = await loadEmbeddableSources(root, [source]);
   assert.equal(inputs.length, 1);
   assert.ok(inputs[0].text.includes('SCANNED EVIDENCE 42'));

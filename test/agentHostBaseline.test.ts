@@ -13,7 +13,7 @@ import { syncUserSkillEnvelopes } from "../src/project/userSkills.js";
 
 const fixture = "test/fixtures/agentHostBaseline.json";
 const timestamp = "2026-09-24T00:00:00.000Z";
-const coreSkills = ["corpus", "project-subject", "source-processing", "source-summary", "evidence-assessment", "embedding", "plan", "draft", "document-review", "finalize", "evidence-packet"];
+const coreSkills = ["corpus", "project-subject", "source-processing", "evidence-assessment", "embedding", "plan", "draft", "document-review", "finalize", "evidence-packet"];
 async function captureAssets(hosts: ("codex" | "claude-code")[]) {
   const root = await mkdtemp(join(tmpdir(), "editorlm-host-assets-"));
   try {

@@ -1,0 +1,182 @@
+[
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "continue completion, selected summaries and embedding",
+    "after": "continue completion and embedding"
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "agent review, summarization or completion",
+    "after": "agent review or completion"
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": " User-facing evidence summaries belong here.",
+    "after": ""
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "   2. **Create internal (hidden) evidence summaries** — propose source selection, then use Source Summary and its returned `.editorlm/knowledge/` paths.\n",
+    "after": ""
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "   3. **Organize a medical file**",
+    "after": "   2. **Organize a medical file**"
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "Use normal file tools for Corpus Map and summaries.",
+    "after": "Use normal file tools for Corpus Map."
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "Use current relevant summaries and links when sufficient. ",
+    "after": ""
+  },
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "Originals remain evidence; retain their references in reused summaries.",
+    "after": "Originals remain evidence."
+  },
+  {
+    "file": "skills/source-processing/SKILL.md",
+    "before": "Summaries belong to Source Summary; ",
+    "after": ""
+  },
+  {
+    "file": "skills/source-processing/SKILL.md",
+    "before": "A source-completion request selects completion; record summary or classification work when the request also selects those outputs.",
+    "after": "A source-completion request selects completion."
+  },
+  {
+    "file": "skills/source-processing/SKILL.md",
+    "before": "Use Source Summary for an approved summary scope and Embedding for its selected scope",
+    "after": "Use Embedding for its selected scope"
+  },
+  {
+    "file": "skills/corpus/SKILL.md",
+    "before": "canonical text, locations, and summaries.",
+    "after": "canonical text and locations."
+  },
+  {
+    "file": "skills/corpus/SKILL.md",
+    "before": "Its generated **Legend** defines source and selected-output states, stale artifacts, duplicates, waivers and page-scan meanings; read it with the entries. Use the map to select sources and navigate available canonical text, locations and current summaries.",
+    "after": "Its generated **Legend** defines source states, stale artifacts, duplicates and page-scan meanings; read it with the entries. Use the map to select sources and navigate available canonical text and locations."
+  },
+  {
+    "file": "skills/corpus/SKILL.md",
+    "before": "read the map and selected summary sections with normal file tools.",
+    "after": "read the map with normal file tools."
+  },
+  {
+    "file": "skills/corpus/SKILL.md",
+    "before": "such as a description, summary, approval, identity decision, or context summary",
+    "after": "such as a description, approval or identity decision"
+  },
+  {
+    "file": "skills/corpus/SKILL.md",
+    "before": "summary policy, ",
+    "after": ""
+  },
+  {
+    "file": "skills/draft/SKILL.md",
+    "before": "continue from current summaries or valid canonical text",
+    "after": "continue from valid canonical text"
+  },
+  {
+    "file": "skills/draft/SKILL.md",
+    "before": " If a current, relevant summary exists, use its headings, content and links under Workflow's evidence-use rule.",
+    "after": ""
+  },
+  {
+    "file": "skills/draft/SKILL.md",
+    "before": "not every source or summary",
+    "after": "not every source"
+  },
+  {
+    "file": "skills/draft/SKILL.md",
+    "before": "If a current, relevant summary exists, its supported facts and figures may be reused under Workflow's evidence-use rule. ",
+    "after": ""
+  },
+  {
+    "file": "skills/embedding/SKILL.md",
+    "before": "Support claims from current source passages; if a current, relevant summary exists, use it under Workflow's evidence-use rule.",
+    "after": "Support claims from current source passages."
+  },
+  {
+    "file": "skills/source-acquisition/SKILL.md",
+    "before": "processing, summary and embedding",
+    "after": "processing and embedding"
+  },
+  {
+    "file": "skills/medical-evidence-classification/SKILL.md",
+    "before": " If current source summaries exist, use their relevant content and links under Workflow's evidence-use rule.",
+    "after": ""
+  },
+  {
+    "file": "skills/medical-evidence-classification/SKILL.md",
+    "before": "- When source summarization is also selected, keep the detailed medical context in the classification document and link the source maps to it. Preserve existing source and context summaries.\n",
+    "after": ""
+  },
+  {
+    "file": "skills/medical-evidence-classification/SKILL.md",
+    "before": "5. **Source summaries (hidden)** — for each available source summary, keep one hidden comment, `<!-- editorlm-source-summary: sources/<path> → ../.editorlm/knowledge/documents/<source-directory>/GENERAL_SUMMARY.md -->`, for agent navigation. The user sees original links in the document entries. Add the reciprocal link when updating a source summary within its approved scope.\n",
+    "after": ""
+  },
+  {
+    "file": "skills/medical-evidence-classification/SKILL.md",
+    "before": " If source summarization is also selected, coordinate the two outputs within their recorded scopes.",
+    "after": ""
+  },
+  {
+    "file": "skills/medical-evidence-classification/SKILL.md",
+    "before": "using current source summaries when available, ",
+    "after": ""
+  },
+  {
+    "file": "skills/medical-evidence-classification/references/topic-summary.md",
+    "before": "Check claims against originals where Workflow's summary-reuse rule requires it.",
+    "after": "Check claims against originals."
+  },
+  {
+    "file": "skills/medical-evidence-classification/references/topic-summary.md",
+    "before": "approved-source scope, source-summary comments or classification progress/completion markers",
+    "after": "approved-source scope or classification progress/completion markers"
+  },
+  {
+    "file": "shared-references/source-references.md",
+    "before": "Source summaries carry line references and one version header only (Source Summary owns them). ",
+    "after": ""
+  },
+  {
+    "file": "shared-references/source-references.md",
+    "before": "(from the summary header or source read)",
+    "after": "(from the source read)"
+  },
+  {
+    "file": "shared-references/source-references.md",
+    "before": "A summary span such as `[L123-L145]`",
+    "after": "A span such as `L123-L145`"
+  },
+  {
+    "file": "shared-references/source-references.md",
+    "before": "If it came from a summary, have the summary refreshed under Source Summary; if it came from a direct read, reread the current text; then derive the citation again.",
+    "after": "Reread the current text, then derive the citation again."
+  },
+  {
+    "file": "shared-references/source-references.md",
+    "before": "; internal source summaries are exempt.",
+    "after": "."
+  },
+  {
+    "file": "shared-references/resolve-unclear-sources.md",
+    "before": " or Source Summary",
+    "after": ""
+  },
+  {
+    "file": "skills/medical-committee-argument/SKILL.md",
+    "before": "When using medical classification or a summary",
+    "after": "When using the medical classification or summary"
+  }
+]

@@ -10,7 +10,7 @@ import uuid
 from copy import deepcopy
 from datetime import datetime
 
-DOMAINS = ('extraction', 'completion', 'summary', 'embedding')
+DOMAINS = ('extraction', 'completion', 'embedding')
 STATUSES = {'not_required', 'pending', 'processing', 'finished', 'failed'}
 MAX_INTEGER = 9007199254740991
 
@@ -104,9 +104,7 @@ def valid_source_approval(value):
     if (not isinstance(value, dict) or not isinstance(value.get('sourceId'), str) or not value['sourceId'].strip()
             or not isinstance(value.get('domains'), list) or not value['domains']
             or any(domain not in DOMAINS for domain in value['domains']) or len(set(value['domains'])) != len(value['domains'])
-            or not isinstance(value.get('contexts'), list)
-            or any(not isinstance(context, str) or not context.strip() for context in value['contexts'])
-            or len(set(value['contexts'])) != len(value['contexts']) or type(value.get('maintainOnUpdate')) is not bool
+            or type(value.get('maintainOnUpdate')) is not bool
             or not isinstance(value.get('approvedAt'), str) or not isinstance(value.get('requestQuote'), str)
             or not value['requestQuote'].strip() or len(value['requestQuote']) > 16000):
         return False
@@ -131,25 +129,6 @@ def valid_source_approval(value):
             and isinstance(scope.get('locations'), list) and 0 < len(scope['locations']) <= 10000
             and all(isinstance(location, str) and location.strip() for location in scope['locations'])
             and set(scope) <= {'kind', 'versionId', 'locations'})
-
-
-def summary_approvals(record, approvals):
-    selected = []
-    for identifier in record.get('maintenance', {}).get('approvalRefs', {}).get('summary', []):
-        approval = approvals.get(identifier)
-        if not valid_source_approval(approval) or approval['sourceId'] != record['sourceId'] or 'summary' not in approval['domains']:
-            continue
-        scope = approval['scope']
-        same_version = (approval.get('approvedVersionId') == record['currentVersion']
-                        or scope['kind'] == 'source_locations' and scope['versionId'] == record['currentVersion'])
-        if not approval['maintainOnUpdate'] and not same_version:
-            continue
-        selected.append(dict(id=identifier, approval=approval, requiresScopeMapping=scope['kind'] == 'source_locations' and scope['versionId'] != record['currentVersion']))
-    return selected
-
-
-def selected_summary_approvals(record, approvals):
-    return [item for item in summary_approvals(record, approvals) if not item['requiresScopeMapping']]
 
 
 def empty_source_registry():
@@ -182,22 +161,21 @@ def validate_source_registry(value):
     return value
 
 
-def _fresh_version(source_sha256, summary_not_required):
+def _fresh_version(source_sha256):
     if not _hash(source_sha256):
         raise ValueError('A source version requires an observed SHA-256.')
     return dict(sourceSha256=source_sha256, canonicalRevision=0, canonicalTextSha256=None,
                 locationMapSha256=None, locationsSha256=None, domains={
                     'extraction': _state('pending'),
                     'completion': _state('pending', 'Completion needs have not been assessed.'),
-                    'summary': _state('not_required' if summary_not_required else 'pending', 'Summary not selected.' if summary_not_required else 'Selected summary is pending.'),
                     'embedding': _state('pending', 'Awaiting an approved source scope.')})
 
 
-def create_source_lifecycle(source_sha256, summary_not_required=True, source_id=None):
+def create_source_lifecycle(source_sha256, source_id=None):
     source_id = source_id if source_id is not None else 'source-' + str(uuid.uuid4())
     if not isinstance(source_id, str) or not source_id.strip() or len(source_id) > 128:
         raise ValueError('Invalid source identity.')
-    return dict(sourceId=source_id, currentVersion='v1', versions={'v1': _fresh_version(source_sha256, summary_not_required)},
+    return dict(sourceId=source_id, currentVersion='v1', versions={'v1': _fresh_version(source_sha256)},
                 maintenance=dict(approvalRefs={}))
 
 
@@ -218,7 +196,7 @@ def assert_source_revision(record, expected):
         raise ValueError('Source identity, version or canonical revision changed; publication rejected.')
 
 
-def advance_source_version(record, source_sha256, summary_not_required=True):
+def advance_source_version(record, source_sha256):
     if not _hash(source_sha256):
         raise ValueError('A source version requires an observed SHA-256.')
     if source_revision(record)['sourceSha256'] == source_sha256:
@@ -230,7 +208,7 @@ def advance_source_version(record, source_sha256, summary_not_required=True):
     if number > MAX_INTEGER:
         raise ValueError('Source version counter exhausted.')
     next_version = 'v' + str(number)
-    record['versions'][next_version] = _fresh_version(source_sha256, summary_not_required)
+    record['versions'][next_version] = _fresh_version(source_sha256)
     record['currentVersion'] = next_version
     return True
 
@@ -264,8 +242,6 @@ def publish_canonical_revision(record, expected, publication, completion, *, ren
         if version['canonicalRevision'] >= MAX_INTEGER:
             raise ValueError('Canonical revision counter exhausted.')
         version['canonicalRevision'] += 1
-        if version['domains']['summary']['status'] != 'not_required':
-            version['domains']['summary'] = _state('pending', 'Canonical publication changed.')
         version['domains']['embedding'] = _state('pending', 'Canonical publication changed; reconcile the index.')
     version.update(publication)
     if 'locationMapPath' not in publication:

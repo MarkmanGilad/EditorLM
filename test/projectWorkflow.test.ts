@@ -80,7 +80,6 @@ const managedSkillNames = [
   "corpus",
   "project-subject",
   "source-processing",
-  "source-summary",
   "evidence-assessment",
   "embedding",
   "plan",
@@ -1358,7 +1357,7 @@ test("user completion republishes immutable OCR text and shifted locations witho
     const after = await service.completeSourceReview(source) as any;
     assert.equal(typeof after.result.stdout, "string");
     assert.deepEqual(after.version, after.result.version);
-    assert.equal(typeof after.summaryPaths, "object");
+    assert.deepEqual(Object.keys(after.sourceState.domains).sort(), ["completion", "embedding", "extraction"]);
     assert.ok(Array.isArray(after.refreshChanges));
     assert.equal(after.record.navigation.complete, false);
     assert.equal(after.record.navigation.stale, true);

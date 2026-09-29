@@ -44,10 +44,10 @@ async function main() {
     assert.ok(renders.every(p=>p.mode==='review'&&p.source===source&&!p.crop));
     const current=record.versions[record.currentVersion];
     assert.equal(current.canonicalRevision,receipt.canonicalRevision+1);
-    assert.equal(current.domains.summary.status,'pending'); assert.equal(current.domains.embedding.status,'pending');
+    assert.equal(current.domains.embedding.status,'pending');
     const result={host,pageCount:111,initialMandatoryPages:receipt.queue.items.map(i=>i.page),renderedPages:renders.map(p=>p.page),
       sourceSha256:record.sourceSha256,canonicalRevision:current.canonicalRevision,canonicalTextSha256:p.canonicalTextSha256,
-      remainingReviewItems:0,appearanceRequiredPages:0,originalUnchanged:true,summaryStatus:current.domains.summary.status,
+      remainingReviewItems:0,appearanceRequiredPages:0,originalUnchanged:true,
       embeddingStatus:current.domains.embedding.status,auditSha256:sha(await fs.readFile(path.join(tmp,'host-tool-audit.jsonl'))),
       limitation:'Controlled OCR recognizer; structural postconditions complement, not replace, actual agent image inspection.'};
     await fs.writeFile(path.join(tmp,'host-long-postconditions.json'),JSON.stringify(result,null,2)); console.log(JSON.stringify(result)); return;
@@ -64,7 +64,6 @@ async function main() {
     assert.equal(record.sourceId,before.sourceId);
     const current = record.versions[record.currentVersion];
     assert.equal(current.canonicalRevision,4);
-    assert.equal(current.domains.summary.status,'pending');
     assert.equal(current.domains.embedding.status,'pending');
     const text = await fs.readFile(path.join(root,record.lastProcessed.parsedTextPath),'utf8');
     for (const expected of ['COUNT 17','TOTAL 29','VALUE 42','CLEAN 64']) assert.ok(text.includes(expected),expected);
@@ -87,7 +86,7 @@ async function main() {
     assert.ok(officeRequests.every(p=>p.operation==='get_source_review_queue'||p.operation==='get_rendered_source_page'&&p.mode==='review'));
     const receipt={host,verifiedAt:new Date().toISOString(),originalSha256:before.originalSha256,sourceId:record.sourceId,
       canonicalRevision:current.canonicalRevision,canonicalTextSha256:sha(text),mandatoryOcrPages:3,independentImagePages:1,
-      remainingWorkItems:queue.items.length,optionalVectorDeferred:true,summaryStatus:current.domains.summary.status,
+      remainingWorkItems:queue.items.length,optionalVectorDeferred:true,
       embeddingStatus:current.domains.embedding.status,officeRecordUnchanged:true,
       retainedEvidence:retained.map(i=>({origin:i.origin,sourceSha256:i.sourceSha256,evidenceSha256:i.evidenceSha256,sourceLocation:i.sourceLocation})),
       auditSha256:sha(await fs.readFile(path.join(tmp,'host-tool-audit.jsonl'))),

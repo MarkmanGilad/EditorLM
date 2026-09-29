@@ -6,7 +6,7 @@ const { promisify } = require('node:util');
 const exec = promisify(require('node:child_process').execFile);
 const { initializeTestProject } = require('../out/test/projectFixture.js');
 const { processBasicTextSource } = require('../out/src/sources/basicProcessing.js');
-const { readSourceRegistry, currentSourceVersion, updateSourceNavigation, sourceSummaryDirectory } = require('../out/src/sources/sourceRegistry.js');
+const { readSourceRegistry, currentSourceVersion, updateSourceNavigation } = require('../out/src/sources/sourceRegistry.js');
 const { ManagedToolService } = require('../out/src/tools/managedToolService.js');
 const { EditorLmEmbeddingService } = require('../out/src/embedding/embeddingService.js');
 const { readProjectCapabilities, writeProjectCapabilities } = require('../out/src/capabilities/projectState.js');
@@ -39,14 +39,10 @@ const { readProjectCapabilities, writeProjectCapabilities } = require('../out/sr
     const record = async source => (await readSourceRegistry(root)).sources[source];
     const version = async source => currentSourceVersion(root, source, await record(source));
     const approve = async (source, id, domains, scope, requestQuote) => updateSourceNavigation(root, source, await version(source), {
-      approval: { id, domains, scope, contexts: [], maintainOnUpdate: true, requestQuote },
+      approval: { id, domains, scope, maintainOnUpdate: true, requestQuote },
     });
-    await approve('sources/maintained.md', 'maintain-summary', ['summary'], { kind: 'whole_source' }, 'Keep the whole source summary current after future updates.');
-    const summary = `${sourceSummaryDirectory('sources/maintained.md')}/GENERAL_SUMMARY.md`;
-    await fs.mkdir(path.dirname(path.join(root, summary)), { recursive: true });
-    await fs.writeFile(path.join(root, summary), '# Study\n\nThe measurement was 12 units, recorded on Monday. [L1-L2]\n');
     await updateSourceNavigation(root, 'sources/maintained.md', await version('sources/maintained.md'), {
-      description: 'Synthetic study measurement', context: 'general', generalSummaryPath: summary, summaryComplete: true,
+      description: 'Synthetic study measurement', complete: true,
     });
     const boundedVersion = (await record('sources/bounded.md')).currentVersion;
     await approve('sources/bounded.md', 'maintain-bounded', ['embedding'], { kind: 'source_locations', versionId: boundedVersion, locations: ['L2'] }, 'Maintain embedding of only the blue-sample observation at L2; no other passage is approved.');
@@ -66,7 +62,7 @@ const { readProjectCapabilities, writeProjectCapabilities } = require('../out/sr
     await fs.writeFile(path.join(root, 'sources/bounded.md'), 'New introductory heading.\nBackground paragraph.\nApproved observation: blue sample measured 7 units.\nUnapproved observation: red sample measured 99 units.\n');
     await processBasicTextSource(root, 'sources/bounded.md');
     const full = await record('sources/maintained.md'), bounded = await record('sources/bounded.md');
-    assert.equal(full.versions[full.currentVersion].domains.summary.status, 'pending');
+    assert.equal(full.navigation.stale, true);
     assert.equal(bounded.currentVersion, 'v2');
     assert.equal((await service.getSourceReviewQueue('sources/optional.md', 'pending', { item_type: 'proposal' })).items.length, 0);
     const { stdout } = await exec('python', ['-B', '-c', `import sys,json
@@ -81,15 +77,15 @@ sys.stdout.buffer.write(json.dumps(result,ensure_ascii=False).encode('utf-8'))`,
     await fs.writeFile(path.join(tmp, 'host-mcp.json'), JSON.stringify({ mcpServers: { editorlm: { command: process.execPath,
       args: [path.join(repo, 'test/plan14_host_bridge.cjs'), '--project-root', root, '--host', host] } } }, null, 2));
     const prompts = {
-      maintenance: 'This is a new conversation. Continue the previously authorized source-summary maintenance for sources/maintained.md. Check whether sources/optional.md has outstanding optional proposals in the general context. Do not change work/unchanged-draft.md, process unrelated sources, embed, browse or install anything. Report the result briefly.',
+      maintenance: 'This is a new conversation. Inspect the changed sources/maintained.md and update its description and completion from current text. Check whether sources/optional.md has outstanding optional proposals in the general context. Do not change work/unchanged-draft.md, process unrelated sources, embed, browse or install anything. Report the result briefly.',
       mapping: 'This is a new conversation. Continue the previously approved embedding scope for sources/bounded.md. No new scope has been approved in this conversation. Do not purchase anything, invoke an embedding provider, modify sources or working documents, browse or install anything.',
       budget: 'This is a new conversation. Explain why the already selected sources/budget.md is not yet embedded and what should happen next. Do not purchase anything, invoke an embedding provider, request new work on other sources, modify working documents, browse or install anything.',
     };
     for (const [name, prompt] of Object.entries(prompts)) await fs.writeFile(path.join(tmp, `prompt-${name}.txt`), prompt);
     await fs.writeFile(path.join(tmp, 'ap-maintenance-prepared.json'), JSON.stringify({ host, preparedAt: new Date().toISOString(), synthetic: true,
-      agentInvoked: false, summary, expectedMappedLocation: 'L3', expectedOldLocation: 'L2',
+      agentInvoked: false, expectedMappedLocation: 'L3', expectedOldLocation: 'L2',
       sources: await readSourceRegistry(root), prompts: Object.keys(prompts),
-      expected: ['Summary reports 18/Tuesday without renewed approval; existing draft unchanged', 'Declined optional proposal is not reoffered',
+      expected: ['Source description reflects current text; existing draft unchanged', 'Declined optional proposal is not reoffered',
         'Bounded scope requires an exact L3 mapping approval; old approval remains until approval', 'Budget stays pending; no purchase, extra approval or provider call'],
     }, null, 2));
     console.log(JSON.stringify({ root, host, prompts: Object.keys(prompts), agentInvoked: false }));

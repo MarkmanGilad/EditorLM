@@ -15,7 +15,7 @@ async function fixture() {
   const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-operation-"));
   await fs.mkdir(path.join(root, "sources"));
   const registry = emptySourceRegistry();
-  for (const name of ["a", "b", "c"]) {
+  for (const name of ["a", "b", "c", "d"]) {
     await fs.writeFile(path.join(root, `sources/${name}.txt`), name);
     const hash = createHash("sha256").update(name).digest("hex");
     registry.sources[`sources/${name}.txt`] = { ...createSourceLifecycle(hash), sourceSha256: hash, format: "text" };
@@ -24,12 +24,12 @@ async function fixture() {
   return { root, registry };
 }
 
-test("two concurrent windows share the project limit and rejected acquisition leaves no owner", async () => {
+test("concurrent windows share the three-operation project limit and the fourth acquisition leaves no owner", async () => {
   const { root, registry } = await fixture();
   try {
     const results = await Promise.all(Object.entries(registry.sources).map(async ([source, record]) => ({ source,
       operation: await acquireRegisteredSourceOperation(root, source, sourceRevision(asLifecycle(record)), "extraction", owner) })));
-    assert.equal(results.filter(item => item.operation).length, 2);
+    assert.equal(results.filter(item => item.operation).length, 3);
     const waiting = results.find(item => !item.operation)!;
     const first = results.find(item => item.operation)!;
     assert.equal((await readSourceRegistry(root)).sources[waiting.source]!.activeOperations, undefined);
@@ -213,7 +213,7 @@ test("restart does not rerun a request whose worker committed before its close c
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("the scheduler queues a third source and starts it automatically after a slot is released", async () => {
+test("the scheduler runs three sources and starts the queued fourth after a slot is released", async () => {
   const { SourceProcessingQueue } = await import("../src/sources/sourceProcessingQueue.js");
   const { root } = await fixture();
   const releases = new Map<string, () => void>();
@@ -233,12 +233,13 @@ test("the scheduler queues a third source and starts it automatically after a sl
     const input = { mode: "ocr" as const, languages: ["eng"] };
     assert.equal((await queue.submit("sources/a.txt", input)).status, "started");
     assert.equal((await queue.submit("sources/b.txt", input)).status, "started");
-    assert.equal((await queue.submit("sources/c.txt", input)).status, "queued");
+    assert.equal((await queue.submit("sources/c.txt", input)).status, "started");
+    assert.equal((await queue.submit("sources/d.txt", input)).status, "queued");
     assert.equal((await queue.submit("sources/a.txt", input)).status, "started");
-    assert.equal(launched.length, 2);
+    assert.equal(launched.length, 3);
     releases.get("sources/a.txt")!();
-    await waitFor(async () => launched.length === 3);
-    assert.deepEqual(launched, ["sources/a.txt", "sources/b.txt", "sources/c.txt"]);
+    await waitFor(async () => launched.length === 4);
+    assert.deepEqual(launched, ["sources/a.txt", "sources/b.txt", "sources/c.txt", "sources/d.txt"]);
     queue.dispose();
     for (const release of releases.values()) release();
     await waitFor(async () => Object.values((await readSourceRegistry(root)).sources).every(record => !record.activeOperations));

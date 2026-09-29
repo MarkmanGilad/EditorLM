@@ -19,14 +19,14 @@ Always briefly recommend planning before drafting, unless it has already been of
 
 ## Find supporting material
 
-- At each new writing or revision request, check `editorlm_project_status` or `editorlm_get_source_processing_status` for every source the request relies on, including the plan's per-section sources. Give one notice of pending mandatory reviews or missing canonical text, then continue from current summaries or valid canonical text, including unreviewed OCR where usable, and qualify conclusions affected by uncertainty.
+- Before writing or revising, check `editorlm_project_status` or `editorlm_get_source_processing_status` for the relevant sources, including any plan's per-section sources, and apply Workflow's Writing readiness rule. Unfinished conversion, required completion/reviews or embedding requires a warning and a pause unless the user explicitly instructed writing despite it. Without that override, do not begin even the supported sections.
 - Read a starter or example from `sources/` only when the user chose it; preserve the requested structure and style, and never copy its content or cite it as evidence.
-- Load `editorlm-corpus`. Use the registered sources and descriptions in `.editorlm/knowledge/corpus/CORPUS_MAP.md` to locate relevant canonical passages through the managed source tools. If a current, relevant summary exists, use its headings, content and links under Workflow's evidence-use rule.
-- Read what the requested part needs, not every source or summary.
+- Load `editorlm-corpus`. Use the registered sources and descriptions in `.editorlm/knowledge/corpus/CORPUS_MAP.md` to locate relevant canonical passages through the managed source tools.
+- Read what the requested part needs, not every source.
 - Existing `work/` documents (project subject, plan, the evidence-gap document, medical documents such as the medical classification document and the integrated medical summary, research answers, any other) organize evidence already found and point to its sources; cite the original passage, not the work document.
 - Read canonical text in bounded ranges suited to the evidence needed for the requested part.
 - `semantic_search_sources` may be used on the indexed scope; finding nothing does not prove that evidence is absent.
-- If a current, relevant summary exists, its supported facts and figures may be reused under Workflow's evidence-use rule. Exact quotations require checked wording and source locations; search results alone do not support claims.
+- Exact quotations require checked wording and source locations; search results alone do not support claims.
 - Distinguish interpretation from fact. Qualify claims affected by a gap or uncertainty; a gap unrelated to the requested part needs no warning.
 
 ## Clickable citations

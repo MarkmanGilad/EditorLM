@@ -1,4 +1,3 @@
-import { selectFixtureSummary } from "./summaryFixture.js";
 import { publishFixtureCoverage } from "./coverageFixture.js";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, writeFile, rm, stat, utimes, rename, link, unlink } from "node:fs/promises";
@@ -14,7 +13,7 @@ import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import { ManagedToolService, sourceProcessingDiagnostic } from "../src/tools/managedToolService.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
 import { readCorpusProcessingStatus, loadEmbeddableSources } from "../src/embedding/projectCorpus.js";
-import { corpusRelative, registryRelative, readSourceRegistry, currentSourceVersion, updateSourceNavigation, fileSha256, renderCorpus, saveSourceRegistry, withRegistryLock, sourceSummaryDirectory, inspectSourceReadiness, refreshSourceReadiness } from "../src/sources/sourceRegistry.js";
+import { corpusRelative, registryRelative, readSourceRegistry, currentSourceVersion, updateSourceNavigation, fileSha256, renderCorpus, saveSourceRegistry, withRegistryLock, inspectSourceReadiness, refreshSourceReadiness } from "../src/sources/sourceRegistry.js";
 import { readSourceText, correctDirectSourceText } from "../src/sources/sourceText.js";
 
 const source = "sources/a.md";
@@ -23,11 +22,10 @@ test("approval field errors, per-source IDs and canonical-only republication are
   const root = await fixture(); t.after(() => rm(root, { recursive: true, force: true }));
   const record = (await readSourceRegistry(root)).sources[source]!;
   const version = await currentSourceVersion(root, source, record);
-  const approval = { id: "request-a", domains: ["summary"], scope: { kind: "whole_source" }, contexts: [], maintainOnUpdate: true, requestQuote: "Summarize both sources." };
-  for (const [field, value] of Object.entries({ id: "request.pdf", domains: [], scope: {}, requestQuote: "", contexts: "label", maintainOnUpdate: "yes", replacesApprovalIds: [] })) {
+  const approval = { id: "request-a", domains: ["completion"], scope: { kind: "whole_source" }, maintainOnUpdate: true, requestQuote: "Review both sources." };
+  for (const [field, value] of Object.entries({ id: "request.pdf", domains: [], scope: {}, requestQuote: "", maintainOnUpdate: "yes", replacesApprovalIds: [] })) {
     await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, [field]: value } }), new RegExp(`approval\\.${field}`));
   }
-  await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, contexts: ["Medical evidence classification"] } }), /no separate context summaries; use \[\]/);
   await updateSourceNavigation(root, source, version, { approval });
   assert.equal((await updateSourceNavigation(root, source, version, { approval }) as any).alreadyRecorded, true);
   const second = "sources/b.md"; await writeFile(path.join(root, second), "Another source\n"); await processBasicTextSource(root, second);
@@ -38,8 +36,6 @@ test("approval field errors, per-source IDs and canonical-only republication are
   await assert.rejects(updateSourceNavigation(root, source, version, { approval: { ...approval, id: "later" } }), /Canonical text was republished.*copy the current version/);
   const fresh = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
   await updateSourceNavigation(root, source, fresh, { approval: { ...approval, id: "later" } });
-  const missing = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
-  await assert.rejects(updateSourceNavigation(root, source, fresh, { generalSummaryPath: missing, context: "general", complete: false }), { code: "source_registry_rejected", message: /Summary file not found.*Write the summary before registering/ });
 });
 
 test("registration publication errors retry outside the lock without marking valid source content failed", async t => {
@@ -134,24 +130,16 @@ test("readiness inspection projects invalidation without changing registry, back
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("status record validates optional and primary summaries without writes and reports refresh failure", async () => {
+test("status record projects current readiness without writes and reports refresh failure", async () => {
   const root = await fixture();
   try {
     await complete(root);
-    const contextPath = `${sourceSummaryDirectory(source)}/contexts/later.md`;
-    await mkdir(path.dirname(path.join(root, contextPath)), { recursive: true });
-    await writeFile(path.join(root, contextPath), "Later context [L1]");
-    const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
-    await selectFixtureSummary(root, source, ["later"]);
-    await updateSourceNavigation(root, source, version, { contextSummary: { id: "later", path: contextPath, context: "Later", complete: true } });
-    await writeFile(path.join(root, contextPath), "changed optional summary");
     const service = new ManagedToolService(root, async () => {});
     const before = await readFile(path.join(root, registryRelative), "utf8");
     const record = (await service.sourceProcessingStatus(source, { detail: "record" })).sources[0]!;
-    assert.equal(record.state, "complete", "optional context does not gate primary readiness");
-    assert.equal(record.record!.navigation!.contextSummaries!.later.complete, false);
+    assert.equal(record.state, "complete");
     assert.equal(await readFile(path.join(root, registryRelative), "utf8"), before);
-    await writeFile(path.join(root, record.summaryPaths!.combined!), "changed primary summary");
+    await writeFile(path.join(root, source), "changed source");
     assert.notEqual((await service.sourceProcessingStatus(source)).sources[0]!.state, "complete");
     assert.equal(await readFile(path.join(root, registryRelative), "utf8"), before);
     const mapDir = path.dirname(path.join(root, corpusRelative));
@@ -166,110 +154,42 @@ test("status record validates optional and primary summaries without writes and 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("readiness stats stay linear and scoped embedding never inspects unrelated summaries", async t => {
+test("readiness stats stay linear and scoped embedding never inspects unrelated sources", async t => {
   const root = await fixture();
   try {
     const selected = [source];
     await complete(root);
+    const nodeFs = require("node:fs/promises");
+    const original = nodeFs.stat;
+    const inspected: string[] = [];
+    t.mock.method(nodeFs, "stat", (...args: any[]) => {
+      if (selected.some(sourcePath => path.join(root, sourcePath) === String(args[0]))) inspected.push(path.resolve(String(args[0])));
+      return original(...args);
+    });
+    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 1);
+    const singleSourceStats = inspected.length;
+    assert.ok(singleSourceStats > 0);
     for (let i = 1; i < 8; i++) {
       const item = `sources/item-${i}.md`;
       selected.push(item);
       await writeFile(path.join(root, item), "one\ntwo\n");
       await processBasicTextSource(root, item);
-      const summary = `${sourceSummaryDirectory(item)}/GENERAL_SUMMARY.md`;
-      await mkdir(path.dirname(path.join(root, summary)), {recursive: true});
-      await writeFile(path.join(root, summary), "Summary [L1-L2]");
       const version = await currentSourceVersion(root, item, (await readSourceRegistry(root)).sources[item]!);
-      await selectFixtureSummary(root, item);
-      await updateSourceNavigation(root, item, version, {description: "Item", context: "general", generalSummaryPath: summary, complete: true});
+      await updateSourceNavigation(root, item, version, {description: "Item", complete: true});
     }
-    const nodeFs = require("node:fs/promises");
-    const original = nodeFs.stat;
-    const inspected: string[] = [];
-    t.mock.method(nodeFs, "stat", (...args: any[]) => {
-      if (String(args[0]).endsWith("GENERAL_SUMMARY.md")) inspected.push(path.resolve(String(args[0])));
-      return original(...args);
-    });
+    inspected.length = 0;
     assert.equal((await readCorpusProcessingStatus(root)).processedSources, selected.length);
-    assert.ok(inspected.length <= 2 * selected.length, `Expected linear summary stats, got ${inspected.length}`);
+    assert.equal(inspected.length, singleSourceStats * selected.length, "Per-source stat work must not grow with corpus size");
     inspected.length = 0;
     assert.equal((await loadEmbeddableSources(root, [source])).length, 1);
-    assert.equal(inspected.length, 0, "explicit text eligibility does not inspect any summary");
-    assert.ok(inspected.every(item => item === path.join(root, sourceSummaryDirectory(source), "GENERAL_SUMMARY.md")));
+    assert.ok(inspected.every(item => item === path.join(root, source)));
   } finally { await rm(root, {recursive: true, force: true}); }
 });
 
-test("correction, Python publication and readiness persist stale context records without a record read", async () => {
-  for (const route of ["correction", "python", "readiness"]) {
-    const root = await fixture();
-    try {
-      await complete(root);
-      const version = (await readSourceRegistry(root)).sources[source]!.navigation!.version;
-      for (const [id, completed] of [["finished", true], ["partial", false]] as const) {
-        const target = `${sourceSummaryDirectory(source)}/contexts/${id}.md`;
-        await mkdir(path.dirname(path.join(root, target)), {recursive: true});
-        await writeFile(path.join(root, target), "[L1-L2]");
-        await selectFixtureSummary(root, source, [id]);
-        await updateSourceNavigation(root, source, version, {contextSummary: {id, path: target, context: id, complete: completed}});
-      }
-      if (route === "correction") {
-        await correctDirectSourceText(root, source, version, "one\ncorrected\n", "original_verified");
-      } else {
-        await writeFile(path.join(root, source), "one\nchanged\n");
-        if (route === "readiness") {
-          assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
-          assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.complete, true, "inspection is read-only");
-          await refreshSourceReadiness(root, source, (await readSourceRegistry(root)).sources[source]!, true);
-        } else {
-          await processBasicTextSource(root, source);
-          const script = "import sys,json;from pathlib import Path;sys.path.insert(0,sys.argv[2]);from registry_state import save_registry_state,file_fingerprint;r=Path(sys.argv[1]);d=json.loads((r/'.editorlm/state/source-registry.json').read_text());d['sources']['sources/a.md']['lastProcessed']['sourceSha256']=file_fingerprint(r/'sources/a.md');d['sources']['sources/a.md']['lastProcessed']['parsedTextPath']='sources/a.md';save_registry_state(r,d,{'relativePath':'sources/a.md','at':'test','outcome':'processed'})";
-          await promisify(execFile)("python", ["-c", script, root, path.resolve("resources/project-shell/tools")]);
-        }
-      }
-      const nav = (await readSourceRegistry(root)).sources[source]!.navigation!;
-      for (const state of [nav, ...Object.values(nav.contextSummaries!)]) {
-        assert.equal(state.complete, false, route);
-        assert.equal(state.stale, true, route);
-        assert.deepEqual(state.version, version, "Historical versions are retained");
-      }
-    } finally { await rm(root, {recursive: true, force: true}); }
-  }
-});
-
-test("summary completion validates every reserved reference and reports its location without changing the registry", async () => {
-  const root = await fixture();
-  try {
-    await complete(root);
-    const summary = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
-    const version = (await readSourceRegistry(root)).sources[source]!.navigation!.version;
-    for (const invalid of ["[L0]", "[L2-L1]", "[L3]", "[L1–L2]", "[L1—L2]", "[L-1]", "[L–1]", "[L—1]", "[L1", "[L1x]", "[L1-L99999999999999999999]"]) {
-      await writeFile(path.join(root, summary), `# Summary\n[L1]\n${invalid}`);
-      const before = await readFile(path.join(root, registryRelative));
-      await assert.rejects(updateSourceNavigation(root, source, version, {complete: true}), /Summary line 3, column 1:/, invalid);
-      assert.deepEqual(await readFile(path.join(root, registryRelative)), before);
-    }
-    for (const text of ["No references", "[LOGO] [Left blank] [Link] [Labc]"]) {
-      await writeFile(path.join(root, summary), text);
-      await assert.rejects(updateSourceNavigation(root, source, version, {complete: true}), /At least one/);
-    }
-    await writeFile(path.join(root, summary), "[LOGO] [Left blank] [Link] [Labc]\n[L1] [L2] [L1-L2]");
-    await updateSourceNavigation(root, source, version, {complete: true});
-    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 1);
-    await writeFile(path.join(root, summary), "[L1-L2]\n<!-- editorlm-summary-progress: L2 -->");
-    await updateSourceNavigation(root, source, version, {complete: false});
-    await assert.rejects(updateSourceNavigation(root, source, version, {complete: true}), /Remove the progress marker/);
-    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("general processing needs a description and complete summary, but no subject or medical artifact", async () => {
+test("general processing needs a description, but no subject or medical artifact", async () => {
   const root = await fixture();
   try {
     const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
-    const summary = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
-    await mkdir(path.dirname(path.join(root, summary)), {recursive: true});
-    await writeFile(path.join(root, summary), "# General summary\n[L1-L2]");
-    await updateSourceNavigation(root, source, version, {generalSummaryPath: summary, context: "general", complete: false});
     await assert.rejects(updateSourceNavigation(root, source, version, {complete: true}), /description/);
     await updateSourceNavigation(root, source, version, {description: "General source description", complete: true});
     const service = new ManagedToolService(root, async () => {});
@@ -283,168 +203,6 @@ test("general processing needs a description and complete summary, but no subjec
       assert.equal(status.embeddableSources, 1, "unresolved review does not revoke current canonical text");
     }
   } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("summary paths reject work, other sources and hard-link aliases across primary and contextual summaries", async () => {
-  const root = await fixture();
-  try {
-    await complete(root);
-    const primary = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
-    const other = "sources/b.md";
-    await writeFile(path.join(root, other), "one\ntwo\n");
-    await processBasicTextSource(root, other);
-    const version = await currentSourceVersion(root, other, (await readSourceRegistry(root)).sources[other]!);
-    await selectFixtureSummary(root, other);
-    const report = (summary: string) => updateSourceNavigation(root, other, version, {description: "Other", context: "general", generalSummaryPath: summary, complete: true});
-    for (const bad of ["work/summary.md", primary, ".editorlm/knowledge/summary.md"]) await assert.rejects(report(bad), /source-specific path/);
-    const target = `${sourceSummaryDirectory(other)}/GENERAL_SUMMARY.md`;
-    await mkdir(path.dirname(path.join(root, target)), {recursive: true});
-    await link(path.join(root, primary), path.join(root, target));
-    await assert.rejects(report(target), /shared across sources/);
-    await unlink(path.join(root, target));
-    await writeFile(path.join(root, target), "[L1-L2]");
-    await report(target);
-    const context = `${sourceSummaryDirectory(other)}/contexts/medical.md`;
-    await mkdir(path.dirname(path.join(root, context)), {recursive: true});
-    await link(path.join(root, primary), path.join(root, context));
-    await selectFixtureSummary(root, other, ["medical"]);
-    await assert.rejects(updateSourceNavigation(root, other, version, {contextSummary: {id: "medical", path: context, context: "Medical", complete: true}}), /shared across sources/);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("a corrected canonical version can revalidate the same files independently without rewriting or re-embedding unchanged text", async () => {
-  const root = await fixture();
-  try {
-    await complete(root);
-    const primary = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
-    const context = `${sourceSummaryDirectory(source)}/contexts/later.md`;
-    const old = (await readSourceRegistry(root)).sources[source]!.navigation!.version;
-    await mkdir(path.dirname(path.join(root, context)), {recursive: true});
-    await writeFile(path.join(root, context), "# Later topic\n[L2]");
-    await selectFixtureSummary(root, source, ["later"]);
-    const report = (version: typeof old, completed: boolean) => updateSourceNavigation(root, source, version, {contextSummary: {id: "later", path: context, context: "Later topic", complete: completed}});
-    await report(old, true);
-    const before = await readFile(path.join(root, primary));
-    const corrected = await correctDirectSourceText(root, source, old, "first\nsecond corrected\n", "original_verified");
-    const stale = (await readSourceRegistry(root)).sources[source]!.navigation!;
-    assert.equal(stale.stale, true);
-    assert.equal(stale.contextSummaries!.later!.stale, true);
-    await report(corrected.version, true);
-    assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.stale, true, "Refreshing a context does not complete the primary summary.");
-    await selectFixtureSummary(root, source, ["new-topic"]);
-    await assert.rejects(updateSourceNavigation(root, source, corrected.version, { contextSummary: { id: "new-topic", path: `${sourceSummaryDirectory(source)}/contexts/new-topic.md`, context: "New topic", complete: true } }), /Finish initial processing/);
-    await updateSourceNavigation(root, source, corrected.version, {complete: true});
-    assert.deepEqual(await readFile(path.join(root, primary)), before);
-    assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.contextSummaries!.later!.stale, false);
-    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
-    await writeFile(path.join(root, context), "[L3]");
-    await assert.rejects(report(corrected.version, true), /bounds/);
-    await writeFile(path.join(root, context), "[L2]\n<!-- editorlm-summary-progress: L2 -->");
-    await report(corrected.version, false);
-    await assert.rejects(report(corrected.version, true), /progress marker/);
-    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
-    await writeFile(path.join(root, context), "# Later topic\n[L2]");
-    await report(corrected.version, true);
-    assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.contextSummaries!.later!.stale, false);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("a combined summary resumes across witness ranges and requires an explicit completion report", async () => {
-  const root = await fixture();
-  try {
-    const text = Array.from({length: 220}, (_, i) => `${i + 1}: witness account ${i < 100 ? "background" : "disputed chronology"}`).join("\n");
-    await writeFile(path.join(root, source), text);
-    await processBasicTextSource(root, source);
-    const first = await readSourceText(root, source, {line_start: 1, line_end: 110, max_lines: 110, max_chars: 40000});
-    const summary = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
-    await mkdir(path.dirname(path.join(root, summary)), {recursive: true});
-    await writeFile(path.join(root, summary), "# Source summary\n\n## Witness background\n[L1-L99].\n\n## Disputed chronology\n[L100-L110]; continues.\n\n<!-- editorlm-summary-progress: L110 -->\n");
-    await updateSourceNavigation(root, source, first.version, {description: "Witness chronology", generalSummaryPath: summary, context: "Chronology", complete: false});
-    await selectFixtureSummary(root, source, ["second"]);
-    await assert.rejects(updateSourceNavigation(root, source, first.version, {contextSummary: {id: "second", path: `${sourceSummaryDirectory(source)}/contexts/second.md`, context: "Another initial context", complete: false}}), /all initially known contexts together/);
-    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
-    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
-    const second = await readSourceText(root, source, {line_start: 100, line_end: 220, max_lines: 121, max_chars: 40000, version: first.version});
-    assert.equal(second.lines[0]!.line, 100, "resume includes the witness boundary");
-    await writeFile(path.join(root, summary), "# Source summary\n\n## Witness background\n[L1-L99].\n\n## Disputed chronology\n[L100-L220]. Account changes after line 100.\n");
-    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0, "file content alone is not a completion report");
-    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
-    await updateSourceNavigation(root, source, second.version, {complete: true});
-    assert.equal((await loadEmbeddableSources(root, [source])).length, 1);
-    assert.deepEqual(await (await import("node:fs/promises")).readdir(path.dirname(path.join(root, summary))), ["GENERAL_SUMMARY.md"]);
-  } finally { await rm(root, {recursive: true, force: true}); }
-});
-
-test("additional contexts preserve primary readiness, prior topics and files, and Python map parity", async () => {
-  const root = await fixture();
-  try {
-    await complete(root);
-    const registry = await readSourceRegistry(root);
-    const version = registry.sources[source]!.navigation!.version;
-    const primary = await readFile(path.join(root, `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`));
-    const initialFingerprint = (await loadEmbeddableSources(root, [source]))[0]!.sourceFingerprint;
-    const report = async (id: string, context: string, completed = false) => {
-      const target = `${sourceSummaryDirectory(source)}/contexts/${id}.md`;
-      await mkdir(path.dirname(path.join(root, target)), {recursive: true});
-      await writeFile(path.join(root, target), `# ${context}\n\n## Dates\n[L1-L2].\n`);
-      await selectFixtureSummary(root, source, [id]);
-      await updateSourceNavigation(root, source, version, {contextSummary: {id, path: target, context, complete: completed}});
-      return target;
-    };
-    const one = await report("appeal", "Approved appeal topic", true);
-    const first = await readFile(path.join(root, one));
-    await report("comparison", "Approved comparison topic");
-    assert.deepEqual(await readFile(path.join(root, one)), first);
-    assert.deepEqual(await readFile(path.join(root, `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`)), primary);
-    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
-    assert.equal((await loadEmbeddableSources(root, [source]))[0]!.sourceFingerprint, initialFingerprint);
-    await selectFixtureSummary(root, source, ["appeal"]);
-    await assert.rejects(updateSourceNavigation(root, source, version, {contextSummary: {id: "appeal", path: one, context: "Different topic", complete: true}}), /new ID/);
-    await selectFixtureSummary(root, source, ["overwrite"]);
-    await assert.rejects(updateSourceNavigation(root, source, version, {contextSummary: {id: "overwrite", path: `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`, context: "Other", complete: true}}), /separate/);
-    await assert.rejects(updateSourceNavigation(root, source, version, {contextSummaryPath: one}), /Unsupported/);
-    const current = await readSourceRegistry(root);
-    const script = "import sys,json;sys.path.insert(0,sys.argv[1]);from registry_state import render_corpus;sys.stdout.buffer.write(render_corpus(json.loads(sys.argv[2])).encode('utf-8'))";
-    const result = await promisify(execFile)("python", ["-c", script, path.resolve("resources/project-shell/tools"), JSON.stringify(current)]);
-    assert.equal(result.stdout, renderCorpus(current));
-    assert.match(result.stdout, /Additional context comparison \(incomplete\)/);
-    const comparison = `${sourceSummaryDirectory(source)}/contexts/comparison.md`;
-    await writeFile(path.join(root, comparison), "# Comparison\n\n## Dates\n[L1-L2]; completed comparison.\n");
-    await selectFixtureSummary(root, source, ["comparison"]);
-    await updateSourceNavigation(root, source, version, {contextSummary: {id: "comparison", path: comparison, context: "Approved comparison topic", complete: true}});
-    assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.contextSummaries!.comparison!.complete, true);
-    await writeFile(path.join(root, one), "# Edited context\n");
-    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
-    await refreshSourceReadiness(root, source, (await readSourceRegistry(root)).sources[source]!);
-    assert.match(await readFile(path.join(root, corpusRelative), "utf8"), /Additional context appeal \(stale\)/);
-    await writeFile(path.join(root, source), "Changed original source\n");
-    await processBasicTextSource(root, source);
-    assert.match(await readFile(path.join(root, corpusRelative), "utf8"), /Additional context comparison \(stale\)/);
-    await assert.rejects(updateSourceNavigation(root, source, version, {contextSummary: {id: "appeal", path: one, context: "Approved appeal topic", complete: true}}), /version changed/);
-    assert.deepEqual(await readFile(path.join(root, `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`)), primary);
-  } finally { await rm(root, {recursive: true, force: true}); }
-});
-
-test("changed primary and additional summaries both lose completion in one readiness check", async () => {
-  const root = await fixture();
-  try {
-    await complete(root);
-    const version = (await readSourceRegistry(root)).sources[source]!.navigation!.version;
-    const target = `${sourceSummaryDirectory(source)}/contexts/later.md`;
-    await mkdir(path.dirname(path.join(root, target)), {recursive: true});
-    await writeFile(path.join(root, target), "# Later context\n\n## Findings\n[L1-L2].\n");
-    await selectFixtureSummary(root, source, ["later"]);
-    await updateSourceNavigation(root, source, version, {contextSummary: {id: "later", path: target, context: "Later topic", complete: true}});
-    await writeFile(path.join(root, target), "# Changed additional summary\n");
-    await writeFile(path.join(root, `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`), "# Changed combined summary\n");
-    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
-    assert.equal((await readCorpusProcessingStatus(root)).embeddableSources, 1);
-    await refreshSourceReadiness(root, source, (await readSourceRegistry(root)).sources[source]!);
-    const nav = (await readSourceRegistry(root)).sources[source]!.navigation!;
-    assert.equal(nav.complete, false);
-    assert.equal(nav.contextSummaries!.later!.complete, false);
-    assert.equal(nav.stale, true);
-  } finally { await rm(root, {recursive: true, force: true}); }
 });
 
 test("routine registration skips source hashing, and a metadata-only change is checked just once", async t => {
@@ -509,7 +267,6 @@ test("full read, update and embedding checks invalidate metadata-hidden changes 
       const registered = (await readSourceRegistry(root)).sources[source]!;
       assert.equal(registered.lastProcessed.sourceSha256, stale.sourceSha256, "known stale registration bypasses the metadata shortcut");
       assert.equal(registered.navigation!.complete, false);
-      assert.equal(registered.navigation!.generalSummaryPath, before.sources[source]!.navigation!.generalSummaryPath);
     } finally { await rm(root, { recursive: true, force: true }); }
   }
 });
@@ -562,7 +319,7 @@ test("OCR status distinguishes unresolved published text and points to the resol
         const item = (await service.sourceProcessingStatus(scope)).sources[0]!;
         assert.equal(item.state, "canonically_complete");
         assert.equal(item.unresolvedPages, count ?? null);
-        assert.equal(item.nextAction, count === 0 ? "Read the canonical text and complete the selected summary scope and source description; report with editorlm_update_source_record." : "editorlm_get_source_review_queue");
+        assert.equal(item.nextAction, count === 0 ? "Read enough current canonical text to record a source description, then report completion with editorlm_update_source_record." : "editorlm_get_source_review_queue");
       }
     }
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -807,7 +564,7 @@ test("failed text validation retains the observed fingerprint without relabeling
   } finally { await rm(root, {recursive: true, force: true}); }
 });
 
-test("transient stat or hash failure preserves summary completion and successful registration restores status", async t => {
+test("transient stat or hash failure preserves source completion and successful registration restores status", async t => {
   for (const operation of ["stat", "hash"] as const) {
     const root = await fixture();
     try {
@@ -864,13 +621,9 @@ test("PDF recovery preserves published OCR products after stat or hash failure",
           locationMapSha256: await fileSha256(path.join(root, locations)),
           occurrenceCount: 1, resolvedCount: 1, pendingCount: 0, unresolvedCount: 0 },
       });
-      const summary = `${sourceSummaryDirectory(pdf)}/GENERAL_SUMMARY.md`;
-      await mkdir(path.dirname(path.join(root, summary)), {recursive: true});
-      await writeFile(path.join(root, summary), "Reviewed OCR [L1]");
       await saveSourceRegistry(root, registry);
       record.navigation = {version: {sourceSha256: record.sourceSha256!, canonicalTextSha256: canonicalHash},
-        summaryKind: "combined", complete: true, description: "Scanned evidence", context: "general",
-        generalSummaryPath: summary, summaryHashes: {[summary]: await fileSha256(path.join(root, summary))}};
+        complete: true, description: "Scanned evidence"};
       await saveSourceRegistry(root, registry);
       publishFixtureCoverage(record);
       await saveSourceRegistry(root, registry);
@@ -908,20 +661,6 @@ test("PDF recovery preserves published OCR products after stat or hash failure",
   }
 });
 
-test("context summary IDs reject non-ASCII identifiers before publication", async () => {
-  const root = await fixture();
-  try {
-    await complete(root);
-    const record = (await readSourceRegistry(root)).sources[source]!;
-    for (const id of ["é", "\uE000", "\u{10000}", "Uppercase"]) {
-      await assert.rejects(updateSourceNavigation(root, source, record.navigation!.version, {
-        contextSummary: {id, path: `${sourceSummaryDirectory(source)}/contexts/${id}.md`, context: "Later", complete: false},
-      }));
-    }
-    assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.contextSummaries, undefined);
-  } finally { await rm(root, {recursive: true, force: true}); }
-});
-
 async function fixture(): Promise<string> {
   const root = await mkdtemp(path.join(tmpdir(), "editorlm-registry-"));
   await mkdir(path.join(root, "sources"));
@@ -933,19 +672,16 @@ async function fixture(): Promise<string> {
   await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2 });
   await writeFile(path.join(root, source), "first\nsecond\n");
   await processBasicTextSource(root, source);
-  await selectFixtureSummary(root, source);
   return root;
 }
 async function complete(root: string): Promise<void> {
-  await mkdir(path.join(root, sourceSummaryDirectory(source)), { recursive: true });
-  await writeFile(path.join(root, `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`), "General evidence summary. [L1-L2]");
   const record = (await readSourceRegistry(root)).sources[source]!;
   await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), {
-    description: "A short source description", generalSummaryPath: `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`, context: "Project question", complete: true,
+    description: "A short source description", complete: true,
   });
 }
 
-test("registration maps incomplete sources, status supplies version, and validated reporting completes one combined summary", async () => {
+test("registration maps incomplete sources, status supplies version, and validated reporting completes one source", async () => {
   const root = await fixture();
   try {
     const service = new ManagedToolService(root, async () => {});
@@ -957,7 +693,6 @@ test("registration maps incomplete sources, status supplies version, and validat
     assert.equal((await readCorpusProcessingStatus(root)).processedSources, 1);
     const map = await readFile(path.join(root, corpusRelative), "utf8");
     assert.match(map, /A short source description/);
-    assert.ok(map.includes(`${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`));
     assert.equal((await loadEmbeddableSources(root, [source])).length, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -968,13 +703,13 @@ test("updates reject protected fields, traversal, wrong versions and premature c
     const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
     await assert.rejects(updateSourceNavigation(root, source, version, { sourceSha256: "bad" }), /Unsupported/);
     await assert.rejects(updateSourceNavigation(root, source, { ...version, sourceSha256: "0".repeat(64) }, { description: "bad" }), /version changed/);
-    await assert.rejects(updateSourceNavigation(root, source, version, { complete: true }), /current combined summary/);
-    await assert.rejects(updateSourceNavigation(root, source, version, { generalSummaryPath: "work/../sources/a.md" }), /source-specific path/);
+    await assert.rejects(updateSourceNavigation(root, source, version, { complete: true }), /description/);
+    await assert.rejects(updateSourceNavigation(root, source, version, { unknown: "value" }), /Unsupported/);
     assert.equal((await readSourceRegistry(root)).sources[source]!.navigation, undefined);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("content changes with identical size and timestamp invalidate readiness and cannot relabel stale summaries", async () => {
+test("content changes with identical size and timestamp invalidate readiness and cannot relabel stale processing", async () => {
   const root = await fixture();
   try {
     await complete(root);
@@ -988,7 +723,6 @@ test("content changes with identical size and timestamp invalidate readiness and
     const record = (await readSourceRegistry(root)).sources[source]!;
     await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), { description: "new" });
     assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
-    assert.equal((await readSourceRegistry(root)).sources[source]!.navigation!.generalSummaryPath, `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -998,11 +732,11 @@ test("concurrent per-field updates preserve each other and unrelated processor f
     const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
     await Promise.all([
       updateSourceNavigation(root, source, version, { description: "Description" }),
-      updateSourceNavigation(root, source, version, { context: "Context" }),
+      updateSourceNavigation(root, source, version, { complete: false }),
     ]);
     const record = (await readSourceRegistry(root)).sources[source]!;
     assert.equal(record.navigation!.description, "Description");
-    assert.equal(record.navigation!.context, "Context");
+    assert.equal(record.navigation!.complete, false);
     assert.equal(record.lastProcessed.kind, "text-validated");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -1035,16 +769,16 @@ test("Python commit preserves concurrent navigation and refreshes the same gener
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("summary edits invalidate completion while keeping original fingerprint", async () => {
+test("work document edits do not invalidate source completion while keeping original fingerprint", async () => {
   const root = await fixture();
   try {
     await complete(root);
     const original = await fileSha256(path.join(root, source));
-    await writeFile(path.join(root, `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`), "changed findings");
-    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 0);
+    await writeFile(path.join(root, "work/findings.md"), "changed findings");
+    assert.equal((await readCorpusProcessingStatus(root)).processedSources, 1);
     assert.equal(await fileSha256(path.join(root, source)), original);
     await refreshSourceReadiness(root, source, (await readSourceRegistry(root)).sources[source]!);
-    assert.match(await readFile(path.join(root, corpusRelative), "utf8"), /Status: stale/);
+    assert.match(await readFile(path.join(root, corpusRelative), "utf8"), /Status: complete/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -1122,25 +856,26 @@ test("unrelated registry saves cannot finish queued or active work from a previo
 });
 
 
-test("ordinary status exposes maintained summary work and exact approval lookup without registry writes", async () => {
+test("ordinary status exposes maintained completion work and exact approval lookup without registry writes", async () => {
   const root = await fixture();
   try {
     await withRegistryLock(root, async () => {
       const registry = await readSourceRegistry(root);
       const record = registry.sources[source]!;
-      registry.approvals["keep-summary"] = { sourceId: record.sourceId, domains: ["summary"], scope: { kind: "whole_source" },
-        contexts: [], maintainOnUpdate: true, approvedAt: "2026-09-19T12:00:00Z", requestQuote: "Keep this summary current." };
-      record.maintenance.approvalRefs.summary = ["keep-summary"];
+      registry.approvals["keep-completion"] = { sourceId: record.sourceId, domains: ["completion"], scope: { kind: "whole_source" },
+        maintainOnUpdate: true, approvedAt: "2026-09-19T12:00:00Z", requestQuote: "Keep this completion current." };
+      record.maintenance.approvalRefs.completion = ["keep-completion"];
+      record.lastProcessed.ocrUnresolvedCount = 1;
       await saveSourceRegistry(root, registry);
     });
     const before = await readFile(path.join(root, registryRelative), "utf8");
     const service = new ManagedToolService(root, async () => {});
     const status = await service.sourceProcessingStatus(source);
     assert.deepEqual(status.sources[0]!.agentMaintenance, { canonicalTextUsable: true, tasks: [
-      { domain: "summary", approvalId: "keep-summary", nextAction: "read_approved_scope" },
+      { domain: "completion", approvalId: "keep-completion", nextAction: "read_approved_scope" },
     ] });
     const detail = await service.sourceProcessingStatus(source, { detail: "record" });
-    assert.equal(detail.sources[0]!.approvals!["keep-summary"]!.scope.kind, "whole_source");
+    assert.equal(detail.sources[0]!.approvals!["keep-completion"]!.scope.kind, "whole_source");
     assert.equal(await readFile(path.join(root, registryRelative), "utf8"), before);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -1153,7 +888,7 @@ test("expanded continuing embedding approval reopens a finished domain but dupli
       const record = (await readSourceRegistry(root)).sources[source]!;
       return updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), {
         approval: { id, domains: ["embedding"], scope: { kind: "source_locations", versionId: record.currentVersion, locations },
-          contexts: [], maintainOnUpdate: true, requestQuote: "Keep the selected locations indexed." },
+          maintainOnUpdate: true, requestQuote: "Keep the selected locations indexed." },
       });
     };
     await approve("first", ["block[1]"]);
@@ -1172,34 +907,5 @@ test("expanded continuing embedding approval reopens a finished domain but dupli
     await approve("expanded", ["block[1]", "block[2]"]);
     record = (await readSourceRegistry(root)).sources[source]!;
     assert.equal(record.versions[record.currentVersion]!.domains.embedding.status, "finished");
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-
-test("current combined summary does not hide approved stale context maintenance", async () => {
-  const root = await fixture();
-  try {
-    await complete(root);
-    let record = (await readSourceRegistry(root)).sources[source]!;
-    let version = await currentSourceVersion(root, source, record);
-    const target = `${sourceSummaryDirectory(source)}/contexts/appeal.md`;
-    await mkdir(path.dirname(path.join(root, target)), { recursive: true });
-    await writeFile(path.join(root, target), "# Appeal\n[L1-L2]\n");
-    const contextSummary = { id: "appeal", path: target, context: "Appeal context", complete: true };
-    await updateSourceNavigation(root, source, version, { approval: { id: "maintain-context", domains: ["summary"], scope: { kind: "whole_source" }, contexts: ["appeal"], maintainOnUpdate: true, requestQuote: "Keep the appeal source summary current." } });
-    await updateSourceNavigation(root, source, version, { contextSummary });
-    await writeFile(path.join(root, source), "Changed first line.\nChanged second line.\n");
-    await processBasicTextSource(root, source);
-    record = (await readSourceRegistry(root)).sources[source]!;
-    version = await currentSourceVersion(root, source, record);
-    await updateSourceNavigation(root, source, version, { summaryComplete: true });
-    const before = await readFile(path.join(root, registryRelative));
-    const service = new ManagedToolService(root, async () => {});
-    const status = (await service.sourceProcessingStatus(source)).sources[0]!;
-    assert.equal(status.sourceState!.domains.summary.status, "finished");
-    assert.deepEqual(status.agentMaintenance!.tasks, [{ domain: "summary", approvalId: "maintain-context", contextIds: ["appeal"], nextAction: "read_approved_scope" }]);
-    assert.deepEqual(await readFile(path.join(root, registryRelative)), before);
-    await updateSourceNavigation(root, source, version, { contextSummary });
-    assert.equal((await service.sourceProcessingStatus(source)).sources[0]!.agentMaintenance, undefined);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

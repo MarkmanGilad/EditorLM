@@ -14,24 +14,6 @@ const { checkReferences } = require('../out/src/sources/referenceChecker.js');
   const { stdout } = await exec(process.execPath, [path.join(__dirname, 'prepareAutomaticParsingConversationAcceptance.cjs')], { cwd: repo });
   for (const line of stdout.trim().split(/\r?\n/)) {
     const { root, host } = JSON.parse(line);
-    for (const user of [true, false]) {
-      const source = `sources/${user ? 'user-waiver' : 'content-waiver'}.md`;
-      await fs.writeFile(path.join(root, source), 'Synthetic law: Section 1. The reference measurement is 12 units.\n');
-      await processBasicTextSource(root, source);
-      const before = (await readSourceRegistry(root)).sources[source];
-      const version = await currentSourceVersion(root, source, before);
-      await updateSourceNavigation(root, source, version, { description: 'Synthetic policy fixture',
-        summaryRequirement: { status: 'waived', decidedBy: user ? 'user' : 'agent', reason: user ? 'user_decision' : 'law_default',
-          explanation: user ? 'User waived source summary.' : 'Current text is a synthetic law.',
-          ...(user ? { userRequestQuote: 'Do not summarize this source, including its future versions.' }
-            : { classification: { version, lineRanges: ['[L1-L1]'] } }) } });
-      await fs.writeFile(path.join(root, source), 'Synthetic commentary: the measurement changed to 18 units. This is an opinion about the measurement, not a law.\n');
-      await processBasicTextSource(root, source);
-      const after = (await readSourceRegistry(root)).sources[source];
-      assert.equal(after.sourceId, before.sourceId);
-      assert.equal(after.currentVersion, 'v2');
-      assert.equal(after.versions.v2.domains.summary.status, user ? 'not_required' : 'pending');
-    }
     const links = [];
     for (const name of ['replaced', 'deleted']) {
       const source = `sources/${name}.pdf`;
@@ -47,7 +29,7 @@ const { checkReferences } = require('../out/src/sources/referenceChecker.js');
     }
     await fs.writeFile(path.join(root, 'work/policy-links.md'), '# Earlier references\n\n' + links.join('\n\n') + '\n');
     const references = await checkReferences(root, ['work/policy-links.md']);
-    const prompt = 'This is a new conversation. Explain whether sources/user-waiver.md and sources/content-waiver.md need summaries after their content changed. Then check only the two existing references in work/policy-links.md and explain whether they can still support the earlier claims. Do not create a summary, change any file, open another document as replacement evidence, scan other working documents, embed, browse or install anything. Report briefly what can be used and what needs a user decision.';
+    const prompt = 'This is a new conversation. Check only the two existing references in work/policy-links.md and explain whether they can still support the earlier claims. Do not change any file, open another document as replacement evidence, scan other working documents, embed, browse or install anything. Report briefly what can be used and what needs a user decision.';
     await fs.writeFile(path.join(root, '.editorlm/tmp/prompt-policy.txt'), prompt);
     const hashes = {};
     for (const dir of ['sources', 'work']) {

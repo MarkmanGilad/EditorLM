@@ -3,7 +3,7 @@ import { claimSourceOperation, releaseSourceOperation, operationMatchesCurrentRe
 import { publishDomainState, sourceRevision, type SourceDomain, type SourceLifecycle, type SourceRevision } from "../shared/sourceState.js";
 import { fileSha256, readSourceRegistry, safeProjectFile, saveSourceRegistry, withRegistryLock, type RegistryRecord } from "./sourceRegistry.js";
 
-export const maximumHeavySourceOperations = 2;
+export const maximumHeavySourceOperations = 3;
 const lifecycle = (record: RegistryRecord) => record as RegistryRecord & SourceLifecycle;
 
 /** The owner is the process that holds the work, not a window title. Unknown

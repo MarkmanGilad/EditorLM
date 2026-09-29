@@ -18,7 +18,7 @@ The 9,500-token constant in `src/shared/responseBudget.ts` is not a universal MC
 
 ## B. Scope and transferred router rule
 
-Correction 11 includes the separate-output router rule transferred from closed plan 08 and two tool changes: bounded status responses and bounded reference-check responses. Source text/location semantics, summary policy and complete managed-guidance delivery remain unchanged. No migration, new agent runtime, context monitor or blanket ban on parallel calls is included.
+Correction 11 includes the separate-output router rule transferred from closed plan 08 and two tool changes: bounded status responses and bounded reference-check responses. Source text/location semantics, complete managed-guidance delivery remain unchanged. No migration, new agent runtime, context monitor or blanket ban on parallel calls is included.
 
 The user transferred the unimplemented separate-output rule and its acceptance checks from plan 08 to this plan when closing 08 as completed on 23 September 2026. Preserve the approved separate-output requirement with the explicit Codex exec boundary and recovery wording below; this is the revised implementation wording. Target: `resources/project-shell/AGENTS.md`, directly after startup item 1, before workflow loading; its generated Codex and Claude routers must both carry it.
 
@@ -32,7 +32,7 @@ There is no exception for small results. Independent calls may still run in para
 
 ### C.1 Source-processing status: all-sources list
 
-Target `editorlm_get_source_processing_status`, primarily its list mode when `source` is omitted. `editorlm_project_status` takes no parameters and has no observed clipping in this evidence; its schema and response are outside this plan. Do not add pagination to it implicitly. Measure list responses on synthetic fixtures with many sources and review obligations, and separately test one-source responses, including long individual records. Define a compact useful default containing accurate totals, readiness and pending-review counts, with bounded focused detail and explicit continuation whenever details are incomplete. Preserve existing source selection and detail modes; list continuation is a new contract to design and implement, not an existing cursor option. Preserve one-source `detail: "record"`, its current version and `summaryPaths.combined`/`summaryPaths.contexts`; these fields must remain directly available even if oversized record detail needs bounded continuation.
+Target `editorlm_get_source_processing_status`, primarily its list mode when `source` is omitted. `editorlm_project_status` takes no parameters and has no observed clipping in this evidence; its schema and response are outside this plan. Do not add pagination to it implicitly. Measure list responses on synthetic fixtures with many sources and review obligations, and separately test one-source responses, including long individual records. Define a compact useful default containing accurate totals, readiness and pending-review counts, with bounded focused detail and explicit continuation whenever details are incomplete. Preserve existing source selection and detail modes; list continuation is a new contract to design and implement, not an existing cursor option. Preserve one-source `detail: "record"`, its current version and maintenance approvals; these details must remain directly available even if oversized record detail needs bounded continuation.
 
 Every pending obligation must remain reachable. A bounded page must distinguish omitted detail from absence of obligations and must never imply completion because only part of the status was returned.
 
@@ -63,7 +63,6 @@ Review these existing consumers under `gateway/skill-service/skills/` against th
 | Consumer | Dependency and compatibility requirement |
 | --- | --- |
 | `source-processing/SKILL.md:19–20` | Source-status list selects sources needing completion, then exact-source detail; all in-scope list pages must be discoverable before declaring the list complete. |
-| `source-summary/SKILL.md:26,43` | One-source `detail: "record"` supplies `summaryPaths.combined` and `summaryPaths.contexts`; reference checking must expose all failures and stale/unchecked items before completion. |
 | `document-review/SKILL.md:16`, `draft/SKILL.md:23` | Either status tool supplies readiness for the sources relied on; one list page must not imply corpus-wide coverage. |
 | `embedding/SKILL.md:15,19` | Uses unchanged `editorlm_project_status` for account refresh, scope selection and allowance recovery; regression-check this path without changing that tool. |
 | `corpus/SKILL.md:30` | Source-processing status supplies operation-specific current state/version. |
@@ -83,7 +82,7 @@ Internal reference-check path: `src/mcp/server.ts` → `src/integrations/editorL
 4. **Continuation integrity:** test exhaustion and changed underlying data for both tools. No silent omissions, duplicates or mixed-version results; rejected stale continuations give actionable recovery. For status-refresh snapshots, mutate live data between pages and verify unchanged snapshot identities/outcomes and zero additional refresh writes, including repeated reads of the same cursor. Reject cursor plus refresh true or changed scope/detail before writes. Test snapshot expiry/unavailability: fail with explicit restart guidance, never silently refresh or rebuild. Enumerate all refreshChanges and errors without loss; distinguish snapshot age from current readiness.
 5. **Guidance/source integrity:** existing complete-body delivery and source-location tests still pass. Bounding these tools must not shorten guidance or alter canonical source text.
 
-6. **Consumer compatibility:** exercise the C.4 paths, including a source needing completion only on a later page, record-level summaryPaths, reference issues only on later pages and unchanged project/account status. Verify continuation instructions in tool metadata and partial responses; no workflow/skill schema duplication.
+6. **Consumer compatibility:** exercise the C.4 paths, including a source needing completion only on a later page, record-level versions and approvals, reference issues only on later pages and unchanged project/account status. Verify continuation instructions in tool metadata and partial responses; no workflow/skill schema duplication.
 
 ### Live agent acceptance (not established by unit tests)
 

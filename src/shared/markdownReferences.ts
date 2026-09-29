@@ -44,9 +44,9 @@ export function lineReferences(text: string): LineReference[] {
     if (offset > 0 && active[offset - 1] === "\\") continue;
     const close = active.indexOf("]", offset);
     const raw = close < 0 ? active.slice(offset).split("\n")[0]! : active.slice(offset, close + 1);
-    const match = /^\[(?:(sources\/[^\[\]#]+)#)?L([0-9]+)(?:-L([0-9]+))?\]$/.exec(raw);
+    const match = /^\[(sources\/[^\[\]#]+)#L([0-9]+)(?:-L([0-9]+))?\]$/.exec(raw);
     const ref: LineReference = {offset, raw};
-    if (!match) ref.error = "Invalid reference syntax; use [L1], [L1-L2] or [sources/path#L1-L2].";
+    if (!match) ref.error = "Invalid reference syntax; use [sources/path#L1] or [sources/path#L1-L2].";
     else {
       ref.start = Number(match[2]); ref.end = Number(match[3] ?? match[2]);
       if (!Number.isSafeInteger(ref.start) || !Number.isSafeInteger(ref.end) || ref.start < 1 || ref.end < ref.start) ref.error = "Invalid or reversed line range.";

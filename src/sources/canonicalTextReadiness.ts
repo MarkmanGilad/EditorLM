@@ -14,8 +14,7 @@ class SourceTextError extends Error {
 }
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-/** Committed text and original locations are usable independently of summary,
- * review and aggregate completion. This function never writes readiness. */
+/** Committed text and original locations are usable independently of review and aggregate completion. This function never writes readiness. */
 // Read bytes once: the returned text and map must describe precisely this snapshot.
 export async function inspectCanonicalTextReadiness(root: string, source: string, registeredRecord?: RegistryRecord) {
   source = source.normalize("NFC");

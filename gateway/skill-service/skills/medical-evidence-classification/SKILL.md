@@ -13,8 +13,7 @@ Offer medical-file organization only when `medical.il-disability` is listed unde
 2. the configured `Medical summary` path — the **integrated summary document**, created when the user selects it through §7.
 
 - Ask the user how to divide the material unless already specified: medical topics, impairments, a specified set of regulations or another grouping.
-- Build classification entries from the approved source scope. If current source summaries exist, use their relevant content and links under Workflow's evidence-use rule.
-- When source summarization is also selected, keep the detailed medical context in the classification document and link the source maps to it. Preserve existing source and context summaries.
+- Build classification entries from the approved source scope.
 
 ## 2. Classification document structure
 
@@ -24,7 +23,6 @@ The document contains these parts, in this order:
 2. **Approved scope** — a level-2 section with this exact heading. It lists the approved source paths, one per line with nothing else on the line, and the per-source progress markers, in the form the `editorlm_check_references` tool description specifies. Read that contract before creating the document.
 3. **Contents** — a clickable list of the topics and of the documents under each topic (§3).
 4. **Topics** — a section for each topic, containing its document summaries from earliest to latest (§4).
-5. **Source summaries (hidden)** — for each available source summary, keep one hidden comment, `<!-- editorlm-source-summary: sources/<path> → ../.editorlm/knowledge/documents/<source-directory>/GENERAL_SUMMARY.md -->`, for agent navigation. The user sees original links in the document entries. Add the reciprocal link when updating a source summary within its approved scope.
 
 Every topic and every document summary has a hidden stable anchor such as `<a id="editorlm-hearing-001"></a>`. Headings show only the readable name; changing a heading or a provision never changes the anchor, and existing anchors are preserved.
 
@@ -63,9 +61,9 @@ A document that belongs to several topics is listed under each of them, each ent
 
 ## 5. Process
 
-1. Work through the approved source scope and update classification entries as each range is examined, recording scope and progress under the `editorlm_check_references` contract. If source summarization is also selected, coordinate the two outputs within their recorded scopes.
+1. Work through the approved source scope and update classification entries as each range is examined, recording scope and progress under the `editorlm_check_references` contract.
 2. For grouping by statutory impairments, navigate with `search_impairment_schedule`; mark an impairment without a match **to complete**. The summary stage owns the detailed comparison.
-3. Before recording full coverage, reconcile entries, chronology and duplicates against the originals, using current source summaries when available, and check contents-to-entry and entry-to-original links — once per completed scope, not after every save.
+3. Before recording full coverage, reconcile entries, chronology and duplicates against the originals, and check contents-to-entry and entry-to-original links — once per completed scope, not after every save.
 4. Open the document for review and report its filename and folder, or continue an already approved summary or argument.
 
 ## 6. Rules

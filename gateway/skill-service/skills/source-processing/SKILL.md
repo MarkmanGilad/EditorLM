@@ -5,13 +5,13 @@ description: Complete approved items left by EditorLM's automatic source convers
 
 # Source Processing
 
-EditorLM automatically converts every supported registered source. This skill completes the items left after that conversion, within the approved scope. It never edits `CORPUS_MAP.md`. The processing and review tools publish their own source-record state; use `editorlm_update_source_record` only for a distinct agent-owned record publication and follow its MCP schema. Every saved registry change refreshes the map automatically. Summaries belong to Source Summary; Corpus is the agent-facing authority for corpus state and navigation.
+EditorLM automatically converts every supported registered source. This skill completes the items left after that conversion, within the approved scope. It never edits `CORPUS_MAP.md`. The processing and review tools publish their own source-record state; use `editorlm_update_source_record` only for a distinct agent-owned record publication and follow its MCP schema. Every saved registry change refreshes the map automatically. Corpus is the agent-facing authority for corpus state and navigation.
 
 ## Approval
 
 - Automatic conversion does not give the agent permission to review a source, use agent vision, install an OCR language, or acquire external material. Those actions require the user's approval of the processing scope.
 - A Project Subject says what the project is about. Before Source Processing, the user approves the specific source files to process.
-- Before starting work, record the user's approved domains and source scope through `editorlm_update_source_record`. A source-completion request selects completion; record summary or classification work when the request also selects those outputs. Reuse an existing matching approval; do not ask again for approval already given.
+- Before starting work, record the user's approved domains and source scope through `editorlm_update_source_record`. A source-completion request selects completion. Reuse an existing matching approval; do not ask again for approval already given.
 - User approval to process a source covers every missing item and required review. Do not sample pages, ask again for each item, or add other source files.
 
 ## Actions
@@ -36,4 +36,4 @@ EditorLM automatically converts every supported registered source. This skill co
 
 - Continue Source Processing until no approved source needs completion.
 - For each source in the approved completion scope, read enough current canonical text to create or validate a two- or three-sentence corpus description, including a source with no visual-review items. Reuse a current accurate description or publish it through `editorlm_update_source_record` before reporting aggregate source completion. Preserve material limits and outstanding obligations.
-- Continue the selected action. Use Source Summary for an approved summary scope and Embedding for its selected scope; otherwise propose one useful embedding scope under Embedding's rules. When embedding is ready and no output has been selected, use Workflow's ordered choices.
+- Continue the selected action. Use Embedding for its selected scope; otherwise propose one useful embedding scope under Embedding's rules. When embedding is ready and no output has been selected, use Workflow's ordered choices.

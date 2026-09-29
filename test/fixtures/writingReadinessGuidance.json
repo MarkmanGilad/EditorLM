@@ -1,0 +1,12 @@
+[
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "- Current passages with valid original locations may support writing/verification despite other incomplete portions. Source completion, passage usability and embedding eligibility are separate.",
+    "after": "- **Writing readiness:** Before creating or revising a source-grounded document, check its relevant sources. If conversion, required completion/reviews or embedding is unfinished, briefly state what remains and pause writing. Continue only after completion or an explicit instruction to write despite those unfinished steps; an ordinary writing request is not an override. Reuse an explicit override for the same document and source scope. This rule takes precedence over direct-writing and optional-stage guidance. With an override, use only current passages with valid original locations and qualify affected claims. Verification and embedding eligibility remain separate."
+  },
+  {
+    "file": "skills/draft/SKILL.md",
+    "before": "- At each new writing or revision request, check `editorlm_project_status` or `editorlm_get_source_processing_status` for every source the request relies on, including the plan's per-section sources. Give one notice of pending mandatory reviews or missing canonical text, then continue from valid canonical text, including unreviewed OCR where usable, and qualify conclusions affected by uncertainty.",
+    "after": "- Before writing or revising, check `editorlm_project_status` or `editorlm_get_source_processing_status` for the relevant sources, including any plan's per-section sources, and apply Workflow's Writing readiness rule. Unfinished conversion, required completion/reviews or embedding requires a warning and a pause unless the user explicitly instructed writing despite it. Without that override, do not begin even the supported sections."
+  }
+]

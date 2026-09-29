@@ -1,8 +1,7 @@
-import { selectFixtureSummary } from "./summaryFixture.js";
 import { publishFixtureCoverage } from "./coverageFixture.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
-import { saveSourceRegistry, readSourceRegistry, currentSourceVersion, sourceSummaryDirectory, updateSourceNavigation, fileSha256 } from "../src/sources/sourceRegistry.js";
+import { saveSourceRegistry, readSourceRegistry, currentSourceVersion, updateSourceNavigation, fileSha256 } from "../src/sources/sourceRegistry.js";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, writeFile, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -114,16 +113,12 @@ test("PDF vector proposals travel with eligible search results and deferred prop
     await exec('python', ['-B', '-c', "import sys;sys.path.insert(0,'test');from pdf_targeted_review_test import fixture;fixture(sys.argv[1],b'30 40 100 100 re S BT /F1 12 Tf 40 100 Td (alpha evidence without any mention of a graph) Tj ET')", path.join(root, 'sources')]);
     await processBasicTextSource(root, source);
     await exec('python', ['-B', path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
-    const summarize = async () => {
+    const completeFixtureSource = async () => {
       const record = (await readSourceRegistry(root)).sources[source]!;
-      const folder = sourceSummaryDirectory(source), summary = folder + '/GENERAL_SUMMARY.md';
-      await mkdir(path.join(root, folder), { recursive: true });
-      await writeFile(path.join(root, summary), `# Fixture\n\nAlpha evidence text. Vector drawing not reviewed. [L1-L${record.lastProcessed.lineCount}]\n`);
-      await selectFixtureSummary(root, source);
       await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), {
-        description: 'Alpha evidence with optional vector drawing', context: 'general', generalSummaryPath: summary, complete: true });
+        description: 'Alpha evidence with optional vector drawing', complete: true });
     };
-    await summarize();
+    await completeFixtureSource();
     await service.projectStatus();
     assert.match(await readFile(path.join(root, '.editorlm/knowledge/corpus/CORPUS_MAP.md'), 'utf8'),
       /Optional visual review: page\[1\]: vector drawing, not reviewed/);
@@ -136,7 +131,7 @@ test("PDF vector proposals travel with eligible search results and deferred prop
     const queue = await managed.getSourceReviewQueue(source, 'all', { item_type: 'visual' });
     await managed.submitSourceReview(source, { item_type: 'visual', version: queue.version, location_map_sha256: queue.locationMapSha256,
       element_id: queue.items[0].elementId, status: 'deferred', note: 'User declined optional vector review' });
-    await summarize();
+    await completeFixtureSource();
     const calls = bridge.calls.length;
     assert.match(await readFile(path.join(root, '.editorlm/knowledge/corpus/CORPUS_MAP.md'), 'utf8'), /deferred by user/);
     const after = await service.semanticSearch('alpha', [source]);
@@ -1264,11 +1259,7 @@ async function reportFixtureSource(root: string, relative: string): Promise<void
   record.lastProcessed.coverage.adapter = coverageAdapter(record.format);
   await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify(registry));
   await mkdir(path.join(root, "work"), { recursive: true });
-  const generalSummaryPath = `${sourceSummaryDirectory(relative)}/GENERAL_SUMMARY.md`;
-  await mkdir(path.dirname(path.join(root, generalSummaryPath)), { recursive: true });
-  await writeFile(path.join(root, generalSummaryPath), "General fixture summary. [L1]");
-  await selectFixtureSummary(root, relative);
-  await updateSourceNavigation(root, relative, version, { description: "Fixture source", generalSummaryPath, context: "fixture context", complete: true });
+  await updateSourceNavigation(root, relative, version, { description: "Fixture source", complete: true });
 }
 
 test("both MCP status services expose physical NFC collisions, including scoped requests", async (t) => {
@@ -1343,7 +1334,7 @@ test("a renewed quote reuses an unsettled identical request and its funded recov
 async function approveMaintainedEmbedding(root: string, source: string) {
   const registry = await readSourceRegistry(root), record = registry.sources[source]!;
   registry.approvals["maintain-embedding"] = { sourceId: record.sourceId, domains: ["embedding"], scope: { kind: "whole_source" },
-    contexts: [], maintainOnUpdate: true, approvedAt: "2026-09-19T12:00:00Z", requestQuote: "Keep this source embedded after updates." };
+    maintainOnUpdate: true, approvedAt: "2026-09-19T12:00:00Z", requestQuote: "Keep this source embedded after updates." };
   record.maintenance.approvalRefs.embedding = ["maintain-embedding"];
   await saveSourceRegistry(root, registry);
 }
@@ -1370,7 +1361,6 @@ test("embedding maintenance requires explicit standing scope and resumes after b
     record = (await readSourceRegistry(root)).sources[source]!;
     assert.equal(record.activeOperations, undefined);
     assert.equal(record.versions[record.currentVersion].domains.embedding.status, "finished");
-    assert.deepEqual(record.versions[record.currentVersion].domains.summary, before.versions[before.currentVersion].domains.summary);
     assert.equal(bridge.calls.length, 1);
     assert.equal((await service.maintainSourceEmbedding(source)).status, "skipped");
     assert.equal(bridge.calls.length, 1);
@@ -1581,7 +1571,7 @@ test("a new maintenance approval during provider work leaves reconciliation pend
       const registry = await readSourceRegistry(root), record = registry.sources[source]!;
       await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), {
         approval: { id: "new-request", domains: ["embedding"], scope: { kind: "whole_source" },
-          contexts: [], maintainOnUpdate: true, requestQuote: "Keep this source indexed under this new request." },
+          maintainOnUpdate: true, requestQuote: "Keep this source indexed under this new request." },
       });
       return result;
     };

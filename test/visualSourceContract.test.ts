@@ -51,8 +51,7 @@ test("typed visual maps reject foreign paths and out-of-range units", () => {
 test("legacy PPTX complete flags cannot pass the writing or embedding readiness gate", () => {
   const sourceSha256 = "a".repeat(64), canonicalTextSha256 = "b".repeat(64), locationMapSha256 = "c".repeat(64);
   const record: any = { format: "pptx", sourceSha256, lastAttempt: { outcome: "processed" },
-    lastProcessed: { canonicalTextSha256, locationMapSha256 }, navigation: { complete: true, description: "slides", context: "general",
-      summaryKind: "combined", generalSummaryPath: "summary.md", summaryHashes: { "summary.md": "d".repeat(64) },
+    lastProcessed: { canonicalTextSha256, locationMapSha256 }, navigation: { complete: true, description: "slides",
       version: { sourceSha256, canonicalTextSha256 } } };
   assert.equal(registeredComplete(record), false);
   record.lastProcessed.visualCoverage = { sourceSha256, canonicalTextSha256, locationMapSha256,

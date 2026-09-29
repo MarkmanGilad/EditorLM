@@ -113,7 +113,7 @@ function normaliseLineRanges(value: unknown, maxCoverage: number): Array<{ start
     else normalized.push({ ...range });
   }
   const coverage = normalized.reduce((sum, range) => sum + range.end - range.start + 1, 0);
-  if (coverage > maxCoverage) throw new SourceTextError(`Requested coverage is ${coverage.toLocaleString("en-US")} lines; the maximum is ${maxCoverage}${maxCoverage === 100 ? ' because versionStatus is "changed"; refresh the relied-on summary or reading instead of retrieving more lines.' : ' per request. Split the ranges into several requests, or request passage endpoints only.'}`);
+  if (coverage > maxCoverage) throw new SourceTextError(`Requested coverage is ${coverage.toLocaleString("en-US")} lines; the maximum is ${maxCoverage}${maxCoverage === 100 ? ' because versionStatus is "changed"; refresh the relied-on reading instead of retrieving more lines.' : ' per request. Split the ranges into several requests, or request passage endpoints only.'}`);
   return normalized;
 }
 
@@ -244,7 +244,7 @@ export async function getSourceLineMetadata(root: string, source: string, reques
     ...(unavailable.size ? { unavailableRanges: rangesFromLines(unavailable) } : {}), locations,
     ...(versionStatus === "changed" ? {
       currentLineTexts: [...wanted].sort((a, b) => a - b).map(line => ({ line, text: lines[line - 1] })),
-      limitation: "The requested version is no longer current. The returned locations and currentLineTexts describe the current lines with the same numbers and may not match the passage relied on. Do not cite through them: refresh the relied-on summary or reading, then look up again.",
+      limitation: "The requested version is no longer current. The returned locations and currentLineTexts describe the current lines with the same numbers and may not match the passage relied on. Do not cite through them: refresh the relied-on reading, then look up again.",
     } : {}),
   };
   if (!responseFitsBudget(result)) throw new SourceTextError("Metadata exceeds the response budget. Request fewer line ranges.");

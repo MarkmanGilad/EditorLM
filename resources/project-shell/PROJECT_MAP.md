@@ -2,7 +2,7 @@
 
 ## Project direction
 
-- [Project Subject]({{PROJECT_SUBJECT_LINK}}) — compact directional context for source processing and summaries.
+- [Project Subject]({{PROJECT_SUBJECT_LINK}}) — compact directional context for source processing.
 - [Project settings](PROJECT_SETTINGS.md) — conversation language, artifact language, and layout compatibility values.
 
 ## Sources and processed knowledge

@@ -18,15 +18,17 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-Correction 10 is published in client 2.5.17 (catalog 164, workflow 1.0.27): summaries follow explicit selection. Automated checks, completed Osmo/four-case small-file acceptance and the retained Osmo coverage limitation are recorded in [10B](../Archive/Corrections/10B_Implementation_Verification.md). The coordinated server and Windows/macOS client release passed authenticated acceptance.
+Local candidate 2.6.9 implements Correction 13: three source domains, mandatory descriptions, no internal source-summary lifecycle, and thirteen managed cores. Catalog 173 / Workflow 1.0.34 require client 2.6.9. Automated checks and seven bounded synthetic Codex scenarios passed the output-scope contract; one citation-precision finding and untested compaction/platform/production gates are disclosed in [13 verification](../Corrections/13_Implementation_Verification_HE.md). No candidate installer, production deployment or existing-project conversion was performed.
+
+Earlier Correction 10 shipped in client 2.5.17 (catalog 164, workflow 1.0.27), with evidence in [10B](../Archive/Corrections/10B_Implementation_Verification.md). Its internal-summary behavior is superseded; its historical evaluation remains unchanged.
 
 Earlier client 2.5.3/catalog 162 acceptance is recorded in [07 verification](../Archive/Corrections/07_Implementation_Verification.md). Historical release evidence remains below.
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.5.17; matched Windows/macOS installers published, authenticated production guidance and native Windows VSIX activation passed; native Mac and clean-machine installation remain separate |
-| Managed skill catalog | `gateway/skill-service/manifest.json`: catalog 164, workflow 1.0.27, fourteen cores and eight explicit references; catalog, workflow and cores require client 2.5.17; Tool Guide retired |
-| Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing, source-summary |
+| Extension version | `package.json` = 2.6.9; local candidate only, matched installer build and live release acceptance pending |
+| Managed skill catalog | Catalog 173, workflow 1.0.34, thirteen cores and eight explicit references; minimum client 2.6.9; Tool Guide retired |
+| Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, project-subject, source-acquisition, source-processing |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |
 | Registry and index contracts | Registry schema 2 (`src/shared/sourceState.ts`, `src/sources/sourceRegistry.ts`); embedding index schema 8 (`src/embedding/models.ts`) |
@@ -36,7 +38,7 @@ Earlier client 2.5.3/catalog 162 acceptance is recorded in [07 verification](../
 | Extension source | Current TypeScript sources under `src/`, compiled by `tsconfig.json`; Chapter 10 records file purposes and its original inventory snapshot |
 | Test inventory | 194 current nonignored files under `test/`, plus Python service, Deno and SQL suites; private native-host artifacts remain ignored |
 | Hosted service source | 29 account-service, 93 managed-service and 32 Supabase files in the current nonignored working tree, including the staged capability assets |
-| Project shell | 41 files: `AGENTS.md`, `PROJECT_MAP.md`, fourteen native skill stubs and twenty-five managed tools |
+| Project shell | `AGENTS.md`, `PROJECT_MAP.md`, thirteen native skill stubs and the managed tools under `resources/project-shell/tools/` |
 | Documentation | Twelve book chapters plus `00_README.md` in English and Hebrew; `Docs/Future_Plans/`; the two temporary plans; `Docs/Archive/`; `Docs/Repository_Context.md` |
 
 ## Requirement matrix
@@ -52,14 +54,14 @@ Product requirements and where the book and the code satisfy them.
 | Non-technical end-to-end workflow | [Chapter 2](02_User_Workflow.md) |
 | Automatic local registration before any agent work | Chapter 2, Chapter 5; `src/sources/sourceDiscovery.ts`, `basicProcessing.ts`, `sourceReconciliation.ts`, `sourceRegistry.ts` |
 | Automatic local extraction and OCR queue with run ownership, stability sampling and recovery | Chapters 2, 5 and 6; `src/sources/automaticSourceExtraction.ts`, `sourceProcessingRequests.ts`, `sourceProcessingQueue.ts`, `sourceFileStability.ts`, `sourceOperationRegistry.ts`, `src/shared/sourceOperations.ts`, `resources/project-shell/tools/registry_state.py` |
-| Registry schema 2 with source identity, versions, four domains and five states | Chapter 3; `src/shared/sourceState.ts`, `src/sources/sourceRegistry.ts`, `sourceStatePublication.ts`, `resources/project-shell/tools/source_state.py` |
+| Registry schema 2 with source identity, versions, three domains and five states | Chapter 3; `src/shared/sourceState.ts`, `src/sources/sourceRegistry.ts`, `sourceStatePublication.ts`, `resources/project-shell/tools/source_state.py` |
 | Identity-preserving rename, move, copy and delete handling with unresolved-identity decisions | Chapters 3 and 5; `src/sources/sourceIdentity.ts`, `sourceReconciliation.ts`, `src/embedding/indexIdentity.ts` |
-| Canonical text readable, embeddable and searchable independently of review and summary | Chapters 3 and 6; `src/sources/canonicalTextReadiness.ts`, `src/embedding/projectCorpus.ts`, `scopedChunks.ts` |
+| Canonical text readable, embeddable and searchable independently of review | Chapters 3 and 6; `src/sources/canonicalTextReadiness.ts`, `src/embedding/projectCorpus.ts`, `scopedChunks.ts` |
 | Mandatory versus optional visual review, coverage receipts and retained visual evidence | Chapter 6; `src/sources/visualReview.ts`, `linkedImageReview.ts`, `pdfReview.ts`, `sourceCoverage.ts`, `retainedVisualEvidence.ts`, `resources/project-shell/tools/render-source-page.py`, `source_coverage.py`, `visual_source_contract.py` |
 | Identity-bound PDF evidence links | Chapters 5 and 6; `src/sources/pdfEvidenceLink.ts`, `src/integrations/pdfViewer.ts`, `src/sources/referenceChecker.ts` |
 | Consolidated MCP tool surface (rendering, embedding, review-queue, status, coverage, search, delivery and opening tools) | [Chapter 6](06_MCP_and_Local_Tools.md); `src/mcp/server.ts`, `src/tools/managedToolService.ts` |
 | Source processing per format (PDF, DOCX, XLSX/XLS, PPTX, notebooks, HTML, RTF, CSV, Markdown images, images, handwriting) | Chapter 6; `resources/project-shell/tools/extract-source.py`, `pdf_source.py`, `docx_source.py`, `xlsx_source.py`, `pptx_source.py`, `notebook_source.py`, `html_source.py`, `office_renderer.py`, `ocr-source.py` |
-| Optional summaries, corpus map and approval-domain summary selection | Chapters 2, 3 and 4; `src/sources/summaryPolicy.ts`, `sourceRegistry.ts`, `gateway/skill-service/skills/corpus/SKILL.md` and `skills/source-summary/SKILL.md` |
+| Source descriptions, corpus map and ordinary work documents | Chapters 2, 3 and 4; `src/sources/regulationsDescription.ts`, `sourceRegistry.ts`, `gateway/skill-service/skills/corpus/SKILL.md` |
 | Managed skills delivered from the managed service, native envelopes only in the project | [Chapter 4](04_Managed_Skills_and_Agent_Hosts.md); `gateway/skill-service/skill_store.py`, `resources/project-shell/skills/stubs/`, `src/gateway/skillGatewayClient.ts` |
 | Capability packages, host selection, private MCP runtime | Chapters 3, 4 and 5; `src/capabilities/`, `src/integrations/mcpRuntime.ts`, `gateway/skill-service/capability-releases/` |
 | Accounts, free signup, credit ledger, account website, administration, retention | [Chapter 7](07_Hosted_Services_Auth_and_Data.md); `gateway/account-service/`, `gateway/supabase/baseline/` |
@@ -100,7 +102,7 @@ Principal reconciliations applied throughout the book:
 - `src/mcp/server.ts` defines the agent tool surface. Retired tool names (`editorlm_get_source_contact_sheet`, `editorlm_estimate_embedding_tokens`, `editorlm_get_source_unresolved_pages`, `editorlm_get_source_record`, `editorlm_get_source_visual_review`, `editorlm_submit_source_visual_review`) survive only as internal adapters in `src/tools/managedToolService.ts`; the retired Python assets `extract-html.py` and `build_hebrew_docx.py` survive only as compressed fixtures under `test/fixtures/`.
 - `src/core/projectLayout.ts`, `src/sources/sourceDiscovery.ts` and `resources/project-shell/tools/project_layout.py` define reserved and non-evidence paths.
 - `src/shared/sourceState.ts`, `src/sources/sourceRegistry.ts` and `resources/project-shell/tools/registry_state.py` / `source_state.py` define completion and currentness; Markdown completion markers are not authoritative.
-- `src/sources/canonicalTextReadiness.ts` defines readability, embeddability and searchability; `sourceComplete`, summaries and reviews are separate obligations.
+- `src/sources/canonicalTextReadiness.ts` defines readability, embeddability and searchability; source completion and reviews are separate obligations.
 - `src/embedding/models.ts` (index schema 8), `indexStore.ts`, `indexIdentity.ts`, `scopedChunks.ts` and the generated Edge runtime define chunking, quote, accounting, recovery, identity and query behavior.
 - `render.yaml` (`autoDeployTrigger: checksPass`) defines the managed-service deployment model; the account service is deployed manually; the GitHub deployment controller in `gateway/skill-service/deployment_*.py` is tested but disabled.
 - `installer/EditorLM.iss` has `Uninstallable=no`; cleanup runs through the `vscode:uninstall` hook (`src/integrations/uninstall.ts`, `registrationInventory.ts`).

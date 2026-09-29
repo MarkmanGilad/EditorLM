@@ -2,7 +2,7 @@ import { validActiveSourceOperations, type ActiveSourceOperations } from "./sour
 import { createHash, randomUUID } from "node:crypto";
 import { validateOcrLanguages } from "../core/languages.js";
 
-export const sourceDomains = ["extraction", "completion", "summary", "embedding"] as const;
+export const sourceDomains = ["extraction", "completion", "embedding"] as const;
 export type SourceDomain = typeof sourceDomains[number];
 export type DomainStatus = "not_required" | "pending" | "processing" | "finished" | "failed";
 export interface DomainState { status: DomainStatus; note: string }
@@ -36,7 +36,6 @@ export interface SourceApproval {
   sourceId: string;
   domains: SourceDomain[];
   scope: { kind: "whole_source" } | { kind: "source_locations"; versionId: string; locations: string[] };
-  contexts: string[];
   maintainOnUpdate: boolean;
   approvedAt: string;
   requestQuote: string;
@@ -79,17 +78,17 @@ function relativeArtifactPath(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && !/[\\:\0]/.test(value)
     && value.split("/").every(part => !!part && part !== "." && part !== "..");
 }
-function freshVersion(sourceSha256: string, summaryNotRequired: boolean): SourceVersionState {
+function freshVersion(sourceSha256: string): SourceVersionState {
   if (!hash(sourceSha256)) throw new Error("A source version requires an observed SHA-256.");
   return { sourceSha256, canonicalRevision: 0, canonicalTextSha256: null, locationMapSha256: null, locationsSha256: null,
     domains: { extraction: state("pending"), completion: state("pending", "Completion needs have not been assessed."),
-      summary: state(summaryNotRequired ? "not_required" : "pending", summaryNotRequired ? "Summary not selected." : "Selected summary is pending."), embedding: state("pending", "Awaiting an approved source scope.") } };
+      embedding: state("pending", "Awaiting an approved source scope.") } };
 }
 
 /** New identity only. Never call to upgrade an existing registry record. */
-export function createSourceLifecycle(sourceSha256: string, summaryNotRequired = true, sourceId = `source-${randomUUID()}`): SourceLifecycle {
+export function createSourceLifecycle(sourceSha256: string, sourceId = `source-${randomUUID()}`): SourceLifecycle {
   if (!sourceId.trim() || sourceId.length > 128) throw new Error("Invalid source identity.");
-  return { sourceId, currentVersion: "v1", versions: { v1: freshVersion(sourceSha256, summaryNotRequired) }, maintenance: { approvalRefs: {} } };
+  return { sourceId, currentVersion: "v1", versions: { v1: freshVersion(sourceSha256) }, maintenance: { approvalRefs: {} } };
 }
 
 export function sourceContentBinding(record: SourceLifecycle) {
@@ -125,7 +124,7 @@ export function assertSourceRevision(record: SourceLifecycle, expected: SourceRe
   }
 }
 
-export function advanceSourceVersion(record: SourceLifecycle, sourceSha256: string, summaryNotRequired = true): boolean {
+export function advanceSourceVersion(record: SourceLifecycle, sourceSha256: string): boolean {
   if (!hash(sourceSha256)) throw new Error("A source version requires an observed SHA-256.");
   if (sourceRevision(record).sourceSha256 === sourceSha256) return false;
   const numbers = Object.keys(record.versions).map(id => /^v([1-9]\d*)$/.exec(id)).map(match => Number(match?.[1]));
@@ -133,7 +132,7 @@ export function advanceSourceVersion(record: SourceLifecycle, sourceSha256: stri
   const next = Math.max(...numbers) + 1;
   if (!Number.isSafeInteger(next)) throw new Error("Source version counter exhausted.");
   const versionId = `v${next}`;
-  record.versions[versionId] = freshVersion(sourceSha256, summaryNotRequired);
+  record.versions[versionId] = freshVersion(sourceSha256);
   record.currentVersion = versionId;
   return true;
 }
@@ -165,7 +164,6 @@ export function publishCanonicalRevision(record: SourceLifecycle, expected: Sour
   if (changed) {
     if (!Number.isSafeInteger(version.canonicalRevision + 1)) throw new Error("Canonical revision counter exhausted.");
     version.canonicalRevision++;
-    if (version.domains.summary.status !== "not_required") version.domains.summary = state("pending", "Canonical publication changed.");
     version.domains.embedding = state("pending", "Canonical publication changed; reconcile the index.");
   }
   Object.assign(version, publication);
@@ -192,8 +190,7 @@ export function validSourceApproval(value: any): value is SourceApproval {
   if (!value || typeof value !== "object" || typeof value.sourceId !== "string" || !value.sourceId.trim()
     || !Array.isArray(value.domains) || !value.domains.length || new Set(value.domains).size !== value.domains.length
     || value.domains.some((d: SourceDomain) => !sourceDomains.includes(d))
-    || !Array.isArray(value.contexts) || value.contexts.some((c: unknown) => typeof c !== "string" || !c.trim())
-    || new Set(value.contexts).size !== value.contexts.length || typeof value.maintainOnUpdate !== "boolean"
+    || typeof value.maintainOnUpdate !== "boolean"
     || typeof value.approvedAt !== "string" || !Number.isFinite(Date.parse(value.approvedAt))
     || typeof value.requestQuote !== "string" || !value.requestQuote.trim() || value.requestQuote.length > 16000) return false;
   if (value.replacesApprovalIds !== undefined && (!Array.isArray(value.replacesApprovalIds) || !value.replacesApprovalIds.length
@@ -208,25 +205,8 @@ export function validSourceApproval(value: any): value is SourceApproval {
       && Object.keys(scope).every(key => ["kind", "versionId", "locations"].includes(key));
 }
 
-/** Selection is an applicable recorded approval, not a summary artifact or waiver. */
-export function summaryApprovals(record: SourceLifecycle, approvals: Record<string, SourceApproval>) {
-  return (record.maintenance?.approvalRefs?.summary ?? []).flatMap(id => {
-    const approval = approvals[id];
-    if (!validSourceApproval(approval) || approval.sourceId !== record.sourceId || !approval.domains.includes("summary")) return [];
-    const sameVersion = approval.approvedVersionId === record.currentVersion
-      || approval.scope.kind === "source_locations" && approval.scope.versionId === record.currentVersion;
-    if (!approval.maintainOnUpdate && !sameVersion) return [];
-    const requiresScopeMapping = approval.scope.kind === "source_locations" && approval.scope.versionId !== record.currentVersion;
-    return [{ id, approval, requiresScopeMapping }];
-  });
-}
-
-export function selectedSummaryApprovals(record: SourceLifecycle, approvals: Record<string, SourceApproval>) {
-  return summaryApprovals(record, approvals).filter(item => !item.requiresScopeMapping);
-}
-
 /** Return exact approved scopes, never merge a bounded approval into whole-source
- * permission or infer consent from completion, a summary or a free-form note. */
+ * permission or infer consent from completion or a free-form note. */
 export function maintenanceApprovals(record: SourceLifecycle, approvals: Record<string, SourceApproval>, domain: SourceDomain) {
   return (record.maintenance.approvalRefs[domain] ?? []).flatMap(id => {
     const approval = approvals[id];
@@ -238,19 +218,10 @@ export function maintenanceApprovals(record: SourceLifecycle, approvals: Record<
 
 /** Read-only conversation handoff. Full scopes remain in the approval records;
  * never turn several bounded permissions into a whole-source instruction. */
-export function agentMaintenanceTasks(record: SourceLifecycle & { navigation?: { contextSummaries?: Record<string, { complete: boolean; stale?: boolean }> } }, approvals: Record<string, SourceApproval>) {
-  return (["completion", "summary"] as const).flatMap(domain => {
-    const status = record.versions[record.currentVersion]!.domains[domain].status;
-    if (status !== "pending" && !(domain === "summary" && (status === "finished" || maintenanceApprovals(record, approvals, domain).some(item => item.requiresScopeMapping)))) return [];
-    return maintenanceApprovals(record, approvals, domain).flatMap(({ id, approval, requiresScopeMapping }) => {
-      const contextIds = domain === "summary" ? approval.contexts.filter(contextId => {
-        const summary = record.navigation?.contextSummaries?.[contextId];
-        return !summary?.complete || summary.stale === true;
-      }) : [];
-      if (status === "finished" && !contextIds.length) return [];
-      return [{ domain, approvalId: id,
-        ...(status === "finished" ? { contextIds } : {}),
-        nextAction: requiresScopeMapping ? "propose_scope_mapping" as const : "read_approved_scope" as const }];
-    });
-  });
+export function agentMaintenanceTasks(record: SourceLifecycle, approvals: Record<string, SourceApproval>) {
+  if (record.versions[record.currentVersion]!.domains.completion.status !== "pending") return [];
+  return maintenanceApprovals(record, approvals, "completion").map(({ id, requiresScopeMapping }) => ({
+    domain: "completion" as const, approvalId: id,
+    nextAction: requiresScopeMapping ? "propose_scope_mapping" as const : "read_approved_scope" as const,
+  }));
 }

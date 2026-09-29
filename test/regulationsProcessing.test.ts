@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import test from "node:test";
 import { initializeTestProject as initializeProject } from "./projectFixture.js";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
-import { applyManagedSourceDescription } from "../src/sources/summaryPolicy.js";
+import { applyManagedSourceDescription } from "../src/sources/regulationsDescription.js";
 import { currentSourceVersion, readSourceRegistry, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { loadEmbeddableSources } from "../src/embedding/projectCorpus.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
@@ -51,7 +51,6 @@ test("managed regulations reconcile Python conversion lazily, without skipping l
     await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source, { refresh: true });
     const current = (await readSourceRegistry(root)).sources[source]!;
     assert.equal(current.navigation!.version.canonicalTextSha256, current.lastProcessed.canonicalTextSha256);
-    assert.equal(current.navigation!.generalSummaryPath, undefined);
     await writeFile(join(root, current.lastProcessed.locationMapPath), "{}");
     await assert.rejects(loadEmbeddableSources(root, [source]), /Location map does not match/);
   } finally { await rm(root, { recursive: true, force: true }); }

@@ -85,8 +85,8 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | File | Role |
 | --- | --- |
 | `acquisition.ts` | Validates the local provenance record of an acquired source; never downloads or executes. |
-| `automaticSourceExtraction.ts` † | Records local extraction needs after registration and resumes automatic source work; review, summaries and embedding stay with their owners. |
-| `basicProcessing.ts` | Automatic local registration and direct-text publication; applies managed source identities and summary policy; panel readiness counts. |
+| `automaticSourceExtraction.ts` † | Records local extraction needs after registration and resumes automatic source work; review and embedding stay with their owners. |
+| `basicProcessing.ts` | Automatic local registration and direct-text publication; applies managed source identities and descriptions; panel readiness counts. |
 | `canonicalTextReadiness.ts` | Shared read-only readiness check used by text reads, quote/embed and search; separate review state. |
 | `linkedImageReview.ts` | Review items for images linked from Markdown/HTML/RTF sources. |
 | `pdfEvidenceLink.ts` | Resolves identity-bound PDF evidence links by `sourceId`/`versionId`; never recovers identity from a file name. |
@@ -102,9 +102,9 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `sourceProcessingRequests.ts` † | Persisted processing requests, OCR language persistence, enqueue and failure recording. |
 | `sourceReconciliation.ts` | Coalesces watcher events, serializes registration work, handles deletes, surfaces safe failures. |
 | `sourceRegistry.ts` | Validates and atomically publishes the schema-2 registry; cross-language lock; readiness inspection versus refresh; navigation updates and approvals; corpus map rendering. |
-| `sourceStatePublication.ts` | Projects the four domains and their states under the writer lock; completion notes; scan detection notes. |
+| `sourceStatePublication.ts` | Projects the three domains and their states under the writer lock; completion notes; scan detection notes. |
 | `sourceText.ts` | Bounded canonical reads and searches with exact locations and continuations; approved direct-text correction. |
-| `summaryPolicy.ts` | Required/waived summary policy, managed and law-default origins, user decisions following identity, retirement rather than deletion. |
+| `regulationsDescription.ts` | Source description derived from the signed managed regulations identity. |
 | `visualReview.ts` | Unified visual review queue, submissions, optional proposals with `proposalDecision`. |
 
 #### `src/embedding/`
@@ -129,7 +129,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | --- | --- |
 | `contracts.ts` | Capability release types and strict validation. |
 | `download.ts` | Declared-asset downloads with traversal, size and SHA-256 verification. |
-| `managedSourceIdentities.ts` | Signed cached capability identities imposing source-specific summary policy. |
+| `managedSourceIdentities.ts` | Signed cached capability identities supplying the regulations description. |
 | `manager.ts` | Transactional install/update/repair/resume state machine with journal and lock recovery. |
 | `medicalSource.ts` | Publishes the retained regulation HTML into `sources/regulations/` without overwrite and registers it. |
 | `ownedAssets.ts` | Applies, rolls back, commits and repairs package-owned project assets. |
@@ -255,7 +255,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | Files | Role |
 | --- | --- |
 | `AGENTS.md`, `PROJECT_MAP.md` | User-project router for Codex and the project map every skill reads first ([Chapter 4](04_Managed_Skills_and_Agent_Hosts.md)). |
-| `skills/stubs/<skill>/SKILL.md` (14) | Native activation envelopes for `corpus`, `document-review`, `draft`, `embedding`, `evidence-assessment`, `evidence-packet`, `finalize`, `medical-committee-argument`, `medical-evidence-classification`, `plan`, `project-subject`, `source-acquisition`, `source-processing`, `source-summary`. Load complete cores, then references explicitly when required; no automatic reference inclusion. |
+| `skills/stubs/<skill>/SKILL.md` (13) | Native activation envelopes for `corpus`, `document-review`, `draft`, `embedding`, `evidence-assessment`, `evidence-packet`, `finalize`, `medical-committee-argument`, `medical-evidence-classification`, `plan`, `project-subject`, `source-acquisition`, `source-processing`. Load complete cores, then references explicitly when required; no automatic reference inclusion. |
 | `tools/extract-source.py`, `pdf_source.py`, `docx_source.py`, `xlsx_source.py`, `xlsx_inventory_contract.py`, `pptx_source.py`, `notebook_source.py`, `html_source.py`, `office_renderer.py`, `visual_source_contract.py` | Format extraction, inventories and rendering ([Chapter 6](06_MCP_and_Local_Tools.md#managed-python-tools)). |
 | `tools/ocr-source.py`, `render-source-page.py`, `source_coverage.py`, `source_state.py`, `registry_state.py`, `project_layout.py`, `runtime_guard.py` | OCR with thresholds, page/sheet rendering, coverage publication, registry publication with identity/version contract, layout parity, exact runtime-version guard. |
 | `tools/finalize-word.py`, `docx_creation.py`, `docx_validation.py`, `finalize-document.py`, `document_validation.py`, `local_document_links.py` | Word, HTML and PDF delivery with structural validation and cross-document links. |
@@ -281,10 +281,10 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `release_skill.py`, `smoke_service.py`, `deployment_guard.py`, `deployment_snapshot.py`, `deployment_render.py`, `deployment_smoke.py`, `deployment_main.py` | Wording-release helper, authenticated smoke client, and the tested-but-disabled deployment controller. |
 | `Dockerfile`, `requirements.txt`, `PROTECTION.md`, `README.md` | Container build, dependencies, threat model, service contract. |
 | `manifest.json`, `workflow/WORKFLOW.md`, `shared-references/` | Closed catalog, workflow and shared reference bodies. Release versions come from the manifest; see chapter 4. |
-| `skills/<skill>/SKILL.md` (14), shared and skill-local references (8) | Whole cores; `source.resolve-unclear`, `handwriting.transcription`, `shared.source-references`, `shared.hebrew`, `evidence.medical-gaps`, `medical.topic-summary`, `medical.regulation-matching`, `finalize.docx-templates`. Exact paths and consumer declarations are in the manifest. |
+| `skills/<skill>/SKILL.md` (13), shared and skill-local references (8) | Whole cores; `source.resolve-unclear`, `handwriting.transcription`, `shared.source-references`, `shared.hebrew`, `evidence.medical-gaps`, `medical.topic-summary`, `medical.regulation-matching`, `finalize.docx-templates`. Exact paths and consumer declarations are in the manifest. |
 | `law/*.json` (6) | Server-only structured schedule dataset (ledger below). |
 | `capability-releases/**` (20) | Immutable signed release envelopes and assets (ledger below). |
-| `test_*.py` (14) | Service tests (ledger below). |
+| `test_*.py` (13) | Service tests (ledger below). |
 
 ### `gateway/supabase/` (32 files)
 
@@ -344,7 +344,7 @@ The development repository retains thirteen historical tracked Codex activation 
 | `.agents/skills/editorlm-review/SKILL.md` | Draft review and evidence verification. |
 | `.agents/skills/editorlm-source-processing/SKILL.md` | Source processing, review, summary, and continuation. |
 
-These historical repository envelopes are not the current product catalog and must not be activated for development. User-project templates under `resources/project-shell/skills/stubs/` implement the current 14-core catalog: Evidence Assessment and Document Review replace the old names, Source Acquisition replaces GitHub Projects, Source Summary is separate, and Research/standalone unclear-source/handwriting activation is retired. See chapter 4.
+These historical repository envelopes are not the current product catalog and must not be activated for development. User-project templates under `resources/project-shell/skills/stubs/` implement the current 13-core catalog: Evidence Assessment and Document Review replace the old names, Source Acquisition replaces GitHub Projects, Research/standalone unclear-source/handwriting activation is retired. See chapter 4.
 
 ## Exact ledgers for grouped file families
 
@@ -498,6 +498,7 @@ All 172 files under `test/` (164 tracked and the eight untracked automatic-parsi
 
 | Test file | Principal coverage |
 | --- | --- |
+| `sourceProcessingContract.test.ts` | Required description in both renderers, three-domain tools, ordinary work references, retrieval exclusion and source-change isolation. |
 | `sourceRegistry.test.ts` | Schema-2 registry publication, versions, approvals, readiness inspection versus refresh, paths, hashes, corpus map, scale, concurrency. |
 | `sourceRegistryState.test.ts` | Registry state projection and Python/TypeScript publication parity (identity, version, deleted sources). |
 | `sourceState.test.ts` | Domain and state contract, lifecycle validation, content binding, revisions. |
@@ -510,7 +511,7 @@ All 172 files under `test/` (164 tracked and the eight untracked automatic-parsi
 | `sourceProcessingFixtures.ts` † | Shared fixtures for the automatic-processing suites; no production code. |
 | `registryLock.test.ts` | Node/Python shared lock, owner recovery, contention, error truthfulness. |
 | `sourceText.test.ts` | Line/location mapping, bounded search/continuation, stale/correction/long lines, `textOrigin` validation. |
-| `summaryWaiver.test.ts` | Explicit summary selection, managed identity, retained unselected summary versions, bounded scope mapping and Python parity. |
+| `summaryWaiver.test.ts` | Signed identity, regulations description and preservation of source data. |
 | `regulationsProcessing.test.ts` | Managed regulation registration/conversion without retained-source mutation. |
 | `medicalSource.test.ts` | Safe retained regulation publication/registration and capability trust. |
 | `medicalEvidence.test.ts` | Project map names but does not create/edit the visible medical index. |
@@ -634,7 +635,7 @@ These run on demand against a real VS Code host, the installed managed Python or
 | `plan14_host_acceptance.cjs` | `prepare` and `verify-long` phases: agent review with rendered images, then verification of published occurrences. |
 | `docx_pipeline_probe.cjs` | Two-phase DOCX pipeline (prepare and render; complete after real image inspection). |
 | `xlsx_pipeline_probe.cjs` | Two-phase XLSX pipeline with Calc rendering and occurrence publication. |
-| `pdf_pipeline_probe.cjs` | PDF pipeline: appearance review, controlled transcription, OCR completion, attachment reading, coverage and summary, one embedding input. |
+| `pdf_pipeline_probe.cjs` | PDF pipeline: appearance review, controlled transcription, OCR completion, attachment reading, coverage and description, one embedding input. |
 | `linked_image_pipeline_probe.cjs` | Markdown/HTML linked-image review pipeline with retained evidence. |
 | `retained_visual_probe.cjs` | Retained-evidence rendering after cache cleanup; missing evidence yields a focused error. |
 | `docx_source_probe.py`, `xlsx_source_probe.py` | Generate DOCX/XLSX fixtures and print inventories for manual inspection. |
@@ -650,7 +651,6 @@ These run on demand against a real VS Code host, the installed managed Python or
 | --- | --- |
 | `projectFixture.ts` | Test-only initialized project builder. |
 | `renderFixtures.ts` | Renderer availability and fixture helpers. |
-| `summaryFixture.ts` | Explicit summary selection for summary-publication fixtures. |
 | `coverageFixture.ts` | Coverage receipt fixtures for extraction and review tests. |
 | `sourceProcessingFixtures.ts` † | Fixtures for the automatic-processing suites. |
 | `evidenceSelectionCases.json`, `fixtures/source-paths.json`, `fixtures/*.gz` | Non-code fixtures (ledger above). |

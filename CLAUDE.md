@@ -22,7 +22,7 @@ Do not build a second chat, planner, artifact editor, file explorer, skill runti
 EditorLM owns only the differentiated layer:
 
 - Fast local source discovery and readiness records.
-- Agent-approved source processing, corpus navigation, and summaries.
+- Agent-approved source processing and corpus navigation.
 - Agent-approved local semantic retrieval.
 - Curated, editable workflow skills that guide the user through a good writing process.
 
@@ -35,14 +35,14 @@ Generated EditorLM projects recommend this sequence:
 1. The user signs in and sets up the local project shell.
 2. The user adds sources under `sources/`; EditorLM performs only automatic local registration and warns about likely misplaced sources.
 3. After sources are registered, Codex helps define a compact `work/PROJECT_SUBJECT.md`. As soon as the user supplies enough direction, Codex writes the file immediately and asks the user to review it; it does not ask separately whether to create it. Its prose body is one paragraph of 3–5 sentences and no more than 120 words. Requested changes are applied directly; once the user says it is ready, Codex continues to the next workflow action.
-4. Codex normally proposes subject-directed source processing and waits for explicit approval. A direct instruction to process one existing named source defines and approves only that local scope. Each paginated source retains typed source/page provenance; selectable text is preserved, and remaining physical pages may independently use local OCR or agent vision. Supporting passages, exact values, anomalies, and a deterministic sample receive targeted visual verification. For sources whose registered summary policy is required, follow the summary rules below. A valid law/regulation waiver requires current canonical text, locations and a description instead; follow the managed Corpus Map policy. For a long approved source requiring a summary, Codex reads canonical ranges and incrementally updates one combined GENERAL_SUMMARY.md with searchable chapter/topic headings and line ranges. It checks full coverage and continuity across ranges; it creates no section files or separate document map. All initially known contexts belong together in that summary. Only a new context introduced after initial processing is complete may receive a separate summary with user approval. EditorLM does not implement a smart splitting algorithm.
+4. Codex normally proposes subject-directed source processing and waits for explicit approval. A direct instruction to process one existing named source defines and approves only that local scope. Each paginated source retains typed source/page provenance; selectable text is preserved, and remaining physical pages may independently use local OCR or agent vision. Supporting passages, exact values, anomalies, and a deterministic sample receive targeted visual verification. Source completion requires current canonical text, locations and a description.
 5. Codex normally reviews evidence gaps before planning or writing. Before calling evidence missing, it considers whether a registered but unprocessed source may contain it using only registration metadata, and offers approved Source Processing when appropriate. It asks before searching the web or obtaining external material.
 6. After an approved source scope is processed, Codex embeds completed or changed sources automatically. The two usage acknowledgements accepted during installation authorize EditorLM embedding and semantic-query calls; no per-source, quote, or time-limited search approval is required.
 7. Codex recommends Plan, Draft, combined Review and Verify, then Finalize. Every editable or generated format stays under `work/`. Optional protected starters, result examples, and user templates belong under `sources/starter/`, `sources/examples/`, and `sources/templates/`; these three direct subtrees are not evidence. A starter is copied to `work/` before editing. EditorLM does not add a second editor or export UI.
 
 This order is guidance, not enforcement. A direct request for a later action is the user's choice to proceed without omitted recommended steps: Codex briefly notes the recommendation and continues in the same response without asking whether to follow it. A direct Draft request proceeds without creating a plan. Create a document-specific plan only when planning is requested. After creating or updating a user-facing document, it reports both the file name and containing folder. These choices do not waive source protection, truthful verification status, or separate permission for external actions.
 
-When a user broadly requests changes throughout an existing user-facing working or deliverable document without identifying a bounded section or location, Codex defaults to incremental review from the beginning: it presents one or two concrete proposed changes, waits for approval, applies that group, and then continues with the next one or two. If the user asks to stop further approvals and complete the edit, Codex applies all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, summaries, managed guidance, or other internal project files.
+When a user broadly requests changes throughout an existing user-facing working or deliverable document without identifying a bounded section or location, Codex defaults to incremental review from the beginning: it presents one or two concrete proposed changes, waits for approval, applies that group, and then continues with the next one or two. If the user asks to stop further approvals and complete the edit, Codex applies all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, managed guidance, or other internal project files.
 
 The user-facing project `AGENTS.md` and default skills must stay concise and coherent. It must route Codex to `.editorlm/PROJECT_MAP.md`, not duplicate all skill instructions. Default skills are managed under `.editorlm/skills/defaults/`; custom user skills belong in `.editorlm/skills/user/` and must be preserved by updates and reset.
 
@@ -54,11 +54,11 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 - Medical document roles: `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and `work/IMPAIRMENT_SUMMARY.md` are visible user-facing working documents under normal edit rules. Approved medical processing/classification includes index updates only; creating or updating the impairment summary requires explicit approval that includes it. A requested argument does not authorize an additional summary file. The managed classification skill owns scope and coverage; the project map documents the optional path without a link.
 
-- Source files, processed text, summaries, project artifacts, and vectors remain local.
+- Source files, processed text, project artifacts, and vectors remain local.
 - EditorLM account and provider credentials do not contain project files. Provider keys remain server-side.
 - The approved MVP embedding model is `text-embedding-3-large` behind the EditorLM gateway.
 - The local index is `.editorlm/index.sqlite`; do not add a native vector extension without evaluation evidence.
-- Context changes create new context summaries only; they do not rebuild unchanged source text or vectors.
+- Context changes do not rebuild unchanged source text or vectors.
 - `.editorlm/excluded/` is outside the corpus unless the user explicitly asks to use it.
 
 ## Development rules
@@ -95,7 +95,7 @@ Keep every user-facing chat reply as short as practical. State only the outcome 
 
 The workflow order is a recommendation, not a restriction. A direct request for a later action is the user's choice to proceed without omitted recommended steps. Briefly note the recommendation and continue in the same response; do not ask whether to follow it or proceed. Never create an omitted artifact automatically. Preserve source-file protection, truthfulness, and separate permission for web searches, downloads, non-EditorLM providers, package installation, or environment changes.
 
-Final source-grounded documents require completed conversion/transcription, current verified source summaries (unless a valid law/regulation summary waiver applies) and embedding for the approved relevant scope, checked through source status and registered records. Do not require a Markdown corpus completion marker. During an approved medical task, update the internal medical index alongside source summarization; this classification work does not gate source completion or embedding. A final impairment summary or argument requires complete current classification coverage of the approved scope and no medical progress markers. Only an explicitly requested partial artifact may bypass those completion requirements; label its scope and unfinished work and never present it as final.
+Final source-grounded documents require completed conversion/transcription and embedding for the approved relevant scope, checked through source status and registered records. Do not require a Markdown corpus completion marker. During an approved medical task, update the internal medical index; this classification work does not gate source completion or embedding. A final impairment summary or argument requires complete current classification coverage of the approved scope and no medical progress markers. Only an explicitly requested partial artifact may bypass those completion requirements; label its scope and unfinished work and never present it as final.
 
 When the user directly requests writing, create only the requested document; do not create a plan or verification report unless requested. An explicit request to process one existing source defines and approves only that local scope; note omitted Project Definition if needed, then proceed without another choice question and do not inspect unrelated sources.
 
@@ -125,9 +125,9 @@ Markdown is the default editable intermediate format. During Plan, Draft, and Re
 
 When the user asks to collect original source pages into a PDF, use the managed `evidence-packet` skill and manifest-driven tool. This is a general delivery action, not a medical-only workflow. Preserve all originals.
 
-For an open-ended request to change an existing user-facing working or deliverable document without a bounded section or location, default to incremental review. Starting at the beginning, present one or two concrete proposed changes and wait for approval; after approval, apply that group and continue with the next one or two. If the user asks at any point to stop further approvals and complete the edit, apply all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, summaries, managed guidance, or other internal project files.
+For an open-ended request to change an existing user-facing working or deliverable document without a bounded section or location, default to incremental review. Starting at the beginning, present one or two concrete proposed changes and wait for approval; after approval, apply that group and continue with the next one or two. If the user asks at any point to stop further approvals and complete the edit, apply all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, managed guidance, or other internal project files.
 
-Review and source/reference verification are one action. Verify material claims against original registered evidence; summaries and semantic results are navigation aids. Create `work/<document-id>.VERIFICATION.md` only for a requested full review. Delivery still requires structural checks and truthful verification status. DOCX/PPTX creation or updating uses the available Codex document or presentation capability and preserves originals. Always complete structural validation. Render and inspect every affected page or slide when a compatible renderer is already available; otherwise clearly report that visual QA was unavailable and require user visual confirmation before claiming full verification. Do not install or package a renderer automatically.
+Review and source/reference verification are one action. Verify material claims against original registered evidence; semantic results are navigation aids. Create `work/<document-id>.VERIFICATION.md` only for a requested full review. Delivery still requires structural checks and truthful verification status. DOCX/PPTX creation or updating uses the available Codex document or presentation capability and preserves originals. Always complete structural validation. Render and inspect every affected page or slide when a compatible renderer is already available; otherwise clearly report that visual QA was unavailable and require user visual confirmation before claiming full verification. Do not install or package a renderer automatically.
 
 Keep user skills in `.editorlm/skills/user/`. Do not edit managed defaults or tools during project work.
 
@@ -135,7 +135,7 @@ EditorLM-managed scripts under `.editorlm/tools/` are product tools. If one appe
 
 ## User-facing workflow language
 
-Never expose EditorLM's internal implementation stages or stage numbers to the user. Describe the work in terms the user can act on: **source processing**, **local source conversion**, **visual description**, **summarization**, or **embedding**.
+Never expose EditorLM's internal implementation stages or stage numbers to the user. Describe the work in terms the user can act on: **source processing**, **local source conversion**, **visual description**, or **embedding**.
 
 ## Next-step rule
 

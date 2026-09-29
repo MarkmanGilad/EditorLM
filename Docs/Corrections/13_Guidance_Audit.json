@@ -1,0 +1,479 @@
+{
+  "date": "2026-09-29",
+  "baselineCommit": "75dea24",
+  "scope": "Correction 13 snapshot, including the bare-span follow-up. Later concurrent Writing readiness edits are outside this audit and the saved guidance diff.",
+  "concurrentEditsObserved": [
+    { "path": "AGENTS.md", "auditedWords": 3475, "laterWorkingTreeWords": 3431 },
+    { "path": "gateway/skill-service/skills/draft/SKILL.md", "auditedWords": 763, "laterWorkingTreeWords": 765 },
+    { "path": "gateway/skill-service/workflow/WORKFLOW.md", "auditedWords": 1092, "laterWorkingTreeWords": 1161 }
+  ],
+  "guidanceSearch": "summar (case-insensitive)",
+  "searchPaths": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "gateway/skill-service/workflow",
+    "gateway/skill-service/skills",
+    "gateway/skill-service/shared-references",
+    "gateway/skill-service/manifest.json",
+    "resources/project-shell/AGENTS.md",
+    "resources/project-shell/PROJECT_MAP.md",
+    "resources/project-shell/skills",
+    "src/mcp/server.ts",
+    "src/project/projectAssets.ts",
+    "src/core/projectSettings.ts",
+    "src/core/workDocumentPaths.ts"
+  ],
+  "matches": [
+    {
+      "path": "AGENTS.md",
+      "line": 54,
+      "text": "- Medical document roles: `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and `work/IMPAIRMENT_SUMMARY.md` are visible user-facing working documents under normal edit rules. Approved medical processing/classification includes index updates only; creating or updating the impairment summary requires explicit approval that includes it. A requested argument does not authorize an additional summary file. The managed classification skill owns scope and coverage; the project map documents the optional path without a link.",
+      "reason": "כללי התוצרים הרפואיים: המיון וסיכום הליקויים המשולב, לרבות אישור נפרד ודיוק הכיסוי."
+    },
+    {
+      "path": "AGENTS.md",
+      "line": 104,
+      "text": "Source completion, passage usability and embedding eligibility are separate. For requested writing or verification, use current processed passages with valid original locations after checking their support; another incomplete portion does not require extra partial-artifact approval or a blanket partial label. Assess whether gaps materially affect the request, qualify affected conclusions and ask only when needed; never guess that unknown content is irrelevant. Follow the managed workflow's Valid portions of sources policy. Current canonical text with valid locations, including unreviewed OCR, can be embedded in an explicitly selected source scope before reviews finish. At each new writing request, give one notice of pending mandatory reviews and continue from valid text with appropriate qualifications; do not repeat the notice per section or request extra approval for partial material. Never claim complete processing, classification coverage or verification without evidence. During approved medical processing/classification, maintain the evidence index; creating or updating an impairment summary still requires separate explicit approval. Do not require a Markdown corpus completion marker.",
+      "reason": "כללי התוצרים הרפואיים: המיון וסיכום הליקויים המשולב, לרבות אישור נפרד ודיוק הכיסוי."
+    },
+    {
+      "path": "src/core/projectSettings.ts",
+      "line": 62,
+      "text": "- Medical summary: \\`${workDocumentPaths(settings.artifact).medicalSummary}\\`",
+      "reason": "שם, נתיב, תווית או מציין-מקום של מסמך הסיכום הרפואי המשולב המוגדר."
+    },
+    {
+      "path": "src/core/projectSettings.ts",
+      "line": 110,
+      "text": "medicalEvidence: \"Medical evidence\", medicalSummary: \"Medical summary\",",
+      "reason": "שם, נתיב, תווית או מציין-מקום של מסמך הסיכום הרפואי המשולב המוגדר."
+    },
+    {
+      "path": "src/project/projectAssets.ts",
+      "line": 264,
+      "text": ".replaceAll(\"{{MEDICAL_SUMMARY_PATH}}\", work.medicalSummary);",
+      "reason": "שם, נתיב, תווית או מציין-מקום של מסמך הסיכום הרפואי המשולב המוגדר."
+    },
+    {
+      "path": "src/mcp/server.ts",
+      "line": 380,
+      "text": "source: { type: \"string\" }, detail: { description: \"summary (default) or record; record requires one source and returns the full record and version.\", type: \"string\", enum: [\"summary\", \"record\"], default: \"summary\" },",
+      "reason": "מצב פירוט של כלי סטטוס, לא מסמך או מסלול לסיכום מקור."
+    },
+    {
+      "path": "src/mcp/server.ts",
+      "line": 473,
+      "text": "selection_path: { type: \"string\", minLength: 1, maxLength: 1000, description: \"JSON under .editorlm/tmp/. Topic packets: {schemaVersion:5, outputPath:'work/<new-name>.pdf', index:{title}, sections:[{id,title,summary,pages,documents}]}. sections, pages and documents are nonempty. Section id is unique, uses Latin letters/digits/_/-, and is not flat. Each page is {sourcePath,pageNumber,reason}: registered original PDF under sources/ outside starter/examples/templates/excluded, positive physical 1-based pageNumber, nonempty reason. Preserve approved order; no repeated source page within a section, approved repeats across sections are allowed. Document fields: {id,title,date,dateType,summary,sourceLabel,occurrences,summaryBasis}. id: unique within section, Latin letters/digits/_/-, max80; title:max140; date:max80, actual precision/range or explicit unknown, never print date substituted for visit date; dateType:visit|test|interpretation|document|followup|updated|unknown; summary:max300, topic-relevant finding retaining suspicion, patient report, normal/contrary findings and uncertainty; sourceLabel:max100, readable name without paths; summaryBasis:max1000, exact source references or working evidence-index anchors, retained in manifest but not displayed. All strings nonempty. occurrences: nonempty unique positive 1-based positions in this section's pages, not source or output page numbers. Keep reading order, including [5,2]; sharing positions across documents is allowed. Each document uses one source; their union covers every section page. No firstOccurrence/lastOccurrence fields. Documents retain approved order; no sorting by positions. One row per document in both main contents grouped by topic and local contents; multi-page documents stay one row, different documents sharing a page stay separate. Agent orders documents chronologically and pages in original order; the builder never sorts dates. No kind or coverPdfPath field. Schema 4 is unsupported. Schema 3 accepts flat pages only, outputPath and optional index:{title}; sections require schema 5.\" },",
+      "reason": "שדות תוכן של חבילת ראיות (summary ו-summaryBasis); החריג הטכני שאושר בתוכנית."
+    },
+    {
+      "path": "src/core/workDocumentPaths.ts",
+      "line": 9,
+      "text": "medicalSummary: `work/${hebrew ? \"סיכום רפואי\" : \"MEDICAL_SUMMARY\"}.md`,",
+      "reason": "שם, נתיב, תווית או מציין-מקום של מסמך הסיכום הרפואי המשולב המוגדר."
+    },
+    {
+      "path": "resources/project-shell/PROJECT_MAP.md",
+      "line": 25,
+      "text": "- `{{MEDICAL_SUMMARY_PATH}}` — combined medical summary by topic, created after approved classification unless the user requests otherwise. Use current supported passages, qualify material gaps, and preserve the approved scope and truthful coverage status.",
+      "reason": "שם, נתיב, תווית או מציין-מקום של מסמך הסיכום הרפואי המשולב המוגדר."
+    },
+    {
+      "path": "gateway/skill-service/manifest.json",
+      "line": 83,
+      "text": "\"medical.regulation-matching\": \"Required when the Project Subject or request includes statutory assessment, before provision matching or dependency checks. Medical Evidence Classification loads it for the selected integrated medical summary; Medical Committee Argument loads it for the argument.\"",
+      "reason": "מזהה, נתיב או תנאי טעינה לרפרנס של התוצר הרפואי המשולב בלבד."
+    },
+    {
+      "path": "gateway/skill-service/manifest.json",
+      "line": 92,
+      "text": "\"medical.topic-summary\": \"Required before creating or updating the summary document `work/MEDICAL_SUMMARY.md`; never for the classification stage itself.\",",
+      "reason": "מזהה, נתיב או תנאי טעינה לרפרנס של התוצר הרפואי המשולב בלבד."
+    },
+    {
+      "path": "gateway/skill-service/manifest.json",
+      "line": 94,
+      "text": "\"medical.regulation-matching\": \"Required when the Project Subject or request includes statutory assessment, before provision matching or dependency checks. Medical Evidence Classification loads it for the selected integrated medical summary; Medical Committee Argument loads it for the argument.\"",
+      "reason": "מזהה, נתיב או תנאי טעינה לרפרנס של התוצר הרפואי המשולב בלבד."
+    },
+    {
+      "path": "gateway/skill-service/manifest.json",
+      "line": 144,
+      "text": "\"medical.topic-summary\": {",
+      "reason": "מזהה, נתיב או תנאי טעינה לרפרנס של התוצר הרפואי המשולב בלבד."
+    },
+    {
+      "path": "gateway/skill-service/manifest.json",
+      "line": 145,
+      "text": "\"file\": \"skills/medical-evidence-classification/references/topic-summary.md\",",
+      "reason": "מזהה, נתיב או תנאי טעינה לרפרנס של התוצר הרפואי המשולב בלבד."
+    },
+    {
+      "path": "CLAUDE.md",
+      "line": 55,
+      "text": "- Medical document roles: `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and `work/IMPAIRMENT_SUMMARY.md` are visible user-facing working documents under normal edit rules. Approved medical processing/classification includes index updates only; creating or updating the impairment summary requires explicit approval that includes it. A requested argument does not authorize an additional summary file. The managed classification skill owns scope and coverage; the project map documents the optional path without a link.",
+      "reason": "כללי התוצרים הרפואיים: המיון וסיכום הליקויים המשולב, לרבות אישור נפרד ודיוק הכיסוי."
+    },
+    {
+      "path": "CLAUDE.md",
+      "line": 98,
+      "text": "Final source-grounded documents require completed conversion/transcription and embedding for the approved relevant scope, checked through source status and registered records. Do not require a Markdown corpus completion marker. During an approved medical task, update the internal medical index; this classification work does not gate source completion or embedding. A final impairment summary or argument requires complete current classification coverage of the approved scope and no medical progress markers. Only an explicitly requested partial artifact may bypass those completion requirements; label its scope and unfinished work and never present it as final.",
+      "reason": "כללי התוצרים הרפואיים: המיון וסיכום הליקויים המשולב, לרבות אישור נפרד ודיוק הכיסוי."
+    },
+    {
+      "path": "resources/project-shell/skills/stubs/medical-evidence-classification/SKILL.md",
+      "line": 3,
+      "text": "description: Organize a selected medical source scope by user-chosen topics into a linked classification document. Use when the user chooses medical-file organization; create an integrated topic summary when the user selects that output.",
+      "reason": "התוצר הרפואי המשולב המוגדר בסעיפים 1 ו-7 של הסקיל; גם 'summary stage' או 'summary' כאן מפנים אליו, לא למסלול כללי."
+    },
+    {
+      "path": "resources/project-shell/skills/stubs/medical-committee-argument/SKILL.md",
+      "line": 3,
+      "text": "description: Write a concise medical-committee or insurance argument from the user's request and source evidence, using current medical summaries or classification when available. Use for committee arguments, medical claims or assessment submissions.",
+      "reason": "שימוש במיון או בתוצר הרפואי המשולב לכתיבת טיעון; השורה 20 הובהרה במפורש."
+    },
+    {
+      "path": "gateway/skill-service/skills/draft/SKILL.md",
+      "line": 26,
+      "text": "- Existing `work/` documents (project subject, plan, the evidence-gap document, medical documents such as the medical classification document and the integrated medical summary, research answers, any other) organize evidence already found and point to its sources; cite the original passage, not the work document.",
+      "reason": "התוצר הרפואי המשולב נזכר לצד מסמך המיון כדוגמה רפואית מוגדרת למסמך עבודה."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-committee-argument/SKILL.md",
+      "line": 3,
+      "text": "description: Write a concise medical-committee or insurance argument from the user's request and source evidence, using current medical summaries or classification when available. Use for committee arguments, medical claims or assessment submissions.",
+      "reason": "שימוש במיון או בתוצר הרפואי המשולב לכתיבת טיעון; השורה 20 הובהרה במפורש."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-committee-argument/SKILL.md",
+      "line": 8,
+      "text": "Use the user's request and relevant current source evidence to develop the argument. Load `editorlm-corpus` to locate sources; use bounded canonical reads and semantic retrieval within the selected scope. If a current medical summary or classification exists, use its relevant structure, findings, provision matches and links under Workflow's evidence-use rule. Preserve uncertainty, chronology and any currency warning; undated findings do not establish persistence. Flag known changes affecting the conclusions. Load `shared.source-references` before creating or changing citations, checking original passages or looking up an original link.",
+      "reason": "שימוש במיון או בתוצר הרפואי המשולב לכתיבת טיעון; השורה 20 הובהרה במפורש."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-committee-argument/SKILL.md",
+      "line": 20,
+      "text": "- When using the medical classification or summary, check each relevant impairment for material evidence omitted from the argument and justify any deliberate omission.",
+      "reason": "שימוש במיון או בתוצר הרפואי המשולב לכתיבת טיעון; השורה 20 הובהרה במפורש."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 1,
+      "text": "# Topic summary document",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 5,
+      "text": "- When the user selects this output, create or update the configured `Medical summary` path: an integrated medical summary of each topic in the parent document, the configured `Medical evidence` path.",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 6,
+      "text": "- Keep the parent's topic division and order. Summarize the evidence, missing evidence and proposed examinations under each topic. Add relevant regulations only when the Project Subject or request includes statutory assessment.",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 10,
+      "text": "1. **Title:** identifies the medical summary and follows the parent's subject.",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 11,
+      "text": "2. **Contents:** clickable list of the topics, in the parent's order, linking to their summaries.",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 14,
+      "text": "## 3. Each topic's summary",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 18,
+      "text": "| Medical summary | An integrated account of the condition, course, tests, measurements, treatment and response, function, contrary evidence and uncertainty. Summarize across documents instead of repeating their individual entries. |",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 20,
+      "text": "| Related impairments and provisions | State dependencies, alternatives or restrictions on combining provisions, including any dependence on another impairment's assessed percentage. Explain the effect on this topic and link to the related discussion within this summary. |",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 23,
+      "text": "| References | Direct citations and clickable links to the original passages supporting the summary. The link to the parent provides navigation, not evidence. |",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 29,
+      "text": "When the Project Subject or request includes statutory assessment, load `medical.regulation-matching` through the declaring Medical Evidence Classification core and follow it. Keep the parent's topic grouping and order; use this summary's actual topic anchors for related-topic links.",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 34,
+      "text": "- This summary owns the gaps and proposed examinations for each topic. If the configured `Evidence gaps` path exists, use its relevant findings and link to them; otherwise record the gaps directly under the topic. Writing the summary does not create or update a separate gap document. A detailed evidence assessment remains a separate requested action.",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "line": 37,
+      "text": "- A change in the parent does not update the summary by itself: refresh affected topics, including topics whose conclusions depend on them, or report that the summary may be out of date.",
+      "reason": "כלל מבנה, תוכן, הפניה או עדכניות בתוך הרפרנס לתוצר הרפואי המשולב medical.topic-summary."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 3,
+      "text": "description: Organize a selected medical source scope by user-chosen topics into a linked classification document. Use when the user chooses medical-file organization; create an integrated topic summary when the user selects that output.",
+      "reason": "התוצר הרפואי המשולב המוגדר בסעיפים 1 ו-7 של הסקיל; גם 'summary stage' או 'summary' כאן מפנים אליו, לא למסלול כללי."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 12,
+      "text": "1. the configured `Medical evidence` path — the **classification document**: every document in the selected scope sorted under the user's chosen topics, with clickable contents and a separate chronological summary of each document.",
+      "reason": "תקציר המסמך הבודד בתוך מסמך המיון הרפואי, לא קובץ סיכום מקור נפרד."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 13,
+      "text": "2. the configured `Medical summary` path — the **integrated summary document**, created when the user selects it through §7.",
+      "reason": "התוצר הרפואי המשולב המוגדר בסעיפים 1 ו-7 של הסקיל; גם 'summary stage' או 'summary' כאן מפנים אליו, לא למסלול כללי."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 25,
+      "text": "4. **Topics** — a section for each topic, containing its document summaries from earliest to latest (§4).",
+      "reason": "תקציר המסמך הבודד בתוך מסמך המיון הרפואי, לא קובץ סיכום מקור נפרד."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 27,
+      "text": "Every topic and every document summary has a hidden stable anchor such as `<a id=\"editorlm-hearing-001\"></a>`. Headings show only the readable name; changing a heading or a provision never changes the anchor, and existing anchors are preserved.",
+      "reason": "תקציר המסמך הבודד בתוך מסמך המיון הרפואי, לא קובץ סיכום מקור נפרד."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 36,
+      "text": "| Document within the topic | Date first, then a short descriptive document title, then the doctor or issuing service when known. | The document's summary within this topic. |",
+      "reason": "תקציר המסמך הבודד בתוך מסמך המיון הרפואי, לא קובץ סיכום מקור נפרד."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 38,
+      "text": "A document that belongs to several topics is listed under each of them, each entry linking to the summary within that topic.",
+      "reason": "תקציר המסמך הבודד בתוך מסמך המיון הרפואי, לא קובץ סיכום מקור נפרד."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 40,
+      "text": "## 4. Individual document summary structure",
+      "reason": "תקציר המסמך הבודד בתוך מסמך המיון הרפואי, לא קובץ סיכום מקור נפרד."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 42,
+      "text": "- Treat a medical file as a collection of documents. Each visit, examination or report gets its own summary, even when several share a source file or page.",
+      "reason": "תקציר המסמך הבודד בתוך מסמך המיון הרפואי, לא קובץ סיכום מקור נפרד."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 44,
+      "text": "- Under each relevant topic, summarize only the document’s findings and context relevant to that topic.",
+      "reason": "תקציר המסמך הבודד בתוך מסמך המיון הרפואי, לא קובץ סיכום מקור נפרד."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 55,
+      "text": "| Uncertainty | Material unclear text, contradictions and missing results affecting this summary. |",
+      "reason": "תקציר המסמך הבודד בתוך מסמך המיון הרפואי, לא קובץ סיכום מקור נפרד."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 58,
+      "text": "- Show the date and document title as a prominent heading, in that order, with the details below in the same layout for every summary.",
+      "reason": "תקציר המסמך הבודד בתוך מסמך המיון הרפואי, לא קובץ סיכום מקור נפרד."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 65,
+      "text": "2. For grouping by statutory impairments, navigate with `search_impairment_schedule`; mark an impairment without a match **to complete**. The summary stage owns the detailed comparison.",
+      "reason": "התוצר הרפואי המשולב המוגדר בסעיפים 1 ו-7 של הסקיל; גם 'summary stage' או 'summary' כאן מפנים אליו, לא למסלול כללי."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 67,
+      "text": "4. Open the document for review and report its filename and folder, or continue an already approved summary or argument.",
+      "reason": "התוצר הרפואי המשולב המוגדר בסעיפים 1 ו-7 של הסקיל; גם 'summary stage' או 'summary' כאן מפנים אליו, לא למסלול כללי."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 71,
+      "text": "- Approval to classify covers the classification document and its individual document summaries for the selected sources. An integrated medical summary and an argument follow their own selected scope; reuse approval when the user's request already includes those outputs.",
+      "reason": "הבחנה בין אישור רשומות המיון לבין בחירת התוצר הרפואי המשולב."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 76,
+      "text": "- A summary or argument may be written from evidence already checked here: state the material gaps, qualify the conclusions they affect, and never present partial coverage as full.",
+      "reason": "התוצר הרפואי המשולב המוגדר בסעיפים 1 ו-7 של הסקיל; גם 'summary stage' או 'summary' כאן מפנים אליו, לא למסלול כללי."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 78,
+      "text": "## 7. Summary document",
+      "reason": "התוצר הרפואי המשולב המוגדר בסעיפים 1 ו-7 של הסקיל; גם 'summary stage' או 'summary' כאן מפנים אליו, לא למסלול כללי."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 80,
+      "text": "- When the user selects an integrated medical summary, create or update the configured `Medical summary` path within that scope. Reuse a matching existing approval. An explicit request may use evidence already checked while other classification work remains incomplete.",
+      "reason": "התוצר הרפואי המשולב המוגדר בסעיפים 1 ו-7 של הסקיל; גם 'summary stage' או 'summary' כאן מפנים אליו, לא למסלול כללי."
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "line": 81,
+      "text": "- Before creating or updating it, load `medical.topic-summary`; it holds the summary document's structure and rules. When the Project Subject or request includes statutory assessment, also load the declared `medical.regulation-matching` reference before provision matching or dependency checks.",
+      "reason": "התוצר הרפואי המשולב המוגדר בסעיפים 1 ו-7 של הסקיל; גם 'summary stage' או 'summary' כאן מפנים אליו, לא למסלול כללי."
+    },
+    {
+      "path": "gateway/skill-service/skills/evidence-assessment/references/medical-evidence-gaps.md",
+      "line": 7,
+      "text": "- If the configured `Medical evidence` path or the configured `Medical summary` path exists and is relevant, use its findings, topic-level gaps and proposed examinations for navigation.",
+      "reason": "ניווט באמצעות המיון או התוצר הרפואי המשולב וההתאמות הרפואיות שבו."
+    },
+    {
+      "path": "gateway/skill-service/skills/evidence-assessment/references/medical-evidence-gaps.md",
+      "line": 40,
+      "text": "- Provision lookup: `search_impairment_schedule`; if a current medical summary contains verified matches, reuse them. Verify each new candidate against the full section and original wording.",
+      "reason": "ניווט באמצעות המיון או התוצר הרפואי המשולב וההתאמות הרפואיות שבו."
+    }
+  ],
+  "wordCounts": [
+    {
+      "path": "AGENTS.md",
+      "before": 3591,
+      "after": 3475
+    },
+    {
+      "path": "CLAUDE.md",
+      "before": 3007,
+      "after": 2881
+    },
+    {
+      "path": "gateway/skill-service/shared-references/resolve-unclear-sources.md",
+      "before": 490,
+      "after": 487
+    },
+    {
+      "path": "gateway/skill-service/shared-references/source-references.md",
+      "before": 523,
+      "after": 480
+    },
+    {
+      "path": "gateway/skill-service/skills/corpus/SKILL.md",
+      "before": 521,
+      "after": 506
+    },
+    {
+      "path": "gateway/skill-service/skills/draft/SKILL.md",
+      "before": 802,
+      "after": 763
+    },
+    {
+      "path": "gateway/skill-service/skills/embedding/SKILL.md",
+      "before": 477,
+      "after": 465
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-committee-argument/SKILL.md",
+      "before": 376,
+      "after": 376
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/SKILL.md",
+      "before": 1112,
+      "after": 1003
+    },
+    {
+      "path": "gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md",
+      "before": 579,
+      "after": 571
+    },
+    {
+      "path": "gateway/skill-service/skills/source-acquisition/SKILL.md",
+      "before": 432,
+      "after": 431
+    },
+    {
+      "path": "gateway/skill-service/skills/source-processing/SKILL.md",
+      "before": 722,
+      "after": 697
+    },
+    {
+      "path": "gateway/skill-service/skills/source-summary/SKILL.md",
+      "before": 843,
+      "after": 0
+    },
+    {
+      "path": "gateway/skill-service/workflow/WORKFLOW.md",
+      "before": 1135,
+      "after": 1092
+    },
+    {
+      "path": "resources/project-shell/PROJECT_MAP.md",
+      "before": 321,
+      "after": 319
+    },
+    {
+      "path": "resources/project-shell/skills/stubs/source-summary/SKILL.md",
+      "before": 45,
+      "after": 0
+    },
+    {
+      "path": "src/mcp/server.ts",
+      "before": 8164,
+      "after": 7896
+    }
+  ],
+  "followUpCorrection": {
+    "date": "2026-09-29",
+    "change": "Bare line-span examples now use L123-L145 without citation brackets.",
+    "files": ["gateway/skill-service/shared-references/source-references.md", "src/mcp/server.ts"],
+    "replacementFixtureUpdated": true,
+    "wordCountsRechecked": true,
+    "wordCountDelta": 0
+  },
+  "mechanicalSearchExceptions": [
+    {
+      "path": "test/fixtures/internalSourceRemovalGuidance.json",
+      "line": 124,
+      "text": "\"before\": \"5. **Source summaries (hidden)** — for each available source summary, keep one hidden comment, `<!-- editorlm-source-summary: sources/<path> → ../.editorlm/knowledge/documents/<source-directory>/GENERAL_SUMMARY.md -->`, for agent navigation. The user sees original links in the document entries. Add the reciprocal link when updating a source summary within its approved scope.\\n\",",
+      "reason": "טקסט לפני השינוי בלבד ב-fixture קפוא של 36 ההחלפות המאושרות; הבדיקות מאמתות את הסרתו ללא הגדלת ניסוח."
+    },
+    {
+      "path": "test/fixtures/internalSourceRemovalGuidance.json",
+      "line": 144,
+      "text": "\"before\": \"approved-source scope, source-summary comments or classification progress/completion markers\",",
+      "reason": "טקסט לפני השינוי בלבד ב-fixture קפוא של 36 ההחלפות המאושרות; הבדיקות מאמתות את הסרתו ללא הגדלת ניסוח."
+    },
+    {
+      "path": "test/sourceProcessingContract.test.ts",
+      "line": 60,
+      "text": "for (const field of [\"generalSummaryPath\", \"contextSummary\", \"summaryComplete\", \"summaryDirectory\"]) {",
+      "reason": "בדיקה שלילית: השדה נדחה בפרסום או נעדר מפלט הסטטוס."
+    },
+    {
+      "path": "test/sourceProcessingContract.test.ts",
+      "line": 68,
+      "text": "for (const field of [\"summaryPaths\", \"summarySelection\"]) assert.equal(Object.hasOwn(status.sources[0]!, field), false);",
+      "reason": "בדיקה שלילית: השדה נדחה בפרסום או נעדר מפלט הסטטוס."
+    }
+  ]
+}

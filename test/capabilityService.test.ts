@@ -244,8 +244,8 @@ test("chronological setup of signed current packages verifies each host after re
       assert.deepEqual(installed, hosts, "Finishing or resuming must not reinstall either host");
       for (const host of hosts) {
         const skills = await fs.readdir(join(project, host === "codex" ? ".agents" : ".claude", "skills"));
-        assert.equal(skills.length, 12);
-        assert.equal(new Set(skills).size, 12);
+        assert.equal(skills.length, 11);
+        assert.equal(new Set(skills).size, 11);
       }
       const beforeCoreSkill = authorizationCalls;
       assert.deepEqual(await service.authorizeSkill("editorlm-draft"), { id: "editorlm.core", version: "1.4.0" });

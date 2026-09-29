@@ -3,7 +3,7 @@ from project_layout import existing_project_path
 from visual_source_contract import valid_visual_map, visual_coverage_complete, valid_docx_inventory
 from xlsx_inventory_contract import valid_xlsx_extraction_map
 from source_state import (empty_source_registry, validate_source_registry, source_revision, assert_source_revision,
-                          publish_canonical_revision, publish_domain_state, fingerprint_canonical_locations, assert_source_operation, valid_active_source_operations, summary_approvals, selected_summary_approvals)
+                          publish_canonical_revision, publish_domain_state, fingerprint_canonical_locations, assert_source_operation, valid_active_source_operations)
 """Small shared registry commit used by local processors (not an agent tool)."""
 import hashlib
 import errno
@@ -183,7 +183,7 @@ def link(value):
 
 def render_corpus(registry):
     lines = ["# Corpus Map", "", "Generated from source-registry.json. Do not edit.", ""]
-    lines.extend(['## Legend', '', '- **Status:** `complete` was checked at the last registry save; `stale` means source or canonical text changed and must be read again; `failed` means follow the recovery action returned by source status; `incomplete` covers every other registered state.', '- **Description `(stale)`:** the recorded description no longer matches current source or canonical text.', '- **Duplicate of:** identical original bytes; it does not merge source identity, evidence, approvals, or embedding scope.', '- **Summary selection:** selected only by an applicable approval in the summary domain; an unselected summary is not pending work. Existing summary links remain navigation aids.', '- **Page-scan detection limit:** a recorded coverage limitation to report, not pending agent work.', '- This map reflects the last saved registry state. Use current source status for live readiness or the next action.', ''])
+    lines.extend(['## Legend', '', '- **Status:** `complete` was checked at the last registry save; `stale` means source or canonical text changed and must be read again; `failed` means follow the recovery action returned by source status; `incomplete` covers every other registered state.', '- **Description `(stale)`:** the recorded description no longer matches current source or canonical text.', '- **Duplicate of:** identical original bytes; it does not merge source identity, evidence, approvals, or embedding scope.', '- **Page-scan detection limit:** a recorded coverage limitation to report, not pending agent work.', '- This map reflects the last saved registry state. Use current source status for live readiness or the next action.', ''])
     representatives = {}
     for source, record in sorted(registry["sources"].items(), key=lambda item: unicodedata.normalize("NFC", item[0])):
         source = unicodedata.normalize("NFC", source)
@@ -192,18 +192,10 @@ def render_corpus(registry):
         version = nav.get("version") or {}
         current = bool(nav) and version.get("sourceSha256") == record.get("sourceSha256") and version.get("canonicalTextSha256") == processed.get("canonicalTextSha256")
         outcome = record.get("lastAttempt", {}).get("outcome")
-        selected = selected_summary_approvals(record, registry.get('approvals', {}))
-        receipt = nav.get('summaryPublication') or {}
-        summary_ready = all(nav.get('summaryKind') == 'combined' and nav.get('generalSummaryPath') and (nav.get('context') or '').strip()
-                            and nav.get('summaryHashes', {}).get(nav['generalSummaryPath']) and item['id'] in receipt.get('approvalIds', [])
-                            and receipt.get('version', {}).get('versionId') == record['currentVersion']
-                            and receipt.get('version', {}).get('canonicalRevision') == record['versions'][record['currentVersion']]['canonicalRevision']
-                            for item in selected if not item['approval']['contexts'])
-        complete = not record.get("relocationRecovery") and source_coverage_complete(record, source) and visual_coverage_complete(record, source) and summary_ready and nav.get("complete") and not nav.get("stale") and (nav.get("description") or "").strip() and current and outcome == "processed" and not processed.get("ocrUnresolvedCount") and processed.get("ocrReviewStatus") in (None, "complete")
+        complete = not record.get("relocationRecovery") and source_coverage_complete(record, source) and visual_coverage_complete(record, source) and nav.get("complete") and not nav.get("stale") and (nav.get("description") or "").strip() and current and outcome == "processed" and not processed.get("ocrUnresolvedCount") and processed.get("ocrReviewStatus") in (None, "complete")
         status = "complete" if complete else "stale" if nav and (not current or nav.get("stale")) else "failed" if outcome == "failed" else "incomplete"
         description = clean(nav["description"]) + ("" if current else " (stale)") if nav.get("description") else "Not yet described"
         lines += ["## " + clean(source), "- Source: " + link(source), "- Status: " + status, "- Description: " + description]
-        lines.append("- Summary selection: " + ("selected" if selected else "not selected"))
         fingerprint = record.get("sourceSha256")
         if isinstance(fingerprint, str) and re.fullmatch(r"[a-f0-9]{64}", fingerprint) and ("sourceSha256" not in processed or processed["sourceSha256"] == fingerprint):
             if fingerprint in representatives:
@@ -213,16 +205,9 @@ def render_corpus(registry):
                 lines.append("- Duplicate of: " + fence + pad + value + pad + fence)
             else:
                 representatives[fingerprint] = source
-        for title, value in [("Canonical text", processed.get("parsedTextPath")), ("Location map", processed.get("locationMapPath")), ("Combined summary", nav.get("generalSummaryPath"))]:
+        for title, value in [("Canonical text", processed.get("parsedTextPath")), ("Location map", processed.get("locationMapPath"))]:
             if value:
                 lines.append("- " + title + ": " + link(value))
-        for identifier, summary in sorted(nav.get("contextSummaries", {}).items()):
-            summary_version = summary["version"]
-            summary_current = summary_version.get("sourceSha256") == record.get("sourceSha256") and summary_version.get("canonicalTextSha256") == processed.get("canonicalTextSha256")
-            summary_state = "stale" if not summary_current or summary.get("stale") else "complete" if summary.get("complete") else "incomplete"
-            lines.append("- Additional context " + identifier + " (" + summary_state + "): " + link(summary["path"]) + " — " + clean(summary["context"]))
-        if nav.get("context"):
-            lines.append("- Context: " + clean(nav["context"]))
         if processed.get("ocrUnresolvedCount"):
             lines.append("- Unresolved pages: " + str(processed["ocrUnresolvedCount"]))
         coverage = processed.get('coverage')
@@ -294,7 +279,7 @@ def pending_completion_note(root, source, record):
             + (' ' + scan_detection_note(record) if scan_detection_note(record) else ''))
 
 
-def synchronize_published_source_state(root, source, record, *, renew_revision=False, approvals=None):
+def synchronize_published_source_state(root, source, record, *, renew_revision=False):
     current = record['versions'][record['currentVersion']]
     processed = record.get('lastProcessed') or {}
     if not (record.get('relocationRecovery') or {}).get('canonical') and processed.get('sourceSha256') == record.get('sourceSha256') and processed.get('canonicalTextSha256'):
@@ -331,8 +316,6 @@ def synchronize_published_source_state(root, source, record, *, renew_revision=F
         changed = publish_canonical_revision(record, source_revision(record), publication, completion, renew_revision=renew_revision)
         if changed and record.get('navigation'):
             record['navigation'].update(complete=False, stale=True)
-            for summary in record['navigation'].get('contextSummaries', {}).values():
-                summary.update(complete=False, stale=True)
     attempt = record.get('lastAttempt') or {}
     if attempt.get('outcome') == 'failed':
         publish_domain_state(record, source_revision(record), 'extraction', dict(status='failed', note=str(attempt.get('error', 'Local processing failed.'))[:4000]))
@@ -342,46 +325,6 @@ def synchronize_published_source_state(root, source, record, *, renew_revision=F
         publish_domain_state(record, source_revision(record), 'embedding', dict(status='pending', note='Canonical artifacts need recovery; existing vectors are retained.'))
     if recovery:
         publish_domain_state(record, source_revision(record), 'completion', dict(status='pending', note='Source artifacts need recovery before completion can be established.'))
-    if approvals is None:
-        approvals = read_registry_file(Path(root) / '.editorlm/state/source-registry.json')['approvals']
-    selected = selected_summary_approvals(record, approvals)
-    if not selected:
-        mapping = any(item['requiresScopeMapping'] for item in summary_approvals(record, approvals))
-        publish_domain_state(record, source_revision(record), 'summary', dict(status='not_required', note='Summary scope needs mapping to the current version.' if mapping else 'Summary not selected.'))
-        return
-    if current['domains']['summary']['status'] == 'not_required':
-        publish_domain_state(record, source_revision(record), 'summary', dict(status='pending', note='Selected summary is pending.'))
-    nav = record.get('navigation') or {}
-    receipt = nav.get('summaryPublication') or {}
-    expected = {**source_revision(record), 'canonicalTextSha256': current['canonicalTextSha256']}
-    combined = [item for item in selected if not item['approval']['contexts']]
-    summary_valid = False
-    if (not recovery.get('canonical') and receipt.get('path') and receipt.get('path') == nav.get('generalSummaryPath')
-            and receipt.get('sha256') == nav.get('summaryHashes', {}).get(receipt['path'])
-            and receipt.get('version') == expected and all(item['id'] in receipt.get('approvalIds', []) for item in combined)):
-        try:
-            summary_valid = (file_fingerprint(existing_project_path(root, receipt['path'])) == receipt['sha256']
-                             and file_fingerprint(existing_project_path(root, source)) == record['sourceSha256']
-                             and file_fingerprint(existing_project_path(root, processed.get('parsedTextPath', source))) == current['canonicalTextSha256']
-                             and (not processed.get('locationMapPath') or file_fingerprint(existing_project_path(root, processed['locationMapPath'])) == current['locationMapSha256']))
-        except (OSError, ValueError):
-            pass
-    if not combined:
-        summary_valid = True
-    for identifier in ([] if combined else {context for item in selected for context in item['approval']['contexts']}):
-        context = nav.get('contextSummaries', {}).get(identifier) or {}
-        try:
-            summary_valid = bool(summary_valid and context.get('complete') and not context.get('stale') and context.get('version') == expected
-                                 and all(item['id'] in context.get('approvalIds', []) for item in selected if identifier in item['approval']['contexts'])
-                                 and file_fingerprint(existing_project_path(root, context['path'])) == context.get('sha256')
-                                 and file_fingerprint(existing_project_path(root, source)) == record['sourceSha256']
-                                 and file_fingerprint(existing_project_path(root, processed.get('parsedTextPath', source))) == current['canonicalTextSha256'])
-        except (OSError, ValueError, KeyError):
-            summary_valid = False
-    if summary_valid:
-        publish_domain_state(record, source_revision(record), 'summary', dict(status='finished', note='The registered combined summary is current.' if combined else 'The selected context summaries are current.'))
-    elif current['domains']['summary']['status'] == 'finished':
-        publish_domain_state(record, source_revision(record), 'summary', dict(status='pending', note='The summary needs reconciliation with the current canonical publication.'))
 
 
 def reconcile_relocation_recovery(root, source, record):
@@ -532,10 +475,6 @@ def save_registry_state(root, supplied, entry):
             if navigation and navigation.get("version") != expected_version:
                 navigation["complete"] = False
                 navigation["stale"] = True
-            for summary in (navigation or {}).get("contextSummaries", {}).values():
-                if summary.get("version") != expected_version:
-                    summary["complete"] = False
-                    summary["stale"] = True
         if publishes_canonical:
             reconcile_relocation_recovery(root, source, record)
         previous_publication = current_record.get('lastProcessed') or {}
@@ -548,7 +487,7 @@ def save_registry_state(root, supplied, entry):
             and previous_publication.get('canonicalTextSha256')
             and previous_publication.get('ocrLanguages') and next_publication.get('ocrLanguages')
             and previous_publication['ocrLanguages'] != next_publication['ocrLanguages'])
-        synchronize_published_source_state(root, source, record, renew_revision=renew_revision, approvals=current["approvals"])
+        synchronize_published_source_state(root, source, record, renew_revision=renew_revision)
         if operation_domain:
             # Only this owner's committed publication can advance its fence.
             record['activeOperations'][operation_domain].update(source_revision(record))

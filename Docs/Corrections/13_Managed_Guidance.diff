@@ -1,0 +1,358 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 70fa0eb4..38934723 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -23,3 +23,3 @@ EditorLM owns only the differentiated layer:
+ - Fast local source discovery and readiness records.
+-- Agent-approved source processing, corpus navigation, and summaries.
++- Agent-approved source processing and corpus navigation.
+ - Agent-approved local semantic retrieval.
+@@ -36,6 +36,6 @@ Generated EditorLM projects recommend this sequence:
+ 3. After sources are registered, Codex helps define a compact `work/PROJECT_SUBJECT.md`. As soon as the user supplies enough direction, Codex writes the file immediately and asks the user to review it; it does not ask separately whether to create it. Its prose body is one paragraph of 3–5 sentences and no more than 120 words. Requested changes are applied directly; once the user says it is ready, Codex continues to the next workflow action.
+-4. Codex normally proposes subject-directed source processing and waits for explicit approval. A direct instruction to process one existing named source defines and approves only that local scope. Each paginated source retains typed source/page provenance; selectable text is preserved, and remaining physical pages may independently use local OCR or agent vision. Every OCR-queued page receives visual review. During summarization or later work, when material text is illogical, contradictory, or requires guessing, Codex preserves uncertainty, qualifies affected conclusions and offers focused visual review; it continues supported work and does not repeat a completed review. Mandatory OCR reasons and identified independent images remain mandatory. Already approved review proceeds without another approval. For an explicitly selected summary scope, record an approval whose domains include summary and follow the summary rules below. Source completion retains current canonical text, locations and a concise description. For a long source selected for summarization, Codex reads canonical ranges and incrementally updates one combined GENERAL_SUMMARY.md with searchable chapter/topic headings and line ranges. It checks full coverage and continuity across ranges; it creates no section files or separate document map. All initially known contexts belong together in that summary. Only a new context introduced after initial processing is complete may receive a separate summary with user approval. EditorLM does not implement a smart splitting algorithm.
++4. Codex normally proposes subject-directed source processing and waits for explicit approval. A direct instruction to process one existing named source defines and approves only that local scope. Each paginated source retains typed source/page provenance; selectable text is preserved, and remaining physical pages may independently use local OCR or agent vision. Every OCR-queued page receives visual review. During later work, when material text is illogical, contradictory, or requires guessing, Codex preserves uncertainty, qualifies affected conclusions and offers focused visual review; it continues supported work and does not repeat a completed review. Mandatory OCR reasons and identified independent images remain mandatory. Already approved review proceeds without another approval. Source completion retains current canonical text, locations and a concise description.
+ 5. Codex normally reviews evidence gaps before planning or writing. Before calling evidence missing, it considers whether a registered but unprocessed source may contain it using only registration metadata, and offers approved Source Processing when appropriate. It asks before searching the web or obtaining external material.
+ 6. After an approved source scope is processed, Codex embeds completed or changed sources automatically. The two usage acknowledgements accepted during installation authorize EditorLM embedding and semantic-query calls; no per-source, quote, or time-limited search approval is required.
+-7. When the output is open, Codex may recommend multiple options in this order: create the requested document, create internal evidence summaries, or organize a medical file only if the medical capability is installed in the project. A clear request goes directly to its selected route. Codex recommends Plan, Draft, combined Review and Verify, then Finalize. Every editable or generated format stays under `work/`. Optional protected starters, result examples, and user templates belong under `sources/starter/`, `sources/examples/`, and `sources/templates/`; these three direct subtrees are not evidence. A starter is copied to `work/` before editing. EditorLM does not add a second editor or export UI.
++7. When the output is open, Codex may recommend multiple options in this order: create the requested document, or organize a medical file only if the medical capability is installed in the project. A clear request goes directly to its selected route. Codex recommends Plan, Draft, combined Review and Verify, then Finalize. Every editable or generated format stays under `work/`. Optional protected starters, result examples, and user templates belong under `sources/starter/`, `sources/examples/`, and `sources/templates/`; these three direct subtrees are not evidence. A starter is copied to `work/` before editing. EditorLM does not add a second editor or export UI.
+ 
+@@ -43,3 +43,3 @@ This order is guidance, not enforcement. A direct request for a later action is
+ 
+-When a user broadly requests changes throughout an existing user-facing working or deliverable document without identifying a bounded section or location, Codex defaults to incremental review from the beginning: it presents one or two concrete proposed changes, waits for approval, applies that group, and then continues with the next one or two. If the user asks to stop further approvals and complete the edit, Codex applies all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, summaries, managed guidance, or other internal project files.
++When a user broadly requests changes throughout an existing user-facing working or deliverable document without identifying a bounded section or location, Codex defaults to incremental review from the beginning: it presents one or two concrete proposed changes, waits for approval, applies that group, and then continues with the next one or two. If the user asks to stop further approvals and complete the edit, Codex applies all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, managed guidance, or other internal project files.
+ 
+@@ -55,3 +55,3 @@ At the end of every Codex response in an initialized project, provide one clear
+ 
+-- Source files, processed text, summaries, project artifacts, and vectors remain local.
++- Source files, processed text, project artifacts, and vectors remain local.
+ - EditorLM account and provider credentials do not contain project files. Provider keys remain server-side.
+@@ -59,3 +59,3 @@ At the end of every Codex response in an initialized project, provide one clear
+ - The local index is `.editorlm/index.sqlite`; do not add a native vector extension without evaluation evidence.
+-- Context changes create new context summaries only; they do not rebuild unchanged source text or vectors.
++- Context changes do not rebuild unchanged source text or vectors.
+ - `.editorlm/excluded/` is outside the corpus unless the user explicitly asks to use it.
+@@ -103,3 +103,3 @@ The workflow order is a recommendation, not a restriction. A direct request for
+ 
+-Source completion, passage usability and embedding eligibility are separate. For requested writing or verification, use current processed passages with valid original locations after checking their support; another incomplete portion does not require extra partial-artifact approval or a blanket partial label. Assess whether gaps materially affect the request, qualify affected conclusions and ask only when needed; never guess that unknown content is irrelevant. Follow the managed workflow's Valid portions of sources policy. Current canonical text with valid locations, including unreviewed OCR, can be embedded in an explicitly selected source scope before reviews or summaries finish. At each new writing request, give one notice of pending mandatory reviews and continue from valid text with appropriate qualifications; do not repeat the notice per section or request extra approval for partial material. Never claim complete processing, classification coverage or verification without evidence. During approved medical processing/classification, maintain the evidence index; creating or updating an impairment summary still requires separate explicit approval. Do not require a Markdown corpus completion marker.
++Source completion, passage usability and embedding eligibility are separate. For requested writing or verification, use current processed passages with valid original locations after checking their support; another incomplete portion does not require extra partial-artifact approval or a blanket partial label. Assess whether gaps materially affect the request, qualify affected conclusions and ask only when needed; never guess that unknown content is irrelevant. Follow the managed workflow's Valid portions of sources policy. Current canonical text with valid locations, including unreviewed OCR, can be embedded in an explicitly selected source scope before reviews finish. At each new writing request, give one notice of pending mandatory reviews and continue from valid text with appropriate qualifications; do not repeat the notice per section or request extra approval for partial material. Never claim complete processing, classification coverage or verification without evidence. During approved medical processing/classification, maintain the evidence index; creating or updating an impairment summary still requires separate explicit approval. Do not require a Markdown corpus completion marker.
+ 
+@@ -137,5 +137,5 @@ When the user asks to collect original source pages into a PDF, activate `editor
+ 
+-For an open-ended request to change an existing user-facing working or deliverable document without a bounded section or location, default to incremental review. Starting at the beginning, present one or two concrete proposed changes and wait for approval; after approval, apply that group and continue with the next one or two. If the user asks at any point to stop further approvals and complete the edit, apply all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, summaries, managed guidance, or other internal project files.
++For an open-ended request to change an existing user-facing working or deliverable document without a bounded section or location, default to incremental review. Starting at the beginning, present one or two concrete proposed changes and wait for approval; after approval, apply that group and continue with the next one or two. If the user asks at any point to stop further approvals and complete the edit, apply all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, managed guidance, or other internal project files.
+ 
+-Review and source/reference verification are one action. Verify material claims against original registered evidence; summaries and semantic results are navigation aids. Create `work/<document-id>.VERIFICATION.md` only for a requested full review. Delivery still requires structural checks and truthful verification status. DOCX/PPTX creation or updating uses the available Codex document or presentation capability and preserves originals. Always complete structural validation. Render and inspect every affected page or slide when a compatible renderer is already available; otherwise clearly report that visual QA was unavailable and require user visual confirmation before claiming full verification. Do not install or package a renderer automatically.
++Review and source/reference verification are one action. Verify material claims against original registered evidence; semantic results are navigation aids. Create `work/<document-id>.VERIFICATION.md` only for a requested full review. Delivery still requires structural checks and truthful verification status. DOCX/PPTX creation or updating uses the available Codex document or presentation capability and preserves originals. Always complete structural validation. Render and inspect every affected page or slide when a compatible renderer is already available; otherwise clearly report that visual QA was unavailable and require user visual confirmation before claiming full verification. Do not install or package a renderer automatically.
+ 
+@@ -147,3 +147,3 @@ EditorLM-managed scripts under `.editorlm/tools/` are product tools. If one appe
+ 
+-Never expose EditorLM's internal implementation stages or stage numbers to the user. Describe the work in terms the user can act on: **source processing**, **local source conversion**, **visual description**, **summarization**, or **embedding**.
++Never expose EditorLM's internal implementation stages or stage numbers to the user. Describe the work in terms the user can act on: **source processing**, **local source conversion**, **visual description**, or **embedding**.
+ 
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7ef6daec..9c3d8396 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -24,3 +24,3 @@ EditorLM owns only the differentiated layer:
+ - Fast local source discovery and readiness records.
+-- Agent-approved source processing, corpus navigation, and summaries.
++- Agent-approved source processing and corpus navigation.
+ - Agent-approved local semantic retrieval.
+@@ -37,3 +37,3 @@ Generated EditorLM projects recommend this sequence:
+ 3. After sources are registered, Codex helps define a compact `work/PROJECT_SUBJECT.md`. As soon as the user supplies enough direction, Codex writes the file immediately and asks the user to review it; it does not ask separately whether to create it. Its prose body is one paragraph of 3–5 sentences and no more than 120 words. Requested changes are applied directly; once the user says it is ready, Codex continues to the next workflow action.
+-4. Codex normally proposes subject-directed source processing and waits for explicit approval. A direct instruction to process one existing named source defines and approves only that local scope. Each paginated source retains typed source/page provenance; selectable text is preserved, and remaining physical pages may independently use local OCR or agent vision. Supporting passages, exact values, anomalies, and a deterministic sample receive targeted visual verification. For sources whose registered summary policy is required, follow the summary rules below. A valid law/regulation waiver requires current canonical text, locations and a description instead; follow the managed Corpus Map policy. For a long approved source requiring a summary, Codex reads canonical ranges and incrementally updates one combined GENERAL_SUMMARY.md with searchable chapter/topic headings and line ranges. It checks full coverage and continuity across ranges; it creates no section files or separate document map. All initially known contexts belong together in that summary. Only a new context introduced after initial processing is complete may receive a separate summary with user approval. EditorLM does not implement a smart splitting algorithm.
++4. Codex normally proposes subject-directed source processing and waits for explicit approval. A direct instruction to process one existing named source defines and approves only that local scope. Each paginated source retains typed source/page provenance; selectable text is preserved, and remaining physical pages may independently use local OCR or agent vision. Supporting passages, exact values, anomalies, and a deterministic sample receive targeted visual verification. Source completion requires current canonical text, locations and a description.
+ 5. Codex normally reviews evidence gaps before planning or writing. Before calling evidence missing, it considers whether a registered but unprocessed source may contain it using only registration metadata, and offers approved Source Processing when appropriate. It asks before searching the web or obtaining external material.
+@@ -44,3 +44,3 @@ This order is guidance, not enforcement. A direct request for a later action is
+ 
+-When a user broadly requests changes throughout an existing user-facing working or deliverable document without identifying a bounded section or location, Codex defaults to incremental review from the beginning: it presents one or two concrete proposed changes, waits for approval, applies that group, and then continues with the next one or two. If the user asks to stop further approvals and complete the edit, Codex applies all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, summaries, managed guidance, or other internal project files.
++When a user broadly requests changes throughout an existing user-facing working or deliverable document without identifying a bounded section or location, Codex defaults to incremental review from the beginning: it presents one or two concrete proposed changes, waits for approval, applies that group, and then continues with the next one or two. If the user asks to stop further approvals and complete the edit, Codex applies all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, managed guidance, or other internal project files.
+ 
+@@ -56,3 +56,3 @@ At the end of every Codex response in an initialized project, provide one clear
+ 
+-- Source files, processed text, summaries, project artifacts, and vectors remain local.
++- Source files, processed text, project artifacts, and vectors remain local.
+ - EditorLM account and provider credentials do not contain project files. Provider keys remain server-side.
+@@ -60,3 +60,3 @@ At the end of every Codex response in an initialized project, provide one clear
+ - The local index is `.editorlm/index.sqlite`; do not add a native vector extension without evaluation evidence.
+-- Context changes create new context summaries only; they do not rebuild unchanged source text or vectors.
++- Context changes do not rebuild unchanged source text or vectors.
+ - `.editorlm/excluded/` is outside the corpus unless the user explicitly asks to use it.
+@@ -97,3 +97,3 @@ The workflow order is a recommendation, not a restriction. A direct request for
+ 
+-Final source-grounded documents require completed conversion/transcription, current verified source summaries (unless a valid law/regulation summary waiver applies) and embedding for the approved relevant scope, checked through source status and registered records. Do not require a Markdown corpus completion marker. During an approved medical task, update the internal medical index alongside source summarization; this classification work does not gate source completion or embedding. A final impairment summary or argument requires complete current classification coverage of the approved scope and no medical progress markers. Only an explicitly requested partial artifact may bypass those completion requirements; label its scope and unfinished work and never present it as final.
++Final source-grounded documents require completed conversion/transcription and embedding for the approved relevant scope, checked through source status and registered records. Do not require a Markdown corpus completion marker. During an approved medical task, update the internal medical index; this classification work does not gate source completion or embedding. A final impairment summary or argument requires complete current classification coverage of the approved scope and no medical progress markers. Only an explicitly requested partial artifact may bypass those completion requirements; label its scope and unfinished work and never present it as final.
+ 
+@@ -127,5 +127,5 @@ When the user asks to collect original source pages into a PDF, use the managed
+ 
+-For an open-ended request to change an existing user-facing working or deliverable document without a bounded section or location, default to incremental review. Starting at the beginning, present one or two concrete proposed changes and wait for approval; after approval, apply that group and continue with the next one or two. If the user asks at any point to stop further approvals and complete the edit, apply all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, summaries, managed guidance, or other internal project files.
++For an open-ended request to change an existing user-facing working or deliverable document without a bounded section or location, default to incremental review. Starting at the beginning, present one or two concrete proposed changes and wait for approval; after approval, apply that group and continue with the next one or two. If the user asks at any point to stop further approvals and complete the edit, apply all remaining changes at once without another confirmation. This rule does not apply to plans, verification records, work logs, corpus artifacts, managed guidance, or other internal project files.
+ 
+-Review and source/reference verification are one action. Verify material claims against original registered evidence; summaries and semantic results are navigation aids. Create `work/<document-id>.VERIFICATION.md` only for a requested full review. Delivery still requires structural checks and truthful verification status. DOCX/PPTX creation or updating uses the available Codex document or presentation capability and preserves originals. Always complete structural validation. Render and inspect every affected page or slide when a compatible renderer is already available; otherwise clearly report that visual QA was unavailable and require user visual confirmation before claiming full verification. Do not install or package a renderer automatically.
++Review and source/reference verification are one action. Verify material claims against original registered evidence; semantic results are navigation aids. Create `work/<document-id>.VERIFICATION.md` only for a requested full review. Delivery still requires structural checks and truthful verification status. DOCX/PPTX creation or updating uses the available Codex document or presentation capability and preserves originals. Always complete structural validation. Render and inspect every affected page or slide when a compatible renderer is already available; otherwise clearly report that visual QA was unavailable and require user visual confirmation before claiming full verification. Do not install or package a renderer automatically.
+ 
+@@ -137,3 +137,3 @@ EditorLM-managed scripts under `.editorlm/tools/` are product tools. If one appe
+ 
+-Never expose EditorLM's internal implementation stages or stage numbers to the user. Describe the work in terms the user can act on: **source processing**, **local source conversion**, **visual description**, **summarization**, or **embedding**.
++Never expose EditorLM's internal implementation stages or stage numbers to the user. Describe the work in terms the user can act on: **source processing**, **local source conversion**, **visual description**, or **embedding**.
+ 
+diff --git a/gateway/skill-service/shared-references/resolve-unclear-sources.md b/gateway/skill-service/shared-references/resolve-unclear-sources.md
+index 69e99f40..00cbceb9 100644
+--- a/gateway/skill-service/shared-references/resolve-unclear-sources.md
++++ b/gateway/skill-service/shared-references/resolve-unclear-sources.md
+@@ -18,3 +18,3 @@ Load this reference only when a current source item cannot be completed from ava
+ 5. Publish other visual decisions through `editorlm_submit_source_page_review` with `item_type: "visual"`, required mapping, and retained evidence. Never submit them as OCR corrections or close them through page-review completion. Preserve an earlier unresolved history when superseded; do not restart OCR or overwrite a completed correction.
+-6. Reread published lines before citations or Source Summary; obtain original locations only when a citation needs a link. Apply embedding only to an already selected exact scope; a skipped gap remains open and keeps source completion and affected claims qualified.
++6. Reread published lines before citations; obtain original locations only when a citation needs a link. Apply embedding only to an already selected exact scope; a skipped gap remains open and keeps source completion and affected claims qualified.
+ 7. Resume the approved Source Processing scope and its selected-action handoff. Ask only for the marked completion or clearer original; do not report a deferred or unresolved item as complete.
+diff --git a/gateway/skill-service/shared-references/source-references.md b/gateway/skill-service/shared-references/source-references.md
+index 9fedf472..6a97f83f 100644
+--- a/gateway/skill-service/shared-references/source-references.md
++++ b/gateway/skill-service/shared-references/source-references.md
+@@ -4,6 +4,6 @@
+ 
+-Source summaries carry line references and one version header only (Source Summary owns them). Original links belong in user-facing findings and documents.
++Original links belong in user-facing findings and documents.
+ 
+-- **Original links:** reuse a current link; otherwise call `editorlm_get_source_line_metadata` with the source path, saved full version (from the summary header or source read), `detail: "links"` and selected citation anchors. A summary span such as `[L123-L145]` describes the passage, not a request to fetch every line's links: normally use `line_ranges: [123, 145]`, or one endpoint if sufficient. Use judgment; add an interior line or a full range only when the chosen citation needs it. Batch up to 20 selectors per call. Never read source text only to obtain a link or infer physical pages from line numbers or printed page labels; report missing mappings as unresolved.
+-- `versionStatus: "changed"` means the version relied on is no longer current: do not cite through it. If it came from a summary, have the summary refreshed under Source Summary; if it came from a direct read, reread the current text; then derive the citation again. Never relabel old findings with a fresh hash.
++- **Original links:** reuse a current link; otherwise call `editorlm_get_source_line_metadata` with the source path, saved full version (from the source read), `detail: "links"` and selected citation anchors. A span such as `L123-L145` describes the passage, not a request to fetch every line's links: normally use `line_ranges: [123, 145]`, or one endpoint if sufficient. Use judgment; add an interior line or a full range only when the chosen citation needs it. Batch up to 20 selectors per call. Never read source text only to obtain a link or infer physical pages from line numbers or printed page labels; report missing mappings as unresolved.
++- `versionStatus: "changed"` means the version relied on is no longer current: do not cite through it. Reread the current text, then derive the citation again. Never relabel old findings with a fresh hash.
+ - In multi-source Markdown, put a machine-readable citation right after the visible source link: `<!-- editorlm-source-ref: [sources/example.pdf#L12-L25] -->` (`#L12` for one line). Percent-encode `%`, `[`, `]` and `#` inside the path; Hebrew and spaces stay readable.
+@@ -20,3 +20,3 @@ Source summaries carry line references and one version header only (Source Summa
+ 
+-- Run `editorlm_check_references` with `documents`, resolve failures and report unchecked or stale items. It validates references and targets, not claim support, approved scope or coverage. Separately check original-page links for PDF citations in user-facing material; internal source summaries are exempt.
++- Run `editorlm_check_references` with `documents`, resolve failures and report unchecked or stale items. It validates references and targets, not claim support, approved scope or coverage. Separately check original-page links for PDF citations in user-facing material.
+ - Use explicit anchors (`<a id="editorlm-findings"></a>`, `#editorlm-findings`), never guessed heading slugs; local links resolve relative to the linking file.
+diff --git a/gateway/skill-service/skills/corpus/SKILL.md b/gateway/skill-service/skills/corpus/SKILL.md
+index 3008b3a0..5a51968d 100644
+--- a/gateway/skill-service/skills/corpus/SKILL.md
++++ b/gateway/skill-service/skills/corpus/SKILL.md
+@@ -13,3 +13,3 @@ Load the declared `shared.source-references` before original-link lookup or cite
+ 
+-1. **Purpose.** Use `.editorlm/knowledge/corpus/CORPUS_MAP.md` to understand the registered corpus: which sources exist, each source's recorded state, and the available canonical text, locations, and summaries. It is the agent's authoritative corpus record for the last saved state; a map row is not a live readiness check or proof of completion.
++1. **Purpose.** Use `.editorlm/knowledge/corpus/CORPUS_MAP.md` to understand the registered corpus: which sources exist, each source's recorded state, and the available canonical text and locations. It is the agent's authoritative corpus record for the last saved state; a map row is not a live readiness check or proof of completion.
+ 2. **Authority.** `CORPUS_MAP.md` is the only corpus record the agent reads. The source registry is an internal implementation store; the agent never reads or edits it directly.
+@@ -22,3 +22,3 @@ If a map refresh fails, the registry save remains valid and the last valid map r
+ 
+-The map contains one entry per registered source, including incomplete and failed sources. Its generated **Legend** defines source and selected-output states, stale artifacts, duplicates, waivers and page-scan meanings; read it with the entries. Use the map to select sources and navigate available canonical text, locations and current summaries. Choose continuation from the user's selected action and its current obligations.
++The map contains one entry per registered source, including incomplete and failed sources. Its generated **Legend** defines source states, stale artifacts, duplicates and page-scan meanings; read it with the entries. Use the map to select sources and navigate available canonical text and locations. Choose continuation from the user's selected action and its current obligations.
+ 
+@@ -27,9 +27,9 @@ The map contains one entry per registered source, including incomplete and faile
+ 
+-1. **Read the corpus and its artifacts:** read the map and selected summary sections with normal file tools. Read canonical source text and original locations through EditorLM MCP tools.
++1. **Read the corpus and its artifacts:** read the map with normal file tools. Read canonical source text and original locations through EditorLM MCP tools.
+ 2. **Inspect the selected source:** the active Source Processing, Review, or Office skill selects the MCP visual route and its required mode.
+ 3. **Read operation-specific state:** use `editorlm_get_source_processing_status` only when the active skill requires a current response or version. Source Processing uses its review-queue tools to identify visual items that require action.
+-4. **Update source state:** use the EditorLM tool owned by the active action. Processing, OCR, review, coverage, correction, and embedding tools update their own registry state. For an agent-owned record value such as a description, summary, approval, identity decision, or context summary, use `editorlm_update_source_record` according to its MCP schema. Every successful registry save refreshes the map automatically.
++4. **Update source state:** use the EditorLM tool owned by the active action. Processing, OCR, review, coverage, correction, and embedding tools update their own registry state. For an agent-owned record value such as a description, approval or identity decision, use `editorlm_update_source_record` according to its MCP schema. Every successful registry save refreshes the map automatically.
+ 5. **Retry rendering:** use `editorlm_update_corpus_map` only after a reported map-refresh failure. It regenerates the view but does not change a source, the registry state, or processing state.
+ 
+-For source completion, summary policy, approvals, identity, recovery, and embedding selection, load the skill that owns that action and follow the current MCP result. Updating internal source state neither selects an embedding scope nor grants approval.
++For source completion, approvals, identity, recovery, and embedding selection, load the skill that owns that action and follow the current MCP result. Updating internal source state neither selects an embedding scope nor grants approval.
+ 
+diff --git a/gateway/skill-service/skills/draft/SKILL.md b/gateway/skill-service/skills/draft/SKILL.md
+index 6a6180c7..af3cc2b5 100644
+--- a/gateway/skill-service/skills/draft/SKILL.md
++++ b/gateway/skill-service/skills/draft/SKILL.md
+@@ -21,6 +21,6 @@ Always briefly recommend planning before drafting, unless it has already been of
+ 
+-- At each new writing or revision request, check `editorlm_project_status` or `editorlm_get_source_processing_status` for every source the request relies on, including the plan's per-section sources. Give one notice of pending mandatory reviews or missing canonical text, then continue from current summaries or valid canonical text, including unreviewed OCR where usable, and qualify conclusions affected by uncertainty.
++- At each new writing or revision request, check `editorlm_project_status` or `editorlm_get_source_processing_status` for every source the request relies on, including the plan's per-section sources. Give one notice of pending mandatory reviews or missing canonical text, then continue from valid canonical text, including unreviewed OCR where usable, and qualify conclusions affected by uncertainty.
+ - Read a starter or example from `sources/` only when the user chose it; preserve the requested structure and style, and never copy its content or cite it as evidence.
+-- Load `editorlm-corpus`. Use the registered sources and descriptions in `.editorlm/knowledge/corpus/CORPUS_MAP.md` to locate relevant canonical passages through the managed source tools. If a current, relevant summary exists, use its headings, content and links under Workflow's evidence-use rule.
+-- Read what the requested part needs, not every source or summary.
++- Load `editorlm-corpus`. Use the registered sources and descriptions in `.editorlm/knowledge/corpus/CORPUS_MAP.md` to locate relevant canonical passages through the managed source tools.
++- Read what the requested part needs, not every source.
+ - Existing `work/` documents (project subject, plan, the evidence-gap document, medical documents such as the medical classification document and the integrated medical summary, research answers, any other) organize evidence already found and point to its sources; cite the original passage, not the work document.
+@@ -28,3 +28,3 @@ Always briefly recommend planning before drafting, unless it has already been of
+ - `semantic_search_sources` may be used on the indexed scope; finding nothing does not prove that evidence is absent.
+-- If a current, relevant summary exists, its supported facts and figures may be reused under Workflow's evidence-use rule. Exact quotations require checked wording and source locations; search results alone do not support claims.
++- Exact quotations require checked wording and source locations; search results alone do not support claims.
+ - Distinguish interpretation from fact. Qualify claims affected by a gap or uncertainty; a gap unrelated to the requested part needs no warning.
+diff --git a/gateway/skill-service/skills/embedding/SKILL.md b/gateway/skill-service/skills/embedding/SKILL.md
+index b247cf93..66ac8a97 100644
+--- a/gateway/skill-service/skills/embedding/SKILL.md
++++ b/gateway/skill-service/skills/embedding/SKILL.md
+@@ -23,3 +23,3 @@ description: Embed selected current canonical text, check index readiness, and u
+ 1. Use `semantic_search_sources` with the smallest useful scope.
+-2. Treat results as navigation only, never as evidence. Support claims from current source passages; if a current, relevant summary exists, use it under Workflow's evidence-use rule. Retain every returned coverage limitation.
++2. Treat results as navigation only, never as evidence. Support claims from current source passages. Retain every returned coverage limitation.
+ 
+diff --git a/gateway/skill-service/skills/medical-committee-argument/SKILL.md b/gateway/skill-service/skills/medical-committee-argument/SKILL.md
+index 20431e34..e8832b67 100644
+--- a/gateway/skill-service/skills/medical-committee-argument/SKILL.md
++++ b/gateway/skill-service/skills/medical-committee-argument/SKILL.md
+@@ -19,3 +19,3 @@ When the Project Subject or request includes statutory assessment, load the decl
+ 
+-- When using medical classification or a summary, check each relevant impairment for material evidence omitted from the argument and justify any deliberate omission.
++- When using the medical classification or summary, check each relevant impairment for material evidence omitted from the argument and justify any deliberate omission.
+ 
+diff --git a/gateway/skill-service/skills/medical-evidence-classification/SKILL.md b/gateway/skill-service/skills/medical-evidence-classification/SKILL.md
+index 9728adbb..f9b9cd2b 100644
+--- a/gateway/skill-service/skills/medical-evidence-classification/SKILL.md
++++ b/gateway/skill-service/skills/medical-evidence-classification/SKILL.md
+@@ -15,4 +15,3 @@ Offer medical-file organization only when `medical.il-disability` is listed unde
+ - Ask the user how to divide the material unless already specified: medical topics, impairments, a specified set of regulations or another grouping.
+-- Build classification entries from the approved source scope. If current source summaries exist, use their relevant content and links under Workflow's evidence-use rule.
+-- When source summarization is also selected, keep the detailed medical context in the classification document and link the source maps to it. Preserve existing source and context summaries.
++- Build classification entries from the approved source scope.
+ 
+@@ -26,3 +25,2 @@ The document contains these parts, in this order:
+ 4. **Topics** — a section for each topic, containing its document summaries from earliest to latest (§4).
+-5. **Source summaries (hidden)** — for each available source summary, keep one hidden comment, `<!-- editorlm-source-summary: sources/<path> → ../.editorlm/knowledge/documents/<source-directory>/GENERAL_SUMMARY.md -->`, for agent navigation. The user sees original links in the document entries. Add the reciprocal link when updating a source summary within its approved scope.
+ 
+@@ -65,5 +63,5 @@ A document that belongs to several topics is listed under each of them, each ent
+ 
+-1. Work through the approved source scope and update classification entries as each range is examined, recording scope and progress under the `editorlm_check_references` contract. If source summarization is also selected, coordinate the two outputs within their recorded scopes.
++1. Work through the approved source scope and update classification entries as each range is examined, recording scope and progress under the `editorlm_check_references` contract.
+ 2. For grouping by statutory impairments, navigate with `search_impairment_schedule`; mark an impairment without a match **to complete**. The summary stage owns the detailed comparison.
+-3. Before recording full coverage, reconcile entries, chronology and duplicates against the originals, using current source summaries when available, and check contents-to-entry and entry-to-original links — once per completed scope, not after every save.
++3. Before recording full coverage, reconcile entries, chronology and duplicates against the originals, and check contents-to-entry and entry-to-original links — once per completed scope, not after every save.
+ 4. Open the document for review and report its filename and folder, or continue an already approved summary or argument.
+diff --git a/gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md b/gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md
+index 2129e730..e4706946 100644
+--- a/gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md
++++ b/gateway/skill-service/skills/medical-evidence-classification/references/topic-summary.md
+@@ -34,4 +34,4 @@ When the Project Subject or request includes statutory assessment, load `medical
+ - This summary owns the gaps and proposed examinations for each topic. If the configured `Evidence gaps` path exists, use its relevant findings and link to them; otherwise record the gaps directly under the topic. Writing the summary does not create or update a separate gap document. A detailed evidence assessment remains a separate requested action.
+-- Load `shared.source-references` before writing. Check claims against originals where Workflow's summary-reuse rule requires it. Existing medical documents are not updated automatically.
+-- Record only the cited source versions through `editorlm-source-versions`. Do not copy the parent's approved-source scope, source-summary comments or classification progress/completion markers.
++- Load `shared.source-references` before writing. Check claims against originals. Existing medical documents are not updated automatically.
++- Record only the cited source versions through `editorlm-source-versions`. Do not copy the parent's approved-source scope or classification progress/completion markers.
+ - A change in the parent does not update the summary by itself: refresh affected topics, including topics whose conclusions depend on them, or report that the summary may be out of date.
+diff --git a/gateway/skill-service/skills/source-acquisition/SKILL.md b/gateway/skill-service/skills/source-acquisition/SKILL.md
+index af79d6a3..f42b9e83 100644
+--- a/gateway/skill-service/skills/source-acquisition/SKILL.md
++++ b/gateway/skill-service/skills/source-acquisition/SKILL.md
+@@ -21,2 +21,2 @@ Purpose: bring approved internet documents into EditorLM as local sources with t
+ - After registration, record the source URL and acquired file's SHA-256 through `editorlm_update_source_record.fields.acquisition`, adding pinned repository details for GitHub files, according to the tool contract. Never store credentials or secret access tokens, invent metadata, or edit the registry directly.
+-- Continue processing, summary and embedding within existing approvals using the available skills and tools. Acquisition alone does not authorize additional processing or establish evidence readiness. If the format or required tools are unsupported, state what was acquired and what remains unprocessed; continue work that is possible without claiming completion.
++- Continue processing and embedding within existing approvals using the available skills and tools. Acquisition alone does not authorize additional processing or establish evidence readiness. If the format or required tools are unsupported, state what was acquired and what remains unprocessed; continue work that is possible without claiming completion.
+diff --git a/gateway/skill-service/skills/source-processing/SKILL.md b/gateway/skill-service/skills/source-processing/SKILL.md
+index d88d92e1..1d60626b 100644
+--- a/gateway/skill-service/skills/source-processing/SKILL.md
++++ b/gateway/skill-service/skills/source-processing/SKILL.md
+@@ -7,3 +7,3 @@ description: Complete approved items left by EditorLM's automatic source convers
+ 
+-EditorLM automatically converts every supported registered source. This skill completes the items left after that conversion, within the approved scope. It never edits `CORPUS_MAP.md`. The processing and review tools publish their own source-record state; use `editorlm_update_source_record` only for a distinct agent-owned record publication and follow its MCP schema. Every saved registry change refreshes the map automatically. Summaries belong to Source Summary; Corpus is the agent-facing authority for corpus state and navigation.
++EditorLM automatically converts every supported registered source. This skill completes the items left after that conversion, within the approved scope. It never edits `CORPUS_MAP.md`. The processing and review tools publish their own source-record state; use `editorlm_update_source_record` only for a distinct agent-owned record publication and follow its MCP schema. Every saved registry change refreshes the map automatically. Corpus is the agent-facing authority for corpus state and navigation.
+ 
+@@ -13,3 +13,3 @@ EditorLM automatically converts every supported registered source. This skill co
+ - A Project Subject says what the project is about. Before Source Processing, the user approves the specific source files to process.
+-- Before starting work, record the user's approved domains and source scope through `editorlm_update_source_record`. A source-completion request selects completion; record summary or classification work when the request also selects those outputs. Reuse an existing matching approval; do not ask again for approval already given.
++- Before starting work, record the user's approved domains and source scope through `editorlm_update_source_record`. A source-completion request selects completion. Reuse an existing matching approval; do not ask again for approval already given.
+ - User approval to process a source covers every missing item and required review. Do not sample pages, ask again for each item, or add other source files.
+@@ -38,2 +38,2 @@ EditorLM automatically converts every supported registered source. This skill co
+ - For each source in the approved completion scope, read enough current canonical text to create or validate a two- or three-sentence corpus description, including a source with no visual-review items. Reuse a current accurate description or publish it through `editorlm_update_source_record` before reporting aggregate source completion. Preserve material limits and outstanding obligations.
+-- Continue the selected action. Use Source Summary for an approved summary scope and Embedding for its selected scope; otherwise propose one useful embedding scope under Embedding's rules. When embedding is ready and no output has been selected, use Workflow's ordered choices.
++- Continue the selected action. Use Embedding for its selected scope; otherwise propose one useful embedding scope under Embedding's rules. When embedding is ready and no output has been selected, use Workflow's ordered choices.
+diff --git a/gateway/skill-service/skills/source-summary/SKILL.md b/gateway/skill-service/skills/source-summary/SKILL.md
+deleted file mode 100644
+index 5561cc0d..00000000
+--- a/gateway/skill-service/skills/source-summary/SKILL.md
++++ /dev/null
+@@ -1,46 +0,0 @@
+----
+-name: editorlm-source-summary
+-description: Create or refresh selected internal source summaries from current canonical text, with navigable structure, context and a concise corpus description.
+----
+-
+-# Source Summary
+-
+-## Selected scope
+-
+-- Use this skill for the internal evidence summaries the user selected. If the sources are not specified, propose a useful scope and obtain the user's choice.
+-- Record the selected source scope and contexts through `editorlm_update_source_record.fields.approval` with `domains` including `summary`, the user's maintenance choice and request quote. Reuse a matching recorded approval. Keep the artifacts at the returned internal summary paths under `.editorlm/knowledge/`.
+-
+-## Expected outputs
+-
+-- **Corpus description:** Reuse the current accurate two- or three-sentence description or update it from the canonical text read for the selected summary. It supports meaningful source selection and search.
+-- **`GENERAL_SUMMARY.md`:** Create the initial combined source-summary document with three parts:
+-  1. **Document structure:** Put a compact, linked table of contents first. Give each meaningful chapter, witness, or equivalent division a descriptive Markdown heading in source order.
+-  2. **General summary:** Map the source's structure and locations, with a brief description of each division. Leave detailed content to the context summary.
+-  3. **Initial context summary:** Summarize the content relevant to the current Project Subject. Include all initially known contexts without repeating the source map or the same content.
+-- **Source references:** End every general or context-summary paragraph with `[L12]` or `[L12-L25]`; paragraph references carry no source path or original-page link. Keep one `<!-- editorlm-source-versions: {"schemaVersion":1,"sources":{...}} -->` header mapping the source path to its full returned version. Preserve table-of-contents links within the summary and navigation links to the medical evidence index.
+-- **Later context:** When the Project Subject changes after initial completion, or the user asks for a focused additional summary, with user approval create the separate path derived from `summaryPaths.contexts` as `contexts/<id>.md`, and report it through `contextSummary` with its `id`, path, context, and completion under the current outer version. An explicit request for that summary already supplies approval. Preserve earlier context files. Without a focus, do not duplicate the general summary; ask what should differ.
+-
+-## Read, link, and refresh
+-
+-- Do not edit canonical text, source records, or `CORPUS_MAP.md` directly.
+-- Call `editorlm_get_source_processing_status` with `detail: "record"` for the one source. Write the combined document only at its returned `summaryPaths.combined`; use its returned `summaryPaths.contexts` pattern for a later context.
+-- Read current canonical text with `editorlm_read_source_text`. The tool returns numbered lines and a `version`; retain that version for metadata requests and citations.
+-- Summary line references need no metadata lookup; write them directly from the canonical lines read.
+-
+-## Unclear or illogical text
+-
+-- Treat a material passage that is unclear, illogical, contradictory, or apparently wrong—including an OCR result that raises doubt—as a reason to return to Source Processing. Read the original through its source-review route and publish the required canonical-text correction through the appropriate EditorLM tool.
+-- If the item remains unclear, load `source.resolve-unclear`. Keep the gap visible; do not guess, conceal it, or wait for a later writing task.
+-- **Stale summary:** when the source or its canonical text changes, the registry marks the combined summary and every context summary `stale`. Start from the existing summary and keep content and structure that remain accurate; refresh the rest against the current canonical text, including every `[L…]` reference and the version header, then register, check and record it as under `Record the result`. A summary refresh alone does not authorize updating an existing work document, including the medical classification document. Never repair only a summary when the canonical text itself needs correction.
+-
+-## Selected medical outputs
+-
+-- **Source summaries and medical classification selected together:** Use `editorlm-medical-evidence-classification` for the configured `Medical evidence` path with the user's chosen grouping. Ask for grouping if needed; source summarization can continue. Keep `GENERAL_SUMMARY.md` as a source map and the detailed medical context in the medical classification document. Under the source summary's `## Medical evidence index`, link relatively to the configured `Medical evidence` path; classification records the reciprocal hidden link. Preserve any existing medical-context summary. The record's `context: "Medical evidence classification"` label does not prescribe grouping by impairment. A genuinely non-medical later context still uses `contexts/<id>.md`. Create an integrated medical summary when that output is selected, under the classification skill's summary route.
+-
+-## Record the result
+-
+-- Before the first reference check, register the summary path and read version through `editorlm_update_source_record` with `complete: false`.
+-- Run `editorlm_check_references` only after registering the read version; resolve failures and report stale or unchecked items, then report completion. This checks references, not claim support.
+-- For an incomplete long summary, retain the exact marker `<!-- editorlm-summary-progress: L245 -->`, substituting the continuously covered final line, and record the summary with `complete: false`. Remove the marker only after checking coverage, then report its summary completion.
+-- Use `editorlm_update_source_record` and its MCP schema to record the description, returned summary path, completion, and any remaining limitation. Every saved source record refreshes the Corpus Map automatically.
+-- Report a source or summary complete only when its applicable obligations are complete. Embedding selection belongs to Embedding and is independent of this record.
+diff --git a/gateway/skill-service/workflow/WORKFLOW.md b/gateway/skill-service/workflow/WORKFLOW.md
+index 344c027a..fbc6e60a 100644
+--- a/gateway/skill-service/workflow/WORKFLOW.md
++++ b/gateway/skill-service/workflow/WORKFLOW.md
+@@ -6,3 +6,3 @@ Apply to all EditorLM-managed project work.
+ - Use PROJECT_SETTINGS.md paths/patterns for documents, plans, verification, packet contents and deliveries. Hebrew artifacts use descriptive Hebrew names/suffixes, preserving extensions and names across exports regardless of conversation language. Link actual paths; apply naming to new files only.
+-- At startup, check source processing status; continue completion, selected summaries and embedding within existing approvals. Seek approval only outside them.
++- At startup, check source processing status; continue completion and embedding within existing approvals. Seek approval only outside them.
+ - On resuming material work, read only the ten latest substantive `.editorlm/WORK_LOG.md` entries.
+@@ -14,3 +14,3 @@ These stages are recommendations. Briefly offer planning before drafting unless
+ 1. **Add Sources** — EditorLM registers originals under `sources/`. Preserve originals; starters, examples, and templates are protected inputs, not evidence.
+-2. **Convert (automatic)** — EditorLM queues local extraction or OCR for supported registered sources needing it; direct-text sources need none. Start or recover conversion through EditorLM only for missing current results or recoverable failures. Conversion does not approve agent review, summarization or completion.
++2. **Convert (automatic)** — EditorLM queues local extraction or OCR for supported registered sources needing it; direct-text sources need none. Start or recover conversion through EditorLM only for missing current results or recoverable failures. Conversion does not approve agent review or completion.
+ 3. **Project Subject** — define and agree the compact direction for source processing.
+@@ -20,5 +20,4 @@ These stages are recommendations. Briefly offer planning before drafting unless
+ 6. **Choose the next action** — present these choices in this order when the user has not already selected the work:
+-   1. **Create a document** — establish the output; recommend Evidence Assessment before Plan and Draft. User-facing evidence summaries belong here.
+-   2. **Create internal (hidden) evidence summaries** — propose source selection, then use Source Summary and its returned `.editorlm/knowledge/` paths.
+-   3. **Organize a medical file** — offer only if `.editorlm/PROJECT_MAP.md` lists installed `medical.il-disability`, not merely medical sources. Use Medical Evidence Classification with the chosen grouping.
++   1. **Create a document** — establish the output; recommend Evidence Assessment before Plan and Draft.
++   2. **Organize a medical file** — offer only if `.editorlm/PROJECT_MAP.md` lists installed `medical.il-disability`, not merely medical sources. Use Medical Evidence Classification with the chosen grouping.
+ 
+@@ -34,3 +33,3 @@ These stages are recommendations. Briefly offer planning before drafting unless
+ - Use available skills/references. Missing guidance or unexpected tasks do not alone block approved work: use tools and judgment, state material limits, ask for concrete decisions/permissions only. Preserve sources, managed-tool boundaries and truthful verification; missing instructions do not imply missing capabilities.
+-- Read source text and read or write managed state only through EditorLM MCP tools. Use normal file tools for Corpus Map and summaries. Never run or edit managed scripts directly, call the gateway directly, or access internal managed state directly.
++- Read source text and read or write managed state only through EditorLM MCP tools. Use normal file tools for Corpus Map. Never run or edit managed scripts directly, call the gateway directly, or access internal managed state directly.
+ - If a read is truncated, retrieve the missing content needed for the task in bounded ranges before treating that scope as read.
+@@ -46,4 +45,4 @@ These stages are recommendations. Briefly offer planning before drafting unless
+ - Assess gaps against the requested claim. Continue supported work; qualify affected claims. Unknown content is not automatically irrelevant. Never invent evidence or unperformed completion/verification.
+-- Find evidence via Corpus Map, text search and semantic retrieval in selected scope. Use current relevant summaries and links when sufficient. Return to sources for missing detail, unchecked quotations, doubtful/conflicting content or requested verification. Preserve qualifications and scope.
+-- Originals remain evidence; retain their references in reused summaries. Semantic retrieval only locates passages. Read sources through managed canonical-text/page-rendering tools, not host reads of `sources/`. `editorlm_read_source_text` returns numbered lines.
++- Find evidence via Corpus Map, text search and semantic retrieval in selected scope. Return to sources for missing detail, unchecked quotations, doubtful/conflicting content or requested verification. Preserve qualifications and scope.
++- Originals remain evidence. Semantic retrieval only locates passages. Read sources through managed canonical-text/page-rendering tools, not host reads of `sources/`. `editorlm_read_source_text` returns numbered lines.
+ - Keep content local; user-facing work in `work/`, internal temporary material in `.editorlm/tmp/`. Ask before web search, downloads, non-EditorLM providers, installations or environment changes.
+diff --git a/resources/project-shell/PROJECT_MAP.md b/resources/project-shell/PROJECT_MAP.md
+index ded78096..fde3bbd2 100644
+--- a/resources/project-shell/PROJECT_MAP.md
++++ b/resources/project-shell/PROJECT_MAP.md
+@@ -4,3 +4,3 @@
+ 
+-- [Project Subject]({{PROJECT_SUBJECT_LINK}}) — compact directional context for source processing and summaries.
++- [Project Subject]({{PROJECT_SUBJECT_LINK}}) — compact directional context for source processing.
+ - [Project settings](PROJECT_SETTINGS.md) — conversation language, artifact language, and layout compatibility values.
+diff --git a/resources/project-shell/skills/stubs/source-summary/SKILL.md b/resources/project-shell/skills/stubs/source-summary/SKILL.md
+deleted file mode 100644
+index fcf69aef..00000000
+--- a/resources/project-shell/skills/stubs/source-summary/SKILL.md
++++ /dev/null
+@@ -1,8 +0,0 @@
+----
+-name: editorlm-source-summary
+-description: Create or refresh selected internal source summaries from current canonical text, with navigable structure, context and a concise corpus description.
+----
+-
+-# EditorLM managed skill
+-
+-**First action:** Call the MCP tool `get_skill` with `name: "editorlm-source-summary"` to load this skill's cloud-managed instructions.

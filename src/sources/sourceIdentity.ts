@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { getSourceFormat } from "../shared/sourceFormats.js";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
 import { existingProjectPath } from "../shared/projectPaths.js";
-import { fileSha256, readSourceRegistry, safeProjectFile, saveSourceRegistry, sourceSummaryDirectory, withRegistryLock, RegistryError, type RegistryRecord, type SourceRegistry } from "./sourceRegistry.js";
+import { fileSha256, readSourceRegistry, safeProjectFile, saveSourceRegistry, withRegistryLock, RegistryError, type RegistryRecord, type SourceRegistry } from "./sourceRegistry.js";
 import { relocateRegisteredIndexSources } from "../embedding/indexIdentity.js";
 import { advanceSourceVersion, createSourceLifecycle, sourceRevision } from "../shared/sourceState.js";
 
@@ -161,7 +161,6 @@ export async function resolveSourceIdentity(root: string, source: string, input:
       if (record.sourceSha256 === hash && record.format === getSourceFormat(source)) {
         await relocateSourceArtifacts(root, selected.lastPath, source, record);
       } else {
-        record.summaryDirectory ??= sourceSummaryDirectory(selected.lastPath, record);
         record.sourceSha256 = hash;
         record.format = getSourceFormat(source);
         advanceSourceVersion(record as any, hash);
@@ -188,7 +187,6 @@ function temporaryAbsentCandidate(registry: SourceRegistry, sourceId: string) {
  * source files, canonical text or retained visual evidence during a rename. */
 async function relocateSourceArtifacts(root: string, previous: string, source: string, record: RegistryRecord) {
   const renamed = previous !== source;
-  if (renamed) record.summaryDirectory ??= sourceSummaryDirectory(previous, record);
   const processed = record.lastProcessed ?? {};
   const directory = `.editorlm/processed/identity-${randomUUID()}`;
   const paths = new Map<string, string>();

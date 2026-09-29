@@ -1,4 +1,3 @@
-import { selectFixtureSummary } from "./summaryFixture.js";
 import { createSourceLifecycle } from "../src/shared/sourceState.js";
 import { buildPdfPageLink } from "../src/integrations/pdfPageNavigation.js";
 import { collectSourceInventory } from "../src/sources/sourceDiscovery.js";
@@ -13,7 +12,7 @@ import { checkReferences } from "../src/sources/referenceChecker.js";
 import { activeMarkdown, lineReferences, assertDeliveryMarkdown } from "../src/shared/markdownReferences.js";
 import { existingProjectPath, withProjectPathCache } from "../src/shared/projectPaths.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
-import { readSourceRegistry, updateSourceNavigation, currentSourceVersion, sourceSummaryDirectory, registryRelative, fileSha256, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
+import { readSourceRegistry, updateSourceNavigation, currentSourceVersion, registryRelative, fileSha256, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
 import { readSourceText } from "../src/sources/sourceText.js";
@@ -40,7 +39,8 @@ async function check(root: string, text: string, document = "work/draft.md") {
 test("shared Markdown references exclude code but inspect linked citation labels", () => {
   const text = "[sources/report.md#L1](https://example.org)\n`[L99]`\n\n```md\n[L999]\n```\n\n    [L900]\n\n> ~~~\n> [L800]\n> ~~~\n[L2]";
   const refs = lineReferences(text);
-  assert.deepEqual(refs.map(r => r.start), [1, 900, 2]);
+  assert.deepEqual(refs.map(r => r.start), [1, undefined, undefined]);
+  assert.ok(refs.slice(1).every(r => r.error?.includes("Invalid reference syntax")));
   assert.equal(refs[2]!.offset, text.lastIndexOf("[L2]"));
   assert.equal(activeMarkdown(text).length, text.length);
   assert.doesNotThrow(() => assertDeliveryMarkdown("`[L99]`\n\n```md\n[sources/report.md#L1]\n```"));
@@ -53,7 +53,7 @@ test("line references distinguish current bounds, stale versions, missing metada
   try {
     const metadata = await versions(root);
     const results = await check(root, `${metadata}\n[sources/report.md#L1-L3]\n[sources/report.md#L4]\n[sources/report.md#L3-L1]\n[sources/templates/template.md#L1]\n[L1]`);
-    assert.deepEqual(results.map(f => f.status), ["valid", "broken", "broken", "not_evidence", "unverifiable"]);
+    assert.deepEqual(results.map(f => f.status), ["valid", "broken", "broken", "not_evidence", "broken"]);
     await fs.writeFile(path.join(root, source), "shorter\n");
     assert.equal((await check(root, `${metadata}\n[sources/report.md#L3]`))[0]!.status, "stale");
     assert.equal((await check(root, "[sources/report.md#L1]"))[0]!.status, "unverifiable");
@@ -61,25 +61,7 @@ test("line references distinguish current bounds, stale versions, missing metada
   } finally { await fs.rm(root, {recursive: true, force: true}); }
 });
 
-test("registered primary and contextual summaries supply their own source and version", async () => {
-  const root = await fixture();
-  try {
-    const version = await currentSourceVersion(root, source, (await readSourceRegistry(root)).sources[source]!);
-    const summary = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
-    await fs.mkdir(path.dirname(path.join(root, summary)), {recursive: true});
-    await fs.writeFile(path.join(root, summary), "# Findings\n[L1-L3]\n`[L999]`");
-    await selectFixtureSummary(root, source);
-    await updateSourceNavigation(root, source, version, {description: "Report", context: "general", generalSummaryPath: summary, complete: true});
-    const context = `${sourceSummaryDirectory(source)}/contexts/later.md`;
-    await fs.mkdir(path.dirname(path.join(root, context)), {recursive: true});
-    await fs.writeFile(path.join(root, context), "[L2]");
-    await selectFixtureSummary(root, source, ["later"]);
-    await updateSourceNavigation(root, source, version, {contextSummary: {id: "later", path: context, context: "Later", complete: true}});
-    assert.deepEqual((await checkReferences(root, [summary, context])).findings.map(f => f.status), ["valid", "valid"]);
-    const unregistered = `${sourceSummaryDirectory(source)}/other.md`;
-    assert.equal((await check(root, "[L2]", unregistered))[0]!.status, "unverifiable");
-  } finally { await fs.rm(root, {recursive: true, force: true}); }
-});
+
 
 test("canonical line references follow identity across moves and reject removed identities and revision mismatches", async () => {
   const root = await fixture();
@@ -264,10 +246,10 @@ with tempfile.TemporaryDirectory() as directory:
   const root = await fixture();
   try {
     const text = "1. Item\n    continuation [sources/report.md#L1-L3]\n10. Item\n    - child [L3]\n\t[L7]";
-    assert.deepEqual(lineReferences(text).map(r => r.start), [1, 3, 7]);
+    assert.deepEqual(lineReferences(text).map(r => r.start), [1, undefined, undefined]);
     assert.throws(() => assertDeliveryMarkdown(text), /convert active/);
     const results = await check(root, `${await versions(root)}\n${text}`);
-    assert.deepEqual(results.map(f => f.status), ["valid", "unverifiable", "unverifiable"]);
+    assert.deepEqual(results.map(f => f.status), ["valid", "broken", "broken"]);
   } finally { await fs.rm(root, {recursive: true, force: true}); }
 });
 

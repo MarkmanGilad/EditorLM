@@ -7,7 +7,7 @@ const exec = promisify(require('node:child_process').execFile);
 const { createHash } = require('node:crypto');
 const { initializeTestProject } = require('../out/test/projectFixture.js');
 const { processBasicTextSource } = require('../out/src/sources/basicProcessing.js');
-const { readSourceRegistry, currentSourceVersion, updateSourceNavigation, sourceSummaryDirectory } = require('../out/src/sources/sourceRegistry.js');
+const { readSourceRegistry, currentSourceVersion, updateSourceNavigation } = require('../out/src/sources/sourceRegistry.js');
 const { readProjectCapabilities, writeProjectCapabilities } = require('../out/src/capabilities/projectState.js');
 const { refreshManagedProjectAssets } = require('../out/src/project/projectAssets.js');
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -16,10 +16,7 @@ async function addSource(root, source, body, description) {
   await processBasicTextSource(root, source);
   const record = (await readSourceRegistry(root)).sources[source];
   const version = await currentSourceVersion(root, source, record);
-  const summary = `${sourceSummaryDirectory(source)}/GENERAL_SUMMARY.md`;
-  await fs.mkdir(path.dirname(path.join(root, summary)), { recursive: true });
-  await fs.writeFile(path.join(root, summary), `# Synthetic fixture source\n\n${body.trim()} [L1-L${body.trim().split('\n').length}]\n`, { flag: 'wx' });
-  await updateSourceNavigation(root, source, version, { description, context: 'general', generalSummaryPath: summary, summaryComplete: true });
+  await updateSourceNavigation(root, source, version, { description, complete: true });
 }
 (async () => {
   const repo = path.resolve(__dirname, '..');

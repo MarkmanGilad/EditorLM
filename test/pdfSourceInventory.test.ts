@@ -1,4 +1,3 @@
-import { selectFixtureSummary } from "./summaryFixture.js";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -8,7 +7,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
 import { initializeTestProject } from './projectFixture.js';
-import { readSourceRegistry, registeredComplete, saveSourceRegistry, sourceSummaryDirectory, updateSourceNavigation } from '../src/sources/sourceRegistry.js';
+import { readSourceRegistry, registeredComplete, saveSourceRegistry, updateSourceNavigation } from '../src/sources/sourceRegistry.js';
 import { sourceCoverageComplete, validCoverage } from '../src/shared/sourceCoverage.js';
 import { loadPdfReviewState, publishPdfAppearance } from '../src/sources/pdfReview.js';
 import { createHash } from 'node:crypto';
@@ -191,12 +190,8 @@ test('installed PDF extractor preserves physical inventory and leaves missing te
         status: 'reviewed', scanned: true, presence: 'present', basis: 'Deliberate generic claim in a gate regression fixture',
         canonicalRanges: [[1, p.lineCount]] })) });
     assert.equal((reported as any).coverageComplete, true);
-    await selectFixtureSummary(root, source);
-    const folder = sourceSummaryDirectory(source), summary = folder + '/GENERAL_SUMMARY.md';
-    await fs.mkdir(path.join(root, folder), { recursive: true });
-    await fs.writeFile(path.join(root, summary), `# Gate fixture\n\nSelectable text is known; visual review remains pending. [L1-L${p.lineCount}]\n`);
     await assert.rejects(updateSourceNavigation(root, source, state.version, { description: 'PDF gate regression',
-      context: 'general', generalSummaryPath: summary, complete: true }), /Completion requires valid canonical text/);
+      complete: true }), /Completion requires valid canonical text/);
     assert.equal((await service.getSourceReviewQueue(source, 'all', { item_type: 'visual' })).items.length, 3);
     assert.equal(registeredComplete((await readSourceRegistry(root)).sources[source]!, source), false);
   } finally { await fs.rm(root, { recursive: true, force: true }); }

@@ -19,4 +19,4 @@ Purpose: bring approved internet documents into EditorLM as local sources with t
 ## Registration and processing handoff
 
 - After registration, record the source URL and acquired file's SHA-256 through `editorlm_update_source_record.fields.acquisition`, adding pinned repository details for GitHub files, according to the tool contract. Never store credentials or secret access tokens, invent metadata, or edit the registry directly.
-- Continue processing, summary and embedding within existing approvals using the available skills and tools. Acquisition alone does not authorize additional processing or establish evidence readiness. If the format or required tools are unsupported, state what was acquired and what remains unprocessed; continue work that is possible without claiming completion.
+- Continue processing and embedding within existing approvals using the available skills and tools. Acquisition alone does not authorize additional processing or establish evidence readiness. If the format or required tools are unsupported, state what was acquired and what remains unprocessed; continue work that is possible without claiming completion.

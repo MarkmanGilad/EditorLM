@@ -178,6 +178,7 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
         assert.equal(listed.result.tools.length, 30);
         const plan = await readFile(join(process.cwd(), 'Docs/Archive/Corrections/08A_Tool_Description_Revision.md'), 'utf8');
         const openings = new Map([...plan.matchAll(/^\| `([^`]+)` \| ([^|]+) \|$/gm)].map(match => [match[1], match[2]]));
+        openings.set('editorlm_update_source_record', 'Save descriptions, approvals and identity decisions in a source record.');
         for (const tool of listed.result.tools) {
           if (!['get_skill', 'get_project_workflow', 'get_skill_reference'].includes(tool.name)) assert.equal(tool.description.match(/^.*?[.!?](?:\s|$)/s)?.[0].trim(), openings.get(tool.name), tool.name);
           assert.ok(tool.description.length <= 1900, `${tool.name}: ${tool.description.length}`);
@@ -185,11 +186,15 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
           assert.doesNotMatch(JSON.stringify(tool), /â€|Ã|Â|\uFFFD/);
         }
         const description = (name: string) => listed.result.tools.find((tool: any) => tool.name === name).description;
-        assert.match(description('editorlm_update_source_record'), /contexts contains context-summary IDs, \[\] for combined, never a label/);
+        assert.match(description('editorlm_update_source_record'), /description|completion/);
         assert.match(description('editorlm_update_source_record'), /acquisition may stand alone/);
         assert.match(description('editorlm_submit_source_page_review'), /every decision needs note/);
         assert.match(description('editorlm_submit_source_page_review'), /max 16000/);
         assert.match(description('editorlm_get_source_line_metadata'), /at most 500, or 100/);
+        const spanExample = listed.result.tools.find((tool: any) => tool.name === 'editorlm_get_source_line_metadata').inputSchema.properties.line_ranges.description;
+        assert.match(spanExample, /\bL\d+-L\d+\b/);
+        assert.doesNotMatch(spanExample, /\[L\d+(?:-L\d+)?\]/);
+        assert.doesNotMatch(referenceBodies.get('shared.source-references')!, /\[L\d+(?:-L\d+)?\]/);
         assert.ok(listed.result.tools.some((tool: any) => tool.name === 'search_impairment_schedule'));
         t.diagnostic(JSON.stringify({ host, measurement: 'all 30 MCP definitions including medical', encoding: 'o200k_base',
           tokens: encoder.encode_ordinary(JSON.stringify(listed.result.tools)).length, baseline: 10159 }));
@@ -222,7 +227,7 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
           }
           measure('references', refs);
         }
-        assert.equal(cores.size, 14);
+        assert.equal(cores.size, 13);
         assert.equal(referenceBodies.size, 8);
         t.diagnostic(JSON.stringify({ host, measurement: 'complete JSON-RPC response including native host representation', measurements }));
       } finally { encoder.free(); }

@@ -11,7 +11,7 @@ import * as path from "node:path";
 import type { Dirent } from "node:fs";
 import { textLines } from "../shared/textLines.js";
 import { readManagedSourceIdentities, type SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
-import { applyManagedSourceDescription, type ManagedSourceIdentity } from "./summaryPolicy.js";
+import { applyManagedSourceDescription, type ManagedSourceIdentity } from "./regulationsDescription.js";
 
 import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
 import { canonicalEvidenceSourcePath, isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";

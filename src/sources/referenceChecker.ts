@@ -10,7 +10,7 @@ import { activeMarkdown, lineReferences, markdownLinks } from "../shared/markdow
 import { textLines } from "../shared/textLines.js";
 import { validPageBounds } from "../shared/locationMap.js";
 import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
-import { readSourceRegistry, safeProjectFile, fileSha256, sameVersion, sourceSummaryDirectory, type SourceVersion } from "./sourceRegistry.js";
+import { readSourceRegistry, safeProjectFile, fileSha256, sameVersion, type SourceVersion } from "./sourceRegistry.js";
 
 type Status = "valid" | "broken" | "not_evidence" | "stale" | "unverifiable" | "not_checked";
 interface Finding { document: string; line: number; column: number; reference: string; status: Status; reason: string }
@@ -57,12 +57,6 @@ export async function checkReferences(root: string, documents: string[]) {
       if (!/\.md$/i.test(document)) { add(0, document, "not_checked", "Only Markdown documents are supported."); continue; }
       text = await fs.readFile(file, "utf8");
     } catch (error) { add(0, document, "broken", String(error)); continue; }
-    const implied: Array<{source: string; version: SourceVersion}> = [];
-    for (const [source, record] of Object.entries(registry.sources)) {
-      const nav = record.navigation;
-      if (document === nav?.generalSummaryPath && document === `${sourceSummaryDirectory(source, record)}/GENERAL_SUMMARY.md`) implied.push({source, version: nav.summaryVersion ?? nav.summaryPublication?.version ?? nav.version});
-      for (const entry of Object.values(nav?.contextSummaries ?? {})) if (document === entry.path && document === `${sourceSummaryDirectory(source, record)}/contexts/${entry.id}.md`) implied.push({source, version: entry.version});
-    }
     const versions = new Map<string, SourceVersion>();
     let metadataError: string | undefined;
     const metadata = [...activeMarkdown(text).matchAll(/<!--\s*editorlm-source-versions\s*:([\s\S]*?)(?:-->|$)/g)];
@@ -113,9 +107,8 @@ export async function checkReferences(root: string, documents: string[]) {
     }
     const inspect = async (source: string, offset: number, raw: string, boundVersion?: SourceVersion) => {
       if (canonicalEvidenceSourcePath(source) !== source) { add(offset, raw, "not_evidence", "Path is not an allowed evidence source."); return; }
-      const implicit = implied.length === 1 && implied[0]!.source === source ? implied[0]!.version : undefined;
-      const version = boundVersion ?? versions.get(source) ?? progressVersions.get(source) ?? implicit;
-      if (metadataError || !validVersion(version) || implied.length > 1 || (implicit && versions.has(source) && !sameVersion(implicit, versions.get(source)!))) {
+      const version = boundVersion ?? versions.get(source) ?? progressVersions.get(source);
+      if (metadataError || !validVersion(version)) {
         add(offset, raw, "unverifiable", "Missing or conflicting source version."); return;
       }
       if (typeof version.sourceId !== "string" || !version.sourceId || !/^v[1-9]\d*$/.test(version.versionId ?? "")
@@ -140,7 +133,7 @@ export async function checkReferences(root: string, documents: string[]) {
     };
     for (const ref of lineReferences(text)) {
       if (ref.error) { add(ref.offset, ref.raw, "broken", ref.error); continue; }
-      const source = ref.source ?? (implied.length === 1 ? implied[0]!.source : undefined);
+      const source = ref.source;
       if (!source) { add(ref.offset, ref.raw, "unverifiable", "No unambiguous registered source for this line reference."); continue; }
       const actual = await inspect(source, ref.offset, ref.raw);
       if (actual) {
