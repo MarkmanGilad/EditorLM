@@ -443,3 +443,105 @@ test("Windows online-only metadata stops upgrade before reading file contents", 
     assert.equal((await inspectProjectMigration(root)).state, "current");
   } finally { await attributes("0x80"); await fs.rm(root, { recursive: true, force: true }); }
 });
+
+
+test("upgrade aligns exact core dependencies and caches verified selected packages without changing source assets", async () => {
+  const root = await fixture(), cache = await fs.mkdtemp(path.join(tmpdir(), "editorlm-upgrade-packages-"));
+  try {
+    const bundle = currentCapabilityReleases(cache);
+    const core = bundle.releases.find(item => item.id === "editorlm.core")!;
+    const provider = bundle.releases.find(item => item.id === "provider.codex")!;
+    const releases = [core, provider];
+    const previous = releases.map(item => ({ ...structuredClone(item), version: "0.9.0", dependencies: item.dependencies.map(dep => ({ ...dep, version: "0.9.0" })) }));
+    await write(root, ".editorlm/state/codex-router.sha256", hash("agent"));
+    await writeProjectCapabilities(root, { schemaVersion: 1, hosts: ["codex"], enabled: Object.fromEntries(previous.map(item => [item.id, { version: item.version, enabledAt: "2026-01-01" }])), pendingReload: false });
+    const calls: unknown[] = [];
+    const result = await upgradeExistingProject(root, { prepareShell: stage => prepareMigrationShell(stage, {
+      resolve: async requested => {
+        calls.push(requested);
+        return requested.every(item => item.version) ? { releases: previous, totalBytes: 0 }
+          : { releases, envelopes: releases.map(item => bundle.envelopes[bundle.releases.indexOf(item)]), totalBytes: 0 };
+      }, authorize: async selected => { assert.deepEqual(selected, releases); },
+      asset: async () => { throw Error("No provider installer or assets expected"); },
+    }, cache) });
+    assert.equal(result.state, "completed");
+    assert.deepEqual(calls, [previous.map(({id, version}) => ({id, version})), releases.map(({id}) => ({id}))]);
+    const saved = JSON.parse(await fs.readFile(path.join(root, ".editorlm/state/capabilities.json"), "utf8"));
+    assert.deepEqual(saved.hosts, ["codex"]);
+    assert.equal(saved.enabled[provider.id].version, core.version);
+    assert.equal(saved.enabled[provider.id].enabledAt, "2026-01-01");
+    const { verifyCachedRelease } = await import("../src/capabilities/trust.js");
+    assert.deepEqual(await verifyCachedRelease(cache, provider.id, provider.version, bundle.keys), provider);
+    assert.equal(await fs.readFile(path.join(root, "sources/a.md"), "utf8"), "hello");
+    assert.equal(await fs.readFile(path.join(root, "work/result.md"), "utf8"), "keep");
+  } finally { await fs.rm(root, { recursive: true, force: true }); await fs.rm(cache, { recursive: true, force: true }); }
+});
+
+for (const changed of ["source", "ocr", "provider", "handler", "additional", "downgrade"] as const) test(`upgrade refuses ${changed} changes before download or active writes`, async () => {
+  const root = await fixture(), cache = await fs.mkdtemp(path.join(tmpdir(), "editorlm-upgrade-guard-"));
+  try {
+    const bundle = currentCapabilityReleases(cache), core = bundle.releases.find(item => item.id === "editorlm.core")!;
+    const provider = structuredClone(bundle.releases.find(item => item.id === "provider.codex")!);
+    if (changed === "source" || changed === "ocr" || changed === "handler") {
+      provider.id = changed === "ocr" ? "ocr.fra" : "medical.il-disability";
+      provider.category = changed === "ocr" ? "ocr-language" : "expertise";
+      provider.assets = [{ path: "data", sha256: hash("old"), size: 3 }];
+      provider.components = changed === "source" ? [{type:"project-assets",handlerVersion:1,config:{asset:"data",destination:"law/data"}}]
+        : changed === "ocr" ? [{type:"ocr-language",handlerVersion:1,config:{asset:"data",language:"fra",locale:"fr"}}]
+        : [{type:"node-handler",handlerVersion:1,config:{asset:"data",handler:"medical-source-extractor"}}];
+    }
+    const previous = [core, provider].map(item => ({ ...structuredClone(item), version: "0.9.0", dependencies: item.dependencies.map(dep => ({ ...dep, version: "0.9.0" })) }));
+    const next = [structuredClone(core), structuredClone(provider)];
+    if (changed === "source" || changed === "ocr") next[1].assets[0].sha256 = hash("new");
+    if (changed === "provider") next[1].components[0].config!.host = "claude-code";
+    if (changed === "handler") next[1].components[0].config!.handler = "new-handler";
+    if (changed === "additional") next.push({ ...structuredClone(provider), id: "provider.claude-code" });
+    if (changed === "downgrade") next[1].version = "0.8.0";
+    await writeProjectCapabilities(root, { schemaVersion: 1, hosts: ["codex"], enabled: Object.fromEntries(previous.map(item => [item.id, {version:item.version,enabledAt:"2026-01-01"}])), pendingReload:false });
+    const before = await fs.readFile(path.join(root, ".editorlm/state/capabilities.json"), "utf8");
+    let authorized = false;
+    await assert.rejects(upgradeExistingProject(root, { prepareShell: stage => prepareMigrationShell(stage, {
+      resolve: async requested => ({ releases: requested.every(item => item.version) ? previous : next, totalBytes: 0 }),
+      authorize: async () => { authorized = true; }, asset: async () => { throw Error("Unexpected download"); },
+    }, cache) }));
+    assert.equal(authorized, false);
+    assert.equal(await fs.readFile(path.join(root, ".editorlm/state/capabilities.json"), "utf8"), before);
+    assert.equal((await inspectProjectMigration(root)).state, "upgrade_available");
+    await assert.rejects(fs.stat(path.join(root, ".editorlm/migrations/active.json")), {code:"ENOENT"});
+  } finally { await fs.rm(root, {recursive:true,force:true}); await fs.rm(cache, {recursive:true,force:true}); }
+});
+
+
+for (const failDownload of [false, true]) test(`signed medical package preparation ${failDownload ? "failure preserves the old project" : "updates the cached handler and retains source bytes"}`, async () => {
+  const root = await fixture(), cache = await fs.mkdtemp(path.join(tmpdir(), "editorlm-upgrade-medical-"));
+  try {
+    const { generateKeyPairSync, sign } = await import("node:crypto");
+    const keys = generateKeyPairSync("ed25519"), bundle = currentCapabilityReleases(cache);
+    const core = bundle.releases.find(item => item.id === "editorlm.core")!;
+    const medical = structuredClone(bundle.releases.find(item => item.id === "medical.il-disability")!);
+    const bytes: Record<string,string> = {"DisabilityStatue.html":"reference", "SOURCE_VERSION":"edition", "sourceExtractor.js":"exports.edition = 2;"};
+    medical.assets = Object.entries(bytes).map(([file,text]) => ({path:file,size:Buffer.byteLength(text),sha256:hash(text)}));
+    const releases = [core, medical];
+    const previous = releases.map(item => ({...structuredClone(item),version:"0.9.0",dependencies:item.dependencies.map(dep=>({...dep,version:"0.9.0"}))}));
+    previous[1].assets.find(asset=>asset.path==="sourceExtractor.js")!.sha256=hash("old-handler");
+    const envelopes = releases.map(release => { const bytes=Buffer.from(JSON.stringify(release)); return {schemaVersion:1 as const,keyId:release.keyId,payloadBase64:bytes.toString("base64"),sha256:hash(bytes.toString()),signatureBase64:sign(null,bytes,keys.privateKey).toString("base64")}; });
+    await write(root,".editorlm/state/codex-router.sha256",hash("agent"));
+    await write(root,".editorlm/law/impairment-schedule/DisabilityStatue.html","reference");
+    await writeProjectCapabilities(root,{schemaVersion:1,hosts:["codex"],enabled:Object.fromEntries(previous.map(item=>[item.id,{version:item.version,enabledAt:"2026-01-01"}])),pendingReload:false});
+    const before=await fs.readFile(path.join(root,".editorlm/state/capabilities.json"),"utf8");
+    const run=()=>upgradeExistingProject(root,{prepareShell:stage=>prepareMigrationShell(stage,{
+      resolve:async requested=>requested.every(item=>item.version)?{releases:previous,totalBytes:0}:{releases,envelopes,totalBytes:100},authorize:async()=>{},
+      asset:async (_release,asset)=>{if(failDownload)throw Error("download interrupted");return new Response(bytes[asset.path]);},
+    },cache)});
+    if(failDownload){await assert.rejects(run(),/download interrupted/);assert.equal(await fs.readFile(path.join(root,".editorlm/state/capabilities.json"),"utf8"),before);assert.equal((await inspectProjectMigration(root)).state,"upgrade_available");}
+    else {
+      await run();const {verifyCachedRelease}=await import("../src/capabilities/trust.js");
+      const verified=await verifyCachedRelease(cache,medical.id,medical.version,new Map([[medical.keyId,keys.publicKey.export({type:"spki",format:"pem"}).toString()]]));
+      assert.deepEqual(verified,medical);
+      assert.equal(await fs.readFile(path.join(cache,medical.id,medical.version,"sourceExtractor.js"),"utf8"),bytes["sourceExtractor.js"]);
+      const state=JSON.parse(await fs.readFile(path.join(root,".editorlm/state/capabilities.json"),"utf8"));assert.equal(state.enabled[medical.id].version,medical.version);
+      assert.deepEqual(state.enabled[medical.id].skills,medical.components.flatMap(component=>component.type==="managed-skills"?component.config!.skills!:[]));
+    }
+    assert.equal(await fs.readFile(path.join(root,".editorlm/law/impairment-schedule/DisabilityStatue.html"),"utf8"),"reference");
+  } finally {await fs.rm(root,{recursive:true,force:true});await fs.rm(cache,{recursive:true,force:true});}
+});
