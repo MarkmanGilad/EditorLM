@@ -18,13 +18,14 @@ export function applyManagedSourceDescription(record: RegistryRecord, identity: 
 }
 
 /** Display only: content identity alone does not identify an installed copy. */
-export function isSystemSource(source: string, record: Partial<Pick<RegistryRecord, "managedSourceIdentity" | "sourceSha256">>): boolean {
+export function isSystemSource(source: string, record: Partial<Pick<RegistryRecord, "managedSourceIdentity" | "sourceSha256" | "observedSourceSha256">>): boolean {
   const identity = record.managedSourceIdentity;
   if (!identity || identity.packageId !== "medical.il-disability"
     || typeof identity.packageVersion !== "string" || !identity.packageVersion.trim()
     || typeof identity.sourceVersion !== "string" || !identity.sourceVersion.trim()
     || typeof identity.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(identity.sha256)
-    || identity.sha256 !== record.sourceSha256) return false;
+    || identity.sha256 !== record.sourceSha256
+    || (record.observedSourceSha256 !== undefined && record.observedSourceSha256 !== identity.sha256)) return false;
   const canonical = source.normalize("NFC");
   return canonical === "sources/regulations/DisabilityStatue.html"
     || canonical === `sources/regulations/DisabilityStatue-${identity.sha256}.html`;

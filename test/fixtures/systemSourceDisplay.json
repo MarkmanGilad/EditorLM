@@ -204,5 +204,35 @@
       }
     },
     "expected": false
+  },
+  {
+    "name": "observed changed hash",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "observedSourceSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "expected": false
+  },
+  {
+    "name": "observed matching hash",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "observedSourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": true
   }
 ]

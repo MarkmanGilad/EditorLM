@@ -191,6 +191,8 @@ def is_system_source(source, record):
     digest = identity.get("sha256")
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest) or digest != record.get("sourceSha256"):
         return False
+    if "observedSourceSha256" in record and record["observedSourceSha256"] != digest:
+        return False
     return unicodedata.normalize("NFC", source) in (
         "sources/regulations/DisabilityStatue.html",
         "sources/regulations/DisabilityStatue-" + digest + ".html")

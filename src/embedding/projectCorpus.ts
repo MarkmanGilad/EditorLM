@@ -44,7 +44,10 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
   const registry = await readSourceRegistry(root);
   const pathCollisions = await readSourcePathCollisions(root, layoutVersion);
   const registeredPaths = validatedRegistryPaths(registry, layoutVersion);
-  const inspections = await Promise.all(registeredPaths.map(source => inspectSourceReadiness(root, source, registry.sources[source]!)));
+  // Check installed-copy bytes even before conversion has produced canonical text.
+  const inspections = await Promise.all(registeredPaths.map(source => inspectSourceReadiness(
+    root, source, registry.sources[source]!, isSystemSource(source, registry.sources[source]!)
+  )));
   const complete = inspections.map(item => item.complete);
   const completedPaths = registeredPaths.filter((_, i) => complete[i]);
   const reconciledRegistry = await readSourceRegistry(root);
@@ -60,7 +63,7 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
     sourceStates: registeredPaths.map((source, i) => ({ source, state: sourceStateSnapshot(inspections[i]!.record as RegistryRecord & SourceLifecycle) })),
     pathCollisions,
     registeredSources: registeredPaths.length,
-    userSources: registeredPaths.filter(source => !isSystemSource(source, registry.sources[source]!)).length,
+    userSources: registeredPaths.filter((source, i) => !isSystemSource(source, inspections[i]!.record)).length,
     processedSources: completedPaths.length,
     corpusMappedSources: mappedSourcePaths.length,
     mappedSourcePaths,

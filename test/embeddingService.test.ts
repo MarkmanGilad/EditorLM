@@ -1735,5 +1735,18 @@ test("project status exposes userSources separately for ready system content and
     assert.equal(unresolved.registeredSources, 1);
     assert.equal(unresolved.userSources, 0);
     assert.equal((await new ManagedToolService(root, async () => {}).sourceProcessingStatus("sources/user.html")).sources[0]!.state, "identity_unresolved");
+    // The watcher has not registered the new bytes: read-only inspection must
+    // use its observed hash, without mutating the retained registry version.
+    const registryPath = path.join(root, ".editorlm/state/source-registry.json");
+    const registeredBytes = await readFile(registryPath, "utf8");
+    await writeFile(path.join(root, source), "<p>Changed statute bytes before registration</p>");
+    const changed = await service.projectStatus();
+    const managed = new ManagedToolService(root, async () => {});
+    assert.equal(changed.userSources, 1);
+    assert.equal((await managed.sourceProcessingStatus(source)).sources[0]!.systemSource, false);
+    assert.equal(await readFile(registryPath, "utf8"), registeredBytes);
+    assert.equal((await managed.sourceProcessingStatus(source, { refresh: true })).sources[0]!.systemSource, false);
+    assert.equal((await service.projectStatus()).userSources, 1);
+
   } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -101,6 +101,14 @@ test("system-only and mixed status distinguish source provenance without changin
     const service = new ManagedToolService(root, async () => {});
     assert.equal((await service.sourceProcessingStatus(source)).sources[0]!.systemSource, true);
     assert.match(await fs.readFile(join(root, ".editorlm/knowledge/corpus/CORPUS_MAP.md"), "utf8"), /System source: yes/);
+    // A newly registered managed source may still have no canonical text.
+    // Project and selected-source status must agree before the watcher runs.
+    const registeredBytes = await fs.readFile(join(root, ".editorlm/state/source-registry.json"), "utf8");
+    await fs.writeFile(join(root, source), "Unregistered edit before conversion");
+    assert.equal((await readCorpusProcessingStatus(root)).userSources, 1);
+    assert.equal((await service.sourceProcessingStatus(source)).sources[0]!.systemSource, false);
+    assert.equal(await fs.readFile(join(root, ".editorlm/state/source-registry.json"), "utf8"), registeredBytes);
+    await fs.writeFile(join(root, source), bytes);
     const copy = "sources/copy.html";
     await fs.writeFile(join(root, copy), bytes);
     await processBasicTextSource(root, copy, options);
