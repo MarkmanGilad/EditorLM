@@ -144,7 +144,7 @@ export class CapabilityGatewayClient {
       }
       if (response.status === 401 && attempt === 0) { await response.body?.cancel(); continue; }
       if (!response.ok) {
-        const known = new Set(["client_update_required", "capability_release_revoked", "skill_entitlement_required", "entitlement_required", "skill_rate_limited", "rate_limited", "capability_entitlement_required", "capability_release_not_found", "capability_release_unavailable", "capability_target_incompatible", "unauthenticated"]);
+        const known = new Set(["capability_dependency_conflict", "client_update_required", "capability_release_revoked", "skill_entitlement_required", "entitlement_required", "skill_rate_limited", "rate_limited", "capability_entitlement_required", "capability_release_not_found", "capability_release_unavailable", "capability_target_incompatible", "unauthenticated"]);
         let code: unknown;
         try {
           const payload = JSON.parse(Buffer.from(await boundedResponse(response, 16_384)).toString("utf8"));

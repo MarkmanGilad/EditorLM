@@ -4,6 +4,7 @@ import type { CapabilitySetupSelection } from "../capabilities/manager.js";
 import { capabilityLabel, type CapabilityRelease } from "../capabilities/contracts.js";
 
 const messages: Record<string, [string, string]> = {
+  capability_dependency_conflict: ["The requested package versions are incompatible. Contact EditorLM support to resolve package compatibility before retrying.", "גרסאות החבילות המבוקשות אינן תואמות זו לזו. יש לפנות לתמיכת EditorLM להסדרת התאימות לפני ניסיון נוסף."],
   copilot_mcp_provider_unavailable: ["This VS Code version cannot register the EditorLM Copilot server. Update VS Code or choose another assistant.", "גרסת VS Code הזו אינה יכולה לרשום את שרת EditorLM עבור Copilot. עדכן את VS Code או בחר סוכן אחר."],
   copilot_unavailable: ["GitHub Copilot is unavailable or disabled in this window. Complete the built-in Chat setup and sign in to GitHub in VS Code if permitted, or deselect it and choose Codex or Claude Code in EditorLM settings. EditorLM will not override your settings or organizational policy.", "GitHub Copilot אינו זמין או כבוי בחלון הזה. השלם את הגדרת הצ׳אט המובנה וההתחברות ל־GitHub ב־VS Code אם הדבר מותר, או לבטל את בחירתו ולבחור Codex או Claude Code בהגדרות EditorLM."],
   codex_mcp_verification_failed: ["Codex is installed, but its saved EditorLM tool settings could not be verified. See Installation details and try again.", "Codex מותקן, אך הגדרות כלי EditorLM שנשמרו לא עברו בדיקה. פתח את פרטי ההתקנה ונסה שוב."],

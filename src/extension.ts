@@ -346,7 +346,10 @@ export function activate(context: vscode.ExtensionContext): void {
           : `Upgrade completed. Backup and preservation report: .editorlm/migrations/${result.operationId}`);
       });
       await vscode.commands.executeCommand("workbench.action.reloadWindow");
-    } catch (error) { void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(message.startsWith("capability_") ? capabilityMessage(error, getInterfaceLocale()) : message);
+    }
     finally { provider.refresh(); }
   }), vscode.commands.registerCommand("editorlm.recoverProjectUpgrade", async () => {
     const root = getWorkspaceRoot(); if (!root || isMigrationRunning(root.fsPath)) return;

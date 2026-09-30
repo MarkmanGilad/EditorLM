@@ -64,3 +64,22 @@ test("capability staging rejects traversal before requesting any bytes", async (
   }), /capability_asset_path_invalid/);
   assert.equal(called, false);
 });
+
+
+test("capability dependency conflict stays actionable while unknown service diagnostics stay hidden", async () => {
+  const { capabilityMessage } = await import("../src/ui/capabilityMessages.js");
+  for (const code of ["capability_dependency_conflict", "private-server-detail"]) {
+    const client = new CapabilityGatewayClient({ serviceUrl: "https://skills.example.invalid", target: { clientVersion: "2.6.14", os: "win32", arch: "x64" },
+      trustedKeys: new Map(), sessionProvider: { getActiveAccessToken: async () => "token" },
+      fetchImplementation: async () => Response.json({ error: code }, { status: 409 }) });
+    await assert.rejects(client.resolve([{ id: "editorlm.core" }]), (error: Error) => {
+      assert.equal(error.message, code === "capability_dependency_conflict" ? code : "capability_service_unavailable");
+      assert.doesNotMatch(capabilityMessage(error, "en"), /private-server-detail/);
+      if (code === "capability_dependency_conflict") {
+        assert.match(capabilityMessage(error, "en"), /incompatible/);
+        assert.match(capabilityMessage(error, "he"), /incompatible/);
+      }
+      return true;
+    });
+  }
+});
