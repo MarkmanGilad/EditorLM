@@ -7,7 +7,7 @@ description: Produce or update a validated DOCX, PPTX, PDF, or HTML deliverable 
 
 ## Route by output
 
-If unspecified, ask for DOCX, PPTX, PDF or HTML. Use the route below and load its applicable references through `get_skill_reference` before the dependent action:
+Offer Word (DOCX), PDF, PowerPoint (PPTX) or HTML and ask which format the user wants, unless already specified. For another requested format, check how it can be produced. Use the route below and load its applicable references through `get_skill_reference` before the dependent action:
 
 - DOCX creation, template selection or validation: `finalize.docx-templates`, including its Hebrew/mixed-direction section when applicable.
 - HTML/PDF creation or validation: use `editorlm_finalize_document`; load `shared.hebrew` for Hebrew or mixed-direction content.

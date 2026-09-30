@@ -88,6 +88,11 @@ class SkillStoreTests(unittest.TestCase):
                 if change["file"] == relative:
                     self.assertEqual(body.count(change["before"]), 1, relative)
                     body = body.replace(change["before"], change["after"])
+            # Owner-approved presentation of finalization formats and other requested outputs.
+            if relative == "skills/finalize/SKILL.md":
+                before = "If unspecified, ask for DOCX, PPTX, PDF or HTML."
+                self.assertEqual(body.count(before), 1, relative)
+                body = body.replace(before, "Offer Word (DOCX), PDF, PowerPoint (PPTX) or HTML and ask which format the user wants, unless already specified. For another requested format, check how it can be produced.")
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"

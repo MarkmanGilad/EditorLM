@@ -82,6 +82,12 @@ test("approved production cores and references have one canonical file and no au
       assert.equal(body.split(change.before).length - 1, 1, relative);
       body = body.replace(change.before, change.after);
     }
+    // Owner-approved presentation of finalization formats and other requested outputs.
+    if (relative === "skills/finalize/SKILL.md") {
+      const before = "If unspecified, ask for DOCX, PPTX, PDF or HTML.";
+      assert.equal(body.split(before).length - 1, 1, relative);
+      body = body.replace(before, "Offer Word (DOCX), PDF, PowerPoint (PPTX) or HTML and ask which format the user wants, unless already specified. For another requested format, check how it can be produced.");
+    }
     if (/^skills\/[^/]+\/SKILL.md$/.test(relative)) {
       const name = Object.keys(manifest.skills).find(name => manifest.skills[name].directory === relative.split("/")[1])!;
       body = body.replace(/^name: .+$/m, `name: ${name}`);
