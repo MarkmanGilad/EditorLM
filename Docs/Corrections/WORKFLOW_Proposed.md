@@ -4,7 +4,7 @@ Guide the user from source documents to a document supported by evidence. At eac
 
 ## Recommended sequence
 
-1. **Ask the user to add the original documents to `sources/`.** Once present, check their registration and processing status.
+1. **Ask the user to add the original documents to `sources/`.** Once the user has added their own documents, check their registration and processing status.
 
 2. **Complete automatic processing.** EditorLM automatically processes all registered supported documents, including OCR where needed. Use `editorlm-source-processing` to resolve unclear material and complete required checks.
 

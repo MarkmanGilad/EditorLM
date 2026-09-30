@@ -18,6 +18,8 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
+Correction 16 is implemented and verified locally, not released: display-only system-source markers and `userSources`, with identity assignment, reconciliation and readiness unchanged. Workflow 1.0.39/catalog 180 are prepared locally; client installers remain at the published version below. TypeScript compilation passed. The 245-test targeted run passed 243 tests; after fixing Python LF bytes and the updated workflow word count, all 105 tests in the three affected suites passed. The [approved plan and verification](../Corrections/16_Source_Origin_And_Startup_Guidance_Plan_HE.md) record commands and lifecycle coverage. No VSIX packaging, deployment or live-agent verification was performed for this change.
+
 Released client 2.6.14 implements Correction 15: automatic embedding of every usable current canonical source, independent of pending agent checks or per-source approvals; concise workflow and aligned skills. Catalog 179 / Workflow 1.0.38 require client 2.6.14 for the changed guidance. Verification and remaining live-agent and native-platform limits are recorded in the [implementation report](../Corrections/15_Implementation_Verification_HE.md). Service catalog 179 is live after automatic deployment of `4a4cb165`; matched 2.6.14 installers are authenticated, verified and published privately; requested local cleanup remains policy-blocked. Earlier release evidence remains in the history below.
 
 Earlier Correction 10 shipped in client 2.5.17 (catalog 164, workflow 1.0.27), with evidence in [10B](../Archive/Corrections/10B_Implementation_Verification.md). Its internal-summary behavior is superseded; its historical evaluation remains unchanged.

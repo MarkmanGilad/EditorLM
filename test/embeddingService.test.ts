@@ -1,3 +1,4 @@
+import { applyManagedSourceDescription } from "../src/sources/regulationsDescription.js";
 import { publishFixtureCoverage } from "./coverageFixture.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
@@ -1687,5 +1688,52 @@ test("missing indexed chunks report partial coverage while valid passages remain
     assert.ok(complete.results.length > 0 && complete.results.length <= chunks.length);
     assert.equal(complete.hasMore, complete.results.length < chunks.length);
     assert.equal(bridge.calls.length, calls);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("project status exposes userSources separately for ready system content and unresolved files", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "editorlm-system-status-"));
+  const service = new EditorLmEmbeddingService(root, new FakeBridge());
+  const source = "sources/regulations/DisabilityStatue.html";
+  try {
+    await initializeTestProject(root);
+    assert.equal((await service.projectStatus()).userSources, 0);
+    await mkdir(path.join(root, "sources/regulations"), { recursive: true });
+    await writeFile(path.join(root, source), "<html><body><p>Test statute text.</p></body></html>");
+    await processBasicTextSource(root, source);
+    let registry = await readSourceRegistry(root);
+    applyManagedSourceDescription(registry.sources[source]!, { packageId: "medical.il-disability", packageVersion: "1.0.0", sourceVersion: "1.0.0", sha256: registry.sources[source]!.sourceSha256! });
+    await saveSourceRegistry(root, registry);
+    await promisify(execFile)("python", ["-B", path.join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source]);
+    const pending = await service.projectStatus();
+    assert.equal(pending.registeredSources, 1);
+    assert.equal(pending.embeddableSources, 1);
+    assert.equal(pending.userSources, 0);
+    assert.equal((await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source)).sources[0]!.systemSource, true);
+    registry = await readSourceRegistry(root);
+    const record = registry.sources[source]!;
+    publishFixtureCoverage(record);
+    await saveSourceRegistry(root, registry);
+    const complete = await service.projectStatus();
+    assert.equal(complete.processedSources, 1);
+    assert.equal(complete.embeddableSources, 1);
+    assert.equal(complete.userSources, 0);
+    await writeFile(path.join(root, "sources/user.html"), "<p>User evidence awaiting conversion</p>");
+    await processBasicTextSource(root, "sources/user.html");
+    const mixed = await service.projectStatus();
+    assert.equal(mixed.userSources, 1);
+    assert.equal(mixed.processedSources, complete.processedSources);
+    assert.equal(mixed.embeddableSources, complete.embeddableSources);
+    await rm(path.join(root, "sources/user.html"));
+    await processExistingBasicTextSources(root);
+    await writeFile(path.join(root, "sources/user.html"), "<p>Changed content after deletion</p>");
+    await processExistingBasicTextSources(root);
+    registry = await readSourceRegistry(root);
+    assert.ok(registry.unresolvedIdentities["sources/user.html"]);
+    assert.equal(registry.sources["sources/user.html"], undefined);
+    const unresolved = await service.projectStatus();
+    assert.equal(unresolved.registeredSources, 1);
+    assert.equal(unresolved.userSources, 0);
+    assert.equal((await new ManagedToolService(root, async () => {}).sourceProcessingStatus("sources/user.html")).sources[0]!.state, "identity_unresolved");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

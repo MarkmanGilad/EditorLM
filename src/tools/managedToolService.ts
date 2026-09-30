@@ -1,3 +1,4 @@
+import { isSystemSource } from "../sources/regulationsDescription.js";
 import { writeLocalError, localErrorLogNotice } from "../shared/localErrorLog.js";
 import { assertCanonicalWriterAvailable } from "../sources/sourceRegistry.js";
 import { enqueueAutomaticSourceExtraction } from "../sources/automaticSourceExtraction.js";
@@ -61,6 +62,7 @@ export interface SourcePageOpener {
 }
 
 export interface SourceStatusItem {
+  systemSource?: boolean;
   agentMaintenance?: { canonicalTextUsable: boolean; tasks: ReturnType<typeof agentMaintenanceTasks> };
   approvals?: Record<string, SourceApproval>;
   maintenanceScopes?: Record<string, ReturnType<typeof maintenanceApprovals>>;
@@ -160,6 +162,7 @@ export class ManagedToolService {
           }
         } else evaluated = await inspectSourceReadiness(this.projectRoot, item.path, record, Boolean(selected), false);
         record = evaluated.record;
+        item.systemSource = isSystemSource(item.path, record);
         item.sourceState = sourceStateSnapshot(record as RegistryRecord & SourceLifecycle);
         const textReadiness = await inspectCanonicalTextReadiness(this.projectRoot, item.path, record).catch(() => undefined);
         item.canonicalText = { usable: textReadiness?.usableText ?? false, verification: "not_assessed",

@@ -181,9 +181,24 @@ def link(value):
     return "[" + clean(value).replace("[", "").replace("]", "") + "](../../../" + quote(value, safe="/~()*!.'-") + ")"
 
 
+def is_system_source(source, record):
+    identity = record.get("managedSourceIdentity")
+    if not isinstance(identity, dict) or identity.get("packageId") != "medical.il-disability":
+        return False
+    if any(not isinstance(identity.get(key), str) or not identity[key].strip()
+           for key in ("packageVersion", "sourceVersion")):
+        return False
+    digest = identity.get("sha256")
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest) or digest != record.get("sourceSha256"):
+        return False
+    return unicodedata.normalize("NFC", source) in (
+        "sources/regulations/DisabilityStatue.html",
+        "sources/regulations/DisabilityStatue-" + digest + ".html")
+
+
 def render_corpus(registry):
     lines = ["# Corpus Map", "", "Generated from source-registry.json. Do not edit.", ""]
-    lines.extend(['## Legend', '', '- **Status:** `complete` was checked at the last registry save; `stale` means source or canonical text changed and must be read again; `failed` means follow the recovery action returned by source status; `incomplete` covers every other registered state.', '- **Description `(stale)`:** the recorded description no longer matches current source or canonical text.', '- **Duplicate of:** identical original bytes; it does not merge source identity, evidence, approvals, or embedding scope.', '- **Page-scan detection limit:** a recorded coverage limitation to report, not pending agent work.', '- This map reflects the last saved registry state. Use current source status for live readiness or the next action.', ''])
+    lines.extend(['## Legend', '', '- **Status:** `complete` was checked at the last registry save; `stale` means source or canonical text changed and must be read again; `failed` means follow the recovery action returned by source status; `incomplete` covers every other registered state.', '- **System source:** `yes` marks matching managed content at an installation path; it does not imply processing or review completion.', '- **Description `(stale)`:** the recorded description no longer matches current source or canonical text.', '- **Duplicate of:** identical original bytes; it does not merge source identity, evidence, approvals, or embedding scope.', '- **Page-scan detection limit:** a recorded coverage limitation to report, not pending agent work.', '- This map reflects the last saved registry state. Use current source status for live readiness or the next action.', ''])
     representatives = {}
     for source, record in sorted(registry["sources"].items(), key=lambda item: unicodedata.normalize("NFC", item[0])):
         source = unicodedata.normalize("NFC", source)
@@ -195,7 +210,7 @@ def render_corpus(registry):
         complete = not record.get("relocationRecovery") and source_coverage_complete(record, source) and visual_coverage_complete(record, source) and nav.get("complete") and not nav.get("stale") and (nav.get("description") or "").strip() and current and outcome == "processed" and not processed.get("ocrUnresolvedCount") and processed.get("ocrReviewStatus") in (None, "complete")
         status = "complete" if complete else "stale" if nav and (not current or nav.get("stale")) else "failed" if outcome == "failed" else "incomplete"
         description = clean(nav["description"]) + ("" if current else " (stale)") if nav.get("description") else "Not yet described"
-        lines += ["## " + clean(source), "- Source: " + link(source), "- Status: " + status, "- Description: " + description]
+        lines += ["## " + clean(source), "- Source: " + link(source), "- Status: " + status, "- System source: " + ("yes" if is_system_source(source, record) else "no"), "- Description: " + description]
         fingerprint = record.get("sourceSha256")
         if isinstance(fingerprint, str) and re.fullmatch(r"[a-f0-9]{64}", fingerprint) and ("sourceSha256" not in processed or processed["sourceSha256"] == fingerprint):
             if fingerprint in representatives:

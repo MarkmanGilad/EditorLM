@@ -1,3 +1,4 @@
+import { isSystemSource } from "./regulationsDescription.js";
 import { directTextCoverage, sourceCoverageComplete, validCoverage } from "../shared/sourceCoverage.js";
 import { markdownImageDomains } from "../shared/markdownImages.js";
 import { validatedAcquisition } from "./acquisition.js";
@@ -223,6 +224,7 @@ export function renderCorpus(registry: Pick<SourceRegistry, "sources"> & Partial
   const lines = ["# Corpus Map", "", "Generated from source-registry.json. Do not edit.", ""];
   lines.push("## Legend", "",
     "- **Status:** `complete` was checked at the last registry save; `stale` means source or canonical text changed and must be read again; `failed` means follow the recovery action returned by source status; `incomplete` covers every other registered state.",
+    "- **System source:** `yes` marks matching managed content at an installation path; it does not imply processing or review completion.",
     "- **Description `(stale)`:** the recorded description no longer matches current source or canonical text.",
     "- **Duplicate of:** identical original bytes; it does not merge source identity, evidence, approvals, or embedding scope.",
     "- **Page-scan detection limit:** a recorded coverage limitation to report, not pending agent work.",
@@ -234,7 +236,7 @@ export function renderCorpus(registry: Pick<SourceRegistry, "sources"> & Partial
     const current = nav?.version.sourceSha256 === record.sourceSha256
       && nav?.version.canonicalTextSha256 === (record.lastProcessed?.canonicalTextSha256 ?? null);
     const status = registeredComplete(record, source) ? "complete" : nav && (!current || nav.stale) ? "stale" : record.lastAttempt?.outcome === "failed" ? "failed" : "incomplete";
-    lines.push(`## ${clean(source)}`, `- Source: ${link(source)}`, `- Status: ${status}`,
+    lines.push(`## ${clean(source)}`, `- Source: ${link(source)}`, `- Status: ${status}`, `- System source: ${isSystemSource(source, record) ? "yes" : "no"}`,
       `- Description: ${nav?.description ? clean(nav.description) + (current ? "" : " (stale)") : "Not yet described"}`);
     const fingerprint = duplicateFingerprint(record);
     if (fingerprint) {

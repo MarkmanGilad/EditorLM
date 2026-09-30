@@ -1,3 +1,4 @@
+import { isSystemSource } from "../sources/regulationsDescription.js";
 import { inspectCanonicalTextReadiness } from "../sources/canonicalTextReadiness.js";
 import { fingerprintCanonicalLocations, sourceRevision, sourceStateSnapshot, type SourceLifecycle } from "../shared/sourceState.js";
 import { readSourcePathCollisions, type PathCollisionStatus } from "../sources/sourceDiscovery.js";
@@ -27,6 +28,7 @@ export interface CorpusProcessingStatus {
   sourceStates: Array<{ source: string; state: ReturnType<typeof sourceStateSnapshot> }>;
   pathCollisions: PathCollisionStatus[];
   registeredSources: number;
+  userSources: number;
   processedSources: number;
   corpusMappedSources: number;
   mappedSourcePaths: string[];
@@ -58,6 +60,7 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
     sourceStates: registeredPaths.map((source, i) => ({ source, state: sourceStateSnapshot(inspections[i]!.record as RegistryRecord & SourceLifecycle) })),
     pathCollisions,
     registeredSources: registeredPaths.length,
+    userSources: registeredPaths.filter(source => !isSystemSource(source, registry.sources[source]!)).length,
     processedSources: completedPaths.length,
     corpusMappedSources: mappedSourcePaths.length,
     mappedSourcePaths,

@@ -1,3 +1,8 @@
+import { processBasicTextSource, processExistingBasicTextSources, processWatchedSourceChanges } from "../src/sources/basicProcessing.js";
+import { isSystemSource } from "../src/sources/regulationsDescription.js";
+import { initializeTestProject } from "./projectFixture.js";
+import { readCorpusProcessingStatus } from "../src/embedding/projectCorpus.js";
+import { ManagedToolService } from "../src/tools/managedToolService.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as fs from "node:fs/promises";
@@ -73,5 +78,97 @@ test("disabled, untrusted and modified installations cannot publish a source", a
     await writeProjectCapabilities(root, { schemaVersion: 1, hosts: ["codex"], enabled: {}, pendingReload: false });
     assert.equal(await registerMedicalSource(root, options), undefined);
     await assert.rejects(fs.access(join(root, "sources")), { code: "ENOENT" });
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+async function initializedFixture() {
+  const result = await fixture();
+  await initializeTestProject(result.root);
+  await writeProjectCapabilities(result.root, { schemaVersion: 1, hosts: ["codex"], enabled: {
+    "medical.il-disability": { version: "1.0.0", enabledAt: new Date().toISOString() }
+  }, pendingReload: false });
+  return result;
+}
+
+test("system-only and mixed status distinguish source provenance without changing readiness", async () => {
+  const { root, options, bytes } = await initializedFixture();
+  try {
+    assert.equal((await readCorpusProcessingStatus(root)).userSources, 0);
+    const source = (await registerMedicalSource(root, options))!;
+    const status = await readCorpusProcessingStatus(root);
+    assert.equal(status.registeredSources, 1);
+    assert.equal(status.userSources, 0);
+    const service = new ManagedToolService(root, async () => {});
+    assert.equal((await service.sourceProcessingStatus(source)).sources[0]!.systemSource, true);
+    assert.match(await fs.readFile(join(root, ".editorlm/knowledge/corpus/CORPUS_MAP.md"), "utf8"), /System source: yes/);
+    const copy = "sources/copy.html";
+    await fs.writeFile(join(root, copy), bytes);
+    await processBasicTextSource(root, copy, options);
+    const mixed = await readCorpusProcessingStatus(root);
+    assert.equal(mixed.userSources, 1);
+    assert.equal(mixed.registeredSources, 2);
+    assert.equal(mixed.processedSources, status.processedSources);
+    assert.equal(mixed.embeddableSources, status.embeddableSources);
+    assert.ok((await readSourceRegistry(root)).sources[copy]!.managedSourceIdentity);
+    assert.equal((await service.sourceProcessingStatus(copy)).sources[0]!.systemSource, false);
+    await fs.writeFile(join(root, source), "Changed user content");
+    await processBasicTextSource(root, source, options);
+    assert.equal((await readCorpusProcessingStatus(root)).userSources, 2);
+    assert.equal((await service.sourceProcessingStatus(source)).sources[0]!.systemSource, false);
+    await fs.writeFile(join(root, source), bytes);
+    await processBasicTextSource(root, source, options);
+    assert.equal((await readCorpusProcessingStatus(root)).userSources, 1);
+    assert.equal((await service.sourceProcessingStatus(source)).sources[0]!.systemSource, true);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+for (const open of [false, true]) test(`moved schedule with project ${open ? "open" : "closed"} retains identity before startup restores system copy`, async () => {
+  const { root, options } = await initializedFixture();
+  try {
+    const source = (await registerMedicalSource(root, options))!;
+    const before = (await readSourceRegistry(root)).sources[source]!;
+    const moved = "sources/moved.html";
+    await fs.rename(join(root, source), join(root, moved));
+    if (open) await processWatchedSourceChanges(root, new Map([[source, "remove"], [moved, "upsert"]]),
+      { missingSince: new Map(), now: 1000, graceMs: 60_000 }, options);
+    await processExistingBasicTextSources(root, options);
+    await registerMedicalSource(root, options);
+    const registry = await readSourceRegistry(root);
+    assert.deepEqual(registry.unresolvedIdentities, {});
+    assert.equal(registry.sources[moved]!.sourceId, before.sourceId);
+    assert.deepEqual(registry.sources[moved]!.versions, before.versions);
+    assert.equal(isSystemSource(moved, registry.sources[moved]!), false);
+    assert.equal(isSystemSource(source, registry.sources[source]!), true);
+    assert.notEqual(registry.sources[source]!.sourceId, before.sourceId);
+    assert.equal((await readCorpusProcessingStatus(root)).userSources, 1);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+for (const open of [false, true]) test(`deleted schedule with project ${open ? "open" : "closed"} restores its original identity`, async () => {
+  const { root, options } = await initializedFixture();
+  try {
+    const source = (await registerMedicalSource(root, options))!;
+    const before = (await readSourceRegistry(root)).sources[source]!;
+    await fs.unlink(join(root, source));
+    if (open) {
+      const absence = { missingSince: new Map<string, number>(), now: 1000, graceMs: 60_000 };
+      await processWatchedSourceChanges(root, new Map([[source, "remove"]]), absence, options);
+      assert.ok((await readSourceRegistry(root)).sources[source]);
+      absence.now += 60_000;
+      await processWatchedSourceChanges(root, new Map(), absence, options);
+      const deleted = await readSourceRegistry(root);
+      assert.equal(deleted.sources[source], undefined);
+      assert.equal(deleted.deletedSources[before.sourceId]!.record.sourceId, before.sourceId);
+      assert.equal((await readCorpusProcessingStatus(root)).registeredSources, 0);
+      assert.equal((await readCorpusProcessingStatus(root)).userSources, 0);
+    }
+    await processExistingBasicTextSources(root, options);
+    await registerMedicalSource(root, options);
+    const registry = await readSourceRegistry(root);
+    assert.deepEqual(registry.unresolvedIdentities, {});
+    assert.equal(registry.sources[source]!.sourceId, before.sourceId);
+    assert.deepEqual(registry.sources[source]!.versions, before.versions);
+    assert.equal(isSystemSource(source, registry.sources[source]!), true);
+    assert.equal((await readCorpusProcessingStatus(root)).userSources, 0);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

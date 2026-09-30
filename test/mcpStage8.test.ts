@@ -190,6 +190,9 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.doesNotMatch(JSON.stringify(quoteTool), /require current complete sources|may refresh source readiness/);
   const projectTool = listed.result?.tools?.find(tool => tool.name === "editorlm_project_status");
   assert.match(JSON.stringify(projectTool), /processedSources counts completed sources; embeddableSources counts current usable canonical text/);
+  assert.match(JSON.stringify(projectTool), /registeredSources, processedSources and embeddableSources include system sources/);
+  assert.match(JSON.stringify(projectTool), /userSources counts registered non-system sources regardless of readiness/);
+  assert.match(JSON.stringify(projectTool), /deleted and unresolved unregistered sources are not counted/);
   const searchTool = listed.result?.tools?.find(tool => tool.name === "semantic_search_sources");
   assert.match(JSON.stringify(searchTool), /partialSources/);
   // Follow-up 05a: single-tool contracts restored from the trimmed tool guide live in the descriptions.

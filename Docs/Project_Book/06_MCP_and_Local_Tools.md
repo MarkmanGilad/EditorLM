@@ -54,6 +54,10 @@ Timeouts and output bounds (`ManagedToolService.run`): 15 minutes for `ocr-sourc
 
 ## MCP tool catalog
 
+System-source display is derived from `managedSourceIdentity` for `medical.il-disability`, a matching current registered hash, and the exact installed path `sources/regulations/DisabilityStatue.html` or `sources/regulations/DisabilityStatue-<sha256>.html`. The corpus map labels `System source: yes/no`; `editorlm_get_source_processing_status` exposes `systemSource` on registered sources. Copies elsewhere are user sources for display even when they carry the same content identity. This does not alter identity assignment, reconciliation or readiness.
+
+`editorlm_project_status.userSources` counts active registered sources not marked as system sources, including sources awaiting processing. Deleted records and unresolved files not yet registered are excluded. `registeredSources`, `processedSources` and `embeddableSources` retain their existing meanings and include system sources. A system-only project therefore has `userSources: 0` even when completion or embedding counts are positive. TypeScript and Python corpus rendering share the display contract; no stored classification or migration is involved.
+
 Every tool accepts an optional `workspace_root`. "Version" means the source version binding `{sourceId, versionId (v1, v2…), canonicalRevision, sourceSha256, canonicalTextSha256}` (`sourceVersionBindingProperties` in `server.ts`); it is copied from status, text reads or the review queue, never reconstructed.
 
 ### Capability and project state

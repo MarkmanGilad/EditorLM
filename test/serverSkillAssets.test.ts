@@ -116,7 +116,9 @@ test("Workflow 15 preserves the approved routing and every skill's cumulative wo
   const read = (relative: string) => readFile(join("gateway/skill-service", relative), "utf8");
   const workflow = (await read("workflow/WORKFLOW.md")).replace(/\r\n/g, "\n");
   assert.equal(workflow, (await readFile("Docs/Corrections/WORKFLOW_Proposed.md", "utf8")).replace(/\r\n/g, "\n"));
-  assert.equal((workflow.match(/\S+/g) ?? []).length, 527);
+  // The approved startup clarification adds six words to Workflow 15.
+  assert.equal((workflow.match(/\S+/g) ?? []).length, 533);
+  assert.match(workflow, /Once the user has added their own documents/);
   const steps = workflow.split("## Essential rules")[0]!;
   assert.match(steps, /embeds each source automatically[\s\S]*pending agent checks do not block it/);
   assert.match(steps, /If a source fails, report it and continue[\s\S]*without asking whether to proceed/);

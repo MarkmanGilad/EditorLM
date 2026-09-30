@@ -1,0 +1,208 @@
+[
+  {
+    "name": "installed",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "digest path",
+    "source": "sources/regulations/DisabilityStatue-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "copy",
+    "source": "sources/copy.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "different folder",
+    "source": "sources/other/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "wrong suffix",
+    "source": "sources/regulations/DisabilityStatue-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "path traversal",
+    "source": "sources/other/../regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "wrong case",
+    "source": "sources/regulations/disabilitystatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "missing identity",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "null identity",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": null
+    },
+    "expected": false
+  },
+  {
+    "name": "array identity",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": []
+    },
+    "expected": false
+  },
+  {
+    "name": "wrong package",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "other",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "missing version",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "empty package version",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "invalid digest",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "bad"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "changed source",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "sourceSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "missing hash",
+    "source": "sources/regulations/DisabilityStatue.html",
+    "record": {
+      "managedSourceIdentity": {
+        "packageId": "medical.il-disability",
+        "packageVersion": "1.0.0",
+        "sourceVersion": "1.0.0",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "expected": false
+  }
+]

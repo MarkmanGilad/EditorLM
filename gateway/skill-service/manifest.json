@@ -1,8 +1,8 @@
 {
-  "skillCatalogRevision": "179",
+  "skillCatalogRevision": "180",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
-    "version": "1.0.38",
+    "version": "1.0.39",
     "minimumClientVersion": "2.6.14"
   },
   "minimumClientVersion": "2.6.14",

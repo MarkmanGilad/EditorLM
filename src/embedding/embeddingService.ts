@@ -78,6 +78,7 @@ export class EditorLmEmbeddingService {
     initialized: true;
     pathCollisions: PathCollisionStatus[];
     registeredSources: number;
+    userSources: number;
     processedSources: number;
     corpusMappedSources: number;
     sourceProcessingComplete: boolean;
@@ -95,6 +96,7 @@ export class EditorLmEmbeddingService {
       initialized: true,
       pathCollisions: corpus.pathCollisions,
       registeredSources: corpus.registeredSources,
+      userSources: corpus.userSources,
       processedSources: corpus.processedSources,
       corpusMappedSources: corpus.corpusMappedSources,
       sourceProcessingComplete: corpus.sourceProcessingComplete,
