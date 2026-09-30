@@ -18,7 +18,7 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-Local candidate 2.6.14 implements Correction 15: automatic embedding of every usable current canonical source, independent of pending agent checks or per-source approvals; concise workflow and aligned skills. Catalog 179 / Workflow 1.0.38 require client 2.6.14 for the changed guidance. Local verification and remaining live-agent, packaging and deployment gates are recorded in the [implementation report](../Corrections/15_Implementation_Verification_HE.md). Service catalog 179 is live after automatic deployment of `4a4cb165`; matched 2.6.14 installers are built, but authenticated promotion and requested local cleanup remain blocked. Earlier release evidence remains in the history below.
+Released client 2.6.14 implements Correction 15: automatic embedding of every usable current canonical source, independent of pending agent checks or per-source approvals; concise workflow and aligned skills. Catalog 179 / Workflow 1.0.38 require client 2.6.14 for the changed guidance. Verification and remaining live-agent and native-platform limits are recorded in the [implementation report](../Corrections/15_Implementation_Verification_HE.md). Service catalog 179 is live after automatic deployment of `4a4cb165`; matched 2.6.14 installers are authenticated, verified and published privately; requested local cleanup remains policy-blocked. Earlier release evidence remains in the history below.
 
 Earlier Correction 10 shipped in client 2.5.17 (catalog 164, workflow 1.0.27), with evidence in [10B](../Archive/Corrections/10B_Implementation_Verification.md). Its internal-summary behavior is superseded; its historical evaluation remains unchanged.
 
@@ -26,7 +26,7 @@ Earlier client 2.5.3/catalog 162 acceptance is recorded in [07 verification](../
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.6.14; matched Windows/macOS/VSIX candidates built and checked; authenticated installer promotion pending |
+| Extension version | `package.json` = 2.6.14; matched Windows/macOS/VSIX set verified and published privately |
 | Managed skill catalog | Catalog 179, workflow 1.0.38, twelve cores and eight explicit references; changed guidance requires client 2.6.14 |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, source-acquisition, source-processing |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -687,3 +687,9 @@ The full release gate passed 956 tests, zero failures and one optional deployed-
 The packaged extension activated in isolated Windows VS Code and passed both the interrupted-Claude recovery scenario and the fresh-confirmation/no-apply-before-decision check. Version 2.6.13 was installed into the EditorLM profile, the actual project window was reloaded, and Try again reached the native consent dialog for the previously selected Claude Code, Codex and GitHub Copilot providers. The operation is `awaiting_confirmation` with no current error. The dialog was left open for the user; end-to-end setup is not yet complete. Native clean-machine Windows and macOS execution remain untested; macOS archive integrity and shared VSIX identity passed.
 
 The matched Windows/macOS/VSIX set passed authenticated promotion against catalog 177/dataset 1.0.1 and remote hash verification, and was published in the private [v2.6.13 release](https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.6.13). Receipt: `release/verified-2.6.13.json`, verified at `2026-09-29T17:33:31.655Z`. Local test logs/proof are under `.test-runtime/release-2613-*`. No manual service deployment, service-code change or consent-record mutation was performed. The previously blocked superseded-installer cleanup remains outstanding.
+
+### Released 2.6.14 — Automatic embedding and concise workflow
+
+Commit `4a4cb165` passed both CI workflows and deployed automatically to catalog 179 / Workflow 1.0.38. Local full tests passed 956 with four optional environment skips; the package build repeated the same result. Authenticated delivery verified the Workflow, all twelve skill bodies and eight unique references against Git. The [implementation report](../Corrections/15_Implementation_Verification_HE.md) records the final parameter-description fix, per-file word limits and evidence.
+
+The matched Windows/macOS/VSIX set is [published privately as v2.6.14](https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.6.14), with receipt `release/verified-2.6.14.json` at `2026-09-30T07:45:51.832Z`. VSIX activation, tokenizer/WASM, Windows EXE version, Mac archive integrity and shared VSIX identity passed; remote asset digests match. Native Mac execution and paid agent-behavior acceptance are not claimed. Existing signed capability packages remain unchanged; core envelopes come from the updated client. Requested deletion of superseded local installers remains blocked by automatic approval review, including a single explicit-file attempt after promotion.
