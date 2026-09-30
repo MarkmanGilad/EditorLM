@@ -186,6 +186,7 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   assert.deepEqual(statusTool?.inputSchema?.properties?.refresh, { type: "boolean", default: false });
   const quoteTool = listed.result?.tools?.find(tool => tool.name === "editorlm_quote_embedding");
   assert.match(JSON.stringify(quoteTool), /Pending reviews do not exclude usable text/);
+  assert.match(JSON.stringify(quoteTool?.inputSchema?.properties?.sources), /Omit to include all currently usable canonical sources/);
   assert.doesNotMatch(JSON.stringify(quoteTool), /require current complete sources|may refresh source readiness/);
   const projectTool = listed.result?.tools?.find(tool => tool.name === "editorlm_project_status");
   assert.match(JSON.stringify(projectTool), /processedSources counts completed sources; embeddableSources counts current usable canonical text/);
@@ -442,7 +443,7 @@ test("managed skills preserve the OCR recovery, later visual-review, and finaliz
   const finalize = await readFile("gateway/skill-service/skills/finalize/SKILL.md", "utf8");
   assert.match(sourceProcessing, /Do not resubmit a source that is queued or processing/);
   assert.match(sourceProcessing, /before proposing it, check whether a decision already exists/);
-  assert.match(sourceProcessing, /Use Embedding for its selected scope/);
+  assert.match(sourceProcessing, /Embedding and refresh run automatically for all usable canonical sources/);
   assert.doesNotMatch(resolveUnclear, /editorlm_get_source_unresolved_pages/);
   assert.match(resolveUnclear, /editorlm_get_source_review_queue/);
   assert.match(resolveUnclear, /unresolved/);

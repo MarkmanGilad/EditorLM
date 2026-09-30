@@ -30,9 +30,9 @@ test("Mac candidate declarations resolve both providers on both architectures wi
     assert.equal(releases.length, 5);
     const medical = releases.find(release => release.id === "medical.il-disability")!;
     assert.deepEqual(medical.targets, [{ os: "win32", arch: "x64" }]);
-    assert.equal(medical.minimumClientVersion, "2.6.9", "Older Windows clients must not select a release whose exact core is too new");
+    assert.equal(medical.minimumClientVersion, "2.6.14", "Older Windows clients must not select a release whose exact core is too new");
     for (const arch of ["arm64", "x64"] as const) {
-      const target = { os: "darwin", arch, clientVersion: "2.6.9" } as const;
+      const target = { os: "darwin", arch, clientVersion: "2.6.14" } as const;
       for (const host of ["codex", "claude-code"]) {
         const requested = [{ id: `provider.${host}`, version: "2.3.0" }];
         const plan = resolveCapabilityReleases(requested, releases, target);
@@ -44,7 +44,7 @@ test("Mac candidate declarations resolve both providers on both architectures wi
       assert.throws(() => resolveCapabilityReleases([{ id: medical.id, version: medical.version }], releases, target), /capability_platform_incompatible/);
     }
     assert.equal(resolveCapabilityReleases(releases.map(({ id, version }) => ({ id, version })), releases,
-      { os: "win32", arch: "x64", clientVersion: "2.6.9" }).length, 5);
+      { os: "win32", arch: "x64", clientVersion: "2.6.14" }).length, 5);
     // Exercise the real server's newest-compatible selection as well as the
     // client's exact dependency resolver. A widened core must not strand old clients.
     const key = generateKeyPairSync("ed25519");
@@ -57,13 +57,13 @@ sys.path.insert(0,sys.argv[1])
 from capability_resolution import resolve_releases
 rows=json.load(sys.stdin)
 ids=['editorlm.core','provider.codex','provider.claude-code','medical.il-disability']
-for client,expected in [('2.5.20','2.2.0'),('2.6.9','2.3.0')]:
+for client,expected in [('2.5.20','2.2.0'),('2.6.14','2.3.0')]:
  result=resolve_releases(rows,[{'id':i} for i in ids],client,'win32','x64')
  assert len(result['releases'])==4 and all(r['version']==expected for r in result['releases'])
 for arch in ['arm64','x64']:
- result=resolve_releases(rows,[{'id':i} for i in ids[:3]],'2.6.9','darwin',arch)
+ result=resolve_releases(rows,[{'id':i} for i in ids[:3]],'2.6.14','darwin',arch)
  assert len(result['releases'])==3 and all(r['version']=='2.3.0' for r in result['releases'])
- try: resolve_releases(rows,[{'id':'medical.il-disability'}],'2.6.9','darwin',arch)
+ try: resolve_releases(rows,[{'id':'medical.il-disability'}],'2.6.14','darwin',arch)
  except ValueError as error: assert str(error)=='capability_release_unavailable'
  else: raise AssertionError('Mac medical release unexpectedly offered')
 `, resolve("gateway/skill-service")], { input: JSON.stringify(rows), encoding: "utf8", windowsHide: true, timeout: 10_000 });
@@ -82,7 +82,7 @@ test("signed Mac candidates complete isolated setup for each host selection; inc
       envelope: signRelease(Buffer.from(JSON.stringify(release)), key.privateKey.export({ type: "pkcs8", format: "pem" })).envelope as SignedCapabilityRelease }));
     const keys = new Map([["test-key", key.publicKey.export({ type: "spki", format: "pem" }).toString()]]);
     for (const arch of ["arm64", "x64"] as const) {
-      const target = { os: "darwin", arch, clientVersion: "2.6.9" } as const;
+      const target = { os: "darwin", arch, clientVersion: "2.6.14" } as const;
       const gateway = new CapabilityGatewayClient({ serviceUrl: "https://skills.example.invalid", target, trustedKeys: keys,
         sessionProvider: { getActiveAccessToken: async () => "test-token" },
         fetchImplementation: async (url, init) => {

@@ -84,7 +84,7 @@ EditorLM's advantage is therefore not merely privacy. Local files make large, ev
 
 A lawyer places eighty judgments under `sources/`. EditorLM registers them and extracts their text locally while the lawyer is still copying files. The lawyer asks the agent to prepare a response to a pending motion, stating the position to defend and the audience.
 
-The lawyer says: *"Prepare a plan for a response to the motion; do not draft yet."* The agent proposes the smallest useful set of judgments to complete, the lawyer approves, the agent reviews the doubtful scanned pages, records a concise description of each judgment, and proposes which sources to embed. The lawyer approves the embedding scope; from then on those judgments stay indexed automatically when they change. The agent writes `work/response.PLAN.md`.
+The lawyer says: *"Prepare a plan for a response to the motion; do not draft yet."* The agent proposes the smallest useful set of judgments to complete, the lawyer approves, the agent reviews the doubtful scanned pages, records a concise description of each judgment, while EditorLM automatically embeds all usable canonical sources and refreshes corrected text, independently of those checks. The agent writes `work/response.PLAN.md`.
 
 The lawyer says: *"Plan section 4 paragraph by paragraph and identify the sources."* The plan gains paragraphs 21–24, each naming the judgments and passages that support it. Only then does the lawyer ask for a draft. The draft cites exact source locations; Review and Verify checks each cited passage against the original; Finalize produces the Word file under `work/`, with a rendered visual check of every page. Every intermediate artifact was a file the lawyer could read, edit and commit before the next step.
 
@@ -99,7 +99,7 @@ A project passes through named states. They are not a forced linear sequence: th
 | EditorLM account active | Passwordless e-mail sign-in completed; the free grant of 2,000,000 embedding tokens is posted. |
 | Initialized project | The layout, native skill envelopes, host routers, managed tools and hidden state exist. |
 | Sources ready | Supported files under `sources/` are registered and their canonical text is extracted locally. |
-| Processed source scope | The agent completed the approved completion scope; the user selected an embedding scope. |
+| Processed source scope | The agent completed the approved checks; all usable canonical sources are embedded automatically under installation consent. |
 | Research and writing | Evidence review, plan, draft, review and verify, finalize. |
 
 Responsibilities are split deliberately:

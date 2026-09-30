@@ -7,7 +7,7 @@ description: Use the authoritative, generated Corpus Map to navigate registered 
 
 ## Related guidance
 
-Load the declared `shared.source-references` before original-link lookup or cited findings; ordinary corpus navigation or state inspection does not require it. Workflow owns the question-answering procedure.
+Load the declared `shared.source-references` before original-link lookup or cited findings; ordinary corpus navigation or state inspection does not require it. Answer source questions in chat. Only on request, save the question, findings, links and open points in `work/<NAME>.md`.
 
 ## Purpose and required rules
 

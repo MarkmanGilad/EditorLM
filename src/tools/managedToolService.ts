@@ -27,7 +27,7 @@ import * as path from "node:path";
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
 import { collectSourceInventory, readSourcePathCollisions, pathCollisionStatus } from "../sources/sourceDiscovery.js";
 import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
-import { loadEmbeddableSources } from "../embedding/projectCorpus.js";
+import { selectEmbeddableSources, type SearchSourceExclusion } from "../embedding/projectCorpus.js";
 import { chunkApprovedScope, checkedEmbeddingSourceScopes } from "../embedding/scopedChunks.js";
 import { evidenceSelectionError, evidencePdfDiagnostic } from "./evidenceSelection.js";
 import { workDocumentPaths } from "../core/workDocumentPaths.js";
@@ -640,12 +640,13 @@ export class ManagedToolService {
     return withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot));
   }
 
-  async estimateEmbeddingTokens(sourcePaths?: string[], sourceScopes?: unknown): Promise<{ sourcePaths: string[]; chunkCount: number; inputTokens: number }> {
+  async estimateEmbeddingTokens(sourcePaths?: string[], sourceScopes?: unknown): Promise<{ sourcePaths: string[]; excludedSources: SearchSourceExclusion[]; chunkCount: number; inputTokens: number }> {
     const scopes = checkedEmbeddingSourceScopes(sourceScopes, sourcePaths);
-    const sources = await loadEmbeddableSources(this.projectRoot, sourcePaths);
+    const { sources, excluded } = await selectEmbeddableSources(this.projectRoot, sourcePaths);
     const chunks = sources.flatMap((source) => chunkApprovedScope(source, scopes?.[source.relativePath] ?? { kind: "whole_source" }));
     return {
       sourcePaths: sources.map((source) => source.relativePath),
+      excludedSources: excluded,
       chunkCount: chunks.length,
       inputTokens: chunks.reduce((total, chunk) => total + chunk.inputTokens, 0),
     };

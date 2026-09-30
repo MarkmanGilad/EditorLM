@@ -13,7 +13,7 @@ Write the document as Markdown at `work/<document-id>.md` with a descriptive nam
 
 - New document without a planning decision: offer planning and wait. Only "write now" or "without a plan" skips it.
 - Give any readiness warning in the same message.
-- Create a plan only on request or acceptance.
+- Create a plan only on request or acceptance. Without a written plan, clarify material unresolved writing decisions in conversation.
 
 - If planning is requested or accepted, load `editorlm-plan`, create the plan, and ask for review. If the user explicitly waives review, continue requested writing.
 - If planning is declined, or the user asks to write now or without a plan, continue the requested document directly. Do not load Plan or create a plan file, substitute outline, or hidden working plan. Do not ask again after a decision to skip planning.
@@ -21,7 +21,7 @@ Write the document as Markdown at `work/<document-id>.md` with a descriptive nam
 
 ## Find supporting material
 
-- Before writing or revising, check `editorlm_project_status` or `editorlm_get_source_processing_status` for the relevant sources, including any plan's per-section sources, and apply Workflow's Writing readiness rule. Unfinished conversion, required completion/reviews or embedding requires a warning and a pause unless the user explicitly instructed writing despite it. Without that override, do not begin even the supported sections.
+- Before writing or revising, check `editorlm_project_status` or `editorlm_get_source_processing_status` for relevant sources, including a plan’s per-section sources. Apply Workflow step 4 and its Wait for conversion rule.
 - Read a starter or example from `sources/` only when the user chose it; preserve the requested structure and style, and never copy its content or cite it as evidence.
 - Load `editorlm-corpus`. Use the registered sources and descriptions in `.editorlm/knowledge/corpus/CORPUS_MAP.md` to locate relevant canonical passages through the managed source tools.
 - Read what the requested part needs, not every source.

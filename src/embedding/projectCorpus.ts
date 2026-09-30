@@ -67,31 +67,30 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
   });
 }
 
-export async function loadEmbeddableSources(projectRoot: string, requestedPaths?: readonly string[]): Promise<EmbeddableSource[]> {
+/** Default scope includes all usable canonical sources, independently of completion. */
+export async function selectEmbeddableSources(projectRoot: string, requestedPaths?: readonly string[]) {
   return withProjectPathCache(async () => {
-  const root = path.resolve(projectRoot);
-  const layoutVersion = await readProjectLayoutVersion(root);
-  await assertInitializedProject(root);
-  const registry = await readSourceRegistry(root);
-  const available = validatedRegistryPaths(registry, layoutVersion);
-  if (requestedPaths === undefined && (await Promise.all(available.map(async source => (await inspectSourceReadiness(root, source, registry.sources[source]!)).complete))).some(ready => !ready)) {
-    throw new Error("Name an explicit processed-source scope while corpus Source Processing is incomplete.");
-  }
-  const selected = requestedPaths === undefined ? available
-    : [...new Set(requestedPaths.map(value => validateSourcePath(value, layoutVersion)))].sort();
-  if (!selected.length) throw new Error("No registered sources were selected.");
-  const sources: EmbeddableSource[] = [];
-  for (const relativePath of selected) {
-    const record = registry.sources[relativePath];
-    if (!record) {
-      throw new Error(`Source is not registered: ${relativePath}`);
+    const root = path.resolve(projectRoot);
+    await assertInitializedProject(root);
+    const layout = await readProjectLayoutVersion(root);
+    if (requestedPaths === undefined) {
+      const registry = await readSourceRegistry(root);
+      return loadSearchSources(root, validatedRegistryPaths(registry, layout));
     }
-  }
-  // One post-reconciliation snapshot for the selected scope, not one registry read per source.
-  const reconciledRegistry = await readSourceRegistry(root);
-  for (const relativePath of selected) sources.push(await loadEmbeddableSourceRecord(root, relativePath, reconciledRegistry.sources[relativePath]));
-  return sources;
+    const selected = [...new Set(requestedPaths.map(value => validateSourcePath(value, layout)))].sort();
+    if (!selected.length) throw new Error("No registered sources were selected.");
+    const registry = await readSourceRegistry(root);
+    const sources: EmbeddableSource[] = [];
+    for (const source of selected) {
+      if (registry.unresolvedIdentities[source]) throw new SourceReadinessError("Source identity needs resolution.");
+      sources.push(await loadEmbeddableSourceRecord(root, source, registry.sources[source]));
+    }
+    return { sources, excluded: [] as SearchSourceExclusion[], requestedSourcePaths: selected };
   });
+}
+
+export async function loadEmbeddableSources(projectRoot: string, requestedPaths?: readonly string[]): Promise<EmbeddableSource[]> {
+  return (await selectEmbeddableSources(projectRoot, requestedPaths)).sources;
 }
 
 class SourceReadinessError extends Error {}
@@ -148,6 +147,7 @@ export async function loadSearchSources(projectRoot: string, requestedPaths: rea
   for (const sourcePath of selected) {
     const record = registry.sources[sourcePath];
     if (!record) { excluded.push({ sourcePath, reason: "unregistered" }); continue; }
+    if (registry.unresolvedIdentities[sourcePath]) { excluded.push({ sourcePath, reason: "not_ready" }); continue; }
     try {
       const source = await loadEmbeddableSourceRecord(root, sourcePath, record);
       sources.push(source);

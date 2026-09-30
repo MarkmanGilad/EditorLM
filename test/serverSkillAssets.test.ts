@@ -92,6 +92,12 @@ test("approved production cores and references have one canonical file and no au
       const name = Object.keys(manifest.skills).find(name => manifest.skills[name].directory === relative.split("/")[1])!;
       body = body.replace(/^name: .+$/m, `name: ${name}`);
     }
+    const workflow15 = JSON.parse(await readFile("test/fixtures/workflow15Guidance.json", "utf8"));
+    for (const change of workflow15.filter((item: { file: string }) => item.file === relative)) {
+      assert.equal(body, change.before, relative);
+      body = change.after;
+      if (relative.startsWith("skills/")) assert.ok((body.match(/\S+/g) ?? []).length <= change.baselineWords + 25, relative);
+    }
     return body;
   };
   assert.equal((await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8")).replace(/\r\n/g, "\n"), await expectedBody("workflow/WORKFLOW.md"));
@@ -103,6 +109,40 @@ test("approved production cores and references have one canonical file and no au
   }
   for (const entry of Object.values(manifest.references) as any[]) {
     assert.equal((await readFile(join("gateway/skill-service", entry.file), "utf8")).replace(/\r\n/g, "\n"), await expectedBody(entry.file));
+  }
+});
+
+test("Workflow 15 preserves the approved routing and every skill's cumulative word limit", async () => {
+  const read = (relative: string) => readFile(join("gateway/skill-service", relative), "utf8");
+  const workflow = (await read("workflow/WORKFLOW.md")).replace(/\r\n/g, "\n");
+  assert.equal(workflow, (await readFile("Docs/Corrections/WORKFLOW_Proposed.md", "utf8")).replace(/\r\n/g, "\n"));
+  assert.equal((workflow.match(/\S+/g) ?? []).length, 527);
+  const steps = workflow.split("## Essential rules")[0]!;
+  assert.match(steps, /embeds each source automatically[\s\S]*pending agent checks do not block it/);
+  assert.match(steps, /If a source fails, report it and continue[\s\S]*without asking whether to proceed/);
+  assert.match(steps, /Write before preparation finishes only on a direct request/);
+  const rules = workflow.split("## Essential rules")[1]!;
+  assert.match(rules, /For every source-based task, including questions, wait[\s\S]*do not read or render the original to bypass it/);
+  assert.match(rules, /Source questions[\s\S]*editorlm-corpus/);
+  assert.match(steps, /5\. \*\*Offer relevant specialized skills[\s\S]*installed capabilities[\s\S]*descriptions[\s\S]*6\. \*\*Agree on the document/);
+  assert.doesNotMatch(steps, /medical\.il-disability|editorlm-medical-/);
+  const draft = await read("skills/draft/SKILL.md");
+  assert.match(draft, /## Find supporting material/);
+  assert.match(draft, /Apply Workflow step 4 and its Wait for conversion rule/);
+  for (const skill of ["plan", "medical-committee-argument"]) {
+    const body = await read(`skills/${skill}/SKILL.md`);
+    assert.match(body, /Load `editorlm-draft`/);
+    assert.match(body, /Find supporting material/);
+    assert.match(body, /without starting/);
+  }
+  for (const skill of ["plan", "evidence-assessment"]) assert.match(await read(`skills/${skill}/SKILL.md`), /editorlm_open_project_file/);
+  const baselines: Record<string, number> = { embedding: 465, "source-processing": 688, draft: 727, plan: 279,
+    "medical-committee-argument": 317, "medical-evidence-classification": 1001, corpus: 506,
+    "document-review": 372, "evidence-assessment": 336, finalize: 389 };
+  for (const [skill, baseline] of Object.entries(baselines)) {
+    const body = await read(`skills/${skill}/SKILL.md`);
+    assert.ok((body.match(/\S+/g) ?? []).length <= baseline + 25, skill);
+    assert.doesNotMatch(body, /Workflow's ordered choices|Workflow's evidence-use rule|workflow's shared scope rule|Workflow's Writing readiness rule/);
   }
 });
 

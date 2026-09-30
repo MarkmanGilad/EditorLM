@@ -1,6 +1,7 @@
+import { loadSearchSources } from "./projectCorpus.js";
 import { readSourceRegistry } from "../sources/sourceRegistry.js";
 import { reconcileChunkerVersion } from "./chunkerMaintenance.js";
-import { maintenanceApprovals, sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
+import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
 
 /** Coalesces local publication/account events. No polling or second job store. */
 export class SourceEmbeddingMaintenance {
@@ -27,9 +28,8 @@ export class SourceEmbeddingMaintenance {
         const lifecycle = record as SourceLifecycle, version = lifecycle.versions[lifecycle.currentVersion]!;
         if (registry.unresolvedIdentities[source] || version.domains.embedding.status !== "pending" || !version.canonicalTextSha256
           || lifecycle.activeOperations?.embedding) continue;
-        const approvals = maintenanceApprovals(lifecycle, registry.approvals, "embedding");
-        if (!approvals.length) continue;
-        const key = JSON.stringify([sourceRevision(lifecycle), approvals, this.accountEpoch]);
+        if (!(await loadSearchSources(this.root, [source])).sources.length) continue;
+        const key = JSON.stringify([sourceRevision(lifecycle), this.accountEpoch]);
         if (this.attempted.get(lifecycle.sourceId) === key) continue;
         if (!await this.canRun()) break;
         this.attempted.set(lifecycle.sourceId, key);

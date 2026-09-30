@@ -18,7 +18,7 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-Local candidate 2.6.10 implements Corrections 13 and 14: three source domains, mandatory descriptions, no internal source-summary lifecycle or project-direction stage, twelve managed cores, and complete per-document medical classification. Catalog 177 / Workflow 1.0.37 require client 2.6.9. The full release gate, matched candidate packaging and bounded live Codex acceptance passed; one Correction 13 citation-precision finding and untested native-platform/production gates are disclosed in the [combined verification](../Corrections/14_Implementation_Verification_HE.md). Production deployment and existing-project conversion were not performed.
+Local candidate 2.6.14 implements Correction 15: automatic embedding of every usable current canonical source, independent of pending agent checks or per-source approvals; concise workflow and aligned skills. Catalog 179 / Workflow 1.0.38 require client 2.6.14 for the changed guidance. Local verification and remaining live-agent, packaging and deployment gates are recorded in the [implementation report](../Corrections/15_Implementation_Verification_HE.md). Earlier release evidence remains in the history below.
 
 Earlier Correction 10 shipped in client 2.5.17 (catalog 164, workflow 1.0.27), with evidence in [10B](../Archive/Corrections/10B_Implementation_Verification.md). Its internal-summary behavior is superseded; its historical evaluation remains unchanged.
 
@@ -26,8 +26,8 @@ Earlier client 2.5.3/catalog 162 acceptance is recorded in [07 verification](../
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.6.10; matched Windows/macOS/VSIX candidates built, production promotion pending |
-| Managed skill catalog | Catalog 177, workflow 1.0.37, twelve cores and eight explicit references; minimum client 2.6.9; Tool Guide retired |
+| Extension version | `package.json` = 2.6.14; local source candidate, no installer set built for this change |
+| Managed skill catalog | Catalog 179, workflow 1.0.38, twelve cores and eight explicit references; changed guidance requires client 2.6.14 |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, source-acquisition, source-processing |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |

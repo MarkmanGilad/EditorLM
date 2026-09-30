@@ -93,6 +93,13 @@ class SkillStoreTests(unittest.TestCase):
                 before = "If unspecified, ask for DOCX, PPTX, PDF or HTML."
                 self.assertEqual(body.count(before), 1, relative)
                 body = body.replace(before, "Offer Word (DOCX), PDF, PowerPoint (PPTX) or HTML and ask which format the user wants, unless already specified. For another requested format, check how it can be produced.")
+            workflow15 = json.loads((ROOT.parents[1] / "test/fixtures/workflow15Guidance.json").read_text(encoding="utf-8"))
+            for change in workflow15:
+                if change["file"] == relative:
+                    self.assertEqual(body, change["before"], relative)
+                    body = change["after"]
+                    if relative.startswith("skills/"):
+                        self.assertLessEqual(len(body.split()), change["baselineWords"] + 25, relative)
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"
@@ -169,7 +176,7 @@ class SkillStoreTests(unittest.TestCase):
         for name, record in self.store.manifest["skills"].items():
             relative = f"{record['directory']}/SKILL.md"
             expected = (self.proposal / "bootstrap/skills" / relative).read_text(encoding="utf-8")
-            if record['directory'] in ('evidence-assessment', 'source-processing', 'medical-evidence-classification', 'medical-committee-argument'):
+            if record['directory'] in ('embedding', 'evidence-assessment', 'source-processing', 'medical-evidence-classification', 'medical-committee-argument'):
                 description = re.search(r'^description: .+$', self.store.load(name).body, re.M)[0]
                 expected = re.sub(r'^description: .+$', lambda match: description, expected, flags=re.M)
             self.assertEqual((shell / "skills/stubs" / relative).read_text(encoding="utf-8"), expected)

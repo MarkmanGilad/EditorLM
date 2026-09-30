@@ -7,7 +7,7 @@ description: Organize a selected medical source scope by user-chosen topics into
 
 ## 1. Purpose and outputs
 
-Offer medical-file organization only when `medical.il-disability` is listed under Installed project capabilities in `.editorlm/PROJECT_MAP.md`, as the last option in Workflow's ordered choices.
+Offer medical-file organization only when `medical.il-disability` is listed under Installed project capabilities in `.editorlm/PROJECT_MAP.md`, following Workflow step 5.
 
 1. the configured `Medical evidence` path — the **classification document**: every clinical document in the selected scope sorted under the user's chosen topics, with clickable contents and a separate chronological summary of each document.
 2. the configured `Medical summary` path — the **integrated summary document**, created when the user selects it through §7.
@@ -80,4 +80,4 @@ A document that belongs to several topics is listed under each of them, each ent
 
 - When the user selects an integrated medical summary, create or update the configured `Medical summary` path within that scope. Reuse a matching existing approval. An explicit request may use evidence already checked while other classification work remains incomplete.
 - Before creating or updating it, load `medical.topic-summary`; it holds the summary document's structure and rules. When the request or plan includes statutory assessment, also load the declared `medical.regulation-matching` reference before provision matching or dependency checks.
-- After completing the selected output, continue already requested work or offer the next useful action through Workflow's ordered choices.
+- After completing the selected output, continue already requested work or offer the next useful action through Workflow steps 5–6.

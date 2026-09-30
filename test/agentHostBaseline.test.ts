@@ -108,6 +108,23 @@ test("agent-host baseline preserves exact MCP results and generated asset bytes"
     await writeFile(fixture, JSON.stringify(first, null, 2) + "\n", { flag: "wx" });
   } else {
     const expected = JSON.parse(await readFile(fixture, "utf8"));
+    // Preserve the historical capture; apply only Workflow 15's discovery descriptions.
+    const amendments = JSON.parse(await readFile("test/fixtures/workflow15Guidance.json", "utf8"));
+    for (const assets of expected.assets as Record<string, string>[]) {
+      let manifest = Buffer.from(assets[".editorlm/state/managed-skill-stubs.json"]!, "base64").toString();
+      for (const name of ["embedding", "evidence-assessment"]) {
+        const change = amendments.find((item: { file: string }) => item.file === `skills/${name}/SKILL.md`);
+        const before = /^description:.*$/m.exec(change.before)![0], after = /^description:.*$/m.exec(change.after)![0];
+        for (const file of Object.keys(assets).filter(file => file.endsWith(`/editorlm-${name}/SKILL.md`))) {
+          const body = Buffer.from(assets[file]!, "base64").toString();
+          assert.ok(body.includes(before));
+          const updated = body.replace(before, after);
+          manifest = manifest.replace(createHash("sha256").update(body).digest("hex"), createHash("sha256").update(updated).digest("hex"));
+          assets[file] = Buffer.from(updated).toString("base64");
+        }
+      }
+      assets[".editorlm/state/managed-skill-stubs.json"] = Buffer.from(manifest).toString("base64");
+    }
     assert.deepEqual(first, expected);
   }
 });

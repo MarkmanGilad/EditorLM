@@ -168,7 +168,7 @@ def _fresh_version(source_sha256):
                 locationMapSha256=None, locationsSha256=None, domains={
                     'extraction': _state('pending'),
                     'completion': _state('pending', 'Completion needs have not been assessed.'),
-                    'embedding': _state('pending', 'Awaiting an approved source scope.')})
+                    'embedding': _state('pending', 'Awaiting usable canonical text.')})
 
 
 def create_source_lifecycle(source_sha256, source_id=None):

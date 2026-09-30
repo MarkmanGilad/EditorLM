@@ -881,7 +881,7 @@ test("ordinary status exposes maintained completion work and exact approval look
 });
 
 
-test("expanded continuing embedding approval reopens a finished domain but duplicates do not", async () => {
+test("source approval records never reopen a finished automatic embedding", async () => {
   const root = await fixture();
   try {
     const approve = async (id: string, locations: string[]) => {
@@ -900,7 +900,7 @@ test("expanded continuing embedding approval reopens a finished domain but dupli
     assert.equal(record.versions[record.currentVersion]!.domains.embedding.status, "finished");
     await approve("expanded", ["block[1]", "block[2]"]);
     record = (await readSourceRegistry(root)).sources[source]!;
-    assert.equal(record.versions[record.currentVersion]!.domains.embedding.status, "pending");
+    assert.equal(record.versions[record.currentVersion]!.domains.embedding.status, "finished");
     registry = await readSourceRegistry(root);
     registry.sources[source]!.versions[record.currentVersion]!.domains.embedding = { status: "finished", note: "Expanded scope indexed." };
     await saveSourceRegistry(root, registry, { reconcileProcessing: false });

@@ -10,7 +10,7 @@
 - [5. Source Processing with the agent](#5-source-processing-with-the-agent)
 - [6. Review queue and user completion](#6-review-queue-and-user-completion)
 - [7. Corpus navigation and medical documents](#7-corpus-navigation-and-medical-documents)
-- [8. Embedding approval and scope](#8-embedding-approval-and-scope)
+- [8. Automatic embedding](#8-automatic-embedding)
 - [9. Evidence review](#9-evidence-review)
 - [10. Plan, draft, review and verify, finalize](#10-plan-draft-review-and-verify-finalize)
 - [11. Delivery](#11-delivery)
@@ -28,19 +28,18 @@ Install and sign in
   -> add sources under sources/
        -> automatic registration
        -> automatic local extraction / OCR
-       -> canonical text published (usable at once; doubtful pages flagged)
+       -> canonical text published -> automatic embedding and refresh (independent of agent checks)
   -> approve a completion scope (agent reviews flagged pages, corrects, describes)
   -> complete unreadable pages when asked
-  -> approve an embedding scope (kept current automatically)
-  -> choose output: document; medical file if installed
-  -> review evidence gaps
+  -> offer relevant specialized skills from installed capabilities; clarify document if requested
+  -> assess evidence gaps only if requested
   -> plan (optional; only with explicit planning approval)
   -> draft
   -> review and verify
   -> finalize and visually inspect
 ```
 
-The order is recommended. Before a new Draft or medical argument without a planning decision, the agent offers planning once and waits unless the user asked to write now or without a plan. Any source-readiness warning is included in the same response. A plan is created only on request or acceptance, and approval to create it is separate from approval of its content. A direct request for a later action otherwise proceeds after a brief note about a material omitted recommendation. Two things run without the agent at all: local registration and extraction of every supported source, and refresh of an embedding scope the user has already selected. Everything that needs judgement or agent tokens waits for a recorded user decision and happens in an agent conversation.
+The order is recommended. Before a new Draft or medical argument without a planning decision, the agent offers planning once and waits unless the user asked to write now or without a plan. Any source-readiness warning is included in the same response. A plan is created only on request or acceptance, and approval to create it is separate from approval of its content. A direct request for a later action otherwise proceeds after a brief note about a material omitted recommendation. Two things run without the agent at all: local registration and extraction of every supported source, and embedding and refresh of all usable canonical sources. Everything that needs judgement or agent tokens waits for a recorded user decision and happens in an agent conversation.
 
 ## 1. Install and sign in
 
@@ -102,7 +101,7 @@ The user copies original files into `sources/` with Windows or VS Code, at any d
 
 **Usable unreviewed text.** As soon as current canonical text exists, the source can be read, quoted, summarized, embedded (within a selected scope) and searched, with the pending reviews reported alongside every result. This is the single readiness rule used by every tool. A changed original, a broken fingerprint or an invalid map blocks; a pending review does not.
 
-**Three domains per source version.** Every version carries `extraction`, `completion` and `embedding`, each `not_required`, `pending`, `processing`, `finished` or `failed` with a short note. After automatic intake a typical scanned PDF shows extraction `finished`, completion `pending` with the count of pages and images to review, embedding `pending` awaiting a selected scope. The corpus map at `.editorlm/knowledge/corpus/CORPUS_MAP.md` is regenerated after every saved registry change.
+**Three domains per source version.** Every version carries `extraction`, `completion` and `embedding`, each `not_required`, `pending`, `processing`, `finished` or `failed` with a short note. After automatic intake a typical scanned PDF shows extraction `finished`, completion `pending` with the count of pages and images to review, embedding `pending` awaiting usable canonical text or automatic indexing. The corpus map at `.editorlm/knowledge/corpus/CORPUS_MAP.md` is regenerated after every saved registry change.
 
 **Renames, moves, replacements and deletions.** A file moved or renamed anywhere under `sources/` keeps its identity, version, approvals and index rows when its bytes match uniquely. A file deleted and recreated within one minute is a content update. A source missing longer than that moves to the deleted list and becomes ineligible for search and opening from the moment it is missing; a later file with the same name but different content is a new identity. When several candidates match, or content changed after a committed deletion, the source is held as an unresolved identity—no inherited permissions, no extraction, no search—until the user decides through the agent. An extra copy of an existing source is a separate identity; the corpus map marks it `Duplicate of:`. Links in working documents identify document, version and location, so a deleted source reports itself as deleted and a superseded version offers the current document instead of silently opening the wrong page.
 
@@ -133,27 +132,27 @@ Source Processing records a concise, nonblank description; completion requires i
 
 Selected medical classification creates the configured `Medical evidence` document with separate document entries under the approved topics. The integrated `Medical summary` is created only when selected, under `medical.topic-summary`. No additional internal documents are generated. All other requested writing follows the ordinary `work/` document route.
 
-## 8. Embedding approval and scope
+## 8. Automatic embedding
 
-Nothing is embedded merely because a file was added or a source finished. Embedding needs a **user-selected scope**. The agent (`editorlm-embedding`) proposes exact source paths—or page/location ranges within a source—with usable canonical text; the user selects; the selection is recorded as a continuing approval before the first execution. Installation consent authorizes the service calls, not the selection of every source. Current canonical text is eligible before review completion, including unreviewed OCR; embedding never makes a source complete or closes a review.
+EditorLM automatically embeds every registered source with current usable canonical text and valid locations, including new and corrected sources. Installation consent authorizes these calls without a per-source approval. Pending OCR or visual checks do not block indexing; embedding never completes or verifies those checks. The embedding skill checks readiness and resolves blockers rather than creating competing requests.
 
-Once a scope is selected, local **embedding maintenance** owns it: it quotes the changed input internally, sends only chunk text through the embedding gateway, stores 3,072-dimensional vectors in `.editorlm/index.sqlite`, reuses vectors for unchanged text, and refreshes automatically whenever an approved source publishes a new canonical revision—without a new proposal or approval. When the token balance is exhausted the domain waits with the note "Waiting for budget." and resumes when credit returns; it never buys budget or asks again. A scope explicitly limited to one execution is run manually through `editorlm_quote_embedding` and `editorlm_embed_sources`. A bounded scope after a content change waits for the agent's remapping proposal (§6).
+Local **embedding maintenance** quotes changed input internally, sends chunk text through the gateway, stores 3,072-dimensional vectors in `.editorlm/index.sqlite`, reuses unchanged inputs and refreshes on canonical publication. Insufficient allowance leaves embedding pending with "Waiting for budget."; account changes resume it without purchasing or another approval. Default quotes and estimates include all eligible sources in a partial corpus and report excluded paths and reasons. Explicit paths and location boundaries remain technical tool options, not user permission records.
 
 Semantic search (`semantic_search_sources`) sends one focused query for embedding, ranks candidates locally and returns compact pointers with version, exact location and review state. It reports partial coverage explicitly (`partialSources`: approved locations only, or missing current chunks) and excluded sources with reasons. Results are navigation, never proof; support claims from the current source passage under the evidence-use rule.
 
-When the next output is open, recommend one or more suitable choices in this order: create the requested document, or organize a medical file only if the project has the installed medical capability. The user may select several outputs. A clear request goes directly to its route; do not repeat an already resolved menu.
+Before clarifying a document request, inspect installed capability IDs in `.editorlm/PROJECT_MAP.md` and offer relevant specialized skills using their available descriptions. A medical-file route is one example, not a fixed menu. Follow a clear request directly; do not force document creation on another selected route.
 
 ## 9. Evidence review
 
-Evidence Assessment (`editorlm-evidence-assessment`) identifies material gaps, contradictions and uncertainty before planning or writing. It checks originals, registration metadata for unprocessed candidates, and the complete review queue for the assessed scope using `item_type: all`, `status: all` and all pages of results. Pending or deferred review is not itself a missing piece of evidence; preserve prior decisions and assess whether uncertainty materially affects the requested conclusion.
+Evidence Assessment (`editorlm-evidence-assessment`) provides a separate assessment of material gaps, contradictions and uncertainty when requested. Material gaps otherwise surface during writing. It checks originals, registration metadata for unprocessed candidates, and the complete review queue for the assessed scope using `item_type: all`, `status: all` and all pages of results. Pending or deferred review is not itself a missing piece of evidence; preserve prior decisions and assess whether uncertainty materially affects the requested conclusion.
 
 When material gaps exist, create or update the single `work/EVIDENCE_GAPS.md`. Keep only open gaps. Remove verified resolved entries, reporting closure in chat or `WORK_LOG.md`; never add a no-gaps entry or closure history to the gap document. With no material gaps, report in chat without creating the document. Each gap has supported references and a focused next action. Medical indexes and summaries guide navigation, but conclusions are checked against originals. Unavailable regulations lookup limits only that comparison, not the rest of the assessment; report the limitation separately from evidence gaps. External research requires permission.
 
 ## 10. Plan, draft, review and verify, finalize
 
-**Readiness.** Before writing or revising a source-grounded document, check its relevant sources. If conversion, required completion/reviews or embedding is unfinished, briefly explain what remains and pause writing. Resume after completion or an explicit instruction to write despite the unfinished steps; an ordinary writing request does not waive this gate. Reuse an explicit override for the same document and source scope, use only current valid source passages and qualify affected claims. This rule takes precedence over direct-writing and optional-stage guidance. Load `shared.source-references` before creating or changing citations, and `shared.hebrew` for Hebrew or mixed-direction Markdown.
+**Readiness.** Complete processing, required checks and embedding before planning or writing by default. If a source fails, report it and continue with ready sources without asking again, including when writing was already requested. Write before preparation finishes only on direct request, using usable canonical text and qualifying affected claims. For every source-based task, including questions, wait for queued/running conversion or OCR and never read/render the original to bypass it; continue supported work on other sources. Embedding readiness does not imply completed checks. Load `shared.source-references` before citations and `shared.hebrew` for Hebrew or mixed-direction Markdown.
 
-**Plan.** Always briefly offer planning before drafting unless already offered or decided for the document. Create or revise a plan only after an explicit request or approval of planning. Without approval, or when the user declines or requests immediate writing, continue the requested document without a plan or substitute outline. Permission to create a plan is separate from approval of its contents. This also applies to medical arguments. An existing relevant plan is context, not a prerequisite. Review an authorized plan unless review is explicitly waived; never label a waiver as content approval.
+**Plan.** Always briefly offer planning before drafting unless already offered or decided for the document. Create or revise a plan only after an explicit request or approval of planning. When the user declines or requests immediate writing, clarify material writing decisions in conversation and continue without a plan or substitute outline. Permission to create a plan is separate from approval of its contents. This also applies to medical arguments. An existing relevant plan is context, not a prerequisite. Review an authorized plan unless review is explicitly waived; never label a waiver as content approval.
 
 **Draft.** Create the requested descriptive Markdown filename under `work/`, preserving its name during revisions and using the same document ID for the plan, verification record and exports. Create a new document fully unless section review was requested. For many corrections to an existing user-facing document, propose one concrete correction at a time and wait, then apply it; a request to apply all corrections authorizes the remaining work together. Plans and internal records are outside this incremental rule. Preserve chosen starters and examples, use their structure/style only, and cite original evidence. Existing non-Markdown documents go directly through Finalize's format route rather than a Markdown round-trip.
 
@@ -194,8 +193,8 @@ Both finalization tools accept only `work/<document-id>.delivery.md` and reject 
 | First completion scope for a source, or any completion outside a recorded scope | User decision (a direct request naming the source is the approval) |
 | Re-running an approved maintained completion scope on a new version | Automatic continuation in the next agent conversation |
 | Mapping a bounded scope after a content change | User approval of the agent's precise proposal |
-| Embedding scope selection (whole source or locations) and whether it is maintained | User decision |
-| Embedding refresh of a selected scope, including waiting for budget | Automatic |
+| Embedding all usable canonical sources, including new and corrected sources | Automatic under installation consent |
+| Embedding refresh and waiting for budget | Automatic |
 | Semantic query | Standing installation consent |
 | Identity decision for an ambiguous or changed-after-deletion source | User decision |
 | Declining an optional review proposal | User decision, recorded |

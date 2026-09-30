@@ -39,7 +39,9 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
   let pendingPdfImages: number | undefined;
   if (processed?.locationMapPath) {
     const mapBytes = await fs.readFile(await safeProjectFile(root, processed.locationMapPath));
-    const map = JSON.parse(mapBytes.toString("utf8"));
+    let map;
+    try { map = JSON.parse(mapBytes.toString("utf8")); }
+    catch (error) { if (!(error instanceof SyntaxError)) throw error; throw new SourceTextError("Invalid canonical location map."); }
     if (hash(mapBytes) !== processed.locationMapSha256 || map.sourcePath !== source
       || map.canonicalTextSha256 !== version.canonicalTextSha256 || map.sourceSha256 !== version.sourceSha256
       || !validPageBounds(map)) throw new SourceTextError("Location map does not match canonical text version.");

@@ -36,4 +36,4 @@ EditorLM automatically converts every supported registered source. This skill co
 
 - Continue Source Processing until no approved source needs completion.
 - For each source in the approved completion scope, read enough current canonical text to create or validate a two- or three-sentence corpus description, including a source with no visual-review items. Reuse a current accurate description or publish it through `editorlm_update_source_record` before reporting aggregate source completion. Preserve material limits and outstanding obligations.
-- Continue the selected action. Use Embedding for its selected scope; otherwise propose one useful embedding scope under Embedding's rules. When embedding is ready and no output has been selected, use Workflow's ordered choices.
+- Embedding and refresh run automatically for all usable canonical sources, independently of agent checks. Use `editorlm-embedding` for readiness or blockers. Continue the selected action under Workflow step 4; report failed sources and continue supported work without another choice question. If no output is selected, use Workflow steps 5–6.

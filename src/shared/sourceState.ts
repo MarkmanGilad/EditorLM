@@ -82,7 +82,7 @@ function freshVersion(sourceSha256: string): SourceVersionState {
   if (!hash(sourceSha256)) throw new Error("A source version requires an observed SHA-256.");
   return { sourceSha256, canonicalRevision: 0, canonicalTextSha256: null, locationMapSha256: null, locationsSha256: null,
     domains: { extraction: state("pending"), completion: state("pending", "Completion needs have not been assessed."),
-      embedding: state("pending", "Awaiting an approved source scope.") } };
+      embedding: state("pending", "Awaiting usable canonical text.") } };
 }
 
 /** New identity only. Never call to upgrade an existing registry record. */

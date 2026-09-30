@@ -69,6 +69,7 @@ export type AccountAllowanceSnapshot = import("../gateway/accountSnapshot.js").E
 export type EmbeddingScope = import("../shared/sourceState.js").SourceApproval["scope"];
 
 export interface EmbeddingQuote {
+  excludedSources?: import("./projectCorpus.js").SearchSourceExclusion[];
   sourceScopes?: Record<string, EmbeddingScope>;
   quoteId: string;
   createdAt: string;

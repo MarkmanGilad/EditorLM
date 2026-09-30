@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { EmbeddingBridgeError, EditorLmEmbeddingService, embeddingQuoteRequest, type EmbeddingBridge } from "../src/embedding/embeddingService.js";
 import { EmbeddingIndexStore } from "../src/embedding/indexStore.js";
-import { sourceRevision } from "../src/shared/sourceState.js";
+import { sourceRevision, type SourceLifecycle } from "../src/shared/sourceState.js";
 import type { AccountAllowanceSnapshot } from "../src/embedding/models.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
 import { collectUsage } from "../src/usage/usageCollector.js";
@@ -161,7 +161,7 @@ test("unified estimate preserves explicit scope and never constructs an index or
   });
   try {
     await reportFixtureSource(root, "sources/alpha.md");
-    await assert.rejects(estimate(), /Name an explicit processed-source scope/);
+    assert.equal((await estimate()).sourcePaths.length, 2);
     assert.equal((await estimate(["sources/alpha.md", "sources/beta.md"])).sourcePaths.length, 2);
     const ready = await estimate(["sources/alpha.md"]);
     assert.equal(ready.mode, "estimate");
@@ -417,7 +417,7 @@ test("search propagates I/O failures and validates limits before provider calls"
   } finally { t.mock.restoreAll(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("search marks outdated logical locations and propagates corrupt maps", async () => {
+test("search marks outdated logical locations and excludes corrupt source maps", async () => {
   const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
   try {
     await service.projectStatus();
@@ -435,7 +435,9 @@ test("search marks outdated logical locations and propagates corrupt maps", asyn
     assert.equal(result.status, "ok");
     assert.equal(result.results[0]?.stale, true);
     await writeFile(path.join(root, mapPath), "{broken");
-    await assert.rejects(service.semanticSearch("alpha corrupt map", ["sources/alpha.md"]), SyntaxError);
+    const corrupt = await service.semanticSearch("alpha corrupt map", ["sources/alpha.md"]);
+    assert.equal(corrupt.status, "no_eligible_candidates");
+    assert.deepEqual(corrupt.excludedSources, [{ sourcePath: "sources/alpha.md", reason: "not_ready" }]);
     assert.equal(bridge.calls.length, calls + 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -757,7 +759,7 @@ test("corpus-map mentions do not determine text usability or source completion",
   }
 });
 
-test("partial per-source embedding requires explicit scope and grows incrementally", async () => {
+test("default embedding includes all usable sources in an incomplete corpus and grows incrementally", async () => {
   const root = await createProject(false);
   const bridge = new FakeBridge();
   const service = new EditorLmEmbeddingService(root, bridge);
@@ -770,10 +772,9 @@ test("partial per-source embedding requires explicit scope and grows incremental
     assert.equal(status.corpusMappedSources, 2);
     assert.equal(status.sourceProcessingComplete, false);
     assert.equal(status.embeddableSources, 2);
-    await assert.rejects(
-      () => service.quoteEmbedding(),
-      /Name an explicit processed-source scope/,
-    );
+    const all = await service.quoteEmbedding();
+    assert.deepEqual(all.sourcePaths, ["sources/alpha.md", "sources/beta.md"]);
+    assert.deepEqual(all.excludedSources, []);
     assert.equal((await service.quoteEmbedding(["sources/beta.md"])).changedChunkCount, 1);
 
     const firstQuote = await service.quoteEmbedding(["sources/alpha.md"]);
@@ -1339,15 +1340,92 @@ async function approveMaintainedEmbedding(root: string, source: string) {
   await saveSourceRegistry(root, registry);
 }
 
-test("embedding maintenance requires explicit standing scope and resumes after budget returns", async () => {
+test("automatic maintenance indexes pending reviews, refreshes corrections, and resumes new sources without approvals", async () => {
+  const { SourceEmbeddingMaintenance } = await import("../src/embedding/sourceEmbeddingMaintenance.js");
+  const root = await createProject(false), source = "sources/alpha.md";
+  const bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+    (selected, enabled) => service.maintainSourceEmbedding(selected, enabled));
+  try {
+    const registry = await readSourceRegistry(root);
+    Object.assign(registry.sources[source]!.lastProcessed, { ocrReviewStatus: "required", ocrReviewPendingCount: 1 });
+    await saveSourceRegistry(root, registry);
+    const status = await service.projectStatus();
+    assert.equal(status.processedSources, 0);
+    assert.equal(status.embeddableSources, 2);
+    assert.deepEqual(registry.approvals, {});
+    await coordinator.wake();
+    assert.equal((await service.embeddingStatus()).indexedSources, 2);
+    assert.equal(bridge.calls.length, 2);
+    assert.equal((await service.projectStatus()).sourceProcessingComplete, false);
+    let latest = await readSourceRegistry(root);
+    const revision = sourceRevision(latest.sources[source]! as unknown as SourceLifecycle);
+    Object.assign(latest.sources[source]!.lastProcessed, { ocrReviewStatus: "complete", ocrReviewPendingCount: 0 });
+    await saveSourceRegistry(root, latest);
+    await coordinator.wake();
+    assert.deepEqual(sourceRevision((await readSourceRegistry(root)).sources[source]! as unknown as SourceLifecycle), revision);
+    assert.equal(bridge.calls.length, 2, "Review metadata alone must not re-embed.");
+    await updateRegisteredSource(root, source, "Corrected alpha evidence.");
+    await coordinator.wake();
+    assert.equal(bridge.calls.length, 3);
+    await writeFile(path.join(root, "sources/new.md"), "New canonical evidence.");
+    await processBasicTextSource(root, "sources/new.md");
+    const resumed = new SourceEmbeddingMaintenance(root, async () => true,
+      (selected, enabled) => service.maintainSourceEmbedding(selected, enabled));
+    try { await resumed.wake(); } finally { resumed.dispose(); }
+    latest = await readSourceRegistry(root);
+    assert.deepEqual(latest.approvals, {});
+    assert.equal((await service.embeddingStatus()).indexedSources, 3);
+    assert.equal(bridge.calls.length, 4);
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("default quote and estimate exclude unusable sources and maintenance continues with healthy sources", async () => {
+  const { SourceEmbeddingMaintenance } = await import("../src/embedding/sourceEmbeddingMaintenance.js");
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+    (source, enabled) => service.maintainSourceEmbedding(source, enabled));
+  try {
+    await updateRegisteredSource(root, "sources/alpha.md", " \n\t");
+    await writeFile(path.join(root, "sources/stale.md"), "Old text.");
+    await processBasicTextSource(root, "sources/stale.md");
+    await writeFile(path.join(root, "sources/stale.md"), "Changed original before conversion.");
+    await writeFile(path.join(root, "sources/broken.md"), "Unusable locations.");
+    await processBasicTextSource(root, "sources/broken.md");
+    const registry = await readSourceRegistry(root);
+    await writeFile(path.join(root, ".editorlm/broken-map.json"), JSON.stringify({ schemaVersion: 4, sourcePath: "sources/broken.md", entries: [{ sourceLocation: "L1", parsedTextLineStart: 1, parsedTextLineEnd: 1 }] }));
+    registry.sources["sources/broken.md"]!.lastProcessed.locationMapPath = ".editorlm/broken-map.json";
+    await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify(registry));
+    await reportFixtureSource(root, "sources/broken.md");
+    await writeFile(path.join(root, ".editorlm/broken-map.json"), "{broken");
+    await service.projectStatus();
+    const before = await readFile(path.join(root, ".editorlm/state/source-registry.json"), "utf8");
+    const quote = await service.quoteEmbedding();
+    const estimate = await new ManagedToolService(root, async () => {}).estimateEmbeddingTokens();
+    assert.deepEqual(quote.sourcePaths, ["sources/beta.md"]);
+    assert.deepEqual(estimate.sourcePaths, quote.sourcePaths);
+    assert.deepEqual(estimate.excludedSources, quote.excludedSources);
+    assert.equal(quote.excludedSources!.length, 3);
+    assert.ok(quote.excludedSources!.every(source => source.reason === "not_ready"));
+    assert.equal(await readFile(path.join(root, ".editorlm/state/source-registry.json"), "utf8"), before);
+    await coordinator.wake();
+    assert.equal(bridge.calls.length, 1);
+    assert.equal((await service.embeddingStatus()).indexedSources, 1);
+    await updateRegisteredSource(root, "sources/alpha.md", "Repaired alpha.");
+    await coordinator.wake();
+    assert.equal(bridge.calls.length, 2, "A repaired source must wake without another approval.");
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("embedding maintenance needs no source approval and resumes after budget returns", async () => {
   const root = await createProject(), source = "sources/alpha.md";
   const bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
   let accountCalls = 0;
   bridge.accountSnapshot = async () => { accountCalls++; return bridge.snapshot; };
   try {
-    assert.equal((await service.maintainSourceEmbedding(source)).status, "skipped");
+    assert.equal((await service.maintainSourceEmbedding(source, async () => false)).status, "skipped");
     assert.equal(accountCalls, 0);
-    await approveMaintainedEmbedding(root, source);
+    assert.deepEqual((await readSourceRegistry(root)).approvals, {});
     bridge.snapshot.allowanceTokens = 0;
     const before = (await readSourceRegistry(root)).sources[source]!;
     assert.equal((await service.maintainSourceEmbedding(source)).status, "pending");
@@ -1367,7 +1445,7 @@ test("embedding maintenance requires explicit standing scope and resumes after b
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("withdrawn maintenance scope prevents final index publication after a provider response", async () => {
+test("source approval changes do not gate automatic index publication", async () => {
   const root = await createProject(), source = "sources/alpha.md";
   const bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
   try {
@@ -1380,11 +1458,11 @@ test("withdrawn maintenance scope prevents final index publication after a provi
       await saveSourceRegistry(root, registry);
       return result;
     };
-    assert.equal((await service.maintainSourceEmbedding(source)).status, "pending");
-    assert.equal((await service.embeddingStatus()).indexedSources, 0);
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
+    assert.equal((await service.embeddingStatus()).indexedSources, 1);
     const record = (await readSourceRegistry(root)).sources[source]!;
     assert.equal(record.activeOperations, undefined);
-    assert.equal(record.versions[record.currentVersion].domains.embedding.status, "pending");
+    assert.equal(record.versions[record.currentVersion].domains.embedding.status, "finished");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -1398,26 +1476,25 @@ test("publication events coalesce maintenance attempts and account changes resum
   const coordinator = new SourceEmbeddingMaintenance(root, async () => enabled,
     (path, allowed) => service.maintainSourceEmbedding(path, allowed));
   try {
-    await approveMaintainedEmbedding(root, source);
     bridge.snapshot.allowanceTokens = 0;
     await Promise.all([coordinator.wake(), coordinator.wake(), coordinator.wake()]);
-    assert.equal(accountReads, 1);
+    assert.equal(accountReads, 2);
     assert.equal(bridge.calls.length, 0);
     await coordinator.wake(); // Registry writes from its own pending status are not new work.
-    assert.equal(accountReads, 1);
+    assert.equal(accountReads, 2);
     enabled = false;
     bridge.snapshot.allowanceTokens = 100000;
     await coordinator.wake(true);
-    assert.equal(accountReads, 1);
+    assert.equal(accountReads, 2);
     enabled = true;
     await coordinator.wake(true);
-    assert.equal(accountReads, 2);
-    assert.equal(bridge.calls.length, 1);
+    assert.equal(accountReads, 4);
+    assert.equal(bridge.calls.length, 2);
     await coordinator.wake();
-    assert.equal(bridge.calls.length, 1);
+    assert.equal(bridge.calls.length, 2);
     coordinator.dispose();
     await coordinator.wake(true);
-    assert.equal(accountReads, 2);
+    assert.equal(accountReads, 4);
   } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -1447,7 +1524,7 @@ test("maintenance shutdown during provider work preserves paid inputs without pu
 });
 
 
-test("bounded maintenance embeds and searches only approved mapped locations", async () => {
+test("explicit technical scopes retain exact boundaries without restricting automatic maintenance", async () => {
   const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
   const service = new EditorLmEmbeddingService(root, bridge);
   try {
@@ -1461,7 +1538,7 @@ test("bounded maintenance embeds and searches only approved mapped locations", a
     await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify(registry));
     await reportFixtureSource(root, source);
     const managed = new ManagedToolService(root, async () => { throw new Error("Estimate must not run a processor"); });
-    const limitedScope = { [source]: { kind: "source_locations", versionId: registry.sources[source]!.currentVersion, locations: ["page[2]"] } };
+    const limitedScope = { [source]: { kind: "source_locations" as const, versionId: registry.sources[source]!.currentVersion, locations: ["page[2]"] } };
     const wholeEstimate = await managed.estimateEmbeddingTokens([source]);
     const limitedEstimate = await managed.estimateEmbeddingTokens([source], limitedScope);
     assert.equal(limitedEstimate.chunkCount, 1);
@@ -1469,11 +1546,8 @@ test("bounded maintenance embeds and searches only approved mapped locations", a
     assert.equal((await readdir(path.join(root, ".editorlm"))).some(name => name.startsWith("index.sqlite")), false);
     assert.equal(bridge.calls.length, 0);
     await assert.rejects(managed.estimateEmbeddingTokens([source], { [source]: { ...limitedScope[source], versionId: "v999" } }), /mapping/);
-    await approveMaintainedEmbedding(root, source);
-    registry = await readSourceRegistry(root);
-    registry.approvals["maintain-embedding"]!.scope = { kind: "source_locations", versionId: registry.sources[source]!.currentVersion, locations: ["page[2]"] };
-    await saveSourceRegistry(root, registry);
-    assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
+    await service.projectStatus();
+    await service.embedSources((await service.quoteEmbedding([source], limitedScope)).quoteId);
     assert.equal(bridge.calls.length, 1);
     assert.deepEqual(bridge.calls[0]!.chunks, ["Alpha approved evidence."]);
     const reopened = new EditorLmEmbeddingService(root, bridge);
@@ -1487,12 +1561,12 @@ test("bounded maintenance embeds and searches only approved mapped locations", a
     const before = bridge.calls.length;
     await writeFile(path.join(root, source), "New original content");
     await processBasicTextSource(root, source);
-    assert.equal((await service.maintainSourceEmbedding(source)).status, "pending");
-    assert.equal(bridge.calls.length, before);
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
+    assert.equal(bridge.calls.length, before + 1);
     const previousScope = await service.semanticSearch("alpha", [source]);
-    assert.equal(previousScope.results[0]?.stale, true);
-    assert.deepEqual(previousScope.results[0]?.pages, [2]);
-    assert.equal(bridge.calls.length, before);
+    assert.notEqual(previousScope.results[0]?.stale, true);
+    assert.match(previousScope.results[0]?.excerpt ?? "", /New original content/);
+    assert.equal(bridge.calls.length, before + 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -1560,7 +1634,7 @@ test("narrowed scope starts a fresh current-scope request without resending excl
 });
 
 
-test("a new maintenance approval during provider work leaves reconciliation pending and retains paid vectors", async () => {
+test("recording a source approval during embedding does not cancel publication or re-embed", async () => {
   const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
   const service = new EditorLmEmbeddingService(root, bridge);
   try {
@@ -1575,12 +1649,12 @@ test("a new maintenance approval during provider work leaves reconciliation pend
       });
       return result;
     };
-    assert.equal((await service.maintainSourceEmbedding(source)).status, "pending");
-    const index = new EmbeddingIndexStore(root);
-    try { assert.equal(index.allVectors().length, 0); } finally { index.close(); }
-    bridge.embed = actual;
     assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
-    assert.equal(bridge.calls.length, 1, "The paid input is reused during current approval reconciliation.");
+    const index = new EmbeddingIndexStore(root);
+    try { assert.equal(index.allVectors().length, 1); } finally { index.close(); }
+    bridge.embed = actual;
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "skipped");
+    assert.equal(bridge.calls.length, 1, "An unrelated approval must not trigger another embedding.");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

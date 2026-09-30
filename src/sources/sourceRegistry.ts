@@ -12,7 +12,7 @@ import { createReadStream } from "node:fs";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
 import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { textLines } from "../shared/textLines.js";
-import { advanceSourceVersion, publishDomainState, sourceRevision, type SourceLifecycle, validSourceLifecycle, validSourceApproval, type SourceApproval, maintenanceApprovals } from "../shared/sourceState.js";
+import { advanceSourceVersion, publishDomainState, sourceRevision, type SourceLifecycle, validSourceLifecycle, validSourceApproval, type SourceApproval } from "../shared/sourceState.js";
 import { synchronizePublishedSourceState, hasRecordedSourceReview, pendingCompletionNote, scanDetectionNote } from "./sourceStatePublication.js";
 
 export class RegistryError extends Error {
@@ -496,11 +496,6 @@ export async function updateSourceNavigation(root: string, source: string, versi
           throw new RegistryError("A mapped approval may replace only active earlier-version bounded approvals of this source, retaining their domains.");
         }
       }
-      const previousEmbeddingScopes = maintenanceApprovals(record as SourceLifecycle, registry.approvals, "embedding")
-        .filter(item => !item.requiresScopeMapping).map(item => item.approval.scope);
-      const embeddingScopeCovered = previousEmbeddingScopes.some(scope => scope.kind === "whole_source")
-        || approval.scope.kind === "source_locations" && approval.scope.locations.every(location =>
-          previousEmbeddingScopes.some(scope => scope.kind === "source_locations" && scope.locations.includes(location)));
       registry.approvals[id] = approval;
       for (const replacedId of approval.replacesApprovalIds ?? []) {
         for (const domain of registry.approvals[replacedId]!.domains) {
@@ -509,11 +504,6 @@ export async function updateSourceNavigation(root: string, source: string, versi
       }
       for (const domain of approval.domains) {
         record.maintenance.approvalRefs[domain] = [...(record.maintenance.approvalRefs[domain] ?? []), id];
-      }
-      const embedding = record.versions[record.currentVersion]!.domains.embedding;
-      if (approval.maintainOnUpdate && approval.domains.includes("embedding") && !embeddingScopeCovered
-        && embedding.status !== "processing") {
-        publishDomainState(record as SourceLifecycle, sourceRevision(record as SourceLifecycle), "embedding", { status: "pending", note: "A newly approved embedding scope needs reconciliation." });
       }
       const refreshError = await saveSourceRegistry(root, registry);
       return { source, version, approvalId: id, approval, ...(refreshError ? { refreshError } : {}) };

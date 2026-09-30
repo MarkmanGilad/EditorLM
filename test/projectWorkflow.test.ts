@@ -2626,9 +2626,9 @@ test("initialization creates the approved local project shell from packaged Mark
     assert.match(agentsAsset, /get_project_workflow/);
     const workflowAsset = await readFile(join("gateway", "skill-service", "workflow", "WORKFLOW.md"), "utf8");
     assert.match(workflowAsset, /PROJECT_SETTINGS\.md/);
-    assert.match(workflowAsset, /takes precedence/);
-    assert.match(workflowAsset, /Never invent evidence/);
-    assert.match(workflowAsset, /internal temporary material in `\.editorlm\/tmp\//);
+    assert.match(workflowAsset, /Write before preparation finishes only on a direct request/);
+    assert.match(workflowAsset, /Do not invent facts or evidence/);
+    assert.match(workflowAsset, /temporary material in `\.editorlm\/tmp\//);
 
     const settings = await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
     assert.match(settings, /^conversation_language: he\r?$/m);

@@ -1,6 +1,6 @@
 ---
 name: editorlm-embedding
-description: Embed selected current canonical text, check index readiness, and use local semantic retrieval. Use when the user asks to embed sources, check retrieval readiness, or search processed sources.
+description: Check automatic whole-corpus embedding, resolve blocked indexing, and use local semantic retrieval. Use when the user asks to embed sources, check retrieval readiness, or search processed sources.
 ---
 
 # EditorLM managed skill

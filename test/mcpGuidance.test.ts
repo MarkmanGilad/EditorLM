@@ -178,6 +178,7 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
         assert.equal(listed.result.tools.length, 30);
         const plan = await readFile(join(process.cwd(), 'Docs/Archive/Corrections/08A_Tool_Description_Revision.md'), 'utf8');
         const openings = new Map([...plan.matchAll(/^\| `([^`]+)` \| ([^|]+) \|$/gm)].map(match => [match[1], match[2]]));
+        openings.set('editorlm_quote_embedding', 'Estimate or quote embedding cost; omit sources to include all currently usable canonical sources.');
         openings.set('editorlm_update_source_record', 'Save descriptions, approvals and identity decisions in a source record.');
         for (const tool of listed.result.tools) {
           if (!['get_skill', 'get_project_workflow', 'get_skill_reference'].includes(tool.name)) assert.equal(tool.description.match(/^.*?[.!?](?:\s|$)/s)?.[0].trim(), openings.get(tool.name), tool.name);

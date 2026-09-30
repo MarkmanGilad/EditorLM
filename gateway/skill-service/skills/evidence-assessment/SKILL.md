@@ -1,6 +1,6 @@
 ---
 name: editorlm-evidence-assessment
-description: Identify material evidence gaps. Use when it is necessary to determine what evidence is missing, unresolved, outdated, or insufficient for the current task.
+description: Identify material evidence gaps. Use when the user requests a separate assessment of missing, unresolved, outdated, or insufficient evidence.
 ---
 
 # Evidence Assessment
@@ -17,7 +17,7 @@ If relevant gap findings or proposed examinations are recorded in an existing do
 ## Expected document
 
 - Create the configured `Evidence gaps` path only when material gaps are found.
-- If a gap document already exists, update it instead of creating another file.
+- If a gap document already exists, update it instead of creating another file. Open created or updated documents with `editorlm_open_project_file` unless declined.
 - Remove verified resolved gaps. Record closure in chat or `WORK_LOG.md`, never in this document.
 - Keep only open gaps; if none remain, report this in chat without creating a document or adding a no-gaps entry.
 

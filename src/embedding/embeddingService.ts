@@ -16,11 +16,11 @@ import { fingerprintSourceSet, normalizeText, sha256 } from "./fingerprints.js";
 import { EmbeddingIndexStore } from "./indexStore.js";
 import { currentIndexedSourcePaths } from "./indexIdentity.js";
 import { embeddingModel, type AccountAllowanceSnapshot, type EmbeddingChunk, type EmbeddingQuote, type EmbeddingStatus, type SemanticSearchResult } from "./models.js";
-import { assertInitializedProject, loadSearchSources, type SearchSourceExclusion, loadEmbeddableSources, readAccountSnapshot, readCorpusProcessingStatus, writeAccountSnapshot } from "./projectCorpus.js";
+import { assertInitializedProject, loadSearchSources, type SearchSourceExclusion, selectEmbeddableSources, loadEmbeddableSources, readAccountSnapshot, readCorpusProcessingStatus, writeAccountSnapshot } from "./projectCorpus.js";
 import { rankByCosine } from "./semanticRanker.js";
 import { recordQueryUsage } from "./queryUsage.js";
 import { readSourceRegistry, saveSourceRegistry, withRegistryLock } from "../sources/sourceRegistry.js";
-import { maintenanceApprovals, sourceRevision, assertSourceRevision, publishDomainState, type SourceLifecycle } from "../shared/sourceState.js";
+import { sourceRevision, assertSourceRevision, publishDomainState, type SourceLifecycle } from "../shared/sourceState.js";
 
 export interface EmbeddingBridge {
   accountSnapshot(projectRoot: string): Promise<AccountAllowanceSnapshot>;
@@ -42,13 +42,14 @@ function embeddingFailureState(error: unknown): { status: "pending" | "failed"; 
   const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
   const note = code === "allowance_exhausted" ? "Waiting for budget."
     : ["account_snapshot_required", "account_inactive", "usage_consent_required", "authentication_required"].includes(code) ? "Waiting for a valid signed-in account and usage consent."
-    : ["quote_expired", "requote_required", "maintenance_approval_changed", "maintenance_paused", "scope_mapping_required"].includes(code) ? "Waiting for current source and approval reconciliation."
+    : ["quote_expired", "requote_required", "maintenance_paused", "scope_mapping_required"].includes(code) ? "Waiting for current source reconciliation."
     : "Embedding failed; inspect the existing request before retrying.";
   return { status: note.startsWith("Waiting") ? "pending" : "failed", note };
 }
 
 export interface EmbeddingEstimate {
   sourcePaths: string[];
+  excludedSources?: SearchSourceExclusion[];
   chunkCount: number;
   inputTokens: number;
 }
@@ -110,7 +111,7 @@ export class EditorLmEmbeddingService {
     }
     if (snapshot.accountStatus !== "active") throw new EmbeddingBridgeError("account_inactive", "An active EditorLM account is required.");
     if (snapshot.model !== embeddingModel) throw new Error("The account snapshot uses an unsupported embedding model.");
-    const sources = await loadEmbeddableSources(this.projectRoot, sourcePaths);
+    const { sources, excluded } = await selectEmbeddableSources(this.projectRoot, sourcePaths);
     if (sourceScopes && Object.keys(sourceScopes).some(source => !sources.some(item => item.relativePath === source))) throw new EmbeddingBridgeError("invalid_embedding_scope", "A location scope must belong to a selected source.");
     const scopes = sourceScopes ? Object.fromEntries(Object.entries(sourceScopes).map(([source, scope]) => [source, checkedEmbeddingScope(scope)])) : undefined;
     const chunks = scopedSourceChunks(sources, scopes);
@@ -126,6 +127,7 @@ export class EditorLmEmbeddingService {
         createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
         sourcePaths: sources.map((source) => source.relativePath),
+        excludedSources: excluded,
         sourceSetFingerprint: fingerprintSourceSet(sources.map((source) => ({ relativePath: source.relativePath, fingerprint: source.sourceFingerprint }))),
         chunkCount: chunks.length,
         changedChunkCount: changed.length,
@@ -327,31 +329,15 @@ export class EditorLmEmbeddingService {
     return result.usage;
   }
 
-  /** Event-driven maintenance entry point; never infers permission from index state. */
+  /** Automatic whole-source maintenance, gated by installation consent in the caller. */
   async maintainSourceEmbedding(source: string, canContinue: () => Promise<boolean> = async () => true): Promise<{ status: "skipped" | "pending" | "finished" | "failed"; reason?: string }> {
     if (!await canContinue()) return { status: "skipped" };
     const registry = await readSourceRegistry(this.projectRoot), record = registry.sources[source] as SourceLifecycle | undefined;
     if (!record || registry.unresolvedIdentities[source] || record.versions[record.currentVersion]!.domains.embedding.status !== "pending") return { status: "skipped" };
-    const scopes = maintenanceApprovals(record, registry.approvals, "embedding");
-    if (!scopes.length) return { status: "skipped" };
-    const whole = scopes.find(scope => scope.approval.scope.kind === "whole_source");
-    if (!whole && scopes.some(scope => scope.requiresScopeMapping)) {
-      await withRegistryLock(this.projectRoot, async () => {
-        const latest = await readSourceRegistry(this.projectRoot), current = latest.sources[source] as SourceLifecycle | undefined;
-        if (!current) return;
-        assertSourceRevision(current, sourceRevision(record));
-        publishDomainState(current, sourceRevision(record), "embedding", { status: "pending", note: "Limited scope requires mapping." });
-        await saveSourceRegistry(this.projectRoot, latest, { reconcileProcessing: false });
-      });
-      return { status: "pending", reason: "Limited scope requires mapping." };
-    }
-    const selectedApprovals = whole ? [whole] : scopes;
-    const selection: EmbeddingScope = whole ? { kind: "whole_source" } : { kind: "source_locations", versionId: record.currentVersion,
-      locations: [...new Set(selectedApprovals.flatMap(item => item.approval.scope.kind === "source_locations" ? item.approval.scope.locations : []))].sort() };
+    if (!(await loadSearchSources(this.projectRoot, [source])).sources.length) return { status: "skipped", reason: "Canonical text is not usable yet." };
     const revision = sourceRevision(record);
     const operation = await acquireRegisteredSourceOperation(this.projectRoot, source, revision, "embedding", { ownerId: randomUUID(), ownerPid: process.pid });
     if (!operation) return { status: "skipped" };
-    const approvalSnapshots = scopes.map(item => ({ id: item.id, value: JSON.stringify(item.approval) }));
     const assertAuthorization = async () => {
       if (!await canContinue()) throw new EmbeddingBridgeError("maintenance_paused", "Local maintenance is no longer enabled.");
       const latest = await readSourceRegistry(this.projectRoot), current = latest.sources[source] as SourceLifecycle | undefined;
@@ -359,17 +345,13 @@ export class EditorLmEmbeddingService {
         throw new EmbeddingBridgeError("requote_required", "The maintained source changed; wait for its current canonical publication.");
       }
       assertSourceOperation(current, "embedding", operation);
-      const currentApprovals = maintenanceApprovals(current, latest.approvals, "embedding");
-      if (currentApprovals.length !== approvalSnapshots.length || !approvalSnapshots.every(saved => currentApprovals.some(scope => scope.id === saved.id && JSON.stringify(scope.approval) === saved.value))) {
-        throw new EmbeddingBridgeError("maintenance_approval_changed", "The maintenance approval changed; review the current scope before continuing.");
-      }
     };
     try {
       await assertAuthorization();
       const snapshot = await this.bridge.accountSnapshot(this.projectRoot);
       await writeAccountSnapshot(this.projectRoot, snapshot);
       await assertAuthorization();
-      const quote = await this.quoteEmbedding([source], { [source]: selection });
+      const quote = await this.quoteEmbedding([source]);
       await this.executeEmbeddingQuote(quote.quoteId, assertAuthorization, operation);
       return { status: "finished" };
     } catch (error) {
