@@ -3,7 +3,10 @@ import { join } from "node:path";
 
 /** Shared by setup preflight and managed refresh; never writes project state. */
 export async function validateCoreSkillDeclaration(names: readonly string[]): Promise<void> {
-  const entries = await fs.readdir(join(__dirname, "../../../resources/project-shell/skills/stubs"), { withFileTypes: true });
+  const entries = await fs.readdir(join(__dirname, "../../../resources/project-shell/skills/stubs"), { withFileTypes: true }).catch(error => {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return fs.readdir(join(__dirname, "../resources/project-shell/skills/stubs"), { withFileTypes: true });
+  });
   const bundled = new Set(entries.filter(entry => entry.isDirectory() && !entry.name.startsWith("medical-"))
     .map(entry => `editorlm-${entry.name}`));
   const declared = new Set(names);

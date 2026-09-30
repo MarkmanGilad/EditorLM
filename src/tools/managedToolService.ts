@@ -1,3 +1,4 @@
+import { assertProjectMigrationReady, assertSourceMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { isSystemSource } from "../sources/regulationsDescription.js";
 import { writeLocalError, localErrorLogNotice } from "../shared/localErrorLog.js";
 import { assertCanonicalWriterAvailable } from "../sources/sourceRegistry.js";
@@ -87,6 +88,7 @@ export class ManagedToolService {
   constructor(private readonly projectRoot: string, private readonly openSourcePage: SourcePageOpener) {}
 
   async sourceProcessingStatus(source?: string, options: { detail?: unknown; refresh?: unknown } = {}): Promise<{ sources: Array<SourceStatusItem>; excludedCount: number }> {
+    await assertProjectMigrationReady(this.projectRoot);
     const detail = options.detail === undefined ? "summary" : options.detail;
     const refresh = options.refresh === undefined ? false : options.refresh;
     if (!["summary", "record"].includes(detail as string) || typeof refresh !== "boolean") throw new ManagedToolError("invalid_status_options", "Use detail summary or record and a boolean refresh.");
@@ -147,6 +149,14 @@ export class ManagedToolService {
       if (job?.errorCode) { item.errorCode = job.errorCode; item.error = job.error; }
       let record = records[item.path];
       if (record) {
+        const hold = recordMigrationHold(record);
+        if (hold) {
+          item.state = "migration_hold"; item.errorCode = "source_migration_hold"; item.error = hold.reason;
+          item.nextAction = hold.nextAction; item.systemSource = isSystemSource(item.path, record);
+          item.sourceState = sourceStateSnapshot(record as RegistryRecord & SourceLifecycle);
+          if (detail === "record") item.record = record;
+          continue;
+        }
         const before = record;
         let evaluated: Awaited<ReturnType<typeof inspectSourceReadiness>>;
         if (refresh) {
@@ -249,6 +259,7 @@ export class ManagedToolService {
   }
 
   async extractSource(source: string, limits?: unknown): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     const sourcePath = this.evidenceSource(source);
     if (getSourceFormat(sourcePath) === "image") {
       throw new ManagedToolError("source_ocr_required", "Images require editorlm_start_source_ocr with OCR or agent vision, followed by visual review; editorlm_extract_source does not support images.");
@@ -270,6 +281,7 @@ export class ManagedToolService {
   }
 
   async startSourceOcr(source: string, mode: "ocr" | "agent_vision" | "agent_vision_pages", pages?: string, languages?: unknown): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     const sourcePath = this.evidenceSource(source);
     await this.ensureSourceRegistration(sourcePath);
     const selected = languages !== undefined ? validateOcrLanguages(languages)
@@ -279,6 +291,7 @@ export class ManagedToolService {
   }
 
   private async ensureSourceRegistration(source: string): Promise<void> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     const registry = await readSourceRegistry(this.projectRoot);
     if (registry.unresolvedIdentities[source]) throw new ManagedToolError("source_identity_unresolved", "Resolve the source identity before extraction.");
     if (registry.sources[source]) return;
@@ -302,6 +315,7 @@ export class ManagedToolService {
     // Capture the current queue before yielding: workspace disposal must also
     // stop a resumption that is still recording its pending requests.
     const queue = this.processingQueue();
+    await assertProjectMigrationReady(this.projectRoot);
     await enqueueAutomaticSourceExtraction(this.projectRoot);
     await queue.wake();
   }
@@ -349,6 +363,7 @@ export class ManagedToolService {
   }
 
   async getSourceReviewQueue(source: string, status: unknown = "pending", options: { item_type?: unknown; view?: unknown; cursor?: unknown; limit?: unknown; context_id?: unknown } = {}): Promise<any> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     const requested = options.limit ?? 20;
     if (!Number.isSafeInteger(requested) || Number(requested) < 1) throw new ManagedToolError("invalid_review_filter", "limit must be an integer of at least 1.");
     const limit = Math.min(Number(requested), 50);
@@ -516,6 +531,7 @@ export class ManagedToolService {
   }
 
   async getSourceUnresolvedPages(source: string): Promise<{ source: string; items: Array<{ itemId: string; page: number; note: string; hasReviewedText: boolean }> }> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     const items = [];
     let cursor: string | undefined;
     let canonicalSource = source;
@@ -529,6 +545,7 @@ export class ManagedToolService {
   }
 
   async submitSourcePageReview(source: string, itemId: string, status: "confirmed" | "corrected" | "unresolved", reviewedText?: string, note?: string, textOrigin = "original_verified", version?: SourceVersion & { reviewRevision?: string }, supersedes?: string): Promise<{ itemId: string; status: string; decisionHash: string }> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     if (!["original_verified", "user_supplied_unverified"].includes(textOrigin) || (textOrigin === "user_supplied_unverified" && status !== "corrected")) throw new ManagedToolError("invalid_review", "User-supplied text requires a complete corrected transcription.");
     return this.withOcrReview(source, async (root, { queue, pages, corrections, version: actual, binding }) => withRegistryLock(this.projectRoot, async () => {
       if (typeof version?.reviewRevision !== "string") throw new ManagedToolError("review_revision_missing", "Page review requires version.reviewRevision. Copy the complete version object returned by editorlm_get_source_review_queue for this source; no queue refresh is needed if you already have it.");
@@ -561,6 +578,7 @@ export class ManagedToolService {
   }
 
   async submitSourceReview(source: string, request: Record<string, unknown>): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     const { source: selected, item_type = "page", ...fields } = reviewSubmissionArguments({ ...request, source: this.evidenceSource(source) });
     if (item_type === "proposal") return submitOptionalReview(this.projectRoot, selected as string, fields);
     if (item_type === "visual") {
@@ -597,6 +615,7 @@ export class ManagedToolService {
   }
 
   async completeSourceReview(source: string): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     // Release the review lock before starting Python, which acquires the same lock.
     await this.withOcrReview(source, async (_root, { queue, corrections }) => {
       const missing = queue.items.filter((item: any) => !corrections.has(item.id)).map((item: any) => item.id);
@@ -607,18 +626,22 @@ export class ManagedToolService {
   }
 
   async readSourceText(source: string, request: SourceTextRequest): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     return readSourceText(this.projectRoot, this.evidenceSource(source), request);
   }
 
   async getSourceLineMetadata(source: string, request: SourceLineMetadataRequest): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     return getSourceLineMetadata(this.projectRoot, this.evidenceSource(source), request);
   }
 
   async correctDirectSourceText(source: string, version: SourceVersion, text: string, origin: string): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     return correctDirectSourceText(this.projectRoot, this.evidenceSource(source), version, text, origin);
   }
 
   async getSourceRecord(source: string): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     const sourcePath = this.evidenceSource(source);
     const status = await this.sourceProcessingStatus(sourcePath, { detail: "record", refresh: true });
     const item = status.sources[0];
@@ -628,6 +651,7 @@ export class ManagedToolService {
   }
 
   async updateSourceRecord(source: string, version: SourceVersion | undefined, fields: Record<string, unknown>): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     if (fields && Object.hasOwn(fields, "identityResolution")) {
       if (version !== undefined || Object.keys(fields).length !== 1) throw new ManagedToolError("invalid_identity_resolution", "Report identityResolution alone, using its inquiry revision rather than a source version.");
       source = this.evidenceSource(source);
@@ -640,10 +664,12 @@ export class ManagedToolService {
   }
 
   async updateCorpusMap(): Promise<unknown> {
+    await assertProjectMigrationReady(this.projectRoot);
     return withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot));
   }
 
   async estimateEmbeddingTokens(sourcePaths?: string[], sourceScopes?: unknown): Promise<{ sourcePaths: string[]; excludedSources: SearchSourceExclusion[]; chunkCount: number; inputTokens: number }> {
+    await assertProjectMigrationReady(this.projectRoot);
     const scopes = checkedEmbeddingSourceScopes(sourceScopes, sourcePaths);
     const { sources, excluded } = await selectEmbeddableSources(this.projectRoot, sourcePaths);
     const chunks = sources.flatMap((source) => chunkApprovedScope(source, scopes?.[source.relativePath] ?? { kind: "whole_source" }));
@@ -666,6 +692,7 @@ export class ManagedToolService {
   }
 
   async buildEvidencePdf(selectionPath: string): Promise<unknown> {
+    await assertProjectMigrationReady(this.projectRoot);
     const relative = this.projectRelative(selectionPath);
     if (!relative.startsWith(".editorlm/tmp/") || !relative.endsWith(".json")) {
       throw new ManagedToolError("invalid_evidence_selection", "selection_path must be a JSON file under .editorlm/tmp/.");
@@ -679,6 +706,7 @@ export class ManagedToolService {
   }
 
   async finalizeDocument(source: string, output: string | undefined, format: "html" | "pdf", mode: unknown = "create"): Promise<unknown> {
+    await assertProjectMigrationReady(this.projectRoot);
     if (mode !== "create" && mode !== "validate") throw new ManagedToolError("invalid_finalize_mode", "mode must be create or validate.");
     if (format !== "html" && format !== "pdf") throw new ManagedToolError("invalid_finalize_format", "format must be html or pdf.");
     if (mode === "validate") {
@@ -691,6 +719,7 @@ export class ManagedToolService {
   }
 
   async finalizeWord(source: string, output?: string, template?: string, openIn: unknown = "word", renderOnly: unknown = false, prepareTemplate: unknown = false): Promise<unknown> {
+    await assertProjectMigrationReady(this.projectRoot);
     if (openIn !== "word" && openIn !== "none") {
       throw new ManagedToolError("invalid_open_in", "open_in must be word or none.");
     }
@@ -710,6 +739,7 @@ export class ManagedToolService {
   }
 
   async openPage(source: string, page: number): Promise<{ path: string; page: number }> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     if (!Number.isInteger(page) || page < 1) throw new ManagedToolError("invalid_page", "page must be a positive integer.");
     const sourcePath = this.evidenceSource(source);
     if (!sourcePath.toLowerCase().endsWith(".pdf")) throw new ManagedToolError("invalid_source_page", "Only PDF sources support exact page opening.");
@@ -719,6 +749,7 @@ export class ManagedToolService {
   }
 
   async checkReferences(documents: string[]): Promise<unknown> {
+    await assertProjectMigrationReady(this.projectRoot);
     return checkReferences(this.projectRoot, documents);
   }
 
@@ -732,22 +763,27 @@ export class ManagedToolService {
   }
 
   async getRenderedPage(source: string, page: number | undefined, options: Record<string, unknown> = {}): Promise<RenderedSourcePage> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     return this.renderSource({ ...options, kind: "page", source: this.evidenceSource(source), ...(page === undefined ? {} : { page }) });
   }
 
   async submitSourceCoverage(source: string, request: unknown): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     return submitSourceCoverage(this.projectRoot, this.evidenceSource(source), request);
   }
 
   async getSourceVisualReview(source: string, cursor?: unknown, limit?: unknown): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     return getVisualReview(this.projectRoot, this.evidenceSource(source), cursor, limit);
   }
 
   async submitSourceVisualReview(source: string, request: Record<string, unknown>): Promise<unknown> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     return submitVisualReview(this.projectRoot, this.evidenceSource(source), request);
   }
 
   async getSourceContactSheet(source: string, pageStart: number, pageEnd: number, options: Record<string, unknown> = {}): Promise<RenderedSourcePage> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     return this.renderSource({ ...options, kind: "sheet", source: this.evidenceSource(source), page_start: pageStart, page_end: pageEnd });
   }
 
@@ -764,6 +800,7 @@ export class ManagedToolService {
   }
 
   private async run(script: string, args: string[]): Promise<{ stdout: string; version?: SourceVersion; refreshError?: string }> {
+    await assertProjectMigrationReady(this.projectRoot);
     const changesRegistry = ["extract-source.py", "ocr-source.py"].includes(script);
     try {
       if (changesRegistry) await readSourceRegistry(this.projectRoot);

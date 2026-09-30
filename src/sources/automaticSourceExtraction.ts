@@ -1,3 +1,4 @@
+import { projectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { isEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { getSourceFormat, isDirectTextSourcePath, isSupportedSourcePath } from "../shared/sourceFormats.js";
@@ -8,11 +9,13 @@ import { enqueueSourceProcessingRequest, registeredProcessingRequest, sourceOcrL
 /** Registration runs first. This only records local extraction needs; review
  * and paid embedding remain with their existing owners. */
 export async function enqueueAutomaticSourceExtraction(root: string): Promise<number> {
+  if (!await projectMigrationReady(root)) return 0;
   const layout = await readProjectLayoutVersion(root);
   const registry = await readSourceRegistry(root);
   const defaults = (await readProjectSettings(root))?.ocrLanguages ?? ["eng", "heb"];
   let queued = 0;
   for (const [source, record] of Object.entries(registry.sources)) {
+    if (recordMigrationHold(record)) continue;
     if (!isEvidenceSourcePath(source, layout) || !isSupportedSourcePath(source) || isDirectTextSourcePath(source)
       || registry.unresolvedIdentities[source]) continue;
     const current = sourceRevision(record as SourceLifecycle);

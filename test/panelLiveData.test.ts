@@ -81,6 +81,8 @@ test("provider posts live data without assigning html and recovers latest data o
   assert.ok(start > 0 && end > start);
   const state = fixture();
   const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
+    projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state: "current" }) },
+    projectMigrationGate_js_1: { isMigrationRunning: () => false },
     panel_js_1: panel, getInitializationSnapshot: async () => ({ initialized: state.initialized }),
     usageConsent_js_1: { hasUsageConsent: async () => true }, getWorkspaceRoot: () => ({ fsPath: "fixture" }),
     discoverSourceInventory: async () => state.sourceInventory,
@@ -137,7 +139,9 @@ test("source read failures leave the panel usable without fabricated counts and 
     let failing = true, html = "", writes = 0;
     const error = new Error("Unsupported source registry schema: PRIVATE_SOURCE_PATH");
     const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
-      panel_js_1: panel, getInitializationSnapshot: async () => ({ initialized: true }),
+      projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state: "current" }) },
+    projectMigrationGate_js_1: { isMigrationRunning: () => false },
+    panel_js_1: panel, getInitializationSnapshot: async () => ({ initialized: true }),
       usageConsent_js_1: { hasUsageConsent: async () => true }, getWorkspaceRoot: () => ({ fsPath: "fixture" }),
       discoverSourceInventory: async () => { if (failing && failureAt === "inventory") throw error; return state.sourceInventory; },
       basicProcessing_js_1: { getBasicProcessingSummary: async () => { if (failing) throw error; return state.basicProcessing; } },
@@ -187,4 +191,45 @@ test("source notices write once for new folders, never during unchanged panel re
   saved = "{}";
   await notify("fixture", []);
   assert.equal(writes, 1, "An empty inventory does not create a write-refresh loop");
+});
+
+
+test("old projects expose localized upgrade and preserve sign-in access", () => {
+  const html = panel.getEditorLmPanelHtml({ initialized: true, interfaceLocale: "he", accountState: "signed-out",
+    migration: { state: "upgrade_available", reasons: ["schema <old>"] } });
+  assert.match(html, /הפרויקט דורש שדרוג/);
+  assert.match(html, /data-command="upgrade-project"/);
+  assert.match(html, /data-sign-in-command="start-sign-in"/);
+  assert.match(html, /schema &lt;old&gt;/);
+  assert.doesNotMatch(html, /class="agent-direction"/);
+  const blocked = panel.getEditorLmPanelHtml({ initialized: true,
+    migration: { state: "unsupported", reasons: ["unknown"] } });
+  assert.doesNotMatch(blocked, /data-command="upgrade-project"/);
+});
+
+test("startup reveals old-project panel before account access and offers explicit upgrade", async () => {
+  const source = await readFile(path.join(__dirname, "../src/extension.js"), "utf8");
+  const start = source.indexOf("async function showProjectUpgradeIfNeeded(");
+  const end = source.indexOf("async function openWelcomeIfNeeded(", start);
+  const calls: string[] = [];
+  let state = "upgrade_available", accept = false;
+  const show = runInNewContext(`(${source.slice(start, end).trim()})`, {
+    getWorkspaceRoot: () => ({ fsPath: "fixture" }),
+    projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state }) },
+    interfaceLocale_js_1: { getInterfaceLocale: () => "he" },
+    vscode: { commands: { executeCommand: async (id: string) => { calls.push(id); } },
+      window: { showInformationMessage: async (message: string, action: string) => {
+        assert.match(message, /הפרויקט נוצר בגרסה קודמת/); assert.equal(action, "שדרוג הפרויקט");
+        return accept ? action : undefined;
+      } } },
+  });
+  assert.equal(await show({ refresh: () => calls.push("refresh") }), true);
+  assert.deepEqual(calls, ["workbench.view.extension.editorlm-activitybar", "editorlm.home.focus", "refresh"]);
+  accept = true; calls.length = 0;
+  await show({ refresh: () => {} });
+  await Promise.resolve();
+  assert.ok(calls.includes("editorlm.upgradeProject"));
+  state = "current"; calls.length = 0;
+  assert.equal(await show({ refresh: () => {} }), false);
+  assert.deepEqual(calls, []);
 });

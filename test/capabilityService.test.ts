@@ -1,3 +1,4 @@
+import { coreSkills } from "./projectFixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as fs from "node:fs/promises";
@@ -341,7 +342,7 @@ test("existing-project setup changes language defaults transactionally and prese
     const root = await fs.mkdtemp(join(tmpdir(), "editorlm-language-update-"));
     const project = join(root, "project");
     try {
-      await writeProjectCapabilities(project, { schemaVersion: 1, hosts: ["codex"], enabled: { "editorlm.core": { version: base.version, enabledAt: new Date().toISOString(), skills: base.components.flatMap(component => component.config?.skills ?? []) } }, pendingReload: false });
+      await writeProjectCapabilities(project, { schemaVersion: 1, hosts: ["codex"], enabled: { "editorlm.core": { version: base.version, enabledAt: new Date().toISOString(), skills: coreSkills.map(name => ({ name: `editorlm-${name}`, description: `Fixture ${name}.` })) } }, pendingReload: false });
       await initializeProject(project, { conversation: "Hebrew", artifact: "Hebrew" });
       const target = join(project, ".editorlm", "PROJECT_SETTINGS.md");
       await fs.appendFile(target, "\nUser note: preserve this exactly.\n");
@@ -406,7 +407,7 @@ test("provider deactivation requires another ready host and never removes instal
     isHostConfigured: async () => ready, disableHost: async () => { disabled++; },
     gateway: { catalog: async () => [], resolve: async () => assert.fail("Disable must not resolve or download"), authorize: async () => {}, asset: async () => assert.fail("Must not download") } });
   try {
-    const state = { schemaVersion: 1 as const, hosts: ["codex", "claude-code"] as AgentHost[], enabled: { "editorlm.core": { version: base.version, enabledAt: new Date().toISOString(), skills: base.components.flatMap(component => component.config?.skills ?? []) }, "provider.codex": { version: "1.0.0", enabledAt: new Date().toISOString() }, "provider.claude-code": { version: "1.0.0", enabledAt: new Date().toISOString() } }, pendingReload: false };
+    const state = { schemaVersion: 1 as const, hosts: ["codex", "claude-code"] as AgentHost[], enabled: { "editorlm.core": { version: base.version, enabledAt: new Date().toISOString(), skills: coreSkills.map(name => ({ name: `editorlm-${name}`, description: `Fixture ${name}.` })) }, "provider.codex": { version: "1.0.0", enabledAt: new Date().toISOString() }, "provider.claude-code": { version: "1.0.0", enabledAt: new Date().toISOString() } }, pendingReload: false };
     await writeProjectCapabilities(project, state);
     await initializeProject(project, { conversation: "Hebrew", artifact: "Hebrew" });
     const blocked = await service.dispatch({ action: "disable", ids: ["provider.claude-code"], idempotency_key: "blocked-key" }) as any;

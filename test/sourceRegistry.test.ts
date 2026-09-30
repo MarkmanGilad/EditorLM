@@ -669,6 +669,7 @@ async function fixture(): Promise<string> {
   await mkdir(path.join(root, "work"));
   await writeFile(path.join(root, "AGENTS.md"), "Project");
   await writeFile(path.join(root, ".editorlm/PROJECT_MAP.md"), "Project");
+  await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify({ schemaVersion: 2, sources: {}, deletedSources: {}, approvals: {}, unresolvedIdentities: {} }));
   await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2 });
   await writeFile(path.join(root, source), "first\nsecond\n");
   await processBasicTextSource(root, source);

@@ -9,7 +9,7 @@ This is the navigation index for EditorLM's documentation. Update it in the same
 | `Docs/Project_Book/` | The complete current-state description of the application (English, 12 chapters). | The only living description of the product, architecture, tools, services, build and operations. When work finishes, describe the result here; never add status notes or dated narrative. |
 | `Docs/Project_Book_Hebrew/` | The complete Hebrew edition of the project book. | Mirrors all 12 chapters; update it in the same change as the English chapter. |
 | `Docs/Future_Plans/` | Unimplemented plans, deferred scope and open decisions. | Nothing here is committed work. When a plan is implemented, fold the result into the book and move the plan to `Docs/Archive/Future_Plans/`. |
-| `Docs/Corrections/` | Correction overview, bilingual Correction 11, Hebrew Corrections 13–15, and the separate proposed Workflow. | Completed plans, evidence and approved snapshots live in `Docs/Archive/Corrections/`; unresolved acceptance stays explicit in the overview. |
+| `Docs/Corrections/` | Correction overview, bilingual Correction 11, Hebrew Corrections 13–17, and the separate proposed Workflow. | Completed plans, evidence and approved snapshots live in `Docs/Archive/Corrections/`; unresolved acceptance stays explicit in the overview. |
 | `Docs/Installation/` | Windows installer repairs, Hyper-V pilot/helpers, and [native macOS installer preparation](Installation/02_MacOS_Native_Installer.md), with remaining native acceptance. | Separate delivered behavior from open work; verified results go to Project Book chapters 8 and 11. |
 | `Docs/Archive/` | Every former planning, implementation, operations and release document, kept read-only by origin folder. | History only. Never implement from a document in this folder; the book supersedes it. |
 
@@ -57,6 +57,7 @@ Implementation evidence for the approved skill delivery/content replacement is t
 
 [Future plans index](Future_Plans/README.md) lists every document with its status. Nothing here is committed work.
 
+
 | Document | Status |
 | --- | --- |
 | [Open Technical Decisions](Future_Plans/Open_Technical_Decisions.md) | Open decisions: broader retrieval evaluation beyond the delivered defaults, update management, user-level skill library, viewer upstream returns, OCR path length. |
@@ -70,7 +71,8 @@ Implementation evidence for the approved skill delivery/content replacement is t
 ## Corrections
 
 - [16 — Source origin and startup guidance plan](Corrections/16_Source_Origin_And_Startup_Guidance_Plan_HE.md) (Hebrew): implemented locally using a display-only marker from existing identity, hash and installation path, with `userSources`, corpus/source-status output and clarified startup guidance. Identity assignment, reconciliation and readiness are unchanged. Includes local verification; not released.
-
+- [17 — Existing project migration plan](Corrections/17_Existing_Project_Migration_Plan_HE.md) (Hebrew): approved and implemented locally; in-place upgrade, targeted replacement/deletion backup, rollback, known registry/index adapters, derived system-source identity and narrow correction holds with retrieval filtering. No user project upgraded or release published.
+- [17 — Implementation verification](Corrections/17_Implementation_Verification_HE.md) (Hebrew): supported formats, preservation and failure tests, native Windows extension-host evidence, recovery procedure and remaining live-service/macOS acceptance.
 - [15 — Workflow and skill alignment plan](Corrections/15_Workflow_And_Skills_Plan_HE.md) (Hebrew): required code changes for embedding all sources with current usable canonical text and valid locations under existing installation consent, without per-source approvals or waiting for agent checks; companion skill, tool, root-guidance and test changes. Defines evidence-rule ownership and a per-file length limit. Implemented locally in 2.6.14 with catalog 179; verification, word counts and guidance diffs are recorded in the implementation report. The general plan is not runtime guidance.
 - [Proposed Workflow rewrite](Corrections/WORKFLOW_Proposed.md): the separate 527-word proposed runtime text for Correction 15. Embedding and refresh run automatically; the embedding skill checks readiness or resolves blockers. Eligibility is independent of pending agent checks. The conversion-wait rule covers every source-based task, including questions; step 4 governs writing readiness and continuation after failures. Step 5 offers relevant specialized skills through installed capability IDs and available skill descriptions, before document clarification in step 6. Explicitly loads Corpus for source questions. Plan 15 owns companion changes. The active managed workflow now matches this proposal exactly.
 - [15 — Implementation verification](Corrections/15_Implementation_Verification_HE.md) (Hebrew): local automatic-embedding implementation, guidance alignment, test evidence, per-file word counts and exact skill diffs. Catalog 179 is live after automatic deployment; matched 2.6.14 installers are authenticated, verified and published privately. Workflow, all twelve cores and eight unique references match Git through authenticated delivery. Policy-blocked local cleanup and live-agent behavior remain open.

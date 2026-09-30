@@ -1,3 +1,4 @@
+import { assertProjectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { isSystemSource } from "../sources/regulationsDescription.js";
 import { inspectCanonicalTextReadiness } from "../sources/canonicalTextReadiness.js";
 import { fingerprintCanonicalLocations, sourceRevision, sourceStateSnapshot, type SourceLifecycle } from "../shared/sourceState.js";
@@ -25,6 +26,7 @@ type SourceRecord = RegistryRecord;
 
 
 export interface CorpusProcessingStatus {
+  migrationHolds: Array<{ source: string; reason: string; nextAction: string }>;
   sourceStates: Array<{ source: string; state: ReturnType<typeof sourceStateSnapshot> }>;
   pathCollisions: PathCollisionStatus[];
   registeredSources: number;
@@ -48,7 +50,7 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
   const inspections = await Promise.all(registeredPaths.map(source => inspectSourceReadiness(
     root, source, registry.sources[source]!, isSystemSource(source, registry.sources[source]!)
   )));
-  const complete = inspections.map(item => item.complete);
+  const complete = inspections.map(item => item.complete && !recordMigrationHold(item.record));
   const completedPaths = registeredPaths.filter((_, i) => complete[i]);
   const reconciledRegistry = await readSourceRegistry(root);
   // Map presence is diagnostic only; completion never depends on generated Markdown.
@@ -60,6 +62,7 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
   }));
   const readyCount = ready.filter(Boolean).length;
   return {
+    migrationHolds: registeredPaths.flatMap(source => { const hold = recordMigrationHold(registry.sources[source]); return hold ? [{ source, reason: hold.reason, nextAction: hold.nextAction }] : []; }),
     sourceStates: registeredPaths.map((source, i) => ({ source, state: sourceStateSnapshot(inspections[i]!.record as RegistryRecord & SourceLifecycle) })),
     pathCollisions,
     registeredSources: registeredPaths.length,
@@ -102,6 +105,7 @@ export async function loadEmbeddableSources(projectRoot: string, requestedPaths?
 class SourceReadinessError extends Error {}
 
 async function loadEmbeddableSourceRecord(root: string, relativePath: string, record: SourceRecord | undefined): Promise<EmbeddableSource> {
+  if (recordMigrationHold(record)) throw new SourceReadinessError("Saved corrections need binding recovery.");
   let snapshot;
   try { snapshot = await inspectCanonicalTextReadiness(root, relativePath, record); }
   catch (error) {
@@ -138,7 +142,8 @@ async function loadEmbeddableSourceRecord(root: string, relativePath: string, re
 
 export interface SearchSourceExclusion {
   sourcePath: string;
-  reason: "unregistered" | "missing_file" | "not_ready" | "not_indexed";
+  reason: "unregistered" | "missing_file" | "not_ready" | "not_indexed" | "source_migration_hold";
+  detail?: string;
 }
 
 /** Search isolates ordinary readiness gaps; storage and decoding failures still throw. */
@@ -152,6 +157,8 @@ export async function loadSearchSources(projectRoot: string, requestedPaths: rea
   const excluded: SearchSourceExclusion[] = [];
   for (const sourcePath of selected) {
     const record = registry.sources[sourcePath];
+    const hold = recordMigrationHold(record);
+    if (hold) { excluded.push({ sourcePath, reason: "source_migration_hold", detail: hold.reason }); continue; }
     if (!record) { excluded.push({ sourcePath, reason: "unregistered" }); continue; }
     if (registry.unresolvedIdentities[sourcePath]) { excluded.push({ sourcePath, reason: "not_ready" }); continue; }
     try {
@@ -186,6 +193,7 @@ export async function writeAccountSnapshot(projectRoot: string, snapshot: Accoun
 }
 
 export async function assertInitializedProject(projectRoot: string): Promise<void> {
+  await assertProjectMigrationReady(projectRoot);
   const root = path.resolve(projectRoot);
   const [agents, projectMap] = await Promise.all([
     exists(path.join(root, "AGENTS.md")),

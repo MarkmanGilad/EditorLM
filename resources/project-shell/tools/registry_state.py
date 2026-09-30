@@ -210,9 +210,12 @@ def render_corpus(registry):
         current = bool(nav) and version.get("sourceSha256") == record.get("sourceSha256") and version.get("canonicalTextSha256") == processed.get("canonicalTextSha256")
         outcome = record.get("lastAttempt", {}).get("outcome")
         complete = not record.get("relocationRecovery") and source_coverage_complete(record, source) and visual_coverage_complete(record, source) and nav.get("complete") and not nav.get("stale") and (nav.get("description") or "").strip() and current and outcome == "processed" and not processed.get("ocrUnresolvedCount") and processed.get("ocrReviewStatus") in (None, "complete")
-        status = "complete" if complete else "stale" if nav and (not current or nav.get("stale")) else "failed" if outcome == "failed" else "incomplete"
+        status = "migration_hold" if record.get("migrationHold") else "complete" if complete else "stale" if nav and (not current or nav.get("stale")) else "failed" if outcome == "failed" else "incomplete"
         description = clean(nav["description"]) + ("" if current else " (stale)") if nav.get("description") else "Not yet described"
         lines += ["## " + clean(source), "- Source: " + link(source), "- Status: " + status, "- System source: " + ("yes" if is_system_source(source, record) else "no"), "- Description: " + description]
+        if record.get("migrationHold"):
+            hold = record["migrationHold"]
+            lines.append("- Migration hold: " + clean(hold.get("reason", "Correction binding needs recovery")) + "; " + clean(hold.get("nextAction", "Resolve saved correction bindings")))
         fingerprint = record.get("sourceSha256")
         if isinstance(fingerprint, str) and re.fullmatch(r"[a-f0-9]{64}", fingerprint) and ("sourceSha256" not in processed or processed["sourceSha256"] == fingerprint):
             if fingerprint in representatives:

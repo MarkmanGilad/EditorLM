@@ -21,6 +21,8 @@ function fixture(t: any) {
   const temp = fs.mkdtempSync(path.join(tmpdir(), "editorlm-identity-test-")), root = path.join(temp, "case"), logs = path.join(temp, "logs");
   fs.mkdirSync(path.join(root, ".editorlm"), { recursive: true }); fs.mkdirSync(logs);
   fs.writeFileSync(path.join(root, ".editorlm", "PROJECT_MAP.md"), "fixture");
+  fs.mkdirSync(path.join(root, ".editorlm/state"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify({ schemaVersion: 2, sources: {}, deletedSources: {}, approvals: {}, unresolvedIdentities: {} }));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   return { root, temp, logs, file: path.join(logs, "history.jsonl"),
     options: { projectRoot: root, codexRoots: [] as string[], claudeRoots: [logs], timeZone: "UTC" } };
@@ -174,11 +176,12 @@ test("identity creation during first collection does not defeat worker coalescin
   const exports: any = {};
   runInNewContext(fs.readFileSync(path.resolve("out/src/usage/usageService.js"), "utf8"), {
     exports, __dirname: path.resolve("out/src/usage"), process, setTimeout, clearTimeout, setInterval, clearInterval,
-    require: (name: string) => name === "node:worker_threads" ? { Worker: FakeWorker } : require(name),
+    require: (name: string) => name === "node:worker_threads" ? { Worker: FakeWorker } : name === "../project/projectMigrationGate.js" ? { projectMigrationReady: async () => true } : require(name),
   });
   const first = exports.refreshProjectUsage(f.root);
   ensureProjectIdentity(f.root); // Simulates the first worker creating the marker.
   const second = exports.refreshProjectUsage(f.root);
+  await Promise.resolve(); // Admission is read before starting a worker.
   assert.equal(workers.length, 1); assert.equal(second, first);
   workers[0].emit("message", { error: "fixture result" });
   assert.equal((await first).error, "fixture result");

@@ -1,3 +1,4 @@
+import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
 import { agentHosts, isAgentHost, parseAgentHost, type AgentHost } from "../core/agentHosts.js";
 import { EmbeddingBridgeError, type EmbeddingBridge } from "../embedding/embeddingService.js";
 import { randomBytes } from "node:crypto";
@@ -142,6 +143,7 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
 
 async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: string, accountService: EditorLmAccountService,
   context: vscode.ExtensionContext, openSourcePage?: SourcePageOpener): Promise<unknown> {
+  if (request.method !== "account_snapshot") await assertProjectMigrationReady(workspace);
   if (request.method === "manage_capabilities") return (await capabilityService(context, accountService, workspace, path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges"))).dispatch(request.params ?? {});
   if (request.method === "extract_law_provision") {
     const service = await capabilityService(context, accountService, workspace, path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges"));

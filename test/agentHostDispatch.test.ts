@@ -18,6 +18,7 @@ test("installation and disable dispatch invoke only the selected native adapter"
   const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
   const calls: string[] = [];
   const context = {
+    projectMigrationGate_js_1: { assertProjectMigrationReady: async () => {} },
     agentHosts_js_1: registry,
     agentHosts_js_2: registry,
     process: { platform: "win32" },
@@ -47,6 +48,7 @@ test("workflow bridge forwards the validated host unchanged to the authenticated
   assert.ok(declaration);
   const observed: string[] = [];
   const context = {
+    projectMigrationGate_js_1: { assertProjectMigrationReady: async () => {} },
     agentHosts_js_1: registry,
     usageConsent_js_1: { hasUsageConsent: async () => true },
     vscode: { workspace: { getConfiguration: () => ({ get: () => "https://fixture.invalid" }) } },

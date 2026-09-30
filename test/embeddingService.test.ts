@@ -1226,6 +1226,7 @@ async function createProject(completed = true): Promise<string> {
   await writeFile(path.join(root, "AGENTS.md"), "EditorLM\n");
   await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2 });
   await writeFile(path.join(root, ".editorlm", "PROJECT_MAP.md"), "# Project Map\n");
+  await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify({ schemaVersion: 2, sources: {}, deletedSources: {}, approvals: {}, unresolvedIdentities: {} }));
   for (const [relative, text] of [["sources/alpha.md", "Alpha evidence passage."], ["sources/beta.md", "Beta evidence passage."]] as const) {
     await writeFile(path.join(root, relative), text);
     await processBasicTextSource(root, relative);
@@ -1748,5 +1749,27 @@ test("project status exposes userSources separately for ready system content and
     assert.equal((await managed.sourceProcessingStatus(source, { refresh: true })).sources[0]!.systemSource, false);
     assert.equal((await service.projectStatus()).userSources, 1);
 
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("held source is excluded before ranking without removing stored vectors", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus(); const quote = await service.quoteEmbedding(); await service.embedSources(quote.quoteId);
+    const source = "sources/alpha.md", registry = await readSourceRegistry(root), record = registry.sources[source]!;
+    record.migrationHold = { operationId: "test-upgrade", sourceId: record.sourceId, versionId: record.currentVersion,
+      reason: "A saved page correction has no proven binding.", artifacts: [], nextAction: "Resolve the saved correction." };
+    await saveSourceRegistry(root, registry);
+    const count = () => { const store = new EmbeddingIndexStore(root, true); try { return store.allVectors().length; } finally { store.close(); } };
+    const before = count();
+    const mixed = await service.semanticSearch("Alpha", undefined, 1);
+    assert.equal(mixed.results.length, 1); assert.equal(mixed.results[0]!.sourcePath, "sources/beta.md");
+    assert.equal(mixed.excludedSources.find(item => item.sourcePath === source)?.reason, "source_migration_hold");
+    const scoped = await service.semanticSearch("Alpha", [source]);
+    assert.equal(scoped.status, "no_eligible_candidates"); assert.equal(count(), before);
+    const status = await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source);
+    assert.equal(status.sources[0]!.state, "migration_hold");
+    const held = await readSourceRegistry(root); delete held.sources[source]!.migrationHold; await saveSourceRegistry(root, held);
+    assert.ok((await service.semanticSearch("Alpha", [source])).results.length); assert.equal(count(), before);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

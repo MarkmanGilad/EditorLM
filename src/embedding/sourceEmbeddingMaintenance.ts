@@ -1,3 +1,4 @@
+import { projectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { loadSearchSources } from "./projectCorpus.js";
 import { readSourceRegistry } from "../sources/sourceRegistry.js";
 import { reconcileChunkerVersion } from "./chunkerMaintenance.js";
@@ -13,7 +14,7 @@ export class SourceEmbeddingMaintenance {
     private readonly run: (source: string, enabled: () => Promise<boolean>) => Promise<unknown>) {}
 
   dispose(): void { this.stopped = true; }
-  private canRun = async () => !this.stopped && await this.enabled();
+  private canRun = async () => !this.stopped && await projectMigrationReady(this.root) && await this.enabled();
 
   wake(accountChanged = false): Promise<void> {
     if (accountChanged) this.accountEpoch++;
@@ -26,6 +27,7 @@ export class SourceEmbeddingMaintenance {
       let failure: unknown;
       for (const [source, record] of Object.entries(registry.sources)) {
         const lifecycle = record as SourceLifecycle, version = lifecycle.versions[lifecycle.currentVersion]!;
+        if (recordMigrationHold(record)) continue;
         if (registry.unresolvedIdentities[source] || version.domains.embedding.status !== "pending" || !version.canonicalTextSha256
           || lifecycle.activeOperations?.embedding) continue;
         if (!(await loadSearchSources(this.root, [source])).sources.length) continue;

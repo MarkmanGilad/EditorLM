@@ -61,7 +61,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 ## Development rules
 
-- Until the user explicitly decides otherwise, migrations are out of scope for this development project. Do not plan, implement, run, or add tests for migrating legacy users, projects, records, schemas, or artifacts. Do not add migration work implicitly to a feature or fix. Preserving valid data and saved evidence during ordinary work under the current contract remains required and is not migration work.
+- Plan 17 (`Docs/Corrections/17_Existing_Project_Migration_Plan_HE.md`) was explicitly approved for implementation on 2026-09-30, including its dedicated tests. Running it on an existing user project still requires the separate upgrade action. Outside that approved scope, migrations remain out of scope for this development project. Do not plan, implement, run, or add tests for other migrations of legacy users, projects, records, schemas, or artifacts. Do not add migration work implicitly to a feature or fix. Preserving valid data and saved evidence during ordinary work under the current contract remains required and is not migration work.
 - Preserve approved product decisions. Do not change a plan merely to bypass an implementation problem; explain the limitation and request a decision.
 - Keep changes focused and preserve user-authored content.
 - Treat managed skill envelopes, server skill files, and managed tools as product code. A user may customize a workflow only through user skills, not by silently changing managed assets during project work.

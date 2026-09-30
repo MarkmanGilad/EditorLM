@@ -233,11 +233,13 @@ export function renderCorpus(registry: Pick<SourceRegistry, "sources"> & Partial
   for (const [rawSource, record] of Object.entries(registry.sources).sort(([a], [b]) => compareSourcePaths(a, b))) {
     const source = rawSource.normalize("NFC");
     const nav = record.navigation;
+    if (record.migrationHold) lines.push(`<!-- Source correction binding requires recovery. -->`);
     const current = nav?.version.sourceSha256 === record.sourceSha256
       && nav?.version.canonicalTextSha256 === (record.lastProcessed?.canonicalTextSha256 ?? null);
-    const status = registeredComplete(record, source) ? "complete" : nav && (!current || nav.stale) ? "stale" : record.lastAttempt?.outcome === "failed" ? "failed" : "incomplete";
+    const status = record.migrationHold ? "migration_hold" : registeredComplete(record, source) ? "complete" : nav && (!current || nav.stale) ? "stale" : record.lastAttempt?.outcome === "failed" ? "failed" : "incomplete";
     lines.push(`## ${clean(source)}`, `- Source: ${link(source)}`, `- Status: ${status}`, `- System source: ${isSystemSource(source, record) ? "yes" : "no"}`,
       `- Description: ${nav?.description ? clean(nav.description) + (current ? "" : " (stale)") : "Not yet described"}`);
+    if (record.migrationHold) lines.push(`- Migration hold: ${clean(record.migrationHold.reason)}; ${clean(record.migrationHold.nextAction)}`);
     const fingerprint = duplicateFingerprint(record);
     if (fingerprint) {
       const representative = representatives.get(fingerprint);

@@ -68,6 +68,7 @@ test("delayed registration startup cannot cover a pending installer Trust instru
     welcome_js_1: { welcomeStartupDelayMs: 0 },
     getWorkspaceRoot: () => undefined,
     setupResume: { start: async () => "none" },
+    showProjectUpgradeIfNeeded: async () => false,
     accountService: {}, provider: {},
     openWelcomeIfNeeded: async () => { opened++; },
     vscode: { window: { showErrorMessage: (error: string) => assert.fail(error) } },

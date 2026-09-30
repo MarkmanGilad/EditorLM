@@ -3,6 +3,7 @@
 ## Contents
 
 - [How to read this chapter](#how-to-read-this-chapter)
+- [Existing project migration](#existing-project-migration)
 - [Standing evaluation checklist](#standing-evaluation-checklist)
 - [Source processing and retrieval](#source-processing-and-retrieval)
 - [Bounded tool outputs](#bounded-tool-outputs)
@@ -22,6 +23,10 @@ Everything in this chapter is unimplemented, deferred, or an open decision. Noth
 What is *not* in this chapter, because it is implemented and described elsewhere: identity-preserving rename, move and replace detection of sources (source identity, [Chapter 3](03_Technical_Architecture_and_Repository.md#source-lifecycle-and-local-data-contracts)); overlapping background OCR across separate approved sources ([Chapter 2](02_User_Workflow.md#5-add-sources-what-happens-automatically)); automatic local extraction and OCR after registration with mandatory-review thresholds ([Chapter 2](02_User_Workflow.md#5-add-sources-what-happens-automatically)) and user-selected embedding scopes ([Chapter 2](02_User_Workflow.md#9-embedding-approval-and-scope)); the draft-readiness check before writing ([Chapter 2](02_User_Workflow.md#11-plan-draft-review-and-verify-finalize)); PPTX, notebook, GitHub-project, DOCX visual-coverage and source-coverage processing ([Chapter 6](06_MCP_and_Local_Tools.md#source-conversion-details)); the reorganized tool groups ([Chapter 6](06_MCP_and_Local_Tools.md#mcp-tool-catalog)); description-based corpus navigation ([Chapter 2](02_User_Workflow.md#8-corpus-navigation-and-medical-documents)); evidence packets and visual reading aids ([Chapter 6](06_MCP_and_Local_Tools.md#evidence-packets-and-finalization)).
 
 When an item in this chapter is built, the owning chapter describes the result, the history appendix in [Chapter 11](11_Current_State_Verification.md) records it, and the item is removed here and from `Docs/Future_Plans/`. Historical stage and plan numbers survive only in file names and in that appendix.
+
+## Existing project migration
+
+The local implementation is recorded in [Chapter 11](11_Current_State_Verification.md) and the [verification report](../Corrections/17_Implementation_Verification_HE.md). Remaining acceptance: a one-click upgrade against the live authenticated service in an isolated test project, then separately authorized user-project use. Native macOS validation and matched installer publication remain outstanding. Existing sources and deliverables are not moved or rewritten; format-specific legacy link coverage is limited to the existing readers.
 
 ## Standing evaluation checklist
 
@@ -150,7 +155,7 @@ These remain out of scope unless product direction changes explicitly:
 - automatic legal or disability determinations;
 - processing pause/cancel controls or usage counters in the panel;
 - silent web research, downloads, package installation or environment changes;
-- backward-compatibility migrations for old project layouts or old index schemas.
+- general backward-compatibility migrations beyond the bounded existing-project upgrade in Plan 17.
 
 ## Planning source map
 

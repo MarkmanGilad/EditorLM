@@ -34,6 +34,11 @@ export async function installMcpRuntime(context: RuntimeContext): Promise<{ serv
     for (const folder of ["mcp", "embedding", "gateway", "shared", "core", "tools", "sources"]) {
       await fs.cp(path.join(context.extensionPath, "out", "src", folder), path.join(staging, folder), { recursive: true, force: false, errorOnExist: true });
     }
+    await fs.mkdir(path.join(staging, "project"));
+    for (const file of ["projectMigrationGate", "projectMigrationInspection", "coreSkillDeclaration"]) {
+      await fs.copyFile(path.join(context.extensionPath, "out", "src", "project", `${file}.js`), path.join(staging, "project", `${file}.js`));
+    }
+    await fs.cp(path.join(context.extensionPath, "resources", "project-shell", "skills", "stubs"), path.join(staging, "resources", "project-shell", "skills", "stubs"), { recursive: true });
     // Retain a standalone cleanup helper after VS Code removes the extension files.
     await fs.mkdir(path.join(staging, "integrations"));
     for (const file of ["uninstall", "registrationInventory", "copilotImageCleanup", "copilotImageTransport", "codexMcpOwnership", "codexMcpConfig", "claudeMcpRegistration", "claudeMcpConfig", "claudeGuidanceRegistration", "claudePortableLauncher"]) {

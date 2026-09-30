@@ -1,3 +1,4 @@
+import { assertProjectMigrationReady, assertSourceMigrationReady } from "../project/projectMigrationGate.js";
 import { responseFitsBudget } from "../shared/responseBudget.js";
 import { EmbeddingScopeMappingError, chunkApprovedScope, checkedEmbeddingScope } from "./scopedChunks.js";
 import type { EmbeddableSource, EmbeddingScope } from "./models.js";
@@ -75,6 +76,7 @@ export class EditorLmEmbeddingService {
 
   async projectStatus(): Promise<{
     sourceStates: Awaited<ReturnType<typeof readCorpusProcessingStatus>>["sourceStates"];
+    migrationHolds: Awaited<ReturnType<typeof readCorpusProcessingStatus>>["migrationHolds"];
     initialized: true;
     pathCollisions: PathCollisionStatus[];
     registeredSources: number;
@@ -93,6 +95,7 @@ export class EditorLmEmbeddingService {
     const embedding = await this.embeddingStatus();
     return {
       sourceStates: corpus.sourceStates,
+      migrationHolds: corpus.migrationHolds,
       initialized: true,
       pathCollisions: corpus.pathCollisions,
       registeredSources: corpus.registeredSources,
@@ -117,6 +120,7 @@ export class EditorLmEmbeddingService {
     if (sourceScopes && Object.keys(sourceScopes).some(source => !sources.some(item => item.relativePath === source))) throw new EmbeddingBridgeError("invalid_embedding_scope", "A location scope must belong to a selected source.");
     const scopes = sourceScopes ? Object.fromEntries(Object.entries(sourceScopes).map(([source, scope]) => [source, checkedEmbeddingScope(scope)])) : undefined;
     const chunks = scopedSourceChunks(sources, scopes);
+    await assertProjectMigrationReady(this.projectRoot);
     const store = new EmbeddingIndexStore(this.projectRoot);
     try {
       const changed = chunks.filter((chunk) => !store.reusableVectorForChunk(chunk));
@@ -158,6 +162,7 @@ export class EditorLmEmbeddingService {
     totalTokens: number | null;
     chargedTokens: number;
   }> {
+    await assertProjectMigrationReady(this.projectRoot);
     const store = new EmbeddingIndexStore(this.projectRoot);
     const owned: SourceOperation[] = [];
     try {
@@ -333,6 +338,7 @@ export class EditorLmEmbeddingService {
 
   /** Automatic whole-source maintenance, gated by installation consent in the caller. */
   async maintainSourceEmbedding(source: string, canContinue: () => Promise<boolean> = async () => true): Promise<{ status: "skipped" | "pending" | "finished" | "failed"; reason?: string }> {
+    await assertSourceMigrationReady(this.projectRoot, source);
     if (!await canContinue()) return { status: "skipped" };
     const registry = await readSourceRegistry(this.projectRoot), record = registry.sources[source] as SourceLifecycle | undefined;
     if (!record || registry.unresolvedIdentities[source] || record.versions[record.currentVersion]!.domains.embedding.status !== "pending") return { status: "skipped" };
@@ -398,11 +404,13 @@ export class EditorLmEmbeddingService {
   }
 
   async semanticSearch(query: string, scope?: readonly string[], limit = 12, offset = 0, expectedGeneration?: number): Promise<{ indexGeneration: number; indexChanged?: true; hasMore: boolean; nextOffset: number | null; truncatedByBudget?: true; status: "ok" | "no_eligible_candidates"; results: SemanticSearchResult[]; excludedSources: SearchSourceExclusion[]; searchedSourcePaths: string[]; partialSources?: Array<{ sourcePath: string; reasons: string[] }> }> {
+    await assertProjectMigrationReady(this.projectRoot);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("Semantic result limit must be between 1 and 50.");
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 50) throw new Error("Semantic offset must be between 0 and 50.");
     if (expectedGeneration !== undefined && (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0)) throw new Error("Invalid indexGeneration.");
     const normalizedQuery = normalizeText(query);
     if (!normalizedQuery || normalizedQuery.length > 4_000) throw new Error("Semantic query must contain between 1 and 4,000 characters.");
+    await assertProjectMigrationReady(this.projectRoot);
     const store = new EmbeddingIndexStore(this.projectRoot);
     try {
       const projected = await currentIndexedSourcePaths(this.projectRoot, store.allVectors());

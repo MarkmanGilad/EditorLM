@@ -22,6 +22,8 @@ async function fixture() {
   await writeProjectSettings(root, { layoutVersion: 2, conversation: "English", artifact: "English" });
   await writeFile(path.join(root, "AGENTS.md"), "Test project\n");
   await writeFile(path.join(root, ".editorlm/PROJECT_MAP.md"), "Test project\n");
+  await mkdir(path.join(root, ".editorlm/state"), { recursive: true });
+  await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify({ schemaVersion: 2, sources: {}, deletedSources: {}, approvals: {}, unresolvedIdentities: {} }));
   await writeFile(path.join(root, source), "First finding.\nSecond finding.\n");
   await processBasicTextSource(root, source);
   return root;

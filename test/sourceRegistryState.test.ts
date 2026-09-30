@@ -25,6 +25,8 @@ async function fixture(t: any, source = "sources/test.txt", text = "First canoni
   await fs.mkdir(path.join(root, ".editorlm/state"), { recursive: true });
   await fs.writeFile(path.join(root, "AGENTS.md"), "Fixture project\n");
   await fs.writeFile(path.join(root, ".editorlm/PROJECT_MAP.md"), "Fixture map\n");
+  await fs.mkdir(path.join(root, ".editorlm/state"), { recursive: true });
+  await fs.writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify({ schemaVersion: 2, sources: {}, deletedSources: {}, approvals: {}, unresolvedIdentities: {} }));
   await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2 });
   await fs.writeFile(path.join(root, source), text);
   assert.equal((await processBasicTextSource(root, source)).outcome, "processed");

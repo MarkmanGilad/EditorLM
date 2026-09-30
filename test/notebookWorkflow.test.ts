@@ -20,6 +20,8 @@ test("notebook extraction, asset viewing, publication, readiness and embedding u
     for (const dir of ["sources", "work", ".editorlm/tools", ".editorlm/state"]) await fs.mkdir(path.join(root, dir), { recursive: true });
     await fs.writeFile(path.join(root, "AGENTS.md"), "Test project");
     await fs.writeFile(path.join(root, ".editorlm/PROJECT_MAP.md"), "Test project");
+  await fs.mkdir(path.join(root, ".editorlm/state"), { recursive: true });
+  await fs.writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify({ schemaVersion: 2, sources: {}, deletedSources: {}, approvals: {}, unresolvedIdentities: {} }));
     await fs.writeFile(path.join(root, ".editorlm/state/project-settings.json"), '{"layoutVersion":2}');
     for (const file of (await fs.readdir("resources/project-shell/tools")).filter(n => n.endsWith(".py"))) {
       await fs.copyFile(path.join("resources/project-shell/tools", file), path.join(root, ".editorlm/tools", file));

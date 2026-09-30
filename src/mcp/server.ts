@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { inspectProjectMigration } from "../project/projectMigrationInspection.js";
+import { assertProjectMigrationReady, migrationStatus } from "../project/projectMigrationGate.js";
 import { skillText, workflowText, referenceText, guidanceCodeModeHint } from "../shared/guidanceDelivery.js";
 import { agentHostFromArguments, agentHosts, isAgentHostList } from "../core/agentHosts.js";
 import * as path from "node:path";
@@ -91,6 +93,9 @@ async function callTool(call: ToolCall): Promise<unknown> {
   if (!sameWorkspace(defaultProjectRoot, projectRoot)) {
     throw new EmbeddingBridgeError("workspace_mismatch", "This MCP registration belongs to another project.");
   }
+  const migration = await inspectProjectMigration(projectRoot);
+  if (call.name === "editorlm_project_status" && !["current", "uninitialized"].includes(migration.state)) return migrationStatus(migration);
+  await assertProjectMigrationReady(projectRoot);
   const state = readLocalCapabilityState(projectRoot);
   if (!state.hosts.includes(agentHost)) {
     throw new EmbeddingBridgeError("capability_provider_not_enabled", "This agent is not enabled for this project.");

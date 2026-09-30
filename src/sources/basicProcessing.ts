@@ -1,3 +1,4 @@
+import { assertProjectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { directTextCoverage } from "../shared/sourceCoverage.js";
 import { createHash } from "node:crypto";
 import { maximumSourceStabilityAttempts, observeStableSource, sameSourceFileStats, sourceStabilitySampleMs, SourceFileUnstableError } from "./sourceFileStability.js";
@@ -81,6 +82,7 @@ export async function processBasicTextSource(
   relativePath: string,
   options?: SourceRegistrationOptions,
 ): Promise<BasicProcessingResult> {
+  await assertProjectMigrationReady(projectRoot);
   await reconcileCurrentSourceIdentities(projectRoot);
   return processBasicTextSourceWithIdentities(projectRoot, relativePath, await readManagedSourceIdentities(projectRoot, options));
 }
@@ -108,6 +110,8 @@ async function processBasicTextSourceAttempt(
   identities: readonly ManagedSourceIdentity[],
   stabilityAttempt: number,
 ): Promise<BasicProcessingResult> {
+  await assertProjectMigrationReady(projectRoot);
+  if (recordMigrationHold((await readSourceRegistry(projectRoot)).sources[relativePath])) return { outcome: "not-applicable", relativePath };
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
   const canonicalPath = canonicalEvidenceSourcePath(relativePath, layoutVersion);
   if (!canonicalPath || !isRegisterableSourcePath(canonicalPath)) {
@@ -367,6 +371,7 @@ export async function processBasicSourcePath(
   }
 
   const relativePaths = await collectSupportedSourcePaths(absolutePath, normalizedPath, layoutVersion);
+  await assertProjectMigrationReady(projectRoot);
   await reconcileCurrentSourceIdentities(projectRoot);
   return processBasicSourcePaths(projectRoot, relativePaths, options);
 }

@@ -1,3 +1,4 @@
+import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
 import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
@@ -250,6 +251,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   const roots = vscode.workspace.workspaceFolders;
   if ((roots?.length ?? 0) > 1 || roots?.length === 1 && roots[0].uri.scheme !== "file") throw new Error("capability_local_folder_required");
   const project = roots?.[0]?.uri.fsPath;
+  if (project) await assertProjectMigrationReady(project);
   if (revealCapabilitySetup()) { reusePanel?.dispose(); return; }
   const panel = reusePanel ?? vscode.window.createWebviewPanel("editorlm.capabilities", "EditorLM · Setup", vscode.ViewColumn.Active, { enableScripts: true });
   panel.title = "EditorLM · Setup";

@@ -1,3 +1,4 @@
+import { assertProjectMigrationReady, assertSourceMigrationReady } from "../project/projectMigrationGate.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -13,6 +14,7 @@ import { advanceSourceVersion, createSourceLifecycle, sourceRevision } from "../
 export interface SourceAbsenceWindow { missingSince: Map<string, number>; now: number; graceMs: number }
 
 export async function reconcileSourceIdentities(root: string, observedPaths: readonly string[], absence?: SourceAbsenceWindow): Promise<void> {
+  await assertProjectMigrationReady(root);
   const layout = await readProjectLayoutVersion(root);
   if (observedPaths.some(source => canonicalEvidenceSourcePath(source, layout) !== source.normalize("NFC"))) throw new Error("Identity reconciliation accepts evidence paths only.");
   await withRegistryLock(root, async () => {
@@ -122,6 +124,7 @@ export function sourceIdentityInquiry(registry: SourceRegistry, source: string) 
 /** A recorded agent report of an explicit user decision, not independent proof
  * of consent. Resolve exactly the inquiry shown to the user under the lock. */
 export async function resolveSourceIdentity(root: string, source: string, input: unknown) {
+  await assertSourceMigrationReady(root, source);
   const layout = await readProjectLayoutVersion(root);
   if (canonicalEvidenceSourcePath(source, layout) !== source) throw new RegistryError("Use an exact evidence source path.");
   const decision = input as { inquiryRevision: string; selectedSourceId: string | null; requestQuote: string };

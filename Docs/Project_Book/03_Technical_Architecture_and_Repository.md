@@ -399,3 +399,9 @@ macOS bundle sources exist (`installer/macos/`, `scripts/build-macos-installer.p
 Chapters 5–7 expand these boundaries into exhaustive component file maps.
 
 `src/core/workDocumentPaths.ts` defines canonical work roles from artifact language. Project settings and the managed Project Map share that mapping; links encode Hebrew names and spaces. Language-setting edits update their configured role paths, without renaming files.
+
+## Existing-project upgrade boundary
+
+The migration modules in `src/project/projectMigration*.ts` inspect compatibility before project startup. Known historical registries and managed shells enter an explicit Upgrade Project action; interrupted transactions require restoration, and unknown formats remain read-only. Conversion logic is confined to the new modules. The normal registry/OCR/conversion/index readers retain their current contracts.
+
+Preparation seeds an isolated shell from the active files, verifies package metadata through the existing gateway and derives a file diff including deletions. Only changed files and a consistent SQLite snapshot are backed up; original sources, OCR images and deliverables are fingerprinted. A journal and write gate prevent partial activation and support conflict-aware rollback. The original folder resumes ordinary startup only after successful validation. A source hold protects unassignable manual corrections/review decisions; corpus/status explain it and semantic retrieval excludes it without deleting vectors. Explicit reprocessing retains the historical correction state. See [implementation evidence and limitations](../Corrections/17_Implementation_Verification_HE.md).

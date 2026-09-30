@@ -1,3 +1,5 @@
+import { assertProjectMigrationReady } from "./projectMigrationGate.js";
+import { emptySourceRegistry, registryRelative } from "../sources/sourceRegistry.js";
 import { access, copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -40,11 +42,17 @@ export async function initializeProject(
   rootPath: string,
   languages: ProjectLanguages,
 ): Promise<void> {
+  const hasProjectMap = await pathExists(join(rootPath, ".editorlm", "PROJECT_MAP.md"));
+  if (hasProjectMap) await assertProjectMigrationReady(rootPath);
   const projectAlreadyInitialized = await pathExists(join(rootPath, "AGENTS.md"));
   const layoutVersion: ProjectLayoutVersion = projectAlreadyInitialized ? await readProjectLayoutVersion(rootPath) : 2;
   await Promise.all(
     defaultProjectFolders.filter((folder) => layoutVersion === 2 || folder !== "work").map((folder) => mkdir(join(rootPath, folder), { recursive: true })),
   );
+  if (!hasProjectMap) {
+    try { await writeFile(join(rootPath, registryRelative), JSON.stringify(emptySourceRegistry()) + "\n", { encoding: "utf8", flag: "wx" }); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  }
   // Usage-only identity: never replace an existing ID or make setup fail on observation storage.
   try { ensureProjectIdentity(rootPath); } catch { /* The independent usage collector reports storage errors. */ }
   await ensureEditorLmGitIgnore(rootPath);

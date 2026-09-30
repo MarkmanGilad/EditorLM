@@ -22,6 +22,8 @@ async function fixture(t: any) {
   await fs.mkdir(path.join(root, ".editorlm/state"), { recursive: true });
   await fs.writeFile(path.join(root, "AGENTS.md"), "Fixture\n");
   await fs.writeFile(path.join(root, ".editorlm/PROJECT_MAP.md"), "Fixture\n");
+  await fs.mkdir(path.join(root, ".editorlm/state"), { recursive: true });
+  await fs.writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify({ schemaVersion: 2, sources: {}, deletedSources: {}, approvals: {}, unresolvedIdentities: {} }));
   await writeProjectSettings(root, { layoutVersion: 2, conversation: "English", artifact: "English" });
   const source = "sources/דו״ח #1.pdf";
   await fs.writeFile(path.join(root, source), "PDF link fixture; no PDF parsing.");

@@ -1,3 +1,4 @@
+import { projectMigrationReady } from "../project/projectMigrationGate.js";
 import { Worker } from "node:worker_threads";
 import * as path from "node:path";
 import * as fs from "node:fs";
@@ -41,7 +42,9 @@ export function refreshProjectUsage(root: string): Promise<Result> {
   if (pending) return pending;
   const previous = cached.get(key);
   if (previous && Date.now() - previous.at < 15_000) return Promise.resolve(previous.result);
-  const promise = new Promise<Result>(resolve => {
+  const promise = projectMigrationReady(root).then(ready => {
+    if (!ready) return unavailable;
+    return new Promise<Result>(resolve => {
     let worker: Worker;
     try {
       const codex = process.env.CODEX_HOME || path.join(homedir(), ".codex");
@@ -62,6 +65,7 @@ export function refreshProjectUsage(root: string): Promise<Result> {
     worker.once("message", (result: Result) => finish(result));
     worker.once("error", () => finish(unavailable));
     worker.once("exit", () => finish(unavailable));
+    });
   }).then(result => {
     if (generation !== projectDirectoryKey(root)) return unavailable;
     cached.set(key, { at: Date.now(), result }); return result;

@@ -4,7 +4,7 @@ import { sourceContentBinding, type SourceLifecycle } from "../src/shared/source
 import { initializeProject } from "../src/project/projectInitializer.js";
 import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 
-const coreSkills = [
+export const coreSkills = [
   "corpus", "source-processing", "evidence-assessment",
   "embedding", "plan", "draft", "document-review", "finalize", "evidence-packet",
 ];

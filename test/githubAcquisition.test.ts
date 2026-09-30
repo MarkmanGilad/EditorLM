@@ -36,6 +36,8 @@ test("local repository fixture pins slash branch and Unicode acquisition; proven
     for (const dir of ["sources/retrieved/github.com/example-lessons/lessons", ".editorlm/tools", ".editorlm/state"]) await fs.mkdir(path.join(project, dir), { recursive: true });
     await fs.writeFile(path.join(project, "AGENTS.md"), "Isolated test project");
     await fs.writeFile(path.join(project, ".editorlm/PROJECT_MAP.md"), "Isolated test project");
+  await fs.mkdir(path.join(project, ".editorlm/state"), { recursive: true });
+  await fs.writeFile(path.join(project, ".editorlm/state/source-registry.json"), JSON.stringify({ schemaVersion: 2, sources: {}, deletedSources: {}, approvals: {}, unresolvedIdentities: {} }));
     await fs.writeFile(path.join(project, ".editorlm/state/project-settings.json"), '{"layoutVersion":2}');
     for (const file of (await fs.readdir("resources/project-shell/tools")).filter(n => n.endsWith(".py"))) await fs.copyFile(path.join("resources/project-shell/tools", file), path.join(project, ".editorlm/tools", file));
     const source = `sources/retrieved/github.com/example-lessons/${notebookPath}`;

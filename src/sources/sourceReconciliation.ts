@@ -1,3 +1,4 @@
+import { projectMigrationReady } from "../project/projectMigrationGate.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -59,6 +60,7 @@ async function runSourceReconciliation(
   if (state.disposed || !await pathExists(path.join(root.fsPath, "AGENTS.md"))) {
     return;
   }
+  if (!await projectMigrationReady(root.fsPath)) return;
   // Events are hints only. A settled snapshot avoids choosing a different
   // identity when the OS reports create before delete for the same rename.
   state.missingSince ??= new Map();

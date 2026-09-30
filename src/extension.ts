@@ -1,3 +1,11 @@
+import { reprocessMigrationHeldSource } from "./project/projectMigrationRecovery.js";
+import { inspectProjectMigration } from "./project/projectMigrationInspection.js";
+import { projectMigrationReady, assertProjectMigrationReady, isMigrationRunning, migrationStoragePath } from "./project/projectMigrationGate.js";
+import { upgradeExistingProject } from "./project/projectMigrationService.js";
+import { restoreMigration } from "./project/projectMigrationTransaction.js";
+import { prepareMigrationShell } from "./project/projectMigrationPackages.js";
+import { CapabilityGatewayClient } from "./gateway/capabilityGatewayClient.js";
+import { readBuildTrust } from "./capabilities/trust.js";
 import { registerCopilotMcpProvider, applyCopilotMcpRegistration } from "./integrations/copilotMcpProvider.js";
 import { agentHostIds, agentHosts } from "./core/agentHosts.js";
 import { resumeAutomaticSourceWork } from "./sources/automaticSourceExtraction.js";
@@ -212,7 +220,8 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   }));
   const embeddingMaintenance = new Map<string, SourceEmbeddingMaintenance>();
-  const wakeEmbeddingMaintenance = (root: string, accountChanged = false) => {
+  const wakeEmbeddingMaintenance = async (root: string, accountChanged = false) => {
+    if (!await projectMigrationReady(root)) return;
     let coordinator = embeddingMaintenance.get(root);
     if (!coordinator) {
       const service = new EditorLmEmbeddingService(root, localEmbeddingBridge(context, accountService));
@@ -238,6 +247,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }));
   const sourceReconciliation: SourceReconciliationState = {
     onReconciled: async root => {
+      if (!await projectMigrationReady(root)) return;
       await resumeAutomaticSourceWork(root, {
         trustedRoot: getUsageWorkspaceRoot,
         initialized: async selected => Boolean(await readProjectCapabilitiesOptional(selected)),
@@ -271,6 +281,7 @@ export function activate(context: vscode.ExtensionContext): void {
     userSkillTimer = setTimeout(() => {
       userSkillTimer = undefined;
       userSkillSynchronization = userSkillSynchronization.then(async () => {
+        if (!await projectMigrationReady(root.fsPath)) return;
         const capabilities = await readProjectCapabilitiesOptional(root.fsPath);
         if (!capabilities) return;
         const result = await syncUserSkillEnvelopes(root.fsPath, capabilities.hosts);
@@ -296,11 +307,56 @@ export function activate(context: vscode.ExtensionContext): void {
       provider.refresh();
     }
   }));
+  context.subscriptions.push(vscode.commands.registerCommand("editorlm.reprocessHeldSource", async () => {
+    const root = getWorkspaceRoot(); if (!root) return;
+    try {
+      await assertProjectMigrationReady(root.fsPath);
+      const registry = await readSourceRegistry(root.fsPath);
+      const selected = await vscode.window.showQuickPick(Object.entries(registry.sources).filter(([, record]) => record.migrationHold)
+        .map(([source, record]) => ({ label: source, description: record.migrationHold.reason as string, operationId: record.migrationHold.operationId as string })),
+        { title: getInterfaceLocale() === "he" ? "בחירת מקור חסום לעיבוד מחדש" : "Choose held source to reprocess" });
+      if (!selected) return;
+      const he = getInterfaceLocale() === "he", action = he ? "עבד מחדש ושמור את המידע הקודם" : "Reprocess and retain earlier evidence";
+      if (await vscode.window.showWarningMessage(he ? "הטקסט, התיקונים והחלטות הבדיקה הקודמים יישמרו. העיבוד החדש יחייב בדיקות מחדש." : "Earlier text, corrections and review decisions will be retained. Newly processed pages will need review again.", { modal: true }, action) !== action) return;
+      await reprocessMigrationHeldSource(root.fsPath, selected.label, selected.operationId, action);
+      await processExistingBasicTextSources(root.fsPath, sourceReconciliation.registrationOptions);
+      await sourceReconciliation.onReconciled?.(root.fsPath); provider.refresh();
+    } catch (error) { void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand("editorlm.upgradeProject", async () => {
+    const root = getWorkspaceRoot();
+    if (!root) return;
+    try {
+      if (!vscode.workspace.isTrusted || !await hasUsageConsent()) throw new Error("Complete setup consent and trust this folder before upgrading.");
+      const gateway = new CapabilityGatewayClient({
+        serviceUrl: vscode.workspace.getConfiguration("editorlm").get<string>("skillServiceUrl", ""), sessionProvider: accountService,
+        target: { clientVersion: context.extension.packageJSON.version, os: process.platform as "win32" | "darwin", arch: process.arch as "x64" | "arm64" },
+        trustedKeys: await readBuildTrust(context.extensionPath),
+      });
+      await sourceReconciliation.run;
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: getInterfaceLocale() === "he" ? "משדרג…" : "Upgrading…" }, async () => {
+        const pending = upgradeExistingProject(root.fsPath, { prepareShell: stage => prepareMigrationShell(stage, gateway, path.join(editorLmApplicationDataRoot(), "EditorLM", "capabilities")) });
+        provider.refresh();
+        const result = await pending;
+        const he = getInterfaceLocale() === "he";
+        void vscode.window.showInformationMessage(he
+          ? `השדרוג הושלם. הגיבוי ודוח השימור: .editorlm/migrations/${result.operationId}`
+          : `Upgrade completed. Backup and preservation report: .editorlm/migrations/${result.operationId}`);
+      });
+      await vscode.commands.executeCommand("workbench.action.reloadWindow");
+    } catch (error) { void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+    finally { provider.refresh(); }
+  }), vscode.commands.registerCommand("editorlm.recoverProjectUpgrade", async () => {
+    const root = getWorkspaceRoot(); if (!root || isMigrationRunning(root.fsPath)) return;
+    try { await restoreMigration(root.fsPath); provider.refresh(); }
+    catch (error) { void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
+  }));
   const existingRoot = getWorkspaceRoot();
   if (existingRoot) {
     sourceReconciliation.run = Promise.all([pathExists(path.join(existingRoot.fsPath, "AGENTS.md")), pathExists(path.join(existingRoot.fsPath, ".editorlm", "PROJECT_MAP.md"))]).then(values => values.some(Boolean))
       .then(async (initialized) => {
         if (!initialized) return;
+        if (!await projectMigrationReady(existingRoot.fsPath)) return;
         await migrateProjectMapName(existingRoot.fsPath);
         await refreshManagedProjectShell(existingRoot.fsPath);
         await upgradeProjectEditorAssociations(existingRoot.fsPath);
@@ -316,21 +372,21 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     sourceWatcher,
     sourceWatcher.onDidCreate((uri) => {
-      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
+      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
       wakePublishedSourceWork(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidChange((uri) => {
-      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
+      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
       wakePublishedSourceWork(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidDelete((uri) => {
-      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
+      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
       wakePublishedSourceWork(uri);
@@ -420,6 +476,7 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showInformationMessage("This project already uses the simplified structure.");
         return;
       }
+      await assertProjectMigrationReady(root.fsPath);
       const migration = await planProjectStructureMigration(root.fsPath);
       if (migration.conflicts.length > 0) {
         const details = migration.conflicts.map((item) => `${item.from} → ${item.to}`).join("\n");
@@ -430,6 +487,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const choice = await vscode.window.showWarningMessage(`Apply the simplified EditorLM project structure?\n${preview}`, { modal: true }, "Apply Migration");
       if (choice !== "Apply Migration") return;
       await executeProjectStructureMigration(root.fsPath, migration);
+      await assertProjectMigrationReady(root.fsPath);
       await restoreEditorLmWorkflowDefaults(root.fsPath);
       await refreshProjectMap(root.fsPath);
       await processExistingBasicTextSources(root.fsPath, sourceReconciliation.registrationOptions);
@@ -442,7 +500,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // its preconditions hold. A new folder's Trust prompt or a pending account
   // refresh must not strand it: retry when those change, never install silently.
   const resumePendingSetup = async (): Promise<SetupResumeResult> => {
-    if (!getWorkspaceRoot()) return "none";
+    if (!getWorkspaceRoot() || !await projectMigrationReady(getWorkspaceRoot()!.fsPath)) return "none";
     if (!vscode.workspace.isTrusted || await accountService.state() !== "active" || !await hasUsageConsent()) return "blocked";
     const registry = (await bridgePromise).registryPath;
     if (!await hasPendingCapabilitySetup(context, accountService) && !await hasIncompleteCapabilitySetup(context, accountService, registry)) return "none";
@@ -459,6 +517,7 @@ export function activate(context: vscode.ExtensionContext): void {
     void (async () => {
       // Installer Trust owns the foreground until native approval; startup setup must wait.
       await installerActivationPromise;
+      if (await showProjectUpgradeIfNeeded(provider)) return;
       if (await setupResume.start() === "opened") return;
       await openWelcomeIfNeeded(accountService, provider);
     })().catch(error => void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())));
@@ -622,6 +681,25 @@ async function closeInstallerTabs(): Promise<void> {
   }
   // Account sign-in is not project setup completion. Never dispose an EditorLM
   // setup panel here: it may have opened while the delayed cleanup was waiting.
+}
+
+async function showProjectUpgradeIfNeeded(provider: EditorLmPanelProvider): Promise<boolean> {
+  const root = getWorkspaceRoot();
+  if (!root) return false;
+  const migration = await inspectProjectMigration(root.fsPath);
+  if (["current", "uninitialized"].includes(migration.state)) return false;
+  await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
+  await vscode.commands.executeCommand("editorlm.home.focus");
+  provider.refresh();
+  if (migration.state === "upgrade_available") {
+    const he = getInterfaceLocale() === "he";
+    const action = he ? "שדרוג הפרויקט" : "Upgrade Project";
+    void vscode.window.showInformationMessage(he
+      ? "הפרויקט נוצר בגרסה קודמת של EditorLM. יש לשדרג אותו כדי להמשיך."
+      : "This project was created with an earlier version of EditorLM. Upgrade it to continue.", action)
+      .then(choice => { if (choice === action) void vscode.commands.executeCommand("editorlm.upgradeProject"); });
+  }
+  return true;
 }
 
 async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
@@ -870,6 +948,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         this.refresh();
         return;
       }
+      if (message.command === "upgrade-project" || message.command === "recover-project-upgrade") {
+        await vscode.commands.executeCommand(message.command === "upgrade-project" ? "editorlm.upgradeProject" : "editorlm.recoverProjectUpgrade");
+        return;
+      }
       if (message.command === "open-setup") {
         await this.startSetup();
         return;
@@ -903,7 +985,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     let sourceInventory: SourceInventory | undefined;
     let basicProcessing: Awaited<ReturnType<typeof getBasicProcessingSummary>> | undefined;
     let sourceRegistrationUnavailable = false;
-    if (snapshot.initialized && root) {
+    const migration = root ? await inspectProjectMigration(root.fsPath) : undefined;
+    if (snapshot.initialized && root && migration?.state === "current") {
       try {
         sourceInventory = await discoverSourceInventory(root);
         basicProcessing = await getBasicProcessingSummary(root.fsPath,
@@ -930,6 +1013,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       sourceInventory,
       basicProcessing,
       sourceRegistrationUnavailable,
+      migration: migration && !["current", "uninitialized"].includes(migration.state) ? { ...migration, running: root ? isMigrationRunning(root.fsPath) : false } : undefined,
     };
     const signature = JSON.stringify({ ...state, signInEmail: undefined, signInForm: undefined,
       signInFormRevision: this.signInForm.renderRevision });

@@ -1,3 +1,4 @@
+import { assertSourceMigrationReady, projectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { observeStableSource, SourceFileUnstableError, maximumSourceStabilityAttempts } from "./sourceFileStability.js";
 import { randomUUID } from "node:crypto";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
@@ -22,6 +23,7 @@ export class SourceProcessingQueue {
     private readonly report: (error: unknown) => void, private readonly retryMs = 2000) {}
 
   async submit(source: string, input: SourceProcessingRequestInput): Promise<{ status: "queued" | "started"; source: string; requestId: string }> {
+    await assertSourceMigrationReady(this.root, source);
     if (this.stopped) throw new Error("The local processing queue is stopped.");
     const request = await enqueueSourceProcessingRequest(this.root, source, input);
     const started = await this.wake();
@@ -56,7 +58,7 @@ export class SourceProcessingQueue {
 
   private async pump(): Promise<Set<string>> {
     const started = new Set<string>();
-    if (this.stopped) return started;
+    if (this.stopped || !await projectMigrationReady(this.root) || this.stopped) return started;
     await recoverInterruptedSourceOperations(this.root);
     const registry = await readSourceRegistry(this.root);
     for (const [controller, { source, operation }] of this.workers) {
@@ -68,6 +70,7 @@ export class SourceProcessingQueue {
     }
 
     const candidates = Object.entries(registry.sources).flatMap(([source, record]) => {
+      if (recordMigrationHold(record)) return [];
       const request = registeredProcessingRequest(record);
       return request ? [{ source, record, request }] : [];
     }).sort((a, b) => a.request.requestedAt.localeCompare(b.request.requestedAt) || a.request.id.localeCompare(b.request.id));
@@ -78,6 +81,7 @@ export class SourceProcessingQueue {
       if (request.sourceId !== revision.sourceId || request.versionId !== revision.versionId || request.sourceSha256 !== revision.sourceSha256) continue;
       try {
         if (record.activeOperations?.extraction || record.activeOperations?.completion) { waiting = true; continue; }
+        await assertSourceMigrationReady(this.root, source);
         await observeStableSource(this.root, source, request.sourceSha256);
         if (this.stopped) break;
         const operation = await acquireRegisteredSourceOperation(this.root, source, revision, "extraction", this.owner, request.id);

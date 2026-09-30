@@ -101,6 +101,18 @@
       {
         "command": "editorlm.disableCopilotTools",
         "title": "EditorLM: Disable Copilot Tools (Experimental)"
+      },
+      {
+        "command": "editorlm.upgradeProject",
+        "title": "EditorLM: Upgrade Project"
+      },
+      {
+        "command": "editorlm.recoverProjectUpgrade",
+        "title": "EditorLM: Restore Project Upgrade"
+      },
+      {
+        "command": "editorlm.reprocessHeldSource",
+        "title": "EditorLM: Reprocess Held Source"
       }
     ],
     "menus": {

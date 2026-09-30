@@ -23,6 +23,8 @@ async function fixture() {
   for (const dir of ["sources", "work", ".editorlm/state", ".editorlm/knowledge/corpus"]) await mkdir(join(root, dir), { recursive: true });
   await writeFile(join(root, "AGENTS.md"), "Test project");
   await writeFile(join(root, ".editorlm/PROJECT_MAP.md"), "Test project");
+  await mkdir(join(root, ".editorlm/state"), { recursive: true });
+  await writeFile(join(root, ".editorlm/state/source-registry.json"), JSON.stringify({ schemaVersion: 2, sources: {}, deletedSources: {}, approvals: {}, unresolvedIdentities: {} }));
   await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2 });
   await writeFile(join(root, source), "Test law\nSection 1\n");
   await processBasicTextSource(root, source);
@@ -59,15 +61,15 @@ test("signed identity is read without service, installed asset or writes and is 
     const originalRead = nodeFs.readFile;
     let identityReads = 0;
     t.mock.method(nodeFs, "readFile", (...args: any[]) => {
-      if ([envelopePath, join(options.extensionRoot, "resources/capability-trust.json"), join(root, ".editorlm/state/capabilities.json")].includes(String(args[0]))) identityReads++;
+      if ([envelopePath, join(options.extensionRoot, "resources/capability-trust.json")].includes(String(args[0]))) identityReads++;
       return originalRead(...args);
     });
     await processExistingBasicTextSources(root, options);
     assert.equal(signatureChecks.mock.callCount(), 1);
-    assert.equal(identityReads, 3);
+    assert.equal(identityReads, 2, "Signed identity assets are read once; compatibility also reads project capabilities.");
     await processExistingBasicTextSources(root, options); // Every record now takes the metadata fast path.
     assert.equal(signatureChecks.mock.callCount(), 2);
-    assert.equal(identityReads, 6);
+    assert.equal(identityReads, 4);
     await processBasicSourcePath(root, "sources", options);
     assert.equal(signatureChecks.mock.callCount(), 3);
     assert.equal((await readSourceRegistry(root)).sources[html]!.managedSourceIdentity!.packageId, "medical.il-disability");
