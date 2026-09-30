@@ -18,7 +18,7 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-Local candidate 2.6.14 implements Correction 15: automatic embedding of every usable current canonical source, independent of pending agent checks or per-source approvals; concise workflow and aligned skills. Catalog 179 / Workflow 1.0.38 require client 2.6.14 for the changed guidance. Local verification and remaining live-agent, packaging and deployment gates are recorded in the [implementation report](../Corrections/15_Implementation_Verification_HE.md). Earlier release evidence remains in the history below.
+Local candidate 2.6.14 implements Correction 15: automatic embedding of every usable current canonical source, independent of pending agent checks or per-source approvals; concise workflow and aligned skills. Catalog 179 / Workflow 1.0.38 require client 2.6.14 for the changed guidance. Local verification and remaining live-agent, packaging and deployment gates are recorded in the [implementation report](../Corrections/15_Implementation_Verification_HE.md). Service catalog 179 is live after automatic deployment of `4a4cb165`; matched 2.6.14 installers are built, but authenticated promotion and requested local cleanup remain blocked. Earlier release evidence remains in the history below.
 
 Earlier Correction 10 shipped in client 2.5.17 (catalog 164, workflow 1.0.27), with evidence in [10B](../Archive/Corrections/10B_Implementation_Verification.md). Its internal-summary behavior is superseded; its historical evaluation remains unchanged.
 
@@ -26,7 +26,7 @@ Earlier client 2.5.3/catalog 162 acceptance is recorded in [07 verification](../
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.6.14; local source candidate, no installer set built for this change |
+| Extension version | `package.json` = 2.6.14; matched Windows/macOS/VSIX candidates built and checked; authenticated installer promotion pending |
 | Managed skill catalog | Catalog 179, workflow 1.0.38, twelve cores and eight explicit references; changed guidance requires client 2.6.14 |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, source-acquisition, source-processing |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |

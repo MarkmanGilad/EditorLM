@@ -55,6 +55,27 @@
 
 שינויי SharePoint שהיו בתיקיית העבודה אינם חלק ממימוש זה ונשמרו בנפרד. היסטוריית הבדיקות והצילומים המקוריים לא שוכתבו; התאמות הציפיות נשמרו בנפרד ב־`test/fixtures/workflow15Guidance.json`.
 
+
+## פרסום השירות ואריזת 2.6.14
+
+המימוש נשמר בקומיט `4a4cb165` ונדחף ל־`main` ב־30.09.2026. [Skill service](https://github.com/MarkmanGilad/EditorLM/actions/runs/36684344545) ו־[Accounts and billing](https://github.com/MarkmanGilad/EditorLM/actions/runs/36684344506) עברו. Render פרס אוטומטית לאחר הבדיקות; לא הופעלה פריסה ידנית. נקודת `healthz` של השירות החזירה `status: ok`, קטלוג `179` ומערך נתונים `1.0.1`. זהו אימות זמינות וגרסת קטלוג, ולא בדיקה מאומתת של כל גוף סקיל בשירות.
+
+`npm run package:release` הושלם. ההרצה המלאה הכלולה באריזה עברה שוב: 956 עברו, ללא כישלונות ו־4 דילוגים, 131.80 שניות. נבנו יחד EXE ל־Windows, ZIP ל־macOS ו־VSIX משותף. עברו טעינת מודולי VSIX מבודדת, טוקנייזר/WASM, גרסת ה־EXE, שלמות ארכיון Mac, הרשאות הרצה וזהות ה־VSIX. גרסת 2.6.14 הופעלה גם במארח VS Code מקומי. לא בוצעה הרצה על macOS.
+
+אין צורך בחבילת יכולות חתומה חדשה: שמות הסקילים וההצהרות לא השתנו; מעטפות הליבה נטענות מנכסי הלקוח המעודכנים, וההנחיות המלאות דורשות לקוח 2.6.14 דרך הקטלוג. חבילות היכולות החתומות הקיימות נשמרו.
+
+ניסיון `npm run publish:installers -- --project <test-workspace>` נעצר באימות הקטלוג דרך חשבון המארח: `bridge_error` ללא אבחון מפורט. המארח דיווח שמדיניות החשבון אינה פעילה; הסכמת ההתקנה קיימת. אין קבלת קידום ואין העלאת 2.6.14 ל־GitHub Releases. נדרש פרויקט EditorLM מחובר לחשבון לצורך השלמת נוהל הפרסום.
+
+לוגים מקומיים: `.test-runtime/workflow15-package-release.log`, `.test-runtime/workflow15-installer-publication.log`, `.test-runtime/workflow15-release-host.log`. הקבצים הבאים נשמרו ב־`release/candidates/` והם מועמדים שטרם פורסמו:
+
+| קובץ | בתים | SHA-256 |
+| --- | ---: | --- |
+| `editorlm-2.6.14.vsix` | 19936984 | `d5ab055fc31e9ca313550852e7011ee0aa6ab26ed325cf1d2893b6fa06318175` |
+| `EditorLM-Setup-2.6.14.exe` | 32490160 | `25eb8b565c819cffe870513937e1881bf306a7ca28bc6dbecc5d6f38e7d20abe` |
+| `EditorLM-Setup-2.6.14-macOS.zip` | 32549828 | `25ee2e7069077ce72cd554f84bdba129768168c64e958e35e8f1a78651d955ba` |
+
+ניקוי המתקינים הישנים 2.6.10–2.6.12 ב־`release/` התבקש במפורש. לפני המחיקה אומתו גיבובי הסט המפורסם 2.6.13 מול הקבלה שלו, ונבחרה רשימת קבצים סגורה ללא תיקיות או חבילות יכולות. בדיקת ההרשאות האוטומטית חסמה את הפקודה עם `blocked by policy`, ללא פירוט נוסף. לא נמחקו קבצים ולא נעשה ניסיון לעקוף את החסימה.
+
 ## השינויים המדויקים בסקילים ובמעטפות
 
 ההפרש הבא נמדד מול אותו בסיס קבוע, ולכן כולל גם את עדכון Finalize שקדם למימוש התוכנית.
@@ -67,50 +88,37 @@ diff --git a/gateway/skill-service/skills/corpus/SKILL.md b/gateway/skill-servic
 index 5a51968d..5a24cd97 100644
 --- a/gateway/skill-service/skills/corpus/SKILL.md
 +++ b/gateway/skill-service/skills/corpus/SKILL.md
-@@ -9,3 +9,3 @@ description: Use the authoritative, generated Corpus Map to navigate registered
- 
+@@ -10 +10 @@ description: Use the authoritative, generated Corpus Map to navigate registered
 -Load the declared `shared.source-references` before original-link lookup or cited findings; ordinary corpus navigation or state inspection does not require it. Workflow owns the question-answering procedure.
 +Load the declared `shared.source-references` before original-link lookup or cited findings; ordinary corpus navigation or state inspection does not require it. Answer source questions in chat. Only on request, save the question, findings, links and open points in `work/<NAME>.md`.
- 
 diff --git a/gateway/skill-service/skills/document-review/SKILL.md b/gateway/skill-service/skills/document-review/SKILL.md
 index 1e4745c7..fa384247 100644
 --- a/gateway/skill-service/skills/document-review/SKILL.md
 +++ b/gateway/skill-service/skills/document-review/SKILL.md
-@@ -24,3 +24,3 @@ Load `shared.source-references` before checking or correcting cited material. Lo
- 
+@@ -25 +25 @@ Load `shared.source-references` before checking or correcting cited material. Lo
 -For many corrections to an existing user-facing working or deliverable document, start at the beginning: present one concrete correction, wait for approval, apply it, then present the next. If the user asks to apply all corrections together, initially or later, complete the remaining corrections without further approvals. Do not ask again for a specific correction already approved. This rule does not apply to plans or internal records.
 +A review request alone does not authorize rewriting. For approved corrections to an existing user-facing working or deliverable document, start at the beginning: present one concrete correction, wait for approval, apply it, then present the next. If the user asks to apply all corrections together, initially or later, complete the remaining corrections without further approvals. Do not ask again for a specific correction already approved. This rule does not apply to plans or internal records.
- 
 diff --git a/gateway/skill-service/skills/draft/SKILL.md b/gateway/skill-service/skills/draft/SKILL.md
 index 45a86a6c..6f60c68f 100644
 --- a/gateway/skill-service/skills/draft/SKILL.md
 +++ b/gateway/skill-service/skills/draft/SKILL.md
-@@ -15,3 +15,3 @@ Write the document as Markdown at `work/<document-id>.md` with a descriptive nam
- - Give any readiness warning in the same message.
+@@ -16 +16 @@ Write the document as Markdown at `work/<document-id>.md` with a descriptive nam
 -- Create a plan only on request or acceptance.
 +- Create a plan only on request or acceptance. Without a written plan, clarify material unresolved writing decisions in conversation.
- 
-@@ -23,3 +23,3 @@ Write the document as Markdown at `work/<document-id>.md` with a descriptive nam
- 
+@@ -24 +24 @@ Write the document as Markdown at `work/<document-id>.md` with a descriptive nam
 -- Before writing or revising, check `editorlm_project_status` or `editorlm_get_source_processing_status` for the relevant sources, including any plan's per-section sources, and apply Workflow's Writing readiness rule. Unfinished conversion, required completion/reviews or embedding requires a warning and a pause unless the user explicitly instructed writing despite it. Without that override, do not begin even the supported sections.
 +- Before writing or revising, check `editorlm_project_status` or `editorlm_get_source_processing_status` for relevant sources, including a plan’s per-section sources. Apply Workflow step 4 and its Wait for conversion rule.
- - Read a starter or example from `sources/` only when the user chose it; preserve the requested structure and style, and never copy its content or cite it as evidence.
 diff --git a/gateway/skill-service/skills/embedding/SKILL.md b/gateway/skill-service/skills/embedding/SKILL.md
 index 66ac8a97..f8b45e6a 100644
 --- a/gateway/skill-service/skills/embedding/SKILL.md
 +++ b/gateway/skill-service/skills/embedding/SKILL.md
-@@ -2,3 +2,3 @@
- name: editorlm-embedding
+@@ -3 +3 @@ name: editorlm-embedding
 -description: Embed selected current canonical text, check index readiness, and use local semantic retrieval. Use when the user asks to embed sources, check retrieval readiness, or search processed sources.
 +description: Check automatic whole-corpus embedding, resolve blocked indexing, and use local semantic retrieval. Use when the user asks to embed sources, check retrieval readiness, or search processed sources.
- ---
-@@ -9,3 +9,3 @@ description: Embed selected current canonical text, check index readiness, and u
- 
+@@ -10 +10 @@ description: Embed selected current canonical text, check index readiness, and u
 -1. Apply the workflow's shared scope rule: source completion or installation consent alone does not select a source for embedding.
 +1. Follow Workflow step 3: EditorLM embeds all current usable canonical text with valid locations, including new and corrected sources. Pending agent checks do not block it.
- 2. Load `editorlm-corpus` before using completion records.
-@@ -14,7 +14,5 @@ description: Embed selected current canonical text, check index readiness, and u
- 
+@@ -15,5 +15,3 @@ description: Embed selected current canonical text, check index readiness, and u
 -1. Before `editorlm_quote_embedding` with `mode: "quote"`, call `editorlm_project_status` to refresh the account snapshot and choose selected source paths. If no scope is selected, offer one specific scope. The quote checks each selected source's current usable canonical text. That publication includes text corrections and visual transcriptions or descriptions published through the source tools; use its current revision.
 -2. Before first execution, record an embedding approval for each selected source through `editorlm_update_source_record`: continuing unless the user explicitly limits it to one execution. Reuse an existing matching approval; do not ask again merely to record it or infer one from completed artifacts.
 -3. For a recorded continuing approval, local maintenance owns execution and refresh; do not create a competing request. For an explicitly one-time source scope outside maintenance, call `editorlm_quote_embedding` with `mode: "quote"`, then `editorlm_embed_sources`.
@@ -119,102 +127,79 @@ index 66ac8a97..f8b45e6a 100644
 +1. Call `editorlm_project_status` to refresh the account snapshot and inspect readiness across all registered sources. Use current canonical text, including published corrections and visual transcriptions or descriptions.
 +2. Local maintenance owns embedding and refresh automatically. Do not record per-source embedding approvals, select a user-approved scope, or create competing quotes or executions. Use the returned recovery action for a blocked source; pending checks are not an embedding failure.
 +3. If allowance is insufficient: leave embedding pending and report only supplied allowance details. Maintenance resumes when an account-allowance change is detected, including by a later `editorlm_project_status` call. Do not recommend purchasing or adding allowance, renewed approval, or asking the agent to restart or check again unless the user requests account or recovery options.
- 
-@@ -30,4 +28,4 @@ description: Embed selected current canonical text, check index readiness, and u
- - If called by another skill, return to it before replying. Do not stop at an internal substep.
+@@ -31,2 +29,2 @@ description: Embed selected current canonical text, check index readiness, and u
 -- For direct embedding requests, report readiness and continue already selected work. Otherwise use Workflow's ordered choices for the next output.
 -- If useful sources remain unprocessed, ask approval to process one exact source path.
 +- For direct embedding requests, report readiness and continue already selected work. Otherwise use Workflow steps 5–6 to choose the next output.
 +- For sources awaiting conversion, follow Workflow’s Wait for conversion rule. Use `editorlm-source-processing` for remaining agent checks within their approved scope.
- - If blocked, leave embedding pending. For insufficient allowance follow the waiting rule above; for other failures give only the recovery action supported by the result.
 diff --git a/gateway/skill-service/skills/evidence-assessment/SKILL.md b/gateway/skill-service/skills/evidence-assessment/SKILL.md
 index 7f005711..5edcb8b1 100644
 --- a/gateway/skill-service/skills/evidence-assessment/SKILL.md
 +++ b/gateway/skill-service/skills/evidence-assessment/SKILL.md
-@@ -2,3 +2,3 @@
- name: editorlm-evidence-assessment
+@@ -3 +3 @@ name: editorlm-evidence-assessment
 -description: Identify material evidence gaps. Use when it is necessary to determine what evidence is missing, unresolved, outdated, or insufficient for the current task.
 +description: Identify material evidence gaps. Use when the user requests a separate assessment of missing, unresolved, outdated, or insufficient evidence.
- ---
-@@ -19,3 +19,3 @@ If relevant gap findings or proposed examinations are recorded in an existing do
- - Create the configured `Evidence gaps` path only when material gaps are found.
+@@ -20 +20 @@ If relevant gap findings or proposed examinations are recorded in an existing do
 -- If a gap document already exists, update it instead of creating another file.
 +- If a gap document already exists, update it instead of creating another file. Open created or updated documents with `editorlm_open_project_file` unless declined.
- - Remove verified resolved gaps. Record closure in chat or `WORK_LOG.md`, never in this document.
 diff --git a/gateway/skill-service/skills/finalize/SKILL.md b/gateway/skill-service/skills/finalize/SKILL.md
 index 91537f74..5aac1f53 100644
 --- a/gateway/skill-service/skills/finalize/SKILL.md
 +++ b/gateway/skill-service/skills/finalize/SKILL.md
-@@ -9,3 +9,3 @@ description: Produce or update a validated DOCX, PPTX, PDF, or HTML deliverable
- 
+@@ -10 +10 @@ description: Produce or update a validated DOCX, PPTX, PDF, or HTML deliverable
 -If unspecified, ask for DOCX, PPTX, PDF or HTML. Use the route below and load its applicable references through `get_skill_reference` before the dependent action:
 +Offer Word (DOCX), PDF, PowerPoint (PPTX) or HTML and ask which format the user wants, unless already specified. For another requested format, check how it can be produced. Use the route below and load its applicable references through `get_skill_reference` before the dependent action:
- 
 diff --git a/gateway/skill-service/skills/medical-committee-argument/SKILL.md b/gateway/skill-service/skills/medical-committee-argument/SKILL.md
 index 3b3c2da7..de379a9b 100644
 --- a/gateway/skill-service/skills/medical-committee-argument/SKILL.md
 +++ b/gateway/skill-service/skills/medical-committee-argument/SKILL.md
-@@ -7,3 +7,3 @@ description: Write a concise medical-committee or insurance argument from the us
- 
+@@ -8 +8 @@ description: Write a concise medical-committee or insurance argument from the us
 -Use the user's request and relevant current source evidence to develop the argument. Load `editorlm-corpus` to locate sources; use bounded canonical reads and semantic retrieval within the selected scope. If a current medical summary or classification exists, use its relevant structure, findings, provision matches and links under Workflow's evidence-use rule. Preserve uncertainty, chronology and any currency warning; undated findings do not establish persistence. Flag known changes affecting the conclusions. Load `shared.source-references` before creating or changing citations, checking original passages or looking up an original link.
 +Use the user's request and relevant current source evidence to develop the argument. Load `editorlm-draft`; apply Find supporting material for evidence without starting another writing route. If a current medical summary or classification exists, use its relevant structure, findings, provision matches and links under Draft’s Find supporting material section. Preserve uncertainty, chronology and any currency warning; undated findings do not establish persistence. Flag known changes affecting the conclusions. Load `shared.source-references` before creating or changing citations, checking original passages or looking up an original link.
- 
-@@ -23,2 +23,2 @@ When the request or plan includes statutory assessment, load the declared `medic
- - Add a lower section listing documents indicating lower disability, with original links and implications.
+@@ -24 +24 @@ When the request or plan includes statutory assessment, load the declared `medic
 -- Focus material gaps on documents and examinations needed for full recognition. If current medical documents or the configured `Evidence gaps` path contain relevant findings, reuse them under Workflow's evidence-use rule without repeating an assessment or creating another gap document.
 +- Focus material gaps on documents and examinations needed for full recognition. If current medical documents or the configured `Evidence gaps` path contain relevant findings, reuse them under Draft’s Find supporting material section without repeating an assessment or creating another gap document.
 diff --git a/gateway/skill-service/skills/medical-evidence-classification/SKILL.md b/gateway/skill-service/skills/medical-evidence-classification/SKILL.md
 index fdee9d16..bd20db04 100644
 --- a/gateway/skill-service/skills/medical-evidence-classification/SKILL.md
 +++ b/gateway/skill-service/skills/medical-evidence-classification/SKILL.md
-@@ -9,3 +9,3 @@ description: Organize a selected medical source scope by user-chosen topics into
- 
+@@ -10 +10 @@ description: Organize a selected medical source scope by user-chosen topics into
 -Offer medical-file organization only when `medical.il-disability` is listed under Installed project capabilities in `.editorlm/PROJECT_MAP.md`, as the last option in Workflow's ordered choices.
 +Offer medical-file organization only when `medical.il-disability` is listed under Installed project capabilities in `.editorlm/PROJECT_MAP.md`, following Workflow step 5.
- 
-@@ -82,2 +82,2 @@ A document that belongs to several topics is listed under each of them, each ent
- - Before creating or updating it, load `medical.topic-summary`; it holds the summary document's structure and rules. When the request or plan includes statutory assessment, also load the declared `medical.regulation-matching` reference before provision matching or dependency checks.
+@@ -83 +83 @@ A document that belongs to several topics is listed under each of them, each ent
 -- After completing the selected output, continue already requested work or offer the next useful action through Workflow's ordered choices.
 +- After completing the selected output, continue already requested work or offer the next useful action through Workflow steps 5–6.
 diff --git a/gateway/skill-service/skills/plan/SKILL.md b/gateway/skill-service/skills/plan/SKILL.md
 index 00e135b9..246d82f2 100644
 --- a/gateway/skill-service/skills/plan/SKILL.md
 +++ b/gateway/skill-service/skills/plan/SKILL.md
-@@ -8,3 +8,3 @@ description: Create or revise a source-grounded writing plan. Use when the user
- - Create or revise the configured `Plan` path pattern only after an explicit planning request or acceptance of a planning offer. A request to draft, revise or write immediately does not authorize a plan; without planning approval, return to the requested writing without creating a plan or substitute outline. Name its target document as `work/<document-id>.md`; do not overwrite another document's artifacts.
+@@ -9 +9 @@ description: Create or revise a source-grounded writing plan. Use when the user
 -- Read relevant corpus knowledge and the configured `Evidence gaps` path when relevant. Before relying on a source, apply the workflow's shared evidence-use rules and record material limitations or gaps.
 +- Load `editorlm-draft` and use only its Find supporting material section for evidence, without starting drafting or repeating the planning offer. Record material limitations or gaps.
- - Fit the plan to the request. Record its purpose, audience, structure, format, evidence needs, assumptions and decisions. For a detailed plan, record each section's source scope and processing status; an outline need not be detailed.
-@@ -12,2 +12,2 @@ description: Create or revise a source-grounded writing plan. Use when the user
- - Load `shared.source-references` only when the plan records source citations, versions or user-facing source links.
+@@ -13 +13 @@ description: Create or revise a source-grounded writing plan. Use when the user
 -- Report the plan file and `work/` folder and ask for review. Authorization to create the plan is not approval of its contents. Record content approval only once given; an explicit waiver of review applies only to an authorized plan and is not content approval. If writing was requested, include readiness gaps in the plan-review request, then continue to Draft after review or waiver. If the user skips planning, return to Draft. Plan approval alone does not authorize drafting.
 +- Open the plan with `editorlm_open_project_file` unless declined; report its filename and folder and ask for review. Authorization to create the plan is not approval of its contents. Record content approval only once given; an explicit waiver of review applies only to an authorized plan and is not content approval. If writing was requested, include readiness gaps in the plan-review request, then continue to Draft after review or waiver. If the user skips planning, return to Draft. Plan approval alone does not authorize drafting.
 diff --git a/gateway/skill-service/skills/source-processing/SKILL.md b/gateway/skill-service/skills/source-processing/SKILL.md
 index 8956c378..dbcc1c9a 100644
 --- a/gateway/skill-service/skills/source-processing/SKILL.md
 +++ b/gateway/skill-service/skills/source-processing/SKILL.md
-@@ -38,2 +38,2 @@ EditorLM automatically converts every supported registered source. This skill co
- - For each source in the approved completion scope, read enough current canonical text to create or validate a two- or three-sentence corpus description, including a source with no visual-review items. Reuse a current accurate description or publish it through `editorlm_update_source_record` before reporting aggregate source completion. Preserve material limits and outstanding obligations.
+@@ -39 +39 @@ EditorLM automatically converts every supported registered source. This skill co
 -- Continue the selected action. Use Embedding for its selected scope; otherwise propose one useful embedding scope under Embedding's rules. When embedding is ready and no output has been selected, use Workflow's ordered choices.
 +- Embedding and refresh run automatically for all usable canonical sources, independently of agent checks. Use `editorlm-embedding` for readiness or blockers. Continue the selected action under Workflow step 4; report failed sources and continue supported work without another choice question. If no output is selected, use Workflow steps 5–6.
 diff --git a/resources/project-shell/skills/stubs/embedding/SKILL.md b/resources/project-shell/skills/stubs/embedding/SKILL.md
 index 1755c1bc..436f60b8 100644
 --- a/resources/project-shell/skills/stubs/embedding/SKILL.md
 +++ b/resources/project-shell/skills/stubs/embedding/SKILL.md
-@@ -2,3 +2,3 @@
- name: editorlm-embedding
+@@ -3 +3 @@ name: editorlm-embedding
 -description: Embed selected current canonical text, check index readiness, and use local semantic retrieval. Use when the user asks to embed sources, check retrieval readiness, or search processed sources.
 +description: Check automatic whole-corpus embedding, resolve blocked indexing, and use local semantic retrieval. Use when the user asks to embed sources, check retrieval readiness, or search processed sources.
- ---
 diff --git a/resources/project-shell/skills/stubs/evidence-assessment/SKILL.md b/resources/project-shell/skills/stubs/evidence-assessment/SKILL.md
 index 141b0863..e60cf365 100644
 --- a/resources/project-shell/skills/stubs/evidence-assessment/SKILL.md
 +++ b/resources/project-shell/skills/stubs/evidence-assessment/SKILL.md
-@@ -2,3 +2,3 @@
- name: editorlm-evidence-assessment
+@@ -3 +3 @@ name: editorlm-evidence-assessment
 -description: Identify material evidence gaps. Use when it is necessary to determine what evidence is missing, unresolved, outdated, or insufficient for the current task.
 +description: Identify material evidence gaps. Use when the user requests a separate assessment of missing, unresolved, outdated, or insufficient evidence.
- ---
 ```
 
 </details>
