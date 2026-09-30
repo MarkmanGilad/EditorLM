@@ -18,7 +18,7 @@ These routes depend on the capability contracts now included in the verified fre
 
 ## Current client compatibility
 
-Catalog 167 (Workflow 1.0.29) makes document planning optional and requires explicit planning approval, including medical arguments. The catalog-wide client floor remains 2.5.17; Finalize retains its 2.5.21 floor for tag-free template preparation. The service publishes the current guidance bodies; it does not select historical skill bodies for older clients. Older clients must update before loading this catalog. Existing signed capability packages remain immutable and are not re-signed for this guidance/client release.
+Catalog 180 (Workflow 1.0.39) accompanies the 2.6.15 existing-project upgrade release and retains the 2.6.14 client floor. System-source classification is derived from managed identity, content hash and path; the client preserves these during upgrade without adding an origin field. Unchanged indexed passages remain usable regardless of their historical chunk size. Before promoting 2.6.15 installers, the automatic deployment from main must expose catalog 180 and pass the authenticated signed-catalog check. Existing signed capability packages remain immutable and are not re-signed for this release.
 
 ## Existing service
 
