@@ -3,7 +3,7 @@ import { embeddingIndexSchemaVersion } from "../embedding/models.js";
 import { validateCoreSkillDeclaration } from "./coreSkillDeclaration.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { readSourceRegistry, registryRelative } from "../sources/sourceRegistry.js";
+import { readSourceRegistry, RegistryError, registryRelative } from "../sources/sourceRegistry.js";
 
 export type MigrationState = "current" | "uninitialized" | "upgrade_available" | "recovery_required" | "unsupported";
 export interface MigrationInspection { state: MigrationState; reasons: string[]; operationId?: string }
@@ -20,6 +20,18 @@ export async function exists(file: string): Promise<boolean> {
 }
 /** Inspection never calls a writer or treats a missing registry as an empty one. */
 export async function inspectProjectMigration(root: string): Promise<MigrationInspection> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await inspectOnce(root); }
+    catch (error) {
+      const failure = error as NodeJS.ErrnoException & { errcode?: number };
+      const transient = ["EBUSY", "EACCES", "EPERM", "EIO", "EMFILE", "ENFILE", "ETXTBSY"].includes(failure.code ?? "")
+        || failure.code === "ERR_SQLITE_ERROR" && [5, 6, 10, 14].includes((failure.errcode ?? 0) & 255);
+      if (!transient || attempt >= 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
+    }
+  }
+}
+async function inspectOnce(root: string): Promise<MigrationInspection> {
   try {
     const active = await optionalJson(path.join(root, migrationActive));
     if (active !== undefined) return { state: "recovery_required", reasons: ["An unfinished project upgrade needs recovery."],
@@ -60,6 +72,14 @@ export async function inspectProjectMigration(root: string): Promise<MigrationIn
     }
     return { state: "current", reasons: [] };
   } catch (error) {
-    return { state: "unsupported", reasons: [error instanceof Error ? error.message : "Project inspection failed."] };
+    // Only proven malformed data is an unsupported format. Access/locking and
+    // unexpected runtime failures retain their original error for callers.
+    const sqlite = error as { code?: string; errcode?: number; message?: string };
+    if (error instanceof SyntaxError || error instanceof RegistryError
+      || sqlite.code === "ERR_SQLITE_ERROR" && ([11, 26].includes((sqlite.errcode ?? 0) & 255)
+        || sqlite.errcode === 1 && /no such (table|column)/.test(sqlite.message ?? ""))) {
+      return { state: "unsupported", reasons: [(error as Error).message] };
+    }
+    throw error;
   }
 }

@@ -10,8 +10,19 @@ import type { MigrationHold } from "./projectMigrationGate.js";
 const sha = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 
+/** Read the installed product's Python declaration without executing its runtime. */
+export function reusableOcrVersions(script: string): { current: number; reusable: Set<number> } {
+  const current = Number(script.match(/^PROCESSOR_VERSION\s*=\s*(\d+)\s*$/m)?.[1]);
+  const declaration = script.match(/^REUSABLE_OCR_PROCESSOR_VERSIONS\s*=\s*\{([^}]+)\}/m)?.[1];
+  if (!Number.isSafeInteger(current) || current < 1 || !declaration) throw new Error("Unknown OCR version declaration.");
+  const versions = declaration.split(",").map(token => token.trim()).filter(Boolean);
+  if (versions.some(token => token !== "PROCESSOR_VERSION" && !/^\d+$/.test(token))) throw new Error("Unknown reusable OCR version declaration.");
+  return { current, reusable: new Set(versions.map(token => token === "PROCESSOR_VERSION" ? current : Number(token))) };
+}
+
 /** Historical format adapters are deliberately isolated from ordinary readers. */
 export async function adaptMigrationRegistry(root: string, stage: string, operationId: string): Promise<{ registry: SourceRegistry; warnings: string[] }> {
+  const ocrVersions = reusableOcrVersions(await fs.readFile(path.join(__dirname, "../../../resources/project-shell/tools/ocr-source.py"), "utf8"));
   const original = JSON.parse(await fs.readFile(path.join(root, registryRelative), "utf8"));
   if (!object(original) || !object(original.sources) || ![1, 2].includes(original.schemaVersion)) throw new Error("Unsupported migration registry.");
   const registry: any = structuredClone(original), warnings: string[] = [];
@@ -61,7 +72,7 @@ export async function adaptMigrationRegistry(root: string, stage: string, operat
     }
     if (!manifestPath && record.ocrPending?.reviewQueuePath) manifestPath = path.posix.join(path.posix.dirname(record.ocrPending.reviewQueuePath), "manifest.json");
     if (manifestPath && original.schemaVersion === 1) {
-      try { await adaptLegacyOcrBinding(root, stage, source, manifestPath, record); }
+      try { await adaptLegacyOcrBinding(root, stage, source, manifestPath, record, ocrVersions.current); }
       catch { /* Unprovable saved decisions are held below; originals remain intact. */ }
     }
     const metadata = async (relative: string) => {
@@ -94,7 +105,7 @@ export async function adaptMigrationRegistry(root: string, stage: string, operat
       }
       try {
         const manifest = JSON.parse(await metadata(manifestPath));
-        if (![4, 5, 6, 7, 8, 9].includes(manifest.processorVersion)) {
+        if (!ocrVersions.reusable.has(manifest.processorVersion)) {
           unsupportedOcr = true;
           warnings.push(`${source}: OCR version cannot be reused; ordinary reprocessing is required.`);
           record.relocationRecovery = { ...record.relocationRecovery, canonical: true };
@@ -149,9 +160,9 @@ export async function adaptMigrationRegistry(root: string, stage: string, operat
 }
 
 /** Only the historical schema-1 path/hash/page contract can establish a new lifecycle binding. */
-async function adaptLegacyOcrBinding(root: string, stage: string, source: string, manifestPath: string, record: any): Promise<void> {
+async function adaptLegacyOcrBinding(root: string, stage: string, source: string, manifestPath: string, record: any, currentProcessorVersion: number): Promise<void> {
   const manifest = JSON.parse(await fs.readFile(migrationPath(root, manifestPath), "utf8"));
-  if (manifest.sourceBinding || manifest.sourcePath !== source || !Array.isArray(manifest.pages) || !Number.isInteger(manifest.processorVersion) || manifest.processorVersion < 1 || manifest.processorVersion > 9) return;
+  if (manifest.sourceBinding || manifest.sourcePath !== source || !Array.isArray(manifest.pages) || !Number.isInteger(manifest.processorVersion) || manifest.processorVersion < 1 || manifest.processorVersion > currentProcessorVersion) return;
   const versions = Object.entries(record.versions).filter(([, version]: [string, any]) => version.sourceSha256 === manifest.sourceFingerprint);
   if (versions.length !== 1) return;
   const [versionId] = versions[0]!;

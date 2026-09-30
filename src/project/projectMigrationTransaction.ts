@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { isMigrationRunning } from "./projectMigrationGate.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -118,6 +121,28 @@ export async function applyMigrationChanges(root: string, directory: string, jou
   const verified = await migrationSnapshot(root);
   if (JSON.stringify(Object.entries(expected).sort()) !== JSON.stringify(Object.entries(verified).sort())) throw new Error("Project content changed during upgrade; restore the transaction before continuing.");
 }
+/** Inspect Windows cloud-placeholder metadata before any full-content snapshot.
+ * Never hydrate sources or artifacts as a side effect of preservation checks. */
+export async function assertLocalMigrationFiles(root: string): Promise<void> {
+  if (process.platform !== "win32") return;
+  const literal = root.replaceAll("'", "''");
+  const script = `$ErrorActionPreference='Stop'; $pending=[Collections.Generic.Stack[string]]::new(); $pending.Push('${literal}'); $excluded=@((Join-Path '${literal}' '.git'),(Join-Path '${literal}' 'node_modules'),(Join-Path '${literal}' '.editorlm/migrations')); if (((Get-Item -LiteralPath '${literal}' -Force).Attributes.value__ -band 0x441000) -ne 0) { Write-Output 'cloud-placeholder'; exit 0 }; while($pending.Count -gt 0) { foreach($entry in Get-ChildItem -LiteralPath $pending.Pop() -Force) { if ($entry.FullName -in $excluded) { continue }; if (($entry.Attributes.value__ -band 0x441000) -ne 0) { Write-Output 'cloud-placeholder'; exit 0 }; if ($entry.PSIsContainer -and $entry.LinkType -notin @('SymbolicLink','Junction')) { $pending.Push($entry.FullName) } } }`;
+  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+    { windowsHide: true, timeout: 60_000 });
+  if (stdout.trim()) throw Object.assign(new Error("Project contains online-only files. Make the project available offline and wait for synchronization before upgrading."),
+    { code: "project_files_online_only", publicMessage: true });
+}
+
+/** Bind ownership to the OS process incarnation, not a recyclable PID. */
+export async function migrationProcessStart(pid: number): Promise<string> {
+  if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Invalid upgrade process identifier.");
+  const command = process.platform === "win32"
+    ? ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop'; (Get-Process -Id ${pid}).StartTime.ToUniversalTime().Ticks`]] as const
+    : ["ps", ["-p", String(pid), "-o", "lstart="]] as const;
+  const { stdout } = await promisify(execFile)(command[0], [...command[1]], { windowsHide: true, timeout: 10_000 });
+  if (!stdout.trim()) throw new Error("Could not verify the upgrade process start time.");
+  return stdout.trim();
+}
 /** Rollback accepts only the exact before/after state, never overwrites later user edits. */
 export async function restoreMigration(root: string): Promise<MigrationJournal> {
   await assertMigrationPath(root, migrationDirectory);
@@ -129,7 +154,13 @@ export async function restoreMigration(root: string): Promise<MigrationJournal> 
 async function restoreMigrationUnlocked(root: string): Promise<MigrationJournal> {
   const active = await optionalJson(path.join(root, migrationActive));
   if (!active || !/^[a-f0-9-]{36}$/.test(active.operationId)) throw new Error("No valid migration recovery record.");
-  try { process.kill(active.pid, 0); if (active.pid !== process.pid) throw new Error("Another upgrade process is still active."); }
+  if (isMigrationRunning(root)) throw new Error("An upgrade is still active in this window.");
+  try {
+    process.kill(active.pid, 0);
+    if (active.pid !== process.pid && (!active.ownerStartedAt || active.ownerStartedAt === await migrationProcessStart(active.pid))) {
+      throw new Error("Another upgrade process is still active. Close its window before restoring.");
+    }
+  }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
   const directory = migrationPath(root, `${migrationDirectory}/${active.operationId}`);
   const journal = await optionalJson(path.join(directory, "journal.json")) as MigrationJournal;

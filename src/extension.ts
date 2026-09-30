@@ -221,6 +221,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }));
   const embeddingMaintenance = new Map<string, SourceEmbeddingMaintenance>();
   const wakeEmbeddingMaintenance = async (root: string, accountChanged = false) => {
+    try {
     if (!await projectMigrationReady(root)) return;
     let coordinator = embeddingMaintenance.get(root);
     if (!coordinator) {
@@ -230,7 +231,8 @@ export function activate(context: vscode.ExtensionContext): void {
         (source, enabled) => service.maintainSourceEmbedding(source, enabled));
       embeddingMaintenance.set(root, coordinator);
     }
-    void coordinator.wake(accountChanged).catch(() => console.warn("EditorLM embedding maintenance could not reconcile this project."));
+    void coordinator.wake(accountChanged).catch(reportSourceReconciliationError);
+    } catch (error) { reportSourceReconciliationError(error); }
   };
   const wakePublishedSourceWork = (uri: vscode.Uri) => {
     const root = getWorkspaceRoot();

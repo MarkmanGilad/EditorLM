@@ -1,3 +1,7 @@
+import { reusableOcrVersions } from "../src/project/projectMigrationAdapters.js";
+import { projectMigrationReady } from "../src/project/projectMigrationGate.js";
+import { migrationProcessStart } from "../src/project/projectMigrationTransaction.js";
+import { spawn } from "node:child_process";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { isSystemSource } from "../src/sources/regulationsDescription.js";
 import { execFile } from "node:child_process";
@@ -191,6 +195,10 @@ test("known historical index preserves vectors and maps occurrences to retained 
       assert.equal(converted.prepare("SELECT count(*) AS n FROM vector_inputs").get()?.n,1);
       const record=(await readSourceRegistry(root)).sources["sources/a.md"]!;
       assert.equal(converted.prepare("SELECT source_id FROM sources").get()?.source_id,record.sourceId);
+      const savedRevision = JSON.parse(String(converted.prepare("SELECT source_revision_json FROM sources").get()?.source_revision_json));
+      assert.equal(savedRevision.versionId, "unresolved");
+      assert.equal(savedRevision.sourceSha256, "");
+      assert.match(String(converted.prepare("SELECT source_fingerprint FROM chunks").get()?.source_fingerprint), /^legacy-unresolved:/);
     } finally {converted.close();}
     const saved=new DatabaseSync(path.join(root,".editorlm/migrations",result.operationId,"sqlite-backup/index.sqlite"),{readOnly:true});
     try {assert.equal(saved.prepare("SELECT value FROM metadata WHERE key='schema_version'").get()?.value,"5");} finally {saved.close();}
@@ -255,8 +263,9 @@ test("preparation failure and concurrent attempts never publish a partial shell"
       throw Error("download failed");
     } }), /download failed/);
     assert.deepEqual(await migrationSnapshot(root), before);
-    await restoreMigration(root);
-    assert.deepEqual(await migrationSnapshot(root), before);
+    assert.equal((await inspectProjectMigration(root)).state, "upgrade_available");
+    await upgradeExistingProject(root, { prepareShell: shell });
+    assert.equal((await inspectProjectMigration(root)).state, "current");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
@@ -351,4 +360,86 @@ test("historical schema one without stored identity fingerprints is refused befo
     assert.deepEqual(await migrationSnapshot(root),before);
     await assert.rejects(fs.stat(path.join(root,".editorlm/migrations/active.json")),{code:"ENOENT"});
   } finally {await fs.rm(root,{recursive:true,force:true});}
+});
+
+
+test("temporary filesystem failures retry without misclassifying valid projects", async t => {
+  const root = await fixture();
+  const io = require("node:fs/promises") as typeof fs;
+  const original = io.readFile;
+  let remaining = 1;
+  const failure = Object.assign(new Error("file is locked"), { code: "EBUSY" });
+  t.mock.method(io, "readFile", async (...args: any[]) => {
+    if (String(args[0]) === path.join(root, ".editorlm/state/source-registry.json") && remaining-- > 0) throw failure;
+    return (original as any)(...args);
+  });
+  try {
+    assert.equal((await inspectProjectMigration(root)).state, "upgrade_available");
+    remaining = 20;
+    await assert.rejects(assertProjectMigrationReady(root), error => error === failure);
+    await assert.rejects(projectMigrationReady(root), error => error === failure);
+    remaining = 0;
+    assert.equal(await projectMigrationReady(root), false);
+  } finally { t.mock.restoreAll(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("busy SQLite is an access failure and a later inspection recovers", async () => {
+  const root = await fixture();
+  let db: DatabaseSync | undefined;
+  try {
+    await upgradeExistingProject(root, { prepareShell: shell });
+    db = new DatabaseSync(path.join(root, ".editorlm/index.sqlite"));
+    db.exec("CREATE TABLE metadata(key TEXT,value TEXT); INSERT INTO metadata VALUES('schema_version','8'); BEGIN EXCLUSIVE");
+    await assert.rejects(projectMigrationReady(root), error => (error as any).errcode === 5);
+    db.exec("COMMIT");
+    assert.equal(await projectMigrationReady(root), true);
+  } finally { db?.close(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("OCR compatibility follows the Python declaration including a future processor", async () => {
+  const source = await fs.readFile(path.resolve("resources/project-shell/tools/ocr-source.py"), "utf8");
+  const current = reusableOcrVersions(source);
+  assert.ok(current.reusable.has(current.current));
+  const future = reusableOcrVersions(source.replace(/^PROCESSOR_VERSION\s*=.*$/m, "PROCESSOR_VERSION = 10"));
+  assert.equal(future.current, 10); assert.ok(future.reusable.has(10));
+  assert.throws(() => reusableOcrVersions(source.replace("{4, 5, 6, 7, 8, PROCESSOR_VERSION}", "{dynamic_versions()}")), /Unknown reusable/);
+});
+
+test("recovery distinguishes an active owner from a recycled live process identifier", async () => {
+  const root = await fixture();
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { windowsHide: true, stdio: "ignore" });
+  try {
+    const before = await migrationSnapshot(root);
+    await assert.rejects(upgradeExistingProject(root, { prepareShell: async stage => {
+      await assert.rejects(restoreMigration(root), /still active/);
+      await shell(stage);
+    }, afterChange: async () => { throw Error("interrupted"); } }), /interrupted/);
+    const file = path.join(root, ".editorlm/migrations/active.json");
+    const active = JSON.parse(await fs.readFile(file, "utf8"));
+    active.pid = child.pid; active.ownerStartedAt = await migrationProcessStart(child.pid!);
+    await fs.writeFile(file, JSON.stringify(active));
+    await assert.rejects(restoreMigration(root), /Another upgrade process/);
+    active.ownerStartedAt = "earlier-process-incarnation";
+    await fs.writeFile(file, JSON.stringify(active));
+    await restoreMigration(root);
+    assert.deepEqual(await migrationSnapshot(root), before);
+  } finally { child.kill(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+
+test("Windows online-only metadata stops upgrade before reading file contents", { skip: process.platform !== "win32" }, async () => {
+  const root = await fixture();
+  const placeholder = path.join(root, "work/result.md");
+  const attributes = async (value: string) => {
+    const script = `(Get-Item -LiteralPath '${placeholder.replaceAll("'", "''")}').Attributes = ${value}`;
+    await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true });
+  };
+  try {
+    await attributes("0x1000");
+    await assert.rejects(upgradeExistingProject(root, { prepareShell: shell }), { code: "project_files_online_only" });
+    await assert.rejects(fs.stat(path.join(root, ".editorlm/migrations/active.json")), { code: "ENOENT" });
+    await attributes("0x80");
+    await upgradeExistingProject(root, { prepareShell: shell });
+    assert.equal((await inspectProjectMigration(root)).state, "current");
+  } finally { await attributes("0x80"); await fs.rm(root, { recursive: true, force: true }); }
 });

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { adaptMigrationRegistry } from "./projectMigrationAdapters.js";
 import { inspectProjectMigration, migrationActive, migrationDirectory, migrationReceipt, optionalJson } from "./projectMigrationInspection.js";
 import { setMigrationRunning, isMigrationRunning, ProjectMigrationError } from "./projectMigrationGate.js";
-import { assertMigrationPath, atomicMigrationWrite, migrationSnapshot, stageExistingShell, snapshotSqlite, prepareMigrationChanges, applyMigrationChanges, writeJournal, type MigrationJournal, type Change } from "./projectMigrationTransaction.js";
+import { assertMigrationPath, atomicMigrationWrite, migrationSnapshot, stageExistingShell, snapshotSqlite, prepareMigrationChanges, applyMigrationChanges, writeJournal, type MigrationJournal, type Change, migrationProcessStart, assertLocalMigrationFiles } from "./projectMigrationTransaction.js";
 import { readSourceRegistry, renderCorpus } from "../sources/sourceRegistry.js";
 
 export interface MigrationOptions {
@@ -23,13 +23,15 @@ export async function upgradeExistingProject(root: string, options: MigrationOpt
   for (const lock of [".editorlm/state/source-registry.lock", ".editorlm/state/source-registry.json.lock"]) {
     if (await fs.lstat(path.join(root, lock)).then(() => true, error => { if (error.code === "ENOENT") return false; throw error; })) throw new Error("The source registry is locked. Stop active work and reload.");
   }
+  await assertLocalMigrationFiles(root);
   await assertMigrationPath(root, migrationDirectory);
   const operationId = randomUUID(), directory = path.join(root, migrationDirectory, operationId);
   await fs.mkdir(path.dirname(path.join(root, migrationActive)), { recursive: true });
   await fs.mkdir(directory, { recursive: true });
   const journal: MigrationJournal = { schemaVersion: 1, operationId, state: "preparing", changes: [], applied: [], warnings: [], baseline: {} };
   await writeJournal(directory, journal);
-  await fs.writeFile(path.join(root, migrationActive), JSON.stringify({ operationId, pid: process.pid }), { flag: "wx" });
+  const ownerStartedAt = await migrationProcessStart(process.pid);
+  await fs.writeFile(path.join(root, migrationActive), JSON.stringify({ operationId, pid: process.pid, ownerStartedAt }), { flag: "wx" });
   setMigrationRunning(root, true);
   try {
     await fs.mkdir(directory, { recursive: true });
@@ -60,5 +62,17 @@ export async function upgradeExistingProject(root: string, options: MigrationOpt
     journal.state = "completed"; await writeJournal(directory, journal);
     await fs.unlink(path.join(root, migrationActive));
     return journal;
+  } catch (error) {
+    // No attempted write means no active project data needs restoring. Keep the
+    // journal and staged evidence, but let the user retry immediately.
+    if (!journal.applying && journal.applied.length === 0) {
+      const active = await optionalJson(path.join(root, migrationActive));
+      if (active?.operationId === operationId) {
+        journal.state = "restored";
+        await writeJournal(directory, journal);
+        await fs.unlink(path.join(root, migrationActive));
+      }
+    }
+    throw error;
   } finally { setMigrationRunning(root, false); }
 }

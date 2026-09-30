@@ -24,7 +24,7 @@ export async function assertProjectMigrationReady(root: string): Promise<void> {
   throw new ProjectMigrationError(code, `${result.reasons.join(" ")} ${result.state === "upgrade_available" ? "Use Upgrade Project in the EditorLM panel." : "Preserve the project and resolve the reported problem before continuing."}`);
 }
 export async function projectMigrationReady(root: string): Promise<boolean> {
-  try { await assertProjectMigrationReady(root); return true; } catch { return false; }
+  try { await assertProjectMigrationReady(root); return true; } catch (error) { if (error instanceof ProjectMigrationError) return false; throw error; }
 }
 export function recordMigrationHold(record: any): MigrationHold | undefined {
   if (!record || record.migrationHold === undefined) return undefined;
