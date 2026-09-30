@@ -1,3 +1,4 @@
+import { SourceEmbeddingMaintenance } from "../src/embedding/sourceEmbeddingMaintenance.js";
 import { applyManagedSourceDescription } from "../src/sources/regulationsDescription.js";
 import { publishFixtureCoverage } from "./coverageFixture.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
@@ -24,7 +25,6 @@ import { coverageAdapter } from "../src/shared/sourceCoverage.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { responseFitsBudget } from "../src/shared/responseBudget.js";
-import { reconcileChunkerVersion } from "../src/embedding/chunkerMaintenance.js";
 
 test("retrieval pages full passages without re-chunking or new query calls and detects index changes", async t => {
   const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
@@ -67,24 +67,49 @@ test("retrieval pages full passages without re-chunking or new query calls and d
   } finally { t.mock.restoreAll(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("chunker maintenance retains searchable vectors until atomic current publication", async () => {
+for (const storedVersion of [undefined, "large-passages-v0"]) test(`unchanged paid passages survive ${storedVersion ?? "missing"} chunker metadata without background embedding`, async () => {
   const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
   const service = new EditorLmEmbeddingService(root, bridge);
+  let runs = 0;
+  const maintenance = new SourceEmbeddingMaintenance(root, async () => true, async (source, enabled) => { runs++; return service.maintainSourceEmbedding(source, enabled); });
   try {
-    await approveMaintainedEmbedding(root, source);
-    assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
-    const before = new EmbeddingIndexStore(root), vectors = before.allVectors(); before.close();
+    await updateRegisteredSource(root, source, Array.from({length:12}, (_,i) => `Alpha evidence ${i}: ${"preserved passage ".repeat(150)}`).join("\n\n"));
+    await service.projectStatus();
+    await service.embedSources((await service.quoteEmbedding()).quoteId);
+    const [canonical] = await loadEmbeddableSources(root, [source]);
+    const oldChunks = chunkSource(canonical, {targetCharacters:5000,maximumCharacters:6000,overlapCharacters:200});
+    assert.ok(oldChunks.some(chunk => chunk.text.length > 1800));
+    const before = new EmbeddingIndexStore(root);
+    before.replaceSourceVectors(source, canonical.sourceFingerprint, oldChunks, oldChunks.map(()=>[1,0]), canonical.sourceRevision!);
+    const vectors = before.allVectors(), generation = before.indexGeneration(); before.close();
     const db = new DatabaseSync(path.join(root, ".editorlm/index.sqlite"));
-    try { db.prepare("DELETE FROM metadata WHERE key LIKE 'chunker_version%'").run(); } finally { db.close(); }
-    await reconcileChunkerVersion(root);
-    const registry = await readSourceRegistry(root), record = registry.sources[source]!;
-    assert.equal(record.versions[record.currentVersion].domains.embedding.status, "pending");
-    assert.equal((await service.semanticSearch("alpha", [source])).results.length, 1);
-    assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
+    try {
+      const key = `chunker_version:${canonical.sourceRevision!.sourceId}`;
+      if (storedVersion) db.prepare("UPDATE metadata SET value=? WHERE key=?").run(storedVersion,key);
+      else db.prepare("DELETE FROM metadata WHERE key=?").run(key);
+    } finally { db.close(); }
+    const first = await service.semanticSearch("alpha", [source]);
+    assert.ok(first.results.some(result => result.excerpt.length > 1800));
+    assert.ok(first.results.every(result => !result.stale));
+    const calls = bridge.calls.length;
+    await maintenance.wake(); await maintenance.wake(true);
+    assert.equal(runs,0); assert.equal(bridge.calls.length,calls);
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.versions[record.currentVersion].domains.embedding.status,"finished");
+    assert.equal((await service.maintainSourceEmbedding(source)).status,"skipped");
+    assert.deepEqual((await service.semanticSearch("alpha",[source])).results,first.results);
+    assert.equal(bridge.calls.length,calls);
     const after = new EmbeddingIndexStore(root);
-    try { assert.equal(after.sourceChunkerCurrent(vectors[0]!.sourceRevision.sourceId), true); }
+    try { assert.deepEqual(after.allVectors(),vectors); assert.equal(after.indexGeneration(),generation); assert.equal(after.sourceChunkerCurrent(canonical.sourceRevision!.sourceId),false); }
     finally { after.close(); }
-  } finally { await rm(root, { recursive: true, force: true }); }
+    // A real source edit still invalidates its index and uses the current chunker.
+    await updateRegisteredSource(root,source,canonical.text+"\n\nAlpha new evidence.");
+    await maintenance.wake();
+    assert.equal(runs,1); assert.ok(bridge.calls.length>calls);
+    const changed = new EmbeddingIndexStore(root);
+    try {assert.equal(changed.sourceChunkerCurrent(canonical.sourceRevision!.sourceId),true);}
+    finally {changed.close();}
+  } finally {maintenance.dispose();await rm(root,{recursive:true,force:true});}
 });
 
 class FakeBridge implements EmbeddingBridge {

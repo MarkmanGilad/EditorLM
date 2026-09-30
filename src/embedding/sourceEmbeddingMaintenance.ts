@@ -1,7 +1,6 @@
 import { projectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { loadSearchSources } from "./projectCorpus.js";
 import { readSourceRegistry } from "../sources/sourceRegistry.js";
-import { reconcileChunkerVersion } from "./chunkerMaintenance.js";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
 
 /** Coalesces local publication/account events. No polling or second job store. */
@@ -20,7 +19,8 @@ export class SourceEmbeddingMaintenance {
     if (accountChanged) this.accountEpoch++;
     const result = this.serial.then(async () => {
       if (!await this.canRun()) return;
-      await reconcileChunkerVersion(this.root);
+      // Chunker changes alone do not invalidate paid vectors. Canonical publication
+      // determines pending work; unchanged sources keep their indexed passages.
       const registry = await readSourceRegistry(this.root);
       const alive = new Set(Object.values(registry.sources).map(record => record.sourceId));
       for (const id of this.attempted.keys()) if (!alive.has(id)) this.attempted.delete(id);
