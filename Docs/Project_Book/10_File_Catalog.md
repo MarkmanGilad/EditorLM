@@ -580,6 +580,7 @@ All 172 files under `test/` (164 tracked and the eight untracked automatic-parsi
 | `document_validation_test.py` | `document_validation.py` structural checks. |
 | `word_creation_validation_test.py` | `docx_creation.py` and `docx_validation.py` Word route checks. |
 | `word_view_lifecycle_test.py` | Eight review requests, invalid intermediates, timeout cleanup ownership and localized template-style regression checks. |
+| `fixtures/wordViewingGuidance.json` | Bounded owner-approved Word viewing amendment for both client and hosted-service content checks. |
 | `local_document_links_test.py` | Cross-document local links in delivered documents. |
 | `wordOpenMode.test.ts` | Word open destination defaults/validation. |
 | `wordRender.test.ts` | Word PDF export/render result and failure truthfulness (optional when Word is absent). |
