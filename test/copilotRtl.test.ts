@@ -110,9 +110,29 @@ test("Windows and Mac prepare RTL before the first profile window and install th
   assert.ok(windows.indexOf("Prepare-CopilotRtl $codeCommand") < windows.indexOf("Ensure-EditorLmProfile $codeCommand"));
   const mac = fs.readFileSync("installer/macos/Install-EditorLM.command", "utf8").split('echo "Step 6 of 12: VS Code profile"')[1]!;
   assert.ok(mac.indexOf("prepare_copilot_rtl\n") < mac.indexOf('ensure_profile "$VSCODE_APP"'));
-  assert.match(windows, /Assert-ProfileExtensionVersion \$codeCommand 'editorlm.copilot-rtl' '2.3.1'/);
-  assert.match(mac, /verify_profile_extension_version "\$CODE_COMMAND" "editorlm.copilot-rtl" "2.3.1"/);
+  assert.match(windows, /Assert-ProfileExtensionVersion \$codeCommand 'editorlm.copilot-rtl' '2.3.2'/);
+  assert.match(mac, /verify_profile_extension_version "\$CODE_COMMAND" "editorlm.copilot-rtl" "2.3.2"/);
   const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
   assert.ok(manifest.extensionPack.includes("editorlm.copilot-rtl"));
   assert.ok(!manifest.extensionPack.some((id: string) => /NabiKAZ|claude.*rtl/i.test(id)));
+});
+
+
+test("an RTL script upgrade requires reopening even when workbench HTML and checksums already match", () => {
+  const f = fixture();
+  try {
+    apply(f.root, source);
+    const productBefore = fs.readFileSync(join(f.root, "product.json"));
+    const htmlBefore = fs.readFileSync(f.file);
+    const script = join(f.file, "../vscode-copilot-rtl/copilot-rtl-fix.js");
+    fs.writeFileSync(script, "// previous bundled RTL script");
+    assert.equal(inspect(f.root).changed, true, "Existing windows must reload the new script");
+    assert.equal(apply(f.root, source), true);
+    assert.deepEqual(fs.readFileSync(f.file), htmlBefore);
+    assert.deepEqual(fs.readFileSync(join(f.root, "product.json")), productBefore);
+    assert.deepEqual(fs.readFileSync(script), fs.readFileSync(join(source, "rtl-fix.js")));
+    verify(f.root);
+    assert.equal(inspect(f.root).changed, false);
+    assert.equal(apply(f.root, source), false);
+  } finally { f.cleanup(); }
 });

@@ -16,3 +16,9 @@ Before uninstalling, run **Copilot RTL: Disable**, close VS Code and reopen it.
 
 Complete corresponding source and GPL license are included in this VSIX and
 the installer source folder. No Claude or Codex extension files are modified.
+
+Hebrew notifications and VS Code custom dialog messages also use RTL direction
+and right alignment, including messages starting with an English product name.
+English messages keep their normal direction. Notification actions and links
+remain native. This is independent of the Copilot chat direction setting.
+Script updates require closing and reopening VS Code to load the new renderer.

@@ -19,7 +19,7 @@
  * loaded as a normal extension script, so it has no access to the `vscode` API and
  * runs directly against the workbench DOM, exactly like pasting it into DevTools.
  *
- * @version 2.3.0
+ * @version 2.3.2 (EditorLM; native Hebrew notice alignment added)
  * @author  NabiKAZ
  * @license GPLv3
  * @see https://github.com/NabiKAZ/vscode-copilot-rtl
@@ -88,6 +88,68 @@
     }
     return null;
   }
+
+  // EditorLM: native workbench notices are outside the chat/webview DOM.
+  // Keep this independent of Copilot's selected direction and font. A Hebrew
+  // notice can start with an English product name, so first-strong detection
+  // alone is insufficient here. Only presentation changes; links, actions,
+  // accessibility labels and message text remain owned by VS Code.
+  const NOTICE_SELECTOR = [
+    '.notification-list-item-message',
+    '.notification-list-item-buttons-container .monaco-button',
+    '.monaco-dialog-box .dialog-message-text',
+    '.monaco-dialog-box .dialog-message-detail',
+    '.monaco-dialog-box .dialog-checkbox-message',
+    '.monaco-dialog-box .dialog-buttons-row .monaco-button',
+  ].join(', ');
+  const NOTICE_MARKER = 'data-editorlm-hebrew-notice';
+  const HEBREW_LETTER = /[\u05D0-\u05EA\u05EF-\u05F2\uFB1D-\uFB4F]/;
+  const noticeStyle = document.createElement('style');
+  noticeStyle.textContent = `
+    [${NOTICE_MARKER}] { direction: rtl !important; unicode-bidi: isolate; }
+    .notification-list-item-message[${NOTICE_MARKER}],
+    .monaco-dialog-box .dialog-message-text[${NOTICE_MARKER}],
+    .monaco-dialog-box .dialog-message-detail[${NOTICE_MARKER}],
+    .monaco-dialog-box .dialog-checkbox-message[${NOTICE_MARKER}] {
+      text-align: right !important;
+    }
+    .monaco-dialog-box .dialog-message-text[${NOTICE_MARKER}] { width: 100%; }
+  `;
+  document.head.appendChild(noticeStyle);
+
+  function alignNotice(element) {
+    // Virtualized notification rows may later be reused for an English notice.
+    element.toggleAttribute(NOTICE_MARKER, HEBREW_LETTER.test(element.textContent || ''));
+  }
+  const pendingNotices = new Set();
+  let noticeSweepScheduled = false;
+  function sweepNotices() {
+    noticeSweepScheduled = false;
+    for (const root of pendingNotices) {
+      if (!root.isConnected) continue;
+      // Text mutations often target a nested link/span, not the message itself.
+      const notice = root.closest(NOTICE_SELECTOR);
+      if (notice) alignNotice(notice);
+      root.querySelectorAll(NOTICE_SELECTOR).forEach(alignNotice);
+    }
+    pendingNotices.clear();
+  }
+  function queueNoticeSweep(mutations) {
+    for (const mutation of mutations) {
+      const element = mutation.target.nodeType === Node.ELEMENT_NODE
+        ? mutation.target : mutation.target.parentElement;
+      if (element) pendingNotices.add(element);
+    }
+    if (!noticeSweepScheduled && pendingNotices.size) {
+      noticeSweepScheduled = true;
+      requestAnimationFrame(sweepNotices);
+    }
+  }
+  const noticeObserver = new MutationObserver(queueNoticeSweep);
+  noticeObserver.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  pendingNotices.add(document.documentElement);
+  noticeSweepScheduled = true;
+  requestAnimationFrame(sweepNotices);
 
   // -----------------------------------------------------------------------
   // Part 1: Chat area — direction, font family, font size, line height.

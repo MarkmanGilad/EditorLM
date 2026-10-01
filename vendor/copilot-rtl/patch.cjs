@@ -19,7 +19,7 @@ function atomic(file, bytes) {
   try { fs.writeFileSync(tmp, bytes, { flag: 'wx', mode: readOptional(file) ? fs.statSync(file).mode & 0o777 : 0o644 }); fs.renameSync(tmp, file); }
   finally { fs.rmSync(tmp, { force: true }); }
 }
-function inspect(appRoot, enabled = true) {
+function inspect(appRoot, enabled = true, source = __dirname) {
   appRoot = fs.realpathSync(appRoot);
   const relative = candidates.find(name => fs.existsSync(path.join(appRoot, name)));
   if (!relative) fail('workbench HTML was not found.');
@@ -61,12 +61,17 @@ function inspect(appRoot, enabled = true) {
   const resultChecksum = checksum(Buffer.from(result));
   const nextProduct = { ...product, checksums: { ...product.checksums, [key]: resultChecksum } };
   const nextReceipt = { schemaVersion: 1, commit: product.commit, file: key, originalChecksum, patchedChecksum: resultChecksum };
+  // Already-open windows retain the previous injected script. An asset-only
+  // upgrade must request the same close/reopen as the initial preparation.
+  const assets = path.join(path.dirname(htmlPath), 'vscode-copilot-rtl');
+  const assetsChanged = enabled && !readOptional(path.join(assets, 'copilot-rtl-fix.js'))
+    ?.equals(fs.readFileSync(path.join(source, 'rtl-fix.js')));
   return { htmlPath, productPath, receiptPath, htmlBytes, productBytes, receiptBytes,
     result, nextProduct, nextReceipt, enabled,
-    changed: result !== html || expected !== resultChecksum || (enabled && !owned) };
+    changed: result !== html || expected !== resultChecksum || (enabled && !owned) || assetsChanged };
 }
 function applyUnlocked(appRoot, source = __dirname, enabled = true, config) {
-  const plan = inspect(appRoot, enabled);
+  const plan = inspect(appRoot, enabled, source);
   const assets = path.join(path.dirname(plan.htmlPath), 'vscode-copilot-rtl');
   if (enabled) {
     fs.mkdirSync(assets, { recursive: true });
