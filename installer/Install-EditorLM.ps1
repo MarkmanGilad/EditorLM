@@ -614,6 +614,18 @@ function Assert-ProfileExtensionVersion([string]$CodeCommand, [string]$Extension
   }
 }
 
+function Prepare-ProfilePrint([string]$CodeCommand) {
+  $installation = Resolve-VsCodeInstallation $CodeCommand
+  $portableRoot = if ($env:VSCODE_PORTABLE) { $env:VSCODE_PORTABLE } else { Join-Path (Split-Path -Parent $installation.Executable) 'data' }
+  $isPortable = Test-Path -LiteralPath $portableRoot -PathType Container
+  $userRoot = if ($isPortable) { Join-Path $portableRoot 'user-data\User' } else { Join-Path $env:APPDATA 'Code\User' }
+  $extensionsRoot = if ($env:VSCODE_EXTENSIONS) { $env:VSCODE_EXTENSIONS } elseif ($isPortable) { Join-Path $portableRoot 'extensions' } else { Join-Path $env:USERPROFILE '.vscode\extensions' }
+  # --locate-extension ignores --profile in VS Code. Resolve the actual profile
+  # registration so a clean installation does not depend on the default profile.
+  & (Join-Path $env:LOCALAPPDATA 'EditorLM\runtime\node\node.exe') (Join-Path $PSScriptRoot 'prepare-print.cjs') --profile $userRoot $editorLmProfile $extensionsRoot
+  if ($LASTEXITCODE -ne 0) { throw 'Print startup preparation failed. See the profile registration error in the installation log.' }
+}
+
 function Get-EditorLmProfileStoragePath([string]$CodeCommand) {
   $installation = Resolve-VsCodeInstallation $CodeCommand
   $portableRoot = Join-Path (Split-Path -Parent $installation.Executable) 'data'
@@ -821,12 +833,7 @@ try {
     Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name -Force
   }
   Install-ProfileExtension $codeCommand (Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.1.vsix') 'EditorLM Copilot RTL' -Force
-  $printLocation = Invoke-VsCodeCliCapture $codeCommand @('--profile', $editorLmProfile, '--locate-extension', 'pdconsec.vscode-print')
-  if ($printLocation.ExitCode -ne 0) { throw 'Could not locate Print in the EditorLM profile.' }
-  $printPath = @($printLocation.Output | Where-Object { Test-Path -LiteralPath $_ -PathType Container })
-  if ($printPath.Count -ne 1) { throw 'Could not identify the installed Print extension.' }
-  & (Join-Path $env:LOCALAPPDATA 'EditorLM\runtime\node\node.exe') (Join-Path $PSScriptRoot 'prepare-print.cjs') $printPath[0]
-  if ($LASTEXITCODE -ne 0) { throw 'Print startup preparation failed. See the installation log.' }
+  Prepare-ProfilePrint $codeCommand
   Assert-ProfileExtensionVersion $codeCommand 'editorlm.copilot-rtl' '2.3.1'
   # The exact existing RTL block is retained; upstream Disable would remove it.
   Remove-LegacyProfileExtension $codeCommand 'nabikaz.vscode-copilot-rtl'

@@ -522,8 +522,15 @@ install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.5.vs
 verify_profile_extension_version "$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0.86.5"
 echo "Step 9 of 12: Print, chat RTL and email viewer"
 install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
-PRINT_EXTENSION_PATH="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --locate-extension pdconsec.vscode-print)"
-"$APP_SUPPORT_ROOT/runtime/node/node" "$SCRIPT_DIR/prepare-print.cjs" "$PRINT_EXTENSION_PATH"
+PRINT_USER_ROOT="$HOME/Library/Application Support/Code/User"
+PRINT_PORTABLE_ROOT="${VSCODE_PORTABLE:-$(dirname "$VSCODE_APP")/code-portable-data}"
+if [[ -d "$PRINT_PORTABLE_ROOT" ]]; then
+  PRINT_USER_ROOT="$PRINT_PORTABLE_ROOT/user-data/User"
+  PRINT_EXTENSIONS_ROOT="${VSCODE_EXTENSIONS:-$PRINT_PORTABLE_ROOT/extensions}"
+else
+  PRINT_EXTENSIONS_ROOT="${VSCODE_EXTENSIONS:-$HOME/.vscode/extensions}"
+fi
+"$APP_SUPPORT_ROOT/runtime/node/node" "$SCRIPT_DIR/prepare-print.cjs" --profile "$PRINT_USER_ROOT" "$EDITORLM_PROFILE" "$PRINT_EXTENSIONS_ROOT"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-copilot-rtl-2.3.1.vsix" "EditorLM Copilot RTL" force
 verify_profile_extension_version "$CODE_COMMAND" "editorlm.copilot-rtl" "2.3.1"
 remove_legacy_profile_extension "$CODE_COMMAND" "nabikaz.vscode-copilot-rtl"
