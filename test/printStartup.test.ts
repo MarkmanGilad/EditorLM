@@ -6,7 +6,123 @@ import { runInNewContext } from "node:vm";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-const { guardSettingsWrite, preparePrint, locateProfilePrint } = createRequire(__filename)(resolve("installer/prepare-print.cjs"));
+const { guardSettingsWrite, preparePrint, locateProfilePrint, findReusablePrint } = createRequire(__filename)(resolve("installer/prepare-print.cjs"));
+
+test("Print discovers shared registered copies before download, preserving profile isolation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-print-reuse-"));
+  const user = join(root, "User"), extensions = join(root, "extensions");
+  const profileFile = join(user, "profiles", "editorlm", "extensions.json");
+  const registry = join(user, "globalStorage", "storage.json");
+  const sharedFile = join(extensions, "extensions.json");
+  const directory = join(extensions, "pdconsec.vscode-print-1.7.0");
+  const entry = { identifier: { id: "pdconsec.vscode-print" }, version: "1.7.0", relativeLocation: "pdconsec.vscode-print-1.7.0" };
+  const invoke = () => spawnSync(process.execPath, ["installer/prepare-print.cjs", "--reuse-profile", user, "EditorLM", extensions], { encoding: "utf8", windowsHide: true });
+  try {
+    await mkdir(join(user, "profiles", "editorlm"), { recursive: true });
+    await mkdir(join(user, "globalStorage"), { recursive: true });
+    await mkdir(join(directory, "dist"), { recursive: true });
+    await writeFile(registry, JSON.stringify({ userDataProfiles: [{ name: "Agents", location: "builtin/agents", useDefaultFlags: { extensions: true } }, { name: "EditorLM", location: "editorlm" }] }));
+    await writeFile(join(directory, "package.json"), JSON.stringify({ publisher: "pdconsec", name: "vscode-print", version: "1.7.0", main: "./dist/extension.js" }));
+    await writeFile(join(directory, "dist/extension.js"), "future fixture code");
+    await writeFile(sharedFile, "[]");
+    // A directory alone is not evidence of an installed, registered extension.
+    assert.equal(findReusablePrint(user, "EditorLM", extensions), undefined);
+    assert.equal(invoke().status, 3);
+    await writeFile(sharedFile, JSON.stringify([entry]));
+    assert.deepEqual(findReusablePrint(user, "EditorLM", extensions), { directory, registered: false, version: "1.7.0" });
+    assert.equal(JSON.parse(invoke().stdout).registered, false);
+    await assert.rejects(readFile(profileFile), { code: "ENOENT" });
+    await writeFile(profileFile, JSON.stringify([entry]));
+    assert.equal(findReusablePrint(user, "EditorLM", extensions).registered, true);
+    const before = await readFile(profileFile, "utf8");
+    assert.equal(invoke().status, 0);
+    assert.equal(await readFile(profileFile, "utf8"), before);
+    // A broken target registration cannot silently fall back to another profile.
+    await writeFile(profileFile, JSON.stringify([{ ...entry, version: "1.8.0" }]));
+    assert.throws(() => findReusablePrint(user, "EditorLM", extensions), /manifest_mismatch/);
+    assert.equal(invoke().status, 1);
+    await writeFile(profileFile, "[]");
+    await writeFile(sharedFile, JSON.stringify([entry, entry]));
+    assert.throws(() => findReusablePrint(user, "EditorLM", extensions), /extension_missing_or_ambiguous/);
+    // A registered 1.6.0 with unknown bytes is a failure, never a reinstall hint.
+    await writeFile(sharedFile, JSON.stringify([{ ...entry, version: "1.6.0" }]));
+    await writeFile(join(directory, "package.json"), JSON.stringify({ publisher: "pdconsec", name: "vscode-print", version: "1.6.0", main: "./dist/extension.js" }));
+    const corrupt = invoke();
+    assert.equal(corrupt.status, 1);
+    assert.match(corrupt.stderr, /integrity_mismatch/);
+    assert.equal(await readFile(join(directory, "dist/extension.js"), "utf8"), "future fixture code");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Print reuse short-circuits staging and validation failures never start a download", { skip: process.platform !== "win32" }, () => {
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", String.raw`
+$ErrorActionPreference='Stop'
+$source=Get-Content -Raw -LiteralPath 'installer/Install-EditorLM.ps1'
+$start=$source.IndexOf('function Install-PreparedPrint(')
+$end=$source.IndexOf('function Use-ExistingProfilePrint(', $start)
+Invoke-Expression $source.Substring($start,$end-$start)
+function Use-ExistingProfilePrint { return $true }
+function New-Item { throw 'staging created' }
+function Start-VsCodeCliProcess { throw 'download started' }
+Install-PreparedPrint code
+function Use-ExistingProfilePrint { throw 'invalid existing payload' }
+try { Install-PreparedPrint code;throw 'unexpected success' }
+catch { if($_.Exception.Message -ne 'invalid existing payload'){throw} }
+function Use-ExistingProfilePrint { return $false }
+try { Install-PreparedPrint code;throw 'unexpected success' }
+catch { if($_.Exception.Message -ne 'staging created'){throw} }
+Write-Output 'early-reuse-passed'
+`], { encoding: "utf8", timeout: 20_000, windowsHide: true });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /early-reuse-passed/);
+});
+
+test("macOS Print reuse registers the exact existing version and propagates failures", async () => {
+  const source = (await readFile("installer/macos/Install-EditorLM.command", "utf8")).replace(/\r\n/g, "\n");
+  const start = source.indexOf("use_existing_profile_print() {");
+  const end = source.indexOf("verify_profile_extension_version() {", start);
+  assert.ok(start >= 0 && end > start);
+  const root = await mkdtemp(join(tmpdir(), "editorlm-print-shell-"));
+  try {
+    await mkdir(join(root, "runtime/node"), { recursive: true });
+    await writeFile(join(root, "runtime/node/node"), String.raw`#!/usr/bin/env bash
+if [[ "$2" == "--profile" ]]; then exit 0; fi
+printf '{"registered":%s,"version":"1.6.0"}\n' "$PRINT_REGISTERED"
+exit "$PRINT_RESULT"
+`, { mode: 0o700 });
+    const program = `set -e
+APP_SUPPORT_ROOT="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR=fixture; PRINT_USER_ROOT=fixture; PRINT_EXTENSIONS_ROOT=fixture; EDITORLM_PROFILE=EditorLM
+RUNTIME_PYTHON=python
+export PRINT_REGISTERED=false PRINT_RESULT=0
+${source.slice(start, end)}
+install_profile_extension() {
+ [[ "$2" == pdconsec.vscode-print@1.6.0 && "$4" == reuse ]] || return 1
+ echo attached >> "$APP_SUPPORT_ROOT/calls"
+}
+verify_profile_extension_version() { return 0; }
+use_existing_profile_print code
+[[ $(wc -l < "$APP_SUPPORT_ROOT/calls") -eq 1 ]]
+export PRINT_REGISTERED=true
+use_existing_profile_print code
+[[ $(wc -l < "$APP_SUPPORT_ROOT/calls") -eq 1 ]]
+export PRINT_RESULT=3
+if use_existing_profile_print code; then exit 1; else [[ $? -eq 3 ]]; fi
+export PRINT_RESULT=1
+if use_existing_profile_print code; then exit 1; else [[ $? -eq 1 ]]; fi
+export PRINT_RESULT=0 PRINT_REGISTERED=false
+install_profile_extension() { return 1; }
+if use_existing_profile_print code; then exit 1; else [[ $? -eq 1 ]]; fi
+echo shell-reuse-passed
+`;
+    const script = join(root, "test.sh");
+    await writeFile(script, program);
+    const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
+    const result = spawnSync(bash, [script.replace(/\\/g, "/")], { encoding: "utf8", timeout: 20_000, windowsHide: true });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /shell-reuse-passed/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("Print archive preparation preserves the downloaded payload and refuses a different original", () => {
   const result = spawnSync(process.platform === "win32" ? "python" : "python3", ["-X", "utf8", "-c", String.raw`

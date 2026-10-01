@@ -437,7 +437,6 @@ wait_for_editorlm_activation() {
 
 install_profile_extension() {
   local code_command="$1" extension="$2" display_name="$3" force_install="${4:-}"
-  echo "Installing $display_name..."
   if [[ -f "$extension" ]]; then
     local portable_root="${VSCODE_PORTABLE:-$(dirname "$VSCODE_APP")/code-portable-data}"
     local user_root="$HOME/Library/Application Support/Code/User" extensions_root="${VSCODE_EXTENSIONS:-$HOME/.vscode/extensions}" reuse_status
@@ -453,10 +452,35 @@ install_profile_extension() {
       if [[ $reuse_status -ne 3 ]]; then return "$reuse_status"; fi
     fi
   fi
+  if [[ "$force_install" == "reuse" ]]; then
+    echo "Making the existing $display_name available in EditorLM..."
+  else
+    echo "Installing $display_name..."
+  fi
   if [[ "$force_install" == "force" ]]; then
     "$code_command" --profile "$EDITORLM_PROFILE" --install-extension "$extension" --do-not-include-pack-dependencies --force
   else
     "$code_command" --profile "$EDITORLM_PROFILE" --install-extension "$extension" --do-not-include-pack-dependencies
+  fi
+}
+
+use_existing_profile_print() {
+  local code_command="$1" existing status version registered
+  echo "Checking the existing Print installation..."
+  if existing="$("$APP_SUPPORT_ROOT/runtime/node/node" "$SCRIPT_DIR/prepare-print.cjs" --reuse-profile "$PRINT_USER_ROOT" "$EDITORLM_PROFILE" "$PRINT_EXTENSIONS_ROOT")"; then
+    version="$("$RUNTIME_PYTHON" -c 'import json,sys; print(json.loads(sys.argv[1])["version"])' "$existing")" || return 1
+    registered="$("$RUNTIME_PYTHON" -c 'import json,sys; print(json.loads(sys.argv[1])["registered"])' "$existing")" || return 1
+    if [[ "$registered" == "False" ]]; then
+      install_profile_extension "$code_command" "pdconsec.vscode-print@$version" "Print" reuse || return 1
+    fi
+    verify_profile_extension_version "$code_command" "pdconsec.vscode-print" "$version" || return 1
+    "$APP_SUPPORT_ROOT/runtime/node/node" "$SCRIPT_DIR/prepare-print.cjs" --profile "$PRINT_USER_ROOT" "$EDITORLM_PROFILE" "$PRINT_EXTENSIONS_ROOT" || return 1
+    echo "Using the existing Print $version installation."
+    return 0
+  else
+    status=$?
+    if [[ $status -ne 3 ]]; then echo "Could not prepare the existing Print installation."; fi
+    return "$status"
   fi
 }
 
@@ -548,18 +572,24 @@ if [[ -d "$PRINT_PORTABLE_ROOT" ]]; then
 else
   PRINT_EXTENSIONS_ROOT="${VSCODE_EXTENSIONS:-$HOME/.vscode/extensions}"
 fi
-PRINT_STAGE="$TEMP_ROOT/print-stage"
-mkdir -p "$PRINT_STAGE"
-echo "Downloading and preparing Print before activation..."
-"$CODE_COMMAND" --user-data-dir "$PRINT_STAGE/data" --extensions-dir "$PRINT_STAGE/extensions" --install-extension pdconsec.vscode-print --do-not-include-pack-dependencies
-"$RUNTIME_PYTHON" "$SCRIPT_DIR/prepare-print-vsix.py" --stage "$PRINT_STAGE" --output "$PRINT_STAGE/prepared-print.vsix" --node "$APP_SUPPORT_ROOT/runtime/node/node" > "$PRINT_STAGE/prepared.json"
-cat "$PRINT_STAGE/prepared.json"
-PRINT_VERSION="$("$RUNTIME_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$PRINT_STAGE/prepared.json")"
-PRINT_INSTALLED="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions --show-versions)"
-if /usr/bin/grep -Fxq "pdconsec.vscode-print@$PRINT_VERSION" <<< "$PRINT_INSTALLED"; then
-  echo "Using the existing Print $PRINT_VERSION installation."
+if use_existing_profile_print "$CODE_COMMAND"; then
+  : # Already prepared and verified in the selected profile.
 else
-  install_profile_extension "$CODE_COMMAND" "$PRINT_STAGE/prepared-print.vsix" "Print" force
+  PRINT_REUSE_STATUS=$?
+  if [[ $PRINT_REUSE_STATUS -ne 3 ]]; then exit "$PRINT_REUSE_STATUS"; fi
+  PRINT_STAGE="$TEMP_ROOT/print-stage"
+  mkdir -p "$PRINT_STAGE"
+  echo "Downloading and preparing Print before activation..."
+  "$CODE_COMMAND" --user-data-dir "$PRINT_STAGE/data" --extensions-dir "$PRINT_STAGE/extensions" --install-extension pdconsec.vscode-print --do-not-include-pack-dependencies
+  "$RUNTIME_PYTHON" "$SCRIPT_DIR/prepare-print-vsix.py" --stage "$PRINT_STAGE" --output "$PRINT_STAGE/prepared-print.vsix" --node "$APP_SUPPORT_ROOT/runtime/node/node" > "$PRINT_STAGE/prepared.json"
+  cat "$PRINT_STAGE/prepared.json"
+  PRINT_VERSION="$("$RUNTIME_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$PRINT_STAGE/prepared.json")"
+  PRINT_INSTALLED="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions --show-versions)"
+  if /usr/bin/grep -Fxq "pdconsec.vscode-print@$PRINT_VERSION" <<< "$PRINT_INSTALLED"; then
+    echo "Using the existing Print $PRINT_VERSION installation."
+  else
+    install_profile_extension "$CODE_COMMAND" "$PRINT_STAGE/prepared-print.vsix" "Print" force
+  fi
 fi
 "$APP_SUPPORT_ROOT/runtime/node/node" "$SCRIPT_DIR/prepare-print.cjs" --profile "$PRINT_USER_ROOT" "$EDITORLM_PROFILE" "$PRINT_EXTENSIONS_ROOT"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-copilot-rtl-2.3.2.vsix" "EditorLM Copilot RTL" force

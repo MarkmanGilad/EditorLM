@@ -586,12 +586,13 @@ function Test-InstalledProfileVsix([string]$CodeCommand, [string]$Archive) {
   return $LASTEXITCODE -eq 0
 }
 
-function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [string]$DisplayName, [switch]$Force) {
-  Publish-InstallerStatus -Message "Installing VS Code extension: $DisplayName" -InstallDirectory (Join-Path $env:USERPROFILE ".vscode\extensions")
+function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [string]$DisplayName, [switch]$Force, [switch]$ReuseExisting) {
   if ((Test-Path -LiteralPath $Extension -PathType Leaf) -and (Test-InstalledProfileVsix $CodeCommand $Extension)) {
-    Write-Host "Using the verified existing $DisplayName installation."
+    Publish-InstallerStatus -Message "Using the verified existing $DisplayName installation."
     return
   }
+  $message = if ($ReuseExisting) { "Making the existing $DisplayName available in EditorLM" } else { "Installing VS Code extension: $DisplayName" }
+  Publish-InstallerStatus -Message $message -InstallDirectory (Join-Path $env:USERPROFILE ".vscode\extensions")
   $installArguments = @(
     "--profile", $editorLmProfile,
     "--install-extension", $Extension,
@@ -665,6 +666,7 @@ function Install-PreparedProfilePrint([string]$CodeCommand, [string]$Archive, [s
 }
 
 function Install-PreparedPrint([string]$CodeCommand) {
+  if (Use-ExistingProfilePrint $CodeCommand) { return }
   # An open fresh profile immediately activates Marketplace installs. Prepare
   # Print in a CLI-only directory first so its first activation sees fixed code.
   $stage = Join-Path $env:TEMP ('EditorLM-print-' + [guid]::NewGuid().ToString('N'))
@@ -693,6 +695,28 @@ function Install-PreparedPrint([string]$CodeCommand) {
       Remove-Item -LiteralPath $resolved -Recurse -Force
     }
   }
+}
+
+function Use-ExistingProfilePrint([string]$CodeCommand) {
+  $installation = Resolve-VsCodeInstallation $CodeCommand
+  $portableRoot = if ($env:VSCODE_PORTABLE) { $env:VSCODE_PORTABLE } else { Join-Path (Split-Path -Parent $installation.Executable) 'data' }
+  $isPortable = Test-Path -LiteralPath $portableRoot -PathType Container
+  $userRoot = if ($isPortable) { Join-Path $portableRoot 'user-data\User' } else { Join-Path $env:APPDATA 'Code\User' }
+  $extensionsRoot = if ($env:VSCODE_EXTENSIONS) { $env:VSCODE_EXTENSIONS } elseif ($isPortable) { Join-Path $portableRoot 'extensions' } else { Join-Path $env:USERPROFILE '.vscode\extensions' }
+  Publish-InstallerStatus -Message 'Checking the existing Print installation'
+  $result = & (Join-Path $env:LOCALAPPDATA 'EditorLM\runtime\node\node.exe') (Join-Path $PSScriptRoot 'prepare-print.cjs') --reuse-profile $userRoot $editorLmProfile $extensionsRoot
+  if ($LASTEXITCODE -eq 3) { return $false }
+  if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the existing Print installation. See the installation log.' }
+  $existing = $result | ConvertFrom-Json
+  if (-not $existing.registered) {
+    # The gallery route reuses shared installed files; a same-version VSIX
+    # replaces them and fails when another VS Code profile has loaded Print.
+    Install-ProfileExtension $CodeCommand "pdconsec.vscode-print@$($existing.version)" 'Print' -ReuseExisting
+  }
+  Assert-ProfileExtensionVersion $CodeCommand 'pdconsec.vscode-print' $existing.version
+  Prepare-ProfilePrint $CodeCommand | Out-Host
+  Publish-InstallerStatus -Message "Using the existing Print $($existing.version) installation."
+  return $true
 }
 
 function Prepare-ProfilePrint([string]$CodeCommand) {

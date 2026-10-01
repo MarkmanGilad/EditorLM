@@ -10,24 +10,34 @@ const before = 'void 0===a?l.logger.debug(`Settings migration: ${s} was not set`
 const after = 'void 0===a||void 0===e.inspect(r)?.defaultValue?l.logger.debug(`Settings migration: ${s} was not set`)';
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
+function readJson(file) {
+  if (fs.lstatSync(file).isSymbolicLink()) throw Error('print_profile_unsafe_path');
+  return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+}
+
+function profileInventory(userRoot, profile, extensionsRoot) {
+  if (profile.useDefaultFlags?.extensions) return path.join(extensionsRoot, 'extensions.json');
+  if (!/^[a-zA-Z0-9_-]+$/.test(profile.location)) throw Error('print_profile_identity_ambiguous');
+  return path.join(userRoot, 'profiles', profile.location, 'extensions.json');
+}
+
 // VS Code's --locate-extension scans the default profile even when --profile is
 // supplied. Read the selected profile's registration instead; never guess the
 // newest directory or silently use a copy registered only in another profile.
-function locateProfilePrint(userRoot, profileName, extensionsRoot) {
-  const readJson = file => {
-    if (fs.lstatSync(file).isSymbolicLink()) throw Error('print_profile_unsafe_path');
-    return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-  };
+function locateProfilePrint(userRoot, profileName, extensionsRoot, allowMissing = false) {
   const registry = readJson(path.join(userRoot, 'globalStorage/storage.json'));
   const profiles = (registry.userDataProfiles || []).filter(profile => profile.name === profileName);
-  if (profiles.length !== 1 || !/^[a-zA-Z0-9_-]+$/.test(profiles[0].location)) throw Error('print_profile_identity_ambiguous');
+  if (profiles.length !== 1) throw Error('print_profile_identity_ambiguous');
   const profile = profiles[0];
-  const inventory = profile.useDefaultFlags?.extensions
-    ? path.join(extensionsRoot, 'extensions.json')
-    : path.join(userRoot, 'profiles', profile.location, 'extensions.json');
+  return locateInventoryPrint(profileInventory(userRoot, profile, extensionsRoot), extensionsRoot, allowMissing);
+}
+
+function locateInventoryPrint(inventory, extensionsRoot, allowMissing = false) {
+  if (allowMissing && !fs.existsSync(inventory)) return undefined;
   const entries = readJson(inventory);
   if (!Array.isArray(entries)) throw Error('print_profile_inventory_invalid');
   const matches = entries.filter(entry => entry.identifier?.id?.toLowerCase() === 'pdconsec.vscode-print');
+  if (allowMissing && matches.length === 0) return undefined;
   if (matches.length !== 1) throw Error('print_profile_extension_missing_or_ambiguous');
   const entry = matches[0];
   // VS Code resolves relativeLocation against its current extensions root.
@@ -43,12 +53,40 @@ function locateProfilePrint(userRoot, profileName, extensionsRoot) {
     if (!path.isAbsolute(localPath)) throw Error('print_profile_unsafe_location');
     directory = path.resolve(localPath);
   }
+  if (path.relative(path.resolve(extensionsRoot), path.dirname(directory)) !== '') throw Error('print_profile_unsafe_location');
   for (const item of [directory, path.join(directory, 'package.json')]) {
     if (fs.lstatSync(item).isSymbolicLink()) throw Error('print_profile_unsafe_path');
   }
   const manifest = readJson(path.join(directory, 'package.json'));
   if (manifest.publisher !== 'pdconsec' || manifest.name !== 'vscode-print' || manifest.version !== entry.version) throw Error('print_profile_manifest_mismatch');
   return directory;
+}
+
+// Reuse is explicit: discovering another profile's copy does not register it.
+// The installer prepares it, then asks the native CLI to add that exact gallery
+// version to the selected profile. Installing a VSIX would replace shared files.
+function findReusablePrint(userRoot, profileName, extensionsRoot) {
+  const selected = locateProfilePrint(userRoot, profileName, extensionsRoot, true);
+  if (selected) return { directory: selected, registered: true, version: readJson(path.join(selected, 'package.json')).version };
+  const registry = readJson(path.join(userRoot, 'globalStorage/storage.json'));
+  const inventories = new Set([path.join(extensionsRoot, 'extensions.json')]);
+  for (const profile of registry.userDataProfiles || []) {
+    inventories.add(profileInventory(userRoot, profile, extensionsRoot));
+  }
+  const candidates = [];
+  for (const inventory of inventories) {
+    const directory = locateInventoryPrint(inventory, extensionsRoot, true);
+    if (!directory) continue;
+    const version = readJson(path.join(directory, 'package.json')).version;
+    // An unrelated prerelease must not become the fresh profile's default.
+    if (!/^\d+\.\d+\.\d+$/.test(version)) continue;
+    candidates.push({ directory, registered: false, version });
+  }
+  candidates.sort((a, b) => {
+    const left = a.version.split('.').map(Number), right = b.version.split('.').map(Number);
+    return right[0] - left[0] || right[1] - left[1] || right[2] - left[2];
+  });
+  return candidates[0];
 }
 
 function guardSettingsWrite(source) {
@@ -84,10 +122,21 @@ function preparePrint(directory) {
   return { status: 'prepared' };
 }
 
-module.exports = { preparePrint, guardSettingsWrite, locateProfilePrint };
+module.exports = { preparePrint, guardSettingsWrite, locateProfilePrint, findReusablePrint };
 if (require.main === module) {
   try {
     const args = process.argv.slice(2);
+    if (args.length === 4 && args[0] === '--reuse-profile') {
+      const existing = findReusablePrint(args[1], args[2], args[3]);
+      if (!existing) {
+        console.log(JSON.stringify({ status: 'installation-required' }));
+        process.exitCode = 3;
+      } else {
+        if (!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(existing.version)) throw Error('print_profile_version_invalid');
+        console.log(JSON.stringify({ ...existing, preparation: preparePrint(existing.directory).status, status: 'reuse' }));
+      }
+      return;
+    }
     const directory = args.length === 4 && args[0] === '--profile'
       ? locateProfilePrint(args[1], args[2], args[3])
       : args.length === 1 ? args[0] : undefined;
