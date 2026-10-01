@@ -10,11 +10,12 @@ function Set-InstallerStep {
 
 # Shared by the worker and its read-only progress supervisor. ASCII for PS 5.1.
 function Publish-InstallerStatus {
-  param([string]$Message, [string]$DownloadPath = '', [string]$ActivityPath = '', [switch]$Waiting, [long]$WindowHandle = 0, [long]$DownloadTotalBytes = -1, [string]$InstallDirectory = '')
+  param([string]$Message, [string]$DownloadPath = '', [string]$ActivityPath = '', [switch]$Waiting, [ValidateSet('', 'close-vscode', 'trust')][string]$WaitingReason = '', [long]$WindowHandle = 0, [long]$DownloadTotalBytes = -1, [string]$InstallDirectory = '')
+  if ($WaitingReason) { $Waiting = $true }
   Write-Host $Message
   if (-not $ProgressPath) { return }
   $record = @{
-    message = $Message; downloadPath = $DownloadPath; activityPath = $ActivityPath; waiting = [bool]$Waiting
+    message = $Message; downloadPath = $DownloadPath; activityPath = $ActivityPath; waiting = [bool]$Waiting; waitingReason = $WaitingReason
     installDirectory = $InstallDirectory
     step = $script:InstallerStep; totalSteps = $script:InstallerStepTotal
     downloadTotalBytes = $DownloadTotalBytes
@@ -55,7 +56,7 @@ function Get-InstallerEstimatedPermille {
 }
 
 function Get-InstallerProgressText {
-  param([string]$Message, [int]$ElapsedSeconds, [int]$QuietSeconds, [long]$DownloadBytes = -1, [bool]$Waiting = $false, [long]$DownloadTotalBytes = -1, [string]$Component = '', [int]$Step = 0, [int]$TotalSteps = 0, [string]$FileProgress = '', [int]$EstimatedPermille = -1)
+  param([string]$Message, [int]$ElapsedSeconds, [int]$QuietSeconds, [long]$DownloadBytes = -1, [bool]$Waiting = $false, [string]$WaitingReason = '', [long]$DownloadTotalBytes = -1, [string]$Component = '', [int]$Step = 0, [int]$TotalSteps = 0, [string]$FileProgress = '', [int]$EstimatedPermille = -1)
   # A heartbeat means the supervisor is alive, not that the worker is advancing.
   $detail = 'Elapsed: {0}m {1}s' -f [int][Math]::Floor($ElapsedSeconds / 60), ($ElapsedSeconds % 60)
   if ($EstimatedPermille -ge 0) { $detail = ('Estimated progress: {0}% | ' -f [int][Math]::Floor($EstimatedPermille / 10)) + $detail }
@@ -67,7 +68,13 @@ function Get-InstallerProgressText {
   }
   if ($FileProgress) { $detail += ' | ' + $FileProgress }
   if ($Component) { $detail += ' | Component: ' + $Component }
-  if ($Waiting) { $warning = 'ACTION REQUIRED IN VS CODE: Click Restricted Mode, choose Trust, then confirm. Installation continues only after approval.' }
+  if ($Waiting -and $WaitingReason -eq 'close-vscode') {
+    $warning = 'Save your work and close ALL VS Code windows. Setup will continue automatically.'
+  } elseif ($Waiting -and $WaitingReason -eq 'trust') {
+    $warning = 'In the EditorLM window: click Restricted Mode, choose Trust, and confirm. Setup will continue automatically.'
+  } elseif ($Waiting) {
+    $warning = 'Your action is needed. Follow the instruction above; keep this installer open.'
+  }
   elseif ($DownloadBytes -ge 0 -and $QuietSeconds -ge 120) {
     $warning = 'Waiting for more download data. Keep this window open; a quiet download does not by itself mean installation has failed.'
   } else { $warning = 'Installation is running. Some steps can take more than 10 minutes. Please keep this window open.' }
@@ -238,7 +245,7 @@ function Invoke-InstallerMonitor {
   $started = [DateTime]::UtcNow
   $lastActivity = $started
   $lastSignature = ''; $lastLogSize = -1L; $lastDownloadSize = -1L
-  $message = 'Starting installation'; $downloadPath = ''; $activityPath = ''; $lastExtraSignature = ''; $waiting = $false; $windowHandle = 0L; $downloadTotal = -1L
+  $message = 'Starting installation'; $downloadPath = ''; $activityPath = ''; $lastExtraSignature = ''; $waiting = $false; $waitingReason = ''; $windowHandle = 0L; $downloadTotal = -1L
   $installDirectory = ''; $fileProgress = ''; $nextFileScan = [DateTime]::MinValue
   $step = 0; $totalSteps = 0
   $phaseStep = -1; $phaseSeconds = 0.0; $lastTick = $started; $bestPermille = -1
@@ -252,6 +259,8 @@ function Invoke-InstallerMonitor {
           $state = Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json
           if ($state.changed -ne $lastSignature) {
             $message = [string]$state.message; $downloadPath = [string]$state.downloadPath; $waiting = [bool]$state.waiting
+            $waitingReason = ''
+            if ($state.PSObject.Properties['waitingReason']) { $waitingReason = [string]$state.waitingReason }
             $activityPath = [string]$state.activityPath
             $installDirectory = ''
             if ($state.PSObject.Properties['installDirectory']) { $installDirectory = [string]$state.installDirectory }
@@ -292,8 +301,8 @@ function Invoke-InstallerMonitor {
         $fileProgress = Get-InstallerFileProgress $installDirectory
         $nextFileScan = $now.AddSeconds(5)
       }
-      Get-InstallerProgressText -Message $message -ElapsedSeconds ([int]($now - $started).TotalSeconds) -QuietSeconds ([int]($now - $lastActivity).TotalSeconds) -DownloadBytes $downloadSize -DownloadTotalBytes $downloadTotal -Component (Get-InstallerComponent $activityPath) -Step $step -TotalSteps $totalSteps -FileProgress $fileProgress -Waiting $waiting -EstimatedPermille $bestPermille | ForEach-Object { [Console]::WriteLine($_) }
-      if ($waiting -and $windowHandle -ne 0) { [Console]::WriteLine('EDITORLM_FOCUS:' + $windowHandle) }
+      Get-InstallerProgressText -Message $message -ElapsedSeconds ([int]($now - $started).TotalSeconds) -QuietSeconds ([int]($now - $lastActivity).TotalSeconds) -DownloadBytes $downloadSize -DownloadTotalBytes $downloadTotal -Component (Get-InstallerComponent $activityPath) -Step $step -TotalSteps $totalSteps -FileProgress $fileProgress -Waiting $waiting -WaitingReason $waitingReason -EstimatedPermille $bestPermille | ForEach-Object { [Console]::WriteLine($_) }
+      if ($waiting -and $waitingReason -eq 'trust' -and $windowHandle -ne 0) { [Console]::WriteLine('EDITORLM_FOCUS:' + $windowHandle) }
     } until ($completed)
     $worker.WaitForExit()
     [IO.File]::WriteAllText($stdoutLog, $stdoutRead.Result)

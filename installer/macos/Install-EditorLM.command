@@ -506,9 +506,13 @@ prepare_copilot_rtl() {
     return 1
   fi
   if [[ $check_exit -eq 3 ]]; then
-    echo "EDITORLM_WAITING:Save your work and close all VS Code windows to prepare Hebrew chat support."
     local deadline=$((SECONDS + 600))
+    local close_notice_shown=0
     while /bin/ps -ax -o comm= | /usr/bin/grep -Fx "$VSCODE_APP/Contents/MacOS/Electron" >/dev/null; do
+      if [[ $close_notice_shown -eq 0 ]]; then
+        echo "EDITORLM_WAITING:Save your work and quit VS Code (Cmd+Q). Setup will continue automatically."
+        close_notice_shown=1
+      fi
       if [[ $SECONDS -ge $deadline ]]; then
         echo "VS Code is still open. Close its windows and run EditorLM Setup again."
         return 1

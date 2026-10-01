@@ -64,8 +64,8 @@ test("Windows launch has no document argument and activation waits for the bound
       $state = if ($script:poll -eq 0) { 'waiting_for_trust' } else { 'activating' }
       return @{schemaVersion=2;nonce=$activationNonce;version=$activationVersion;profileStoragePath=$activationProfileStoragePath;profileId=$activationProfileId;state=$state;updatedAt=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json
     }
-    function Publish-InstallerStatus { param($Message,[switch]$Waiting)
-      if ($Waiting) { $script:waiting++ }
+    function Publish-InstallerStatus { param($Message,$WaitingReason)
+      if ($WaitingReason -eq 'trust') { $script:waiting++ }
       if ($Message -eq 'Finishing EditorLM installation') { $script:finished++ }
     }
     function Start-Sleep { param($Milliseconds) $script:poll++; if ($script:poll -gt 3) { throw 'Wrong receipt accepted or target never matched' } }

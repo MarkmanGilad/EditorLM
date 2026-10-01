@@ -57,10 +57,10 @@ var
   OpenLogButton: TNewButton;
   ActiveInstallLog: String;
   SetupFailed: Boolean;
-  WaitingForVsCode: Boolean;
+  WaitingForUserAction: Boolean;
   FocusedCodeWindow: Boolean;
-  TrustNotice: TPanel;
-  TrustInstruction: TNewStaticText;
+  ActionNotice: TPanel;
+  ActionInstruction: TNewStaticText;
 
 function SetForegroundWindow(hWnd: HWND): Boolean;
   external 'SetForegroundWindow@user32.dll stdcall';
@@ -90,6 +90,32 @@ begin
     MsgBox('The installation log has not been created yet.', mbInformation, MB_OK);
 end;
 
+procedure LayoutProgressNotice();
+var NoticeHeight, AvailableTextHeight: Integer;
+begin
+  { Measure the actual wrapped font at the current DPI instead of clipping it
+    to a fixed two-line box. The log button follows the measured notice. }
+  ActionInstruction.Caption := ProgressWarning.Caption;
+  ActionInstruction.AdjustHeight;
+  AvailableTextHeight := WizardForm.InstallingPage.ClientHeight - ProgressWarning.Top -
+    OpenLogButton.Height - ScaleY(24) - ActionInstruction.Top - ScaleY(10);
+  { Respect enlarged system text but keep the full instruction and log action
+    on the page. Reduce only the notice font when its wrapped lines exceed it. }
+  while (ActionInstruction.Height > AvailableTextHeight) and
+    (ActionInstruction.Font.Size > WizardForm.Font.Size) do
+  begin
+    ActionInstruction.Font.Size := ActionInstruction.Font.Size - 1;
+    ActionInstruction.AdjustHeight;
+  end;
+  ActionNotice.Height := ActionInstruction.Top + ActionInstruction.Height + ScaleY(10);
+  ProgressWarning.AdjustHeight;
+  ActionNotice.Visible := WaitingForUserAction;
+  ProgressWarning.Visible := not WaitingForUserAction;
+  if WaitingForUserAction then NoticeHeight := ActionNotice.Height
+  else NoticeHeight := ProgressWarning.Height;
+  OpenLogButton.Top := ProgressWarning.Top + NoticeHeight + ScaleY(12);
+end;
+
 procedure InstallerOutput(const S: String; const Error, FirstLine: Boolean);
 var FocusHandle: HWND;
     ProgressValue: Integer;
@@ -100,6 +126,7 @@ begin
   if Error then
   begin
     ProgressWarning.Caption := 'Live reporting was interrupted. Check the installation log; this does not confirm an installation failure.';
+    LayoutProgressNotice;
     exit;
   end;
   if Pos('EDITORLM_STATUS:', S) = 1 then
@@ -126,27 +153,27 @@ begin
     end;
   end;
   { Yield when user action is needed; never repeatedly steal keyboard focus. }
-  if (S = 'EDITORLM_WAITING:1') and (not WaitingForVsCode) then
+  if (S = 'EDITORLM_WAITING:1') and (not WaitingForUserAction) then
   begin
-    WaitingForVsCode := True;
+    WaitingForUserAction := True;
     WizardForm.FormStyle := fsNormal;
     FocusedCodeWindow := False;
     ProgressWarning.Font.Color := $00CC7A00;
     ProgressWarning.Font.Style := [fsBold];
-    TrustNotice.Visible := True;
+    ActionNotice.Visible := True;
     { No guessed window handle: keep manual switching and the log accessible. }
   end
-  else if (S = 'EDITORLM_WAITING:0') and WaitingForVsCode then
+  else if (S = 'EDITORLM_WAITING:0') and WaitingForUserAction then
   begin
-    WaitingForVsCode := False;
+    WaitingForUserAction := False;
     WizardForm.FormStyle := fsStayOnTop;
     ProgressWarning.Font.Color := clWindowText;
     ProgressWarning.Font.Style := [];
-    TrustNotice.Visible := False;
+    ActionNotice.Visible := False;
     ShowWindow(WizardForm.Handle, SW_RESTORE);
     SetForegroundWindow(WizardForm.Handle);
   end;
-  if (Pos('EDITORLM_FOCUS:', S) = 1) and WaitingForVsCode and (not FocusedCodeWindow) then
+  if (Pos('EDITORLM_FOCUS:', S) = 1) and WaitingForUserAction and (not FocusedCodeWindow) then
   begin
     FocusHandle := StrToIntDef(Copy(S, 16, MaxInt), 0);
     if FocusHandle <> 0 then
@@ -156,6 +183,7 @@ begin
       if FocusedCodeWindow then ShowWindow(WizardForm.Handle, SW_MINIMIZE);
     end;
   end;
+  LayoutProgressNotice;
   WizardForm.Refresh;
 end;
 
@@ -200,27 +228,27 @@ begin
   ProgressWarning.Height := ScaleY(65);
   ProgressWarning.AutoSize := False;
   ProgressWarning.WordWrap := True;
-  TrustNotice := TPanel.Create(WizardForm);
-  TrustNotice.Parent := WizardForm.InstallingPage;
-  TrustNotice.Left := ProgressWarning.Left;
-  TrustNotice.Top := ProgressWarning.Top;
-  TrustNotice.Width := ProgressWarning.Width;
-  TrustNotice.Height := ProgressWarning.Height;
-  TrustNotice.Color := $00FFD478;
-  TrustNotice.BevelOuter := bvNone;
-  TrustNotice.Visible := False;
-  TrustInstruction := TNewStaticText.Create(WizardForm);
-  TrustInstruction.Parent := TrustNotice;
-  TrustInstruction.Left := ScaleX(12);
-  TrustInstruction.Top := ScaleY(6);
-  TrustInstruction.Width := TrustNotice.Width - ScaleX(24);
-  TrustInstruction.Height := TrustNotice.Height - ScaleY(12);
-  TrustInstruction.AutoSize := False;
-  TrustInstruction.WordWrap := True;
-  TrustInstruction.Font.Size := 16;
-  TrustInstruction.Font.Style := [fsBold];
-  TrustInstruction.Font.Color := $00402B08;
-  TrustInstruction.Caption := 'Switch to the EditorLM setup window' + #13#10 + 'Follow the instructions shown above';
+  ActionNotice := TPanel.Create(WizardForm);
+  ActionNotice.Parent := WizardForm.InstallingPage;
+  ActionNotice.Left := ProgressWarning.Left;
+  ActionNotice.Top := ProgressWarning.Top;
+  ActionNotice.Width := ProgressWarning.Width;
+  ActionNotice.Height := ProgressWarning.Height;
+  ActionNotice.Color := $00FFD478;
+  ActionNotice.BevelOuter := bvNone;
+  ActionNotice.Visible := False;
+  ActionInstruction := TNewStaticText.Create(WizardForm);
+  ActionInstruction.Parent := ActionNotice;
+  ActionInstruction.Left := ScaleX(12);
+  ActionInstruction.Top := ScaleY(10);
+  ActionInstruction.Width := ActionNotice.Width - ScaleX(24);
+  ActionInstruction.Height := ActionNotice.Height - ScaleY(12);
+  ActionInstruction.AutoSize := False;
+  ActionInstruction.WordWrap := True;
+  ActionInstruction.Font.Size := 14;
+  ActionInstruction.Font.Style := [fsBold];
+  ActionInstruction.Font.Color := $00402B08;
+  ActionInstruction.Caption := '';
   OpenLogButton := TNewButton.Create(WizardForm);
   OpenLogButton.Parent := WizardForm.InstallingPage;
   OpenLogButton.Left := ProgressDetail.Left;
@@ -291,7 +319,7 @@ begin
   { VS Code must create its profile early. Keep progress above that window
     until the worker needs user action, the user opens the log, or we finish. }
   WizardForm.FormStyle := fsStayOnTop;
-  WaitingForVsCode := False;
+  WaitingForUserAction := False;
   FocusedCodeWindow := False;
   WizardForm.CancelButton.Enabled := False;
   try
@@ -328,7 +356,9 @@ begin
   WizardForm.ProgressGauge.Style := npbstNormal;
   WizardForm.ProgressGauge.Position := WizardForm.ProgressGauge.Max;
   WizardForm.StatusLabel.Caption := 'EditorLM installation completed.';
+  WaitingForUserAction := False;
   ProgressWarning.Caption := 'Continue in the EditorLM window in VS Code.';
+  LayoutProgressNotice;
 end;
 
 

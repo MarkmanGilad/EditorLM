@@ -413,6 +413,31 @@ function Resolve-VsCodeInstallation([string]$CodeCommand) {
   }
 }
 
+function Wait-ForVsCodeExit([string]$Executable) {
+  $deadline = [DateTime]::UtcNow.AddMinutes(10)
+  $lastState = ''
+  while ($true) {
+    $processes = @(Get-Process -Name Code -ErrorAction SilentlyContinue | Where-Object {
+      -not $_.Path -or $_.Path -eq $Executable
+    })
+    if ($processes.Count -eq 0) { return }
+    $hasWindow = @($processes | Where-Object { $_.MainWindowHandle -ne 0 }).Count -gt 0
+    $state = if ($hasWindow) { 'window' } else { 'background' }
+    if ($state -ne $lastState) {
+      if ($hasWindow) {
+        Publish-InstallerStatus -Message 'Waiting for all VS Code windows to close before preparing Hebrew support.' -WaitingReason 'close-vscode'
+      } else {
+        Publish-InstallerStatus -Message 'Waiting for VS Code background processes to finish closing.'
+      }
+      $lastState = $state
+    }
+    if ([DateTime]::UtcNow -ge $deadline) {
+      throw 'VS Code is still running. If its windows are closed, end the remaining VS Code processes in Task Manager, then run setup again.'
+    }
+    Start-Sleep -Milliseconds 500
+  }
+}
+
 function Prepare-CopilotRtl([string]$CodeCommand) {
   $installation = Resolve-VsCodeInstallation $CodeCommand
   $appRoot = Split-Path -Parent (Split-Path -Parent $installation.CliScript)
@@ -421,16 +446,7 @@ function Prepare-CopilotRtl([string]$CodeCommand) {
   & $node $helper --check $appRoot
   $checkExit = $LASTEXITCODE
   if ($checkExit -ne 0 -and $checkExit -ne 3) { throw 'Copilot RTL integrity verification failed. Repair VS Code and retry.' }
-  if ($checkExit -eq 3) {
-    Publish-InstallerStatus -Message 'ACTION REQUIRED: Save your work and close all VS Code windows to prepare Hebrew chat support.' -Waiting
-    $deadline = [DateTime]::UtcNow.AddMinutes(10)
-    while (@(Get-Process -Name Code -ErrorAction SilentlyContinue | Where-Object {
-      -not $_.Path -or $_.Path -eq $installation.Executable
-    }).Count -gt 0) {
-      if ([DateTime]::UtcNow -ge $deadline) { throw 'VS Code is still open. Close its windows and run EditorLM Setup again.' }
-      Start-Sleep -Milliseconds 500
-    }
-  }
+  if ($checkExit -eq 3) { Wait-ForVsCodeExit $installation.Executable }
   Publish-InstallerStatus -Message 'Preparing Hebrew chat support'
   & $node $helper --prepare $appRoot
   if ($LASTEXITCODE -ne 0) { throw 'Copilot RTL preparation failed. See the installation log.' }
@@ -768,7 +784,7 @@ function Wait-EditorLmActivation {
           if ((Test-EditorLmActivationTarget $state) -and $updated -le [DateTime]::UtcNow.AddMinutes(1) -and
               $updated -ge [DateTime]::UtcNow.AddMinutes(-15) -and $state.state -ne $lastState) {
             if ($state.state -eq 'waiting_for_trust') {
-              Publish-InstallerStatus -Message 'ACTION REQUIRED: Switch to the EditorLM setup window in VS Code. Open Restricted Mode, choose Trust, and confirm.' -Waiting
+              Publish-InstallerStatus -Message 'ACTION REQUIRED: Switch to the EditorLM setup window in VS Code. Open Restricted Mode, choose Trust, and confirm.' -WaitingReason 'trust'
             } elseif ($state.state -eq 'activating') {
               Publish-InstallerStatus -Message 'Activating EditorLM'
             }

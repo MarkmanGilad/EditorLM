@@ -30,9 +30,13 @@ test("installer progress distinguishes elapsed time, observed bytes, quiet perio
     if ($quiet[2] -notmatch 'Installation is running' -or $quiet[2] -match 'No new|investigate|slow or waiting') { throw 'Silent component installation misreported as stalled' }
     $downloadQuiet = Get-InstallerProgressText -Message 'Downloading' -ElapsedSeconds 360 -QuietSeconds 121 -DownloadBytes 1024
     if ($downloadQuiet[2] -notmatch 'Waiting for more download data') { throw 'Missing download status' }
-    $waiting = Get-InstallerProgressText -Message 'VS Code approval' -ElapsedSeconds 360 -QuietSeconds 300 -Waiting $true
-    if ($waiting[2] -notmatch 'ACTION REQUIRED IN VS CODE' -or $waiting[2] -match 'No new') { throw 'Approval treated as a stall' }
+    $waiting = Get-InstallerProgressText -Message 'VS Code approval' -ElapsedSeconds 360 -QuietSeconds 300 -Waiting $true -WaitingReason 'trust'
+    if ($waiting[2] -notmatch 'In the EditorLM window:.*Restricted Mode.*Trust' -or $waiting[2] -match 'No new') { throw 'Approval treated as a stall' }
     if ($waiting[3] -ne 'EDITORLM_WAITING:1') { throw 'Missing user-action focus signal' }
+    $close = Get-InstallerProgressText -Message 'Waiting to close VS Code' -ElapsedSeconds 31 -QuietSeconds 0 -Waiting $true -WaitingReason 'close-vscode'
+    if ($close[2] -notmatch 'Save your work and close ALL VS Code windows.*automatically' -or $close[2] -match 'EditorLM window|Trust|Restricted Mode') { throw 'Wrong close-VS-Code instruction' }
+    $generic = Get-InstallerProgressText -Message 'Another user action' -ElapsedSeconds 32 -QuietSeconds 0 -Waiting $true
+    if ($generic[2] -match 'Trust|EditorLM window|close ALL') { throw 'Unspecified wait guessed a user action' }
     $unsafe = Get-InstallerProgressText -Message "line1\r\nline2" -ElapsedSeconds 0 -QuietSeconds 0
     if ($unsafe[0] -match '[\r\n]') { throw 'Multiline injection' }
     $stepText = Get-InstallerProgressText -Message 'Installing VS Code' -ElapsedSeconds 10 -QuietSeconds 0 -Step 1 -TotalSteps 13
@@ -55,7 +59,11 @@ $download = Join-Path (Split-Path -Parent $LogPath) 'download.bin'
 Publish-InstallerStatus -Message 'Downloading fixture' -DownloadPath $download
 [IO.File]::WriteAllText($LogPath, 'synthetic log only')
 Start-Sleep -Milliseconds 2300
-Publish-InstallerStatus -Message 'Waiting for fixture approval' -Waiting
+Publish-InstallerStatus -Message 'Waiting for windows to close' -WaitingReason 'close-vscode'
+Start-Sleep -Milliseconds 1300
+Publish-InstallerStatus -Message 'Waiting for fixture approval' -WaitingReason 'trust'
+Start-Sleep -Milliseconds 1300
+Publish-InstallerStatus -Message 'Resumed automatically'
 Start-Sleep -Milliseconds 1300
 exit 23
 `);
@@ -69,7 +77,7 @@ exit 23
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /EDITORLM_STATUS:Downloading fixture/);
     assert.match(result.stdout, /Downloaded: 1[.,]0 MB/);
-    assert.match(result.stdout, /ACTION REQUIRED IN VS CODE/);
+    assert.match(result.stdout, /Save your work and close ALL VS Code windows[\s\S]*In the EditorLM window:[\s\S]*Resumed automatically/);
     assert.match(result.stdout, /EDITORLM_WAITING:0/);
     assert.match(result.stdout, /EDITORLM_WAITING:1/);
     assert.match(result.stdout, /worker-exit-preserved/);
@@ -95,17 +103,17 @@ test("native wizard subscribes to live output and shows a forward-only estimated
   assert.match(definition, /Open installation log/);
   assert.match(definition, /-Monitor -LogPath/);
   assert.match(definition, /npbstMarquee/);
-  assert.match(definition, /WizardForm\.FormStyle := fsStayOnTop;\s*WaitingForVsCode := False;\s*FocusedCodeWindow := False;\s*WizardForm.CancelButton.Enabled := False;\s*try\s*WorkerSucceeded := ExecAndLogOutput/);
+  assert.match(definition, /WizardForm\.FormStyle := fsStayOnTop;\s*WaitingForUserAction := False;\s*FocusedCodeWindow := False;\s*WizardForm.CancelButton.Enabled := False;\s*try\s*WorkerSucceeded := ExecAndLogOutput/);
   assert.match(definition, /finally\s*WizardForm\.FormStyle := fsNormal;/);
-  assert.match(definition, /if \(S = 'EDITORLM_WAITING:1'\) and \(not WaitingForVsCode\) then\s*begin\s*WaitingForVsCode := True;\s*WizardForm\.FormStyle := fsNormal;/);
-  assert.match(definition, /else if \(S = 'EDITORLM_WAITING:0'\) and WaitingForVsCode then\s*begin\s*WaitingForVsCode := False;\s*WizardForm\.FormStyle := fsStayOnTop;/);
+  assert.match(definition, /if \(S = 'EDITORLM_WAITING:1'\) and \(not WaitingForUserAction\) then\s*begin\s*WaitingForUserAction := True;\s*WizardForm\.FormStyle := fsNormal;/);
+  assert.match(definition, /else if \(S = 'EDITORLM_WAITING:0'\) and WaitingForUserAction then\s*begin\s*WaitingForUserAction := False;\s*WizardForm\.FormStyle := fsStayOnTop;/);
   assert.match(main, /if \(\(Test-EditorLmActivationTarget \$receipt\) -and \$receipt.activated -eq \$true\) \{\s*Publish-InstallerStatus -Message 'Finishing EditorLM installation'/);
-  const logAction = definition.slice(definition.indexOf("procedure OpenInstallLog"), definition.indexOf("procedure InstallerOutput"));
+  const logAction = definition.slice(definition.indexOf("procedure OpenInstallLog"), definition.indexOf("procedure LayoutProgressNotice"));
   assert.ok(logAction.indexOf("fsNormal") < logAction.indexOf("ShellExec"), "Opening the log must release the installer's topmost state first");
   const progressAction = definition.slice(definition.indexOf("procedure InstallerOutput"), definition.indexOf("function InitializeSetup"));
   assert.match(progressAction, /if FocusedCodeWindow then ShowWindow\(WizardForm.Handle, SW_MINIMIZE\)/);
-  assert.match(progressAction, /TrustNotice.Visible := False;\s*ShowWindow\(WizardForm.Handle, SW_RESTORE\)/);
-  assert.match(progressAction, /WaitingForVsCode and \(not FocusedCodeWindow\)/);
+  assert.match(progressAction, /ActionNotice.Visible := False;\s*ShowWindow\(WizardForm.Handle, SW_RESTORE\)/);
+  assert.match(progressAction, /WaitingForUserAction and \(not FocusedCodeWindow\)/);
   assert.match(progressAction, /FocusedCodeWindow := SetForegroundWindow\(FocusHandle\)/);
   assert.match(progressAction, /ProgressWarning.Font.Color := \$00CC7A00/);
   // D5: a determinate estimated bar replaces the marquee once the supervisor reports it.
@@ -118,6 +126,14 @@ test("native wizard subscribes to live output and shows a forward-only estimated
   assert.match(definition, /FinishedHeadingLabel.Caption := 'EditorLM installation did not complete'/);
   assert.match(definition, /if SetupFailed then Result := 1 else Result := 0/);
   assert.doesNotMatch(definition.slice(definition.indexOf("procedure CurStepChanged")), /RaiseException/);
+  assert.match(main, /before preparing Hebrew support\.' -WaitingReason 'close-vscode'/);
+  assert.match(main, /choose Trust, and confirm\.' -WaitingReason 'trust'/);
+  assert.doesNotMatch(definition, /Switch to the EditorLM setup window.*#13#10/);
+  const layout = definition.slice(definition.indexOf("procedure LayoutProgressNotice"), definition.indexOf("procedure InstallerOutput"));
+  assert.match(layout, /ActionInstruction.Caption := ProgressWarning.Caption;/);
+  assert.match(layout, /ActionInstruction.AdjustHeight;/);
+  assert.match(layout, /ActionNotice.Height := ActionInstruction.Top \+ ActionInstruction.Height/);
+  assert.match(layout, /OpenLogButton.Top := ProgressWarning.Top \+ NoticeHeight/);
   const helperSource = await fs.readFile(helper, "utf8");
   assert.match(helperSource, /-EstimatedPermille \$bestPermille/);
   assert.match(helperSource, /elseif \(-not \$waiting\) \{ \$phaseSeconds \+=/);
@@ -291,4 +307,41 @@ test("installer download resumes interrupted bytes, restarts ignored ranges and 
       await fs.rm(root, { recursive: true, force: true });
     }
   }
+});
+
+
+test("RTL preparation asks to close only actual windows in the targeted VS Code installation", windows, () => {
+  const result = powershell(String.raw`
+    $ErrorActionPreference='Stop'
+    $tree = [System.Management.Automation.Language.Parser]::ParseFile($env:EDITORLM_INSTALLER_SCRIPT, [ref]$null, [ref]$null)
+    $fn = $tree.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Wait-ForVsCodeExit'}, $true)
+    . ([scriptblock]::Create($fn.Extent.Text))
+    function Publish-InstallerStatus { param($Message,$WaitingReason)
+      $script:notices += [PSCustomObject]@{message=$Message;reason=$WaitingReason}
+    }
+    function Start-Sleep { param($Milliseconds) $script:poll++ }
+    function Get-Process { param($Name,$ErrorAction)
+      if ($script:poll -gt 3) { throw 'Wait did not return when all processes exited' }
+      if ($script:scenario -eq 'closed') { return }
+      if ($script:scenario -eq 'other') { return [PSCustomObject]@{Path='C:\OtherCode\Code.exe';MainWindowHandle=123} }
+      if ($script:scenario -eq 'background') {
+        if ($script:poll -eq 0) { return [PSCustomObject]@{Path='C:\Fixture\Code.exe';MainWindowHandle=0} }
+        return
+      }
+      if ($script:poll -lt 2) { return [PSCustomObject]@{Path='C:\Fixture\Code.exe';MainWindowHandle=123} }
+      if ($script:poll -eq 2) { return [PSCustomObject]@{Path='C:\Fixture\Code.exe';MainWindowHandle=0} }
+    }
+    foreach ($case in @('closed','other','background','window')) {
+      $script:scenario=$case; $script:poll=0; $script:notices=@()
+      Wait-ForVsCodeExit 'C:\Fixture\Code.exe'
+      if ($case -in @('closed','other') -and $script:notices.Count -ne 0) { throw 'Spurious close request without target processes' }
+      if ($case -eq 'background' -and ($script:notices.Count -ne 1 -or $script:notices[0].reason -or $script:notices[0].message -notmatch 'background processes')) { throw 'No-window process incorrectly asks for user action' }
+      if ($case -eq 'window') {
+        if ($script:notices.Count -ne 2 -or $script:notices[0].reason -ne 'close-vscode' -or $script:notices[1].reason) { throw 'Window-to-background transition is incorrect or repeated' }
+      }
+    }
+    'window-aware-wait-passed'
+  `, { EDITORLM_INSTALLER_SCRIPT: resolve("installer/Install-EditorLM.ps1") });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /window-aware-wait-passed/);
 });
