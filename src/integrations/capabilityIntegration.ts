@@ -23,6 +23,7 @@ import { persistClaudeMcpRegistration } from "./claudeMcpRegistration.js";
 import { enableEditorLmMcp, disableEditorLmMcp, applyInstallationMcpRegistration } from "./codexMcpRegistration.js";
 import { capabilitySetupHtml } from "../ui/capabilitySetup.js";
 import { openProjectAgentExtension } from "./projectAgentExtension.js";
+import { openCopilotSetup } from "./copilotSetup.js";
 import { waitForExtensionRegistration, type ExtensionRegistryView } from "./extensionRegistration.js";
 import { openAgentPanels } from "./agentPanels.js";
 import { activeSetupStates, createOncePerOperation, followSetupInBackground } from "./setupFollower.js";
@@ -286,11 +287,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       try {
         let current = await readSetupProgress(service, id);
         if (disposed || generation !== observation) return;
-        if (current.state === "awaiting_host_reload" && verificationAttempted !== id) {
+        if ((current.state === "awaiting_host_reload" || current.state === "failed" && current.hosts.some(host => host.pending)) && verificationAttempted !== id) {
           verificationAttempted = id;
           checkingConnection = true;
           void panel.webview.postMessage({ state: "checking_setup", hosts: [] });
-          try { await automaticSetupCheck(id, () => service.completeSetup(id)); verificationError = undefined; }
+          try { await automaticSetupCheck(id, () => service.checkSetup(id)); verificationError = undefined; }
           catch (error) { verificationError = capabilityMessage(error, locale); }
           finally { checkingConnection = false; }
           current = await readSetupProgress(service, id);
@@ -298,14 +299,14 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if (checkingConnection || disposed || generation !== observation) return;
         lastObservedState = current.state;
         const hosts = current.hosts;
-        if (current.state !== "awaiting_host_reload") verificationError = undefined;
+        if (current.state !== "awaiting_host_reload" && !hosts.some(host => host.pending)) verificationError = undefined;
         const effects = [...new Set(current.externalEffects ?? [])].map(effect => capabilityEffectMessage(effect, locale));
         const failure = current.state === "failed" ? [...(current.failures ?? [])].reverse().find(item => item.phase !== "recovery") ?? current.failures?.at(-1) : undefined;
         void panel.webview.postMessage({ state: current.state,
           canResume: !operationStartedHere && ["awaiting_confirmation", "downloading", "verifying", "applying"].includes(current.state),
           error: current.error ? capabilityMessage(current.error, locale) : verificationError,
-          details: [...(failure ? [installationFailureMessage(failure)] : []), ...effects, ...(current.hostError ? [capabilityMessage(current.hostError, locale)] : [])].join("\n"), hosts });
-        if (current.state === "completed" && completionRevealedFor !== id) {
+          details: [...(failure ? [installationFailureMessage(failure)] : []), ...effects, ...(verificationError ? [verificationError] : []), ...(current.hostError ? [capabilityMessage(current.hostError, locale)] : [])].join("\n"), hosts });
+        if ((current.state === "completed" || current.state === "failed" && hosts.some(host => host.pending) && hosts.some(host => host.ready)) && completionRevealedFor !== id) {
           completionRevealedFor = id;
           await revealEditorLmSidebar();
           await showInstalledAgents(hosts.filter(host => host.ready).map(host => host.host));
@@ -374,14 +375,15 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         const service = await capabilityService(context, account, project, registry);
         await followSetupInBackground({
           read: () => readSetupProgress(service, id),
-          verify: () => automaticSetupCheck(id, () => service.completeSetup(id)),
+          verify: () => automaticSetupCheck(id, () => service.checkSetup(id)),
           panelOpen: () => Boolean(activeCapabilityPanel),
           onCompleted: async hosts => {
             await revealEditorLmSidebar();
             await showInstalledAgents(hosts);
             void vscode.window.showInformationMessage(he ? "ההגדרה של EditorLM הושלמה." : "EditorLM setup is complete.");
           },
-          onAttention: () => {
+          onAttention: hosts => {
+            void showInstalledAgents(hosts ?? []);
             const open = he ? "פתח הגדרות" : "Open Settings";
             void vscode.window.showWarningMessage(he ? "ההגדרה של EditorLM דורשת את תשומת לבך." : "EditorLM setup needs your attention.", open)
               .then(choice => { if (choice === open) void vscode.commands.executeCommand("editorlm.manageCapabilities"); });
@@ -426,6 +428,29 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         const currentProject = currentRoots?.length === 1 && currentRoots[0].uri.scheme === "file" ? currentRoots[0].uri.fsPath : undefined;
         await openProjectAgentExtension(message.host, project, currentProject,
           extensionId => vscode.commands.executeCommand("extension.open", extensionId));
+        return;
+      }
+      if (message.action === "configureCopilot") {
+        if (!project || !operationId) throw Error("capability_not_ready");
+        busy = true;
+        try {
+          const service = await capabilityService(context, account, project, registry);
+          const hosts = await service.hostStatus(operationId);
+          const roots = vscode.workspace.workspaceFolders;
+          const configured = await openCopilotSetup({ project,
+            currentProject: roots?.length === 1 && roots[0].uri.scheme === "file" ? roots[0].uri.fsPath : undefined,
+            pending: hosts.some(host => host.host === copilotAgentHost && host.pending),
+            commands: () => vscode.commands.getCommands(true),
+            execute: (command, ...args) => vscode.commands.executeCommand(command, ...args),
+          });
+          if (configured && await waitForExtensionRegistration(agentHosts[copilotAgentHost].extensionId, vscodeExtensionRegistry)) {
+            const operation = await service.dispatch({ action: "resume", operation_id: operationId }) as { operationId: string };
+            operationId = operation.operationId;
+            operationStartedHere = true;
+            await context.workspaceState.update("editorlm.capabilityOperation", operationId);
+          }
+          observe(service, operationId);
+        } finally { busy = false; }
         return;
       }
       if (message.action === "chooseProject") {
@@ -494,7 +519,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         verificationAttempted = operationId;
         void panel.webview.postMessage({ state: "checking_setup", hosts: [] });
         try {
-          await service.completeSetup(operationId);
+          await service.checkSetup(operationId);
           verificationError = undefined;
         } catch (error) {
           verificationError = capabilityMessage(error, locale);

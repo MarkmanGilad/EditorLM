@@ -24,7 +24,7 @@ export async function installationStep<T>(step: InstallationStep, action: () => 
 }
 
 const knownErrors = new Set([
-  "provider_installation_pending", "capability_skill_collision", "capability_skill_declaration_mismatch", "managed_skill_manifest_missing",
+  "provider_installation_pending", "copilot_unavailable", "capability_skill_collision", "capability_skill_declaration_mismatch", "managed_skill_manifest_missing",
   "claude_router_collision", "codex_router_collision", "codex_mcp_ownership_conflict", "node_runtime_integrity_invalid", "mcp_runtime_incomplete",
   "claude_mcp_registration_collision", "claude_mcp_recovery_conflict", "claude_mcp_concurrent_edit", "claude_mcp_unsafe_file", "claude_mcp_receipt_invalid",
   "codex_mcp_recovery_conflict", "codex_mcp_concurrent_edit", "codex_mcp_receipt_invalid", "editorlm_registration_busy", "registration_inventory_invalid",

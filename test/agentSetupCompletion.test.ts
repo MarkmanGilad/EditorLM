@@ -108,6 +108,18 @@ test("saved setup resumes on a readiness event, including one that arrives durin
   assert.equal(errors.length, 1);
 });
 
+test("background partial setup verifies and hands off ready assistants while Copilot waits", async () => {
+  let checked = false;
+  const attention: unknown[] = [];
+  assert.equal(await followSetupInBackground({
+    read: async () => ({ state: "failed", hosts: [{ host: "codex", ready: checked, pending: false }, { host: "github-copilot", ready: false, pending: true }] }),
+    verify: async () => { assert.equal(checked, false); checked = true; }, panelOpen: () => false,
+    onCompleted: async () => assert.fail("Must not complete pending setup"), onAttention: hosts => { attention.push(hosts); },
+    wait: async () => {}, maxPolls: 3,
+  }), "attention");
+  assert.deepEqual(attention, [["codex"]]);
+});
+
 test("Continue in background completes the setup and opens the agents without the page", async () => {
   const run = async (states: FollowedState[], panelOpen = () => false) => {
     const calls: string[] = [];
@@ -201,7 +213,7 @@ test("closing a running setup page starts the background follower", async () => 
   assert.match(dispose, /followSetupInBackground\(/);
   assert.match(dispose, /showInstalledAgents\(hosts\)/);
   assert.match(dispose, /verify: \(\) => automaticSetupCheck\(id,/);
-  assert.match(source, /try \{ await automaticSetupCheck\(id, \(\) => service\.completeSetup\(id\)\); verificationError = undefined; \}/);
+  assert.match(source, /try \{ await automaticSetupCheck\(id, \(\) => service\.checkSetup\(id\)\); verificationError = undefined; \}/);
 });
 
 test("setup precondition failures carry codes and show their specific messages", async () => {

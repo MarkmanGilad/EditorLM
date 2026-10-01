@@ -522,6 +522,8 @@ install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.5.vs
 verify_profile_extension_version "$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0.86.5"
 echo "Step 9 of 12: Print, chat RTL and email viewer"
 install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
+PRINT_EXTENSION_PATH="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --locate-extension pdconsec.vscode-print)"
+"$APP_SUPPORT_ROOT/runtime/node/node" "$SCRIPT_DIR/prepare-print.cjs" "$PRINT_EXTENSION_PATH"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-copilot-rtl-2.3.1.vsix" "EditorLM Copilot RTL" force
 verify_profile_extension_version "$CODE_COMMAND" "editorlm.copilot-rtl" "2.3.1"
 remove_legacy_profile_extension "$CODE_COMMAND" "nabikaz.vscode-copilot-rtl"

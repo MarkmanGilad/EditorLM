@@ -31,6 +31,7 @@ WizardStyle=modern
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
+Source: "{#RepositoryRoot}\installer\prepare-print.cjs"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\release\copilot-rtl\editorlm-copilot-rtl-2.3.1.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\vendor\copilot-rtl\*"; DestDir: "{tmp}\copilot-rtl"; Flags: deleteafterinstall recursesubdirs createallsubdirs
 Source: "{#RepositoryRoot}\release\rtf-editor\editorlm-rtf-3.3.8.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall

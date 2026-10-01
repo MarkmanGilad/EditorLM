@@ -139,6 +139,21 @@ export class CapabilityManager {
     } finally { await rm(lock, { recursive: true, force: true }); }
   }
 
+  /** Verify committed hosts without completing a setup that still has pending providers. */
+  async checkPendingHosts(operationId: string, verify: (pending: AgentHost[]) => Promise<void>): Promise<void> {
+    await this.running.get(operationId);
+    const operation = await this.status(operationId);
+    requireContract(operation.state === "failed" && Boolean(operation.pendingProviders?.length), "capability_not_ready");
+    const lock = join(this.options.root, "installation.lock");
+    await mkdir(lock);
+    try {
+      await writeFile(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, operationId }), { flag: "wx", mode: 0o600 });
+      const profile = (await readInstalledState(this.options.root)).profiles[digestString(this.options.scope)];
+      requireContract(profile?.lastOperationId === operationId && Boolean(profile.pendingProviders?.length), "capability_project_changed");
+      await verify(profile.pendingProviders!);
+    } finally { await rm(lock, { recursive: true, force: true }); }
+  }
+
   async resume(operationId: string): Promise<CapabilityOperation> {
     const operation = await this.status(operationId);
     if (operation.replacementOperationId) return this.resume(operation.replacementOperationId);

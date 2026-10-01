@@ -8,6 +8,22 @@ import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
 import { readCapabilitySetupDefaults } from "../src/capabilities/setupDefaults.js";
 import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 import { openAgentPanels } from "../src/integrations/agentPanels.js";
+import { openCopilotSetup } from "../src/integrations/copilotSetup.js";
+
+test("pending Copilot uses native setup on explicit action and respects cancellation and scope", async () => {
+  const calls: unknown[][] = [];
+  const options = { project: "fixture", currentProject: "fixture", pending: true,
+    commands: async () => ["workbench.action.chat.triggerSetup"],
+    execute: async (...args: unknown[]) => { calls.push(args); return true; } };
+  assert.equal(await openCopilotSetup(options), true);
+  assert.deepEqual(calls, [["workbench.action.chat.triggerSetup"]]);
+  assert.equal(await openCopilotSetup({ ...options, execute: async () => false }), false);
+  await assert.rejects(openCopilotSetup({ ...options, pending: false }), /capability_not_ready/);
+  await assert.rejects(openCopilotSetup({ ...options, currentProject: "other" }), /capability_local_folder_required/);
+  assert.equal(calls.length, 1);
+  assert.equal(await openCopilotSetup({ ...options, commands: async () => [] }), false);
+  assert.deepEqual(calls[1], ["extension.open", "github.copilot-chat"]);
+});
 
 test("Copilot is an optional Windows default, absent on Mac, without changing existing selections", async () => {
   assert.deepEqual(initialProviderIds("win32"), ["provider.github-copilot"]);

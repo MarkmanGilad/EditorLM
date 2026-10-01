@@ -1,6 +1,6 @@
 import type { AgentHost } from "../capabilities/projectState.js";
 
-export type FollowedState = { state: string; hosts: { host: AgentHost; ready: boolean }[] };
+export type FollowedState = { state: string; hosts: { host: AgentHost; ready: boolean; pending?: boolean }[] };
 export type FollowResult = "completed" | "attention" | "handed-over" | "timeout";
 export const activeSetupStates = ["downloading", "verifying", "applying", "awaiting_host_reload"];
 
@@ -14,7 +14,7 @@ export async function followSetupInBackground(deps: {
   verify: () => Promise<void>;
   panelOpen: () => boolean;
   onCompleted: (hosts: AgentHost[]) => Promise<void>;
-  onAttention: () => void;
+  onAttention: (hosts?: AgentHost[]) => void;
   wait: (ms: number) => Promise<void>;
   intervalMs?: number;
   maxPolls?: number;
@@ -29,13 +29,13 @@ export async function followSetupInBackground(deps: {
       await deps.onCompleted(current.hosts.filter(host => host.ready).map(host => host.host));
       return "completed";
     }
-    if (current.state === "awaiting_host_reload" && !verified) {
+    if ((current.state === "awaiting_host_reload" || current.state === "failed" && current.hosts.some(host => host.pending)) && !verified) {
       verified = true;
       try { await deps.verify(); } catch { /* The next status read reports the outcome. */ }
       continue;
     }
     if (!activeSetupStates.includes(current.state) || current.state === "awaiting_host_reload") {
-      deps.onAttention();
+      deps.onAttention(current.hosts.filter(host => host.ready).map(host => host.host));
       return "attention";
     }
     await deps.wait(deps.intervalMs ?? 1500);

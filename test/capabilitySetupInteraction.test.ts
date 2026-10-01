@@ -342,6 +342,26 @@ test("connection verification ignores draft checkboxes and pending-host deselect
   assert.equal((page.elements.get("host-status")!.children[1] as any).children.length, 0);
 });
 
+test("partial setup distinguishes ready assistants from Copilot onboarding and offers the native action", () => {
+  for (const locale of ["en", "he"]) {
+    const page = render({ revision: "r" }, undefined, locale);
+    page.receive({ state: "failed", error: capabilityMessage("provider_installation_pending", locale), hosts: [
+      { host: "codex", ready: true, pending: false }, { host: "claude-code", ready: true, pending: false }, { host: "github-copilot", ready: false, pending: true },
+    ] });
+    assert.match(page.elements.get("failure-banner")!.textContent, locale === "he" ? /אפשר להשתמש/ : /can use/);
+    assert.equal(page.elements.get("connection-help")!.hidden, false);
+    assert.equal(page.elements.get("done")!.hidden, true, "Partial setup must not claim overall completion");
+    assert.equal(page.elements.get("verify")!.hidden, false);
+    const rows = page.elements.get("host-status")!.children as any[];
+    assert.match(rows[0].textContent, /verified/);
+    assert.match(rows[2].textContent, /Needs setup in this VS Code profile/);
+    rows[2].children[1].onclick();
+    assert.equal(page.messages.at(-1).action, "configureCopilot");
+    page.receive({ state: "completed", hosts: [{ host: "github-copilot", ready: true, pending: false }] });
+    assert.equal((page.elements.get("host-status")!.children[0] as any).children.length, 0);
+  }
+});
+
 test("errors are localized safe messages and host consent never includes an unselected host", () => {
   assert.match(capabilityMessage("provider_installation_pending", "en"), /Reload VS Code/);
   assert.match(capabilityMessage("provider_installation_pending", "he"), /Reload VS Code/);
@@ -369,7 +389,7 @@ test("English diagnostics identify each agent and never infer its account login 
   assert.match(capabilityEffectMessage("managed-rollback-requires-repair", "he"), /Some setup changes may remain/);
   const page = render({ revision: "r" }, undefined, "he");
   page.receive({ state: "failed", error: fault, hosts: [{ host: "codex", ready: false, pending: false }] });
-  assert.equal((page.elements.get("host-status")!.children[0] as any).textContent, "Codex — Local setup check has not passed — see the error above");
+  assert.equal((page.elements.get("host-status")!.children[0] as any).textContent, "Codex — Local setup check has not passed — see Installation details");
   assert.equal(page.elements.get("connection-help")!.hidden, true, "Configuration errors must not suggest signing in to fix them");
   page.receive({ state: "completed", hosts: [{ host: "codex", ready: true, pending: false }] });
   assert.equal((page.elements.get("host-status")!.children[0] as any).textContent, "Codex — Local tools and MCP configuration verified");

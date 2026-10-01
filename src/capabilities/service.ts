@@ -201,23 +201,41 @@ export class CapabilityService {
     operation.externalEffects = [...(operation.externalEffects ?? []), ...removedHosts.map(host => `provider:${host}:disabled-in-project`), "assets-and-installed-provider-extensions-retained"];
   }
 
+  /** Partial installations get real local checks too, without claiming overall completion. */
+  async checkSetup(operationId: string): Promise<void> {
+    const operation = await this.manager.status(operationId);
+    if (operation.state !== "failed" || !operation.pendingProviders?.length) return this.completeSetup(operationId);
+    await this.manager.checkPendingHosts(operationId, async pending => {
+      const state = await readProjectCapabilities(this.options.project);
+      requireContract(state.lastOperationId === operationId, "capability_project_changed");
+      await this.hostStatus(operationId); // Require coherent committed package records.
+      await this.checkHosts(state, pending);
+      if (state.hosts.some(host => !pending.includes(host))) await this.options.registerMedicalSource?.();
+    });
+  }
+
+  private async checkHosts(state: Awaited<ReturnType<typeof readProjectCapabilities>>, pending: AgentHost[] = []): Promise<void> {
+    const failures: string[] = [];
+    for (const host of state.hosts) {
+      if (pending.includes(host)) { this.setupChecks.delete(host); continue; }
+      const providerOperation = state.enabled[agentHosts[host].providerId]?.operationId;
+      try {
+        requireContract(providerOperation && await this.options.isHostConfigured?.(host), "capability_setup_check_failed");
+        this.setupChecks.set(host, { operationId: providerOperation, ready: true });
+      } catch (error) {
+        this.setupChecks.set(host, { operationId: providerOperation ?? "", ready: false });
+        failures.push(error instanceof Error ? error.message : "capability_setup_check_failed");
+      }
+    }
+    if (failures.length) throw Error(failures.join("\n"));
+  }
+
   async completeSetup(operationId: string): Promise<void> {
     await this.manager.completeReload(operationId, async operation => {
       const state = await readProjectCapabilities(this.options.project);
       requireContract(state.lastOperationId === operationId, "capability_project_changed");
       requireContract(state.hosts.length > 0 && !operation.pendingProviders?.length, "capability_provider_required");
-      const failures: string[] = [];
-      for (const host of state.hosts) {
-        const providerOperation = state.enabled[agentHosts[host].providerId]?.operationId;
-        try {
-          requireContract(providerOperation && await this.options.isHostConfigured?.(host), "capability_setup_check_failed");
-          this.setupChecks.set(host, { operationId: providerOperation, ready: true });
-        } catch (error) {
-          this.setupChecks.set(host, { operationId: providerOperation ?? "", ready: false });
-          failures.push(error instanceof Error ? error.message : "capability_setup_check_failed");
-        }
-      }
-      if (failures.length) throw Error(failures.join("\n"));
+      await this.checkHosts(state);
       await this.options.registerMedicalSource?.();
       state.pendingReload = false;
       await writeProjectCapabilities(this.options.project, state);
@@ -232,7 +250,11 @@ export class CapabilityService {
     requireContract(Object.entries(state.enabled).every(([id, enabled]) =>
       profile?.releases.some(release => release.id === id && release.version === enabled.version)), "capability_state_repair_required");
     const hosts = [...new Set([...state.hosts, ...(profile?.pendingProviders ?? [])])];
-    return hosts.map(host => { const provider = state.enabled[agentHosts[host].providerId], checked = this.setupChecks.get(host); return { host, ready: Boolean(checked?.ready && checked.operationId === provider?.operationId), pending: profile?.pendingProviders?.includes(host) ?? false }; });
+    return hosts.map(host => {
+      const provider = state.enabled[agentHosts[host].providerId], checked = this.setupChecks.get(host);
+      const pending = profile?.pendingProviders?.includes(host) ?? false;
+      return { host, ready: !pending && Boolean(checked?.ready && checked.operationId === provider?.operationId), pending };
+    });
   }
 
   async deselectPendingHost(operationId: string, host: AgentHost): Promise<string> {
@@ -442,7 +464,7 @@ export class CapabilityService {
           // Only an explicitly classified extension-install/reload failure is
           // recoverable. Integrity, registration ownership and unknown failures
           // still trigger normal transaction rollback.
-          if (!(error instanceof CapabilityContractError) || error.code !== "provider_installation_pending") throw error;
+          if (!(error instanceof CapabilityContractError) || !["provider_installation_pending", "copilot_unavailable"].includes(error.code)) throw error;
           if (!receipt.before.enabled[`provider.${config.host}`]) state.hosts = state.hosts.filter(host => host !== config.host);
           state.lastOperationId = operationId;
           state.pendingReload = true;

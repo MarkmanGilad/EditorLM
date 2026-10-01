@@ -27,7 +27,7 @@ test("navigation failure is surfaced and never retries with an enablement or ins
 test("settings routes agent navigation to the native details page without mutating any project", async () => {
   const source = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
   const start = source.indexOf('if (message.action === "openAgentExtension")');
-  const block = source.slice(start, source.indexOf('if (message.action === "chooseProject")', start));
+  const block = source.slice(start, source.indexOf('if (message.action === "configureCopilot")', start));
   assert.ok(start > 0);
   assert.match(block, /currentRoots\?\.length === 1/);
   assert.match(block, /uri.scheme === "file"/);

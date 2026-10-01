@@ -186,6 +186,47 @@ test("a failed provider preserves the other host in either order and can be retr
   }
 });
 
+test("fresh-profile Copilot setup never rolls back other assistants, including after restart and retry", async () => {
+  for (const hosts of [["github-copilot", "codex", "claude-code"], ["claude-code", "codex", "github-copilot"]] as AgentHost[][]) {
+    const root = await fs.mkdtemp(join(tmpdir(), "editorlm-fresh-copilot-"));
+    const project = join(root, "project"), cache = join(root, "cache");
+    let copilotReady = false, claudeReady = false;
+    const calls: AgentHost[] = [], checks: AgentHost[] = [];
+    const releases: CapabilityRelease[] = hosts.map(host => ({ ...base, id: `provider.${host}`, components: [{ type: "provider", handlerVersion: 1, config: { host } }] }));
+    const options = { root: cache, project, scope: "fresh-copilot", keys: new Map<string, string>(), tessdata: join(root, "tessdata"), confirm: async () => true, confirmChange: async () => true,
+      installHost: async (host: AgentHost) => { calls.push(host); if (host === "github-copilot" && !copilotReady) throw new CapabilityContractError("copilot_unavailable"); },
+      disableHost: async () => assert.fail("Pending Copilot must not roll back other hosts"),
+      isHostConfigured: async (host: AgentHost) => { checks.push(host); return host === "claude-code" ? claudeReady : host === "github-copilot" ? copilotReady : true; },
+      gateway: { catalog: async () => releases, resolve: async (ids: { id: string }[]) => ({ releases: releases.filter(release => ids.some(item => item.id === release.id)), totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    };
+    try {
+      let service = new CapabilityService(options);
+      const operation = await service.installSetup(releases.map(item => item.id), { hosts, settings: { conversation: "Hebrew", artifact: "Hebrew" } }, "clean-profile");
+      const partial = await settle(service, operation.operationId);
+      assert.deepEqual(partial.pendingProviders, ["github-copilot"]);
+      assert.equal(partial.failures?.[0].reason, "copilot_unavailable");
+      assert.deepEqual(calls, hosts, "All selected providers are attempted");
+      await assert.rejects(service.checkSetup(operation.operationId), /capability_setup_check_failed/);
+      assert.ok(checks.includes("codex") && checks.includes("claude-code"), "A failed check cannot skip another host");
+      assert.ok(!checks.includes("github-copilot"), "An uninstalled provider is never marked checked");
+      assert.equal((await service.hostStatus(operation.operationId)).find(item => item.host === "codex")?.ready, true);
+      service = new CapabilityService(options); // Fresh extension host, durable partial commit.
+      claudeReady = true;
+      await service.checkSetup(operation.operationId);
+      assert.equal((await service.hostStatus(operation.operationId)).filter(item => item.ready).length, 2);
+      assert.equal((await readProjectCapabilities(project)).pendingReload, true);
+      await assert.rejects(service.completeSetup(operation.operationId), /capability_not_ready/);
+      copilotReady = true;
+      const retry = await service.dispatch({ action: "resume", operation_id: operation.operationId }) as any;
+      assert.equal((await settle(service, retry.operationId)).state, "awaiting_host_reload");
+      await service.checkSetup(retry.operationId);
+      assert.equal((await service.hostStatus(retry.operationId)).filter(item => item.ready).length, 3);
+      assert.deepEqual(calls.slice(hosts.length), ["github-copilot"]);
+      assert.equal((await readProjectCapabilities(project)).pendingReload, false);
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  }
+});
+
 test("when neither provider installs, pending state is truthful and cannot finish or deselect the last choice", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-no-provider-"));
   const project = join(root, "project");
