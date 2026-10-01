@@ -203,6 +203,8 @@ Canonical publication for these formats happens in Python (`registry_state.py`) 
 
 ## Capabilities and host setup
 
+EditorLM connects the selected agent hosts without writing a default model or reasoning level. Model selection belongs to the user and the host; initialization and workflow reset preserve existing user-authored model settings.
+
 Capability packages ([Chapter 3](03_Technical_Architecture_and_Repository.md#capability-architecture), [Chapter 7](07_Hosted_Services_Auth_and_Data.md#managed-skill-capability-and-schedule-service)) are `editorlm.core`, `provider.codex`, `provider.claude-code`, `medical.il-disability` and OCR-language packages such as `ocr.fra`. The extension side:
 
 - **Contracts and trust** (`src/capabilities/contracts.ts`, `signatures.ts`, `trust.ts`): signed envelopes `{schemaVersion 1, keyId, payloadBase64, sha256, signatureBase64}` verified with the Ed25519 keys in `resources/capability-trust.json`; strict validation of ids, versions, dependencies, assets, skills, translations, targets and component types (`managed-skills`, `managed-data`, `project-assets`, `provider`, `node-handler`, `ocr-language`, all `@1`).

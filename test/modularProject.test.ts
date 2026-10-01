@@ -32,9 +32,7 @@ test("each host selection generates independent core stubs without medical asset
         assert.doesNotMatch(notice, /get_project_workflow/);
       }
       const config = join(root, ".codex", "config.toml");
-      if (hosts.includes("codex")) {
-        assert.equal(await fs.readFile(config, "utf8"), 'model = "gpt-6-astra"\nmodel_reasoning_effort = "low"\n');
-      } else await assert.rejects(fs.access(config));
+      await assert.rejects(fs.access(config), { code: "ENOENT" }, "EditorLM leaves model selection to the agent host and user.");
       await assert.rejects(fs.access(join(root, ".editorlm", "law")));
       const manifest = JSON.parse(await fs.readFile(join(root, ".editorlm/state/managed-skill-stubs.json"), "utf8"));
       assert.equal(manifest.schemaVersion, 2);
@@ -101,7 +99,7 @@ test("fresh setup distinguishes bundled OCR and hides maintenance actions", () =
 });
 
 
-test("Codex project defaults preserve existing config and later user choices", async () => {
+test("project initialization and reset preserve user model choices without creating defaults", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-codex-defaults-"));
   try {
     await writeProjectCapabilities(root, { schemaVersion: 1, hosts: ["codex"], enabled: {}, pendingReload: false });

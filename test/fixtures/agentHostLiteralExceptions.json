@@ -120,11 +120,6 @@
     "reason": "Codex-only config requirement or exhaustive cleanup/config-path dispatch."
   },
   {
-    "file": "src/project/projectInitializer.ts",
-    "line": "if (!capabilities?.hosts.includes(\"codex\")) return;",
-    "reason": "Existing Codex-only legacy router handling; behavior preserved, no new migration."
-  },
-  {
     "file": "src/mcp/claudeGuidance.ts",
     "line": "const bridge = new LocalExtensionBridgeClient(registry, \"claude-code\");",
     "reason": "Claude-only native guidance adapter and routing; all other hosts retain the shared MCP text path."
