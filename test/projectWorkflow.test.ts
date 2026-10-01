@@ -2023,7 +2023,7 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installer, /if \(\$Force\) \{\s*\$installArguments \+= "--force"/);
   assert.match(installer, /Install-PreparedPrint \$codeCommand/);
   const printPreparation = installer.slice(installer.indexOf("function Install-PreparedPrint("), installer.indexOf("function Prepare-ProfilePrint("));
-  assert.ok(printPreparation.indexOf("prepare-print-vsix.py") < printPreparation.indexOf('Install-ProfileExtension $CodeCommand $prepared'));
+  assert.ok(printPreparation.indexOf("prepare-print-vsix.py") < printPreparation.indexOf('Install-PreparedProfilePrint $CodeCommand $prepared'));
   assert.match(printPreparation, /['"]--user-data-dir['"]/);
   assert.match(printPreparation, /['"]--extensions-dir['"]/);
   assert.match(installer, /Install-ProfileExtension \$codeCommand \$vsixFiles\[0\]\.FullName .* -Force/);

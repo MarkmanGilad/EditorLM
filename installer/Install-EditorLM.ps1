@@ -523,9 +523,9 @@ function New-VsCodeCliStartInfo([string]$CodeCommand, [string[]]$Arguments, [swi
   return $startInfo
 }
 
-function Start-VsCodeCliProcess([string]$CodeCommand, [string[]]$Arguments) {
+function Start-VsCodeCliProcess([string]$CodeCommand, [string[]]$Arguments, [switch]$RedirectOutput) {
   $process = New-Object System.Diagnostics.Process
-  $process.StartInfo = New-VsCodeCliStartInfo $CodeCommand $Arguments
+  $process.StartInfo = New-VsCodeCliStartInfo $CodeCommand $Arguments -RedirectOutput:$RedirectOutput
   if (-not $process.Start()) {
     $process.Dispose()
     throw "The VS Code command-line process could not be started."
@@ -559,8 +559,23 @@ function Invoke-VsCodeCliCapture([string]$CodeCommand, [string[]]$Arguments) {
   }
 }
 
+function Test-InstalledProfileVsix([string]$CodeCommand, [string]$Archive) {
+  $installation = Resolve-VsCodeInstallation $CodeCommand
+  $portableRoot = if ($env:VSCODE_PORTABLE) { $env:VSCODE_PORTABLE } else { Join-Path (Split-Path -Parent $installation.Executable) 'data' }
+  $isPortable = Test-Path -LiteralPath $portableRoot -PathType Container
+  $userRoot = if ($isPortable) { Join-Path $portableRoot 'user-data\User' } else { Join-Path $env:APPDATA 'Code\User' }
+  $extensionsRoot = if ($env:VSCODE_EXTENSIONS) { $env:VSCODE_EXTENSIONS } elseif ($isPortable) { Join-Path $portableRoot 'extensions' } else { Join-Path $env:USERPROFILE '.vscode\extensions' }
+  $result = & $runtimePython (Join-Path $PSScriptRoot 'verify-installed-vsix.py') --vsix $Archive --user-root $userRoot --profile $editorLmProfile --extensions-root $extensionsRoot
+  if ($LASTEXITCODE -notin @(0, 3)) { throw 'Could not verify the existing extension payload. See the installation log.' }
+  return $LASTEXITCODE -eq 0
+}
+
 function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [string]$DisplayName, [switch]$Force) {
   Publish-InstallerStatus -Message "Installing VS Code extension: $DisplayName" -InstallDirectory (Join-Path $env:USERPROFILE ".vscode\extensions")
+  if ((Test-Path -LiteralPath $Extension -PathType Leaf) -and (Test-InstalledProfileVsix $CodeCommand $Extension)) {
+    Write-Host "Using the verified existing $DisplayName installation."
+    return
+  }
   $installArguments = @(
     "--profile", $editorLmProfile,
     "--install-extension", $Extension,
@@ -569,7 +584,9 @@ function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [str
   if ($Force) {
     $installArguments += "--force"
   }
-  $installProcess = Start-VsCodeCliProcess $CodeCommand $installArguments
+  $installProcess = Start-VsCodeCliProcess $CodeCommand $installArguments -RedirectOutput
+  $standardOutput = $installProcess.StandardOutput.ReadToEndAsync()
+  $standardError = $installProcess.StandardError.ReadToEndAsync()
 
   try {
     if (-not $installProcess.WaitForExit(180000)) {
@@ -579,6 +596,10 @@ function Install-ProfileExtension([string]$CodeCommand, [string]$Extension, [str
 
     $installProcess.WaitForExit()
     $installExitCode = $installProcess.ExitCode
+    # CLI children do not reliably inherit the supervisor's redirected streams.
+    # Keep VS Code's real failure reason, including restart-required errors.
+    if ($standardOutput.Result) { Write-Host $standardOutput.Result.TrimEnd() }
+    if ($standardError.Result) { Write-Host $standardError.Result.TrimEnd() }
   } finally {
     $installProcess.Dispose()
   }
@@ -614,6 +635,19 @@ function Assert-ProfileExtensionVersion([string]$CodeCommand, [string]$Extension
   }
 }
 
+function Install-PreparedProfilePrint([string]$CodeCommand, [string]$Archive, [string]$Version) {
+  $inventory = Invoke-VsCodeCliCapture $CodeCommand @('--profile', $editorLmProfile, '--list-extensions', '--show-versions')
+  if ($inventory.ExitCode -ne 0) { throw 'Could not inspect the installed Print version.' }
+  if ("pdconsec.vscode-print@$Version" -in $inventory.Output) {
+    # Reinstalling a loaded identical version can require a restart. Validate
+    # and prepare the registered copy instead; never hide a failed validation.
+    Prepare-ProfilePrint $CodeCommand
+    Write-Host "Using the existing Print $Version installation."
+    return
+  }
+  Install-ProfileExtension $CodeCommand $Archive 'Print' -Force
+}
+
 function Install-PreparedPrint([string]$CodeCommand) {
   # An open fresh profile immediately activates Marketplace installs. Prepare
   # Print in a CLI-only directory first so its first activation sees fixed code.
@@ -631,9 +665,11 @@ function Install-PreparedPrint([string]$CodeCommand) {
       if ($process.ExitCode -ne 0) { throw 'Print download failed.' }
     } finally { $process.Dispose() }
     $prepared = Join-Path $stage 'prepared-print.vsix'
-    & $runtimePython (Join-Path $PSScriptRoot 'prepare-print-vsix.py') --stage $stage --output $prepared --node (Join-Path $env:LOCALAPPDATA 'EditorLM\runtime\node\node.exe')
+    $preparedResult = & $runtimePython (Join-Path $PSScriptRoot 'prepare-print-vsix.py') --stage $stage --output $prepared --node (Join-Path $env:LOCALAPPDATA 'EditorLM\runtime\node\node.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Print archive preparation failed. See the installation log.' }
-    Install-ProfileExtension $CodeCommand $prepared 'Print' -Force
+    Write-Host ($preparedResult -join [Environment]::NewLine)
+    $preparedVersion = ($preparedResult | ConvertFrom-Json).version
+    Install-PreparedProfilePrint $CodeCommand $prepared $preparedVersion
   } finally {
     if (Test-Path -LiteralPath $stage) {
       $resolved = (Resolve-Path -LiteralPath $stage).Path

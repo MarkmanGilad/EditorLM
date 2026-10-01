@@ -6,6 +6,7 @@ import { missingAccountMessage } from "./signOut.js";
 
 export interface WelcomeState {
   workspaceOpen: boolean;
+  workspaceTrusted?: boolean;
   initialized: boolean;
   accountState: EditorLmAccountState;
   usageConsentAccepted?: boolean;
@@ -26,6 +27,13 @@ export function getWelcomeHtml(state: WelcomeState): string {
   const nonce = randomBytes(16).toString("base64");
   const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountReady = state.accountState === "active";
+  const trustRequired = state.workspaceOpen && state.workspaceTrusted === false;
+  const trustNotice = `<section class="trust-required" role="alert" aria-labelledby="trust-heading">
+    <h2 id="trust-heading">${t("Setup is waiting for folder trust", "ההגדרה ממתינה לאישור אמון בתיקייה")}</h2>
+    <p>${t("VS Code is in Restricted Mode. Continue setup is disabled until you approve trust for this folder.", "VS Code פועל במצב מוגבל (Restricted Mode). כפתור המשך הגדרה מושבת עד לאישור אמון בתיקייה הזו.")}</p>
+    <p>${t("Open the trust settings below and choose Trust if you trust this folder. Then return here to continue setup.", "פתח את הגדרות האמון באמצעות הכפתור למטה ובחר Trust אם אתה סומך על התיקייה. לאחר האישור חזור לכאן להמשך ההגדרה.")}</p>
+    <button class="primary" data-command="manage-trust">${t("Open Folder Trust", "פתיחת אישור האמון בתיקייה")}</button>
+  </section>`;
   const accountAction = state.accountState === "signed-out"
     ? getSignInFormHtml("editorlm-sign-in", { sentEmail: state.signInEmail, ...state.signInForm }, state.interfaceLocale)
     : state.accountState === "unavailable"
@@ -59,8 +67,8 @@ export function getWelcomeHtml(state: WelcomeState): string {
       ? `<h2>${t("Let’s set up your project", "נגדיר את הפרויקט שלך")}</h2><p>${t("Choose your languages and AI assistant, then a folder for your documents.", "בחר שפות וסוכן AI, ולאחר מכן תיקייה למסמכים שלך.")}</p>
         <div class="buttons"><button class="primary" data-command="open-setup">${t("Continue setup", "המשך הגדרה")}</button></div>`
       : !state.initialized
-        ? `<h2>${t("Set up this folder", "הגדרת התיקייה הזו")}</h2><p>${t("Choose your languages and AI assistant for this project.", "בחר שפות וסוכן AI לפרויקט הזה.")}</p>
-          <div class="buttons"><button class="primary" data-command="open-setup">${t("Continue setup", "המשך הגדרה")}</button></div>`
+        ? `${trustRequired ? trustNotice : `<h2>${t("Set up this folder", "הגדרת התיקייה הזו")}</h2><p>${t("Choose your languages and AI assistant for this project.", "בחר שפות וסוכן AI לפרויקט הזה.")}</p>`}
+          <div class="buttons"><button class="primary" data-command="open-setup"${trustRequired ? ' disabled aria-describedby="trust-heading"' : ""}>${t("Continue setup", "המשך הגדרה")}</button></div>`
         : `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}</div>`;
   return `<!DOCTYPE html>
 <html lang="${he ? "he" : "en"}" dir="${he ? "rtl" : "ltr"}">
@@ -77,6 +85,9 @@ export function getWelcomeHtml(state: WelcomeState): string {
     .lead { color: var(--vscode-descriptionForeground); font-size: 17px; margin-top: 0; }
     .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
     .notice { background: var(--vscode-textBlockQuote-background); border-left: 4px solid var(--vscode-button-background); padding: 12px 16px; }
+    .trust-required { margin-top: 28px; padding: 20px; border: 2px solid var(--vscode-editorWarning-foreground,#e9b949); border-radius: 8px; background: var(--vscode-inputValidation-warningBackground,#352a16); color: var(--vscode-inputValidation-warningForeground,var(--vscode-foreground,#e7e7e7)); }
+    .trust-required h2 { margin: 0 0 14px; font-size: 24px; line-height: 1.3; }
+    .trust-required p { font-size: 16px; }
     .steps { font-size: 15px; line-height: 1.6; padding-left: 24px; }
     .consent { display: block; font-size: 14px; line-height: 1.45; margin: 12px 0; }
     .status { color: var(--vscode-descriptionForeground); }

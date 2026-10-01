@@ -135,3 +135,68 @@ test("Print profile lookup refuses ambiguous registrations, unsafe paths and mis
     assert.equal(await readFile(join(selected, "package.json"), "utf8"), manifest);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("Print repeat installation reuses only the matching validated profile version", { skip: process.platform !== "win32" }, () => {
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", String.raw`
+$ErrorActionPreference='Stop'
+$source=Get-Content -Raw -LiteralPath 'installer/Install-EditorLM.ps1'
+$start=$source.IndexOf('function Install-PreparedProfilePrint(')
+$end=$source.IndexOf('function Install-PreparedPrint(', $start)
+Invoke-Expression $source.Substring($start,$end-$start)
+$editorLmProfile='EditorLM'
+$script:versions=@('pdconsec.vscode-print@1.6.0');$script:exitCode=0;$script:invalid=$false
+$script:prepared=0;$script:installed=0
+function Invoke-VsCodeCliCapture { return @{ExitCode=$script:exitCode;Output=$script:versions} }
+function Prepare-ProfilePrint { if($script:invalid){throw 'integrity mismatch'};$script:prepared++ }
+function Install-ProfileExtension { $script:installed++ }
+Install-PreparedProfilePrint code candidate.vsix '1.6.0'
+Install-PreparedProfilePrint code candidate.vsix '1.6.0'
+if($script:prepared -ne 2 -or $script:installed -ne 0){throw 'Matching installation was replaced'}
+$script:versions=@()
+Install-PreparedProfilePrint code candidate.vsix '1.6.0'
+$script:versions=@('pdconsec.vscode-print@1.5.0')
+Install-PreparedProfilePrint code candidate.vsix '1.6.0'
+if($script:installed -ne 2){throw 'Fresh or older version was not installed'}
+$script:versions=@('pdconsec.vscode-print@1.6.0');$script:invalid=$true
+try { Install-PreparedProfilePrint code candidate.vsix '1.6.0';throw 'unexpected success' }
+catch { if($_.Exception.Message -ne 'integrity mismatch'){throw} }
+$script:exitCode=1
+try { Install-PreparedProfilePrint code candidate.vsix '1.6.0';throw 'unexpected success' }
+catch { if($_.Exception.Message -notmatch 'Could not inspect'){throw} }
+if($script:installed -ne 2){throw 'Validation failure incorrectly fell back to replacement'}
+Write-Output 'reuse-boundaries-passed'
+`], { encoding: "utf8", timeout: 20_000, windowsHide: true });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /reuse-boundaries-passed/);
+});
+
+test("extension installation retains the child CLI restart diagnostic", { skip: process.platform !== "win32" }, () => {
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", String.raw`
+$ErrorActionPreference='Stop'
+$source=Get-Content -Raw -LiteralPath 'installer/Install-EditorLM.ps1'
+$start=$source.IndexOf('function Install-ProfileExtension(')
+$end=$source.IndexOf('function Repair-ProfileAgentDependencies(', $start)
+Invoke-Expression $source.Substring($start,$end-$start)
+$editorLmProfile='EditorLM'
+function Publish-InstallerStatus {}
+function Start-VsCodeCliProcess($command,$arguments,[switch]$RedirectOutput) {
+ if(-not $RedirectOutput){throw 'Output is not redirected'}
+ $process=New-Object System.Diagnostics.Process
+ $process.StartInfo.FileName=Join-Path $PSHOME 'powershell.exe'
+ $process.StartInfo.Arguments='-NoProfile -NonInteractive -Command "Write-Output ''Print CLI output'';[Console]::Error.WriteLine(''Please restart VS Code before reinstalling Print.'');exit 1"'
+ $process.StartInfo.UseShellExecute=$false
+ $process.StartInfo.CreateNoWindow=$true
+ $process.StartInfo.RedirectStandardOutput=$true
+ $process.StartInfo.RedirectStandardError=$true
+ if(-not $process.Start()){throw 'Fixture did not start'}
+ return $process
+}
+try { Install-ProfileExtension code candidate.vsix Print -Force;throw 'unexpected success' }
+catch { if($_.Exception.Message -ne 'Print installation ended with exit code 1.'){throw} }
+Write-Output 'diagnostic-preserved'
+`], { encoding: "utf8", timeout: 20_000, windowsHide: true });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /Print CLI output/);
+  assert.match(result.stdout, /Please restart VS Code before reinstalling Print/);
+});

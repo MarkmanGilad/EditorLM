@@ -18,7 +18,7 @@ test("signing back into an initialized project replaces welcome with the guide o
       getInitializationSnapshot: async () => ({ initialized: true }),
       usageConsent_js_1: { hasUsageConsent: async () => true },
       welcome_js_1: { getWelcomeHtml: JSON.stringify },
-      vscode: { commands: { executeCommand: async (id: string) => { actions.push(id); } } } };
+      vscode: { workspace: { isTrusted: true }, commands: { executeCommand: async (id: string) => { actions.push(id); } } } };
     const refresh = runInNewContext(`${source.slice(start, end)}; refreshWelcomePanel`, context);
     const account = { state: async () => state };
     const provider = { locale, signInFormState: {}, signInFormRevision: 0 };
@@ -48,7 +48,7 @@ test("welcome does not bypass consent, account problems, or uninitialized folder
       getInitializationSnapshot: async () => ({ initialized }),
       usageConsent_js_1: { hasUsageConsent: async () => consent },
       welcome_js_1: { getWelcomeHtml: JSON.stringify },
-      vscode: { commands: { executeCommand: async () => assert.fail("Must not open guide") } } };
+      vscode: { workspace: { isTrusted: true }, commands: { executeCommand: async () => assert.fail("Must not open guide") } } };
     const refresh = runInNewContext(`${source.slice(start, end)}; refreshWelcomePanel`, context);
     await refresh({ state: async () => state }, { locale: "en", signInFormState: {}, signInFormRevision: 0 });
     assert.ok(panel.webview.html.length > 0);
@@ -67,7 +67,8 @@ test("background welcome refresh preserves input focus and draft, but feedback a
   const account = { state: async () => "signed-out" };
   const context = { activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
     getWorkspaceRoot: () => undefined, getInitializationSnapshot: async () => ({ initialized: false }),
-    usageConsent_js_1: { hasUsageConsent: async () => true }, welcome_js_1: { getWelcomeHtml: JSON.stringify } };
+    usageConsent_js_1: { hasUsageConsent: async () => true }, welcome_js_1: { getWelcomeHtml: JSON.stringify },
+    vscode: { workspace: { isTrusted: true } } };
   const refresh = runInNewContext(`${source.slice(start, end)}; refreshWelcomePanel`, context);
   await refresh(account, provider);
   focused = true;
@@ -97,4 +98,26 @@ test("background welcome refresh preserves input focus and draft, but feedback a
   context.activeWelcomePanel = { webview: { set html(value: string) { renders++; html = value; } } };
   await refresh(account, provider);
   assert.equal(renders, last + 1, "Reopened panels need their own first render");
+});
+
+
+test("native Trust changes the welcome render state and enables its next action", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async function refreshWelcomePanel(");
+  const end = source.indexOf("class EditorLmPanelProvider", start);
+  let renders = 0, state: { workspaceTrusted?: boolean } = {};
+  const workspace = { isTrusted: false };
+  const context = { activeWelcomePanel: { webview: { set html(value: string) { renders++; state = JSON.parse(value); } } },
+    welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
+    getWorkspaceRoot: () => ({ fsPath: "test-project" }), getInitializationSnapshot: async () => ({ initialized: false }),
+    usageConsent_js_1: { hasUsageConsent: async () => true }, welcome_js_1: { getWelcomeHtml: JSON.stringify },
+    vscode: { workspace } };
+  const refresh = runInNewContext(`${source.slice(start, end)}; refreshWelcomePanel`, context);
+  const account = { state: async () => "active" }, provider = { locale: "en", signInFormState: {}, signInFormRevision: 0 };
+  await refresh(account, provider);
+  assert.equal(state.workspaceTrusted, false);
+  workspace.isTrusted = true;
+  await refresh(account, provider);
+  assert.equal(state.workspaceTrusted, true);
+  assert.equal(renders, 2);
 });

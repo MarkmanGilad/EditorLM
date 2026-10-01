@@ -438,6 +438,21 @@ wait_for_editorlm_activation() {
 install_profile_extension() {
   local code_command="$1" extension="$2" display_name="$3" force_install="${4:-}"
   echo "Installing $display_name..."
+  if [[ -f "$extension" ]]; then
+    local portable_root="${VSCODE_PORTABLE:-$(dirname "$VSCODE_APP")/code-portable-data}"
+    local user_root="$HOME/Library/Application Support/Code/User" extensions_root="${VSCODE_EXTENSIONS:-$HOME/.vscode/extensions}" reuse_status
+    if [[ -d "$portable_root" ]]; then
+      user_root="$portable_root/user-data/User"
+      extensions_root="${VSCODE_EXTENSIONS:-$portable_root/extensions}"
+    fi
+    if "$RUNTIME_PYTHON" "$SCRIPT_DIR/verify-installed-vsix.py" --vsix "$extension" --user-root "$user_root" --profile "$EDITORLM_PROFILE" --extensions-root "$extensions_root"; then
+      echo "Using the verified existing $display_name installation."
+      return 0
+    else
+      reuse_status=$?
+      if [[ $reuse_status -ne 3 ]]; then return "$reuse_status"; fi
+    fi
+  fi
   if [[ "$force_install" == "force" ]]; then
     "$code_command" --profile "$EDITORLM_PROFILE" --install-extension "$extension" --do-not-include-pack-dependencies --force
   else
@@ -521,12 +536,6 @@ echo "Step 8 of 12: Office viewer"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.5.vsix" "EditorLM Office Viewer" force
 verify_profile_extension_version "$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0.86.5"
 echo "Step 9 of 12: Print, chat RTL and email viewer"
-PRINT_STAGE="$TEMP_ROOT/print-stage"
-mkdir -p "$PRINT_STAGE"
-echo "Downloading and preparing Print before activation..."
-"$CODE_COMMAND" --user-data-dir "$PRINT_STAGE/data" --extensions-dir "$PRINT_STAGE/extensions" --install-extension pdconsec.vscode-print --do-not-include-pack-dependencies
-"$RUNTIME_PYTHON" "$SCRIPT_DIR/prepare-print-vsix.py" --stage "$PRINT_STAGE" --output "$PRINT_STAGE/prepared-print.vsix" --node "$APP_SUPPORT_ROOT/runtime/node/node"
-install_profile_extension "$CODE_COMMAND" "$PRINT_STAGE/prepared-print.vsix" "Print" force
 PRINT_USER_ROOT="$HOME/Library/Application Support/Code/User"
 PRINT_PORTABLE_ROOT="${VSCODE_PORTABLE:-$(dirname "$VSCODE_APP")/code-portable-data}"
 if [[ -d "$PRINT_PORTABLE_ROOT" ]]; then
@@ -534,6 +543,19 @@ if [[ -d "$PRINT_PORTABLE_ROOT" ]]; then
   PRINT_EXTENSIONS_ROOT="${VSCODE_EXTENSIONS:-$PRINT_PORTABLE_ROOT/extensions}"
 else
   PRINT_EXTENSIONS_ROOT="${VSCODE_EXTENSIONS:-$HOME/.vscode/extensions}"
+fi
+PRINT_STAGE="$TEMP_ROOT/print-stage"
+mkdir -p "$PRINT_STAGE"
+echo "Downloading and preparing Print before activation..."
+"$CODE_COMMAND" --user-data-dir "$PRINT_STAGE/data" --extensions-dir "$PRINT_STAGE/extensions" --install-extension pdconsec.vscode-print --do-not-include-pack-dependencies
+"$RUNTIME_PYTHON" "$SCRIPT_DIR/prepare-print-vsix.py" --stage "$PRINT_STAGE" --output "$PRINT_STAGE/prepared-print.vsix" --node "$APP_SUPPORT_ROOT/runtime/node/node" > "$PRINT_STAGE/prepared.json"
+cat "$PRINT_STAGE/prepared.json"
+PRINT_VERSION="$("$RUNTIME_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$PRINT_STAGE/prepared.json")"
+PRINT_INSTALLED="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions --show-versions)"
+if /usr/bin/grep -Fxq "pdconsec.vscode-print@$PRINT_VERSION" <<< "$PRINT_INSTALLED"; then
+  echo "Using the existing Print $PRINT_VERSION installation."
+else
+  install_profile_extension "$CODE_COMMAND" "$PRINT_STAGE/prepared-print.vsix" "Print" force
 fi
 "$APP_SUPPORT_ROOT/runtime/node/node" "$SCRIPT_DIR/prepare-print.cjs" --profile "$PRINT_USER_ROOT" "$EDITORLM_PROFILE" "$PRINT_EXTENSIONS_ROOT"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-copilot-rtl-2.3.1.vsix" "EditorLM Copilot RTL" force

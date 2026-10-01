@@ -111,7 +111,7 @@ class NativeBuilderTests(unittest.TestCase):
         repository = Path(__file__).resolve().parent.parent
         fixture = self.root / "repository"
         shutil.copytree(repository / "installer/macos", fixture / "installer/macos")
-        for name in ("install-node-runtime.py", "node-runtime-manifest.json", "python-requirements-runtime.txt", "prepare-print.cjs", "prepare-print-vsix.py"):
+        for name in ("install-node-runtime.py", "node-runtime-manifest.json", "python-requirements-runtime.txt", "prepare-print.cjs", "prepare-print-vsix.py", "verify-installed-vsix.py"):
             shutil.copy2(repository / "installer" / name, fixture / "installer" / name)
         shutil.copytree(repository / "vendor/copilot-rtl", fixture / "vendor/copilot-rtl")
         (fixture / "scripts").mkdir()

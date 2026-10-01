@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
+import { getWelcomeHtml } from "../src/ui/welcome.js";
 
 test("blue installer guidance waits for native Trust, not its button or panel closure", async () => {
   let granted = () => {}, receive = (_data: unknown) => Promise.resolve();
@@ -109,4 +110,46 @@ test("a pending project explains Trust once and resumes only after the native gr
   workspace.isTrusted = true;
   assert.equal(await attempt(), "opened");
   assert.equal(opened, 1);
+});
+
+
+test("restricted project welcome explains the disabled action and offers native Trust in both languages", () => {
+  for (const locale of ["en", "he"]) {
+    const state = { workspaceOpen: true, workspaceTrusted: false, initialized: false, accountState: "active" as const, interfaceLocale: locale };
+    const blocked = getWelcomeHtml(state);
+    assert.match(blocked, /role="alert" aria-labelledby="trust-heading"/);
+    assert.match(blocked, /data-command="manage-trust"/);
+    assert.match(blocked, /data-command="open-setup" disabled aria-describedby="trust-heading"/);
+    assert.match(blocked, locale === "he" ? /מושבת עד לאישור אמון/ : /disabled until you approve trust/);
+    for (const ready of [{ ...state, workspaceTrusted: true }, { ...state, workspaceOpen: false }]) {
+      const html = getWelcomeHtml(ready);
+      assert.doesNotMatch(html, /data-command="manage-trust"|data-command="open-setup" disabled/);
+      assert.match(html, /data-command="open-setup"/);
+    }
+  }
+});
+
+test("settings cannot transfer the welcome panel or start setup before native folder Trust", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async startSetup()");
+  const end = source.indexOf("async startSignIn(", start);
+  assert.ok(start >= 0 && end > start);
+  let refreshes = 0;
+  const commands: string[] = [];
+  const panel = {};
+  const workspace = { isTrusted: false };
+  const context = { activeWelcomePanel: panel, welcomeRenderRevision: 0,
+    getWorkspaceRoot: () => ({ fsPath: "test-project" }),
+    refreshWelcomePanel: async () => { refreshes++; },
+    vscode: { workspace, window: { showWarningMessage: async (_message: string, action: string) => action },
+      commands: { executeCommand: async (command: string) => { commands.push(command); } } } };
+  const provider = runInNewContext(`({ locale: "en", accountService: {}, ${source.slice(start, end)} })`, context);
+  await provider.startSetup();
+  assert.equal(context.activeWelcomePanel, panel);
+  assert.equal(refreshes, 1);
+  assert.deepEqual(commands, ["workbench.trust.manage"]);
+  assert.equal(workspace.isTrusted, false, "Opening Trust must not approve it");
+  workspace.isTrusted = true;
+  await provider.startSetup();
+  assert.deepEqual(commands, ["workbench.trust.manage", "editorlm.manageCapabilities"]);
 });

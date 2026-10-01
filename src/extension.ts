@@ -268,7 +268,11 @@ export function activate(context: vscode.ExtensionContext): void {
     const root = getUsageWorkspaceRoot();
     if (root) void sourceReconciliation.onReconciled?.(root).catch(reportSourceReconciliationError);
   };
-  context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(resumeCurrentSourceWork),
+  context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => {
+    resumeCurrentSourceWork();
+    provider.refresh();
+    void refreshWelcomePanel(accountService, provider);
+  }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       disposeSourceProcessingQueues();
       for (const coordinator of embeddingMaintenance.values()) coordinator.dispose();
@@ -804,6 +808,9 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
       case "refresh-account":
         provider.refresh();
         break;
+      case "manage-trust":
+        await vscode.commands.executeCommand("workbench.trust.manage");
+        break;
       case "open-setup":
         await provider.startSetup();
         break;
@@ -835,6 +842,7 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
   }
   const state: Parameters<typeof getWelcomeHtml>[0] = {
     workspaceOpen: Boolean(root),
+    workspaceTrusted: vscode.workspace.isTrusted,
     initialized,
     accountState,
     usageConsentAccepted,
@@ -882,6 +890,16 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   editSignInEmail(email: unknown): void { this.signInForm.edit(email); }
 
   async startSetup(): Promise<void> {
+    if (getWorkspaceRoot() && !vscode.workspace.isTrusted) {
+      await refreshWelcomePanel(this.accountService, this);
+      const he = this.locale === "he";
+      const action = he ? "פתיחת אישור האמון בתיקייה" : "Open Folder Trust";
+      const choice = await vscode.window.showWarningMessage(he
+        ? "ההגדרה ממתינה לאישור אמון בתיקייה. פתח את הגדרות האמון ובחר Trust כדי להמשיך."
+        : "Setup is waiting for folder trust. Open the trust settings and choose Trust to continue.", action);
+      if (choice === action) await vscode.commands.executeCommand("workbench.trust.manage");
+      return;
+    }
     const panel = activeWelcomePanel;
     activeWelcomePanel = undefined;
     welcomeRenderRevision++;
