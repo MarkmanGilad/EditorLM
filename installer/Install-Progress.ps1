@@ -86,28 +86,65 @@ function Get-InstallerProgressText {
 # make a separate HEAD request (redirects/CDNs can disagree with that request).
 function Invoke-InstallerDownload {
   param([string]$Uri, [string]$OutFile, [string]$Message)
-  Publish-InstallerStatus -Message $Message
-  $response = $null; $inputStream = $null; $outputStream = $null
-  try {
-    $request = [Net.WebRequest]::Create($Uri)
-    $response = $request.GetResponse()
-    $total = $response.ContentLength
-    # Truncate old attempts before reporting the new response's total.
-    $outputStream = [IO.File]::Open($OutFile, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::Read)
-    Publish-InstallerStatus -Message $Message -DownloadPath $OutFile -DownloadTotalBytes $total
-    $inputStream = $response.GetResponseStream()
-    $buffer = New-Object byte[] 65536
-    $received = 0L
-    while (($count = $inputStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
-      $outputStream.Write($buffer, 0, $count)
-      $received += $count
+  $validator = $null
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    $response = $null; $inputStream = $null; $outputStream = $null
+    $statusMessage = if ($attempt -eq 1) { $Message } else { "$Message (retry $($attempt - 1) of 2)" }
+    Publish-InstallerStatus -Message $statusMessage
+    try {
+      $offset = 0L
+      if ($validator -and (Test-Path -LiteralPath $OutFile -PathType Leaf)) { $offset = (Get-Item -LiteralPath $OutFile).Length }
+      $request = [Net.WebRequest]::Create($Uri)
+      $request.Timeout = 60000
+      if ($request -is [Net.HttpWebRequest]) { $request.ReadWriteTimeout = 60000 }
+      if ($offset -gt 0) {
+        $request.AddRange($offset)
+        $request.Headers['If-Range'] = $validator
+      }
+      $response = $request.GetResponse()
+      $total = $response.ContentLength
+      $append = $false
+      $statusCode = if ($response -is [Net.HttpWebResponse]) { [int]$response.StatusCode } else { 200 }
+      if ($statusCode -eq 206) {
+        $range = [regex]::Match($response.Headers['Content-Range'], '^bytes (\d+)-(\d+)/(\d+)$')
+        if ($offset -le 0 -or -not $range.Success -or [long]$range.Groups[1].Value -ne $offset -or
+            [long]$range.Groups[2].Value -lt $offset -or [long]$range.Groups[3].Value -le [long]$range.Groups[2].Value -or
+            $response.Headers['ETag'] -ne $validator -or $response.ContentLength -ne ([long]$range.Groups[2].Value - $offset + 1)) {
+          $validator = $null
+          throw 'The server returned an inconsistent download range.'
+        }
+        $total = [long]$range.Groups[3].Value
+        $append = $true
+      } elseif ($statusCode -ne 200) {
+        $validator = $null
+        throw 'The server returned an unexpected download status.'
+      }
+      # Only a strong entity tag allows a partial file to resume. If a server
+      # ignores Range or the entity changed, replace the partial file entirely.
+      $etag = $response.Headers['ETag']
+      $validator = if ($etag -and $etag.StartsWith('"') -and $etag.EndsWith('"')) { $etag } else { $null }
+      $mode = if ($append) { [IO.FileMode]::Append } else { [IO.FileMode]::Create }
+      $received = if ($append) { $offset } else { 0L }
+      $outputStream = [IO.File]::Open($OutFile, $mode, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+      Publish-InstallerStatus -Message $statusMessage -DownloadPath $OutFile -DownloadTotalBytes $total
+      $inputStream = $response.GetResponseStream()
+      $buffer = New-Object byte[] 65536
+      while (($count = $inputStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+        $outputStream.Write($buffer, 0, $count)
+        $received += $count
+      }
+      $outputStream.Flush()
+      if ($total -ge 0 -and $received -ne $total) { throw 'The download ended before all expected bytes were received.' }
+      return
+    } catch {
+      Write-Warning ("Download attempt $attempt failed: " + $_.Exception.Message)
+      if ($attempt -eq 3) { throw 'Download could not finish after 3 attempts. Check your connection and run setup again. See the installation log.' }
+    } finally {
+      if ($outputStream) { $outputStream.Dispose() }
+      if ($inputStream) { $inputStream.Dispose() }
+      if ($response) { $response.Dispose() }
     }
-    $outputStream.Flush()
-    if ($total -ge 0 -and $received -ne $total) { throw 'The download ended before all expected bytes were received.' }
-  } finally {
-    if ($outputStream) { $outputStream.Dispose() }
-    if ($inputStream) { $inputStream.Dispose() }
-    if ($response) { $response.Dispose() }
+    Start-Sleep -Seconds 2
   }
 }
 

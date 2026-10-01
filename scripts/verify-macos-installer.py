@@ -22,6 +22,7 @@ with ZipFile(zip_path) as archive:
         assert archive.read(prefix + 'copilot-rtl/' + relative) == (repository / 'vendor/copilot-rtl' / relative).read_bytes(), f'RTL helper differs: {relative}'
     assert archive.read(prefix + 'editorlm-copilot-rtl-2.3.1.vsix'), 'Missing RTL VSIX'
     assert archive.read(prefix + 'prepare-print.cjs') == (repository / 'installer/prepare-print.cjs').read_bytes(), 'Print helper differs'
+    assert archive.read(prefix + 'prepare-print-vsix.py') == (repository / 'installer/prepare-print-vsix.py').read_bytes(), 'Print archive helper differs'
     command_name = prefix + 'Install EditorLM.command'
     command = archive.read(command_name)
     assert b'\r' not in command and b'__EDITORLM_VERSION__' not in command

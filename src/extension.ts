@@ -715,8 +715,13 @@ async function closeInstallerTabs(): Promise<void> {
       return tab.input instanceof vscode.TabInputText
         && path.resolve(tab.input.uri.fsPath).localeCompare(path.resolve(installerWelcomePath), undefined, { sensitivity: "accent" }) === 0;
     });
-  if (tabs.length > 0) {
-    await vscode.window.tabGroups.close(tabs, true);
+  if (tabs.length > 0) await vscode.window.tabGroups.close(tabs, true);
+  // This runs only for a validated installer request in an empty workspace.
+  // Walkthroughs can leave an already-empty group beside the setup panel.
+  for (const group of [...vscode.window.tabGroups.all]) {
+    if (group.tabs.length === 0 && vscode.window.tabGroups.all.length > 1) {
+      await vscode.window.tabGroups.close(group, true);
+    }
   }
   // Account sign-in is not project setup completion. Never dispose an EditorLM
   // setup panel here: it may have opened while the delayed cleanup was waiting.

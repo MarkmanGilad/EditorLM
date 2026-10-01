@@ -1,5 +1,6 @@
+import { createServer } from "node:http";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -112,6 +113,11 @@ test("native wizard subscribes to live output and shows a forward-only estimated
   assert.match(progressAction, /WizardForm\.ProgressGauge\.Style := npbstNormal;\s*WizardForm\.ProgressGauge\.Min := 0;\s*WizardForm\.ProgressGauge\.Max := 1000;/);
   assert.match(progressAction, /if ProgressValue > WizardForm\.ProgressGauge\.Position then/);
   assert.match(definition, /WizardForm\.ProgressGauge\.Position := WizardForm\.ProgressGauge\.Max;\s*WizardForm\.StatusLabel\.Caption := 'EditorLM installation completed\.';/);
+  assert.match(definition, /SetupFailed := True;[\s\S]*?ExecAndLogOutput/);
+  assert.match(definition, /CurPageID = wpFinished[\s\S]*?SetupFailed/);
+  assert.match(definition, /FinishedHeadingLabel.Caption := 'EditorLM installation did not complete'/);
+  assert.match(definition, /if SetupFailed then Result := 1 else Result := 0/);
+  assert.doesNotMatch(definition.slice(definition.indexOf("procedure CurStepChanged")), /RaiseException/);
   const helperSource = await fs.readFile(helper, "utf8");
   assert.match(helperSource, /-EstimatedPermille \$bestPermille/);
   assert.match(helperSource, /elseif \(-not \$waiting\) \{ \$phaseSeconds \+=/);
@@ -229,4 +235,60 @@ test("download streaming reports the response total and replaces old bytes witho
   `);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /download-stream-passed/);
+});
+
+
+test("installer download resumes interrupted bytes, restarts ignored ranges and bounds failures", windows, async () => {
+  for (const scenario of ["resume", "restart", "exhaust"] as const) {
+    const root = await fs.mkdtemp(join(tmpdir(), "editorlm-download-"));
+    const output = join(root, "download.bin");
+    const original = Buffer.alloc(131072, 42), replacement = Buffer.alloc(98304, 73);
+    const requests: { range?: string; validator?: string }[] = [];
+    const server = createServer((req, res) => {
+      requests.push({ range: req.headers.range, validator: req.headers["if-range"] as string | undefined });
+      const drop = requests.length === 1 || scenario === "exhaust";
+      const offset = Number(req.headers.range?.match(/^bytes=(\d+)-$/)?.[1] ?? 0);
+      const payload = scenario === "restart" && !drop ? replacement : original;
+      const resume = scenario !== "restart" && offset > 0;
+      res.writeHead(resume ? 206 : 200, {
+        "Content-Length": payload.length - (resume ? offset : 0),
+        "ETag": scenario === "restart" && !drop ? '"fixture-v2"' : '"fixture-v1"',
+        ...(resume ? { "Content-Range": `bytes ${offset}-${payload.length - 1}/${payload.length}` } : {}),
+      });
+      if (drop) {
+        res.write(payload.subarray(offset, offset + 16384));
+        setTimeout(() => res.destroy(), 50);
+      } else res.end(payload.subarray(resume ? offset : 0));
+    });
+    try {
+      await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address();
+      assert.ok(address && typeof address !== "string");
+      const result = await new Promise<{ code: number | null; text: string }>((resolve, reject) => {
+        const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `
+          $ErrorActionPreference='Stop'
+          . $env:EDITORLM_PROGRESS_HELPER
+          try { Invoke-InstallerDownload -Uri $env:EDITORLM_TEST_DOWNLOAD_URL -OutFile $env:EDITORLM_TEST_DOWNLOAD_FILE -Message 'Downloading fixture' }
+          catch { Write-Output $_.Exception.Message; exit 17 }
+        `], { windowsHide: true, env: { ...process.env, EDITORLM_PROGRESS_HELPER: helper,
+          EDITORLM_TEST_DOWNLOAD_URL: `http://127.0.0.1:${address.port}/fixture`, EDITORLM_TEST_DOWNLOAD_FILE: output } });
+        let text = "";
+        child.stdout.on("data", data => { text += data; });
+        child.stderr.on("data", data => { text += data; });
+        const timer = setTimeout(() => { child.kill(); reject(Error("Download retry test timed out")); }, 25000);
+        child.on("error", error => { clearTimeout(timer); reject(error); });
+        child.on("close", code => { clearTimeout(timer); resolve({ code, text }); });
+      });
+      assert.equal(result.code, scenario === "exhaust" ? 17 : 0, result.text);
+      assert.equal(requests.length, scenario === "exhaust" ? 3 : 2);
+      assert.match(requests[1].range ?? "", /^bytes=[1-9]\d*-$/);
+      assert.equal(requests[1].validator, '"fixture-v1"');
+      assert.match(result.text, /retry 1 of 2/);
+      if (scenario === "exhaust") assert.match(result.text, /Download could not finish after 3 attempts/);
+      else assert.deepEqual(await fs.readFile(output), scenario === "restart" ? replacement : original);
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  }
 });

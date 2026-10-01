@@ -41,7 +41,7 @@ def main() -> None:
         b"__EDITORLM_VERSION__", version.encode("ascii")
     )
     with ZipFile(output, "w") as archive:
-        for name in ("install-node-runtime.py", "node-runtime-manifest.json", "prepare-print.cjs"):
+        for name in ("install-node-runtime.py", "node-runtime-manifest.json", "prepare-print.cjs", "prepare-print-vsix.py"):
             add_file(archive, f"{prefix}/{name}", normalized_text(installer_root / name), 0o100644)
         add_file(archive, f"{prefix}/Install EditorLM.command", command, 0o100755)
         add_file(archive, f"{prefix}/EditorLM-Admin.applescript", normalized_text(macos_root / "EditorLM-Admin.applescript"), 0o100644)

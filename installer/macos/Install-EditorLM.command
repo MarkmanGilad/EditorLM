@@ -521,7 +521,12 @@ echo "Step 8 of 12: Office viewer"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.5.vsix" "EditorLM Office Viewer" force
 verify_profile_extension_version "$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0.86.5"
 echo "Step 9 of 12: Print, chat RTL and email viewer"
-install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
+PRINT_STAGE="$TEMP_ROOT/print-stage"
+mkdir -p "$PRINT_STAGE"
+echo "Downloading and preparing Print before activation..."
+"$CODE_COMMAND" --user-data-dir "$PRINT_STAGE/data" --extensions-dir "$PRINT_STAGE/extensions" --install-extension pdconsec.vscode-print --do-not-include-pack-dependencies
+"$RUNTIME_PYTHON" "$SCRIPT_DIR/prepare-print-vsix.py" --stage "$PRINT_STAGE" --output "$PRINT_STAGE/prepared-print.vsix" --node "$APP_SUPPORT_ROOT/runtime/node/node"
+install_profile_extension "$CODE_COMMAND" "$PRINT_STAGE/prepared-print.vsix" "Print" force
 PRINT_USER_ROOT="$HOME/Library/Application Support/Code/User"
 PRINT_PORTABLE_ROOT="${VSCODE_PORTABLE:-$(dirname "$VSCODE_APP")/code-portable-data}"
 if [[ -d "$PRINT_PORTABLE_ROOT" ]]; then

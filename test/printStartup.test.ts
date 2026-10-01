@@ -5,7 +5,43 @@ import { resolve, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
 const { guardSettingsWrite, preparePrint, locateProfilePrint } = createRequire(__filename)(resolve("installer/prepare-print.cjs"));
+
+test("Print archive preparation preserves the downloaded payload and refuses a different original", () => {
+  const result = spawnSync(process.platform === "win32" ? "python" : "python3", ["-X", "utf8", "-c", String.raw`
+import importlib.util, pathlib, tempfile
+from zipfile import ZipFile
+spec=importlib.util.spec_from_file_location('print_archive','installer/prepare-print-vsix.py')
+helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
+with tempfile.TemporaryDirectory(prefix='print-archive-') as directory:
+    root=pathlib.Path(directory); source=root/'download.vsix'; output=root/'prepared.vsix'
+    with ZipFile(source,'w') as archive:
+        archive.writestr('extension/dist/extension.js',b'original')
+        archive.writestr('extension/package.json',b'{"publisher":"pdconsec","name":"vscode-print","version":"1.6.0"}')
+        archive.writestr('extension/LICENSE',b'license unchanged')
+        archive.writestr('extension.vsixmanifest',b'manifest unchanged')
+    helper.repack(source,output,b'original',b'prepared')
+    with ZipFile(source) as before, ZipFile(output) as after:
+        assert after.testzip() is None
+        assert after.read('extension/dist/extension.js')==b'prepared'
+        assert after.read('extension/dist/extension.js.editorlm-original')==b'original'
+        for name in before.namelist():
+            if name!='extension/dist/extension.js': assert before.read(name)==after.read(name)
+    assert source.read_bytes()!=output.read_bytes()
+    rejected=root/'rejected.vsix'
+    try: helper.repack(source,rejected,b'different original',b'prepared')
+    except ValueError as error: assert str(error)=='print_vsix_original_mismatch'
+    else: raise AssertionError('Different original accepted')
+    assert not rejected.exists()
+    try: helper.repack(output,rejected,b'prepared',b'other')
+    except ValueError as error: assert str(error)=='print_vsix_original_mismatch'
+    else: raise AssertionError('Existing backup accepted')
+    assert not rejected.exists()
+print('Print archive preservation and rejection checks passed.')
+`], { encoding: "utf8", windowsHide: true, timeout: 20000 });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+});
 
 test("Print startup skips the unregistered destination of its namespace object", async () => {
   // The current Print namespace is returned even when a profile has no saved settings.

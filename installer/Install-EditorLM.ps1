@@ -614,6 +614,35 @@ function Assert-ProfileExtensionVersion([string]$CodeCommand, [string]$Extension
   }
 }
 
+function Install-PreparedPrint([string]$CodeCommand) {
+  # An open fresh profile immediately activates Marketplace installs. Prepare
+  # Print in a CLI-only directory first so its first activation sees fixed code.
+  $stage = Join-Path $env:TEMP ('EditorLM-print-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $stage | Out-Null
+  try {
+    Publish-InstallerStatus -Message 'Downloading and preparing Print before activation'
+    $process = Start-VsCodeCliProcess $CodeCommand @('--user-data-dir', (Join-Path $stage 'data'), '--extensions-dir', (Join-Path $stage 'extensions'), '--install-extension', 'pdconsec.vscode-print', '--do-not-include-pack-dependencies')
+    try {
+      if (-not $process.WaitForExit(180000)) {
+        & taskkill.exe /PID $process.Id /T /F *> $null
+        throw 'Print download timed out after 3 minutes.'
+      }
+      $process.WaitForExit()
+      if ($process.ExitCode -ne 0) { throw 'Print download failed.' }
+    } finally { $process.Dispose() }
+    $prepared = Join-Path $stage 'prepared-print.vsix'
+    & $runtimePython (Join-Path $PSScriptRoot 'prepare-print-vsix.py') --stage $stage --output $prepared --node (Join-Path $env:LOCALAPPDATA 'EditorLM\runtime\node\node.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'Print archive preparation failed. See the installation log.' }
+    Install-ProfileExtension $CodeCommand $prepared 'Print' -Force
+  } finally {
+    if (Test-Path -LiteralPath $stage) {
+      $resolved = (Resolve-Path -LiteralPath $stage).Path
+      if ((Split-Path -Parent $resolved) -ne (Resolve-Path -LiteralPath $env:TEMP).Path -or (Split-Path -Leaf $resolved) -notmatch '^EditorLM-print-[a-f0-9]{32}$') { throw 'Unexpected Print staging directory.' }
+      Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
+  }
+}
+
 function Prepare-ProfilePrint([string]$CodeCommand) {
   $installation = Resolve-VsCodeInstallation $CodeCommand
   $portableRoot = if ($env:VSCODE_PORTABLE) { $env:VSCODE_PORTABLE } else { Join-Path (Split-Path -Parent $installation.Executable) 'data' }
@@ -827,11 +856,7 @@ try {
   Publish-InstallerStatus -Message $currentStepName
 
   Set-InstallerStep 8 13 'Installing Print, chat RTL and email viewer'
-  foreach ($dependency in @(
-    @{ Id = "pdconsec.vscode-print"; Name = "Print" }
-  )) {
-    Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name -Force
-  }
+  Install-PreparedPrint $codeCommand
   Install-ProfileExtension $codeCommand (Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.1.vsix') 'EditorLM Copilot RTL' -Force
   Prepare-ProfilePrint $codeCommand
   Assert-ProfileExtensionVersion $codeCommand 'editorlm.copilot-rtl' '2.3.1'

@@ -32,6 +32,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "{#RepositoryRoot}\installer\prepare-print.cjs"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "{#RepositoryRoot}\installer\prepare-print-vsix.py"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\release\copilot-rtl\editorlm-copilot-rtl-2.3.1.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\vendor\copilot-rtl\*"; DestDir: "{tmp}\copilot-rtl"; Flags: deleteafterinstall recursesubdirs createallsubdirs
 Source: "{#RepositoryRoot}\release\rtf-editor\editorlm-rtf-3.3.8.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
@@ -54,6 +55,7 @@ var
   ProgressWarning: TNewStaticText;
   OpenLogButton: TNewButton;
   ActiveInstallLog: String;
+  SetupFailed: Boolean;
   WaitingForVsCode: Boolean;
   FocusedCodeWindow: Boolean;
   TrustNotice: TPanel;
@@ -179,6 +181,8 @@ begin
   UsageConsentPage.Add('Allow EditorLM local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply.');
   UsageConsentPage.Add('Embeddings and semantic search consume EditorLM tokens; any applicable token charges are paid to EditorLM under my EditorLM plan.');
 
+  WizardForm.ProgressGauge.Top := WizardForm.ProgressGauge.Top + ScaleY(18);
+
   ProgressDetail := TNewStaticText.Create(WizardForm);
   ProgressDetail.Parent := WizardForm.InstallingPage;
   ProgressDetail.Left := WizardForm.ProgressGauge.Left;
@@ -268,9 +272,15 @@ begin
     exit;
 
   { Save consent before VS Code activation so first-run does not ask for the same acknowledgements again. }
+  SetupFailed := True;
   SaveUsageConsent();
   LogPath := ExpandConstant('{localappdata}\EditorLM\logs\install-{#Version}.log');
   ActiveInstallLog := LogPath;
+  { Long step names and action instructions must remain visible above the bar. }
+  WizardForm.FilenameLabel.Visible := False;
+  WizardForm.StatusLabel.AutoSize := False;
+  WizardForm.StatusLabel.WordWrap := True;
+  WizardForm.StatusLabel.Height := WizardForm.ProgressGauge.Top - WizardForm.StatusLabel.Top - ScaleY(4);
   WizardForm.StatusLabel.Caption := '{#SetupProgressCaption}';
   WizardForm.ProgressGauge.Style := npbstMarquee;
 
@@ -300,7 +310,7 @@ begin
         'The installation log is:' + #13#10 + LogPath + #13#10 + #13#10 +
         'Open the log now?', mbError, MB_YESNO) = IDYES then
         ShellExec('', 'notepad.exe', '"' + LogPath + '"', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
-      RaiseException('EditorLM installation failed. See the installation log for details.');
+      Exit;
     end
     else
     begin
@@ -309,12 +319,29 @@ begin
         'The diagnostic log could not be read.' + #13#10 +
         'Last reported step: ' + WizardForm.StatusLabel.Caption + #13#10 +
         'Expected log: ' + LogPath, mbError, MB_OK);
-      RaiseException('EditorLM installation failed. The diagnostic log could not be read.');
+      Exit;
     end;
   end;
 
+  SetupFailed := False;
   WizardForm.ProgressGauge.Style := npbstNormal;
   WizardForm.ProgressGauge.Position := WizardForm.ProgressGauge.Max;
   WizardForm.StatusLabel.Caption := 'EditorLM installation completed.';
   ProgressWarning.Caption := 'Continue in the EditorLM window in VS Code.';
+end;
+
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and SetupFailed then
+  begin
+    WizardForm.FinishedHeadingLabel.Caption := 'EditorLM installation did not complete';
+    WizardForm.FinishedLabel.Caption := 'Close this wizard and run setup again. Completed components can be reused.' + #13#10 + #13#10 +
+      'The installation log is:' + #13#10 + AvailableInstallLog();
+  end;
+end;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  if SetupFailed then Result := 1 else Result := 0;
 end;

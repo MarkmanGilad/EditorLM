@@ -2021,7 +2021,11 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installer, /function Install-ProfileExtension/);
   assert.match(installer, /\[switch\]\$Force/);
   assert.match(installer, /if \(\$Force\) \{\s*\$installArguments \+= "--force"/);
-  assert.match(installer, /Install-ProfileExtension \$codeCommand \$dependency\.Id \$dependency\.Name -Force/);
+  assert.match(installer, /Install-PreparedPrint \$codeCommand/);
+  const printPreparation = installer.slice(installer.indexOf("function Install-PreparedPrint("), installer.indexOf("function Prepare-ProfilePrint("));
+  assert.ok(printPreparation.indexOf("prepare-print-vsix.py") < printPreparation.indexOf('Install-ProfileExtension $CodeCommand $prepared'));
+  assert.match(printPreparation, /['"]--user-data-dir['"]/);
+  assert.match(printPreparation, /['"]--extensions-dir['"]/);
   assert.match(installer, /Install-ProfileExtension \$codeCommand \$vsixFiles\[0\]\.FullName .* -Force/);
   assert.match(installer, /function Start-VsCodeCliProcess/);
   assert.match(installer, /System\.Diagnostics\.ProcessStartInfo/);
@@ -2055,7 +2059,8 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.ok(installer.indexOf('Install-ProfileExtension $codeCommand $officeVsix') < installer.indexOf('Remove-LegacyProfileExtension $codeCommand "silurus.office-open-xml-viewer"'));
   assert.match(installer, /Install-ProfileExtension \$codeCommand \$officeVsix "EditorLM Office Viewer" -Force\s+Assert-ProfileExtensionVersion \$codeCommand "editorlm.office-open-xml-viewer" "0\.86\.5"/);
   assert.match(macInstaller, /"EditorLM Office Viewer" force\s+verify_profile_extension_version "\$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0\.86\.5"/);
-  assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "pdconsec\.vscode-print" "Print" force/);
+  assert.match(macInstaller, /install_profile_extension "\$CODE_COMMAND" "\$PRINT_STAGE\/prepared-print\.vsix" "Print" force/);
+  assert.ok(macInstaller.indexOf('"$SCRIPT_DIR/prepare-print-vsix.py"') < macInstaller.indexOf('install_profile_extension "$CODE_COMMAND" "$PRINT_STAGE/prepared-print.vsix"'));
   assert.match(installer, /Remove-LegacyProfileExtension \$codeCommand "imfing\.office-viewer-vscode"/);
   assert.match(installer, /Required extension '\$requiredExtension' was not verified/);
   assert.match(installer, /Start-Process/);
