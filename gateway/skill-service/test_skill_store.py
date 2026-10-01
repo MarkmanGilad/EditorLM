@@ -105,6 +105,11 @@ class SkillStoreTests(unittest.TestCase):
                 if change["file"] == relative:
                     self.assertEqual(body.count(change["before"]), 1, relative)
                     body = body.replace(change["before"], change["after"])
+            word_changes = json.loads((ROOT.parents[1] / "test/fixtures/wordViewingGuidance.json").read_text(encoding="utf-8"))
+            for change in word_changes:
+                if change["file"] == relative:
+                    self.assertEqual(body.count(change["before"]), 1, relative)
+                    body = body.replace(change["before"], change["after"])
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"

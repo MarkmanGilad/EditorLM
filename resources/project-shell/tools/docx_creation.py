@@ -12,6 +12,7 @@ from docx.oxml.ns import qn
 HEBREW = re.compile(r"[\u0590-\u05ff\ufb1d-\ufb4f]")
 LATIN = re.compile(r"[A-Za-z\u00c0-\u024f0-9]+(?:[ .:/_+%()\-]*[A-Za-z\u00c0-\u024f0-9]+)*")
 CONTENT = re.compile(r"word/(document|footnotes|endnotes|comments)\.xml")
+STYLED_PART = re.compile(r"word/(document|footnotes|endnotes|comments|header\d+|footer\d+)\.xml")
 
 
 def child(parent, tag, value=None):
@@ -75,7 +76,7 @@ def normalize_generated_docx(path, template):
     with zipfile.ZipFile(path) as archive:
         contents = {entry.filename: archive.read(entry) for entry in archive.infolist()}
     parser = XML.XMLParser(resolve_entities=False, no_network=True)
-    roots = {name: XML.fromstring(data, parser) for name, data in contents.items() if CONTENT.fullmatch(name)}
+    roots = {name: XML.fromstring(data, parser) for name, data in contents.items() if STYLED_PART.fullmatch(name)}
     original_text = {name: "".join(n.text or "" for n in root.iter(qn("w:t"))) for name, root in roots.items()}
     if template is not None:
         with zipfile.ZipFile(template) as reference:
@@ -85,13 +86,24 @@ def normalize_generated_docx(path, template):
         by_id = {e.get(qn("w:styleId")): e for e in styles.findall(qn("w:style"))}
         by_name = {(e.find(qn("w:name")).get(qn("w:val")) or "").lower(): key
                    for key, e in by_id.items() if e.find(qn("w:name")) is not None}
-        aliases = {"FirstParagraph": "normal", "BodyText": "normal", "Compact": "normal", "Table": "table grid"}
+        aliases = {"FirstParagraph": "normal", "BodyText": "normal", "NormalWeb": "normal", "Compact": "normal", "Table": "table grid"}
+        generated_styles = XML.fromstring(contents["word/styles.xml"], parser)
+        generated_by_id = {e.get(qn("w:styleId")): e for e in generated_styles.findall(qn("w:style"))}
         for root in roots.values():
             for tag in ("w:pStyle", "w:rStyle", "w:tblStyle"):
                 for node in root.iter(qn(tag)):
                     value = node.get(qn("w:val"))
                     if value in by_id: continue
+                    # Built-in Word IDs vary by template language (Heading1 vs 10
+                    # in the Hebrew template). Resolve the converter's actual
+                    # style name to an existing same-type template style only.
+                    generated_style = generated_by_id.get(value)
+                    generated_name = generated_style.find(qn("w:name")) if generated_style is not None else None
                     target = by_name.get(aliases.get(value, ""))
+                    if target is None and generated_name is not None:
+                        target = by_name.get((generated_name.get(qn("w:val")) or "").lower())
+                        if target is not None and by_id[target].get(qn("w:type")) != generated_style.get(qn("w:type")):
+                            target = None
                     if target is None:
                         raise ValueError("Template lacks the generated content style: " + str(value))
                     node.set(qn("w:val"), target)
@@ -146,7 +158,9 @@ def normalize_generated_docx(path, template):
             next_id += 1
         if target is not None: contents["word/numbering.xml"] = XML.tostring(target, encoding="UTF-8", xml_declaration=True)
     for name, root in roots.items():
-        directional_runs(root)
+        # Header/footer layout stays under strict template comparison. Only
+        # equivalent style IDs are restored there, without bidi/content edits.
+        if CONTENT.fullmatch(name): directional_runs(root)
         if "".join(n.text or "" for n in root.iter(qn("w:t"))) != original_text[name]:
             raise ValueError("Generated DOCX text changed during metadata normalization")
         contents[name] = XML.tostring(root, encoding="UTF-8", xml_declaration=True)

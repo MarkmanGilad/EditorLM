@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "181",
+  "skillCatalogRevision": "182",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.40",
@@ -65,7 +65,7 @@
     "editorlm-finalize": {
       "capability": "editorlm.core",
       "directory": "finalize",
-      "version": "1.0.35",
+      "version": "1.0.36",
       "minimumClientVersion": "2.6.9",
       "references": {
         "finalize.docx-templates": "Required before DOCX generation, template selection, or DOCX validation; includes a conditional Hebrew/mixed-direction section.",
@@ -86,7 +86,7 @@
     "editorlm-medical-evidence-classification": {
       "capability": "medical.il-disability",
       "directory": "medical-evidence-classification",
-      "version": "1.1.42",
+      "version": "1.1.43",
       "minimumClientVersion": "2.6.14",
       "references": {
         "medical.topic-summary": "Required before creating or updating the summary document `work/MEDICAL_SUMMARY.md`; never for the classification stage itself.",

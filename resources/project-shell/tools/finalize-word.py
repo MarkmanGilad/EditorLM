@@ -24,6 +24,56 @@ class WordUnavailable(RuntimeError):
     pass
 
 
+def ps_quote(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def run_word_script(body, timeout):
+    """Bound COM calls and reap only a newly created, identity-recorded Word.
+
+    Word is a separate process, so killing a timed-out PowerShell worker alone
+    leaves it behind. PID plus creation time protects against PID reuse; the
+    baseline and handoff marker protect pre-existing/user-visible sessions.
+    """
+    with tempfile.TemporaryDirectory(prefix="editorlm-word-call-") as directory:
+        lease = Path(directory) / "owned.json"
+        handed_off = Path(directory) / "handed-off"
+        script = Path(directory) / "word.ps1"
+        prelude = r'''$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class EditorLMWordPid { [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid); }'
+$baseline = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+function Register-OwnedWord($application) {
+  # Word.Application has no Hwnd; a new hidden application has no document
+  # window yet. Accept only one unambiguous new process after COM activation.
+  $created = @(Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { $baseline -notcontains $_.Id })
+  if ($created.Count -ne 1) { throw 'Cannot establish unambiguous ownership of a new Word instance.' }
+  $process = $created[0]
+  @{ pid = $process.Id; started = $process.StartTime.ToFileTimeUtc().ToString() } | ConvertTo-Json -Compress | Set-Content -LiteralPath $leasePath -Encoding UTF8
+}
+'''
+        script.write_text("$leasePath = " + ps_quote(lease) + "\n$handoffPath = " + ps_quote(handed_off) + "\n" + prelude + body, encoding="utf-8-sig")
+        try:
+            return subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        finally:
+            if lease.is_file() and not handed_off.exists():
+                # Never enumerate or stop arbitrary Word instances on failure.
+                cleanup = Path(directory) / "cleanup.ps1"
+                cleanup.write_text("$ErrorActionPreference = 'Stop'\n$lease = Get-Content -Raw -LiteralPath " + ps_quote(lease) + r''' | ConvertFrom-Json
+$process = Get-Process -Id $lease.pid -ErrorAction SilentlyContinue
+if ($process -and $process.ProcessName -eq 'WINWORD' -and $process.StartTime.ToFileTimeUtc().ToString() -eq $lease.started) {
+  Stop-Process -Id $process.Id -Force
+  $null = $process.WaitForExit(5000)
+}
+''', encoding="utf-8-sig")
+                try:
+                    subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(cleanup)],
+                                   capture_output=True, timeout=10)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass  # Preserve the original diagnostic; never broaden cleanup.
+
+
 def work_path(value, suffixes):
     path = PurePosixPath(value)
     if not isinstance(value, str) or "\\" in value or path.is_absolute() or ".." in path.parts or len(path.parts) < 2 or path.parts[0] != "work" or path.suffix.lower() not in suffixes:
@@ -97,6 +147,7 @@ def powershell_word(html_path, output, template):
         script.write_text(f'''$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 try {{ $word = New-Object -ComObject Word.Application }} catch {{ [Console]::Error.WriteLine('EDITORLM_WORD_UNAVAILABLE: ' + $_.Exception.Message); exit 30 }}
+Register-OwnedWord $word
 $word.Visible = $false
 $word.DisplayAlerts = 0
 try {{
@@ -118,7 +169,7 @@ try {{
   $word.Quit()
 }} catch {{ if ($import) {{ $import.Close(0) }}; if ($document) {{ $document.Close(0) }}; $word.Quit(); throw }}
 ''', encoding="utf-8-sig")
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+        result = run_word_script(script.read_text(encoding="utf-8-sig"), 90)
         if result.returncode == 30:
             raise WordUnavailable("Microsoft Word is unavailable or automation access was denied.")
         if result.returncode != 0:
@@ -150,18 +201,126 @@ def fallback(root, html, output, text, selected_template=None):
 
 def open_in_word(path):
     if os.name != "nt": return
-    with tempfile.TemporaryDirectory(prefix="editorlm-word-open-") as directory:
-        script = Path(directory) / "open-word.ps1"
-        def quote(value): return "'" + str(value).replace("'", "''") + "'"
-        script.write_text(f'''$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-try {{ $word = New-Object -ComObject Word.Application }} catch {{ exit 30 }}
-$word.Visible = $true
-$document = $word.Documents.Open({quote(path)})
-$document.Activate()
-''', encoding="utf-8-sig")
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-        if result.returncode != 0: raise RuntimeError("The DOCX was created, but Word could not open it for viewing.")
+    target = Path(path).resolve()
+    if not target.is_file(): raise RuntimeError("The DOCX to open does not exist.")
+    mutex = "Local\\EditorLM.Word.View"  # Serialize viewer calls, including different documents.
+    body = r'''Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Reflection;
+using System.Globalization;
+public static class EditorLMWordDispatch {
+  // Office's native IDispatch names are English even on a Hebrew desktop.
+  // PowerShell's default late binding can silently return null properties.
+  static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("en-US");
+  public static object Get(object value, string name) { return value.GetType().InvokeMember(name, BindingFlags.GetProperty, null, value, null, Culture); }
+  public static object Call(object value, string name, object[] args) { return value.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, value, args, Culture); }
+  public static void Set(object value, string name, object argument) { value.GetType().InvokeMember(name, BindingFlags.SetProperty, null, value, new object[] { argument }, Culture); }
+}
+public static class EditorLMWordWindows {
+  public delegate bool Callback(IntPtr hwnd, IntPtr state);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Callback callback, IntPtr state);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Callback callback, IntPtr state);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int length);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int length);
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid iid, [MarshalAs(UnmanagedType.IDispatch)] out object result);
+  public static object[] NativeWindows() {
+    var results = new List<object>();
+    Callback children = (hwnd, state) => {
+      var name = new StringBuilder(128); GetClassName(hwnd, name, name.Capacity);
+      if (name.ToString() == "_WwG") {
+        object result; Guid iid = new Guid("00020400-0000-0000-C000-000000000046");
+        if (AccessibleObjectFromWindow(hwnd, 0xfffffff0, ref iid, out result) == 0 && result != null) results.Add(result);
+      }
+      return true;
+    };
+    EnumWindows((hwnd, state) => {
+      var name = new StringBuilder(128); GetClassName(hwnd, name, name.Capacity);
+      if (name.ToString() == "OpusApp") EnumChildWindows(hwnd, children, IntPtr.Zero);
+      return true;
+    }, IntPtr.Zero);
+    return results.ToArray();
+  }
+  public static bool HasDocumentCaption(string filename) {
+    bool found = false;
+    EnumWindows((hwnd, state) => {
+      var name = new StringBuilder(128); GetClassName(hwnd, name, name.Capacity);
+      if (name.ToString() == "OpusApp") {
+        var title = new StringBuilder(1024); GetWindowText(hwnd, title, title.Capacity);
+        if (title.ToString().StartsWith(filename + " ", StringComparison.OrdinalIgnoreCase)) found = true;
+      }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+}
+'@
+''' + f'''$mutex = New-Object System.Threading.Mutex($false, {ps_quote(mutex)})
+$locked = $false; $word = $null; $document = $null; $owned = $false
+try {{
+  try {{ $locked = $mutex.WaitOne(20000) }} catch [System.Threading.AbandonedMutexException] {{ $locked = $true }}
+  if (-not $locked) {{ throw 'Another Word viewing request is still running.' }}
+  [string]$target = {ps_quote(target)}
+  # Word's ROT registration can lag until focus changes. Native document
+  # windows also find the exact file in another existing Word instance.
+  foreach ($window in [EditorLMWordWindows]::NativeWindows()) {{
+    try {{
+      $candidate = [EditorLMWordDispatch]::Get($window, 'Document')
+      $candidatePath = [string][EditorLMWordDispatch]::Get($candidate, 'FullName')
+      if ([string]::Equals([IO.Path]::GetFullPath($candidatePath), $target, [StringComparison]::OrdinalIgnoreCase)) {{
+        $document = $candidate; $word = [EditorLMWordDispatch]::Get($window, 'Application'); break
+      }}
+    }} catch {{}}
+  }}
+  if ($null -eq $word) {{
+    # A modal/busy Word may reject native COM calls. Do not create a second
+    # copy when its existing caption suggests this document is already open.
+    if ([EditorLMWordWindows]::HasDocumentCaption([IO.Path]::GetFileName($target))) {{ throw 'Word already has this document open but is busy; dismiss its dialog before requesting viewing again.' }}
+    $baseline = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object {{ $_.Id }})
+    $word = New-Object -ComObject Word.Application
+    Register-OwnedWord $word
+    $owned = $true
+    $word.Visible = $false
+    $word.DisplayAlerts = 0
+    $originalSecurity = $word.AutomationSecurity
+    $word.AutomationSecurity = 3
+  }}
+  $documents = [EditorLMWordDispatch]::Get($word, 'Documents')
+  if ($null -eq $document) {{
+    $count = [int][EditorLMWordDispatch]::Get($documents, 'Count')
+    for ($index = 1; $index -le $count; $index++) {{
+      $candidate = [EditorLMWordDispatch]::Call($documents, 'Item', [object[]]@($index))
+      $candidatePath = [string][EditorLMWordDispatch]::Get($candidate, 'FullName')
+      if ([string]::Equals([IO.Path]::GetFullPath($candidatePath), $target, [StringComparison]::OrdinalIgnoreCase)) {{
+        $document = $candidate; break
+      }}
+    }}
+  }}
+  if ($null -eq $document) {{ $document = [EditorLMWordDispatch]::Call($documents, 'Open', [object[]]@($target, $false, $false, $false)) }}
+  $null = [EditorLMWordDispatch]::Call($document, 'Activate', [object[]]@())
+  if ($owned) {{ $word.DisplayAlerts = -1; $word.AutomationSecurity = $originalSecurity }}
+  [EditorLMWordDispatch]::Set($word, 'Visible', $true)
+  # This instance now belongs to the user; later cleanup must leave it alone.
+  if ($owned) {{ Set-Content -LiteralPath $handoffPath -Value 'opened' }}
+}} catch {{
+  $viewingFailure = $_
+  if ($owned -and $word) {{ try {{ $word.Quit() }} catch {{}} }}
+  throw $viewingFailure
+}} finally {{
+  if ($document) {{ [Runtime.InteropServices.Marshal]::ReleaseComObject($document) | Out-Null }}
+  if ($word) {{ [Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null }}
+  if ($locked) {{ $mutex.ReleaseMutex() }}
+  $mutex.Dispose()
+}}
+'''
+    try:
+        result = run_word_script(body, 30)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError("Word viewing timed out; the saved DOCX is unchanged.") from error
+    if result.returncode != 0:
+        raise RuntimeError("The DOCX was saved, but Word could not open it for viewing: " + result.stderr.strip())
 
 
 def export_word_pdf(source, output):
@@ -173,6 +332,7 @@ def export_word_pdf(source, output):
         script.write_text(f'''$ErrorActionPreference = 'Stop'
 $word = $null; $document = $null
 try {{ $word = New-Object -ComObject Word.Application }} catch {{ exit 30 }}
+Register-OwnedWord $word
 try {{
   $word.Visible = $false
   $word.DisplayAlerts = 0
@@ -185,7 +345,7 @@ try {{
 }}
 ''', encoding="utf-8-sig")
         try:
-            result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], capture_output=True, timeout=60)
+            result = run_word_script(script.read_text(encoding="utf-8-sig"), 60)
         except subprocess.TimeoutExpired:
             return "word_pdf_export_timeout"
         if result.returncode == 30: return "word_unavailable"
@@ -278,11 +438,13 @@ def main():
     parser.add_argument("--source", required=True)
     parser.add_argument("--output")
     parser.add_argument("--template")
-    parser.add_argument("--open-in", choices=("none", "vscode", "word"), default="word")
+    parser.add_argument("--open-in", choices=("none", "vscode", "word"))
     parser.add_argument("--force-fallback", action="store_true")
     parser.add_argument("--prepare-template", action="store_true", help="Copy source DOTX/DOCX to an editable work DOCX without requiring markers.")
     parser.add_argument("--render-only", action="store_true", help="Render an existing work DOCX without modifying it.")
     args = parser.parse_args(); root = Path(args.project_root).resolve()
+    if args.open_in is None:
+        args.open_in = "none" if args.render_only or args.prepare_template else "word"
     if args.prepare_template:
         if args.render_only or args.force_fallback or args.template or not args.output:
             raise ValueError("prepare-template requires source template and output only; it cannot be combined with render-only or fallback.")
@@ -305,11 +467,12 @@ def main():
         if hashlib.sha256(source.read_bytes()).hexdigest() != validation["sourceSha256"]:
             raise ValueError("DOCX changed during review rendering.")
         viewing = {"requested": args.open_in, "status": "not_opened"}
-        if args.open_in == "word":
+        if args.open_in == "word" and not failed:
             try:
                 open_in_word(source)
                 viewing["status"] = "opened" if os.name == "nt" else "unavailable"
-            except RuntimeError: viewing["status"] = "failed"
+            except RuntimeError as error:
+                viewing.update(status="failed", reason=str(error))
         print(json.dumps({"outputPath": args.source, "validation": validation, "review": review, "viewing": viewing}, ensure_ascii=False))
         return
     output_relative = work_path(args.output, {".docx"}) if args.output else PurePosixPath(args.source.removesuffix(".delivery.md") + ".docx") if args.source.endswith(".delivery.md") else PurePosixPath(args.source).with_suffix(".docx")
@@ -351,8 +514,8 @@ def main():
         try:
             open_in_word(output)
             viewing["status"] = "opened" if os.name == "nt" else "unavailable"
-        except RuntimeError:
-            viewing["status"] = "failed"
+        except RuntimeError as error:
+            viewing.update(status="failed", reason=str(error))
     print(json.dumps({"outputPath": output_relative.as_posix(), "validation": validation, "review": review, "viewing": viewing}, ensure_ascii=False))
 
 

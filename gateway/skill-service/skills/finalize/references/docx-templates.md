@@ -8,11 +8,11 @@ For a document with several regions (for example claimants, representatives, def
 
 A DOCX containing reusable text may be a starter as well as a formatting reference: use only the content role authorized by the user. Keep the original unchanged. Do not replace the entire body merely because markers are absent. Use existing document editing capabilities; EditorLM does not implement a second document editor or a heuristic field matcher.
 
-After agent editing, call `editorlm_finalize_word` with `render_only: true`, `source` set to the working DOCX and `template` set to the original, then inspect every available rendered page. Preparation never counts as structural, visual or content verification. If suitable native editing is unavailable, report that limitation; do not require tags as the only recovery.
+After agent editing, call `editorlm_finalize_word` with `render_only: true`, `open_in: "none"`, `source` set to the working DOCX and `template` set to the original, then inspect every available rendered page. Keep Word viewing off throughout editing, repairs and repeated review. Preparation and render-only default to no viewing. Open the final document once, after all required checks pass; an explicit repeated Word request activates the existing document instead of creating another instance. Preparation never counts as structural, visual or content verification. If suitable native editing is unavailable, report that limitation; do not require tags as the only recovery.
 
 For simple single-body conversion, the existing Markdown conversion route may still use an `EditorLMContent` control or `EDITORLM_CONTENT` bookmark. These markers are optional conveniences, not a requirement for working with Word templates.
 
-If the Word finalizer reports `viewing.status` as `failed` or `unavailable`, use `editorlm_open_project_file` unless the user requested no opening; report if opening remains unavailable.
+If the final Word viewing request reports `viewing.status` as `failed` or `unavailable`, read `viewing.reason`. For a busy existing document or a timed-out Word call, stop opening attempts and report the saved file and the need to dismiss Word's dialog; do not create another viewing session. Otherwise use `editorlm_open_project_file` once unless the user requested no opening; report if opening remains unavailable. Do not reopen an intermediate or retry viewing during a validation/repair loop. A viewing failure does not mean the saved DOCX must be regenerated.
 
 ## Preserve the template
 
