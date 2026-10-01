@@ -1912,7 +1912,7 @@ test("opening an initialized project queues its existing directly readable sourc
   const extensionSource = await readFile("src/extension.ts", "utf8");
   const reconciliationSource = await readFile("src/sources/sourceReconciliation.ts", "utf8");
   assert.match(extensionSource, /processExistingBasicTextSources\(existingRoot\.fsPath, sourceReconciliation\.registrationOptions\)/);
-  assert.match(extensionSource, /pathExists\(path\.join\(existingRoot\.fsPath, "AGENTS\.md"\)\)/);
+  assert.match(extensionSource, /pathExists\(path\.join\(existingRoot\.fsPath, "\.editorlm", "PROJECT_MAP\.md"\)\)/);
   assert.match(extensionSource, /sourceWatcher\.onDidCreate\(\(uri\) =>/);
   assert.match(extensionSource, /sourceWatcher\.onDidChange\(\(uri\) =>/);
   assert.match(extensionSource, /sourceWatcher\.onDidDelete\(\(uri\) =>/);
@@ -2544,7 +2544,7 @@ test("no-folder startup opens EditorLM immediately and logout returns to registr
 test("startup upgrades ignore folders that are not initialized EditorLM projects", async () => {
   const extensionSource = await readFile("src/extension.ts", "utf8");
   const startup = extensionSource.slice(extensionSource.indexOf("const existingRoot"), extensionSource.indexOf("const sourceWatcher"));
-  assert.match(startup, /pathExists\(path\.join\(existingRoot\.fsPath, "AGENTS\.md"\)\)/);
+  assert.match(startup, /pathExists\(path\.join\(existingRoot\.fsPath, "\.editorlm", "PROJECT_MAP\.md"\)\)/);
   assert.match(startup, /if \(!initialized\) return/);
   assert.ok(startup.indexOf("if (!initialized) return") < startup.indexOf("upgradeProjectEditorAssociations"));
 });

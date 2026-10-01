@@ -46,6 +46,7 @@ test("welcome does not bypass consent, account problems, or uninitialized folder
     const context = { activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
       getWorkspaceRoot: () => workspace ? { fsPath: "test-project" } : undefined,
       getInitializationSnapshot: async () => ({ initialized }),
+      partialSetup_js_1: { readPartialSetup: async () => undefined },
       usageConsent_js_1: { hasUsageConsent: async () => consent },
       welcome_js_1: { getWelcomeHtml: JSON.stringify },
       vscode: { workspace: { isTrusted: true }, commands: { executeCommand: async () => assert.fail("Must not open guide") } } };
@@ -105,11 +106,13 @@ test("native Trust changes the welcome render state and enables its next action"
   const source = await readFile("out/src/extension.js", "utf8");
   const start = source.indexOf("async function refreshWelcomePanel(");
   const end = source.indexOf("class EditorLmPanelProvider", start);
-  let renders = 0, state: { workspaceTrusted?: boolean } = {};
+  let renders = 0, state: { workspaceTrusted?: boolean; incompleteSetup?: boolean } = {};
+  let partial = false;
   const workspace = { isTrusted: false };
   const context = { activeWelcomePanel: { webview: { set html(value: string) { renders++; state = JSON.parse(value); } } },
     welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
     getWorkspaceRoot: () => ({ fsPath: "test-project" }), getInitializationSnapshot: async () => ({ initialized: false }),
+    partialSetup_js_1: { readPartialSetup: async () => partial ? {} : undefined },
     usageConsent_js_1: { hasUsageConsent: async () => true }, welcome_js_1: { getWelcomeHtml: JSON.stringify },
     vscode: { workspace } };
   const refresh = runInNewContext(`${source.slice(start, end)}; refreshWelcomePanel`, context);
@@ -120,4 +123,8 @@ test("native Trust changes the welcome render state and enables its next action"
   await refresh(account, provider);
   assert.equal(state.workspaceTrusted, true);
   assert.equal(renders, 2);
+  partial = true;
+  await refresh(account, provider);
+  assert.equal(state.incompleteSetup, true);
+  assert.equal(renders, 3, "Partial setup must remain visible on the welcome surface");
 });

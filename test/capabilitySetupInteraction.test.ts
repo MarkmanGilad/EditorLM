@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,6 +9,9 @@ import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 import { readSetupProgress } from "../src/capabilities/setupProgress.js";
 import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
 import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText } from "../src/ui/capabilityMessages.js";
+import { buildProjectSettingsMarkdown } from "../src/core/projectSettings.js";
+import { getWelcomeHtml } from "../src/ui/welcome.js";
+import { refreshManagedProjectShell } from "../src/project/projectInitializer.js";
 import { CapabilityManager } from "../src/capabilities/manager.js";
 
 // Execute the real webview script against a minimal DOM. No VS Code, downloads
@@ -26,6 +29,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   const elements = new Map<string, Element>();
   for (const id of ["agent-visibility", "manage-codex", "manage-claude-code", "manage-github-copilot"]) elements.set(id, new Element(id));
   elements.set("close-page", new Element("close-page"));
+  for (const id of ["partial-setup", "complete-setup"]) elements.set(id, new Element(id));
   for (const id of ["project-folder-step", "project-folder-title", "folder-error", "open-project", "folder-back"]) elements.set(id, new Element(id));
   elements.get("project-folder-step")!.hidden = true;
   for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "failure-banner", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section", "background-note"]) elements.set(id, new Element(id));
@@ -464,4 +468,48 @@ test("fresh setup loads its catalog while missing initialized or malformed state
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+
+test("partial setup has a persistent completion action and preserves selections until confirmation", () => {
+  for (const locale of ["he", "en"]) {
+    const page = render({ incompleteSetup: true, ids: ["provider.codex"], conversation: "Hebrew", artifact: "French" }, undefined, locale);
+    assert.match(page.html, /id="partial-setup"[^>]*role="alert"/);
+    assert.equal(page.elements.get("choices")!.hidden, true);
+    assert.equal(page.elements.get("install")!.disabled, true);
+    page.submit();
+    assert.equal(page.messages.length, 1); // ready only
+    page.elements.get("complete-setup")!.onclick!();
+    assert.equal(page.messages.length, 1); // Showing choices never starts an install.
+    assert.equal(page.elements.get("choices")!.hidden, false);
+    assert.equal(page.elements.get("install")!.disabled, false);
+    page.submit();
+    assert.equal(page.messages.at(-1).action, "install");
+    assert.equal(page.messages.at(-1).conversation, "Hebrew");
+    assert.equal(page.messages.at(-1).artifact, "French");
+    const welcome = getWelcomeHtml({ workspaceOpen: true, workspaceTrusted: true, initialized: false, incompleteSetup: true, accountState: "active", interfaceLocale: locale });
+    assert.match(welcome, /role="alert"/);
+    assert.ok(welcome.includes(locale === "he" ? "השלמת ההגדרה" : "Complete setup"));
+    assert.match(welcome, /data-command="open-setup"/);
+  }
+});
+
+test("settings-only setup loads choices without treating other damaged project records as fresh", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-partial-setup-"));
+  try {
+    await writeFile(join(root, "AGENTS.md"), "Keep these instructions");
+    await refreshManagedProjectShell(root);
+    await assert.rejects(readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md")), { code: "ENOENT" });
+    await mkdir(join(root, ".editorlm"));
+    const settings = buildProjectSettingsMarkdown({ conversation: "Hebrew", artifact: "French", layoutVersion: 1 });
+    await writeFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), settings);
+    const model = await loadCapabilitySetupModel(root, "account", async () => [{ category: "provider" } as CapabilityRelease]);
+    assert.equal(model.defaults.incompleteSetup, true);
+    assert.equal(model.defaults.firstRun, true);
+    assert.equal(model.defaults.conversation, "Hebrew");
+    assert.equal(model.defaults.artifact, "French");
+    assert.equal(await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8"), settings);
+    await writeFile(join(root, ".editorlm", "index.sqlite"), "Existing data");
+    await assert.rejects(readCapabilitySetupDefaults(root, "account"), /capability_state_repair_required/);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

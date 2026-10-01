@@ -41,11 +41,14 @@ const legacyLocalScheduleJson = [
 export async function initializeProject(
   rootPath: string,
   languages: ProjectLanguages,
+  options: { preserveSettings?: boolean } = {},
 ): Promise<void> {
   const hasProjectMap = await pathExists(join(rootPath, ".editorlm", "PROJECT_MAP.md"));
   if (hasProjectMap) await assertProjectMigrationReady(rootPath);
   const projectAlreadyInitialized = await pathExists(join(rootPath, "AGENTS.md"));
-  const layoutVersion: ProjectLayoutVersion = projectAlreadyInitialized ? await readProjectLayoutVersion(rootPath) : 2;
+  const retainedSettings = options.preserveSettings ? await readProjectSettings(rootPath) : undefined;
+  if (options.preserveSettings && !retainedSettings) throw Error("capability_settings_changed");
+  const layoutVersion: ProjectLayoutVersion = retainedSettings?.layoutVersion ?? (projectAlreadyInitialized ? await readProjectLayoutVersion(rootPath) : 2);
   await Promise.all(
     defaultProjectFolders.filter((folder) => layoutVersion === 2 || folder !== "work").map((folder) => mkdir(join(rootPath, folder), { recursive: true })),
   );
@@ -56,7 +59,7 @@ export async function initializeProject(
   // Usage-only identity: never replace an existing ID or make setup fail on observation storage.
   try { ensureProjectIdentity(rootPath); } catch { /* The independent usage collector reports storage errors. */ }
   await ensureEditorLmGitIgnore(rootPath);
-  await writeProjectSettings(rootPath, {
+  if (!options.preserveSettings) await writeProjectSettings(rootPath, {
     conversation: requireLanguage(languages.conversation),
     artifact: requireLanguage(languages.artifact),
     ocrLanguages: languages.ocrLanguages ?? ["eng", "heb"],
@@ -174,6 +177,8 @@ export async function upgradeProjectEditorAssociations(rootPath: string): Promis
 }
 
 export async function refreshManagedProjectShell(rootPath: string): Promise<void> {
+  // A standalone instruction file must not create settings in an unconfigured folder.
+  if (!await readProjectCapabilitiesOptional(rootPath)) return;
   const settings = await ensureProjectSettings(rootPath);
   await refreshManagedProjectAssets(rootPath, settings.layoutVersion, { archiveLegacyRouter: true });
   await refreshManagedDocxTemplates(rootPath);

@@ -24,7 +24,7 @@ test("current host list contracts retain their distinct empty, duplicate and len
       // Exercise the public entry's validation and deduplication without installing packages.
       const service = Object.create(CapabilityService.prototype) as CapabilityService;
       let selected: unknown;
-      Object.assign(service, { manager: { install: async (_ids: unknown, _key: unknown, setup: unknown) => { selected = setup; return {}; } } });
+      Object.assign(service, { options: { project: root }, manager: { install: async (_ids: unknown, _key: unknown, setup: unknown) => { selected = setup; return {}; } } });
       const install = () => service.installSetup(agentHostIds.map(host => agentHosts[host].providerId), { hosts: hosts as any, settings: { conversation: "English", artifact: "English" } }, "fixture");
       if (known && bounded && hosts.length > 0) { await install(); assert.deepEqual((selected as any).hosts, [...new Set(hosts)]); }
       else await assert.rejects(install(), /capability_provider_required/);

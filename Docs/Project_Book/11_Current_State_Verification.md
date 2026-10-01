@@ -18,7 +18,7 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-Latest local candidate: 2.6.25 makes installer wait instructions specific and readable, asks for closure only while a VS Code window exists, and retains the RTL and verified extension reuse fixes. Clean Hyper-V test results and remaining acceptance limits are recorded below. The current published client remains 2.6.15; candidate evidence and limits are recorded at the end of the release history.
+Latest local candidate: 2.6.27 adds explicit completion of current-format settings-only folders and prevents instruction-only folders from generating partial metadata. It retains the verified Print reuse and installer guidance fixes. The published client remains 2.6.15; candidate evidence and native acceptance limits are recorded at the end of the release history.
 
 Correction 16 is implemented and verified locally, not released: display-only system-source markers and `userSources`, with identity assignment, reconciliation and readiness unchanged. Workflow 1.0.39/catalog 180 are prepared locally; client installers remain at the published version below. TypeScript compilation passed. The 245-test targeted run passed 243 tests; after fixing Python LF bytes and the updated workflow word count, all 105 tests in the three affected suites passed. The [approved plan and verification](../Corrections/16_Source_Origin_And_Startup_Guidance_Plan_HE.md) record commands and lifecycle coverage. No VSIX packaging, deployment or live-agent verification was performed for this change.
 
@@ -30,7 +30,7 @@ Earlier client 2.5.3/catalog 162 acceptance is recorded in [07 verification](../
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.6.25 (local candidate); published installer set remains 2.6.15 pending clean-install acceptance |
+| Extension version | `package.json` = 2.6.27 (local candidate); published installer set remains 2.6.15 pending clean-install acceptance |
 | Managed skill catalog | Catalog 179, workflow 1.0.38, twelve cores and eight explicit references; changed guidance requires client 2.6.14 |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, source-acquisition, source-processing |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
@@ -811,3 +811,13 @@ Verification: all 1,043 tests passed, zero failed and four optional checks skipp
 
 
 The matched 2.6.26 EXE/macOS ZIP/VSIX build completed. Archive verification checked the exact shared VSIX, all 175 compiled modules, shared helper bytes and macOS executable mode. Hashes are in `.test-runtime/print-reuse-2.6.26-verification.json`. The superseded unpromoted 2.6.25 installer set was removed; 2.6.22 remains the prior full-wizard reference and the published 2.6.15 set is preserved.
+
+### 2.6.27 — Complete setup for an existing settings-only folder (2026-10-01)
+
+The reported folder contained only current-format `PROJECT_SETTINGS.md` under `.editorlm`, alongside a root instruction file. Startup had treated `AGENTS.md` as initialization and created settings before managed-asset refresh failed. Setup subsequently rejected the missing capability state before loading the catalog, leaving no agents or completion action. Read-only inspection confirmed this structure; the user's folder was not modified. The owner's 2.6.26 supervisor log separately confirms successful native installation and activation, and the owner reports setup in a new folder works.
+
+The fix prevents instruction-only folders from creating partial settings and offers a persistent localized **Complete setup** notice for the narrowly identified current-format settings-only case. Welcome and settings retain the warning; the button exposes choices with saved languages before the ordinary review and explicit approval. Transaction-bound settings snapshots, retained original settings and existing rollback protect cancellation, concurrent changes and retries. Other recorded or legacy states are not reset or migrated.
+
+Focused verification passed 44 tests covering setup interaction, transaction behavior and draft handoff. The actual generated Hebrew pages were checked in Edge: the completion action revealed preserved Hebrew/French choices without installing; Review emitted the expected selection, and the welcome action requested setup. A 420-pixel welcome view retained RTL layout with no horizontal overflow. Private images are under `output/playwright/partial-setup/`. These are browser-rendered webview checks; a full 2.6.27 native installation and native macOS execution remain unverified.
+
+Final verification: 1,046 tests passed, zero failed and four optional checks skipped (1,050 total). The first broad run exposed five outdated test-harness assumptions; the fixtures were updated for the project-map guard and partial-setup dependency, and the complete rerun passed. Six macOS packaging fixtures and shell syntax passed. `npm run package:release` produced the matched Windows EXE/macOS ZIP/VSIX candidate set; archive checks verified the shared VSIX, all 176 compiled modules and helper payloads. Evidence: `.test-runtime/partial-setup-2.6.27-package-final.log` and `.test-runtime/partial-setup-2.6.27-verification.json`. Superseded 2.6.22 installers were removed; 2.6.26 is retained as the latest observed full Windows installation, alongside the published 2.6.15 set. The 2.6.27 candidate remains unpublished pending native acceptance.

@@ -8,6 +8,7 @@ export interface WelcomeState {
   workspaceOpen: boolean;
   workspaceTrusted?: boolean;
   initialized: boolean;
+  incompleteSetup?: boolean;
   accountState: EditorLmAccountState;
   usageConsentAccepted?: boolean;
   signInEmail?: string;
@@ -67,8 +68,8 @@ export function getWelcomeHtml(state: WelcomeState): string {
       ? `<h2>${t("Let’s set up your project", "נגדיר את הפרויקט שלך")}</h2><p>${t("Choose your languages and AI assistant, then a folder for your documents.", "בחר שפות וסוכן AI, ולאחר מכן תיקייה למסמכים שלך.")}</p>
         <div class="buttons"><button class="primary" data-command="open-setup">${t("Continue setup", "המשך הגדרה")}</button></div>`
       : !state.initialized
-        ? `${trustRequired ? trustNotice : `<h2>${t("Set up this folder", "הגדרת התיקייה הזו")}</h2><p>${t("Choose your languages and AI assistant for this project.", "בחר שפות וסוכן AI לפרויקט הזה.")}</p>`}
-          <div class="buttons"><button class="primary" data-command="open-setup"${trustRequired ? ' disabled aria-describedby="trust-heading"' : ""}>${t("Continue setup", "המשך הגדרה")}</button></div>`
+        ? `${trustRequired ? trustNotice : state.incompleteSetup ? `<section class="trust-required" role="alert"><h2>${t("This folder's setup is incomplete", "ההגדרה של התיקייה הזו לא הושלמה")}</h2><p>${t("Saved settings were found, but project setup has not finished. Complete setup to review your choices and install the missing components. Existing files are preserved.", "נמצאו הגדרות שמורות, אך הגדרת הפרויקט לא הושלמה. לחץ על ״השלמת ההגדרה״ כדי לבדוק את הבחירות ולהתקין את הרכיבים החסרים. הקבצים הקיימים נשמרים.")}</p></section>` : `<h2>${t("Set up this folder", "הגדרת התיקייה הזו")}</h2><p>${t("Choose your languages and AI assistant for this project.", "בחר שפות וסוכן AI לפרויקט הזה.")}</p>`}
+          <div class="buttons"><button class="primary" data-command="open-setup"${trustRequired ? ' disabled aria-describedby="trust-heading"' : ""}>${state.incompleteSetup ? t("Complete setup", "השלמת ההגדרה") : t("Continue setup", "המשך הגדרה")}</button></div>`
         : `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}</div>`;
   return `<!DOCTYPE html>
 <html lang="${he ? "he" : "en"}" dir="${he ? "rtl" : "ltr"}">

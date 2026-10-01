@@ -57,7 +57,7 @@ async function runSourceReconciliation(
   state: SourceReconciliationState,
   changes: ReadonlyMap<string, SourceWatcherChange>,
 ): Promise<void> {
-  if (state.disposed || !await pathExists(path.join(root.fsPath, "AGENTS.md"))) {
+  if (state.disposed || !await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md"))) {
     return;
   }
   if (!await projectMigrationReady(root.fsPath)) return;

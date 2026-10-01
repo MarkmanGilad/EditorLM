@@ -17,6 +17,8 @@ export interface CapabilitySetupSelection {
   settings: Pick<EditorLmProjectSettings, "conversation" | "artifact" | "ocrLanguages">;
   /** Trusted settings UI only: optimistic snapshot bound into the approval digest. */
   replace?: { project: ProjectCapabilities; settingsSha256: string };
+  /** Completing current-format settings-only setup; bound into plan approval. */
+  partialSettingsSha256?: string;
 }
 
 export type OperationState = "awaiting_confirmation" | "downloading" | "verifying" | "applying" | "awaiting_host_reload" | "completed" | "cancelled" | "failed";

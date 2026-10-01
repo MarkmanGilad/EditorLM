@@ -465,3 +465,48 @@ test("provider deactivation requires another ready host and never removes instal
     assert.equal(disabled, 1);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+
+test("partial setup requires approval, preserves settings and supports rollback and retry", async () => {
+  for (const outcome of ["success", "cancel", "failure", "changed", "new-record"] as const) {
+    const root = await fs.mkdtemp(join(tmpdir(), "editorlm-partial-completion-"));
+    const project = join(root, "project"), target = join(project, ".editorlm", "PROJECT_SETTINGS.md");
+    const before = buildProjectSettingsMarkdown({ conversation: "Hebrew", artifact: "French", layoutVersion: 1 }) + "\nUser note: keep me.\n";
+    let installs = 0, fail = outcome === "failure";
+    try {
+      await fs.mkdir(join(project, ".editorlm"), { recursive: true });
+      await fs.writeFile(target, before);
+      await fs.writeFile(join(project, "user-note.txt"), "Original user file");
+      const service = new CapabilityService({ root: join(root, "cache"), project, scope: "partial/setup", keys: new Map(), tessdata: join(root, "tessdata"),
+        confirm: async (_plan, setup) => {
+          assert.equal(setup?.partialSettingsSha256, createHash("sha256").update(before).digest("hex"));
+          assert.deepEqual(await fs.readdir(join(project, ".editorlm")), ["PROJECT_SETTINGS.md"]);
+          if (outcome === "changed") await fs.appendFile(target, "Concurrent note\n");
+          if (outcome === "new-record") await fs.writeFile(join(project, ".editorlm", "index.sqlite"), "Concurrent data");
+          return outcome !== "cancel";
+        }, confirmChange: async () => false,
+        installHost: async () => { installs++; if (fail) throw Error("provider failure"); },
+        gateway: { catalog: async () => [base], resolve: async () => ({ releases: [base], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+      });
+      const operation = await service.installSetup([base.id], { hosts: ["claude-code"], settings: { conversation: "Hebrew", artifact: "French" } }, "partial-key");
+      let result = await settle(service, operation.operationId);
+      assert.equal(result.state, outcome === "success" ? "awaiting_host_reload" : outcome === "cancel" ? "cancelled" : "failed", result.error);
+      assert.equal(await fs.readFile(target, "utf8"), before + (outcome === "changed" ? "Concurrent note\n" : ""));
+      assert.equal(await fs.readFile(join(project, "user-note.txt"), "utf8"), "Original user file");
+      if (["cancel", "changed", "new-record"].includes(outcome)) assert.equal(installs, 0);
+      if (outcome === "failure") {
+        fail = false;
+        await service.dispatch({ action: "resume", operation_id: operation.operationId });
+        result = await settle(service, operation.operationId);
+        assert.equal(result.state, "awaiting_host_reload", result.error);
+      }
+      if (["success", "failure"].includes(outcome)) {
+        assert.equal((await readProjectSettings(project))?.layoutVersion, 1);
+        await fs.access(join(project, ".editorlm", "PROJECT_MAP.md"));
+        const receipt = JSON.parse(await fs.readFile(join(project, ".editorlm", "state", "capability-transactions", operation.operationId + ".json"), "utf8"));
+        assert.equal(receipt.settingsBefore, before);
+        assert.equal(receipt.beforeInitialized, false);
+      }
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  }
+});

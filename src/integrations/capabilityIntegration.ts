@@ -42,6 +42,7 @@ import { verifyInstalledHostSetup } from "./mcpSetupCheck.js";
 import { homedir } from "node:os";
 import { accessTokenSubject } from "../gateway/accountIdentity.js";
 import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../capabilities/setupDefaults.js";
+import { readPartialSetup } from "../capabilities/partialSetup.js";
 import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, canReviewPendingSetup, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
 import { installationStep, installationFailureMessage } from "../shared/installationDiagnostics.js";
 
@@ -110,6 +111,10 @@ export async function consumeExistingProjectHandoff(context: vscode.ExtensionCon
   const draft = readPendingCapabilitySetup(storedDraft, subject);
   const matchingDraft = draft?.targetProject && pendingSetupMatchesProject(draft, project) ? draft : undefined;
   if ((!validNotice && !matchingDraft) || !await hasExistingEditorLmProject(project)) return false;
+  if (await readPartialSetup(project)) {
+    if (validNotice) await context.globalState.update(existingProjectHandoffKey, undefined);
+    return false;
+  }
   if (matchingDraft) await context.globalState.update(pendingSetupKey, undefined);
   if (validNotice) await context.globalState.update(existingProjectHandoffKey, undefined);
   setInterfaceLocale(validNotice ? notice.locale : matchingDraft!.locale);
@@ -393,7 +398,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           defaults = { ...defaults, ids: reviewOperation.requested.map(item => item.id),
             conversation: reviewOperation.setup.settings.conversation, artifact: reviewOperation.setup.settings.artifact };
           reviewToken = randomUUID();
-        } else if (!operationId && !reviewAttempted && draft && canReviewPendingSetup(draft, project, firstRun, catalog)) {
+        } else if (!defaults.incompleteSetup && !operationId && !reviewAttempted && draft && canReviewPendingSetup(draft, project, firstRun, catalog)) {
           reviewDraft = draft; reviewToken = randomUUID();
         }
         if (reviewToken) defaults = { ...defaults, reviewToken };
@@ -568,7 +573,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if (disposed) return;
         if (!await chooseProject(async targetProject => {
           if (disposed || accessTokenSubject(await account.getActiveAccessToken()) !== subject) throw Error("capability_account_changed");
-          const existing = await hasExistingEditorLmProject(targetProject);
+          const existing = await hasExistingEditorLmProject(targetProject) && !await readPartialSetup(targetProject);
           await context.globalState.update(pendingSetupKey, existing ? undefined : createPendingCapabilitySetup({ ...draft, targetProject }));
           await context.globalState.update(existingProjectHandoffKey, existing ? { accountSubject: subject, targetProject, createdAt: Date.now(), locale } : undefined);
         })) {

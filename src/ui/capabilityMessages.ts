@@ -137,7 +137,7 @@ export function setupConfirmationText(plan: { releases: CapabilityRelease[]; tot
   const size = plan.totalBytes === 0 ? (he ? "אין הורדה של קבצי חבילות" : "No package files to download")
     : `${(plan.totalBytes / 1_000_000).toLocaleString(he ? "he-IL" : "en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`;
   return {
-    summary: `${settingsSummary}${titles.map(title => `• ${title}`).join("\n")}${changes}\n\n${he ? "תיקיית הפרויקט" : "Project folder"}: \u2066${project}\u2069\n${he ? "קבצי החבילות" : "Package download"}: ${size}\n${he ? "הורדת סוכן, אם נדרשת, עשויה להיות גדולה יותר." : "An assistant download, if needed, may use additional data."}${hosts.length ? `\n\n${hostConsentText(hosts, locale)}` : ""}`,
+    summary: `${setup?.partialSettingsSha256 ? (he ? "השלמת ההגדרה החלקית בתיקייה הקיימת. ההגדרות הקודמות נשמרות ברישום הפעולה והקבצים הקיימים נשמרים.\n\n" : "Complete partial setup in the existing folder. Previous settings are retained in the operation record and existing files are preserved.\n\n") : ""}${settingsSummary}${titles.map(title => `• ${title}`).join("\n")}${changes}\n\n${he ? "תיקיית הפרויקט" : "Project folder"}: \u2066${project}\u2069\n${he ? "קבצי החבילות" : "Package download"}: ${size}\n${he ? "הורדת סוכן, אם נדרשת, עשויה להיות גדולה יותר." : "An assistant download, if needed, may use additional data."}${hosts.length ? `\n\n${hostConsentText(hosts, locale)}` : ""}`,
     details: plan.releases.map(release => `${release.id} · ${release.version}`).join("\n") + `\n${plan.totalBytes.toLocaleString(he ? "he-IL" : "en-US")} ${he ? "בתים" : "bytes"}`,
   };
 }

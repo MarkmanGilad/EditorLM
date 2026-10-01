@@ -31,7 +31,7 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
   const pureModules = ["core/agentHosts", "core/languages", "capabilities/setupDraft", "capabilities/contracts", "gateway/accountIdentity"];
   const env: Record<string, any> = { vscode, Buffer, process, console, Error, Set, activeCapabilityPanel: undefined, pendingSetupKey: "editorlm.pendingCapabilitySetup", existingProjectHandoffKey: "editorlm.existingProjectHandoff", capabilityGateway: async () => ({ catalog: async () => catalog }), capabilityService: async () => service,
     revealCapabilitySetup: () => false, setInterval: () => 1, clearInterval() {}, activeSetupStates: [],
-    node_crypto_1: require("node:crypto"), projectMigrationGate_js_1: { assertProjectMigrationReady: async () => {} },
+    node_crypto_1: require("node:crypto"), partialSetup_js_1: { readPartialSetup: async () => undefined }, projectMigrationGate_js_1: { assertProjectMigrationReady: async () => {} },
     interfaceLocale_js_1: { getInterfaceLocale: () => "he", setInterfaceLocale() {} },
     usageConsent_js_1: { hasUsageConsent: async () => true, missingHostConsent: async () => [], acceptHostConsent: async () => {} },
     setupDefaults_js_1: { loadCapabilitySetupModel: async () => ({ defaults: { ids: [], firstRun: options.firstRun !== false, maintenance: options.firstRun === false, revision: "current" }, catalog }) },
@@ -111,9 +111,9 @@ test("existing handoffs are consumed once, keep account/folder boundaries and cl
   const file = resolve("out/src/integrations/capabilityIntegration.js"), require = createRequire(file);
   const source = await readFile(file, "utf8"), start = source.indexOf("async function consumeExistingProjectHandoff("), end = source.indexOf("async function hasIncompleteCapabilitySetup", start);
   const project = resolve("handoff-existing");
-  for (const kind of ["notice", "draft", "other-account", "other-folder", "expired", "ordinary"]) {
+  for (const kind of ["notice", "draft", "partial-draft", "other-account", "other-folder", "expired", "ordinary"]) {
     const values = new Map<string, any>();
-    if (kind === "draft") values.set("draft", createPendingCapabilitySetup({ accountSubject: "a", targetProject: project, locale: "he", ids: ["provider.codex"], hosts: ["codex"], conversation: "Hebrew", artifact: "English" }));
+    if (["draft", "partial-draft"].includes(kind)) values.set("draft", createPendingCapabilitySetup({ accountSubject: "a", targetProject: project, locale: "he", ids: ["provider.codex"], hosts: ["codex"], conversation: "Hebrew", artifact: "English" }));
     else if (kind !== "ordinary") values.set("notice", { accountSubject: kind === "other-account" ? "b" : "a", targetProject: kind === "other-folder" ? resolve("elsewhere") : project,
       locale: "he", createdAt: Date.now() - (kind === "expired" ? 3 * 60 * 60 * 1000 : 0) });
     let tokens = 0;
@@ -122,12 +122,14 @@ test("existing handoffs are consumed once, keep account/folder boundaries and cl
       pendingSetupKey: "draft", existingProjectHandoffKey: "notice", node_path_1: require("node:path"),
       setupDraft_js_1: require("../capabilities/setupDraft.js"), accountIdentity_js_1: require("../gateway/accountIdentity.js"),
       setupFolder_js_1: { hasExistingEditorLmProject: async () => true }, interfaceLocale_js_1: { setInterfaceLocale() {} },
+      partialSetup_js_1: { readPartialSetup: async () => kind === "partial-draft" ? {} : undefined },
     });
     const context = { globalState: { get: (key: string) => values.get(key), update: async (key: string, value: any) => { values.set(key, value); } } };
     const account = { state: async () => "active", getActiveAccessToken: async () => { tokens++; return "x." + Buffer.from('{"sub":"a"}').toString("base64url") + ".x"; } };
     assert.equal(await consume(context, account), ["notice", "draft"].includes(kind), kind);
     assert.equal(await consume(context, account), false, "No repeated notification");
     if (["notice", "draft"].includes(kind)) assert.ok(!values.get("notice") && !values.get("draft"));
+    if (kind === "partial-draft") assert.ok(values.get("draft"), "Incomplete setup keeps its choices");
     if (kind === "ordinary") assert.equal(tokens, 0, "Ordinary opening does not introduce an account request");
   }
 });

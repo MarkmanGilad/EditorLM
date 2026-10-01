@@ -4,6 +4,7 @@ import * as fs from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { CapabilityManager, type CapabilityInstallHandler, type CapabilitySetupSelection, type CapabilityOperation } from "./manager.js";
 import { readInstalledState } from "./state.js";
+import { readPartialSetup } from "./partialSetup.js";
 import { readProjectCapabilities, readProjectCapabilitiesOptional, writeProjectCapabilities, type AgentHost } from "./projectState.js";
 import { requireContract, isCapabilityId, CapabilityContractError, type CapabilityRelease } from "./contracts.js";
 import { verifyCachedRelease } from "./trust.js";
@@ -154,6 +155,11 @@ export class CapabilityService {
       conversation: projectLanguage(selection.settings.conversation), artifact: projectLanguage(selection.settings.artifact),
       ocrLanguages: validateOcrLanguages(selection.settings.ocrLanguages ?? ["eng", "heb"]),
     } };
+    if (!await readProjectCapabilitiesOptional(this.options.project) && await readProjectSettings(this.options.project)) {
+      const partial = await readPartialSetup(this.options.project);
+      requireContract(partial, "capability_state_repair_required");
+      setup.partialSettingsSha256 = partial.settingsSha256;
+    }
     if (replace) {
       requireContract(ids.filter(id => id.startsWith("provider.")).every(id => setup.hosts.some(host => id === agentHosts[host].providerId)), "capability_provider_required");
       const settings = await fs.readFile(join(this.options.project, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
@@ -295,6 +301,11 @@ export class CapabilityService {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       throw error;
     });
+    if (operation.setup.partialSettingsSha256) {
+      requireContract(settingsBefore !== undefined && createHash("sha256").update(settingsBefore).digest("hex") === operation.setup.partialSettingsSha256, "capability_settings_changed");
+      // On retry, the transaction's ordinary rollback checks below are authoritative.
+      if (!previous) requireContract((await readPartialSetup(this.options.project))?.settingsSha256 === operation.setup.partialSettingsSha256, "capability_project_changed");
+    }
     if (previous) {
       // A retry belongs to the same transaction. The shell retained after a
       // failed first setup must not become a supposedly pre-existing project;
@@ -304,14 +315,14 @@ export class CapabilityService {
     }
     await fs.mkdir(dirname(receiptPath), { recursive: true });
     await atomicReplace(receiptPath, JSON.stringify({ ...previous, before, after,
-      beforeInitialized: previous ? previous.beforeInitialized : Boolean(existing), settingsBefore, settingsAfter,
+      beforeInitialized: previous ? previous.beforeInitialized : Boolean(existing) && !operation.setup.partialSettingsSha256, settingsBefore, settingsAfter,
       ...(operation.setup.replace ? { intendedHosts: operation.setup.hosts } : {}) }));
     await writeProjectCapabilities(this.options.project, after);
     if (settingsPath && settingsAfter !== settingsBefore) {
       requireContract(await fs.readFile(settingsPath, "utf8") === settingsBefore, "capability_settings_changed");
       await atomicReplace(settingsPath, settingsAfter!);
     }
-    if (!existing) await initializeProject(this.options.project, operation.setup.settings);
+    if (!existing || operation.setup.partialSettingsSha256) await initializeProject(this.options.project, operation.setup.settings, { preserveSettings: Boolean(existing) });
   }
 
   async dispatch(request: Record<string, unknown>): Promise<unknown> {

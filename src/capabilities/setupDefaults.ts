@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { readProjectSettings, type EditorLmProjectSettings } from "../core/projectSettings.js";
 import { readProjectCapabilitiesOptional, type ProjectCapabilities } from "./projectState.js";
 import { CapabilityContractError, type CapabilityRelease } from "./contracts.js";
+import { readPartialSetup } from "./partialSetup.js";
 
 export interface CapabilitySetupDefaults {
   ids: string[];
@@ -14,6 +15,7 @@ export interface CapabilitySetupDefaults {
   ocrLanguages?: string[];
   maintenance: boolean;
   revision: string;
+  incompleteSetup?: boolean;
 }
 
 async function hasInitializedProjectShell(project: string): Promise<boolean> {
@@ -32,13 +34,17 @@ async function hasInitializedProjectShell(project: string): Promise<boolean> {
 export async function readCapabilitySetupDefaults(project: string, accountSubject: string): Promise<CapabilitySetupDefaults> {
   let state: ProjectCapabilities | undefined;
   let settings: EditorLmProjectSettings | undefined;
+  let incompleteSetup = false;
   try {
     const [loadedState, loadedSettings, initialized] = await Promise.all([
       readProjectCapabilitiesOptional(project),
       readProjectSettings(project),
       hasInitializedProjectShell(project),
     ]);
-    if (!loadedState && initialized) throw new CapabilityContractError("capability_state_repair_required");
+    if (!loadedState && initialized) {
+      if (!await readPartialSetup(project)) throw new CapabilityContractError("capability_state_repair_required");
+      incompleteSetup = true;
+    }
     state = loadedState;
     settings = loadedSettings;
   } catch {
@@ -55,6 +61,7 @@ export async function readCapabilitySetupDefaults(project: string, accountSubjec
     ocrLanguages: settings?.ocrLanguages,
     maintenance: Boolean(state && Object.keys(state.enabled).length > 0 && !state.pendingReload),
     revision,
+    ...(incompleteSetup ? { incompleteSetup: true } : {}),
   };
 }
 

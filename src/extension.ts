@@ -71,6 +71,7 @@ import { localEmbeddingBridge, startEditorLmBridge } from "./integrations/editor
 import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
 import { waitForInstallerTrust } from "./ui/installerTrust.js";
 import { openCapabilitySetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup, hasIncompleteCapabilitySetup, consumeExistingProjectHandoff } from "./integrations/capabilityIntegration.js";
+import { readPartialSetup } from "./capabilities/partialSetup.js";
 import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js";
 import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
 import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
@@ -363,7 +364,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }));
   const existingRoot = getWorkspaceRoot();
   if (existingRoot) {
-    sourceReconciliation.run = Promise.all([pathExists(path.join(existingRoot.fsPath, "AGENTS.md")), pathExists(path.join(existingRoot.fsPath, ".editorlm", "PROJECT_MAP.md"))]).then(values => values.some(Boolean))
+    sourceReconciliation.run = pathExists(path.join(existingRoot.fsPath, ".editorlm", "PROJECT_MAP.md"))
       .then(async (initialized) => {
         if (!initialized) return;
         if (!await projectMigrationReady(existingRoot.fsPath)) return;
@@ -828,6 +829,7 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
   const root = getWorkspaceRoot();
   const snapshot = await getInitializationSnapshot(root);
   const initialized = snapshot.initialized;
+  const incompleteSetup = Boolean(root && !initialized && await readPartialSetup(root.fsPath).catch(() => undefined));
   const accountState = await accountService.state();
   const usageConsentAccepted = await hasUsageConsent();
   if (activeWelcomePanel !== panel || revision !== welcomeRenderRevision) return;
@@ -845,6 +847,7 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
     workspaceTrusted: vscode.workspace.isTrusted,
     initialized,
     accountState,
+    incompleteSetup,
     usageConsentAccepted,
     signInEmail: provider.signInFormState.sentEmail,
     signInForm: provider.signInFormState,
