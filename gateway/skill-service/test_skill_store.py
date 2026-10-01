@@ -100,6 +100,11 @@ class SkillStoreTests(unittest.TestCase):
                     body = change["after"]
                     if relative.startswith("skills/"):
                         self.assertLessEqual(len(body.split()), change["baselineWords"] + 25, relative)
+            processing_changes = json.loads((ROOT.parents[1] / "test/fixtures/approvedSourceProcessingGuidance.json").read_text(encoding="utf-8"))
+            for change in processing_changes:
+                if change["file"] == relative:
+                    self.assertEqual(body.count(change["before"]), 1, relative)
+                    body = body.replace(change["before"], change["after"])
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"

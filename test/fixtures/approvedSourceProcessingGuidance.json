@@ -1,0 +1,17 @@
+[
+  {
+    "file": "workflow/WORKFLOW.md",
+    "before": "- **Wait for conversion.** For every source-based task, including questions, wait while conversion or OCR is queued or running; do not read or render the original to bypass it. Continue supported work on other sources.",
+    "after": "- **Complete approved source processing.** Wait for automatic processing and complete the approved visual processing before returning control to the user. For every source-based task, including questions, do not read or render the original to bypass queued or running conversion or OCR. Continue supported work on other sources."
+  },
+  {
+    "file": "skills/draft/SKILL.md",
+    "before": "Wait for conversion rule",
+    "after": "Complete approved source processing rule"
+  },
+  {
+    "file": "skills/embedding/SKILL.md",
+    "before": "Wait for conversion rule",
+    "after": "Complete approved source processing rule"
+  }
+]

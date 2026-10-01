@@ -27,7 +27,7 @@ Guide the user from source documents to a document supported by evidence. At eac
 
 ## Essential rules
 
-- **Wait for conversion.** For every source-based task, including questions, wait while conversion or OCR is queued or running; do not read or render the original to bypass it. Continue supported work on other sources.
+- **Complete approved source processing.** Wait for automatic processing and complete the approved visual processing before returning control to the user. For every source-based task, including questions, do not read or render the original to bypass queued or running conversion or OCR. Continue supported work on other sources.
 - **Start from the current state.** Before acting, read `.editorlm/PROJECT_SETTINGS.md` and `.editorlm/PROJECT_MAP.md`. When resuming, check current status and relevant artifacts and read the ten latest substantive WORK_LOG entries. Continue existing work without repeating completed steps or resolved choices.
 - **Approvals.** Ask for approval before web searches, downloads, use of non-EditorLM providers, installations or environment changes.
 - **Protect sources and managed assets.** Preserve originals; starters, examples and templates are protected inputs, not evidence. Access source text and managed state through EditorLM tools; do not edit managed tools or envelopes. Keep content local, user files in `work/` and temporary material in `.editorlm/tmp/`. Follow PROJECT_SETTINGS for names and paths.

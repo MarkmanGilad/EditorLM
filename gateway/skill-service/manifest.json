@@ -1,8 +1,8 @@
 {
-  "skillCatalogRevision": "180",
+  "skillCatalogRevision": "181",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
-    "version": "1.0.39",
+    "version": "1.0.40",
     "minimumClientVersion": "2.6.14"
   },
   "minimumClientVersion": "2.6.14",
@@ -29,7 +29,7 @@
     "editorlm-draft": {
       "capability": "editorlm.core",
       "directory": "draft",
-      "version": "1.0.32",
+      "version": "1.0.33",
       "minimumClientVersion": "2.6.14",
       "references": {
         "shared.hebrew": "Required for Hebrew or mixed-direction Markdown in Draft and HTML/PDF creation or validation in Finalize.",
@@ -39,7 +39,7 @@
     "editorlm-embedding": {
       "capability": "editorlm.core",
       "directory": "embedding",
-      "version": "1.0.23",
+      "version": "1.0.24",
       "minimumClientVersion": "2.6.14",
       "references": []
     },

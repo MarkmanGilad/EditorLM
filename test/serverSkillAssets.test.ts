@@ -98,6 +98,11 @@ test("approved production cores and references have one canonical file and no au
       body = change.after;
       if (relative.startsWith("skills/")) assert.ok((body.match(/\S+/g) ?? []).length <= change.baselineWords + 25, relative);
     }
+    const processingChanges = JSON.parse(await readFile("test/fixtures/approvedSourceProcessingGuidance.json", "utf8"));
+    for (const change of processingChanges.filter((item: { file: string }) => item.file === relative)) {
+      assert.equal(body.split(change.before).length - 1, 1, relative);
+      body = body.replace(change.before, change.after);
+    }
     return body;
   };
   assert.equal((await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8")).replace(/\r\n/g, "\n"), await expectedBody("workflow/WORKFLOW.md"));
@@ -115,22 +120,27 @@ test("approved production cores and references have one canonical file and no au
 test("Workflow 15 preserves the approved routing and every skill's cumulative word limit", async () => {
   const read = (relative: string) => readFile(join("gateway/skill-service", relative), "utf8");
   const workflow = (await read("workflow/WORKFLOW.md")).replace(/\r\n/g, "\n");
-  assert.equal(workflow, (await readFile("Docs/Corrections/WORKFLOW_Proposed.md", "utf8")).replace(/\r\n/g, "\n"));
-  // The approved startup clarification adds six words to Workflow 15.
-  assert.equal((workflow.match(/\S+/g) ?? []).length, 533);
+  const processingChange = JSON.parse(await readFile("test/fixtures/approvedSourceProcessingGuidance.json", "utf8"))[0];
+  const proposal = (await readFile("Docs/Corrections/WORKFLOW_Proposed.md", "utf8")).replace(/\r\n/g, "\n");
+  assert.equal(proposal.split(processingChange.before).length - 1, 1);
+  assert.equal(workflow, proposal.replace(processingChange.before, processingChange.after));
+  // Preserve the approved baseline and account only for the explicit processing amendment.
+  assert.equal((workflow.match(/\S+/g) ?? []).length,
+    533 + processingChange.after.split(/\s+/).length - processingChange.before.split(/\s+/).length);
   assert.match(workflow, /Once the user has added their own documents/);
   const steps = workflow.split("## Essential rules")[0]!;
   assert.match(steps, /embeds each source automatically[\s\S]*pending agent checks do not block it/);
   assert.match(steps, /If a source fails, report it and continue[\s\S]*without asking whether to proceed/);
   assert.match(steps, /Write before preparation finishes only on a direct request/);
   const rules = workflow.split("## Essential rules")[1]!;
-  assert.match(rules, /For every source-based task, including questions, wait[\s\S]*do not read or render the original to bypass it/);
+  assert.match(rules, /Wait for automatic processing and complete the approved visual processing before returning control to the user/);
+  assert.match(rules, /For every source-based task, including questions, do not read or render the original to bypass queued or running conversion or OCR/);
   assert.match(rules, /Source questions[\s\S]*editorlm-corpus/);
   assert.match(steps, /5\. \*\*Offer relevant specialized skills[\s\S]*installed capabilities[\s\S]*descriptions[\s\S]*6\. \*\*Agree on the document/);
   assert.doesNotMatch(steps, /medical\.il-disability|editorlm-medical-/);
   const draft = await read("skills/draft/SKILL.md");
   assert.match(draft, /## Find supporting material/);
-  assert.match(draft, /Apply Workflow step 4 and its Wait for conversion rule/);
+  assert.match(draft, /Apply Workflow step 4 and its Complete approved source processing rule/);
   for (const skill of ["plan", "medical-committee-argument"]) {
     const body = await read(`skills/${skill}/SKILL.md`);
     assert.match(body, /Load `editorlm-draft`/);

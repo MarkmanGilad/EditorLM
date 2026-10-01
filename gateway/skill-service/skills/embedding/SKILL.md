@@ -27,7 +27,7 @@ description: Check automatic whole-corpus embedding, resolve blocked indexing, a
 
 - If called by another skill, return to it before replying. Do not stop at an internal substep.
 - For direct embedding requests, report readiness and continue already selected work. Otherwise use Workflow steps 5–6 to choose the next output.
-- For sources awaiting conversion, follow Workflow’s Wait for conversion rule. Use `editorlm-source-processing` for remaining agent checks within their approved scope.
+- For sources awaiting conversion, follow Workflow’s Complete approved source processing rule. Use `editorlm-source-processing` for remaining agent checks within their approved scope.
 - If blocked, leave embedding pending. For insufficient allowance follow the waiting rule above; for other failures give only the recovery action supported by the result.
 - Never imply that a purchase is approved.
 - For retrieval questions, answer first. Choose the next action from remaining evidence needs or current document work.
