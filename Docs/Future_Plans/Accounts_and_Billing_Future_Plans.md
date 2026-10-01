@@ -26,7 +26,9 @@ The end-to-end checks the owner repeats against the deployed system are the stan
 
 ## 4. Track B — Payments (deferred to a later paid release)
 
-Deferred by the owner. Checkout stays disabled; there are no payment or subscription controls in the beta. Reuse the ledger, account service, administrator boundary and monitoring from the free beta; never add a second balance system or put a payment provider on the embedding hot path. Stripe is the planned integration, subject to seller/provider fit; a different provider requires an explicit decision.
+> **Superseded planning (2026-10-01):** general payments planning now lives in [`../Billing/00_Billing_General_Plan_HE.md`](../Billing/00_Billing_General_Plan_HE.md). The owner chose **Paddle** (merchant of record) as the payment provider, replacing the earlier Stripe assumption; Stripe does not support Israeli sellers directly.
+
+Deferred by the owner. Checkout stays disabled; there are no payment or subscription controls in the beta. Reuse the ledger, account service, administrator boundary and monitoring from the free beta; never add a second balance system or put a payment provider on the embedding hot path. Paddle is the chosen provider (owner decision 2026-10-01); see the Billing plan.
 
 ### Decisions already taken for the paid release
 

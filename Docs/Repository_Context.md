@@ -10,6 +10,7 @@ This is the navigation index for EditorLM's documentation. Update it in the same
 | `Docs/Project_Book_Hebrew/` | The complete Hebrew edition of the project book. | Mirrors all 12 chapters; update it in the same change as the English chapter. |
 | `Docs/Future_Plans/` | Unimplemented plans, deferred scope and open decisions. | Nothing here is committed work. When a plan is implemented, fold the result into the book and move the plan to `Docs/Archive/Future_Plans/`. |
 | `Docs/Corrections/` | Correction overview, bilingual Correction 11, Hebrew Corrections 13–17, and the separate proposed Workflow. | Completed plans, evidence and approved snapshots live in `Docs/Archive/Corrections/`; unresolved acceptance stays explicit in the overview. |
+| `Docs/Billing/` | Payments and money management: general plan (00), development order (01), non-development preparation (02), and stage 1–3 implementation/release plans (03–05). | Planning only; it consolidates the payments track of `Future_Plans/Accounts_and_Billing_Future_Plans.md` and the pre-payment items of `Future_Plans/Accounts_Operations_At_Scale.md`. Nothing is implemented. |
 | `Docs/Installation/` | Windows installer repairs, Hyper-V pilot/helpers, and [native macOS installer preparation](Installation/02_MacOS_Native_Installer.md), with remaining native acceptance. | Separate delivered behavior from open work; verified results go to Project Book chapters 8 and 11. |
 | `Docs/Archive/` | Every former planning, implementation, operations and release document, kept read-only by origin folder. | History only. Never implement from a document in this folder; the book supersedes it. |
 
@@ -57,6 +58,7 @@ Implementation evidence for the approved skill delivery/content replacement is t
 
 [Future plans index](Future_Plans/README.md) lists every document with its status. Nothing here is committed work.
 
+[SharePoint integration — initial ideas (Hebrew)](Future_Plans/SharePoint_Integration_Initial_Ideas_HE.md) records the initial discussion of case-number lookup, keeping a local synchronized EditorLM project as part of a SharePoint/Dynamics 365 case, selective source import, and sequential work across computers or users. It distinguishes the preferred direction from unresolved synchronization, authorization and portability questions; it is not an implementation plan or verified integration.
 
 | Document | Status |
 | --- | --- |
@@ -64,6 +66,12 @@ Implementation evidence for the approved skill delivery/content replacement is t
 | [macOS Feature Parity](Future_Plans/23_macOS_Feature_Parity.md) | Remaining macOS OCR/Word parity, signing and native acceptance; implemented core/provider preparation and publication is recorded in Project Book chapter 8. |
 | [Accounts and Billing — Future Plans](Future_Plans/Accounts_and_Billing_Future_Plans.md) | Hosted evaluation checklist, operational items, Track B payments, company accounts. |
 | [Single Active Computer per Account](Future_Plans/Single_Active_Computer_Per_Account.md) | Approved plan, not implemented. |
+| [Billing — general plan (Hebrew)](Billing/00_Billing_General_Plan_HE.md) | General billing plan: consolidated rules for website registration, Paddle payments, access, token consumption and expiry, annual prepayment, refunds, account closure, invitations and optional subscription pausing. Resolved decisions are integrated into the relevant sections; the former decision register is removed. Accounting approval and payment-provider verification remain launch gates. No implementation. |
+| [Billing — development order (Hebrew)](Billing/01_Development_Order_HE.md) | Nine billing development steps, including website registration and desktop handoff, trial expiry, sandbox payments, annual allocation recovery, refunds and paid-account closure. Dependencies and verification follow the consolidated general plan; public-signup acceptance is separate from paid launch and its external approvals. General order only; detailed preparation and stage 1–3 plans are linked below. First distribution is free trials after stage 3 acceptance, separately from paid launch. No implementation. |
+| [Billing — preparation without development (Hebrew)](Billing/02_Preparation_Without_Development_HE.md) | Operational and content preparation for free-trial distribution; separates signup/privacy/email readiness from later Paddle and accounting work. Not performed. |
+| [Billing — stage 1: plans and entitlements (Hebrew)](Billing/03_Stage_1_Plans_And_Entitlements_HE.md) | Implementation plan for tracks, versioned plans, manual assignment and separate core/capability authorization. Reuses existing services; no legacy migration. Not implemented. |
+| [Billing — stage 2: administrator management (Hebrew)](Billing/04_Stage_2_Admin_Management_HE.md) | Existing-admin-site extension for trial plans, assignments, extensions and audited account suspension, without payments. Not implemented. |
+| [Billing — stage 3: web trials and release (Hebrew)](Billing/05_Stage_3_Web_Trial_And_Release_HE.md) | Web signup and desktop handoff, invitations, repeat-trial prevention, allocation expiry and paired Windows/macOS acceptance for free-trial distribution. Checkout remains off. Not implemented. |
 | [Accounts — Operations at Scale](Future_Plans/Accounts_Operations_At_Scale.md) | Deferred operational machinery and its triggers. |
 | [Skills Improvement — Requires Review](Future_Plans/Skills_Improvement_Requires_Review.md) | Full skill/reference inventory, shortening and policy questions; verified corrections are separated into the approval document. |
 | `Future_Plans/AI_Tools_Data_Security_Plan.docx` | External Word document. |

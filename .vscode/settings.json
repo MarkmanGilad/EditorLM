@@ -21,5 +21,6 @@
     ".editorlm/templates/defaults/**": true,
     ".editorlm/law": true,
     ".editorlm/law/**": true
-  }
+  },
+  "dotnet.defaultSolution": ".test-runtime/auth-tools/go-mod/github.com/standard-webhooks/standard-webhooks/libraries@v0.0.0-20240303152453-e0e82adf1721/csharp/standardwebhooks.sln"
 }
