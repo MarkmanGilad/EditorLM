@@ -18,7 +18,7 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
-Latest local candidate: 2.6.29 removes model and reasoning defaults from project initialization, leaving these choices to the user and agent host. Workflow 1.0.40/catalog 181 also carry the approved automatic and visual source-processing continuation rule. Service deployment and installer publication are pending; the published installer set remains 2.6.15.
+Published client: 2.6.29 removes model and reasoning defaults from project initialization, leaving these choices to the user and agent host. The matched Windows/macOS/VSIX set is published privately and available directly under `release/`. At the owner's explicit request, publication proceeded on verified build/archive/hash evidence; authenticated project-catalog verification and native/live-agent acceptance were deferred to the owner. Workflow 1.0.40/catalog 181 are committed; the live service still reports catalog 180, so the approved processing-continuation amendment is not yet confirmed deployed.
 
 Correction 16 is implemented and verified locally, not released: display-only system-source markers and `userSources`, with identity assignment, reconciliation and readiness unchanged. Workflow 1.0.39/catalog 180 are prepared locally; client installers remain at the published version below. TypeScript compilation passed. The 245-test targeted run passed 243 tests; after fixing Python LF bytes and the updated workflow word count, all 105 tests in the three affected suites passed. The [approved plan and verification](../Corrections/16_Source_Origin_And_Startup_Guidance_Plan_HE.md) record commands and lifecycle coverage. No VSIX packaging, deployment or live-agent verification was performed for this change.
 
@@ -30,8 +30,8 @@ Earlier client 2.5.3/catalog 162 acceptance is recorded in [07 verification](../
 
 | Fact | Current evidence |
 | --- | --- |
-| Extension version | `package.json` = 2.6.29 (local candidate); published installer set remains 2.6.15 |
-| Managed skill catalog | Catalog 179, workflow 1.0.38, twelve cores and eight explicit references; changed guidance requires client 2.6.14 |
+| Extension version | `package.json` = 2.6.29; matched installer set published privately; native acceptance pending |
+| Managed skill catalog | Live catalog 180; catalog 181 / workflow 1.0.40 committed, deployment pending; client floor 2.6.14 |
 | Managed skills | `gateway/skill-service/skills/`: corpus, document-review, draft, embedding, evidence-assessment, evidence-packet, finalize, medical-committee-argument, medical-evidence-classification, plan, source-acquisition, source-processing |
 | MCP surface | `src/mcp/server.ts`: 25 `editorlm_*` tools plus `get_skill`, `get_skill_reference`, `get_project_workflow`, `semantic_search_sources`, and optional `search_impairment_schedule` — 30 with medical, 29 without |
 | Managed Python tools | 25 files under `resources/project-shell/tools/` |
@@ -835,4 +835,7 @@ No fresh native Windows/macOS installation or live-agent continuation was tested
 
 Project initialization no longer creates `.codex/config.toml` with a fixed model and reasoning level. Existing user-authored settings are preserved during initialization and workflow reset. The production audit found no equivalent model defaults for Claude Code or Copilot; the development guide now explicitly prohibits defaults for every agent host. Existing initialization and preservation tests were updated, and the removed Codex branch's literal exception was deleted. No existing user project was repaired or migrated; Osmo 19 and 20 were excluded at the owner's request.
 
-Verification: 1,046 tests passed, zero failed and four optional checks skipped (1,050 total); all six macOS packaging fixtures passed. Packaging and publication are in progress. The earlier 2.6.28 commit supplies the approved processing continuation rule in catalog 181; publishing the client alone does not deploy that server-side rule.
+Verification: 1,046 tests passed, zero failed and four optional checks skipped (1,050 total); all six macOS packaging fixtures passed. The matched Windows EXE/macOS ZIP/VSIX set passed archive verification, exact shared-VSIX comparison and byte comparison of all 176 compiled modules; the packaged initializer contains no model defaults. Evidence: `.test-runtime/no-model-defaults-2.6.29-package.log` and `.test-runtime/no-model-defaults-2.6.29-verification.json`. No fresh native Windows/macOS installation or live-agent model-switch/continuation check was performed. Service deployment and installer publication are pending. The earlier 2.6.28 commit supplies the approved processing continuation rule in catalog 181; publishing the client alone does not deploy that server-side rule.
+
+
+Publication: at the owner's explicit direction to publish now and leave live experimentation to them, `npm run upload:installers` published the matched 2.6.29 set in the private Downloads repository. `release/verified-2.6.29.json` records build/archive/hash verification and explicitly marks authenticated-catalog and native checks as unperformed; it does not assert the normal live-promotion gate passed. GitHub asset sizes and SHA-256 digests match all three local files. Installers are directly under `release/`; superseded 2.6.15, 2.6.26 and 2.6.28 installers, the superseded Copilot RTL 2.3.1 VSIX and duplicate 2.6.29 candidates were deleted. Required current component packages and historical verification records remain. Both CI workflows passed for `478d3fab`; the GitHub deployment controller remains intentionally disabled, with native Render auto-deployment responsible for publishing the managed service.

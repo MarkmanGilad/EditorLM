@@ -18,7 +18,7 @@ These routes depend on the capability contracts now included in the verified fre
 
 ## Current client compatibility
 
-Catalog 180 (Workflow 1.0.39) accompanies the 2.6.15 existing-project upgrade release and retains the 2.6.14 client floor. System-source classification is derived from managed identity, content hash and path; the client preserves these during upgrade without adding an origin field. Unchanged indexed passages remain usable regardless of their historical chunk size. Before promoting 2.6.15 installers, the automatic deployment from main must expose catalog 180 and pass the authenticated signed-catalog check. Existing signed capability packages remain immutable and are not re-signed for this release.
+Catalog 181 (Workflow 1.0.40) retains the 2.6.14 client floor and accompanies client 2.6.29. The approved source-processing rule requires waiting for automatic processing and completing approved visual processing before returning control; Draft 1.0.33 and Embedding 1.0.24 refer to this rule. Workflow bodies remain server-side: packaging a VSIX does not activate them. The native automatic deployment from `main` must expose catalog 181 before the new guidance is available. Existing signed capability packages remain immutable and are not re-signed for this release.
 
 ## Existing service
 
