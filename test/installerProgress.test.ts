@@ -87,7 +87,7 @@ test("native wizard subscribes to live output and shows a forward-only estimated
   assert.match(main, /"\/log",/);
   assert.match(main, /-OutFile \$ocrInstallerPath/);
   assert.match(main, /-OutFile \$archivePath/);
-  assert.match(main, /Publish-InstallerStatus -Message \$activationMessage -Waiting -WindowHandle/);
+  assert.match(main, /if \(\$state.state -eq 'waiting_for_trust'\)[\s\S]*?-Waiting/);
   assert.match(definition, /Install-Progress\.ps1.*DestDir: "\{tmp\}"/);
   assert.match(definition, /ExecAndLogOutput/);
   assert.match(definition, /@InstallerOutput/);
@@ -98,11 +98,11 @@ test("native wizard subscribes to live output and shows a forward-only estimated
   assert.match(definition, /finally\s*WizardForm\.FormStyle := fsNormal;/);
   assert.match(definition, /if \(S = 'EDITORLM_WAITING:1'\) and \(not WaitingForVsCode\) then\s*begin\s*WaitingForVsCode := True;\s*WizardForm\.FormStyle := fsNormal;/);
   assert.match(definition, /else if \(S = 'EDITORLM_WAITING:0'\) and WaitingForVsCode then\s*begin\s*WaitingForVsCode := False;\s*WizardForm\.FormStyle := fsStayOnTop;/);
-  assert.match(main, /if \(\$activationReceipt\.nonce -eq \$activationNonce -and \$activationReceipt\.activated -eq \$true\) \{\s*Publish-InstallerStatus -Message 'Finishing EditorLM installation'/);
+  assert.match(main, /if \(\(Test-EditorLmActivationTarget \$receipt\) -and \$receipt.activated -eq \$true\) \{\s*Publish-InstallerStatus -Message 'Finishing EditorLM installation'/);
   const logAction = definition.slice(definition.indexOf("procedure OpenInstallLog"), definition.indexOf("procedure InstallerOutput"));
   assert.ok(logAction.indexOf("fsNormal") < logAction.indexOf("ShellExec"), "Opening the log must release the installer's topmost state first");
   const progressAction = definition.slice(definition.indexOf("procedure InstallerOutput"), definition.indexOf("function InitializeSetup"));
-  assert.match(progressAction, /TrustNotice.Visible := True;[\s\S]*?ShowWindow\(WizardForm.Handle, SW_MINIMIZE\)/);
+  assert.match(progressAction, /if FocusedCodeWindow then ShowWindow\(WizardForm.Handle, SW_MINIMIZE\)/);
   assert.match(progressAction, /TrustNotice.Visible := False;\s*ShowWindow\(WizardForm.Handle, SW_RESTORE\)/);
   assert.match(progressAction, /WaitingForVsCode and \(not FocusedCodeWindow\)/);
   assert.match(progressAction, /FocusedCodeWindow := SetForegroundWindow\(FocusHandle\)/);

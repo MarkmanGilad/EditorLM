@@ -1,6 +1,15 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
+/** Existing EditorLM data belongs to the selected project, not to onboarding. */
+export async function hasExistingEditorLmProject(root: string): Promise<boolean> {
+  for (const marker of ["PROJECT_MAP.md", "PROJECT_SETTINGS.md", "state/capabilities.json", "state/source-registry.json"]) {
+    try { await fs.lstat(path.join(root, ".editorlm", marker)); return true; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  }
+  return false;
+}
+
 /** Validate a deliberate folder selection; never change existing contents. */
 export async function prepareSetupFolder(value: unknown, protectedPaths: string[], home: string, existingSelection = false): Promise<string> {
   if (typeof value !== "string" || !value.trim() || value.length > 1024 || /[\x00-\x1f]/.test(value)) throw Error("project_folder_invalid");

@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readdir, rm, symlink, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import test from "node:test";
-import { prepareSetupFolder } from "../src/project/setupFolder.js";
+import { prepareSetupFolder, hasExistingEditorLmProject } from "../src/project/setupFolder.js";
 
 test("explicit project folder creation accepts only empty local, non-protected locations", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-folder-test-"));
@@ -30,5 +30,22 @@ test("explicit project folder creation accepts only empty local, non-protected l
     await assert.rejects(prepareSetupFolder(join(linked, "new"), [protectedRoot], home), /invalid|protected/);
     assert.deepEqual(await readdir(protectedRoot), []);
     assert.deepEqual(await readdir(target), ["keep.txt"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("folder handoff recognizes EditorLM data without parsing or modifying it", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-existing-folder-"));
+  try {
+    assert.equal(await hasExistingEditorLmProject(root), false);
+    await writeFile(join(root, "AGENTS.md"), "An unrelated code project");
+    assert.equal(await hasExistingEditorLmProject(root), false);
+    for (const marker of ["PROJECT_MAP.md", "PROJECT_SETTINGS.md", "state/capabilities.json", "state/source-registry.json"]) {
+      const file = join(root, ".editorlm", marker);
+      await mkdir(join(file, ".."), { recursive: true });
+      await writeFile(file, "Existing data, even if damaged, must be preserved");
+      assert.equal(await hasExistingEditorLmProject(root), true);
+      await rm(file);
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });

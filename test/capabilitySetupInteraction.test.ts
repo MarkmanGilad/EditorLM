@@ -51,6 +51,37 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
     submit: () => listeners.submit({ preventDefault() {} }), receive: (data: unknown) => receive({ data }) };
 }
 
+test("folder handoff shows review without submitting or accepting; Back preserves all choices", () => {
+  for (const locale of ["en", "he"]) {
+    const page = render({ reviewToken: "render-1", ids: ["provider.codex", "provider.claude-code"], conversation: "Hebrew", artifact: "French" }, undefined, locale);
+    assert.equal(page.elements.get("choices")!.hidden, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(page.messages)), [{ action: "ready", reviewToken: "render-1" }]);
+    page.submit();
+    assert.equal(page.messages.length, 1);
+    page.receive({ confirmationId: "resolved-plan", summary: "Review selected packages" });
+    assert.equal(page.elements.get("confirm")!.hidden, false);
+    assert.equal(page.messages.length, 1);
+    page.elements.get("cancel")!.onclick!();
+    assert.equal(page.messages.at(-1).accepted, false);
+    page.receive({ state: "cancelled" });
+    assert.equal(page.elements.get("choices")!.hidden, false);
+    assert.deepEqual(page.inputs.map(input => input.checked), [true, true, false]);
+    assert.equal(page.elements.get("conversation")!.value, "Hebrew");
+    assert.equal(page.elements.get("artifact")!.value, "French");
+    page.submit();
+    assert.equal(page.messages.at(-1).action, "install");
+    assert.ok(!page.messages.some(message => message.accepted === true));
+  }
+});
+
+test("failed automatic review returns to editable choices without losing the selection", () => {
+  const page = render({ reviewToken: "render-1", ids: ["provider.codex"] });
+  page.receive({ reviewFailed: "Catalog unavailable" });
+  assert.equal(page.elements.get("choices")!.hidden, false);
+  assert.equal(page.elements.get("install")!.disabled, false);
+  assert.equal(page.inputs[0].checked, true);
+});
+
 test("settings Close dismisses the page without submitting choices or completing setup", () => {
   for (const locale of ["he", "en"]) {
     const page = render({ maintenance: true, revision: "settings", ids: ["provider.codex"] }, undefined, locale);

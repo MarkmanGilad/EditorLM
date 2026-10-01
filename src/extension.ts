@@ -32,6 +32,7 @@ import {
   readPendingInstallerActivationRequest,
   removePendingInstallerActivationRequest,
   writeInstallerActivationReceipt,
+  writeInstallerActivationState,
 } from "./integrations/installerActivation.js";
 import {
   migrateProjectMapName,
@@ -63,13 +64,13 @@ import { accountPageHtml } from "./ui/accountPage.js";
 import { attachAccountUsage, isUsageStoragePath, startUsageBackground } from "./usage/usageService.js";
 import { SignInFormController } from "./ui/signInForm.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
-import { installationProfileSetting, chatSettingOwnerKey, initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "./ui/copilotDefault.js";
+import { installationProfileSetting, isEditorLmOwnedProfile, chatSettingOwnerKey, initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "./ui/copilotDefault.js";
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
 import { localEmbeddingBridge, startEditorLmBridge } from "./integrations/editorLmBridge.js";
 import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
 import { waitForInstallerTrust } from "./ui/installerTrust.js";
-import { openCapabilitySetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup, hasIncompleteCapabilitySetup } from "./integrations/capabilityIntegration.js";
+import { openCapabilitySetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup, hasIncompleteCapabilitySetup, consumeExistingProjectHandoff } from "./integrations/capabilityIntegration.js";
 import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js";
 import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
 import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
@@ -164,7 +165,7 @@ export function activate(context: vscode.ExtensionContext): void {
     provider.refresh();
   }));
   context.subscriptions.push(accountService, accountService.onDidChangeAccount(() => provider.refresh()));
-  const installerActivationPromise = handlePendingInstallerActivation(accountService, provider, mcpRegistrationPromise);
+  const installerActivationPromise = handlePendingInstallerActivation(accountService, provider, mcpRegistrationPromise, context);
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.myAccount", async () => {
     const locale = getInterfaceLocale();
     try {
@@ -504,9 +505,20 @@ export function activate(context: vscode.ExtensionContext): void {
   // A saved setup (chosen before the project folder opened) resumes only when
   // its preconditions hold. A new folder's Trust prompt or a pending account
   // refresh must not strand it: retry when those change, never install silently.
+  let setupTrustNoticeShown = false;
   const resumePendingSetup = async (): Promise<SetupResumeResult> => {
     if (!getWorkspaceRoot() || !await projectMigrationReady(getWorkspaceRoot()!.fsPath)) return "none";
-    if (!vscode.workspace.isTrusted || await accountService.state() !== "active" || !await hasUsageConsent()) return "blocked";
+    if (await accountService.state() !== "active" || !await hasUsageConsent()) return "blocked";
+    if (!vscode.workspace.isTrusted) {
+      if (!setupTrustNoticeShown && await hasPendingCapabilitySetup(context, accountService)) {
+        setupTrustNoticeShown = true;
+        const he = getInterfaceLocale() === "he";
+        const action = he ? "ניהול אמון" : "Manage Trust";
+        void vscode.window.showInformationMessage(he ? "כדי להמשיך בהתקנה, אשר אמון בתיקייה" : "To continue setup, trust this project folder.", action)
+          .then(choice => { if (choice === action && !vscode.workspace.isTrusted) void vscode.commands.executeCommand("workbench.trust.manage"); });
+      }
+      return "blocked";
+    }
     const registry = (await bridgePromise).registryPath;
     if (!await hasPendingCapabilitySetup(context, accountService) && !await hasIncompleteCapabilitySetup(context, accountService, registry)) return "none";
     await openCapabilitySetup(context, accountService, registry, openEditorLmProjectFolder);
@@ -522,7 +534,17 @@ export function activate(context: vscode.ExtensionContext): void {
     void (async () => {
       // Installer Trust owns the foreground until native approval; startup setup must wait.
       await installerActivationPromise;
+      const existingProjectHandoff = await consumeExistingProjectHandoff(context, accountService);
       if (await showProjectUpgradeIfNeeded(provider)) return;
+      if (existingProjectHandoff) {
+        await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
+        await vscode.commands.executeCommand("editorlm.home.focus");
+        provider.refresh();
+        void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
+          ? "זה פרויקט קיים. ההגדרות שלו נשמרו."
+          : "This is an existing project. Its settings have been preserved.");
+        return;
+      }
       if (await setupResume.start() === "opened") return;
       await openWelcomeIfNeeded(accountService, provider);
     })().catch(error => void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())));
@@ -539,11 +561,23 @@ async function handlePendingInstallerActivation(
   accountService: EditorLmAccountService,
   provider: EditorLmPanelProvider,
   mcpRegistrationPromise: Promise<void>,
+  context: vscode.ExtensionContext,
 ): Promise<void> {
   try {
-    const installerActivation = await readPendingInstallerActivationRequest();
+    const profileId = vscode.workspace.getConfiguration().inspect<string>(installationProfileSetting)?.globalValue;
+    const sharedSettings = vscode.workspace.getConfiguration("workbench.settings").get<string[]>("applyToAllProfiles", []);
+    const ownedProfile = await isEditorLmOwnedProfile(context.globalStorageUri.fsPath,
+      Array.isArray(sharedSettings) ? sharedSettings.filter(key => key === installationProfileSetting) : [installationProfileSetting], profileId);
+    const installerActivation = await readPendingInstallerActivationRequest(undefined, undefined, {
+      version: context.extension.packageJSON.version,
+      profileStoragePath: context.globalStorageUri.fsPath,
+      profileId: ownedProfile ? profileId! : "",
+      hasWorkspace: Boolean(vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile),
+    });
     if (!installerActivation) return;
+    await writeInstallerActivationState(installerActivation, vscode.workspace.isTrusted ? "activating" : "waiting_for_trust");
     await waitForInstallerTrust();
+    await writeInstallerActivationState(installerActivation, "activating");
     await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
     await vscode.commands.executeCommand("editorlm.home.focus");
     await mcpRegistrationPromise;

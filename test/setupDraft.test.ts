@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject } from "../src/capabilities/setupDraft.js";
+import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, canReviewPendingSetup } from "../src/capabilities/setupDraft.js";
+import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 import { resolve } from "node:path";
 
 test("pre-project capability choices are account-bound, validated and expire", () => {
@@ -27,4 +28,17 @@ test("folder handoff keeps languages and agents bound to the selected folder, no
   assert.equal(pendingSetupMatchesProject(reloaded, undefined), false);
   if (process.platform === "win32") assert.equal(pendingSetupMatchesProject(reloaded, project.toUpperCase()), true);
   assert.equal(readPendingCapabilitySetup({ ...draft, targetProject: "relative" }, "account-1", 2_000), undefined);
+});
+
+test("automatic review requires an explicit target, first-run state and available platform selections", () => {
+  const project = resolve("review-folder");
+  const draft = createPendingCapabilitySetup({ accountSubject: "a", locale: "he", targetProject: project,
+    ids: ["provider.github-copilot"], hosts: ["github-copilot"], conversation: "Hebrew", artifact: "English" });
+  const catalog = [{ id: "provider.github-copilot" }] as CapabilityRelease[];
+  assert.equal(canReviewPendingSetup(draft, project, true, catalog, "win32"), true);
+  assert.equal(canReviewPendingSetup({ ...draft, targetProject: undefined }, project, true, catalog), false);
+  assert.equal(canReviewPendingSetup(draft, resolve("other-folder"), true, catalog), false);
+  assert.equal(canReviewPendingSetup(draft, project, false, catalog), false);
+  assert.throws(() => canReviewPendingSetup(draft, project, true, []), /capability_setup_selection_unavailable/);
+  assert.throws(() => canReviewPendingSetup(draft, project, true, catalog, "darwin"), /capability_setup_selection_unavailable/);
 });

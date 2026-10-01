@@ -2016,7 +2016,7 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installer, /Invoke-VsCodeCliCapture \$CodeCommand @\("--profile", \$editorLmProfile, "--list-extensions"\)/);
   assert.match(installer, /Start-EditorLmWindow \$CodeCommand/);
   assert.match(installer, /Ensure-EditorLmProfile \$codeCommand/);
-  assert.match(installer, /function Set-WelcomeContent/);
+  assert.doesNotMatch(installer, /Set-WelcomeContent|WELCOME\.md|welcomeFilePath/);
   assert.doesNotMatch(installer, /ShowWindowAsync|StartContinuousHide|Close-EditorLmBootstrapWindow/);
   assert.match(installer, /function Install-ProfileExtension/);
   assert.match(installer, /\[switch\]\$Force/);
@@ -2136,8 +2136,8 @@ test("the canonical Windows installer opens one setup window and installs the ad
   assert.match(installerDefinition, /Allow EditorLM local tools/);
   assert.match(installerDefinition, /Follow progress in this installer\. VS Code opens in the background/);
   assert.match(installerDefinition, /When setup asks you to continue in VS Code, review any Restricted Mode \/ Trust prompt/);
-  assert.match(installer, /If VS Code asks for permission/);
-  assert.match(installer, /Approve only if you trust this EditorLM setup folder/);
+  assert.match(installer, /waiting_for_trust/);
+  assert.doesNotMatch(installer, /security\.workspace\.trust\.emptyWindow/);
   assert.doesNotMatch(installer, /[^\x00-\x7F]/);
   assert.doesNotMatch(installerDefinition, /SingleWindowPrototype|Install-EditorLM-SingleWindow/);
   const postInstallBody = installerDefinition.slice(installerDefinition.indexOf("procedure CurStepChanged"));
@@ -2167,10 +2167,10 @@ test("the canonical Windows installer verifies activation and keeps Workspace Tr
   assert.doesNotMatch(installer, /--open-url|\$activationUri/);
   assert.match(installer, /EditorLM-extension-activation-\$activationNonce\.json/);
   assert.match(installer, /AddMinutes\(10\)/);
-  assert.match(installer, /did not confirm activation in the open window within 10 minutes/);
+  assert.match(installer, /activation did not finish within 10 minutes/);
   assert.doesNotMatch(installer, /Start-Sleep -Seconds 2/);
   assert.doesNotMatch(installer, /security\.workspace\.trust\.enabled/);
-  assert.match(extension, /readPendingInstallerActivationRequest\(\)/);
+  assert.match(extension, /readPendingInstallerActivationRequest\(undefined, undefined,/);
   assert.match(extension, /removePendingInstallerActivationRequest\(\)/);
   assert.match(extension, /closeInstallerTabs\(\)/);
   assert.match(extension, /accountState !== "active"/);

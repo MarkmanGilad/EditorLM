@@ -4,6 +4,7 @@ import type { CapabilitySetupSelection } from "../capabilities/manager.js";
 import { capabilityLabel, type CapabilityRelease } from "../capabilities/contracts.js";
 
 const messages: Record<string, [string, string]> = {
+  capability_setup_selection_unavailable: ["Some saved choices are no longer available. Review your choices and continue.", "חלק מהבחירות השמורות אינן זמינות כעת. בדוק את הבחירות והמשך."],
   capability_dependency_conflict: ["The requested package versions are incompatible. Contact EditorLM support to resolve package compatibility before retrying.", "גרסאות החבילות המבוקשות אינן תואמות זו לזו. יש לפנות לתמיכת EditorLM להסדרת התאימות לפני ניסיון נוסף."],
   copilot_mcp_provider_unavailable: ["This VS Code version cannot register the EditorLM Copilot server. Update VS Code or choose another assistant.", "גרסת VS Code הזו אינה יכולה לרשום את שרת EditorLM עבור Copilot. עדכן את VS Code או בחר סוכן אחר."],
   copilot_unavailable: ["GitHub Copilot needs setup in this VS Code profile. Choose Set up Copilot to open the built-in setup and sign in if prompted. Other selected assistants continue installing. VS Code controls availability and organizational policy.", "GitHub Copilot דורש הגדרה בפרופיל VS Code הזה. בחר ״הגדר את Copilot״ והתחבר אם תתבקש. התקנת הסוכנים האחרים ממשיכה."],

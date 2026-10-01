@@ -82,7 +82,8 @@ test("installer prepares runtimes before opening the profile and skips Microsoft
   assert.ok(startup.indexOf('Install-EditorLmPdfRenderer') < startup.indexOf('Ensure-EditorLmProfile $codeCommand'));
   assert.match(source, /"--skip-welcome", "--skip-release-notes"/);
   const waiting = source.slice(source.indexOf('function Wait-EditorLmActivation'), source.indexOf('function Remove-LegacyProfileExtension'));
-  assert.ok(waiting.indexOf('Get-Process -Name Code') > waiting.indexOf('while ([DateTime]::UtcNow'));
+  assert.doesNotMatch(waiting, /Get-Process -Name Code|MainWindowTitle/);
+  assert.match(waiting, /Test-EditorLmActivationTarget/);
 });
 
 

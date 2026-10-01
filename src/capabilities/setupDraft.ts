@@ -1,6 +1,6 @@
-import { agentHosts, agentHostIds, isAgentHostList } from "../core/agentHosts.js";
+import { agentHosts, agentHostIds, isAgentHostList, hostAvailableOnPlatform } from "../core/agentHosts.js";
 import { projectLanguage } from "../core/languages.js";
-import { isCapabilityId, requireContract } from "./contracts.js";
+import { isCapabilityId, requireContract, type CapabilityRelease } from "./contracts.js";
 import type { AgentHost } from "./projectState.js";
 import { isAbsolute, resolve } from "node:path";
 
@@ -44,4 +44,13 @@ export function readPendingCapabilitySetup(value: unknown, accountSubject: strin
 export function pendingSetupMatchesProject(draft: PendingCapabilitySetup, project: string | undefined): boolean {
   const key = (value: string) => process.platform === "win32" ? resolve(value).toLowerCase() : resolve(value);
   return draft.targetProject === undefined || project !== undefined && key(draft.targetProject) === key(project);
+}
+
+/** Only a current, explicitly targeted first-run draft can skip the choices page. */
+export function canReviewPendingSetup(draft: PendingCapabilitySetup | undefined, project: string | undefined,
+  firstRun: boolean, catalog: CapabilityRelease[], platform = process.platform): boolean {
+  if (!draft || !firstRun || !draft.targetProject || !pendingSetupMatchesProject(draft, project)) return false;
+  requireContract(draft.ids.every(id => catalog.some(release => release.id === id))
+    && draft.hosts.every(host => hostAvailableOnPlatform(host, platform)), "capability_setup_selection_unavailable");
+  return true;
 }

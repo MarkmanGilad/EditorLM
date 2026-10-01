@@ -131,8 +131,7 @@ begin
     ProgressWarning.Font.Color := $00CC7A00;
     ProgressWarning.Font.Style := [fsBold];
     TrustNotice.Visible := True;
-    { Foreground activation can be refused by Windows. Never cover Trust. }
-    ShowWindow(WizardForm.Handle, SW_MINIMIZE);
+    { No guessed window handle: keep manual switching and the log accessible. }
   end
   else if (S = 'EDITORLM_WAITING:0') and WaitingForVsCode then
   begin
@@ -151,6 +150,7 @@ begin
     begin
       ShowWindow(FocusHandle, SW_RESTORE);
       FocusedCodeWindow := SetForegroundWindow(FocusHandle);
+      if FocusedCodeWindow then ShowWindow(WizardForm.Handle, SW_MINIMIZE);
     end;
   end;
   WizardForm.Refresh;
@@ -215,7 +215,7 @@ begin
   TrustInstruction.Font.Size := 16;
   TrustInstruction.Font.Style := [fsBold];
   TrustInstruction.Font.Color := $00402B08;
-  TrustInstruction.Caption := 'Click Restricted Mode in VS Code' + #13#10 + 'Then choose Trust and confirm';
+  TrustInstruction.Caption := 'Switch to the EditorLM setup window' + #13#10 + 'Follow the instructions shown above';
   OpenLogButton := TNewButton.Create(WizardForm);
   OpenLogButton.Parent := WizardForm.InstallingPage;
   OpenLogButton.Left := ProgressDetail.Left;

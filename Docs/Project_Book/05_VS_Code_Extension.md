@@ -521,3 +521,11 @@ Every file under `src/` appears exactly once (148 TypeScript files, including th
 copilotMcpProvider.ts implements the native MCP definition provider, selection/consent/trust checks and lifecycle cleanup. Copilot is initially selected only for a new Windows setup; changing user/policy settings or copying credentials is not part of setup. Native acceptance remains outstanding.
 
 [Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).
+
+### Single setup review
+
+A current account-bound draft targeted at the newly opened local project goes directly to the resolved confirmation after native Trust and usage consent. The choices page appears once before folder selection. The existing `installSetup` / `setSetupConfirmation` transaction handles review; the webview ready token starts preparation once, never acceptance. Back preserves choices, draft expiry after two hours returns to choices, and unavailable selections require review. The draft is cleared only after explicit approval. Saved unapproved operations resume their existing confirmation; approved or partial operations retain their normal recovery path. An untrusted project shows a short Manage Trust action once and resumes on the existing native Trust listener.
+
+Windows activation requests use schema 2, binding a fresh nonce to the installed version and the shared extension-storage root plus the independently configured EditorLM profile id in an empty window. Other profiles and project windows leave the request untouched. State reports distinguish `activating` from `waiting_for_trust`; native `workspace.isTrusted` remains authoritative. The macOS schema-1 handshake and installer launch remain unchanged.
+
+Selecting an existing EditorLM project from onboarding clears the new choices before opening it. An account/folder-bound one-time handoff notice preserves the existing settings and avoids a second setup form. Startup consumes that notice (or a matching saved draft) before the existing upgrade gate: a current project shows the preserved-settings notice; a project needing upgrade/recovery keeps only that existing route. Ordinary folder opening without a handoff and explicit Settings remain unchanged. No project-format adapters or upgrade behavior are added.

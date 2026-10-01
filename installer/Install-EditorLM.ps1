@@ -58,11 +58,14 @@ $tesseractLanguageHashes = @{
 }
 $tesseractLanguageDataCommit = "87416418657359cb625c412a48b6e1d6d41c29bd"
 $tesseractLanguageDataUrl = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/$tesseractLanguageDataCommit"
-$welcomeFilePath = Join-Path $env:LOCALAPPDATA "EditorLM\WELCOME.md"
 $editorLmWindowOpenedThisRun = $false
 $activationRequestPath = Join-Path $env:TEMP "EditorLM-extension-activation-request.json"
 $activationNonce = $null
 $activationReceiptPath = $null
+$activationStatePath = $null
+$activationVersion = $null
+$activationProfileStoragePath = $null
+$activationProfileId = $null
 
 function Find-BootstrapPython {
   $candidates = @(
@@ -79,45 +82,6 @@ function Find-BootstrapPython {
     }
   }
   return $null
-}
-
-function Set-WelcomeContent([string[]]$CompletedSteps, [string]$CurrentStep, [string[]]$PendingSteps) {
-  if ($CurrentStep) { Publish-InstallerStatus -Message $CurrentStep }
-  $lines = @("# Setting up EditorLM", "")
-  if ($CurrentStep) {
-    $lines += "## If VS Code asks for permission"
-    $lines += ""
-    $lines += "> If you see **Restricted Mode**, click it and review the **Trust** prompt. Approve only if you trust this EditorLM setup folder."
-    $lines += "> EditorLM needs this approval before it can open."
-  } else {
-    $lines += "Installation is complete. Continue in the EditorLM welcome page."
-  }
-  $lines += ""
-  foreach ($step in $CompletedSteps) {
-    $lines += "- [x] $step"
-  }
-  if ($CurrentStep) {
-    $lines += "- [ ] $CurrentStep (in progress...)"
-  }
-  foreach ($step in $PendingSteps) {
-    $lines += "- [ ] $step"
-  }
-  New-Item -ItemType Directory -Path (Split-Path -Parent $welcomeFilePath) -Force | Out-Null
-  Set-Content -LiteralPath $welcomeFilePath -Value ($lines -join "`r`n") -Encoding utf8
-}
-
-function Set-WelcomeFailure([string]$FailedStep, [string]$ErrorMessage) {
-  $lines = @(
-    "# EditorLM setup did not finish",
-    "",
-    "Setup stopped during: **$FailedStep**",
-    "",
-    $ErrorMessage,
-    "",
-    "You can close this window and run the installer again."
-  )
-  New-Item -ItemType Directory -Path (Split-Path -Parent $welcomeFilePath) -Force | Out-Null
-  Set-Content -LiteralPath $welcomeFilePath -Value ($lines -join "`r`n") -Encoding utf8
 }
 
 function Install-EditorLmNodeRuntime {
@@ -475,7 +439,7 @@ function Prepare-CopilotRtl([string]$CodeCommand) {
 function Start-EditorLmWindow([string]$CodeCommand, [switch]$Background) {
   $installation = Resolve-VsCodeInstallation $CodeCommand
   $windowStyle = if ($Background) { "Minimized" } else { "Normal" }
-  Start-Process -FilePath $installation.Executable -WindowStyle $windowStyle -ArgumentList "--profile", $editorLmProfile, "--skip-welcome", "--skip-release-notes", "--new-window", "`"$welcomeFilePath`""
+  Start-Process -FilePath $installation.Executable -WindowStyle $windowStyle -ArgumentList "--profile", $editorLmProfile, "--skip-welcome", "--skip-release-notes", "--new-window"
 }
 
 function Test-EditorLmProfile([string]$CodeCommand) {
@@ -650,16 +614,35 @@ function Assert-ProfileExtensionVersion([string]$CodeCommand, [string]$Extension
   }
 }
 
+function Get-EditorLmProfileStoragePath([string]$CodeCommand) {
+  $installation = Resolve-VsCodeInstallation $CodeCommand
+  $portableRoot = Join-Path (Split-Path -Parent $installation.Executable) 'data'
+  $userRoot = if (Test-Path -LiteralPath $portableRoot) { Join-Path $portableRoot 'user-data\User' } else { Join-Path $env:APPDATA 'Code\User' }
+  $registry = Get-Content -Raw -LiteralPath (Join-Path $userRoot 'globalStorage\storage.json') | ConvertFrom-Json
+  $profiles = @($registry.userDataProfiles | Where-Object { $_.name -eq $editorLmProfile })
+  if ($profiles.Count -ne 1 -or $profiles[0].location -notmatch '^[a-zA-Z0-9_-]+$') {
+    throw 'Could not identify the EditorLM profile for activation. Reopen VS Code and retry.'
+  }
+  # VS Code shares extension file storage across profiles; profile identity is
+  # the independent profile's installationProfileId, checked by the extension.
+  $script:activationProfileId = $profiles[0].location
+  return Join-Path $userRoot 'globalStorage\editorlm.editorlm'
+}
+
 function Initialize-EditorLmActivationRequest {
   $script:activationNonce = [Guid]::NewGuid().ToString()
   $script:activationReceiptPath = Join-Path $env:TEMP "EditorLM-extension-activation-$activationNonce.json"
+  $script:activationStatePath = Join-Path $env:TEMP "EditorLM-extension-activation-$activationNonce.state.json"
+  $script:activationVersion = $vsixFiles[0].BaseName -replace '^editorlm-', ''
+  $script:activationProfileStoragePath = Get-EditorLmProfileStoragePath $codeCommand
   Remove-Item -LiteralPath $activationRequestPath -Force -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath $activationReceiptPath -Force -ErrorAction SilentlyContinue
-
   $request = @{
-    schemaVersion = 1
+    schemaVersion = 2
     nonce = $activationNonce
     createdAt = [DateTime]::UtcNow.ToString("o")
+    expectedVersion = $activationVersion
+    profileStoragePath = $activationProfileStoragePath
+    profileId = $activationProfileId
   } | ConvertTo-Json
   $encoding = New-Object System.Text.UTF8Encoding($false)
   $stream = New-Object System.IO.FileStream($activationRequestPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
@@ -675,45 +658,54 @@ function Initialize-EditorLmActivationRequest {
 
 function Clear-EditorLmActivationRequest {
   Remove-Item -LiteralPath $activationRequestPath -Force -ErrorAction SilentlyContinue
-  if ($activationReceiptPath) {
-    Remove-Item -LiteralPath $activationReceiptPath -Force -ErrorAction SilentlyContinue
-  }
+  if ($activationReceiptPath) { Remove-Item -LiteralPath $activationReceiptPath -Force -ErrorAction SilentlyContinue }
+  if ($activationStatePath) { Remove-Item -LiteralPath $activationStatePath -Force -ErrorAction SilentlyContinue }
+}
+
+function Test-EditorLmActivationTarget($Value) {
+  return $Value.schemaVersion -eq 2 -and $Value.nonce -eq $activationNonce -and
+    $Value.version -eq $activationVersion -and $Value.profileStoragePath -eq $activationProfileStoragePath -and $Value.profileId -eq $activationProfileId
 }
 
 function Wait-EditorLmActivation {
-  if (-not $activationNonce -or -not $activationReceiptPath) {
-    throw "The EditorLM activation request was not initialized."
-  }
-
+  if (-not $activationNonce -or -not $activationReceiptPath) { throw 'The EditorLM activation request was not initialized.' }
   try {
-    $activationMessage = 'ACTION REQUIRED: In VS Code, click Restricted Mode, choose Trust, and confirm.'
-    $codeExecutable = (Resolve-VsCodeInstallation $codeCommand).Executable
-    Publish-InstallerStatus -Message $activationMessage -Waiting
+    $lastState = ''
+    Publish-InstallerStatus -Message 'Activating EditorLM. Switch to the EditorLM setup window in VS Code to continue.'
     $activationDeadline = [DateTime]::UtcNow.AddMinutes(10)
     while ([DateTime]::UtcNow -lt $activationDeadline) {
       if (Test-Path -LiteralPath $activationReceiptPath -PathType Leaf) {
         try {
-          $activationReceipt = Get-Content -Raw -LiteralPath $activationReceiptPath | ConvertFrom-Json
-          if ($activationReceipt.nonce -eq $activationNonce -and $activationReceipt.activated -eq $true) {
+          $receipt = Get-Content -Raw -LiteralPath $activationReceiptPath | ConvertFrom-Json
+          if ((Test-EditorLmActivationTarget $receipt) -and $receipt.activated -eq $true) {
             Publish-InstallerStatus -Message 'Finishing EditorLM installation'
             return
           }
-        } catch {
-          # The extension may still be completing the small receipt write.
+        } catch { # Retry a partial receipt write.
         }
       }
-      $approvalWindow = Get-Process -Name Code -ErrorAction SilentlyContinue | Where-Object {
-        $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'WELCOME\.md|EditorLM' -and $_.Path -eq $codeExecutable
-      } | Select-Object -First 1
-      if ($approvalWindow) {
-        Publish-InstallerStatus -Message $activationMessage -Waiting -WindowHandle $approvalWindow.MainWindowHandle.ToInt64()
+      if (Test-Path -LiteralPath $activationStatePath -PathType Leaf) {
+        try {
+          $state = Get-Content -Raw -LiteralPath $activationStatePath | ConvertFrom-Json
+          $updated = [DateTime]::Parse($state.updatedAt).ToUniversalTime()
+          if ((Test-EditorLmActivationTarget $state) -and $updated -le [DateTime]::UtcNow.AddMinutes(1) -and
+              $updated -ge [DateTime]::UtcNow.AddMinutes(-15) -and $state.state -ne $lastState) {
+            if ($state.state -eq 'waiting_for_trust') {
+              Publish-InstallerStatus -Message 'ACTION REQUIRED: Switch to the EditorLM setup window in VS Code. Open Restricted Mode, choose Trust, and confirm.' -Waiting
+            } elseif ($state.state -eq 'activating') {
+              Publish-InstallerStatus -Message 'Activating EditorLM'
+            }
+            $lastState = $state.state
+          }
+        } catch { # Retry a partial state write.
+        }
       }
+      # A title containing EditorLM also matches the development window. Without
+      # a uniquely bound native handle, keep the wizard accessible for manual switching.
       Start-Sleep -Milliseconds 200
     }
-    throw "EditorLM was installed, but its extension did not confirm activation in the open window within 10 minutes. If VS Code shows Restricted Mode, click it and approve Trust before retrying."
-  } finally {
-    Clear-EditorLmActivationRequest
-  }
+    throw 'EditorLM was installed, but activation did not finish within 10 minutes. Switch to the EditorLM setup window in VS Code and check its instructions and the installation log.'
+  } finally { Clear-EditorLmActivationRequest }
 }
 
 function Remove-LegacyProfileExtension([string]$CodeCommand, [string]$Extension) {
@@ -768,12 +760,7 @@ $codeCommand = $null
 $currentStepName = "Preparing your EditorLM workspace"
 try {
   Set-InstallerStep 1 13 'Preparing VS Code'
-  Set-WelcomeContent -CompletedSteps @() -CurrentStep $currentStepName -PendingSteps @(
-    "Preparing local processing tools (Python, OCR)",
-    "Installing supporting extensions",
-    "Installing EditorLM extensions",
-    "Opening EditorLM"
-  )
+  Publish-InstallerStatus -Message $currentStepName
 
   $codeCommand = Find-CodeCommand
   if (-not $codeCommand) {
@@ -798,11 +785,7 @@ try {
   }
 
   $currentStepName = "Preparing local processing tools (Python, OCR)"
-  Set-WelcomeContent -CompletedSteps @("Preparing your EditorLM workspace") -CurrentStep $currentStepName -PendingSteps @(
-    "Installing supporting extensions",
-    "Installing EditorLM extensions",
-    "Opening EditorLM"
-  )
+  Publish-InstallerStatus -Message $currentStepName
 
   Set-InstallerStep 2 13 'Preparing Python and document libraries'
   Install-EditorLmPythonRuntime
@@ -829,10 +812,7 @@ try {
 
 
   $currentStepName = "Installing supporting extensions"
-  Set-WelcomeContent -CompletedSteps @(
-    "Preparing your EditorLM workspace",
-    "Preparing local processing tools (Python, OCR)"
-  ) -CurrentStep $currentStepName -PendingSteps @("Installing EditorLM extensions", "Opening EditorLM")
+  Publish-InstallerStatus -Message $currentStepName
 
   Set-InstallerStep 8 13 'Installing Print, chat RTL and email viewer'
   foreach ($dependency in @(
@@ -862,11 +842,7 @@ try {
   Remove-LegacyProfileExtension $codeCommand "imfing.office-viewer-vscode"
 
   $currentStepName = "Installing EditorLM extensions"
-  Set-WelcomeContent -CompletedSteps @(
-    "Preparing your EditorLM workspace",
-    "Preparing local processing tools (Python, OCR)",
-    "Installing supporting extensions"
-  ) -CurrentStep $currentStepName -PendingSteps @("Opening EditorLM")
+  Publish-InstallerStatus -Message $currentStepName
 
   Set-InstallerStep 11 13 'Installing EditorLM'
   Initialize-EditorLmActivationRequest
@@ -888,14 +864,9 @@ try {
     }
   }
 
-  Set-InstallerStep 13 13 'Opening EditorLM and waiting for approval'
+  Set-InstallerStep 13 13 'Activating EditorLM'
   $currentStepName = "Opening EditorLM"
-  Set-WelcomeContent -CompletedSteps @(
-    "Preparing your EditorLM workspace",
-    "Preparing local processing tools (Python, OCR)",
-    "Installing supporting extensions",
-    "Installing EditorLM extensions"
-  ) -CurrentStep $currentStepName -PendingSteps @()
+  Publish-InstallerStatus -Message $currentStepName
   if (-not $editorLmWindowOpenedThisRun) {
     Write-Host "Opening the EditorLM window..."
     Start-EditorLmWindow $codeCommand
@@ -903,18 +874,12 @@ try {
   }
   Wait-EditorLmActivation
 
-  Set-WelcomeContent -CompletedSteps @(
-    "Preparing your EditorLM workspace",
-    "Preparing local processing tools (Python, OCR)",
-    "Installing supporting extensions",
-    "Installing EditorLM extensions",
-    "Opening EditorLM"
-  ) -CurrentStep $null -PendingSteps @()
+  Publish-InstallerStatus -Message "Installation complete. Switch to the EditorLM setup window in VS Code to continue."
 
   Write-Host "EditorLM is installed and active in the '$editorLmProfile' VS Code profile."
 } catch {
   Clear-EditorLmActivationRequest
-  Set-WelcomeFailure -FailedStep $currentStepName -ErrorMessage $_.Exception.Message
+  Publish-InstallerStatus -Message "Setup stopped during ${currentStepName}: $($_.Exception.Message)"
   if (-not $editorLmWindowOpenedThisRun -and $codeCommand) {
     Start-EditorLmWindow $codeCommand
   }

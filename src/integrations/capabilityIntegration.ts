@@ -1,4 +1,5 @@
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
+import { hasExistingEditorLmProject } from "../project/setupFolder.js";
 import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
@@ -9,9 +10,10 @@ import { agentHosts, agentHostIds, hostExtensionIds, hostFromProviderId, isAgent
 import * as vscode from "vscode";
 import { registerMedicalSource } from "../capabilities/medicalSource.js";
 import * as fs from "node:fs/promises";
-import { join } from "node:path";
+import { join, isAbsolute } from "node:path";
 import { getInterfaceLocale, setInterfaceLocale } from "../ui/interfaceLocale.js";
 import { readSetupProgress } from "../capabilities/setupProgress.js";
+import type { CapabilityOperation } from "../capabilities/manager.js";
 import { CapabilityService } from "../capabilities/service.js";
 import { readBuildTrust } from "../capabilities/trust.js";
 import { CapabilityGatewayClient } from "../gateway/capabilityGatewayClient.js";
@@ -40,11 +42,12 @@ import { verifyInstalledHostSetup } from "./mcpSetupCheck.js";
 import { homedir } from "node:os";
 import { accessTokenSubject } from "../gateway/accountIdentity.js";
 import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../capabilities/setupDefaults.js";
-import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
+import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, canReviewPendingSetup, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
 import { installationStep, installationFailureMessage } from "../shared/installationDiagnostics.js";
 
 const services = new Map<string, CapabilityService>();
 const pendingSetupKey = "editorlm.pendingCapabilitySetup";
+const existingProjectHandoffKey = "editorlm.existingProjectHandoff";
 const automaticSetupCheck = createOncePerOperation();
 const vscodeExtensionRegistry: ExtensionRegistryView = {
   present: extensionId => Boolean(vscode.extensions.getExtension(extensionId)),
@@ -90,6 +93,27 @@ export async function hasPendingCapabilitySetup(context: vscode.ExtensionContext
   const draft = readPendingCapabilitySetup(stored, subject);
   if (stored !== undefined && !draft) await context.globalState.update(pendingSetupKey, undefined);
   return Boolean(draft && pendingSetupMatchesProject(draft, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath));
+}
+
+/** Consume only a deliberate, account-bound folder handoff; ordinary opens stay unchanged. */
+export async function consumeExistingProjectHandoff(context: vscode.ExtensionContext, account: EditorLmAccountService): Promise<boolean> {
+  const roots = vscode.workspace.workspaceFolders;
+  const notice = context.globalState.get<{ accountSubject: string; targetProject: string; createdAt: number; locale: "he" | "en" }>(existingProjectHandoffKey);
+  const storedDraft = context.globalState.get(pendingSetupKey);
+  if ((!notice && !storedDraft) || roots?.length !== 1 || roots[0].uri.scheme !== "file" || await account.state() !== "active") return false;
+  const project = roots[0].uri.fsPath;
+  const subject = accessTokenSubject(await account.getActiveAccessToken());
+  const validNotice = notice && notice.accountSubject === subject && typeof notice.targetProject === "string"
+    && isAbsolute(notice.targetProject) && ["he", "en"].includes(notice.locale)
+    && Number.isFinite(notice.createdAt) && notice.createdAt <= Date.now() && Date.now() - notice.createdAt <= 2 * 60 * 60 * 1000
+    && pendingSetupMatchesProject({ targetProject: notice.targetProject } as PendingCapabilitySetup, project);
+  const draft = readPendingCapabilitySetup(storedDraft, subject);
+  const matchingDraft = draft?.targetProject && pendingSetupMatchesProject(draft, project) ? draft : undefined;
+  if ((!validNotice && !matchingDraft) || !await hasExistingEditorLmProject(project)) return false;
+  if (matchingDraft) await context.globalState.update(pendingSetupKey, undefined);
+  if (validNotice) await context.globalState.update(existingProjectHandoffKey, undefined);
+  setInterfaceLocale(validNotice ? notice.locale : matchingDraft!.locale);
+  return true;
 }
 
 /** Reopen unfinished setup after a VS Code/provider reload; never install automatically. */
@@ -276,6 +300,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let showGettingStartedOnDone = false;
   let settingsRevision: string | undefined;
   let confirmation: { id: string; resolve: (accepted: boolean) => void } | undefined;
+  let firstRun = false;
+  let reviewAttempted = false;
+  let reviewToken: string | undefined;
+  let reviewDraft: PendingCapabilitySetup | undefined;
+  let reviewOperation: CapabilityOperation | undefined;
   const status = (text: string) => { void panel.webview.postMessage({ status: text }); };
   function observe(service: CapabilityService, id: string) {
     if (timer) clearInterval(timer);
@@ -324,6 +353,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   }
   async function refresh(nextLocale = locale, reloadCatalog = true) {
     locale = nextLocale;
+    reviewToken = undefined; reviewDraft = undefined; reviewOperation = undefined;
     let defaults: Parameters<typeof capabilitySetupHtml>[3] = { preProject: !project };
     try {
       const subject = accessTokenSubject(await account.getActiveAccessToken());
@@ -339,9 +369,10 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           maintenance: false, revision: createHash("sha256").update(`pre-project:${subject}`).digest("hex"), preProject: true };
       } else {
         const service = await capabilityService(context, account, project, registry);
-        if (operationId && !operationInspected) {
+        if (operationId && (!operationInspected || !reviewAttempted)) {
           try {
-            const previous = await service.dispatch({ action: "status", operation_id: operationId }) as { state: string };
+            const previous = await service.dispatch({ action: "status", operation_id: operationId }) as CapabilityOperation;
+            if (previous.state === "awaiting_confirmation" && !previous.approvalDigest && previous.setup) reviewOperation = previous;
             // Completed/cancelled operations must not hide editable settings.
             if (["completed", "cancelled"].includes(previous.state)) operationId = undefined;
           } catch (error) {
@@ -354,17 +385,77 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           ? await service.dispatch({ action: "catalog" }) as CapabilityRelease[]
           : catalog);
         defaults = model.defaults;
+        firstRun = model.defaults.firstRun;
         if (model.defaults.firstRun && draft) defaults = { ...defaults, ids: draft.ids, conversation: draft.conversation, artifact: draft.artifact };
         else if (draft) await context.globalState.update(pendingSetupKey, undefined);
         catalog = model.catalog;
+        if (!reviewAttempted && reviewOperation?.setup) {
+          defaults = { ...defaults, ids: reviewOperation.requested.map(item => item.id),
+            conversation: reviewOperation.setup.settings.conversation, artifact: reviewOperation.setup.settings.artifact };
+          reviewToken = randomUUID();
+        } else if (!operationId && !reviewAttempted && draft && canReviewPendingSetup(draft, project, firstRun, catalog)) {
+          reviewDraft = draft; reviewToken = randomUUID();
+        }
+        if (reviewToken) defaults = { ...defaults, reviewToken };
       }
       if (!defaults.maintenance) showGettingStartedOnDone = true;
       settingsRevision = defaults.maintenance ? defaults.revision : undefined;
       panel.webview.html = capabilitySetupHtml(catalog, "", locale, defaults);
-      if (project && operationId) observe(await capabilityService(context, account, project, registry), operationId);
+      if (project && operationId && !reviewToken) observe(await capabilityService(context, account, project, registry), operationId);
     } catch (error) {
-      panel.webview.html = capabilitySetupHtml(catalog, capabilityMessage(error, locale), locale, defaults);
+      reviewToken = undefined; reviewDraft = undefined; reviewOperation = undefined;
+      panel.webview.html = capabilitySetupHtml(catalog, capabilityMessage(error, locale), locale, { ...defaults,
+        selectionUnavailable: error instanceof CapabilityContractError && error.code === "capability_setup_selection_unavailable" });
     }
+  }
+  async function beginSetup(selection: { ids: string[]; hosts: string[]; conversation: string; artifact: string; revision?: string }, resumeId?: string, savedDraft?: PendingCapabilitySetup) {
+    if (!project) throw new Error("capability_local_folder_required");
+    if (!Array.isArray(selection.hosts) || !selection.hosts.length || selection.hosts.some((id: unknown) => !agentHostIds.some(host => agentHosts[host].providerId === id))) throw new Error("capability_provider_required");
+    const hosts: AgentHost[] = [...new Set<string>(selection.hosts)].map(id => hostFromProviderId(id, "capability_provider_required"));
+    if (!Array.isArray(selection.ids) || !selection.ids.every((id: unknown) => typeof id === "string" && catalog.some(release => release.id === id))) throw new Error("capability_request_invalid");
+    busy = true;
+    try {
+      const service = await capabilityService(context, account, project, registry);
+      setupService = service;
+      const accountSubject = () => account.getActiveAccessToken().then(token => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")).sub);
+      const approvedSubject = await accountSubject();
+      if (savedDraft && !canReviewPendingSetup(readPendingCapabilitySetup(savedDraft, approvedSubject), project, firstRun, catalog)) {
+        throw new CapabilityContractError("capability_setup_selection_unavailable");
+      }
+      if (firstRun && !savedDraft && !resumeId) {
+        await context.globalState.update(pendingSetupKey, createPendingCapabilitySetup({ accountSubject: approvedSubject, locale,
+          ids: selection.ids, hosts, conversation: selection.conversation, artifact: selection.artifact, targetProject: project }));
+      }
+      if (settingsRevision && !resumeId) {
+        const current = await readCapabilitySetupDefaults(project, approvedSubject);
+        if (selection.revision !== settingsRevision || current.revision !== settingsRevision) throw new CapabilityContractError("capability_project_changed");
+      }
+      service.setSetupConfirmation(async (plan, setup) => {
+        if (disposed) return false;
+        const missing = await missingHostConsent(hosts);
+        const accepted = await new Promise<boolean>(resolve => {
+          confirmation?.resolve(false);
+          confirmation = { id: randomUUID(), resolve };
+          void panel.webview.postMessage({ confirmationId: confirmation.id, ...setupConfirmationText(plan, project, missing, locale, setup, catalog) });
+        });
+        if (!accepted || await accountSubject() !== approvedSubject) return false;
+        if (!vscode.workspace.isTrusted) return false;
+        if (missing.length) await acceptHostConsent(missing);
+        const currentDraft = readPendingCapabilitySetup(context.globalState.get(pendingSetupKey), approvedSubject);
+        if (currentDraft && pendingSetupMatchesProject(currentDraft, project)) await context.globalState.update(pendingSetupKey, undefined);
+        return true;
+      });
+      const languages = catalog.filter(release => selection.ids.includes(release.id)).flatMap(release => release.components.filter(component => component.type === "ocr-language").map(component => component.config!.language!));
+      const currentSettings = await readProjectSettings(project);
+      const operation = resumeId ? await service.dispatch({ action: "resume", operation_id: resumeId }) as CapabilityOperation : await service.installSetup([...new Set<string>(["editorlm.core", ...selection.ids])], {
+        hosts, settings: { conversation: projectLanguage(selection.conversation), artifact: projectLanguage(selection.artifact), ocrLanguages: settingsRevision ? validateOcrLanguages([...new Set(["eng", "heb", ...languages])]) : setupOcrLanguages(currentSettings?.ocrLanguages, languages) },
+      }, randomUUID(), Boolean(settingsRevision));
+      operationId = operation.operationId;
+      operationStartedHere = true;
+      await context.workspaceState.update("editorlm.capabilityOperation", operationId);
+      void panel.webview.postMessage({ state: operation.state });
+      observe(service, operationId);
+    } finally { busy = false; }
   }
   panel.onDidDispose(() => {
     disposed = true; if (activeCapabilityPanel === panel) activeCapabilityPanel = undefined; if (timer) clearInterval(timer); confirmation?.resolve(false); setupService?.setSetupConfirmation(undefined);
@@ -407,6 +498,16 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         return;
       }
       if (message.action === "ready") {
+        if (reviewToken && message.reviewToken === reviewToken && !reviewAttempted && !busy) {
+          reviewAttempted = true;
+          const draft = reviewDraft, previous = reviewOperation;
+          try {
+            if (previous?.setup) await beginSetup({ ids: previous.requested.map(item => item.id), hosts: previous.setup.hosts.map(host => agentHosts[host].providerId),
+              conversation: previous.setup.settings.conversation, artifact: previous.setup.settings.artifact }, previous.operationId);
+            else if (draft) await beginSetup({ ids: draft.ids, hosts: draft.hosts.map(host => agentHosts[host].providerId), conversation: draft.conversation, artifact: draft.artifact }, undefined, draft);
+          } catch (error) { void panel.webview.postMessage({ reviewFailed: capabilityMessage(error, locale) }); }
+          return;
+        }
         if (operationId && project) observe(await capabilityService(context, account, project, registry), operationId);
         return;
       }
@@ -415,13 +516,13 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         return;
       }
       if (message.action === "locale") {
-        if (confirmation) return;
+        if (confirmation || busy || reviewToken && !reviewAttempted) return;
         locale = message.locale === "he" ? "he" : "en";
         setInterfaceLocale(locale);
         await refresh(locale, false);
         return;
       }
-      if (message.action === "catalog") { if (!confirmation) await refresh(message.locale === "he" ? "he" : "en"); return; }
+      if (message.action === "catalog") { if (!confirmation && !busy) await refresh(message.locale === "he" ? "he" : "en"); return; }
       if (busy) return;
       if (message.action === "openAgentExtension") {
         const currentRoots = vscode.workspace.workspaceFolders;
@@ -467,7 +568,9 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if (disposed) return;
         if (!await chooseProject(async targetProject => {
           if (disposed || accessTokenSubject(await account.getActiveAccessToken()) !== subject) throw Error("capability_account_changed");
-          await context.globalState.update(pendingSetupKey, createPendingCapabilitySetup({ ...draft, targetProject }));
+          const existing = await hasExistingEditorLmProject(targetProject);
+          await context.globalState.update(pendingSetupKey, existing ? undefined : createPendingCapabilitySetup({ ...draft, targetProject }));
+          await context.globalState.update(existingProjectHandoffKey, existing ? { accountSubject: subject, targetProject, createdAt: Date.now(), locale } : undefined);
         })) {
           void panel.webview.postMessage({ resumeChoices: true });
         }
@@ -528,44 +631,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         return;
       }
       if (message.action !== "install") return;
-      if (!project) throw new Error("capability_local_folder_required");
-      if (!Array.isArray(message.hosts) || !message.hosts.length || message.hosts.some((id: unknown) => !agentHostIds.some(host => agentHosts[host].providerId === id))) throw new Error("capability_provider_required");
-      const hosts: AgentHost[] = [...new Set<string>(message.hosts)].map(id => hostFromProviderId(id, "capability_provider_required"));
-      if (!Array.isArray(message.ids) || !message.ids.every((id: unknown) => typeof id === "string" && catalog.some(release => release.id === id))) throw new Error("capability_request_invalid");
-      busy = true;
-      try {
-        const service = await capabilityService(context, account, project, registry);
-        setupService = service;
-        const accountSubject = () => account.getActiveAccessToken().then(token => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")).sub);
-        const approvedSubject = await accountSubject();
-        if (settingsRevision) {
-          const current = await readCapabilitySetupDefaults(project, approvedSubject);
-          if (message.revision !== settingsRevision || current.revision !== settingsRevision) throw new CapabilityContractError("capability_project_changed");
-        }
-        service.setSetupConfirmation(async (plan, setup) => {
-          if (disposed) return false;
-          const missing = await missingHostConsent(hosts);
-          const accepted = await new Promise<boolean>(resolve => {
-            confirmation?.resolve(false);
-            confirmation = { id: randomUUID(), resolve };
-            void panel.webview.postMessage({ confirmationId: confirmation.id, ...setupConfirmationText(plan, project, missing, locale, setup, catalog) });
-          });
-          if (!accepted || await accountSubject() !== approvedSubject) return false;
-          if (missing.length) await acceptHostConsent(missing);
-          return true;
-        });
-        const languages = catalog.filter(release => message.ids.includes(release.id)).flatMap(release => release.components.filter(component => component.type === "ocr-language").map(component => component.config!.language!));
-        const currentSettings = await readProjectSettings(project);
-        const operation = await service.installSetup([...new Set<string>(["editorlm.core", ...message.ids])], {
-          hosts, settings: { conversation: projectLanguage(message.conversation), artifact: projectLanguage(message.artifact), ocrLanguages: settingsRevision ? validateOcrLanguages([...new Set(["eng", "heb", ...languages])]) : setupOcrLanguages(currentSettings?.ocrLanguages, languages) },
-        }, randomUUID(), Boolean(settingsRevision));
-        operationId = operation.operationId;
-        operationStartedHere = true;
-        await context.globalState.update(pendingSetupKey, undefined);
-        await context.workspaceState.update("editorlm.capabilityOperation", operationId);
-        void panel.webview.postMessage({ state: operation.state });
-        observe(service, operationId);
-      } finally { busy = false; }
+      reviewAttempted = true;
+      await beginSetup(message);
     } catch (error) { status(capabilityMessage(error, locale)); }
   });
   await refresh();
