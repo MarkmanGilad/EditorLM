@@ -113,6 +113,7 @@ class NativeBuilderTests(unittest.TestCase):
         shutil.copytree(repository / "installer/macos", fixture / "installer/macos")
         for name in ("install-node-runtime.py", "node-runtime-manifest.json", "python-requirements-runtime.txt"):
             shutil.copy2(repository / "installer" / name, fixture / "installer" / name)
+        shutil.copytree(repository / "vendor/copilot-rtl", fixture / "vendor/copilot-rtl")
         (fixture / "scripts").mkdir()
         shutil.copy2(repository / "scripts/build-native-macos-installer.py", fixture / "scripts/build-native-macos-installer.py")
         for folder, name, data in [
@@ -120,6 +121,7 @@ class NativeBuilderTests(unittest.TestCase):
             ("rtf-editor", "editorlm-rtf-3.3.8.vsix", b"rtf fixture"),
             ("office-viewer", "editorlm-office-0.86.5.vsix", b"office fixture"),
             ("email-reader", "editorlm-email-0.2.7.vsix", b"email fixture"),
+            ("copilot-rtl", "editorlm-copilot-rtl-2.3.1.vsix", b"rtl fixture"),
         ]:
             directory = fixture / "release" / folder
             directory.mkdir(parents=True, exist_ok=True)

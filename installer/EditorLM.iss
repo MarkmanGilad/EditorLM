@@ -31,6 +31,8 @@ WizardStyle=modern
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
+Source: "{#RepositoryRoot}\release\copilot-rtl\editorlm-copilot-rtl-2.3.1.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "{#RepositoryRoot}\vendor\copilot-rtl\*"; DestDir: "{tmp}\copilot-rtl"; Flags: deleteafterinstall recursesubdirs createallsubdirs
 Source: "{#RepositoryRoot}\release\rtf-editor\editorlm-rtf-3.3.8.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\release\office-viewer\editorlm-office-0.86.5.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\release\email-reader\editorlm-email-0.2.7.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall

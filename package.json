@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.6.15",
+  "version": "2.6.16",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,
@@ -28,7 +28,7 @@
   ],
   "extensionPack": [
     "editorlm.email-reader",
-    "NabiKAZ.vscode-copilot-rtl",
+    "editorlm.copilot-rtl",
     "pdconsec.vscode-print",
     "editorlm.rtf-markdown-editor"
   ],
@@ -255,13 +255,14 @@
     "package:vsix": "npm test && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"New-Item -ItemType Directory -Force -Path release/candidates | Out-Null\" && npx.cmd --yes --package=@vscode/vsce vsce package --allow-missing-repository --no-dependencies --out release\\candidates\\editorlm-%npm_package_version%.vsix && python scripts/verify-vsix.py release/candidates/editorlm-%npm_package_version%.vsix",
     "package:installer": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version%",
     "package:macos": "python scripts\\build-macos-installer.py --version %npm_package_version%",
-    "package:release": "npm run package:rtf && npm run package:office && npm run package:email && npm run package:vsix && npm run package:installer && npm run package:macos",
+    "package:release": "npm run package:rtf && npm run package:office && npm run package:email && npm run package:copilot-rtl && npm run package:vsix && npm run package:installer && npm run package:macos",
     "publish:installers": "node scripts/promote-installers.cjs",
     "upload:installers": "node scripts/upload-installers.cjs",
     "install:local": "code --install-extension release\\editorlm-%npm_package_version%.vsix --force",
     "package:rtf": "node scripts/build-rtf-editor.cjs",
     "package:office": "node scripts/build-office-viewer.cjs",
-    "package:email": "node scripts/build-email-reader.cjs"
+    "package:email": "node scripts/build-email-reader.cjs",
+    "package:copilot-rtl": "node scripts/build-copilot-rtl.cjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

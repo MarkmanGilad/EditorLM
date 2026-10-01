@@ -480,6 +480,32 @@ install_libreoffice_renderer
 
 echo "Step 6 of 12: VS Code profile"
 PROFILE_EXISTED=0
+prepare_copilot_rtl() {
+  local app_root="$VSCODE_APP/Contents/Resources/app"
+  local node="$APP_SUPPORT_ROOT/runtime/node/node"
+  local helper="$SCRIPT_DIR/copilot-rtl/patch.cjs"
+  local check_exit=0
+  "$node" "$helper" --check "$app_root" || check_exit=$?
+  if [[ $check_exit -ne 0 && $check_exit -ne 3 ]]; then
+    echo "Copilot RTL integrity verification failed. Repair VS Code and retry."
+    return 1
+  fi
+  if [[ $check_exit -eq 3 ]]; then
+    echo "EDITORLM_WAITING:Save your work and close all VS Code windows to prepare Hebrew chat support."
+    local deadline=$((SECONDS + 600))
+    while /bin/ps -ax -o comm= | /usr/bin/grep -Fx "$VSCODE_APP/Contents/MacOS/Electron" >/dev/null; do
+      if [[ $SECONDS -ge $deadline ]]; then
+        echo "VS Code is still open. Close its windows and run EditorLM Setup again."
+        return 1
+      fi
+      sleep 1
+    done
+  fi
+  echo "EDITORLM_WAITING:"
+  "$node" "$helper" --prepare "$app_root"
+}
+prepare_copilot_rtl
+
 if "$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions >/dev/null 2>&1; then
   PROFILE_EXISTED=1
 else
@@ -496,7 +522,9 @@ install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-office-0.86.5.vs
 verify_profile_extension_version "$CODE_COMMAND" "editorlm.office-open-xml-viewer" "0.86.5"
 echo "Step 9 of 12: Print, chat RTL and email viewer"
 install_profile_extension "$CODE_COMMAND" "pdconsec.vscode-print" "Print" force
-install_profile_extension "$CODE_COMMAND" "NabiKAZ.vscode-copilot-rtl" "Copilot Chat RTL Support" force
+install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-copilot-rtl-2.3.1.vsix" "EditorLM Copilot RTL" force
+verify_profile_extension_version "$CODE_COMMAND" "editorlm.copilot-rtl" "2.3.1"
+remove_legacy_profile_extension "$CODE_COMMAND" "nabikaz.vscode-copilot-rtl"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-email-0.2.7.vsix" "EditorLM Email Reader" force
 remove_legacy_profile_extension "$CODE_COMMAND" "victorchen.email-reader"
 remove_legacy_profile_extension "$CODE_COMMAND" "imfing.office-viewer-vscode"
@@ -510,7 +538,7 @@ remove_legacy_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer"
 
 echo "Step 11 of 12: Verifying extensions"
 installed_extensions="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions)"
-for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-print" "nabikaz.vscode-copilot-rtl" "editorlm.email-reader" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
+for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.copilot-rtl" "editorlm.email-reader" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
   if ! printf '%s\n' "$installed_extensions" | /usr/bin/grep -Fxq "$required_extension"; then
     echo "Required extension '$required_extension' was not verified."
     exit 1

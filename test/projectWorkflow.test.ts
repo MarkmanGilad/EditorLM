@@ -1963,7 +1963,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.ok(!manifest.extensionDependencies.includes("pdconsec.vscode-print"));
   assert.ok(!manifest.extensionDependencies.includes("editorlm.rtf-markdown-editor"));
   assert.ok(manifest.extensionPack.includes("pdconsec.vscode-print"));
-  assert.ok(manifest.extensionPack.includes("NabiKAZ.vscode-copilot-rtl"));
+  assert.ok(manifest.extensionPack.includes("editorlm.copilot-rtl"));
   assert.ok(manifest.extensionPack.includes("editorlm.email-reader"));
   assert.ok(!manifest.extensionPack.includes("VictorChen.email-reader"));
   assert.ok(manifest.extensionPack.includes("editorlm.rtf-markdown-editor"));

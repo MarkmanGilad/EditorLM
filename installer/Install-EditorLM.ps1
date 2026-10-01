@@ -449,6 +449,29 @@ function Resolve-VsCodeInstallation([string]$CodeCommand) {
   }
 }
 
+function Prepare-CopilotRtl([string]$CodeCommand) {
+  $installation = Resolve-VsCodeInstallation $CodeCommand
+  $appRoot = Split-Path -Parent (Split-Path -Parent $installation.CliScript)
+  $node = Join-Path $env:LOCALAPPDATA 'EditorLM\runtime\node\node.exe'
+  $helper = Join-Path $PSScriptRoot 'copilot-rtl\patch.cjs'
+  & $node $helper --check $appRoot
+  $checkExit = $LASTEXITCODE
+  if ($checkExit -ne 0 -and $checkExit -ne 3) { throw 'Copilot RTL integrity verification failed. Repair VS Code and retry.' }
+  if ($checkExit -eq 3) {
+    Publish-InstallerStatus -Message 'ACTION REQUIRED: Save your work and close all VS Code windows to prepare Hebrew chat support.' -Waiting
+    $deadline = [DateTime]::UtcNow.AddMinutes(10)
+    while (@(Get-Process -Name Code -ErrorAction SilentlyContinue | Where-Object {
+      -not $_.Path -or $_.Path -eq $installation.Executable
+    }).Count -gt 0) {
+      if ([DateTime]::UtcNow -ge $deadline) { throw 'VS Code is still open. Close its windows and run EditorLM Setup again.' }
+      Start-Sleep -Milliseconds 500
+    }
+  }
+  Publish-InstallerStatus -Message 'Preparing Hebrew chat support'
+  & $node $helper --prepare $appRoot
+  if ($LASTEXITCODE -ne 0) { throw 'Copilot RTL preparation failed. See the installation log.' }
+}
+
 function Start-EditorLmWindow([string]$CodeCommand, [switch]$Background) {
   $installation = Resolve-VsCodeInstallation $CodeCommand
   $windowStyle = if ($Background) { "Minimized" } else { "Normal" }
@@ -792,6 +815,7 @@ try {
   Set-InstallerStep 6 13 'Preparing LibreOffice'
   Install-EditorLmPdfRenderer
 
+  Prepare-CopilotRtl $codeCommand
   Set-InstallerStep 7 13 'Configuring VS Code profile'
   $profileExistedBeforeInstall = Test-EditorLmProfile $codeCommand
   if (-not $profileExistedBeforeInstall) {
@@ -812,11 +836,14 @@ try {
 
   Set-InstallerStep 8 13 'Installing Print, chat RTL and email viewer'
   foreach ($dependency in @(
-    @{ Id = "pdconsec.vscode-print"; Name = "Print" },
-    @{ Id = "NabiKAZ.vscode-copilot-rtl"; Name = "Copilot Chat RTL Support" }
+    @{ Id = "pdconsec.vscode-print"; Name = "Print" }
   )) {
     Install-ProfileExtension $codeCommand $dependency.Id $dependency.Name -Force
   }
+  Install-ProfileExtension $codeCommand (Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.1.vsix') 'EditorLM Copilot RTL' -Force
+  Assert-ProfileExtensionVersion $codeCommand 'editorlm.copilot-rtl' '2.3.1'
+  # The exact existing RTL block is retained; upstream Disable would remove it.
+  Remove-LegacyProfileExtension $codeCommand 'nabikaz.vscode-copilot-rtl'
   Install-ProfileExtension $codeCommand $emailVsix "EditorLM Email Reader" -Force
   Remove-LegacyProfileExtension $codeCommand "victorchen.email-reader"
 
@@ -849,7 +876,7 @@ try {
   }
   $installedExtensions = $listResult.Output
   # Agent extensions are chosen and verified later by capability setup.
-  foreach ($requiredExtension in @("editorlm.office-open-xml-viewer", "pdconsec.vscode-print", "nabikaz.vscode-copilot-rtl", "editorlm.email-reader", "editorlm.rtf-markdown-editor", "editorlm.editorlm")) {
+  foreach ($requiredExtension in @("editorlm.office-open-xml-viewer", "pdconsec.vscode-print", "editorlm.copilot-rtl", "editorlm.email-reader", "editorlm.rtf-markdown-editor", "editorlm.editorlm")) {
     if ($requiredExtension -notin $installedExtensions) {
       throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
     }

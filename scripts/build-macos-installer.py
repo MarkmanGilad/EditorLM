@@ -56,6 +56,12 @@ def main() -> None:
         add_file(archive, f"{prefix}/{rtf.name}", rtf.read_bytes(), 0o100644)
         office = root / "release" / "office-viewer" / "editorlm-office-0.86.5.vsix"
         add_file(archive, f"{prefix}/{office.name}", office.read_bytes(), 0o100644)
+        rtl = root / "release/copilot-rtl/editorlm-copilot-rtl-2.3.1.vsix"
+        add_file(archive, f"{prefix}/{rtl.name}", rtl.read_bytes(), 0o100644)
+        rtl_source = root / "vendor/copilot-rtl"
+        for source in sorted(rtl_source.rglob("*")):
+            if source.is_file():
+                add_file(archive, f"{prefix}/copilot-rtl/{source.relative_to(rtl_source).as_posix()}", source.read_bytes(), 0o100644)
         email = root / "release" / "email-reader" / "editorlm-email-0.2.7.vsix"
         add_file(archive, f"{prefix}/{email.name}", email.read_bytes(), 0o100644)
 

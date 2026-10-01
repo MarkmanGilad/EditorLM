@@ -17,6 +17,10 @@ with ZipFile(zip_path) as archive:
     assert len(names) == len(set(names)), 'Duplicate archive entry'
     assert all(name.startswith(prefix) and '..' not in Path(name).parts for name in names)
     assert archive.read(prefix + vsix_path.name) == vsix_path.read_bytes(), 'Mac VSIX differs'
+    repository = Path(__file__).resolve().parent.parent
+    for relative in ['patch.cjs', 'rtl-fix.js', 'LICENSE.txt', 'fonts/OFL.txt']:
+        assert archive.read(prefix + 'copilot-rtl/' + relative) == (repository / 'vendor/copilot-rtl' / relative).read_bytes(), f'RTL helper differs: {relative}'
+    assert archive.read(prefix + 'editorlm-copilot-rtl-2.3.1.vsix'), 'Missing RTL VSIX'
     command_name = prefix + 'Install EditorLM.command'
     command = archive.read(command_name)
     assert b'\r' not in command and b'__EDITORLM_VERSION__' not in command
