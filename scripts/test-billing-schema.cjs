@@ -61,10 +61,10 @@ async function testBillingSchema({ sql, database, baseline, postgresTool, pgDump
       for (const old of before.filter(row => ['table', 'sequence'].includes(row.kind))) {
         const current = structuredClone(after.find(row => row.kind === old.kind && row.item === old.item));
         if (old.item === 'public.embedding_service_config') {
-          current.value = JSON.parse(await sql(`select jsonb_build_object('rows',count(*),'sha256',
+          current.value = JSON.parse(await sql(`begin; set local timezone='UTC'; select jsonb_build_object('rows',count(*),'sha256',
             encode(sha256(convert_to(coalesce(string_agg((to_jsonb(t)-'legacy_entitlement_fallback_enabled'-'default_trial_plan_id'-'web_trial_mode'-'trial_terms_version'-'trial_privacy_version')::text,E'\\n'
-              order by (to_jsonb(t)-'legacy_entitlement_fallback_enabled'-'default_trial_plan_id'-'web_trial_mode'-'trial_terms_version'-'trial_privacy_version')::text),''),'UTF8')),'hex'))
-            from public.embedding_service_config t`, restored));
+              order by (to_jsonb(t)-'legacy_entitlement_fallback_enabled'-'default_trial_plan_id'-'web_trial_mode'-'trial_terms_version'-'trial_privacy_version')::text collate "C"),''),'UTF8')),'hex'))
+            from public.embedding_service_config t; commit;`, restored));
         }
         assert.deepEqual(current, old);
       }
