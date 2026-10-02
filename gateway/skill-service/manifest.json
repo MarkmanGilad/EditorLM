@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "182",
+  "skillCatalogRevision": "183",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.40",
@@ -65,7 +65,7 @@
     "editorlm-finalize": {
       "capability": "editorlm.core",
       "directory": "finalize",
-      "version": "1.0.36",
+      "version": "1.0.37",
       "minimumClientVersion": "2.6.9",
       "references": {
         "finalize.docx-templates": "Required before DOCX generation, template selection, or DOCX validation; includes a conditional Hebrew/mixed-direction section.",

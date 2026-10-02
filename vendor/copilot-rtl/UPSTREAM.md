@@ -24,3 +24,5 @@ EditorLM changes (2026-10-01):
   This presentation runs independently of the Copilot chat direction setting.
 - Updated script assets trigger close/reopen even when workbench HTML is unchanged.
 - Upstream chat rendering and font assets are unchanged.
+
+EditorLM correction (2026-10-02): removed upstream prompt-line CSS direction, alignment and transitions. Monaco owns input/caret/selection coordinates; independently moving view-line text caused a left caret with right-aligned Hebrew. Rendered chat and Hebrew notice handling remain intact.

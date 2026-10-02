@@ -2,7 +2,7 @@
   "name": "copilot-rtl",
   "displayName": "EditorLM Copilot RTL",
   "description": "Copilot Chat RTL support, maintained by EditorLM from NabiKAZ 2.3.0.",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "publisher": "editorlm",
   "license": "GPL-3.0-only",
   "engines": {

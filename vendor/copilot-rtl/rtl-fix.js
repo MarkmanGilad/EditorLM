@@ -8,10 +8,8 @@
  *         `direction: 'auto'` resolves direction per rendered block (paragraph, list item,
  *         heading, table cell…) from that block's own text, so a bilingual conversation
  *         reads correctly: Persian answers RTL, English answers LTR.
- * Part 2: Prompt input box (Monaco editor) -> per-line auto direction detection (RTL/LTR),
- *         independent of Part 1's setting.
- *
- * Both parts share one detection routine keyed on the first *strong* character of the
+ * Prompt input and caret layout remain owned by Monaco.
+ * Rendered output detection uses the first strong character of the
  * text, so leading digits, bullets, quotes and other neutral markdown characters don't
  * flip an otherwise RTL line to LTR.
  *
@@ -340,70 +338,7 @@
   setInterval(pollConfig, CONFIG_POLL_INTERVAL_MS);
 
   // -----------------------------------------------------------------------
-  // Part 2: Prompt input box — auto-detect direction per line (RTL/LTR)
-  // -----------------------------------------------------------------------
-  const EDITOR_CONTAINER_SELECTOR = '.chat-editor-container';
-  const LINE_SELECTOR = '.view-line';
-
-  const editorTransitionStyle = document.createElement('style');
-  editorTransitionStyle.textContent = `
-    ${EDITOR_CONTAINER_SELECTOR} .monaco-editor .view-lines,
-    ${EDITOR_CONTAINER_SELECTOR} .monaco-editor .view-line {
-      transition: all 0.1s ease-in-out;
-    }
-  `;
-  document.head.appendChild(editorTransitionStyle);
-
-  function applyLineDirection(line) {
-    const text = line.innerText || '';
-    const dir = detectDirection(text) || 'ltr'; // empty/neutral lines keep the LTR default
-    const align = dir === 'rtl' ? 'right' : 'left';
-
-    line.style.direction = dir;
-    line.style.textAlign = align;
-    line.setAttribute('dir', dir);
-  }
-
-  function watchEditorContainer(container) {
-    const observer = new MutationObserver(() => {
-      container.querySelectorAll(LINE_SELECTOR).forEach(applyLineDirection);
-    });
-
-    observer.observe(container, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-    });
-
-    return observer;
-  }
-
-  function init() {
-    const editorContainer = document.querySelector(EDITOR_CONTAINER_SELECTOR);
-    if (editorContainer) {
-      watchEditorContainer(editorContainer);
-    } else {
-      // Prompt box not rendered yet — wait for it to appear in the body.
-      // Unlike the DevTools-console version, the workbench body itself may not
-      // exist yet at injection time, so we also wait for document.body.
-      const start = () => {
-        const bodyObserver = new MutationObserver(() => {
-          const el = document.querySelector(EDITOR_CONTAINER_SELECTOR);
-          if (el) {
-            bodyObserver.disconnect();
-            watchEditorContainer(el);
-          }
-        });
-        bodyObserver.observe(document.body, { childList: true, subtree: true });
-      };
-
-      if (document.body) {
-        start();
-      } else {
-        document.addEventListener('DOMContentLoaded', start, { once: true });
-      }
-    }
-  }
-
-  init();
+  // Prompt input remains owned by Monaco. Its caret, selections and hit testing
+  // use editor geometry; changing rendered line direction/alignment independently
+  // moves text without updating those coordinates. Apply RTL only to output.
 })();

@@ -592,8 +592,8 @@ else
   fi
 fi
 "$APP_SUPPORT_ROOT/runtime/node/node" "$SCRIPT_DIR/prepare-print.cjs" --profile "$PRINT_USER_ROOT" "$EDITORLM_PROFILE" "$PRINT_EXTENSIONS_ROOT"
-install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-copilot-rtl-2.3.2.vsix" "EditorLM Copilot RTL" force
-verify_profile_extension_version "$CODE_COMMAND" "editorlm.copilot-rtl" "2.3.2"
+install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-copilot-rtl-2.3.3.vsix" "EditorLM Copilot RTL" force
+verify_profile_extension_version "$CODE_COMMAND" "editorlm.copilot-rtl" "2.3.3"
 remove_legacy_profile_extension "$CODE_COMMAND" "nabikaz.vscode-copilot-rtl"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-email-0.2.7.vsix" "EditorLM Email Reader" force
 remove_legacy_profile_extension "$CODE_COMMAND" "victorchen.email-reader"

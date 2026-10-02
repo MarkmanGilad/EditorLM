@@ -35,3 +35,7 @@ Supply the selected template when validating an existing DOCX. Read the returned
 ## Windows Word saving
 
 When editing through PowerShell COM, pass explicitly typed primitive arguments to `SaveAs2`: `[string]$savePath = ...`, `[int]$saveFormat = 16`, then `$document.SaveAs2([ref]$savePath, [ref]$saveFormat)`. An untyped value returned by `Join-Path` can remain wrapped as a PowerShell `PSObject`; this reproduced a non-returning SaveAs2 call in Windows PowerShell, while typed arguments saved the same edited document. Do not diagnose it as a damaged template or a Dropbox permission failure without evidence. Bound the automation attempt, retain its full diagnostic output, and identify only the Word instance owned by that attempt for cleanup. Never close unrelated user documents. Reopen the saved DOCX and validate/render it before delivery; successful saving alone is not verification.
+
+## Optional disability-package pleading template
+
+When medical.il-disability supplies `.editorlm/law/templates/Claim-Template.dotx`, offer it for a court pleading. This is a protected formatting template with generic placeholders, not legal evidence or a completed claim. The same package includes `.editorlm/law/templates/Hebrew-Template.dotx` for ordinary Hebrew documents. Use the pleading template only when selected by the user; the ordinary Hebrew default remains unchanged.

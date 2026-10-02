@@ -121,7 +121,11 @@ test("package builder keeps optional law and executable code out of core and pro
     const medical = releases.find(release => release.id === "medical.il-disability")!;
     assert.equal(medical.minimumClientVersion, "2.6.14", "The shared Workflow 15 contract requires automatic embedding in the client");
     assert.equal(medical.components[0].config?.skills?.length, 2);
-    assert.equal(medical.assets.length, 3);
+    assert.equal(medical.assets.length, 5);
+    for (const name of ["Claim-Template.dotx", "Hebrew-Template.dotx"]) {
+      assert.ok(medical.assets.some(asset => asset.path === name));
+      assert.ok(medical.components.some(component => component.type === "project-assets" && component.config?.asset === name && component.config.destination === "law/templates/" + name));
+    }
     for (const asset of medical.assets) {
       const bytes = await fs.readFile(join(root, "packages", medical.id, medical.version, asset.path));
       assert.equal(createHash("sha256").update(bytes).digest("hex"), asset.sha256);
@@ -133,7 +137,7 @@ test("Source Acquisition packaging requires its service body and all consumers r
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-github-package-"));
   try {
     const fixture = join(root, "repository");
-    for (const relative of ["resources/project-shell/skills/stubs", "resources/Law", "out/src/impairmentSchedule"]) {
+    for (const relative of ["resources/project-shell/skills/stubs", "resources/Law", "resources/templates", "out/src/impairmentSchedule"]) {
       await fs.cp(resolve(relative), join(fixture, relative), { recursive: true });
     }
     const serviceRoot = join(fixture, "gateway/skill-service");

@@ -31,6 +31,7 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
       { type: "managed-skills", handlerVersion: 1, config: { skills: skills.filter(skill => skill.name.startsWith("editorlm-medical-")) } },
       { type: "project-assets", handlerVersion: 1, config: { asset: "DisabilityStatue.html", destination: "law/impairment-schedule/DisabilityStatue.html" } },
       { type: "project-assets", handlerVersion: 1, config: { asset: "SOURCE_VERSION", destination: "law/impairment-schedule/SOURCE_VERSION" } },
+      ...["Claim-Template.dotx", "Hebrew-Template.dotx"].map(asset => ({ type: "project-assets", handlerVersion: 1, config: { asset, destination: "law/templates/" + asset } })),
       { type: "node-handler", handlerVersion: 1, config: { handler: "medical-source-extractor", asset: "sourceExtractor.js" } },
     ] },
   ];
@@ -65,6 +66,8 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
     }
   }
   const files = new Map([
+    ["Claim-Template.dotx", path.join(repository, "resources/templates/medical/Claim-Template.dotx")],
+    ["Hebrew-Template.dotx", path.join(repository, "resources/templates/defaults/Hebrew-Template.dotx")],
     ["DisabilityStatue.html", path.join(repository, "resources/Law/DisabilityStatue.html")],
     ["SOURCE_VERSION", path.join(repository, "resources/Law/SOURCE_VERSION")],
     ["sourceExtractor.js", path.join(repository, "out/src/impairmentSchedule/sourceExtractor.js")],
