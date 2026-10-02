@@ -101,7 +101,7 @@ service dependencies are installed.
 
 ## Automated deployment and skill updates
 
-The repository root `render.yaml` disables Render's direct automatic deployments.
+The repository root `render.yaml` configures native Render automatic deployment from `main` after CI checks pass (`autoDeployTrigger: checksPass`). Do not trigger a duplicate manual deployment.
 Its historical `free` plan must be reconciled with the approved existing live
 plan before any Blueprint sync. The GitHub workflow
 `.github/workflows/skill-service.yml` has a separate, disabled-by-default deployment
@@ -110,3 +110,7 @@ For the one-time setup, custom-domain
 step, smoke test, rollback, and the VS Code task that versions, validates,
 commits, and pushes wording-only skill updates, follow
 `Docs/Project_Book/08_Testing_Build_Installation_and_Operations.md`.
+
+## Protected disability document templates
+
+The signed `medical.il-disability` 2.3.4 package carries `Hebrew-Template.dotx` and `Claim-Template.dotx`, installed under `.editorlm/law/templates/` for enabled users. The pleading template is an owner-approved generic copy with personal/office details and identifying document metadata removed. Templates supply formatting only; the managed Finalize reference explains selection and preserves the normal Hebrew default. Clients below 2.6.33 do not select this capability release. Package publication still requires signature/asset verification, service deployment and the authenticated live-catalog gate before installer promotion.
