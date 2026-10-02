@@ -12,6 +12,19 @@ import httpx
 
 from auth_provider import _token, validate_publishable_key
 
+PLAN_ACTIONS = {
+    "track": ("admin_put_editorlm_track", {"id", "name", "public", "active", "expected_revision"}),
+    "plan": ("admin_put_editorlm_plan", {"id", "track_id", "name", "kind", "tokens", "duration_unit", "duration_count", "capability_ids", "public", "active", "expected_revision"}),
+    "assign": ("admin_assign_editorlm_plan", {"account_id", "plan_id", "expected_revision"}),
+    "extend": ("admin_extend_editorlm_trial", {"assignment_id", "expected_end", "new_end"}),
+    "default": ("admin_set_editorlm_default_trial", {"plan_id"}),
+    "fallback": ("admin_set_editorlm_legacy_fallback", {"enabled"}),
+    "gift": ("admin_grant_editorlm_capability", {"account_id", "capability_id", "ends_at"}),
+    "revoke_gift": ("admin_revoke_editorlm_capability_grant", {"grant_id"}),
+    "tokens": ("admin_grant_editorlm_tokens", {"account_id", "tokens", "expires_at"}),
+}
+PLAN_RPCS = {entry[0] for entry in PLAN_ACTIONS.values()} | {"admin_get_editorlm_plans", "admin_get_editorlm_plan_operation"}
+
 
 class AccountFault(Exception):
     def __init__(self, code="account_service_unavailable"):
@@ -53,7 +66,7 @@ class AccountGateway:
     def _rpc(self, name, token, body):
         if name not in {"get_editorlm_account_overview", "get_current_editorlm_plan", "get_editorlm_credit_history", "get_editorlm_usage_history", "request_editorlm_credit",
                         "get_editorlm_admin_context", "admin_lookup_editorlm_account", "admin_adjust_editorlm_credit",
-                        "admin_set_editorlm_account_access", "request_editorlm_account_closure", "admin_record_editorlm_auth_cleanup"}:
+                        "admin_set_editorlm_account_access", "request_editorlm_account_closure", "admin_record_editorlm_auth_cleanup"} | PLAN_RPCS:
             raise AccountFault("request_not_allowed")
         try:
             with self.client.stream("POST", f"{self.origin}/rpc/{name}", json=body,
@@ -73,7 +86,9 @@ class AccountGateway:
                                "admin_required", "admin_mfa_required", "invalid_admin_action", "invalid_account_lookup",
                                "account_closed", "account_closing", "account_unverified", "insufficient_available_credit",
                                "invalid_credit_operation", "credit_operation_conflict", "credit_cancellation_confirmation_required",
-                               "closure_balance_changed", "deletion_confirmation_required", "user_closure_required", "auth_cleanup_pending"}
+                               "closure_balance_changed", "deletion_confirmation_required", "user_closure_required", "auth_cleanup_pending",
+                               "invalid_plan", "invalid_plan_capabilities", "plan_revision_conflict", "plan_unavailable", "track_unavailable",
+                               "plan_assignment_exists", "paid_plan_not_enabled", "default_trial_plan_required", "invalid_free_allocation"}
                     message = values.get("message") if isinstance(values, dict) else None
                     raise AccountFault(message if message in allowed else "account_service_unavailable")
                 return values
@@ -136,6 +151,78 @@ class AccountGateway:
             raise AccountFault("account_response_invalid")
         return {"assignment": assignment, "service_allowed": data["service_allowed"],
                 "legacy_fallback": data["legacy_fallback"], "as_of": timestamp(data.get("as_of"))}
+
+    def admin_plan_action(self, token, action, data, action_id, reason):
+        if action not in PLAN_ACTIONS or not isinstance(data, dict) or set(data) != PLAN_ACTIONS[action][1]:
+            raise AccountFault("invalid_admin_action")
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 300:
+            raise AccountFault("invalid_admin_action")
+        values = {}
+        for key, value in data.items():
+            if key in {"id", "track_id", "plan_id", "account_id", "assignment_id", "grant_id"}:
+                value = identifier(value)
+            elif key in {"expected_end", "new_end", "ends_at", "expires_at"}:
+                value = timestamp(value)
+            elif key in {"tokens", "duration_count", "expected_revision"}:
+                value = integer(value, minimum=1 if key == "duration_count" else 0)
+            elif key in {"active", "public", "enabled"}:
+                if type(value) is not bool:
+                    raise AccountFault("invalid_plan")
+            elif key == "capability_ids":
+                if not isinstance(value, list) or len(value) > 100 or any(not isinstance(item, str) or not re.fullmatch(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*", item) for item in value):
+                    raise AccountFault("invalid_plan_capabilities")
+                if len(set(value)) != len(value):
+                    raise AccountFault("invalid_plan_capabilities")
+            elif not isinstance(value, str) or not 1 <= len(value.strip()) <= 120:
+                raise AccountFault("invalid_plan")
+            values["p_" + key] = value
+        values.update(p_action_id=identifier(action_id), p_reason=reason.strip())
+        result = self._rpc(PLAN_ACTIONS[action][0], token, values)
+        if not isinstance(result, dict):
+            raise AccountFault("account_response_invalid")
+        return result
+
+    def admin_plan_operation(self, token, action_id):
+        result = self._rpc("admin_get_editorlm_plan_operation", token, {"p_action_id": identifier(action_id)})
+        if not isinstance(result, dict) or result.get("state") not in {"committed", "not_confirmed"}:
+            raise AccountFault("account_response_invalid")
+        return result
+
+    def admin_plans(self, token, account_id=None):
+        result = self._rpc("admin_get_editorlm_plans", token, {"p_account_id": identifier(account_id) if account_id else None})
+        if not isinstance(result, dict) or type(result.get("legacy_fallback_enabled")) is not bool:
+            raise AccountFault("account_response_invalid")
+        for key in ("tracks", "plans", "capability_ids", "history"):
+            if not isinstance(result.get(key), list):
+                raise AccountFault("account_response_invalid")
+        for row in result["tracks"]:
+            if not isinstance(row, dict) or not isinstance(row.get("name"), str) or any(type(row.get(k)) is not bool for k in ("active", "is_public")):
+                raise AccountFault("account_response_invalid")
+            identifier(row.get("id")); integer(row.get("revision"), minimum=1)
+        for row in result["plans"]:
+            if (not isinstance(row, dict) or not isinstance(row.get("name"), str) or row.get("kind") not in {"trial", "personal", "company"}
+                    or row.get("duration_unit") not in {"day", "month"} or not isinstance(row.get("capability_ids"), list)
+                    or any(type(row.get(k)) is not bool for k in ("active", "is_public"))):
+                raise AccountFault("account_response_invalid")
+            identifier(row.get("id")); identifier(row.get("track_id")); integer(row.get("revision"), minimum=1)
+            integer(row.get("tokens")); integer(row.get("duration_count"), minimum=1)
+        if result.get("default_trial_plan_id") is not None:
+            identifier(result["default_trial_plan_id"])
+        if result.get("account") is not None:
+            if not isinstance(result["account"], dict) or result["account"].get("id") != account_id:
+                raise AccountFault("account_response_invalid")
+            credit = result["account"].get("credit")
+            if not isinstance(credit, dict) or not isinstance(credit.get("allocations"), list):
+                raise AccountFault("account_response_invalid")
+            for key in ("available_tokens", "used_tokens", "reserved_tokens"):
+                integer(credit.get(key))
+            for lot in credit["allocations"]:
+                if not isinstance(lot, dict) or lot.get("kind") not in {"trial", "manual"}:
+                    raise AccountFault("account_response_invalid")
+                identifier(lot.get("id")); timestamp(lot.get("expires_at"))
+                for key in ("tokens", "used_tokens", "reserved_tokens", "available_tokens"):
+                    integer(lot.get(key))
+        return result
 
     def history(self, token, before=None):
         if before is not None:

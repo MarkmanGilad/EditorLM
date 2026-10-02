@@ -4,12 +4,13 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { preparePublication } = require('./prepare-capability-publication.cjs');
+const { billingPayload, UPDATE_ID } = require('./prepare-billing-schema.cjs');
 const { verifyCapabilityRelease } = require('../out/src/capabilities/signatures.js');
 
 const MODULES = Object.freeze([
   '001_accounts.sql', '002_requests.sql', '003_account_actions.sql',
   '004_managed_access.sql', '005_account_web.sql', '006_manual_retention.sql',
-  '007_operations.sql', '008_direct_alerts.sql', '009_plans.sql',
+  '007_operations.sql', '008_direct_alerts.sql', '009_plans.sql', '010_free_allocations.sql',
 ]);
 const RELEASES = Object.freeze([
   'editorlm.core', 'medical.il-disability', 'ocr.fra', 'provider.claude-code', 'provider.codex',
@@ -118,10 +119,12 @@ async function prepareBaseline(root = path.resolve(__dirname, '..')) {
   const publicationBody = publication.slice('begin;\n'.length, -'commit;\n'.length);
   const source = { schemaVersion: 1, kind: 'editorlm-fresh-accounts-beta',
     generatorSha256: sha256((await fs.readFile(__filename, 'utf8')).replace(/\r\n/g, '\n')),
+    billingGeneratorSha256: sha256((await fs.readFile(path.join(__dirname, 'prepare-billing-schema.cjs'), 'utf8')).replace(/\r\n/g, '\n')),
     publicationGeneratorSha256: sha256((await fs.readFile(path.join(__dirname, 'prepare-capability-publication.cjs'), 'utf8')).replace(/\r\n/g, '\n')),
     modules: modules.map(({ path, sha256 }) => ({ path, sha256 })),
     trust: { path: trustPath, sha256: sha256(JSON.stringify(trust)) }, releases };
   const sourceSha256 = sha256(JSON.stringify(source));
+  const billing = await billingPayload(root);
   const footer = `
 create table editorlm_private.baseline_installation (
   singleton boolean primary key default true check (singleton),
@@ -130,6 +133,7 @@ create table editorlm_private.baseline_installation (
 );
 revoke all on editorlm_private.baseline_installation from public, anon, authenticated, service_role, editorlm_account_web;
 insert into editorlm_private.baseline_installation(singleton, source_sha256) values (true, '${sourceSha256}');
+insert into editorlm_private.schema_updates(id,content_sha256,installed_by) values('${UPDATE_ID}','${billing.sha256}',current_user);
 do $editorlm_postflight$
 begin
   if not exists(select 1 from public.embedding_service_config where not signup_enabled and not grants_enabled

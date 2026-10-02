@@ -33,7 +33,7 @@ async function testBillingPlans({ sql, asRole, check }) {
       }
       await assert.rejects(member(admin, toggle), /admin_mfa_required/);
       await assert.rejects(asRole('authenticated', general, toggle, 'aal2'), /admin_required/);
-      for (const table of ['editorlm_tracks', 'editorlm_plans', 'editorlm_plan_versions', 'editorlm_plan_assignments']) {
+      for (const table of ['editorlm_tracks', 'editorlm_plans', 'editorlm_plan_versions', 'editorlm_plan_assignments', 'editorlm_capability_grants']) {
         await assert.rejects(member(admin, `select * from public.${table}`), /permission denied/);
         await assert.rejects(worker(`select * from public.${table}`), /permission denied/);
       }
@@ -65,7 +65,23 @@ async function testBillingPlans({ sql, asRole, check }) {
       assert.equal((await snapshot(general)).assignment.plan_id, simple);
       assert.equal((await snapshot(medical)).assignment.plan_id, professional);
       assert.equal(await sql(`select count(*) from public.editorlm_admin_audit where operation_key='billing:${action}'`), '1');
+      assert.equal(JSON.parse(await call(`select public.admin_get_editorlm_plan_operation('${action}')`)).state, 'committed');
       await assert.rejects(call(assignment(medical, professional)), /plan_assignment_exists/);
+    });
+    await check('default trial must remain public and active; admin catalog is private and versioned', async () => {
+      const action = next();
+      await call(`select public.admin_set_editorlm_default_trial('${simple}','${action}','fixture')`);
+      await assert.rejects(call(put(simple, 1, 'array[]::text[]', 'Disabled', false)), /default_trial_plan_required/);
+      await assert.rejects(call(`select public.admin_put_editorlm_track('${track}','General',false,true,1,'${next()}','fixture')`), /default_trial_plan_required/);
+      await assert.rejects(member(general, 'select public.admin_get_editorlm_plans()'), /admin_mfa_required/);
+      const catalog = JSON.parse(await call(`select public.admin_get_editorlm_plans('${medical}')`));
+      assert.equal(catalog.default_trial_plan_id, simple);
+      assert.equal(catalog.account.assignment.plan_id, professional);
+      assert.ok(catalog.plans.some(row => row.id === simple && row.tokens === 500000));
+      assert.ok(!catalog.capability_ids.includes('editorlm.core'));
+      const create = catalog.history.find(row => row.action === 'put_plan');
+      assert.equal(create.result.before, null);
+      assert.equal(create.result.after.tokens, 500000);
     });
     await check('editing or disabling a plan does not rewrite assigned terms', async () => {
       await call(put(professional, 1, 'array[]::text[]', 'Changed', false));
@@ -109,6 +125,23 @@ async function testBillingPlans({ sql, asRole, check }) {
       assert.equal(await member(medical, "select public.authorize_capability_request('editorlm.core','1.4.0')"), 'capability_entitlement_required');
       await call(`select public.admin_set_editorlm_account_access('${medical}','reactivate','${next()}','fixture')`);
       assert.equal((await snapshot(medical)).service_allowed, true);
+    });
+    await check('professional gifts are source-bound, expire independently and never replace valid plan rights', async () => {
+      const gift1 = next(), gift2 = next();
+      const end1 = new Date(Date.now() + 86400000).toISOString(), end2 = new Date(Date.now() + 172800000).toISOString();
+      const grant = (account, action, end) => `select public.admin_grant_editorlm_capability('${account}','medical.il-disability','${end}','${action}','fixture')`;
+      await assert.rejects(member(general, grant(general, gift1, end1)), /admin_mfa_required/);
+      assert.equal(await call(grant(general, gift1, end1)), await call(grant(general, gift1, end1)));
+      await call(grant(general, gift2, end2));
+      assert.equal(await decision(general), 'allowed');
+      await sql(`update public.editorlm_capability_grants set starts_at=now()-interval '2 days',ends_at=now()-interval '1 day' where id='${gift1}'`);
+      assert.equal(await decision(general), 'allowed');
+      await call(`select public.admin_revoke_editorlm_capability_grant('${gift2}','${next()}','fixture')`);
+      assert.equal(await decision(general), 'capability_entitlement_required');
+      const medicalGift = next();
+      await call(grant(medical, medicalGift, end2));
+      await call(`select public.admin_revoke_editorlm_capability_grant('${medicalGift}','${next()}','fixture')`);
+      assert.equal(await decision(medical), 'allowed');
     });
     await check('new expertise is not granted automatically and expiry respects dispatch boundaries', async () => {
       await sql("insert into public.capability_catalog(capability_id,category) values('expertise.billing-fixture','expertise')");

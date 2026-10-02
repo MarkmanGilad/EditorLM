@@ -264,5 +264,142 @@ class AdminWebTests(unittest.TestCase):
         self.assertFalse(any(name == "request_editorlm_account_closure" for name, _, _ in self.calls))
 
 
+class PlanAdminTests(unittest.TestCase):
+    post = AdminWebTests.post
+    elevate = AdminWebTests.elevate
+
+    def setUp(self):
+        self.catalog = {"tracks": [{"id": USER, "name": "General", "is_public": True, "active": True, "revision": 1}],
+                        "plans": [{"id": OTHER, "track_id": USER, "name": "Trial <unsafe>", "kind": "trial", "tokens": 500000,
+                                   "duration_unit": "month", "duration_count": 1, "capability_ids": ["medical.il-disability"],
+                                   "is_public": True, "active": True, "revision": 1}],
+                        "capability_ids": ["medical.il-disability"], "account": None, "history": [],
+                        "default_trial_plan_id": OTHER, "legacy_fallback_enabled": True}
+        self.operation_state = "not_confirmed"
+        AdminWebTests.setUp(self)
+
+    def rpc(self, request):
+        name = request.url.path.rsplit("/", 1)[-1]
+        if name not in {"admin_get_editorlm_plans", "admin_put_editorlm_track", "admin_put_editorlm_plan", "admin_get_editorlm_plan_operation", "admin_grant_editorlm_tokens"}:
+            return AdminWebTests.rpc(self, request)
+        args, token = json.loads(request.content), request.headers["authorization"]
+        self.calls.append((name, args, token))
+        if not self.admin or token != "Bearer mfa-access":
+            return httpx.Response(400, json={"message": "admin_mfa_required"})
+        if name in self.faults:
+            return httpx.Response(400, json={"message": self.faults[name]})
+        if name == "admin_get_editorlm_plans":
+            return httpx.Response(200, json=self.catalog)
+        if name == "admin_get_editorlm_plan_operation":
+            return httpx.Response(200, json={"state": self.operation_state})
+        if name == "admin_grant_editorlm_tokens":
+            return httpx.Response(200, json={"allocation_id": args["p_action_id"], "tokens": args["p_tokens"], "expires_at": args["p_expires_at"]})
+        return httpx.Response(200, json={"id": args["p_id"], "revision": 1})
+
+    def draft_track(self, **overrides):
+        return {"csrf": self.csrf, "action": "track", "action_id": str(uuid4()), "reason": "Requested track",
+                "id": str(uuid4()), "name": "General <safe>", "public": "true", "active": "true", "expected_revision": "0", **overrides}
+
+    @staticmethod
+    def confirmed(response):
+        return {key: html.unescape(value) for key, value in hidden_fields(response).items()}
+
+    def test_plan_pages_and_direct_actions_require_admin_mfa_and_exact_origin_csrf(self):
+        self.assertEqual(self.client.get("/admin/plans").status_code, 403)
+        self.admin = True
+        self.assertEqual(self.client.get("/admin/plans").headers["location"], "/admin/mfa")
+        self.assertEqual(self.post("/admin/plans/preview", self.draft_track()).headers["location"], "/admin/mfa")
+        self.elevate()
+        self.assertEqual(self.client.post("/admin/plans/preview", data=self.draft_track()).status_code, 403)
+        self.assertEqual(self.post("/admin/plans/preview", self.draft_track(csrf="wrong")).status_code, 403)
+        self.assertFalse(any(name == "admin_put_editorlm_track" for name, _, _ in self.calls))
+
+    def test_catalog_and_confirmation_escape_names_and_preview_does_not_mutate(self):
+        self.elevate()
+        response = self.client.get("/admin/plans?plan=" + OTHER)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Trial &lt;unsafe&gt;", response.text)
+        self.assertIn('type="checkbox" name="capability_ids"', response.text)
+        self.assertNotIn("editorlm.core", response.text)
+        preview = self.post("/admin/plans/preview", self.draft_track())
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn("General &lt;safe&gt;", preview.text)
+        self.assertFalse(any(name == "admin_put_editorlm_track" for name, _, _ in self.calls))
+        confirmed = self.confirmed(preview)
+        self.assertEqual(self.post("/admin/plans/apply", confirmed).status_code, 303)
+        call = next(args for name, args, _ in self.calls if name == "admin_put_editorlm_track")
+        self.assertEqual(call["p_name"], "General <safe>")
+        self.assertEqual(call["p_action_id"], confirmed["action_id"])
+
+    def test_duplicate_security_fields_and_invalid_boolean_are_rejected_before_mutation(self):
+        from urllib.parse import urlencode
+        self.elevate()
+        encoded = urlencode(self.draft_track()) + "&action=track"
+        response = self.client.post("/admin/plans/preview", content=encoded,
+                                    headers={"origin": self.origin, "content-type": "application/x-www-form-urlencoded"})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.post("/admin/plans/preview", self.draft_track(public="maybe")).status_code, 403)
+        preview = self.post("/admin/plans/preview", self.draft_track())
+        fields = self.confirmed(preview)
+        fields["confirmed"] = "no"
+        self.assertEqual(self.post("/admin/plans/apply", fields).status_code, 403)
+        self.assertFalse(any(name == "admin_put_editorlm_track" for name, _, _ in self.calls))
+
+    def test_free_token_gift_requires_explicit_expiry_and_keeps_one_operation(self):
+        self.elevate()
+        self.catalog["account"] = {"id": OTHER, "status": "active", "assignment": None, "gifts": [],
+                                   "credit": {"available_tokens": 12345, "reserved_tokens": 100, "used_tokens": 5,
+                                              "allocations": [{"id": USER, "kind": "manual", "tokens": 12450,
+                                                               "available_tokens": 12345, "reserved_tokens": 100, "used_tokens": 5,
+                                                               "expires_at": "2027-01-01T12:00:00Z"}]}}
+        response = self.client.get("/admin/plans?account=" + OTHER)
+        self.assertIn("Token gift with expiry", response.text)
+        self.assertIn("12,345", response.text)
+        self.assertIn("2027-01-01T12:00:00Z", response.text)
+        fields = {"csrf": self.csrf, "action": "tokens", "action_id": str(uuid4()), "reason": "Extension gift",
+                  "account_id": OTHER, "tokens": "12345", "expires_at": "2027-01-01T12:00:00Z"}
+        preview = self.post("/admin/plans/preview", fields)
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn("2027-01-01T12:00:00Z", preview.text)
+        self.assertFalse(any(name == "admin_grant_editorlm_tokens" for name, _, _ in self.calls))
+        confirmed = self.confirmed(preview)
+        self.assertEqual(self.post("/admin/plans/apply", confirmed).status_code, 303)
+        args = next(args for name, args, _ in self.calls if name == "admin_grant_editorlm_tokens")
+        self.assertEqual(args["p_tokens"], 12345)
+        self.assertEqual(args["p_expires_at"], fields["expires_at"])
+        self.assertEqual(args["p_action_id"], fields["action_id"])
+        del fields["expires_at"]
+        self.assertEqual(self.post("/admin/plans/preview", fields).status_code, 403)
+
+    def test_unknown_result_queries_original_receipt_and_preserves_the_action_id(self):
+        self.elevate()
+        fields = self.confirmed(self.post("/admin/plans/preview", self.draft_track()))
+        self.faults["admin_put_editorlm_track"] = "private-service-error"
+        failed = self.post("/admin/plans/apply", fields)
+        self.assertEqual(failed.status_code, 503)
+        self.assertEqual(self.confirmed(failed)["action_id"], fields["action_id"])
+        self.assertNotIn("private-service-error", failed.text)
+        self.assertTrue(any(name == "admin_get_editorlm_plan_operation" and args["p_action_id"] == fields["action_id"] for name, args, _ in self.calls))
+        self.operation_state = "committed"
+        self.assertEqual(self.post("/admin/plans/apply", fields).status_code, 303)
+        self.faults["admin_put_editorlm_track"] = "plan_revision_conflict"
+        self.assertEqual(self.post("/admin/plans/apply", fields).status_code, 409)
+
+    def test_hebrew_plan_management_and_confirmation_use_rtl_and_readable_labels(self):
+        self.elevate()
+        with self.store.transaction() as tx:
+            cookie = self.sessions.issue(tx, AuthSession("mfa-access", "browser-refresh", 3600, USER), "he")
+        self.client.cookies.clear()
+        self.client.cookies.set(SESSION_COOKIE, cookie)
+        self.csrf = self.sessions.read(cookie).csrf
+        view = self.client.get("/admin/plans")
+        self.assertEqual(view.status_code, 200)
+        self.assertIn('dir="rtl"', view.text)
+        self.assertIn("חבילות מקצועיות", view.text)
+        preview = self.post("/admin/plans/preview", self.draft_track())
+        self.assertIn("סיבה", preview.text)
+        self.assertIn("אישור השינוי", preview.text)
+
+
 if __name__ == "__main__":
     unittest.main()

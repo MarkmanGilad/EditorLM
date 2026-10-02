@@ -126,6 +126,7 @@ begin
   select * into settings from public.embedding_service_config where singleton for share;
   if not found then raise exception 'account_configuration_invalid'; end if;
   perform editorlm_private.active_account(p_account_id);
+  perform editorlm_private.expire_free_allocations(p_account_id);
   select * into entitlement from public.embedding_entitlements where account_id = p_account_id for update;
   if not found then raise exception 'account_configuration_invalid'; end if;
   available := entitlement.allowance_tokens - entitlement.used_tokens - entitlement.reserved_tokens;
@@ -184,6 +185,7 @@ begin
   if not found or request_row.attempt_id is distinct from p_attempt_id then raise exception 'embedding_attempt_stale'; end if;
   if request_row.state <> 'reserved' or settings.provider_paused then return false; end if;
   if not editorlm_private.plan_access_allowed(p_account_id) then return false; end if;
+  if not editorlm_private.free_allocation_dispatch_allowed(p_account_id,p_request_id,p_attempt_id) then return false; end if;
   if not editorlm_private.enforce_editorlm_spend_limits(
     request_row.reserved_tokens::numeric * request_row.input_microusd_per_million_tokens / 1000000,
     p_account_id, p_request_id) then return false; end if;
