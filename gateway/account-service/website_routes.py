@@ -194,6 +194,9 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
             form += '<p>' + ("תקופת הניסיון נשמרת (UTC): " if he else "The trial period is preserved (UTC): ") + '<bdi>' + html.escape(current["starts_at"]) + ' — ' + html.escape(current["ends_at"]) + '</bdi></p>'
             form += '<p>' + ("המעבר יחול מיד אחרי האישור וללא תשלום או חידוש בתשלום. היתרה הקיימת נשמרת לפי תוקפה, בכפוף לשימוש רגיל; לא ניתן מענק נוסף. חבילות התוכנית יוחלפו כמפורט להלן; מתנות חבילה נפרדות נשמרות." if he else
                 "The change takes effect immediately after approval, with no payment or paid renewal. Existing credit keeps its expiry and remains subject to normal usage; no new grant is added. Plan packages will change as shown below; separate package gifts remain.") + '</p>'
+        else:
+            form += '<p>' + ("הניסיון מתחיל לאחר האישור וההפעלה המוצלחת, ומוגבל בזמן ובטוקנים כמפורט להלן. אין חיוב אוטומטי בסיומו. טוקני הניסיון שלא נוצלו פוקעים, וגישה חדשה להטמעה, לחיפוש המחייב הטמעת שאילתה ולכישורים המנוהלים נעצרת. הקבצים, העריכה וחיפוש הטקסט המקומיים נשארים זמינים. אפשר לבקש הארכה דרך החשבון; אישורה אינו מובטח." if he else
+                "The trial starts after approval and successful activation, with the time and token limits shown below. There is no automatic charge when it ends. Unused trial tokens expire, and new embedding, searches requiring a new query embedding and managed skills stop. Local files, editing and text search remain available. You may request an extension through My Account; approval is not guaranteed.") + '</p>'
         form += '<form method="post" action="/register/trial">' + hidden(context.csrf) + '<input type="hidden" name="review_id" value="' + html.escape(result["review_id"], quote=True) + '">'
         for offer in result["offers"]:
             name = html.escape(offer["name"])
