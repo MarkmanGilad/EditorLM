@@ -14,7 +14,7 @@ async function testBillingSchema({ sql, database, baseline, postgresTool, pgDump
   const created = [];
   const root = resolve(__dirname, '..');
   const modules = BILLING_MODULES.map(name => fs.readFileSync(join(root, 'gateway/supabase/baseline', name), 'utf8').replace(/\r\n/g, '\n'));
-  const previous = [...modules, ...REQUEST_ADDITIONS, AUTH_TRIAL_GATE, LEGACY_GRANT_GATE].reduce((text, addition) => text.replace(addition, ''), baseline.sql)
+  const previous = [...modules, LEGACY_GRANT_GATE, ...REQUEST_ADDITIONS, AUTH_TRIAL_GATE].reduce((text, addition) => text.replace(addition, ''), baseline.sql)
     .replace(/^insert into editorlm_private\.schema_updates[^\n]*\n/m, '');
   assert.ok(!previous.includes('create table public.editorlm_plans'));
   const update = await prepareBillingSchema(baseline.manifest.sourceSha256);

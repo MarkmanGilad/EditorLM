@@ -198,6 +198,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
         for offer in result["offers"]:
             name = html.escape(offer["name"])
             unit = ("ימים" if offer["duration_unit"] == "day" else "חודשים") if he else ("days" if offer["duration_unit"] == "day" else "months")
+            if offer["duration_count"] == 1:
+                unit = ("יום" if offer["duration_unit"] == "day" else "חודש") if he else ("day" if offer["duration_unit"] == "day" else "month")
             checked = ' checked' if len(result["offers"]) == 1 else ''
             form += f'<label><input type="radio" name="selection" value="{offer["selection"]}" required{checked}> {name}'
             if not transfer:

@@ -109,6 +109,24 @@ async function testFreeAllocations({ sql, asRole, check }) {
       assert.equal((await credit(adjusted)).available_tokens, 30);
       assert.equal(await sql(`select count(*) from public.editorlm_free_allocations where account_id='${adjusted}'`), '1');
     });
+    await check('manual removal excludes expired credit and retries preserve the original adjustment', async () => {
+      const expired = await grant(adjusted, 100, 1);
+      await grant(adjusted, 60, 2);
+      await sql(`update public.editorlm_free_allocations set expires_at=now()-interval '1 second' where id='${expired.allocation_id}'`);
+      assert.equal((await credit(adjusted)).available_tokens, 90);
+      await assert.rejects(call(`select public.admin_adjust_editorlm_credit('${adjusted}',-91,'${next()}','excess removal')`), /insufficient_available_credit/);
+      const statement = `select public.admin_adjust_editorlm_credit('${adjusted}',-20,'${next()}','valid removal')`;
+      const results = await Promise.all([call(statement), call(statement)]);
+      assert.equal(results[0], results[1]);
+      assert.equal((await credit(adjusted)).available_tokens, 70);
+      assert.equal(await sql(`select cancelled_tokens from public.editorlm_free_allocations where id='${expired.allocation_id}'`), '100');
+      await sql(`update public.editorlm_free_allocations set expires_at=now()-interval '1 second' where account_id='${adjusted}'`);
+      const before = await credit(adjusted);
+      assert.equal(await call(statement), results[0]);
+      assert.deepEqual(await credit(adjusted), before);
+      await expire();
+      assert.equal((await credit(adjusted)).available_tokens, 30);
+    });
     await check('trial expiry cancels its own grant, keeps an independent gift and always reconciles the ledger', async () => {
       const track = next(), plan = next(), assignment = next();
       await call(`select public.admin_put_editorlm_track('${track}','Free fixture',true,true,0,'${next()}','fixture')`);

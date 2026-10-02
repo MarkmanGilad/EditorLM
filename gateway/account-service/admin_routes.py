@@ -87,13 +87,12 @@ def register_admin_routes(app, sessions, gateway, origin, page):
             body += f'<p role="status">{escaped(message)}</p>'
         body += lookup_form(context)
         if target:
-            body += '<p><a href="/admin/plans?account=' + escaped(target["id"]) + '">' + text(context, "Manage this account plan and token gifts with expiry", "ניהול תוכנית החשבון ומתנות טוקנים עם תוקף") + '</a></p>'
+            body += '<p><a href="/admin/plans?account=' + escaped(target["id"]) + '">' + text(context, "Current token balance, plan and gifts with expiry", "יתרת טוקנים עדכנית, תוכנית ומתנות עם תוקף") + '</a></p>'
             body += '<h2 dir="auto">' + escaped(target.get("email") or target["id"]) + '</h2><p class="small" dir="ltr">' + escaped(target["id"]) + '</p>'
             if "allowance_tokens" in target:
-                available = target["allowance_tokens"] - target["used_tokens"] - target["reserved_tokens"]
                 status_labels = {"active": ("Active", "פעיל"), "invited": ("Awaiting activation", "ממתין להפעלה"),
                                  "suspended": ("Paused", "מושהה"), "closing": ("Closing", "בתהליך סגירה"), "deleted": ("Closed", "סגור")}
-                body += '<div class="account-summary"><p>' + text(context, "Available tokens", "טוקנים זמינים") + f': <bdi>{available:,}</bdi></p>'
+                body += '<div class="account-summary">'
                 body += '<p>' + text(context, "Account status", "מצב חשבון") + ': ' + text(context, *status_labels[target["status"]]) + '</p>'
                 body += '<p>' + text(context, "Managed skills", "סקילים מנוהלים") + ': ' + text(context,
                             "Enabled" if target["skills_enabled"] else "Disabled", "פעילים" if target["skills_enabled"] else "מושבתים") + '</p></div>'
