@@ -42,6 +42,12 @@ class WebsiteSignIn:
     def _rate_id(self, kind, value):
         return hmac.new(self.rate_key, (kind + ":" + value).encode(), hashlib.sha256).hexdigest()
 
+    def privacy_document(self):
+        document = self.legal.get("privacy")
+        if not isinstance(document, dict) or not document.get("url") or not document.get("version"):
+            raise SignInFault("sign_in_unavailable")
+        return document
+
     def open(self, locale="en", group_code=None):
         if locale not in {"he", "en"}:
             raise SignInFault("sign_in_request_invalid")
@@ -49,6 +55,7 @@ class WebsiteSignIn:
         # preview explains it and offers an explicit general-registration choice.
         if group_code is not None and (not isinstance(group_code, str) or len(group_code) > 100):
             raise SignInFault("sign_in_request_invalid")
+        self.privacy_document()
         if not self.policy()["web_trial_mode"] or not self.site_key:
             raise SignInFault("sign_in_unavailable")
         cookie, state, csrf = opaque_token(), secrets.token_hex(32), opaque_token()
@@ -69,9 +76,12 @@ class WebsiteSignIn:
     def view(self, cookie):
         with self.store.transaction() as tx:
             value = self._locked(tx, cookie)
+        if value["phase"] == "form":
+            self.privacy_document()
         return {**{key: value[key] for key in ("csrf", "locale", "phase")}, "email": value.get("email", "")}
 
     def start(self, cookie, csrf, email, group_code, captcha_token, source):
+        self.privacy_document()
         try:
             email = normalized_email(email)
             source = str(ipaddress.ip_address(source))

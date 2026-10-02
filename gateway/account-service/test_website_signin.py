@@ -125,6 +125,29 @@ class WebsiteTests(unittest.TestCase):
             "state": self.provider.sent[-1][1], "code": "verified-website-code"}).status_code, 303)
         return self.client.post("/auth/website/finish", headers={"origin": self.origin}, data={"csrf": self.csrf})
 
+    def test_privacy_notice_precedes_email_and_human_verification_in_both_languages(self):
+        for locale in ("he", "en"):
+            with self.subTest(locale=locale):
+                page = self.form(locale=locale)
+                notice = page.text.index('id="signin-privacy-notice"')
+                self.assertLess(notice, page.text.index('name="email"'))
+                self.assertLess(notice, page.text.index('class="cf-turnstile"'))
+                self.assertIn("G.O. Markman Holdings LLC", page.text)
+                self.assertIn('href="mailto:gilad@markman.co.il"', page.text)
+                self.assertIn('href="https://editorlm.com/privacy/v1"', page.text)
+
+    def test_missing_privacy_blocks_fresh_and_cached_signup_without_sending_email(self):
+        self.form()
+        with patch.dict(LEGAL, {}, clear=True):
+            fresh = self.client.get("/sign-in")
+            self.assertEqual(fresh.status_code, 503)
+            self.assertNotIn("set-cookie", fresh.headers)
+            cached = self.client.get("/auth/website")
+            self.assertEqual(cached.status_code, 503)
+            self.assertNotIn('class="cf-turnstile"', cached.text)
+            self.assertEqual(self.send().status_code, 503)
+        self.assertEqual(self.provider.sent, [])
+
     def test_standalone_signup_consent_and_private_credentials(self):
         page = self.form(locale="he")
         self.assertIn('lang="he" dir="rtl"', page.text)

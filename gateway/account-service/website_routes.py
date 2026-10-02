@@ -78,7 +78,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
         try:
             current = website.view(request.cookies.get(WEBSITE_COOKIE, ""))
         except SignInFault as error:
-            return website_error(error.code)
+            return website_error(error.code, status=503 if error.code == "sign_in_unavailable" else 410)
         he = current["locale"] == "he"
         title = "כניסה והרשמה" if he else "Sign in or register"
         if current["phase"] == "sent":
@@ -91,15 +91,27 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
                 '<button type="submit">' + ("אישור כניסה" if he else "Confirm sign-in") + '</button></form>')
         if current["phase"] != "form":
             return website_error("sign_in_expired", current["locale"])
-        form = ('<form method="post" action="/auth/website/send">' + hidden(current["csrf"]) +
+        privacy = website.privacy_document()
+        notice = (
+            "G.O. Markman Holdings LLC תעבד את כתובת הדואר ונתוני האבטחה שלך לצורך כניסה, ניהול חשבון ומניעת שימוש לרעה, "
+            "בעזרת ספקי השירות המפורטים במדיניות הפרטיות, ובהם Supabase, Render, Resend ו־Cloudflare Turnstile. "
+            "מסירת המידע לבחירתך; בלעדיו לא ניתן להשלים כניסה. לעיון במידע, תיקון ופניות פרטיות: "
+            if he else
+            "G.O. Markman Holdings LLC processes your email and security information for sign-in, account administration "
+            "and abuse prevention with the providers described in our Privacy Policy, including Supabase, Render, Resend "
+            "and Cloudflare Turnstile. Providing this information is voluntary; without it, sign-in cannot be completed. "
+            "For access, correction and privacy inquiries, contact "
+        )
+        notice = ('<p id="signin-privacy-notice">' + html.escape(notice) +
+            '<a href="mailto:gilad@markman.co.il">gilad@markman.co.il</a>. ' +
+            '<a href="' + html.escape(privacy["url"], quote=True) + '" target="_blank" rel="noopener noreferrer">' +
+            ("מדיניות הפרטיות" if he else "Privacy Policy") + '</a></p>')
+        form = notice + ('<form method="post" action="/auth/website/send">' + hidden(current["csrf"]) +
             '<label>' + ("כתובת דואר" if he else "Email address") + '<input type="email" name="email" autocomplete="email" maxlength="254" required></label>' +
             '<label>' + ("קוד קבוצה (לא חובה)" if he else "Group code (optional)") + '<input name="group" maxlength="100" autocomplete="off" dir="ltr"></label>' +
             f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key, quote=True)}" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
             '<button type="submit">' + ("שליחת קישור כניסה" if he else "Email a sign-in link") + '</button></form>' +
             '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>')
-        if website.legal.get("privacy"):
-            form += '<p><a href="' + html.escape(website.legal["privacy"]["url"], quote=True) + '" target="_blank" rel="noopener noreferrer">' + (
-                "פרטיות ובדיקת אדם" if he else "Privacy and human verification") + '</a></p>'
         return page(title, "אפשר להירשם גם בלי להתקין את האפליקציה. פרטי הניסיון יוצגו לאחר אימות הדואר."
                     if he else "You can register without installing the app. Trial details follow email verification.", locale=current["locale"], form=form)
 
