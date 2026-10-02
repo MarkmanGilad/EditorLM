@@ -354,6 +354,25 @@ class PlanAdminTests(unittest.TestCase):
         self.assertEqual(call["p_name"], "General <safe>")
         self.assertEqual(call["p_action_id"], confirmed["action_id"])
 
+    def test_assignment_review_shows_current_and_proposed_terms_and_rejects_stale_selection(self):
+        self.elevate()
+        self.catalog["account"] = {"id": USER, "status": "active",
+            "assignment": {"name": "Prior <plan>", "ends_at": "2026-10-02T15:00:00+03:00"},
+            "credit": {"available_tokens": 0, "reserved_tokens": 0, "used_tokens": 0, "allocations": []}}
+        draft = {"csrf": self.csrf, "action": "assign", "action_id": str(uuid4()), "reason": "Review access",
+                 "account_id": USER, "plan_id": OTHER, "expected_revision": "1"}
+        preview = self.post("/admin/plans/preview", draft)
+        self.assertEqual(preview.status_code, 200)
+        for phrase in ("Prior &lt;plan&gt;", "Trial &lt;unsafe&gt;", "medical.il-disability", "2026-10-02T12:00:00Z", "does not grant tokens"):
+            self.assertIn(phrase, preview.text)
+        self.assertEqual(json.loads(self.confirmed(preview)["payload"]),
+                         {"account_id": USER, "plan_id": OTHER, "expected_revision": 1})
+        self.catalog["plans"][0]["revision"] = 2
+        stale = self.post("/admin/plans/preview", draft)
+        self.assertEqual(stale.status_code, 409)
+        self.assertNotIn("Confirm this change", stale.text)
+        self.assertFalse(any(name == "admin_assign_editorlm_plan" for name, _, _ in self.calls))
+
     def test_duplicate_security_fields_and_invalid_boolean_are_rejected_before_mutation(self):
         from urllib.parse import urlencode
         self.elevate()

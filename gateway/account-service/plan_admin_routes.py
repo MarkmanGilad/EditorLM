@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import secrets
+from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlencode
 from uuid import uuid4
 
@@ -11,7 +12,7 @@ from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 
-from account_gateway import AccountFault, PLAN_ACTIONS, identifier
+from account_gateway import AccountFault, PLAN_ACTIONS, identifier, timestamp
 from admin_routes import escaped, hidden
 from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
@@ -20,6 +21,9 @@ from browser_sessions import BrowserFault
 def register_plan_admin_routes(app, sessions, gateway, origin, page):
     def text(context, en, he):
         return he if context.locale == "he" else en
+
+    def utc_display(value):
+        return datetime.fromisoformat(timestamp(value).replace("Z", "+00:00")).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
     def details(context, values):
         labels = {"name": ("Name", "שם"), "tokens": ("Tokens", "טוקנים"), "duration_count": ("Duration", "משך"),
@@ -48,6 +52,8 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                     value = ', '.join(str(item) for item in value) or text(context, "None", "ללא")
                 elif value is None:
                     value = text(context, "None", "ללא")
+                elif key in {"ends_at", "new_end", "expected_end", "expires_at"}:
+                    value = utc_display(value)
                 elif value in {"trial", "personal", "company", "month", "day", "invitation", "group"}:
                     value = text(context, str(value), {"trial": "ניסיון", "personal": "אישי", "company": "חברה", "month": "חודשים קלנדריים", "day": "ימים", "invitation": "הזמנה אישית", "group": "קוד קבוצה"}[value])
                 shown = escaped(value)
@@ -139,11 +145,11 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                 body += '<table><thead><tr><th>' + text(context, "Grant", "מענק") + '</th><th>' + text(context, "Available", "זמין") + '</th><th>' + text(context, "Expires at (UTC)", "תוקף עד (UTC)") + '</th></tr></thead><tbody>'
                 for lot in credit["allocations"]:
                     body += '<tr><td>' + text(context, "Trial" if lot["kind"] == "trial" else "Manual gift", "ניסיון" if lot["kind"] == "trial" else "מתנה ידנית") + '</td><td>'
-                    body += escaped(f'{lot["available_tokens"]:,}') + '</td><td><bdi>' + escaped(lot["expires_at"]) + '</bdi></td></tr>'
+                    body += escaped(f'{lot["available_tokens"]:,}') + '</td><td><bdi>' + escaped(utc_display(lot["expires_at"])) + '</bdi></td></tr>'
                 body += '</tbody></table>'
             assigned = target.get("assignment")
             if assigned:
-                body += '<p>' + escaped(assigned["name"]) + ' — <bdi>' + escaped(assigned["ends_at"]) + '</bdi></p>'
+                body += '<p>' + escaped(assigned["name"]) + ' — <bdi>' + escaped(utc_display(assigned["ends_at"])) + '</bdi></p>'
             if target["status"] not in {"closing", "deleted"}:
                 body += form(context, "tokens", text(context, "Token gift with expiry", "מתנת טוקנים עם תוקף"),
                              hidden("account_id", target["id"]) + field(context, "tokens", "Tokens", "טוקנים", kind="number")
@@ -155,7 +161,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                 if assigned and assigned["kind"] == "trial" and not assigned["revoked"]:
                     body += form(context, "extend", text(context, "Extend trial without additional tokens", "הארכת ניסיון ללא תוספת טוקנים"),
                                  hidden("assignment_id", assigned["id"]) + hidden("expected_end", assigned["ends_at"])
-                                 + field(context, "new_end", "New end (UTC, ISO date and time)", "סיום חדש (תאריך ושעה ב־UTC)", assigned["ends_at"]))
+                                 + field(context, "new_end", "New end (UTC, ISO date and time)", "סיום חדש (תאריך ושעה ב־UTC)", utc_display(assigned["ends_at"])))
                 if data["capability_ids"]:
                     body += form(context, "gift", text(context, "Professional package gift", "מתנת חבילה מקצועית"),
                                  hidden("account_id", target["id"]) + field(context, "capability_id", "Package", "חבילה", "", [(c, c) for c in data["capability_ids"]])
@@ -185,7 +191,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
         data = await run_in_threadpool(gateway.admin_plans, context.access_token, params.get("account"))
         return catalog_view(context, data, params.get("track"), params.get("plan"))
 
-    def confirm_view(context, action, payload, action_id, reason, message="", status=200):
+    def confirm_view(context, action, payload, action_id, reason, message="", status=200, review=""):
         content = '<p role="status">' + escaped(message) + '</p>' if message else ''
         labels = {"track": ("Track", "מסלול"), "plan": ("Plan", "תוכנית"), "assign": ("Plan assignment", "הקצאת תוכנית"),
                   "extend": ("Trial extension", "הארכת ניסיון"), "default": ("Default trial", "ניסיון ברירת מחדל"),
@@ -193,7 +199,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                   "revoke_gift": ("Revoke gift", "ביטול מתנה"), "tokens": ("Token gift with expiry", "מתנת טוקנים עם תוקף")}
         labels.update(invitation=("Personal invitation", "הזמנה אישית"), group=("Group code", "קוד קבוצה"),
                       revoke_offer=("Revoke future redemptions", "ביטול מימושים עתידיים"), close_request=("Close request without granting access", "סגירת בקשה ללא מתן גישה"))
-        content += '<h2>' + text(context, *labels[action]) + '</h2>' + details(context, payload)
+        content += '<h2>' + text(context, *labels[action]) + '</h2>' + review + details(context, payload)
         content += '<p>' + text(context, "Reason: ", "סיבה: ") + escaped(reason) + '</p>'
         content += '<form method="post" action="/admin/plans/apply">' + hidden("csrf", context.csrf) + hidden("action", action)
         content += hidden("payload", json.dumps(payload, ensure_ascii=False)) + hidden("action_id", action_id) + hidden("reason", reason) + hidden("confirmed", "yes")
@@ -232,7 +238,18 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
         identifier(fields["action_id"])
         if not 1 <= len(fields["reason"].strip()) <= 300:
             raise AccountFault("invalid_admin_action")
-        return confirm_view(context, action, payload, fields["action_id"], fields["reason"])
+        review = ''
+        if action == "assign":
+            data = await run_in_threadpool(gateway.admin_plans, context.access_token, payload["account_id"])
+            selected = next((row for row in data["plans"] if row["id"] == payload["plan_id"]), None)
+            if not data.get("account") or not selected or selected["revision"] != payload["expected_revision"]:
+                return page(text(context, "Plan changed", "התוכנית השתנתה"),
+                    text(context, "Refresh the account and select the plan again.", "רענן את החשבון ובחר שוב את התוכנית."),
+                    locale=context.locale, form='<a href="/admin/plans">' + text(context, "Return to plans", "חזרה לתוכניות") + '</a>', status=409)
+            review = details(context, {"before": data["account"].get("assignment"), "after": selected})
+            review += '<p>' + text(context, "This assignment grants access for the duration shown, starting when it is applied. It does not grant tokens; token gifts require a separate action.",
+                "ההקצאה מעניקה גישה למשך המוצג, החל מביצועה. היא אינה מעניקה טוקנים; מתנת טוקנים דורשת פעולה נפרדת.") + '</p>'
+        return confirm_view(context, action, payload, fields["action_id"], fields["reason"], review=review)
 
     @app.post("/admin/plans/apply")
     async def apply(request: Request):
