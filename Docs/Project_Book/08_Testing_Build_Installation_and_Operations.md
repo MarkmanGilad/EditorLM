@@ -1,5 +1,8 @@
 # 8. Testing, Build, Installation, and Operations
 
+The account database runner includes `scripts/test-trial-recovery.cjs`, invoked while populated trial fixtures still exist. It dumps and restores those fixtures to a separate disposable localhost database, compares complete data/schema/privilege fingerprints, verifies activation replay without another grant, and checks retained trial eligibility after account closure with missing, changed and valid identity-key sets. Both the full runner and `node scripts/test-accounts-db.cjs --billing-only` execute this check. Synthetic keys supplied separately in memory do not prove recovery of production secrets or the hosted Supabase platform.
+
+
 ## Contents
 
 - [Build system](#build-system)
