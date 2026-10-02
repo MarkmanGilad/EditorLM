@@ -1,9 +1,10 @@
+import { atomicReplace } from "../shared/atomicReplace.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { isMigrationRunning } from "./projectMigrationGate.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { fileSha256, withRegistryLock } from "../sources/sourceRegistry.js";
 import { migrationActive, migrationDirectory, optionalJson } from "./projectMigrationInspection.js";
@@ -25,10 +26,7 @@ export async function assertMigrationPath(root: string, relative: string): Promi
 }
 export async function atomicMigrationWrite(file: string, bytes: string | Buffer): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  const handle = await fs.open(temporary, "wx");
-  try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
-  try { await fs.rename(temporary, file); } catch (error) { await fs.rm(temporary, { force: true }); throw error; }
+  await atomicReplace(file, bytes);
 }
 export async function migrationSnapshot(root: string): Promise<Record<string, string>> {
   const result: Record<string, string> = {};

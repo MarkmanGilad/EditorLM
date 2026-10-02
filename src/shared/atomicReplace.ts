@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 /** Durable staged write; never fall back to truncating/copying the live file.
  * Windows readers/scanners may briefly deny replacement while holding a handle. */
-export async function atomicReplace(target: string, content: string): Promise<void> {
+export async function atomicReplace(target: string, content: string | Buffer): Promise<void> {
   const temporary = `${target}.${randomUUID()}.tmp`;
   try {
     const handle = await open(temporary, "wx", 0o600);

@@ -545,3 +545,30 @@ for (const failDownload of [false, true]) test(`signed medical package preparati
     assert.equal(await fs.readFile(path.join(root,".editorlm/law/impairment-schedule/DisabilityStatue.html"),"utf8"),"reference");
   } finally {await fs.rm(root,{recursive:true,force:true});await fs.rm(cache,{recursive:true,force:true});}
 });
+
+test("upgrade journal replacement retries a transient Windows lock and preserves the live file on failure", async t => {
+  if (process.platform !== "win32") return;
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-journal-lock-"));
+  const target = path.join(root, "journal.json");
+  const native = require("node:fs/promises");
+  const rename = native.rename;
+  const { atomicMigrationWrite } = await import("../src/project/projectMigrationTransaction.js");
+  try {
+    await fs.writeFile(target, "before");
+    let attempts = 0;
+    const retry = t.mock.method(native, "rename", async (...args: any[]) => {
+      if (++attempts <= 2) throw Object.assign(new Error("locked"), { code: "EPERM" });
+      assert.equal(await fs.readFile(target, "utf8"), "before");
+      return rename(...args);
+    });
+    await atomicMigrationWrite(target, Buffer.from("after"));
+    retry.mock.restore();
+    assert.equal(attempts, 3);
+    assert.equal(await fs.readFile(target, "utf8"), "after");
+    const failure = t.mock.method(native, "rename", async () => { throw Object.assign(new Error("locked"), { code: "EPERM" }); });
+    await assert.rejects(atomicMigrationWrite(target, "lost"), { code: "EPERM" });
+    failure.mock.restore();
+    assert.equal(await fs.readFile(target, "utf8"), "after");
+    assert.deepEqual(await fs.readdir(root), ["journal.json"]);
+  } finally { t.mock.restoreAll(); await fs.rm(root, { recursive: true, force: true }); }
+});
