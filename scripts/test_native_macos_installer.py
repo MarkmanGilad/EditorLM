@@ -121,7 +121,7 @@ class NativeBuilderTests(unittest.TestCase):
             ("rtf-editor", "editorlm-rtf-3.3.8.vsix", b"rtf fixture"),
             ("office-viewer", "editorlm-office-0.86.5.vsix", b"office fixture"),
             ("email-reader", "editorlm-email-0.2.7.vsix", b"email fixture"),
-            ("copilot-rtl", "editorlm-copilot-rtl-2.3.2.vsix", b"rtl fixture"),
+            ("copilot-rtl", "editorlm-copilot-rtl-2.3.3.vsix", b"rtl fixture"),
         ]:
             directory = fixture / "release" / folder
             directory.mkdir(parents=True, exist_ok=True)
