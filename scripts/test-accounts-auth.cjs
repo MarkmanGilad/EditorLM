@@ -632,6 +632,37 @@ async function main() {
       assert.equal((await form('/admin/plans/apply', uiAdminCookie, revoke)).status, 303);
       assert.equal(await sql(`select revision from public.editorlm_trial_groups where id='${approved.action_id}'`), '2');
     });
+    await check('access requests use real user identity and MFA administration without granting tokens', async () => {
+      const response = await page('/account/access-request', usageBrowserCookie);
+      assert.equal(response.status, 200);
+      const approval = fields(await response.text());
+      const submitted = await Promise.all([form('/account/access-request', usageBrowserCookie, approval), form('/account/access-request', usageBrowserCookie, approval)]);
+      assert.deepEqual(submitted.map(result => result.status), [303,303]);
+      assert.ok((await (await page('/account/access-request', usageBrowserCookie)).text()).includes('awaiting review'));
+      assert.equal((await page('/admin/requests', usageBrowserCookie)).status, 403);
+      const queue = await page('/admin/requests', uiAdminCookie);
+      assert.equal(queue.status, 200);
+      assert.ok((await queue.text()).includes('account-contract@example.invalid'));
+      const plan = await sql("select plan_id from public.editorlm_plan_versions where name='Offers trial'");
+      const before = await sql(`select allowance_tokens from public.embedding_entitlements where account_id='${desktop.user.id}'`);
+      const decode = value => value.replaceAll('&quot;', '"').replaceAll('&#x27;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+      const apply = async payload => {
+        const preview = await form('/admin/plans/preview', uiAdminCookie, { csrf: uiAdminCsrf, action_id: randomUUID(), reason: 'Requested access decision', ...payload });
+        assert.equal(preview.status, 200);
+        const reviewed = Object.fromEntries(Object.entries(fields(await preview.text())).map(([key,value]) => [key,decode(value)]));
+        return form('/admin/plans/apply', uiAdminCookie, reviewed);
+      };
+      assert.equal((await apply({ action: 'assign', account_id: desktop.user.id, plan_id: plan, expected_revision: '1' })).status, 303);
+      assert.ok((await (await page('/account/access-request', usageBrowserCookie)).text()).includes('request was handled'));
+      assert.equal(await sql(`select allowance_tokens from public.embedding_entitlements where account_id='${desktop.user.id}'`), before);
+      assert.equal((await form('/account/access-request', usageBrowserCookie, approval)).status, 303);
+      assert.equal(await sql(`select count(*) from public.editorlm_trial_access_requests where account_id='${desktop.user.id}'`), '1');
+      const again = fields(await (await page('/account/access-request', usageBrowserCookie)).text());
+      assert.equal((await form('/account/access-request', usageBrowserCookie, again)).status, 303);
+      assert.equal((await apply({ action: 'close_request', request_id: again.action_id })).status, 303);
+      assert.ok((await (await page('/account/access-request', usageBrowserCookie)).text()).includes('closed without an extension'));
+      assert.equal(await sql(`select allowance_tokens from public.embedding_entitlements where account_id='${desktop.user.id}'`), before);
+    });
   });
   await check('browser session can enroll and verify real MFA for admin SQL', async () => {
     const factor = expect(await request('/factors', { token: browser.access_token, method: 'POST', body: { factor_type: 'totp', friendly_name: 'Local contract factor', issuer: 'EditorLM test' } }), 200);

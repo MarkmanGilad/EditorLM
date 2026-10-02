@@ -34,7 +34,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                   "before": ("Before", "לפני"), "after": ("After", "אחרי"),
                   "assignment_id": ("Assignment ID", "מזהה הקצאה"), "grant_id": ("Gift ID", "מזהה מתנה")}
         labels.update(email=("Email", "דואר"), max_redemptions=("Maximum redemptions", "מכסת מימושים"),
-                      invitation_id=("Invitation ID", "מזהה הזמנה"), group_id=("Group ID", "מזהה קבוצה"), offer_id=("Offer ID", "מזהה הזמנה או קבוצה"))
+                      invitation_id=("Invitation ID", "מזהה הזמנה"), group_id=("Group ID", "מזהה קבוצה"), offer_id=("Offer ID", "מזהה הזמנה או קבוצה"), request_id=("Request ID", "מזהה בקשה"))
         content = '<dl>'
         for key, value in values.items():
             if key not in labels:
@@ -86,6 +86,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
     def catalog_view(context, data, edit_track=None, edit_plan=None):
         body = '<p><a href="/admin">' + text(context, "Account administration", "ניהול חשבונות") + '</a></p>'
         body += '<p><a href="/admin/offers">' + text(context, "Invitations and group codes", "הזמנות וקודי קבוצה") + '</a></p>'
+        body += '<p><a href="/admin/requests">' + text(context, "Trial access requests", "בקשות גישה לניסיון") + '</a></p>'
         body += '<h2>' + text(context, "Tracks", "מסלולים") + '</h2><ul>'
         for row in data["tracks"]:
             body += '<li><a href="/admin/plans?' + urlencode({"track": row["id"]}) + '">' + escaped(row["name"]) + '</a></li>'
@@ -191,7 +192,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                   "fallback": ("Temporary access exception", "חריג גישה זמני"), "gift": ("Professional gift", "מתנה מקצועית"),
                   "revoke_gift": ("Revoke gift", "ביטול מתנה"), "tokens": ("Token gift with expiry", "מתנת טוקנים עם תוקף")}
         labels.update(invitation=("Personal invitation", "הזמנה אישית"), group=("Group code", "קוד קבוצה"),
-                      revoke_offer=("Revoke future redemptions", "ביטול מימושים עתידיים"))
+                      revoke_offer=("Revoke future redemptions", "ביטול מימושים עתידיים"), close_request=("Close request without granting access", "סגירת בקשה ללא מתן גישה"))
         content += '<h2>' + text(context, *labels[action]) + '</h2>' + details(context, payload)
         content += '<p>' + text(context, "Reason: ", "סיבה: ") + escaped(reason) + '</p>'
         content += '<form method="post" action="/admin/plans/apply">' + hidden("csrf", context.csrf) + hidden("action", action)
@@ -252,6 +253,10 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
         except AccountFault as error:
             if error.code in {"admin_required", "admin_mfa_required", "browser_sign_in_required"}:
                 raise
+            if error.code in {"trial_request_already_handled", "trial_request_unavailable"}:
+                return page(text(context, "Request changed", "הבקשה השתנתה"),
+                    text(context, "The request is no longer pending. Refresh the request list.", "הבקשה כבר אינה ממתינה. רענן את רשימת הבקשות."),
+                    locale=context.locale, form='<a href="/admin/requests">' + text(context, "Requests", "בקשות") + '</a>', status=409)
             if error.code in {"plan_revision_conflict", "action_conflict"}:
                 return page(text(context, "Refresh the plan", "יש לרענן את התוכנית"),
                             text(context, "The plan or operation changed. Reload and review a new change.", "התוכנית או הפעולה השתנו. טען מחדש ובדוק את השינוי לפני אישור."),
@@ -294,4 +299,6 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
             return page(text(context, "Offer created", "ההזמנה נוצרה"), text(context, "Copy and share the registration link.", "העתק והפץ את קישור ההרשמה."), locale=context.locale, form=content)
         if fields["action"] == "revoke_offer":
             return RedirectResponse("/admin/offers", 303)
+        if fields["action"] == "close_request":
+            return RedirectResponse("/admin/requests", 303)
         return RedirectResponse("/admin/plans" + query, 303)

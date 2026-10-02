@@ -95,6 +95,7 @@ def register_account_routes(app, sessions, gateway, origin, page):
         updated = datetime.fromisoformat(overview["as_of"].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         content += '</dl><p class="small">' + text("Updated", "עודכן") + f' <bdi>{updated}</bdi></p>'
         if overview["status"] == "active":
+            content += '<p><a href="/account/access-request">' + text("Request trial access or an extension", "בקשת גישה לניסיון או הארכה") + '</a></p>'
             if overview["credit_request_pending"]:
                 content += '<p role="status">' + text("Your request for more tokens is pending.", "בקשת התוספת ממתינה לטיפול.") + '</p>'
             else:

@@ -82,6 +82,7 @@ def register_admin_routes(app, sessions, gateway, origin, page):
     def view(context, target=None, message="", retry=None, status=200):
         body = '<p><a href="/account">' + text(context, "My Account", "החשבון שלי") + '</a></p>'
         body += '<p><a href="/admin/plans">' + text(context, "Plans and trials", "תוכניות וניסיון") + '</a></p>'
+        body += '<p><a href="/admin/requests">' + text(context, "Trial access requests", "בקשות גישה לניסיון") + '</a></p>'
         if message:
             body += f'<p role="status">{escaped(message)}</p>'
         body += lookup_form(context)

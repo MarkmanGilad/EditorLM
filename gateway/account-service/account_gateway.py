@@ -26,8 +26,9 @@ PLAN_ACTIONS = {
     "invitation": ("admin_create_editorlm_trial_invitation", {"email", "plan_id", "expires_at"}),
     "group": ("admin_create_editorlm_trial_group", {"name", "code", "plan_id", "expires_at", "max_redemptions"}),
     "revoke_offer": ("admin_revoke_editorlm_trial_offer", {"kind", "id", "expected_revision"}),
+    "close_request": ("admin_close_editorlm_trial_request", {"request_id"}),
 }
-PLAN_RPCS = {entry[0] for entry in PLAN_ACTIONS.values()} | {"admin_get_editorlm_plans", "admin_get_editorlm_plan_operation", "admin_get_editorlm_trial_offers"}
+PLAN_RPCS = {entry[0] for entry in PLAN_ACTIONS.values()} | {"admin_get_editorlm_plans", "admin_get_editorlm_plan_operation", "admin_get_editorlm_trial_offers", "admin_get_editorlm_trial_requests"}
 
 
 class AccountFault(Exception):
@@ -68,7 +69,7 @@ class AccountGateway:
         self.client.close()
 
     def _rpc(self, name, token, body):
-        if name not in {"get_editorlm_account_overview", "get_current_editorlm_billing", "get_current_editorlm_plan", "get_editorlm_credit_history", "get_editorlm_usage_history", "request_editorlm_credit",
+        if name not in {"get_editorlm_account_overview", "get_current_editorlm_billing", "get_current_editorlm_plan", "get_editorlm_credit_history", "get_editorlm_usage_history", "request_editorlm_credit", "request_editorlm_trial_access", "get_current_editorlm_trial_request",
                         "get_editorlm_admin_context", "admin_lookup_editorlm_account", "admin_adjust_editorlm_credit",
                         "admin_set_editorlm_account_access", "request_editorlm_account_closure", "admin_record_editorlm_auth_cleanup"} | PLAN_RPCS:
             raise AccountFault("request_not_allowed")
@@ -93,7 +94,8 @@ class AccountGateway:
                                "closure_balance_changed", "deletion_confirmation_required", "user_closure_required", "auth_cleanup_pending",
                                "invalid_plan", "invalid_plan_capabilities", "plan_revision_conflict", "plan_unavailable", "track_unavailable",
                                "plan_assignment_exists", "paid_plan_not_enabled", "default_trial_plan_required", "invalid_free_allocation",
-                               "invalid_trial_invitation", "trial_invitation_exists", "invalid_trial_group", "invalid_trial_offer", "expiring_grant_required"}
+                               "invalid_trial_invitation", "trial_invitation_exists", "invalid_trial_group", "invalid_trial_offer", "expiring_grant_required",
+                               "trial_request_unavailable", "trial_request_already_handled", "trial_request_rate_limited"}
                     message = values.get("message") if isinstance(values, dict) else None
                     raise AccountFault(message if message in allowed else "account_service_unavailable")
                 return values
@@ -197,7 +199,7 @@ class AccountGateway:
                     raise AccountFault("invalid_trial_group" if key == "code" else "invalid_trial_invitation") from None
                 if key == "code":
                     key = "code_hash"
-            elif key in {"id", "track_id", "plan_id", "account_id", "assignment_id", "grant_id"}:
+            elif key in {"id", "track_id", "plan_id", "account_id", "assignment_id", "grant_id", "request_id"}:
                 value = identifier(value)
             elif key in {"expected_end", "new_end", "ends_at", "expires_at"}:
                 value = timestamp(value)
@@ -374,6 +376,42 @@ class AccountGateway:
             return str(UUID(result))
         except (ValueError, TypeError, AttributeError):
             raise AccountFault("account_response_invalid") from None
+
+    def request_trial_access(self, token, action_id):
+        return identifier(self._rpc("request_editorlm_trial_access", token, {"p_action_id": identifier(action_id)}))
+
+    def trial_request(self, token):
+        row = self._rpc("get_current_editorlm_trial_request", token, {})
+        if row is None:
+            return None
+        if not isinstance(row, dict) or row.get("status") not in {"pending", "resolved", "declined", "closed"}:
+            raise AccountFault("account_response_invalid")
+        if (row["status"] == "pending") != (row.get("resolved_at") is None):
+            raise AccountFault("account_response_invalid")
+        return {"id": identifier(row.get("id")), "status": row["status"], "created_at": timestamp(row.get("created_at")),
+                "resolved_at": timestamp(row["resolved_at"]) if row.get("resolved_at") else None}
+
+    def admin_trial_requests(self, token, after_at=None, after_id=None):
+        if (after_at is None) != (after_id is None):
+            raise AccountFault("request_not_allowed")
+        previous = None
+        if after_at is not None:
+            after_at, after_id = timestamp(after_at), identifier(after_id)
+            previous = (datetime.fromisoformat(after_at.replace("Z", "+00:00")), after_id)
+        rows = self._rpc("admin_get_editorlm_trial_requests", token, {"p_after_at": after_at, "p_after_id": after_id, "p_limit": 25})
+        if not isinstance(rows, list) or len(rows) > 25:
+            raise AccountFault("account_response_invalid")
+        result = []
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("email"), str) or not 1 <= len(row["email"]) <= 254:
+                raise AccountFault("account_response_invalid")
+            created, row_id = timestamp(row.get("created_at")), identifier(row.get("id"))
+            key = (datetime.fromisoformat(created.replace("Z", "+00:00")), row_id)
+            if previous is not None and key <= previous:
+                raise AccountFault("account_response_invalid")
+            previous = key
+            result.append({"id": row_id, "account_id": identifier(row.get("account_id")), "created_at": created, "email": row["email"]})
+        return result
 
     def admin_context(self, token):
         result = self._rpc("get_editorlm_admin_context", token, {})

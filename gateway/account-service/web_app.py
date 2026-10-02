@@ -17,6 +17,7 @@ from account_routes import register_account_routes
 from admin_routes import register_admin_routes
 from plan_admin_routes import register_plan_admin_routes
 from offer_admin_routes import register_offer_admin_routes
+from access_request_routes import register_access_request_routes
 from closure_routes import register_closure_routes
 from browser_handoff import BrowserHandoff
 from browser_routes import register_browser_routes
@@ -161,6 +162,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     register_admin_routes(app, sessions, gateway, web_origin, page)
     register_plan_admin_routes(app, sessions, gateway, web_origin, page)
     register_offer_admin_routes(app, sessions, gateway, page)
+    register_access_request_routes(app, sessions, gateway, web_origin, page)
     register_closure_routes(app, sessions, gateway, web_origin, page)
     website = None
     if trials is not None:

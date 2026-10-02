@@ -13,7 +13,7 @@ const ALLOCATION_GATE = '  if not editorlm_private.free_allocation_dispatch_allo
 const REQUEST_ADDITIONS = [RESERVE_GATE, DISPATCH_GATE, EXPIRY_GATE, ALLOCATION_GATE];
 const AUTH_TRIAL_GATE = '  if settings.web_trial_mode then return new; end if;\n';
 const LEGACY_GRANT_GATE = "  perform 1 from public.embedding_service_config where singleton for share;\n  if p_delta_tokens>0 and exists(select 1 from public.embedding_service_config where singleton and web_trial_mode)\n    and not exists(select 1 from public.credit_ledger where operation_key='admin:'||p_action_id::text)\n    then raise exception 'expiring_grant_required'; end if;\n";
-const BILLING_MODULES = ['009_plans.sql', '010_free_allocations.sql', '011_trial_activation.sql', '012_website_signin.sql'];
+const BILLING_MODULES = ['009_plans.sql', '010_free_allocations.sql', '011_trial_activation.sql', '012_website_signin.sql', '013_trial_access_requests.sql'];
 function sqlFunction(source, name) {
   const marker = `create function ${name}(`;
   const start = source.indexOf(marker), end = source.indexOf('$$;', start);
