@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel, ConfigDict, Field
 
 from auth_provider import AuthFault
+from legal_routes import register_legal_routes
 from account_routes import register_account_routes
 from admin_routes import register_admin_routes
 from plan_admin_routes import register_plan_admin_routes
@@ -155,6 +156,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(SafeRequests, origin=web_origin)
+    register_legal_routes(app)
     sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
     handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)
     register_browser_routes(app, handoff, sessions, web_origin, page)

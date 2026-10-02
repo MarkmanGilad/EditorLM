@@ -1,0 +1,21 @@
+"""Public, versioned owner-approved documents; no account or source access."""
+from pathlib import Path
+
+from fastapi.responses import Response
+
+LEGAL_FILES = {
+    "trial-terms-2026-10-03-v1": ("trial-terms-2026-10-03-v1.html", "text/html"),
+    "trial-privacy-2026-10-03-v1": ("trial-privacy-2026-10-03-v1.html", "text/html"),
+    "legal-2026-10-03.css": ("legal-2026-10-03.css", "text/css"),
+}
+
+
+def register_legal_routes(app):
+    @app.get("/legal/{document}", include_in_schema=False)
+    def legal_document(document: str):
+        entry = LEGAL_FILES.get(document)
+        if entry is None:
+            return Response(status_code=404)
+        filename, media_type = entry
+        content = (Path(__file__).with_name("legal") / filename).read_text(encoding="utf-8")
+        return Response(content, media_type=media_type)

@@ -1,0 +1,62 @@
+"""Publication preserves the owner's reviewed bilingual text and server CSP."""
+from pathlib import Path
+import re
+import secrets
+import unittest
+
+from fastapi.testclient import TestClient
+from email_signin import EmailSignIn
+from test_auth import MemoryStore, FakeProvider
+from web_app import create_app
+
+
+class LegalPublicationTests(unittest.TestCase):
+    def setUp(self):
+        self.provider = FakeProvider()
+        flow = EmailSignIn(MemoryStore(lambda: 100000), self.provider, secrets.token_bytes(32), clock=lambda: 100000)
+        self.client = TestClient(create_app(flow, "https://app.editorlm.com"), base_url="https://app.editorlm.com")
+        self.client.__enter__()
+
+    def tearDown(self):
+        self.client.__exit__(None, None, None)
+
+    def test_publication_preserves_reviewed_sections_without_internal_notes(self):
+        docs = Path(__file__).resolve().parents[2] / "Docs" / "Billing"
+        for stem, kind in [("06_Trial_Terms", "trial-terms"), ("07_Privacy_Policy", "trial-privacy")]:
+            version = kind + "-2026-10-03-v1"
+            response = self.client.get("/legal/" + version)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("set-cookie", response.headers)
+            self.assertIn("text/html", response.headers["content-type"])
+            reviewed = (docs / (stem + "_Preview_HE_EN.html")).read_text(encoding="utf-8")
+            reviewed = reviewed.replace("[ייקבע בעת הפרסום]", "2026-10-03").replace("[תיקבע בעת הפרסום]", version)
+            reviewed = reviewed.replace("[Set on publication]", "2026-10-03", 1).replace("[Set on publication]", version, 1)
+            sections = lambda value: re.findall(r'<section id="(?:he|en)".*?</section>', value, re.S)
+            self.assertEqual(len(sections(response.text)), 2)
+            self.assertEqual(sections(response.text), sections(reviewed))
+            for private in ("השלמות פנימיות", "הערות פנימיות", "טיוטה לעיון", "בעת הפרסום", "[Set on publication]", "35-2569822"):
+                self.assertNotIn(private, response.text)
+            self.assertIn('<address class="contact" lang="en" dir="ltr">', response.text)
+            self.assertIn('<section id="he" lang="he" dir="rtl">', response.text)
+            self.assertIn('<section id="en" lang="en" dir="ltr">', response.text)
+            self.assertNotIn('<script', response.text)
+            self.assertNotIn('<style', response.text)
+            self.assertNotIn('style=', response.text)
+
+    def test_styles_and_document_links_work_under_existing_security_headers(self):
+        for kind in ("trial-terms", "trial-privacy"):
+            response = self.client.get("/legal/" + kind + "-2026-10-03-v1")
+            self.assertIn("style-src 'self'", response.headers["content-security-policy"])
+            self.assertNotIn("unsafe-inline", response.headers["content-security-policy"])
+            self.assertEqual(response.headers["x-frame-options"], "DENY")
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            links = re.findall(r'(?:href)="(/legal/[^"#]+)"', response.text)
+            self.assertEqual(len(links), 3)
+            for link in links:
+                self.assertEqual(self.client.get(link).status_code, 200)
+        css = self.client.get("/legal/legal-2026-10-03.css")
+        self.assertIn("text/css", css.headers["content-type"])
+        self.assertIn('direction:rtl;text-align:right', css.text)
+        self.assertIn('direction:ltr;text-align:left', css.text)
+        for path in ("/legal/not-approved", "/legal/web_app.py", "/legal/%2e%2e%2fmain.py"):
+            self.assertEqual(self.client.get(path).status_code, 404)
