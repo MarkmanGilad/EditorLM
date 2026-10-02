@@ -1,3 +1,4 @@
+import { registerCodexQueuePatch } from "./integrations/codexQueuePatchIntegration.js";
 import { reprocessMigrationHeldSource } from "./project/projectMigrationRecovery.js";
 import { inspectProjectMigration } from "./project/projectMigrationInspection.js";
 import { projectMigrationReady, assertProjectMigrationReady, isMigrationRunning, migrationStoragePath } from "./project/projectMigrationGate.js";
@@ -88,6 +89,7 @@ let welcomeRenderRevision = 0;
 const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, string>();
 
 export function activate(context: vscode.ExtensionContext): void {
+  registerCodexQueuePatch(context);
   context.subscriptions.push(startUsageBackground(getUsageWorkspaceRoot));
   const refreshHostAvailability = () => Promise.all([
     vscode.commands.executeCommand("setContext", "editorlm.codexAvailable", Boolean(vscode.extensions.getExtension(codexExtensionId))),

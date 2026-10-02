@@ -2,6 +2,12 @@
 
 Decisions that the delivered work did not settle, collected so that the Project Book can describe the system as it is. Nothing here is committed work; a decision is removed from this list when it is taken and recorded in the relevant Project Book chapter and its history appendix ([Chapter 11](../Project_Book/11_Current_State_Verification.md)). Chapter 9 of the book ([Future Planning and Known Gaps](../Project_Book/09_Future_Planning_and_Known_Gaps.md)) summarizes this list; this document is the detailed record.
 
+## Retire the temporary Codex message-queue workaround
+
+EditorLM applies the two fixes from [OpenAI issue 49975](https://github.com/openai/codex/issues/49975#issuecomment-5948285058) only to the verified Windows Codex extension **26.930.21537**, using exact original/patched bundle hashes. All other versions are skipped, including every future release. No automatic download or version pin is added.
+
+After OpenAI releases a fix, verify normal sending, active-run follow-ups, receipt-based queue removal and preservation of undelivered messages without the workaround. Then delete `src/integrations/codexQueuePatch.ts`, `src/integrations/codexQueuePatchIntegration.ts`, their activation hook and dedicated tests; update both Project Book editions. Do not extend the version allowlist on the assumption that a future version is still affected. A new version automatically receives no patch, but publication alone does not establish that OpenAI fixed the bug.
+
 ## Evaluation-driven decisions
 
 | Decision | Current position | What settles it |

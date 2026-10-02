@@ -16,6 +16,10 @@
 
 ## Role of the extension
 
+### Temporary Codex compatibility workaround
+
+Activation and extension-registration changes check the active profile's `openai.chatgpt` installation. In trusted Windows workspaces, `src/integrations/codexQueuePatchIntegration.ts` applies the two queue fixes through `codexQueuePatch.ts` only to version **26.930.21537** and the exact verified bundle hashes. It returns a JSON acknowledgement on send-lock release and reconciles positively confirmed-delivered local entries before another send lock. Already-patched files are accepted without rewriting; unknown builds and every other version are skipped/refused. Both files are validated before mutation, concurrent patchers are serialized, and partial failures restore only this operation's own changes. No permanent backup, download, version pin, user-message deletion or project-shell modification is added. Reload is offered only after a change and requires the user's action; patch failures do not block EditorLM activation. A published newer Codex version is never patched by this code. Removal after upstream verification is tracked in [Open Technical Decisions](../Future_Plans/Open_Technical_Decisions.md).
+
 The TypeScript extension (`editorlm.editorlm`, `package.json` version 2.3.1, entry `out/src/extension.js`, engine `vscode ^1.101.0`) is the local orchestrator of EditorLM. It owns:
 
 - the small EditorLM UI: the Activity Bar panel, the Setup/Welcome page, the Getting Started page, the Account page, the capability setup page and the local PDF viewer;

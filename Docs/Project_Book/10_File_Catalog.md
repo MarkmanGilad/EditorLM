@@ -1,5 +1,7 @@
 # 10. File Catalog
 
+The temporary Codex compatibility module comprises `src/integrations/codexQueuePatch.ts` (exact-version/hash-guarded Windows bundle edits), `src/integrations/codexQueuePatchIntegration.ts` (trusted-workspace activation/extension-change integration and reload notice), and `test/codexQueuePatch.test.ts` (version exclusion, build integrity, idempotence and preflight refusal). Its upstream retirement is tracked in `Docs/Future_Plans/Open_Technical_Decisions.md`.
+
 ## Contents
 
 - [Catalog scope](#catalog-scope)
