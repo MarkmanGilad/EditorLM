@@ -266,6 +266,7 @@ begin
   select * into account_row from public.editorlm_accounts where id = new.id for update;
   insert into public.embedding_entitlements(account_id) values (new.id) on conflict do nothing;
   insert into public.skill_entitlements(account_id) values (new.id) on conflict do nothing;
+  if settings.web_trial_mode then return new; end if;
   if new.email_confirmed_at is null or new.email is null or account_row.status <> 'invited' then return new; end if;
   select * into invitation from public.editorlm_invites where email = lower(btrim(new.email))
     and (valid_until is null or valid_until > now()) and (redeemed_by is null or redeemed_by = new.id) for update;

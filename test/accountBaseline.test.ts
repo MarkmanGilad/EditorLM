@@ -46,7 +46,7 @@ test("one reproducible deployment contains all modules and the five existing sig
   await fixture(async root => {
   const first = await prepareBaseline(root), second = await prepareBaseline(root);
   assert.deepEqual(first, second);
-  assert.equal(first.manifest.modules.length, 10);
+  assert.equal(first.manifest.modules.length, 12);
   assert.equal(first.manifest.releases.length, 5);
   assert.equal(first.manifest.sqlSha256, hash(first.sql));
   assert.deepEqual(first.manifest.releases.map((item: { id: string }) => item.id), RELEASES);

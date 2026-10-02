@@ -248,6 +248,8 @@ language plpgsql security definer set search_path = '' as $$
 declare actor uuid:=editorlm_private.billing_admin_begin(p_action_id,p_reason); previous text; old_value boolean;
   action text:=editorlm_private.billing_action('legacy_fallback',jsonb_build_array(p_enabled));
 begin
+  if p_enabled and exists(select 1 from public.embedding_service_config where singleton and web_trial_mode)
+    then raise exception 'trial_legacy_fallback_forbidden'; end if;
   if p_enabled is null then raise exception 'invalid_admin_action'; end if;
   previous:=editorlm_private.get_admin_operation_result('billing:'||p_action_id::text,actor,null,action,p_reason);
   if previous is not null then return previous::jsonb; end if;

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { join, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
-const { prepareBillingSchema, REQUEST_ADDITIONS, BILLING_MODULES } = require('./prepare-billing-schema.cjs');
+const { prepareBillingSchema, REQUEST_ADDITIONS, BILLING_MODULES, AUTH_TRIAL_GATE } = require('./prepare-billing-schema.cjs');
 
 async function testBillingSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check }) {
   assert.match(database, /^editorlm_billing_test_[a-f0-9]{16}$/);
@@ -14,7 +14,7 @@ async function testBillingSchema({ sql, database, baseline, postgresTool, pgDump
   const created = [];
   const root = resolve(__dirname, '..');
   const modules = BILLING_MODULES.map(name => fs.readFileSync(join(root, 'gateway/supabase/baseline', name), 'utf8').replace(/\r\n/g, '\n'));
-  const previous = [...modules, ...REQUEST_ADDITIONS].reduce((text, addition) => text.replace(addition, ''), baseline.sql)
+  const previous = [...modules, ...REQUEST_ADDITIONS, AUTH_TRIAL_GATE].reduce((text, addition) => text.replace(addition, ''), baseline.sql)
     .replace(/^insert into editorlm_private\.schema_updates[^\n]*\n/m, '');
   assert.ok(!previous.includes('create table public.editorlm_plans'));
   const update = await prepareBillingSchema(baseline.manifest.sourceSha256);
@@ -62,8 +62,8 @@ async function testBillingSchema({ sql, database, baseline, postgresTool, pgDump
         const current = structuredClone(after.find(row => row.kind === old.kind && row.item === old.item));
         if (old.item === 'public.embedding_service_config') {
           current.value = JSON.parse(await sql(`select jsonb_build_object('rows',count(*),'sha256',
-            encode(sha256(convert_to(coalesce(string_agg((to_jsonb(t)-'legacy_entitlement_fallback_enabled'-'default_trial_plan_id')::text,E'\\n'
-              order by (to_jsonb(t)-'legacy_entitlement_fallback_enabled'-'default_trial_plan_id')::text),''),'UTF8')),'hex'))
+            encode(sha256(convert_to(coalesce(string_agg((to_jsonb(t)-'legacy_entitlement_fallback_enabled'-'default_trial_plan_id'-'web_trial_mode'-'trial_terms_version'-'trial_privacy_version')::text,E'\\n'
+              order by (to_jsonb(t)-'legacy_entitlement_fallback_enabled'-'default_trial_plan_id'-'web_trial_mode'-'trial_terms_version'-'trial_privacy_version')::text),''),'UTF8')),'hex'))
             from public.embedding_service_config t`, restored));
         }
         assert.deepEqual(current, old);

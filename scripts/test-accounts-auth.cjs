@@ -24,6 +24,8 @@ const webRole = `editorlm_web_test_${randomBytes(8).toString('hex')}`;
 const restRole = `editorlm_rest_test_${randomBytes(8).toString('hex')}`;
 const python = process.env.EDITORLM_TEST_PYTHON || join(root, '.test-runtime/Scripts/python.exe');
 const jwtSecret = randomBytes(48).toString('base64url');
+const trialIdentityKey = randomBytes(32).toString('base64');
+let accountWebBase;
 const origin = 'http://localhost:31991'; // Not listened on; redirects are inspected, never followed.
 const callback = `${origin}/auth/complete`;
 const oauthCallback = `${origin}/auth/browser-complete`;
@@ -156,7 +158,7 @@ async function main() {
   Object.assign(env, {
     GOTRUE_JWT_SECRET: jwtSecret, GOTRUE_JWT_EXP: '3600', GOTRUE_JWT_AUD: 'authenticated', GOTRUE_JWT_DEFAULT_GROUP_NAME: 'authenticated', GOTRUE_JWT_ADMIN_ROLES: 'service_role',
     GOTRUE_DB_DRIVER: 'postgres', DB_NAMESPACE: 'auth', DATABASE_URL: `postgres://postgres@127.0.0.1:${pgPort}/${database}?sslmode=disable`,
-    API_EXTERNAL_URL: base, GOTRUE_API_HOST: '127.0.0.1', PORT: String(authPort), GOTRUE_SITE_URL: origin, GOTRUE_URI_ALLOW_LIST: `${callback},${oauthCallback}`,
+    API_EXTERNAL_URL: base, GOTRUE_API_HOST: '127.0.0.1', PORT: String(authPort), GOTRUE_SITE_URL: origin, GOTRUE_URI_ALLOW_LIST: `${callback},${oauthCallback},${origin}/auth/website-complete`,
     GOTRUE_MAILER_AUTOCONFIRM: 'false', GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true', GOTRUE_DISABLE_SIGNUP: 'false', GOTRUE_MAILER_URLPATHS_CONFIRMATION: '/verify', GOTRUE_MAILER_URLPATHS_MAGIC_LINK: '/verify',
     GOTRUE_SMTP_HOST: '127.0.0.1', GOTRUE_SMTP_PORT: String(smtpPort), GOTRUE_SMTP_ADMIN_EMAIL: 'noreply@example.invalid', GOTRUE_SMTP_MAX_FREQUENCY: '1s', GOTRUE_RATE_LIMIT_EMAIL_SENT: '1000',
     GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: 'true', GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: '0',
@@ -215,6 +217,8 @@ async function main() {
       [`grant execute on function public.get_current_editorlm_account() to ${webRole}`, `revoke execute on function public.get_current_editorlm_account() from ${webRole}`],
       [`grant create on schema editorlm_web to ${webRole}`, `revoke create on schema editorlm_web from ${webRole}`],
       [`grant usage on schema editorlm_private to ${webRole}`, `revoke usage on schema editorlm_private from ${webRole}`],
+      [`create function editorlm_web.unapproved_fixture() returns integer language sql as $$ select 1 $$; grant execute on function editorlm_web.unapproved_fixture() to ${webRole}`,
+        'drop function editorlm_web.unapproved_fixture()'],
       [`grant anon to ${webRole} with inherit false`, `revoke anon from ${webRole}`],
       [`alter role ${webRole} replication`, `alter role ${webRole} noreplication`],
       [`grant editorlm_account_web to ${webRole} with inherit false`, `grant editorlm_account_web to ${webRole} with inherit true`],
@@ -245,14 +249,18 @@ async function main() {
   }
   Object.assign(restEnv, { PGRST_DB_URI: `postgresql://${restRole}@127.0.0.1:${pgPort}/${database}?sslmode=disable`,
     PGRST_DB_SCHEMAS: 'public', PGRST_DB_ANON_ROLE: 'anon', PGRST_DB_POOL: '3', PGRST_JWT_SECRET: jwtSecret,
-    PGRST_JWT_AUD: 'authenticated', PGRST_SERVER_HOST: '127.0.0.1', PGRST_SERVER_PORT: String(restPort), PGRST_LOG_LEVEL: 'crit' });
-  restChild = spawn(postgrest, ['+RTS', '-N2', '-RTS'], { cwd: dirname(postgrest), env: restEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    PGRST_JWT_AUD: 'authenticated', PGRST_SERVER_HOST: '127.0.0.1', PGRST_SERVER_PORT: String(restPort), PGRST_LOG_LEVEL: 'info' });
+  restChild = spawn(postgrest, ['+RTS', '-N1', '-RTS'], { cwd: dirname(postgrest), env: restEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   restChild.on('error', () => {});
+  const restClosed = new Promise(resolve => restChild.once('close', resolve));
   let restLog = '';
   for (const stream of [restChild.stdout, restChild.stderr]) stream.on('data', data => { restLog = (restLog + data).slice(-4000); });
   let restReady = false;
   for (let attempt = 0; attempt < 80; attempt++) {
-    if (restChild.exitCode !== null) throw new Error(`Local PostgREST exited (${restChild.exitCode}); ${restLog.replaceAll(jwtSecret, '[test secret]')}`);
+    if (restChild.exitCode !== null) {
+      await restClosed; // Drain stderr before reporting a terminal startup failure.
+      throw new Error(`Local PostgREST exited (${restChild.exitCode}); ${restLog.replaceAll(jwtSecret, '[test secret]')}`);
+    }
     try { restReady = (await fetch(`${restBase}/`, { signal: AbortSignal.timeout(1000) })).status === 200; } catch {}
     if (restReady) break;
     await delay(100);
@@ -338,9 +346,10 @@ async function main() {
       probe.once('error', err => { clearTimeout(timer); reject(err); });
       probe.once('close', code => { clearTimeout(timer); code === 0 ? accept(output.trim()) : reject(new Error(error || 'Adapter probe failed')); });
       probe.stdin.end(JSON.stringify({ auth_url: base, web_origin: origin, client_id: client.client_id, client_secret: client.client_secret,
-        desktop_access: desktop.access_token, user_id: desktop.user.id, dsn: `postgresql://${webRole}@127.0.0.1:${pgPort}/${database}?sslmode=disable`, serve_port: webPort, rest_url: restBase }));
+        desktop_access: desktop.access_token, user_id: desktop.user.id, dsn: `postgresql://${webRole}@127.0.0.1:${pgPort}/${database}?sslmode=disable`, serve_port: webPort, rest_url: restBase, trial_identity_key: trialIdentityKey }));
     });
     const webBase = `http://127.0.0.1:${webPort}`;
+    accountWebBase = webBase;
     let uiAdminSession, uiAdminUser, uiAdminCookie, uiAdminCsrf, usageBrowserCookie;
     const fields = html => Object.fromEntries([...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map(match => [match[1], match[2]]));
     const page = (path, cookie) => fetch(`${webBase}${path}`, { headers: { cookie }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
@@ -629,6 +638,74 @@ async function main() {
       assert.equal(await sql(`select count(*) || ':' || sum(delta_tokens) from public.credit_ledger where account_id='${user.id}'`), '1:2000000');
       expect(await request('/user', { token: sentinel.access_token }), 200);
     }
+  });
+  await check('verified website identity activates one trial through the restricted role and outlives bootstrap logout', async () => {
+    const operator = expect(await request('/admin/users', { method: 'POST', token: testAdminToken(),
+      body: { email: 'trial-operator@example.invalid', password: randomBytes(32).toString('base64url'), email_confirm: true } }), 200);
+    const track = randomUUID(), plan = randomUUID();
+    await sql(`insert into public.editorlm_admins(account_id) values('${operator.id}');
+      update public.embedding_service_config set signup_enabled=true,grants_enabled=true,legacy_entitlement_fallback_enabled=false;
+      begin; set local role authenticated; set local "request.jwt.claims"='${JSON.stringify({ sub: operator.id, role: 'authenticated', aal: 'aal2' })}';
+      select public.admin_put_editorlm_track('${track}','Trial fixture',true,true,0,'${randomUUID()}','fixture');
+      select public.admin_put_editorlm_plan('${plan}','${track}','Web trial','trial',500000,'month',1,array[]::text[],true,true,0,'${randomUUID()}','fixture');
+      select public.admin_set_editorlm_default_trial('${plan}','${randomUUID()}','fixture');
+      select public.admin_enable_editorlm_web_trials('terms-v1','privacy-v1','${randomUUID()}','fixture'); commit;`);
+    const email = 'web-trial@example.invalid', password = randomBytes(32).toString('base64url');
+    const user = expect(await request('/admin/users', { method: 'POST', token: testAdminToken(), body: { email, password, email_confirm: true } }), 200);
+    assert.equal(await sql(`select status||':'||allowance_tokens from public.editorlm_accounts a join public.embedding_entitlements e on e.account_id=a.id where a.id='${user.id}'`), 'invited:0');
+    const session = expect(await request('/token?grant_type=password', { method: 'POST', body: { email, password } }), 200);
+    await new Promise((accept, reject) => {
+      const probe = spawn(python, ['gateway/account-service/live_auth_probe.py'], { cwd: root, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+      let error = '';
+      const timer = setTimeout(() => probe.kill(), 30000);
+      probe.stderr.on('data', data => error += data);
+      probe.once('error', err => { clearTimeout(timer); reject(err); });
+      probe.once('close', code => { clearTimeout(timer); code === 0 ? accept() : reject(new Error(error || 'Local trial activation probe failed')); });
+      probe.stdin.on('error', () => {});
+      probe.stdin.end(JSON.stringify({ trial_activation_only: true, auth_url: base, web_origin: origin,
+        client_id: client.client_id, client_secret: client.client_secret, desktop_access: session.access_token,
+        trial_identity_key: trialIdentityKey,
+        dsn: `postgresql://${webRole}@127.0.0.1:${pgPort}/${database}?sslmode=disable` }));
+    });
+    assert.equal(await sql(`select count(*)||':'||sum(delta_tokens) from public.credit_ledger where account_id='${user.id}'`), '1:500000');
+    assert.equal(await sql(`select count(*) from public.editorlm_trial_activations where account_id='${user.id}'`), '1');
+  });
+  await check('standalone website email, browser-bound PKCE, consent and concurrent trial activation use real Auth/SMTP/HTTP/SQL; human verdict is a local fixture', async () => {
+    const page = (path, cookie = '') => fetch(accountWebBase + path, { headers: { cookie }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    const form = (path, cookie, values) => fetch(accountWebBase + path, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
+      headers: { origin, cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(values) });
+    const email = 'standalone-website@example.invalid';
+    const start = await page('/sign-in?locale=he');
+    assert.equal(start.status, 303);
+    const cookie = start.headers.get('set-cookie').split(';')[0];
+    const html = await (await page('/auth/website', cookie)).text();
+    const csrf = html.match(/name="csrf" value="([^"]+)"/)[1];
+    const previous = mail.length;
+    assert.equal((await form('/auth/website/send', cookie, { csrf, email, group: '', 'cf-turnstile-response': 'local-human-fixture-' + randomUUID() })).status, 303);
+    const target = await verifyMail(previous);
+    assert.equal(target.pathname, '/auth/website-complete');
+    const userId = await sql(`select id from auth.users where email='${email}'`);
+    assert.equal(await sql(`select allowance_tokens from public.embedding_entitlements where account_id='${userId}'`), '0');
+    assert.equal((await page(target.pathname + target.search)).status, 410);
+    assert.equal((await page(target.pathname + target.search, cookie)).status, 303);
+    const finishes = await Promise.all([form('/auth/website/finish', cookie, { csrf }), form('/auth/website/finish', cookie, { csrf })]);
+    assert.deepEqual(finishes.map(value => value.status).sort(), [303, 410]);
+    const browserCookie = finishes.find(value => value.status === 303).headers.getSetCookie().find(value => value.startsWith('__Host-editorlm-session=')).split(';')[0];
+    const trial = await (await page('/register/trial', browserCookie)).text();
+    assert.ok(trial.includes('500,000'));
+    assert.ok(trial.includes('https://editorlm.com/terms/v1'));
+    const consent = { csrf: trial.match(/name="csrf" value="([^"]+)"/)[1], selection: 'default', consent: 'yes' };
+    const activations = await Promise.all([form('/register/trial', browserCookie, consent), form('/register/trial', browserCookie, consent)]);
+    assert.deepEqual(activations.map(value => value.status), [303, 303]);
+    assert.equal(await sql(`select count(*)||':'||sum(delta_tokens) from public.credit_ledger where account_id='${userId}'`), '1:500000');
+    assert.equal(await sql(`select terms_version||':'||privacy_version from public.editorlm_trial_activations where account_id='${userId}'`), 'terms-v1:privacy-v1');
+    assert.ok((await (await page('/register/trial', browserCookie)).text()).includes('הניסיון הופעל'));
+    assert.equal((await page('/account', browserCookie)).status, 200);
+    assert.equal(await sql(`select count(*) from auth.sessions where user_id='${userId}'`), '1');
+    const old = await fetch(accountWebBase + '/api/sign-in/start', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, state: randomBytes(32).toString('hex'), challenge: pkce().challenge }) });
+    assert.equal(old.status, 410);
+    assert.equal(mail.length, previous + 1);
   });
   console.log(`Supabase Auth contract checks passed: ${assertions}; synthetic users only; no Docker or external mail.`);
 }

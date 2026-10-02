@@ -10,6 +10,8 @@ from email_signin import EmailSignIn
 from flow_store import FlowStore
 from secret_records import RecordCipher
 from web_app import create_app
+from trial_service import TrialService
+from website_configuration import website_configuration
 
 
 def configured_app():
@@ -26,7 +28,9 @@ def configured_app():
             raise ValueError("database_tls_required")
         store = FlowStore(database_url, cipher)
         gateway = AccountGateway(os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1", os.environ["SUPABASE_PUBLISHABLE_KEY"])
-        return create_app(EmailSignIn(store, provider, rate_key), "https://app.editorlm.com", gateway)
+        identity, website_options = website_configuration(os.environ)
+        return create_app(EmailSignIn(store, provider, rate_key), "https://app.editorlm.com", gateway,
+                          trials=TrialService(store, provider, identity), website_options=website_options)
     except Exception:
         raise RuntimeError("account_service_configuration_invalid") from None
 

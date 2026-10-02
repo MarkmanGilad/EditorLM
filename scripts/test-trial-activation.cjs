@@ -1,0 +1,230 @@
+const assert = require('node:assert/strict');
+const { createHmac } = require('node:crypto');
+
+async function testTrialActivation({ sql, asRole, check }) {
+  const id = n => `bb000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  let number = 100;
+  const next = () => id(number++);
+  const admin = id(1), track = id(2), plan = id(3), privatePlan = id(4);
+  const call = query => asRole('authenticated', admin, query, 'aal2');
+  const web = query => asRole('editorlm_account_web', admin, query);
+  const worker = query => asRole('service_role', admin, query);
+  const quote = value => value === null ? 'null' : "'" + String(value).replaceAll("'", "''") + "'";
+  const identity = (email, versions = ['v1']) => versions.map(key => ({ key_id: key,
+    digest: createHmac('sha256', Buffer.alloc(32, key === 'v1' ? 1 : 2)).update('editorlm-trial-email-v1\0' + email.toLowerCase()).digest('hex'),
+    key_check: createHmac('sha256', Buffer.alloc(32, key === 'v1' ? 1 : 2)).update('editorlm-trial-key-check-v1').digest('hex') }));
+  const users = new Map();
+  const create = async (email, verified = true) => {
+    const account = next(); users.set(account, email);
+    await sql(`insert into auth.users(id,email,email_confirmed_at) values('${account}',${quote(email)},${verified ? 'now()' : 'null'})`);
+    return account;
+  };
+  const preview = (account, group = null) => web(`select editorlm_web.preview_trial('${account}',${quote(users.get(account))},${quote(group)})`).then(JSON.parse);
+  const activateSql = (account, options = {}) => {
+    const offer = options.offer || { plan_id: plan, revision: 1, selection: 'default' };
+    const keys = options.keys === undefined ? identity(users.get(account)) : options.keys;
+    return `select editorlm_web.activate_trial('${account}',${quote(users.get(account))},'${options.action || next()}',${quote(offer.selection)},
+      ${quote(options.group || null)},'${offer.plan_id}',${offer.revision},${quote(options.terms === undefined ? 'terms-v1' : options.terms)},'privacy-v1',
+      now()-interval '1 second',${quote(JSON.stringify(keys))}::jsonb,${quote(options.active || 'v1')})`;
+  };
+  const activate = (account, options) => web(activateSql(account, options)).then(JSON.parse);
+  const amount = account => sql(`select allowance_tokens from public.embedding_entitlements where account_id='${account}'`);
+  const before = JSON.parse(await sql('select to_jsonb(c) from public.embedding_service_config c'));
+  await sql(`update public.embedding_service_config set signup_enabled=false,grants_enabled=false,legacy_entitlement_fallback_enabled=true;
+    insert into auth.users values('${admin}','trial-admin@example.invalid',now());
+    update public.editorlm_accounts set status='active' where id='${admin}';
+    insert into public.editorlm_admins(account_id) values('${admin}');`);
+  try {
+    await call(`select public.admin_put_editorlm_track('${track}','Website trials',true,true,0,'${next()}','fixture')`);
+    for (const [target, visible, caps] of [[plan, true, 'array[]::text[]'], [privatePlan, false, "array['medical.il-disability']"]]) {
+      await call(`select public.admin_put_editorlm_plan('${target}','${track}','Website trial','trial',500000,'month',1,${caps},${visible},true,0,'${next()}','fixture')`);
+    }
+    await call(`select public.admin_set_editorlm_default_trial('${plan}','${next()}','fixture')`);
+    await check('website cutover requires launch configuration, MFA and disables legacy grants permanently', async () => {
+      const enable = `select public.admin_enable_editorlm_web_trials('terms-v1','privacy-v1','${next()}','Public trial cutover')`;
+      await assert.rejects(call(enable), /trial_launch_not_ready/);
+      await sql('update public.embedding_service_config set signup_enabled=true,grants_enabled=true');
+      await call(`select public.admin_set_editorlm_legacy_fallback(false,'${next()}','fixture')`);
+      await assert.rejects(asRole('authenticated', admin, enable), /admin_mfa_required/);
+      assert.equal(await call(enable), await call(enable));
+      await assert.rejects(call(`select public.admin_set_editorlm_legacy_fallback(true,'${next()}','fixture')`), /trial_legacy_fallback_forbidden/);
+      const fresh = await create('unverified-trial@example.invalid', false);
+      await sql(`update auth.users set email_confirmed_at=now() where id='${fresh}'; update auth.users set email_confirmed_at=email_confirmed_at where id='${fresh}'`);
+      assert.equal(await amount(fresh), '0');
+      assert.equal(await sql(`select status from public.editorlm_accounts where id='${fresh}'`), 'invited');
+    });
+    let first;
+    await check('only the narrow account-web role may activate; forged identities and missing terms cannot mint credit', async () => {
+      first = await create('first-trial@example.invalid');
+      const operation = activateSql(first);
+      for (const role of ['anon', 'authenticated', 'service_role']) await assert.rejects(asRole(role, first, operation), /permission denied/);
+      await assert.rejects(web(`select editorlm_web.preview_trial('${first}','somebody-else@example.invalid',null)`), /account_unverified/);
+      await assert.rejects(activate(first, { terms: null }), /trial_terms_required/);
+      await assert.rejects(activate(first, { keys: [] }), /trial_identity_unavailable/);
+      await assert.rejects(activate(first, { keys: null }), /trial_identity_unavailable/);
+      assert.equal(await amount(first), '0');
+      for (const table of ['editorlm_trial_activations', 'editorlm_trial_invitations', 'editorlm_trial_groups']) {
+        await assert.rejects(web(`select * from public.${table}`), /permission denied/);
+      }
+      await assert.rejects(web("select editorlm_web.report_trial_identity_failure('arbitrary_failure')"), /invalid_trial_failure/);
+      await web("select editorlm_web.report_trial_identity_failure('trial_identity_key_missing')");
+      await web("select editorlm_web.report_trial_identity_failure('trial_identity_key_missing')");
+      assert.equal(await sql("select metrics->>'occurrences' from public.editorlm_incidents where code='trial_identity_key_missing'"), '2');
+      await assert.rejects(asRole('authenticated', first, "select editorlm_web.report_trial_identity_failure('trial_identity_key_missing')"), /permission denied/);
+    });
+    await check('two verified callbacks commit one selected grant and terms receipt, never the legacy two-million grant', async () => {
+      const available = await preview(first);
+      assert.equal(available.offers[0].tokens, 500000);
+      assert.equal(available.terms_version, 'terms-v1');
+      const result = await Promise.all([activate(first), activate(first)]);
+      assert.deepEqual(result[0], result[1]);
+      assert.equal(result[0].state, 'trial_activated');
+      assert.equal(await amount(first), '500000');
+      await sql(`update auth.users set email_confirmed_at=email_confirmed_at where id='${first}'`);
+      assert.equal(await amount(first), '500000');
+      assert.equal(await sql(`select count(*) from public.credit_ledger where account_id='${first}' and kind='signup_free_grant'`), '1');
+      assert.equal(await sql(`select count(*) from public.editorlm_plan_assignments where account_id='${first}'`), '1');
+      assert.equal(await sql(`select terms_version||':'||privacy_version from public.editorlm_trial_activations where account_id='${first}'`), 'terms-v1:privacy-v1');
+      assert.equal((await preview(first)).state, 'existing_account');
+      assert.deepEqual(await activate(first, { keys: null }), result[0]);
+      assert.equal(await sql(`select ends_at=(starts_at at time zone 'UTC'+interval '1 month') at time zone 'UTC'
+        from public.editorlm_plan_assignments where account_id='${first}'`), 't');
+    });
+    await check('account deletion retains the email HMAC for one year; repeats do not reset retention or consume a grant', async () => {
+      await asRole('authenticated', first, `select public.request_editorlm_account_closure('${next()}','credit-cancellation-v1',true,500000)`);
+      const retained = await sql(`select retention_until from editorlm_private.trial_redemptions where account_id='${first}'`);
+      assert.equal(await sql(`select r.retention_until=a.deleted_at+interval '1 year' from editorlm_private.trial_redemptions r
+        join public.editorlm_accounts a on a.id=r.account_id where a.id='${first}'`), 't');
+      await sql(`delete from auth.users where id='${first}'`);
+      const again = await create('FIRST-trial@example.invalid');
+      assert.equal((await activate(again)).state, 'trial_already_used');
+      assert.equal(await amount(again), '0');
+      assert.equal(await sql(`select count(*) from public.editorlm_plan_assignments where account_id='${again}'`), '0');
+      assert.equal(await sql(`select retention_until from editorlm_private.trial_redemptions where account_id='${first}'`), retained);
+      assert.equal(JSON.parse(await asRole('authenticated', again, 'select public.get_current_editorlm_plan()')).service_allowed, false);
+      // Expiry is honored even if the cleanup task has not run.
+      await sql(`update editorlm_private.trial_redemptions set retention_until=now()-interval '1 second' where account_id='${first}'`);
+      const afterYear = await create('first-trial@example.invalid');
+      assert.equal((await activate(afterYear)).state, 'trial_activated');
+      assert.equal(await amount(afterYear), '500000');
+    });
+    await check('rotation requires all unexpired key versions and rejects changed bytes under a retained key ID', async () => {
+      const account = await create('rotated-trial@example.invalid');
+      await assert.rejects(activate(account, { keys: identity(users.get(account), ['v2']), active: 'v2' }), /trial_identity_key_missing/);
+      const changed = identity(users.get(account)); changed[0].key_check = 'f'.repeat(64);
+      await assert.rejects(activate(account, { keys: changed }), /trial_identity_key_changed/);
+      assert.equal((await activate(account, { keys: identity(users.get(account), ['v1', 'v2']), active: 'v2' })).state, 'trial_activated');
+      const newAccount = await create('another-rotated@example.invalid');
+      await assert.rejects(activate(newAccount), /trial_identity_key_missing/);
+      assert.equal((await activate(newAccount, { keys: identity(users.get(newAccount), ['v1', 'v2']) })).state, 'trial_activated');
+      // Remaining scenarios model both service replicas holding the full ring.
+    });
+    const fullKeys = account => identity(users.get(account), ['v1', 'v2']);
+    await check('invitation is bound to verified email and conflicting group requires explicit plan choice', async () => {
+      const account = await create('invited-trial@example.invalid'), other = await create('other-invited@example.invalid');
+      const invite = next(), group = next(), hash = 'c'.repeat(64);
+      await call(`select public.admin_create_editorlm_trial_invitation(${quote(users.get(account))},'${privatePlan}',now()+interval '2 days','${invite}','fixture')`);
+      await call(`select public.admin_create_editorlm_trial_group('General group','${hash}','${plan}',now()+interval '2 days',5,'${group}','fixture')`);
+      await assert.rejects(activate(other, { offer: { plan_id: privatePlan, revision: 1, selection: 'invitation' }, keys: fullKeys(other) }), /trial_offer_unavailable/);
+      const choice = await preview(account, hash);
+      assert.equal(choice.choice_required, true);
+      assert.deepEqual(choice.offers.map(o => o.selection), ['invitation', 'group']);
+      const activation = await activate(account, { offer: choice.offers[0], group: hash, keys: fullKeys(account) });
+      assert.equal(activation.plan_id, privatePlan);
+      assert.equal(await sql(`select redeemed_by from public.editorlm_trial_invitations where id='${invite}'`), account);
+      assert.equal(await sql(`select redemptions from public.editorlm_trial_groups where id='${group}'`), '0');
+      assert.equal(await asRole('authenticated', account, "select public.authorize_capability_request('medical.il-disability','1.4.0')"), 'allowed');
+      assert.deepEqual(await activate(account, { group: 'd'.repeat(64), keys: null }), activation);
+    });
+    await check('two users competing for the final group redemption cannot both receive it', async () => {
+      const group = next(), hash = 'e'.repeat(64);
+      await call(`select public.admin_create_editorlm_trial_group('Last place','${hash}','${plan}',now()+interval '2 days',1,'${group}','fixture')`);
+      const accounts = [await create('last-a@example.invalid'), await create('last-b@example.invalid')];
+      const offered = await Promise.all(accounts.map(account => preview(account, hash)));
+      const results = await Promise.allSettled(accounts.map((account, i) => activate(account, { offer: offered[i].offers[0], group: hash, keys: fullKeys(account) })));
+      assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+      assert.match(results.find(r => r.status === 'rejected').reason.message, /trial_group_unavailable/);
+      assert.equal(await sql(`select redemptions from public.editorlm_trial_groups where id='${group}'`), '1');
+      assert.equal(await sql(`select sum(allowance_tokens) from public.embedding_entitlements where account_id in ('${accounts[0]}','${accounts[1]}')`), '500000');
+    });
+    await check('expired/revoked codes and changed approval terms cannot silently become a default trial', async () => {
+      const account = await create('expired-code@example.invalid'), hash = 'a'.repeat(64), group = next();
+      await assert.rejects(preview(account, 'f'.repeat(64)), /trial_group_unavailable/);
+      await call(`select public.admin_create_editorlm_trial_group('Revoked','${hash}','${plan}',now()+interval '2 days',1,'${group}','fixture')`);
+      const offered = (await preview(account, hash)).offers[0];
+      await call(`select public.admin_revoke_editorlm_trial_offer('group','${group}',1,'${next()}','fixture')`);
+      await assert.rejects(activate(account, { offer: offered, group: hash, keys: fullKeys(account) }), /trial_group_unavailable/);
+      await assert.rejects(activate(account, { terms: 'old-terms', keys: fullKeys(account) }), /trial_terms_required/);
+      assert.equal(await amount(account), '0');
+      const invitation = next();
+      await call(`select public.admin_create_editorlm_trial_invitation(${quote(users.get(account))},'${privatePlan}',now()+interval '1 day','${invitation}','fixture')`);
+      await call(`select public.admin_revoke_editorlm_trial_offer('invitation','${invitation}',1,'${next()}','fixture')`);
+      await assert.rejects(preview(account), /trial_invitation_unavailable/);
+      const general = JSON.parse(await web(`select editorlm_web.preview_trial('${account}',${quote(users.get(account))},null,true)`));
+      assert.equal(general.offers[0].selection, 'default');
+      assert.equal((await activate(account, { offer: general.offers[0], keys: fullKeys(account) })).state, 'trial_activated');
+      const stale = await create('stale-plan-trial@example.invalid');
+      await call(`select public.admin_create_editorlm_trial_invitation(${quote(users.get(stale))},'${privatePlan}',now()+interval '1 day','${next()}','fixture')`);
+      const staleOffer = (await preview(stale)).offers[0];
+      await call(`select public.admin_put_editorlm_plan('${privatePlan}','${track}','Updated private trial','trial',600000,'month',1,array['medical.il-disability'],false,true,1,'${next()}','fixture')`);
+      await assert.rejects(activate(stale, { offer: staleOffer, keys: fullKeys(stale) }), /plan_revision_conflict/);
+      assert.equal(await amount(stale), '0');
+      assert.equal((await preview(stale)).offers[0].tokens, 600000);
+      // Creating a new offer after expiry preserves the expired offer history.
+      await sql(`update public.editorlm_trial_invitations set expires_at=now()-interval '1 second' where email=${quote(users.get(stale))}`);
+      await call(`select public.admin_create_editorlm_trial_invitation(${quote(users.get(stale))},'${privatePlan}',now()+interval '1 day','${next()}','Replacement fixture')`);
+      assert.equal(await sql(`select count(*) from public.editorlm_trial_invitations where email=${quote(users.get(stale))}`), '2');
+    });
+    await check('a failure during grant rolls back identity, assignment and activation, then retries exactly once', async () => {
+      const account = await create('rollback-trial@example.invalid');
+      await sql(`create function public.fail_trial_fixture() returns trigger language plpgsql as $$ begin
+        if new.account_id='${account}' then raise exception 'trial_fixture_failure'; end if; return new; end $$;
+        create trigger fail_trial_fixture before insert on public.credit_ledger for each row execute function public.fail_trial_fixture()`);
+      const action = next(), options = { action, keys: fullKeys(account) };
+      await assert.rejects(activate(account, options), /trial_fixture_failure/);
+      assert.equal(await amount(account), '0');
+      assert.equal(await sql(`select count(*) from editorlm_private.trial_redemptions where account_id='${account}'`), '0');
+      assert.equal(await sql(`select count(*) from public.editorlm_plan_assignments where account_id='${account}'`), '0');
+      await sql('drop trigger fail_trial_fixture on public.credit_ledger; drop function public.fail_trial_fixture()');
+      assert.equal((await activate(account, options)).state, 'trial_activated');
+      assert.equal(await worker('select count(*) from public.reconcile_editorlm_credit()'), '0');
+      await asRole('authenticated', account, `select public.request_editorlm_account_closure('${next()}','credit-cancellation-v1',true,500000)`);
+      await sql(`delete from auth.users where id='${account}';
+        update editorlm_private.trial_redemptions set retention_until=now()-interval '1 second' where account_id='${account}'`);
+      assert.equal(await worker('select public.cleanup_editorlm_trial_identities()'), '1');
+      assert.equal(await worker('select public.cleanup_editorlm_trial_identities()'), '0');
+    });
+    await check('closing signup leaves existing sessions independent and never re-enables the old Auth grant', async () => {
+      await sql('update public.embedding_service_config set signup_enabled=false');
+      const account = await create('signup-paused@example.invalid');
+      await assert.rejects(preview(account), /trial_signup_closed/);
+      await assert.rejects(activate(account, { keys: fullKeys(account) }), /trial_signup_closed/);
+      assert.equal(await amount(account), '0');
+      assert.equal(await worker('select public.cleanup_editorlm_trial_identities()'), '0');
+      await assert.rejects(asRole('authenticated', admin, 'select public.cleanup_editorlm_trial_identities()'), /permission denied/);
+    });
+    await check('website mail routing is private, permits existing login during signup closure and checks blocked new domains', async () => {
+      const policy = email => web(`select editorlm_web.signin_policy(${quote(email)})`).then(JSON.parse);
+      for (const role of ['anon', 'authenticated', 'service_role']) {
+        await assert.rejects(asRole(role, first, "select editorlm_web.signin_policy('first-trial@example.invalid')"), /permission denied/);
+      }
+      assert.equal((await policy('new-closed@example.invalid')).send_allowed, false);
+      assert.equal((await policy(users.get(first))).send_allowed, true);
+      assert.equal((await policy(users.get(first))).create_user, false);
+      await sql("update public.embedding_service_config set signup_enabled=true; insert into public.editorlm_blocked_grant_domains(domain) values('blocked-website.invalid')");
+      assert.equal((await policy('new-open@example.invalid')).create_user, true);
+      assert.equal((await policy('new@blocked-website.invalid')).send_allowed, false);
+      await call(`select public.admin_create_editorlm_trial_invitation('invited@blocked-website.invalid','${privatePlan}',now()+interval '1 day','${next()}','fixture')`);
+      assert.equal((await policy('invited@blocked-website.invalid')).send_allowed, true);
+      assert.equal((await policy('new@blocked-website.invalid')).send_allowed, false);
+      await assert.rejects(policy('Invalid@Example.invalid'), /sign_in_request_invalid/);
+    });
+  } finally {
+    // Operator-only fixture teardown; no public operation can undo cutover.
+    await sql(`update public.embedding_service_config set signup_enabled=${before.signup_enabled},grants_enabled=${before.grants_enabled},
+      legacy_entitlement_fallback_enabled=${before.legacy_entitlement_fallback_enabled},web_trial_mode=${before.web_trial_mode},
+      trial_terms_version=${quote(before.trial_terms_version)},trial_privacy_version=${quote(before.trial_privacy_version)},
+      default_trial_plan_id=${quote(before.default_trial_plan_id)}`);
+  }
+}
+module.exports = { testTrialActivation };

@@ -106,6 +106,12 @@ class AuthProvider:
                     if len(content) > max_bytes:
                         raise AuthFault("authentication_response_invalid")
                 if response.status_code in {400, 401, 403, 404, 422}:
+                    try:
+                        failure = json.loads(content)
+                    except (ValueError, UnicodeError):
+                        failure = {}
+                    if isinstance(failure, dict) and failure.get("error_code") == "captcha_failed":
+                        raise AuthFault("authentication_human_required")
                     if path == "/oauth/token":
                         try:
                             failure = json.loads(content)
@@ -135,6 +141,39 @@ class AuthProvider:
         self._request("POST", "/otp?" + urlencode({"redirect_to": redirect}), body={
             "email": email, "create_user": True, "code_challenge": challenge,
             "code_challenge_method": "s256",
+        })
+
+    def send_website_email(self, email: str, state: str, challenge: str, captcha_token: str, *, create_user: bool, send_allowed: bool = True) -> None:
+        if (not isinstance(captcha_token, str) or not 1 <= len(captcha_token) <= 2048
+                or re.search(r"[\s\x00-\x1f]", captcha_token) or type(create_user) is not bool or type(send_allowed) is not bool):
+            raise AuthFault("authentication_human_required")
+        # A credential-free password request cannot send email or sign anyone in.
+        # Require the exact CAPTCHA rejection before relying on Auth's Siteverify
+        # integration; settings/health do not expose its enablement. Fail closed
+        # if CAPTCHA was disabled, misconfigured, or cannot be checked.
+        try:
+            self._request("POST", "/token?grant_type=password", body={})
+        except AuthFault as error:
+            if error.code != "authentication_human_required":
+                raise AuthFault("authentication_human_unavailable") from None
+        else:
+            raise AuthFault("authentication_human_unavailable")
+        if not send_allowed:
+            # Apply the same human verdict to a withheld email, otherwise an
+            # invalid challenge distinguishes known accounts from blocked new
+            # addresses. This credential-free sink cannot email or authenticate.
+            try:
+                self._request("POST", "/token?grant_type=password", body={
+                    "gotrue_meta_security": {"captcha_token": captcha_token}})
+            except AuthFault as error:
+                if error.code == "authentication_rejected":
+                    return
+                raise
+            raise AuthFault("authentication_human_unavailable")
+        redirect = self.web_origin + "/auth/website-complete?" + urlencode({"state": state})
+        self._request("POST", "/otp?" + urlencode({"redirect_to": redirect}), body={
+            "email": email, "create_user": create_user, "code_challenge": challenge,
+            "code_challenge_method": "s256", "gotrue_meta_security": {"captcha_token": captcha_token},
         })
 
     def verified_user(self, access_token: str) -> dict:

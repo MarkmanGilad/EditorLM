@@ -1,0 +1,141 @@
+"""Verified Auth identity to narrow account-web trial functions, never worker RPCs."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import logging
+from uuid import UUID
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from auth_provider import AuthFault
+from trial_identity import TrialFault, TrialIdentity, group_code_hash, normalized_email
+
+
+TRIAL_ERRORS = {"account_unverified", "account_inactive", "trial_signup_closed", "trial_terms_required",
+                "trial_choice_required", "trial_group_unavailable", "trial_invitation_unavailable", "trial_offer_unavailable", "plan_unavailable",
+                "plan_revision_conflict", "trial_identity_unavailable", "trial_identity_key_changed", "trial_identity_key_missing"}
+
+
+def _uuid(value):
+    if not isinstance(value, str) or str(UUID(value)) != value:
+        raise ValueError()
+    return value
+
+
+def _version(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 120:
+        raise ValueError()
+    return value
+
+
+def _offer(value):
+    if (not isinstance(value, dict) or type(value.get("revision")) is not int or value["revision"] < 1
+            or value.get("selection") not in {"default", "invitation", "group"}
+            or type(value.get("tokens")) is not int or not 0 <= value["tokens"] <= 1000000000000
+            or value.get("duration_unit") not in {"day", "month"} or type(value.get("duration_count")) is not int
+            or not 1 <= value["duration_count"] <= 120 or not isinstance(value.get("capability_ids"), list)
+            or len(value["capability_ids"]) > 100 or any(not isinstance(cap, str) or len(cap) > 120 for cap in value["capability_ids"])):
+        raise ValueError()
+    _uuid(value.get("plan_id")); _version(value.get("name"))
+    if value.get("offer_id") is not None:
+        _uuid(value["offer_id"])
+    return value
+
+
+class TrialService:
+    def __init__(self, store, provider, identity: TrialIdentity | None):
+        self.store, self.provider, self.identity = store, provider, identity
+
+    def _user(self, access_token):
+        try:
+            user = self.provider.verified_user(access_token)
+            if not isinstance(user, dict) or str(UUID(user["id"])) != user["id"] or not user.get("email_confirmed_at"):
+                raise ValueError()
+            normalized_email(user["email"])
+            return user
+        except AuthFault as error:
+            raise TrialFault("account_unverified" if error.code in {"authentication_rejected", "authentication_session_rejected"}
+                             else "trial_service_unavailable") from None
+        except (KeyError, ValueError, TypeError):
+            raise TrialFault("account_unverified") from None
+
+    def _call(self, query, values):
+        try:
+            with self.store.transaction() as tx:
+                row = tx.connection.execute(query, values).fetchone()
+            if not row or not isinstance(row[0], dict):
+                raise TrialFault()
+            return row[0]
+        except psycopg.Error as error:
+            code = error.diag.message_primary
+            if code in {"trial_identity_unavailable", "trial_identity_key_missing", "trial_identity_key_changed"}:
+                self._report_identity_failure(code)
+            raise TrialFault(code if code in TRIAL_ERRORS else "trial_service_unavailable") from None
+
+    def _report_identity_failure(self, code):
+        try:
+            with self.store.transaction() as tx:
+                tx.connection.execute("select editorlm_web.report_trial_identity_failure(%s)", (code,))
+        except psycopg.Error:
+            # A database outage cannot turn a failed eligibility check into a
+            # grant. Log only a fixed operator signal, never the DB diagnostic.
+            logging.getLogger(__name__).error("trial_identity_alert_unavailable")
+
+    def preview(self, access_token, group_code=None, *, general=False):
+        user = self._user(access_token)
+        if type(general) is not bool:
+            raise TrialFault("trial_choice_required")
+        result = self._call("select editorlm_web.preview_trial(%s,%s,%s,%s)",
+                            (user["id"], user["email"], group_code_hash(group_code), general))
+        if result.get("state") == "existing_account":
+            return {"state": "existing_account"}
+        try:
+            if (result.get("state") != "trial_available" or not isinstance(result.get("offers"), list)
+                    or not 1 <= len(result["offers"]) <= 2 or type(result.get("choice_required")) is not bool
+                    or result["choice_required"] != (len(result["offers"]) > 1)):
+                raise ValueError()
+            for offer in result["offers"]:
+                _offer(offer)
+            _version(result.get("terms_version")); _version(result.get("privacy_version"))
+        except (ValueError, TypeError, KeyError):
+            raise TrialFault() from None
+        return result
+
+    def activate(self, access_token, *, action_id, offer, terms_version, privacy_version, accepted_at, group_code=None):
+        user = self._user(access_token)
+        try:
+            action_id = str(UUID(action_id))
+            plan_id = str(UUID(offer["plan_id"]))
+            revision = offer["revision"]
+            if type(revision) is not int or revision < 1 or offer["selection"] not in {"default", "invitation", "group"}:
+                raise ValueError()
+            if not isinstance(accepted_at, datetime) or accepted_at.tzinfo is None:
+                raise ValueError()
+            if not all(isinstance(v, str) and 1 <= len(v) <= 120 for v in (terms_version, privacy_version)):
+                raise ValueError()
+        except (KeyError, TypeError, ValueError):
+            raise TrialFault("trial_terms_required") from None
+        # Existing-account login uses preview and never needs these secrets.
+        # New activation cannot fall back to another key or an unkeyed digest.
+        if self.identity is None:
+            self._report_identity_failure("trial_identity_unavailable")
+            raise TrialFault("trial_identity_unavailable")
+        identities = self.identity.verified_identity(user["email"])
+        result = self._call("select editorlm_web.activate_trial(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                            (user["id"], user["email"], action_id, offer["selection"], group_code_hash(group_code), plan_id,
+                             revision, terms_version, privacy_version, accepted_at.astimezone(timezone.utc), Jsonb(identities), self.identity.active_key))
+        if result.get("state") in {"existing_account", "trial_already_used", "trial_not_available"}:
+            return {"state": result["state"]}
+        try:
+            if result.get("state") != "trial_activated" or type(result.get("tokens")) is not int or result["tokens"] < 0:
+                raise ValueError()
+            _uuid(result.get("assignment_id")); _uuid(result.get("plan_id"))
+            if type(result.get("revision")) is not int or result["revision"] < 1:
+                raise ValueError()
+            start, end = (datetime.fromisoformat(result[key].replace("Z", "+00:00")) for key in ("starts_at", "ends_at"))
+            if start.tzinfo is None or end.tzinfo is None or end <= start:
+                raise ValueError()
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise TrialFault() from None
+        return result

@@ -10,7 +10,7 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
-from auth_provider import AuthProvider
+from auth_provider import AuthFault, AuthProvider
 from flow_store import FlowStore
 from secret_records import RecordCipher, record_id
 
@@ -68,6 +68,32 @@ def main():
     provider = AuthProvider(config["auth_url"], "sb_publishable_synthetic", config["web_origin"],
                             config["client_id"], config["client_secret"], local_test=True)
     try:
+        if config.get("trial_activation_only"):
+            from datetime import datetime, timezone
+            from uuid import uuid4
+            from trial_identity import TrialIdentity
+            from trial_service import TrialService
+            store = FlowStore(config["dsn"], RecordCipher("test", {"test": secrets.token_bytes(32)}))
+            store.verify_authority()
+            # A website-owned email session is only a bootstrap. Its independent
+            # browser session must keep working after bootstrap logout.
+            browser = provider.create_browser_session(config["desktop_access"])
+            provider.logout_local(config["desktop_access"])
+            browser = provider.refresh_browser(browser.refresh_token, browser.user_id)
+            import base64
+            service = TrialService(store, provider, TrialIdentity("probe", {"probe": base64.b64decode(config["trial_identity_key"])}))
+            offered = service.preview(browser.access_token)
+            assert offered["state"] == "trial_available"
+            approval = dict(action_id=str(uuid4()), offer=offered["offers"][0], terms_version=offered["terms_version"],
+                            privacy_version=offered["privacy_version"], accepted_at=datetime.now(timezone.utc))
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                results = list(workers.map(lambda _: service.activate(browser.access_token, **approval), range(2)))
+            assert results[0] == results[1] and results[0]["state"] == "trial_activated"
+            assert results[0]["tokens"] == 500000
+            assert service.preview(browser.access_token)["state"] == "existing_account"
+            provider.logout_local(browser.access_token)
+            print("Verified website identity activated once through the restricted server capability.")
+            return
         first = provider.create_browser_session(config["desktop_access"])
         second = provider.refresh_browser(first.refresh_token, first.user_id)
         assert first.user_id == second.user_id == config["user_id"]
@@ -94,11 +120,35 @@ def main():
             from email_signin import EmailSignIn
             from web_app import create_app
             from account_gateway import AccountGateway
+            from trial_identity import TrialIdentity
+            from trial_service import TrialService
+            import base64
+            from urllib.parse import urlencode
             port = config["serve_port"]
             if type(port) is not int or not 1024 <= port <= 65535:
                 raise RuntimeError("local_auth_probe_only")
             gateway = AccountGateway(config["rest_url"], "sb_publishable_synthetic", local_test=True)
-            app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32)), config["web_origin"], gateway)
+            # Local Auth has no external CAPTCHA credentials. First prove the
+            # real adapter refuses it, then substitute only the human verdict
+            # for this isolated HTTP/SMTP test. PKCE/OAuth/SQL remain real.
+            try:
+                provider.send_website_email("captcha-check@example.invalid", "a" * 64, "b" * 43, "fixture", create_user=True)
+                raise AssertionError("unprotected_auth_must_not_send")
+            except AuthFault as error:
+                assert error.code == "authentication_human_unavailable"
+            def fixture_email(email, state, challenge, captcha_token, *, create_user, send_allowed=True):
+                if not captcha_token.startswith("local-human-fixture-"):
+                    raise AuthFault("authentication_human_required")
+                if not send_allowed:
+                    return
+                provider._request("POST", "/otp?" + urlencode({"redirect_to": config["web_origin"] +
+                    "/auth/website-complete?" + urlencode({"state": state})}), body={"email": email,
+                    "create_user": create_user, "code_challenge": challenge, "code_challenge_method": "s256"})
+            provider.send_website_email = fixture_email
+            trial = TrialService(store, provider, TrialIdentity("probe", {"probe": base64.b64decode(config["trial_identity_key"])}))
+            legal = {kind: {"version": kind + "-v1", "url": "https://editorlm.com/" + kind + "/v1"} for kind in ("terms", "privacy")}
+            app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32)), config["web_origin"], gateway,
+                             trials=trial, website_options={"site_key": "local-human-fixture-key", "legal": legal})
             print("account-probe-ready", flush=True)
             uvicorn.run(app, host="127.0.0.1", port=port, access_log=False, log_level="critical")
     finally:
