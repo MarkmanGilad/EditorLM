@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 
-import { parseAccountSnapshot, type EditorLmAccountStatus } from "../src/gateway/accountSnapshot.js";
+import { parseBillingSnapshot, parseAccountSnapshot, type EditorLmAccountStatus } from "../src/gateway/accountSnapshot.js";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 import { getWelcomeHtml } from "../src/ui/welcome.js";
 
@@ -24,13 +24,58 @@ test("account snapshots require the full exact contract and distinguish each acc
   }
 });
 
+function billing(account: object) {
+  return { account, plan_active: true, next_change_at: null,
+    plan: { assignment: null, service_allowed: true, legacy_fallback: true, as_of: new Date().toISOString() } };
+}
+
+test("billing snapshots expire at the next plan or credit boundary and reject malformed plan data", () => {
+  const now = Date.parse("2026-10-02T12:00:00Z");
+  const assignment = { name: "Trial", status: "active", starts_at: "2026-10-01T12:00:00Z", ends_at: "2026-11-01T12:00:00Z" };
+  const data = { ...billing(row), next_change_at: "2026-10-02T12:00:10Z",
+    plan: { assignment, legacy_fallback: false, service_allowed: true, as_of: new Date(now).toISOString() } };
+  const snapshot = parseBillingSnapshot(data, now, 250);
+  assert.equal(snapshot.planName, "Trial");
+  assert.equal(Date.parse(snapshot.expiresAt) - now, 9750, "Account for the request duration and a credit expiry before plan expiry");
+  for (const invalid of [null, [data], { ...data, plan_active: 1 }, { ...data, next_change_at: data.plan.as_of },
+    { ...data, plan: { ...data.plan, assignment: { ...assignment, name: "bad\nname" } } },
+    { ...data, plan: { ...data.plan, assignment: { ...assignment, ends_at: assignment.starts_at } } },
+    { ...data, plan: { ...data.plan, assignment: { ...assignment, status: "expired" } } },
+    { ...data, plan: { ...data.plan, legacy_fallback: true } }, { ...data, plan: { ...data.plan, as_of: "tomorrow" } }]) {
+    assert.throws(() => parseBillingSnapshot(invalid, now), /editorlm_account_response_invalid/);
+  }
+});
+
+test("the panel distinguishes exhausted credit from expired plans and preserves local-work guidance", () => {
+  const now = Date.parse("2026-10-02T12:00:00Z");
+  for (const locale of ["he", "en"]) {
+    for (const active of [true, false]) {
+      const snapshot = parseBillingSnapshot({ ...billing({ ...row, allowance_tokens: 150 }), plan_active: active,
+        plan: { assignment: { name: "<Trial>", status: active ? "active" : "expired", starts_at: "2026-09-01T00:00:00Z",
+          ends_at: active ? "2026-11-01T00:00:00Z" : "2026-10-01T00:00:00Z" },
+          legacy_fallback: false, service_allowed: active, as_of: new Date(now).toISOString() } }, now);
+      const html = getEditorLmPanelHtml({ initialized: true, accountState: "active", interfaceLocale: locale,
+        accountDisplay: { state: "active", snapshot, stale: false } });
+      assert.match(html, /&lt;Trial&gt;/);
+      if (active) {
+        assert.match(html, /Running out of tokens does not disable|הסקילים המנוהלים נשארים זמינים/);
+        assert.doesNotMatch(html, /No active plan|אין תוכנית בתוקף/);
+      } else {
+        assert.match(html, /No active plan|אין תוכנית בתוקף/);
+        assert.match(html, /cached results remain|התוצאות שבמטמון נשמרים/);
+        assert.doesNotMatch(html, /Running out of tokens does not disable|הסקילים המנוהלים נשארים זמינים/);
+      }
+    }
+  }
+});
+
 async function fixture() {
   const filename = join(__dirname, "../src/gateway/accountService.js"), source = await readFile(filename, "utf8");
   const realRequire = createRequire(filename);
   let now = Date.now();
   const secrets = new Map([["editorlm.accountSession", JSON.stringify({ accessToken: "user-a", refreshToken: "refresh-a", expiresAt: now + 3600000 })]]);
   const secretListeners = new Set<(event: { key: string }) => void>();
-  const state = { fetch: async (): Promise<Response> => Response.json([row]) };
+  const state = { fetch: async (): Promise<Response> => Response.json(billing(row)) };
   const exports: Record<string, any> = {};
   runInNewContext(source, { exports, require: (name: string) => name === "vscode"
     ? { workspace: { getConfiguration: () => ({ get: (key: string) => key === "supabaseUrl" ? "https://kggaqypblwbpttlovtns.supabase.co" : "fixture-public" }) } }
@@ -39,7 +84,7 @@ async function fixture() {
     : name === "../shared/ownedFileLock.js" ? { acquireOwnedFileLock: async () => ({ release: async () => {} }) }
     : realRequire(name), Error, Buffer, Date: class extends Date { static now() { return now; } }, setTimeout,
     fetch: async (url: string, init: RequestInit) => {
-      assert.ok(url.endsWith("/rpc/get_current_editorlm_account"));
+      assert.ok(url.endsWith("/rpc/get_current_editorlm_billing"));
       assert.equal(init.redirect, "error");
       return state.fetch();
     } }, { filename });
@@ -96,7 +141,7 @@ test("display cache is marked stale after outage and never substitutes for a fre
   assert.match(html, /1,999,850/);
   assert.match(html, /Last updated:/);
   assert.doesNotMatch(html, /private-server-connection/);
-  state.fetch = async () => Response.json([{ ...row, used_tokens: 500 }]);
+  state.fetch = async () => Response.json(billing({ ...row, used_tokens: 500 }));
   const fresh = await account.getDisplayState();
   assert.equal(fresh.stale, false);
   assert.equal(fresh.snapshot.usedTokens, 500);
@@ -111,7 +156,7 @@ test("sign-out, account switching and stale in-flight responses cannot expose an
   const pending = account.getDisplayState();
   await entered;
   secrets.set("editorlm.accountSession", JSON.stringify({ accessToken: "user-b", refreshToken: "refresh-b", expiresAt: Date.now() + 3600000 }));
-  complete(Response.json([row]));
+  complete(Response.json(billing(row)));
   assert.equal((await pending).snapshot, undefined);
   state.fetch = async () => { throw Error("offline"); };
   assert.equal((await account.getDisplayState()).snapshot, undefined);
@@ -147,7 +192,7 @@ test("absent accounts differ from missing configuration, invalid data and a legi
   state.fetch = async () => Response.json([{ status: "active" }]);
   assert.equal((await account.getDisplayState()).snapshot, undefined);
   assert.equal(account.statusError, "editorlm_account_response_invalid");
-  state.fetch = async () => Response.json([{ ...row, allowance_tokens: 0, used_tokens: 0, reserved_tokens: 0 }]);
+  state.fetch = async () => Response.json(billing({ ...row, allowance_tokens: 0, used_tokens: 0, reserved_tokens: 0 }));
   const display = await account.getDisplayState();
   assert.equal(display.state, "active");
   const html = getEditorLmPanelHtml({ initialized: true, accountState: "active", accountDisplay: display });
@@ -186,9 +231,9 @@ test("newer account reads win and balance-change notifications do not loop on id
   state.fetch = () => { started(); return new Promise(resolve => { complete = resolve; }); };
   const older = account.getAllowanceSnapshot();
   await entered;
-  state.fetch = async () => Response.json([{ ...row, used_tokens: 500 }]);
+  state.fetch = async () => Response.json(billing({ ...row, used_tokens: 500 }));
   await account.getAllowanceSnapshot();
-  complete(Response.json([row]));
+  complete(Response.json(billing(row)));
   assert.equal((await older).usedTokens, 500);
   assert.equal(notifications, 2);
   state.fetch = async () => { throw Error("offline"); };
@@ -196,6 +241,20 @@ test("newer account reads win and balance-change notifications do not loop on id
   await account.signOut();
   assert.equal(notifications, 3);
   subscription.dispose();
+});
+
+test("a plan-only change notifies account subscribers even when token amounts stay identical", async () => {
+  const { account, state } = await fixture();
+  let changes = 0;
+  account.onDidChangeAccount(() => { changes++; });
+  await account.getAllowanceSnapshot();
+  state.fetch = async () => Response.json({ ...billing(row), plan_active: false,
+    plan: { assignment: null, legacy_fallback: false, service_allowed: false, as_of: new Date().toISOString() } });
+  const snapshot = await account.getAllowanceSnapshot();
+  assert.equal(snapshot.planActive, false);
+  assert.equal(changes, 2);
+  await account.getAllowanceSnapshot();
+  assert.equal(changes, 2);
 });
 
 test("native credential changes invalidate displayed balances and disposal detaches the listener", async () => {

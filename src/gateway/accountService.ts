@@ -8,7 +8,7 @@ import { BrowserLinkState } from "./browserLinkState.js";
 import { accountRefreshResponse } from "./accountRefreshTransport.js";
 import { editorLmApplicationDataRoot } from "../core/usageConsent.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
-import { parseAccountSnapshot, type EditorLmAccountState, type EditorLmAllowanceSnapshot, type EditorLmAccountDisplay } from "./accountSnapshot.js";
+import { parseBillingSnapshot, type EditorLmAccountState, type EditorLmAllowanceSnapshot, type EditorLmAccountDisplay } from "./accountSnapshot.js";
 export type { EditorLmAccountState, EditorLmAllowanceSnapshot } from "./accountSnapshot.js";
 
 const sessionSecretKey = "editorlm.accountSession";
@@ -296,7 +296,8 @@ export class EditorLmAccountService {
   private async accountStatus(accessToken: string): Promise<EditorLmAllowanceSnapshot> {
     const configuration = requireGatewayConfiguration();
     const requestSequence = ++this.statusRequestSequence;
-    const response = await fetch(`${configuration.url}/rest/v1/rpc/get_current_editorlm_account`, {
+    const startedAt = Date.now();
+    const response = await fetch(`${configuration.url}/rest/v1/rpc/get_current_editorlm_billing`, {
       method: "POST", ...transportOptions(),
       headers: {
         apikey: configuration.publishableKey,
@@ -312,14 +313,17 @@ export class EditorLmAccountService {
         : detail?.message === "account_configuration_invalid" ? "editorlm_account_configuration_invalid" : "editorlm_account_unavailable";
       throw Error(code);
     }
-    const snapshot = parseAccountSnapshot(await boundedJson(response, 8192), Date.now());
+    const values = await boundedJson(response, 16384), receivedAt = Date.now();
+    const snapshot = parseBillingSnapshot(values, receivedAt, Math.max(0, receivedAt - startedAt));
     const current = await this.readSession();
     if (current?.accessToken !== accessToken) throw Error("editorlm_account_changed");
     if (requestSequence < this.appliedStatusSequence && this.lastSnapshot && this.snapshotOwner === accessToken) return { ...this.lastSnapshot };
     const previous = this.lastSnapshot;
     const changed = this.snapshotOwner !== accessToken || !previous || snapshot.accountStatus !== previous.accountStatus
       || snapshot.allowanceTokens !== previous.allowanceTokens || snapshot.usedTokens !== previous.usedTokens
-      || snapshot.reservedTokens !== previous.reservedTokens;
+      || snapshot.reservedTokens !== previous.reservedTokens || snapshot.planName !== previous.planName
+      || snapshot.planStatus !== previous.planStatus || snapshot.planEndsAt !== previous.planEndsAt
+      || snapshot.planActive !== previous.planActive || snapshot.managedSkillsAllowed !== previous.managedSkillsAllowed;
     this.lastSnapshot = snapshot;
     this.snapshotOwner = accessToken;
     this.appliedStatusSequence = requestSequence;

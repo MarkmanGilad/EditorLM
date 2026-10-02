@@ -29,6 +29,8 @@ export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision:
   return JSON.stringify({ ...state, signInForm: undefined, signInFormRevision,
     sourceInventory: Boolean(state.sourceInventory), basicProcessing: undefined,
     accountDisplay: display && { state: display.state, stale: display.stale, snapshot: Boolean(snapshot),
+      planName: snapshot?.planName, planStatus: snapshot?.planStatus, planEndsAt: snapshot?.planEndsAt,
+      planActive: snapshot?.planActive, managedSkillsAllowed: snapshot?.managedSkillsAllowed,
       empty: snapshot ? snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens === 0 : false } });
 }
 
@@ -205,6 +207,9 @@ function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): st
   const updated = escapeHtml(new Date(snapshot.fetchedAt).toLocaleString(he ? "he-IL" : "en-US"));
   return `<section class="account-balance" aria-label="${t("Embedding tokens", "טוקני הטמעה")}">
     ${display.stale ? `<p class="warning">${t("Last known balance — not refreshed.", "היתרה האחרונה הידועה — לא רועננה.")}</p>` : ""}
+    ${snapshot.planName ? `<p><strong>${escapeHtml(snapshot.planName)}</strong> · ${({ active: t("Active", "בתוקף"), scheduled: t("Scheduled", "טרם התחילה"), expired: t("Expired", "הסתיימה"), revoked: t("Ended", "בוטלה"), none: "", legacy: "" })[snapshot.planStatus ?? "none"]}</p>` : ""}
+    ${snapshot.planEndsAt ? `<p>${t("Ends (UTC)", "תאריך סיום (UTC)")}: <bdi>${escapeHtml(new Date(snapshot.planEndsAt).toISOString().replace("T", " ").slice(0, 16))}</bdi></p>` : ""}
+    ${!display.stale && display.state === "active" && snapshot.planActive === false ? `<p class="notice">${t("No active plan. New embedding, semantic searches needing a new query vector and managed skill delivery are unavailable. Local files, editing, text search and cached results remain. Open My Account for extension guidance.", "אין תוכנית בתוקף. הטמעה חדשה, חיפוש סמנטי שדורש וקטור חדש ומסירת כישורים מנוהלים אינם זמינים. הקבצים, העריכה, חיפוש הטקסט והתוצאות שבמטמון נשמרים. פתח את החשבון שלי להנחיות לבקשת הארכה.")}</p>` : ""}
     <p>${t("Available embedding tokens", "טוקני הטמעה זמינים")}</p><strong data-panel-text="available">${available.toLocaleString("en-US")}</strong>
     <details data-disclosure="balance-details"><summary>${t("Balance details", "פירוט היתרה")}</summary>
       <p data-panel-text="used">${t("Used", "נוצלו")}: ${snapshot.usedTokens.toLocaleString("en-US")}</p>
@@ -212,7 +217,7 @@ function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): st
       <p class="account-time" data-panel-text="updated">${t("Updated", "עודכן")}: ${updated}</p>
     </details>
     ${display.stale ? `<p class="account-time" data-panel-text="staleUpdated">${t("Last updated", "עדכון אחרון")}: ${updated}</p>` : ""}
-    ${!display.stale && display.state === "active" && available === 0 ? `<p class="notice">${t("No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.", "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הסקילים המנוהלים נשארים זמינים גם ללא יתרת טוקנים.")}</p>` : ""}
+    ${!display.stale && display.state === "active" && snapshot.planActive !== false && available === 0 ? `<p class="notice">${t("No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.", "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הסקילים המנוהלים נשארים זמינים גם ללא יתרת טוקנים.")}</p>` : ""}
   </section>`;
 }
 

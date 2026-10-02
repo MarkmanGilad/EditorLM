@@ -5,6 +5,11 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 
+function billing(account: object) {
+  return { account, plan_active: true, next_change_at: null,
+    plan: { assignment: null, service_allowed: true, legacy_fallback: true, as_of: new Date().toISOString() } };
+}
+
 test("refresh erases only a definitively rejected session and never accepts malformed replacements", async () => {
   const filename = join(__dirname, "../src/gateway/accountService.js"), code = await readFile(filename, "utf8");
   const realRequire = createRequire(filename);
@@ -112,10 +117,10 @@ test("website sign-in proceeds from signed-out through approved callback and sig
         assert.equal(body.code, "a".repeat(43));
         return Response.json({ accessToken: "fixture-access", refreshToken: "fixture-refresh", expiresIn: 3600, userId: "77000000-0000-4000-8000-000000000001", refreshKind: "account-oauth" });
       }
-      assert.ok(url.endsWith("/rpc/get_current_editorlm_account"));
+      assert.ok(url.endsWith("/rpc/get_current_editorlm_billing"));
       if (offline) throw Error("fixture offline");
-      return Response.json([{ status: accountStatus, allowance_tokens: 1000, used_tokens: 0, reserved_tokens: 0,
-        model: "text-embedding-3-large", pricing_version: "fixture", input_microusd_per_million_tokens: 130000 }]);
+      return Response.json(billing({ status: accountStatus, allowance_tokens: 1000, used_tokens: 0, reserved_tokens: 0,
+        model: "text-embedding-3-large", pricing_version: "fixture", input_microusd_per_million_tokens: 130000 }));
     } }, { filename });
   const account = new exports.EditorLmAccountService({ get: async (key: string) => secrets.get(key),
     store: async (key: string, value: string) => { secrets.set(key, value); }, delete: async (key: string) => { secrets.delete(key); } });
@@ -170,8 +175,8 @@ test("sign-out and replacement sign-in share refresh ownership; failed or wrong-
         return scenario === "failed" ? Response.json({ error: "sign_in_expired" }, { status: 410 })
           : Response.json({ accessToken: "replacement-access", refreshToken: "replacement-refresh", expiresIn: 3600, userId: "77000000-0000-4000-8000-000000000001", refreshKind: "account-oauth" });
       }
-      return Response.json([{ status: "active", allowance_tokens: 1000, used_tokens: 0, reserved_tokens: 0,
-        model: "text-embedding-3-large", pricing_version: "fixture", input_microusd_per_million_tokens: 130000 }]);
+      return Response.json(billing({ status: "active", allowance_tokens: 1000, used_tokens: 0, reserved_tokens: 0,
+        model: "text-embedding-3-large", pricing_version: "fixture", input_microusd_per_million_tokens: 130000 }));
     } }, { filename });
     const service = new exports.EditorLmAccountService({ get: async (key: string) => secrets.get(key),
       store: async (key: string, value: string) => { secrets.set(key, value); }, delete: async (key: string) => { secrets.delete(key); } });

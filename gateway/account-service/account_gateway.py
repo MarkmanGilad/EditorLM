@@ -64,7 +64,7 @@ class AccountGateway:
         self.client.close()
 
     def _rpc(self, name, token, body):
-        if name not in {"get_editorlm_account_overview", "get_current_editorlm_plan", "get_editorlm_credit_history", "get_editorlm_usage_history", "request_editorlm_credit",
+        if name not in {"get_editorlm_account_overview", "get_current_editorlm_billing", "get_current_editorlm_plan", "get_editorlm_credit_history", "get_editorlm_usage_history", "request_editorlm_credit",
                         "get_editorlm_admin_context", "admin_lookup_editorlm_account", "admin_adjust_editorlm_credit",
                         "admin_set_editorlm_account_access", "request_editorlm_account_closure", "admin_record_editorlm_auth_cleanup"} | PLAN_RPCS:
             raise AccountFault("request_not_allowed")
@@ -96,7 +96,10 @@ class AccountGateway:
             raise AccountFault() from None
 
     def overview(self, token):
-        data = self._rpc("get_editorlm_account_overview", token, {})
+        return self._overview(self._rpc("get_editorlm_account_overview", token, {}))
+
+    @staticmethod
+    def _overview(data):
         if not isinstance(data, dict) or data.get("status") not in {"invited", "active", "suspended", "closing", "deleted"}:
             raise AccountFault("account_response_invalid")
         numbers = {key: integer(data.get(key)) for key in ("allowance_tokens", "used_tokens", "reserved_tokens", "available_tokens")}
@@ -126,7 +129,10 @@ class AccountGateway:
 
     def plan(self, token):
         """Separate RPC; never change the legacy seven-column account contract."""
-        data = self._rpc("get_current_editorlm_plan", token, {})
+        return self._plan(self._rpc("get_current_editorlm_plan", token, {}))
+
+    @staticmethod
+    def _plan(data):
         if not isinstance(data, dict) or any(type(data.get(key)) is not bool for key in ("service_allowed", "legacy_fallback")):
             raise AccountFault("account_response_invalid")
         assignment = data.get("assignment")
@@ -151,6 +157,24 @@ class AccountGateway:
             raise AccountFault("account_response_invalid")
         return {"assignment": assignment, "service_allowed": data["service_allowed"],
                 "legacy_fallback": data["legacy_fallback"], "as_of": timestamp(data.get("as_of"))}
+
+    def billing(self, token):
+        """Plan and expiry-aware balance from one database statement snapshot."""
+        data = self._rpc("get_current_editorlm_billing", token, {})
+        if not isinstance(data, dict) or type(data.get("plan_active")) is not bool:
+            raise AccountFault("account_response_invalid")
+        overview, plan = self._overview(data.get("overview")), self._plan(data.get("plan"))
+        active = plan["legacy_fallback"] or bool(plan["assignment"] and plan["assignment"]["status"] == "active")
+        if data["plan_active"] != active or plan["service_allowed"] and not active:
+            raise AccountFault("account_response_invalid")
+        boundary = data.get("next_change_at")
+        if boundary is not None:
+            timestamp(boundary)
+            if datetime.fromisoformat(boundary.replace("Z", "+00:00")) <= datetime.fromisoformat(plan["as_of"].replace("Z", "+00:00")):
+                raise AccountFault("account_response_invalid")
+        if overview["as_of"] != plan["as_of"]:
+            raise AccountFault("account_response_invalid")
+        return {"overview": overview, "plan": plan, "plan_active": data["plan_active"], "next_change_at": boundary}
 
     def admin_plan_action(self, token, action, data, action_id, reason):
         if action not in PLAN_ACTIONS or not isinstance(data, dict) or set(data) != PLAN_ACTIONS[action][1]:

@@ -216,6 +216,31 @@ begin
 end;
 $$;
 
+-- One statement snapshot for the new website and desktop. The legacy account
+-- RPC keeps its return signature and behavior for the presentation build.
+create function public.get_current_editorlm_billing() returns jsonb
+language plpgsql security definer set search_path='' stable as $$
+declare account_row jsonb; overview jsonb; credit jsonb; next_change timestamptz; total bigint;
+begin
+  select to_jsonb(a) into account_row from public.get_current_editorlm_account() a;
+  overview:=public.get_editorlm_account_overview();
+  credit:=editorlm_private.free_credit_snapshot(auth.uid());
+  total:=(credit->>'available_tokens')::bigint+(credit->>'used_tokens')::bigint+(credit->>'reserved_tokens')::bigint;
+  account_row:=account_row||jsonb_build_object('allowance_tokens',total);
+  overview:=overview||(credit-'allocations')||jsonb_build_object('allowance_tokens',total);
+  select min(boundary) into next_change from (
+    select expires_at boundary from public.editorlm_free_allocations
+      where account_id=auth.uid() and tokens>used_tokens+reserved_tokens+cancelled_tokens
+    union all select starts_at from public.editorlm_plan_assignments where account_id=auth.uid() and revoked_at is null
+    union all select ends_at from public.editorlm_plan_assignments where account_id=auth.uid() and revoked_at is null
+    union all select starts_at from public.editorlm_capability_grants where account_id=auth.uid() and revoked_at is null
+    union all select ends_at from public.editorlm_capability_grants where account_id=auth.uid() and revoked_at is null
+  ) times where boundary>now();
+  return jsonb_build_object('account',account_row,'overview',overview,'plan',public.get_current_editorlm_plan(),
+    'plan_active',editorlm_private.plan_access_allowed(auth.uid()),'next_change_at',next_change);
+end;
+$$;
+
 create function public.expire_editorlm_free_allocations(p_limit integer default 100) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare target record; removed bigint:=0; failures integer:=0;
@@ -241,6 +266,8 @@ alter table public.editorlm_free_allocations enable row level security;
 alter table public.editorlm_request_allocations enable row level security;
 revoke all on public.editorlm_free_allocations,public.editorlm_request_allocations from public,anon,authenticated,service_role,editorlm_account_web;
 revoke all on all functions in schema editorlm_private from public,anon,authenticated,service_role,editorlm_account_web;
+revoke all on function public.get_current_editorlm_billing() from public,anon,authenticated,service_role,editorlm_account_web;
+grant execute on function public.get_current_editorlm_billing() to authenticated;
 revoke all on function public.admin_grant_editorlm_tokens(uuid,bigint,timestamptz,uuid,text),public.get_current_editorlm_credit(),
   public.expire_editorlm_free_allocations(integer) from public,anon,authenticated,service_role,editorlm_account_web;
 grant execute on function public.admin_grant_editorlm_tokens(uuid,bigint,timestamptz,uuid,text),public.get_current_editorlm_credit() to authenticated;

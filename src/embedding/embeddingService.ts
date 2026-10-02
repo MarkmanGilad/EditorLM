@@ -42,6 +42,7 @@ export class EmbeddingBridgeError extends Error {
 function embeddingFailureState(error: unknown): { status: "pending" | "failed"; note: string } {
   const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
   const note = code === "allowance_exhausted" ? "Waiting for budget."
+    : code === "entitlement_required" ? "Waiting for an active EditorLM plan. Open My Account to request an extension."
     : ["account_snapshot_required", "account_inactive", "usage_consent_required", "authentication_required"].includes(code) ? "Waiting for a valid signed-in account and usage consent."
     : ["quote_expired", "requote_required", "maintenance_paused", "scope_mapping_required"].includes(code) ? "Waiting for current source reconciliation."
     : "Embedding failed; inspect the existing request before retrying.";

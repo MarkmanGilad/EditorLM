@@ -121,6 +121,18 @@ async function testFreeAllocations({ sql, asRole, check }) {
       await grant(trial, 200, 3);
       await sql(`update public.editorlm_free_allocations set expires_at=now()-interval '1 second' where account_id='${trial}' and kind='trial'`);
       assert.equal((await credit(trial)).available_tokens, 200);
+      const display = JSON.parse(await asRole('authenticated', trial, 'select public.get_current_editorlm_billing()'));
+      assert.equal(display.overview.available_tokens, 200, 'Expired tokens disappear before maintenance runs');
+      assert.equal(display.account.allowance_tokens - display.account.used_tokens - display.account.reserved_tokens, 200);
+      assert.equal(display.plan.assignment.name, 'Short trial');
+      assert.equal(display.plan_active, true);
+      assert.equal(display.plan.as_of, display.overview.as_of);
+      assert.ok(Date.parse(display.next_change_at) > Date.parse(display.plan.as_of));
+      assert.equal(await asRole('authenticated', trial, 'select allowance_tokens-used_tokens-reserved_tokens from public.get_current_editorlm_account()'), '700',
+        'The old app contract remains unchanged');
+      for (const role of ['anon', 'service_role', 'editorlm_account_web']) {
+        await assert.rejects(asRole(role, trial, 'select public.get_current_editorlm_billing()'), /permission denied/);
+      }
       const held = await reserve(trial, next(), 201);
       assert.equal(held.error, 'allowance_exhausted');
       assert.equal((await credit(trial)).available_tokens, 200);
@@ -128,6 +140,10 @@ async function testFreeAllocations({ sql, asRole, check }) {
       assert.equal(await sql(`select count(*) from public.editorlm_free_allocations a where reserved_tokens<>(select coalesce(sum(f.tokens),0)
         from public.editorlm_request_allocations f where f.allocation_id=a.id and f.charged_tokens is null)`), '0');
       await sql(`update public.editorlm_plan_assignments set starts_at=now()-interval '2 days',ends_at=now()-interval '1 day' where id='${assignment}'`);
+      const ended = JSON.parse(await asRole('authenticated', trial, 'select public.get_current_editorlm_billing()'));
+      assert.equal(ended.plan_active, false);
+      assert.equal(ended.plan.assignment.status, 'expired');
+      assert.equal(ended.overview.available_tokens, 200, 'A separate unexpired gift survives but does not restore plan access');
       const expiredEnd = await sql(`select ends_at from public.editorlm_plan_assignments where id='${assignment}'`);
       await call(`select public.admin_extend_editorlm_trial('${assignment}','${expiredEnd}','${later(4)}','${next()}','Renew access after expiry')`);
       assert.equal((await credit(trial)).available_tokens, 200);

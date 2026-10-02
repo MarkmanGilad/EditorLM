@@ -13,6 +13,11 @@ export interface EditorLmAllowanceSnapshot {
   model: string;
   pricingVersion: string;
   inputMicrousdPerMillionTokens?: number;
+  planName?: string;
+  planStatus?: "active" | "scheduled" | "expired" | "revoked" | "none" | "legacy";
+  planEndsAt?: string;
+  planActive?: boolean;
+  managedSkillsAllowed?: boolean;
 }
 
 export interface EditorLmAccountDisplay {
@@ -38,4 +43,44 @@ export function parseAccountSnapshot(rows: unknown, now = Date.now()): EditorLmA
     allowanceTokens, usedTokens, reservedTokens, model: row.model as string, pricingVersion: row.pricing_version as string,
     inputMicrousdPerMillionTokens: integer("input_microusd_per_million_tokens"),
     fetchedAt: new Date(now).toISOString(), expiresAt: new Date(now + 5 * 60_000).toISOString() };
+}
+
+/** New billing RPC combines plan and expiry-aware totals in one SQL snapshot. */
+export function parseBillingSnapshot(value: unknown, now = Date.now(), elapsedMs = 0): EditorLmAllowanceSnapshot {
+  const invalid = (): never => { throw Error("editorlm_account_response_invalid"); };
+  if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
+  const data = value as Record<string, any>, plan = data.plan;
+  const snapshot = parseAccountSnapshot([data.account], now);
+  if (!plan || typeof plan !== "object" || Array.isArray(plan) || typeof data.plan_active !== "boolean"
+    || typeof plan.service_allowed !== "boolean" || typeof plan.legacy_fallback !== "boolean") invalid();
+  const timestamp = (value: unknown): number => {
+    if (typeof value !== "string" || value.length > 40 || !/(?:Z|[+-]\d\d:\d\d)$/.test(value)) return invalid();
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : invalid();
+  };
+  const asOf = timestamp(plan.as_of);
+  snapshot.planActive = data.plan_active;
+  snapshot.managedSkillsAllowed = plan.service_allowed;
+  if (plan.assignment === null) snapshot.planStatus = plan.legacy_fallback ? "legacy" : "none";
+  else {
+    const assignment = plan.assignment;
+    if (!assignment || typeof assignment !== "object" || Array.isArray(assignment) || plan.legacy_fallback
+      || typeof assignment.name !== "string" || !assignment.name.trim() || assignment.name.length > 120
+      || /[\x00-\x1f\x7f]/.test(assignment.name)
+      || !["active", "scheduled", "expired", "revoked"].includes(assignment.status)) invalid();
+    const start = timestamp(assignment.starts_at), end = timestamp(assignment.ends_at);
+    if (start >= end || assignment.status === "active" && (start > asOf || end <= asOf)
+      || assignment.status === "expired" && end > asOf || assignment.status === "scheduled" && start <= asOf) invalid();
+    snapshot.planName = assignment.name;
+    snapshot.planStatus = assignment.status;
+    snapshot.planEndsAt = assignment.ends_at;
+  }
+  if (data.plan_active !== (snapshot.planStatus === "active" || snapshot.planStatus === "legacy")
+    || plan.service_allowed && !data.plan_active) invalid();
+  if (data.next_change_at !== null) {
+    const remaining = timestamp(data.next_change_at) - asOf;
+    if (remaining <= 0 || !Number.isFinite(elapsedMs) || elapsedMs < 0) invalid();
+    snapshot.expiresAt = new Date(now + Math.max(0, Math.min(300000, remaining - elapsedMs))).toISOString();
+  }
+  return snapshot;
 }

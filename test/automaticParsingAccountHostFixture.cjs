@@ -36,12 +36,13 @@ exports.prepare = async (root, vscode) => {
   };
   globalThis.fetch = async input => {
     const url = String(input instanceof Request ? input.url : input);
-    if (url !== 'https://kggaqypblwbpttlovtns.supabase.co/rest/v1/rpc/get_current_editorlm_account') {
+    if (url !== 'https://kggaqypblwbpttlovtns.supabase.co/rest/v1/rpc/get_current_editorlm_billing') {
       throw Error('Host acceptance blocked external request: ' + new URL(url).pathname);
     }
     accountReads++;
-    return new Response(JSON.stringify([{ status: 'active', allowance_tokens: allowance, used_tokens: 0,
-      reserved_tokens: 0, model: 'text-embedding-3-large', pricing_version: 'synthetic', input_microusd_per_million_tokens: 130000 }]),
+    return new Response(JSON.stringify({ account: { status: 'active', allowance_tokens: allowance, used_tokens: 0,
+      reserved_tokens: 0, model: 'text-embedding-3-large', pricing_version: 'synthetic', input_microusd_per_million_tokens: 130000 }, plan_active: true, next_change_at: null,
+      plan: { assignment: null, legacy_fallback: true, service_allowed: true, as_of: new Date().toISOString() } }),
       { status: 200, headers: { 'content-type': 'application/json' } });
   };
   EditorLmEmbeddingGatewayClient.prototype.embed = async function(request) {
