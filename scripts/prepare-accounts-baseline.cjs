@@ -91,8 +91,10 @@ async function prepareBaseline(root = path.resolve(__dirname, '..')) {
     if (sha256(JSON.stringify(envelope)) !== expected) throw Error('baseline_supplemental_release_changed');
   }
   for (const id of RELEASES) {
-    if (!same(await fs.readdir(path.join(releaseRoot, id)), REVIEWED_VERSIONS)) throw Error('baseline_release_inventory_changed');
-    for (const version of REVIEWED_VERSIONS.filter(item => item !== VERSION)) {
+    // Verify the newly published optional templates without changing historical reset SQL.
+    const reviewedVersions = id === "medical.il-disability" ? [...REVIEWED_VERSIONS, "2.3.4"] : REVIEWED_VERSIONS;
+    if (!same(await fs.readdir(path.join(releaseRoot, id)), reviewedVersions)) throw Error('baseline_release_inventory_changed');
+    for (const version of reviewedVersions.filter(item => item !== VERSION)) {
       const assetDirectory = path.join(releaseRoot, id, version);
       const envelope = JSON.parse(await fs.readFile(path.join(assetDirectory, 'envelope.json'), 'utf8'));
       const release = verifyCapabilityRelease(envelope, keys);
