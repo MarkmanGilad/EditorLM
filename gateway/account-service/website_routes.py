@@ -109,7 +109,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
         form = notice + ('<form method="post" action="/auth/website/send">' + hidden(current["csrf"]) +
             '<label>' + ("כתובת דואר" if he else "Email address") + '<input type="email" name="email" autocomplete="email" maxlength="254" required></label>' +
             '<label>' + ("קוד קבוצה (לא חובה)" if he else "Group code (optional)") + '<input name="group" maxlength="100" autocomplete="off" dir="ltr"></label>' +
-            f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key, quote=True)}" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
+            f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key, quote=True)}" data-size="compact" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
             '<button type="submit">' + ("שליחת קישור כניסה" if he else "Email a sign-in link") + '</button></form>' +
             '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>')
         return page(title, "אפשר להירשם גם בלי להתקין את האפליקציה. פרטי הניסיון יוצגו לאחר אימות הדואר."
