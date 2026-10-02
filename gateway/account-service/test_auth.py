@@ -248,6 +248,21 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(len(received), 2)
         self.assertNotIn("authorization", provider.client.headers)
 
+    def test_oauth_refresh_classifies_only_definitive_session_failures(self):
+        for payload, expected in [
+            ({"error": "invalid_grant"}, "authentication_session_rejected"),
+            *[({"error_code": code}, "authentication_session_rejected") for code in
+              ("refresh_token_not_found", "refresh_token_already_used", "session_not_found", "session_expired")],
+            ({"error": "invalid_client"}, "authentication_unavailable"),
+            ({"error_code": "unexpected_failure"}, "authentication_unavailable"),
+        ]:
+            with self.subTest(payload=payload):
+                provider = self.provider(lambda request: httpx.Response(400, json=payload))
+                self.addCleanup(provider.close)
+                with self.assertRaises(AuthFault) as error:
+                    provider.refresh_browser("refresh-fixture", "77000000-0000-4000-8000-000000000001")
+                self.assertEqual(error.exception.code, expected)
+
     def test_oauth_failure_never_follows_redirect_or_leaks_credentials(self):
         for status in (302, 401, 500):
             with self.subTest(status=status):

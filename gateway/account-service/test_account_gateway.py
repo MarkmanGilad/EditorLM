@@ -22,8 +22,74 @@ USAGE = {"request_id": USER, "completed_at": SNAPSHOT["as_of"], "actual_tokens":
          "charged_tokens": 100, "is_recovery": False, "model": "text-embedding-3-large", "pricing_version": "fixture-v1",
          "input_microusd_per_million_tokens": 130000, "provider_cost_microusd": "13.0000000000000000", "cost_basis": "measured"}
 
+def billing_snapshot(overview):
+    return {"overview": overview, "plan_active": True, "next_change_at": None,
+            "plan": {"assignment": None, "service_allowed": True, "legacy_fallback": True, "as_of": overview["as_of"]}}
+
 
 class AccountTests(unittest.TestCase):
+    def test_billing_reads_one_snapshot_and_rejects_invalid_balances_or_boundaries(self):
+        calls = []
+        data = billing_snapshot(SNAPSHOT)
+        gateway = self.gateway(lambda request: calls.append(request) or httpx.Response(200, json=data))
+        self.assertEqual(gateway.billing("fixture-access")["overview"], SNAPSHOT)
+        self.assertEqual([request.url.path for request in calls], ["/rest/v1/rpc/get_current_editorlm_billing"])
+        for invalid in [None, {}, {**data, "plan_active": 1}, {**data, "overview": {**SNAPSHOT, "available_tokens": 0}},
+                        {**data, "next_change_at": SNAPSHOT["as_of"]}, {**data, "next_change_at": "tomorrow"},
+                        {**data, "plan": {**data["plan"], "as_of": "2026-09-06T10:00:00+00:00"}}]:
+            gateway = self.gateway(lambda request, value=invalid: httpx.Response(200, json=value))
+            with self.assertRaises(AccountFault):
+                gateway.billing("fixture-access")
+
+    def test_account_page_distinguishes_trial_expiry_from_exhaustion_in_both_languages(self):
+        assignment = {"assignment_id": USER, "plan_id": USER, "revision": 1, "name": '<Trial & fixture>', "kind": "trial",
+                      "status": "active", "tokens": 500000, "starts_at": "2026-09-01T00:00:00Z",
+                      "ends_at": "2026-10-01T00:00:00Z", "capability_ids": []}
+        for locale in ("en", "he"):
+            for active in (True, False):
+                now = 1000000
+                store, provider = MemoryStore(lambda: now), BrowserProvider()
+                sessions = BrowserSessions(store, provider, clock=lambda: now)
+                with store.transaction() as tx:
+                    cookie = sessions.issue(tx, AuthSession("browser-access", "browser-refresh", 3600, USER), locale)
+                overview = {**SNAPSHOT, "allowance_tokens": 150, "available_tokens": 0}
+                data = {**billing_snapshot(overview), "plan_active": active, "plan": {
+                    "assignment": {**assignment, "status": "active" if active else "expired"},
+                    "service_allowed": active, "legacy_fallback": False, "as_of": overview["as_of"]}}
+                gateway = self.gateway(lambda request: httpx.Response(200, json=data if request.url.path.endswith("get_current_editorlm_billing") else []))
+                app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32), clock=lambda: now), "https://app.editorlm.com", gateway)
+                with TestClient(app, base_url="https://app.editorlm.com") as client:
+                    client.cookies.set(SESSION_COOKIE, cookie)
+                    page = client.get("/account")
+                    self.assertEqual(page.status_code, 200)
+                    self.assertIn('&lt;Trial &amp; fixture&gt;', page.text)
+                    self.assertIn('2026-10-01 00:00 UTC', page.text)
+                    if active:
+                        self.assertIn("התוכנית עדיין בתוקף" if locale == "he" else "Your plan is still active", page.text)
+                        self.assertNotIn("אין תוכנית בתוקף" if locale == "he" else "No active plan", page.text)
+                    else:
+                        self.assertIn("אין תוכנית בתוקף" if locale == "he" else "No active plan", page.text)
+                        self.assertIn("תוצאות שבמטמון נשמרים" if locale == "he" else "cached results remain", page.text)
+                        self.assertNotIn("Your plan is still active", page.text)
+
+    def test_plan_uses_a_separate_account_scoped_rpc_and_validates_response(self):
+        calls = []
+        assignment = {"assignment_id": USER, "plan_id": USER, "revision": 1, "name": "Trial", "kind": "trial",
+                      "status": "active", "tokens": 500000, "starts_at": "2026-10-01T00:00:00Z",
+                      "ends_at": "2026-11-01T00:00:00Z", "capability_ids": ["medical.il-disability"]}
+        data = {"assignment": assignment, "service_allowed": True, "legacy_fallback": False, "as_of": SNAPSHOT["as_of"]}
+        gateway = self.gateway(lambda request: calls.append(request) or httpx.Response(200, json=data))
+        self.assertEqual(gateway.plan("fixture-access")["assignment"], assignment)
+        self.assertEqual(calls[0].url.path, "/rest/v1/rpc/get_current_editorlm_plan")
+        self.assertEqual(json.loads(calls[0].content), {})
+        for invalid in [None, {}, {**data, "legacy_fallback": True}, {**data, "service_allowed": 1},
+                        {**data, "assignment": {**assignment, "tokens": True}},
+                        {**data, "assignment": {**assignment, "ends_at": assignment["starts_at"]}},
+                        {**data, "assignment": {**assignment, "capability_ids": ["medical.il-disability"] * 2}}]:
+            gateway = self.gateway(lambda request, value=invalid: httpx.Response(200, json=value))
+            with self.assertRaises(AccountFault):
+                gateway.plan("fixture-access")
+
     def gateway(self, handler):
         gateway = AccountGateway("https://kggaqypblwbpttlovtns.supabase.co/rest/v1", "sb_publishable_fixture",
                                  transport=httpx.MockTransport(handler))
@@ -128,8 +194,8 @@ class AccountTests(unittest.TestCase):
             self.assertEqual(request.headers["authorization"], "Bearer browser-access")
             if state["fail"]:
                 return httpx.Response(503, json={"message": "connection-secret"})
-            if request.url.path.endswith("get_editorlm_account_overview"):
-                return httpx.Response(200, json={**SNAPSHOT, "credit_request_pending": state["pending"]})
+            if request.url.path.endswith("get_current_editorlm_billing"):
+                return httpx.Response(200, json=billing_snapshot({**SNAPSHOT, "credit_request_pending": state["pending"]}))
             if request.url.path.endswith("get_editorlm_credit_history"):
                 return httpx.Response(200, json=[{"id": 1, "kind": "signup_free_grant", "delta_tokens": 2000000,
                        "reason": '<script>alert("secret")</script>', "created_at": SNAPSHOT["as_of"]}])

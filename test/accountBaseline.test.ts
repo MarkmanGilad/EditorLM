@@ -11,6 +11,8 @@ const { prepareBaseline, writeBaseline, checkBaseline, MODULES, RELEASES } =
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const { prepareBetaReset, writeBetaReset, checkBetaReset, OLD_TABLES, OLD_FUNCTIONS } =
   createRequire(resolve("package.json"))("./scripts/prepare-accounts-beta-reset.cjs");
+const { writeBillingSchema, checkBillingSchema, prepareBillingSchema } =
+  createRequire(resolve("package.json"))("./scripts/prepare-billing-schema.cjs");
 
 async function fixture(action: (root: string) => Promise<void>): Promise<void> {
   // The historical SQL still publishes five packages. The assembler also checks
@@ -24,11 +26,27 @@ async function fixture(action: (root: string) => Promise<void>): Promise<void> {
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
 
+test("forward billing handoff refuses overwrite, invalid baseline, stale source and modified SQL", async () => {
+  await fixture(async root => {
+    const output = join(root, "billing-handoff"), baseline = "a".repeat(64);
+    await assert.rejects(prepareBillingSchema("unknown", root), /billing_expected_baseline_required/);
+    const manifest = await writeBillingSchema(output, baseline, root);
+    assert.deepEqual(await checkBillingSchema(output, root), manifest);
+    await assert.rejects(writeBillingSchema(output, baseline, root), { code: "EEXIST" });
+    const file = join(output, "billing-plans-001.sql"), original = await fs.readFile(file, "utf8");
+    await fs.appendFile(file, "-- altered handoff\n");
+    await assert.rejects(checkBillingSchema(output, root), /billing_handoff_stale_or_modified/);
+    await fs.writeFile(file, original);
+    await fs.appendFile(join(root, "gateway/supabase/baseline/010_free_allocations.sql"), "\n-- new source\n");
+    await assert.rejects(checkBillingSchema(output, root), /billing_handoff_stale_or_modified/);
+  });
+});
+
 test("one reproducible deployment contains all modules and the five existing signed packages", async () => {
   await fixture(async root => {
   const first = await prepareBaseline(root), second = await prepareBaseline(root);
   assert.deepEqual(first, second);
-  assert.equal(first.manifest.modules.length, 8);
+  assert.equal(first.manifest.modules.length, 13);
   assert.equal(first.manifest.releases.length, 5);
   assert.equal(first.manifest.sqlSha256, hash(first.sql));
   assert.deepEqual(first.manifest.releases.map((item: { id: string }) => item.id), RELEASES);

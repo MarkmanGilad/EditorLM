@@ -1,0 +1,115 @@
+"""Narrow native callback; only the initiating desktop can redeem its proof."""
+import html
+from urllib.parse import urlencode
+
+from fastapi import Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from auth_provider import AuthFault
+from browser_routes import SESSION_COOKIE, form_fields
+from browser_sessions import BrowserFault
+from desktop_signin import DesktopFault
+from trial_identity import TrialFault
+
+CONNECT_COOKIE = "__Host-editorlm-connect"
+
+
+class DesktopStart(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    state: str = Field(pattern=r"^[a-f0-9]{64}$")
+    challenge: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    callback_uri: str = Field(max_length=180)
+    locale: str = Field(default="en", pattern=r"^(en|he)$")
+
+
+class DesktopProof(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    state: str = Field(pattern=r"^[a-f0-9]{64}$")
+    code: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    verifier: str = Field(pattern=r"^[A-Za-z0-9_-]{43,128}$")
+
+
+class DesktopRefresh(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    refresh_token: str = Field(min_length=1, max_length=4096)
+    user_id: str = Field(pattern=r"^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$")
+
+
+def register_desktop_routes(app, desktop, origin, page, source):
+    @app.exception_handler(DesktopFault)
+    async def failure(request, error):
+        if error.code == "desktop_trial_required":
+            return RedirectResponse("/register/trial", 303)
+        status = {"desktop_sign_in_invalid": 400, "desktop_sign_in_rate_limited": 429,
+                  "desktop_sign_in_unavailable": 503}.get(error.code, 410)
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"error": error.code}, status)
+        return page("Connect EditorLM again", "This connection expired or belongs to another browser. Choose Sign in in the EditorLM window you want to connect.", status=status)
+
+    @app.post("/api/desktop/start")
+    def start(body: DesktopStart, request: Request):
+        return {"url": desktop.start(body.state, body.challenge, body.callback_uri, body.locale, source(request))}
+
+    @app.get("/auth/connect")
+    def bind(request: Request):
+        query = request.query_params
+        if set(query) != {"state", "code"} or any(len(query.getlist(k)) != 1 for k in query):
+            raise DesktopFault()
+        cookie = desktop.bind(query["state"], query["code"], request.cookies.get(CONNECT_COOKIE, ""))
+        response = RedirectResponse("/auth/connect/view", 303)
+        response.set_cookie(CONNECT_COOKIE, cookie, max_age=900, secure=True, httponly=True, samesite="lax", path="/")
+        return response
+
+    @app.get("/auth/connect/view")
+    def view(request: Request):
+        current = desktop.view(request.cookies.get(CONNECT_COOKIE, ""))
+        try:
+            context = desktop.sessions.read(request.cookies.get(SESSION_COOKIE, ""))
+        except BrowserFault as error:
+            if error.code == "browser_sign_in_required":
+                return RedirectResponse("/sign-in?" + urlencode({"locale": current["locale"]}), 303)
+            raise DesktopFault("desktop_sign_in_unavailable") from None
+        try:
+            preview = desktop.website.trials.preview(context.access_token)
+            if preview["state"] != "existing_account":
+                return RedirectResponse("/register/trial", 303)
+        except TrialFault as error:
+            if error.code in {"trial_group_unavailable", "trial_invitation_unavailable", "trial_offer_unavailable"}:
+                return RedirectResponse("/register/trial", 303)
+            raise DesktopFault("desktop_sign_in_unavailable") from None
+        he = current["locale"] == "he"
+        form = '<p><bdi>' + html.escape(context.email) + '</bdi></p><p>' + (
+            "חלון EditorLM: " if he else "EditorLM window: ") + current["window"] + '</p>'
+        form += '<form method="post" action="/auth/connect/confirm"><input type="hidden" name="csrf" value="' + html.escape(context.csrf, quote=True) + '"><button>' + (
+            "חיבור החשבון לאפליקציה" if he else "Connect this account to the app") + '</button></form>'
+        form += '<p><a href="/sign-in?' + urlencode({"locale": current["locale"]}) + '">' + (
+            "כניסה בחשבון אחר" if he else "Sign in with another account") + '</a></p>'
+        return page("חיבור EditorLM" if he else "Connect EditorLM", "אשר שזה החשבון שברצונך לחבר לאפליקציה." if he else
+                    "Confirm that this is the account you want to connect to the app.", locale=current["locale"], form=form)
+
+    @app.post("/auth/connect/confirm")
+    async def confirm(request: Request):
+        values = await form_fields(request, origin, {"csrf"})
+        url = await run_in_threadpool(desktop.confirm, request.cookies.get(CONNECT_COOKIE, ""),
+                                     request.cookies.get(SESSION_COOKIE, ""), values["csrf"])
+        response = RedirectResponse(url, 303)
+        response.delete_cookie(CONNECT_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        return response
+
+    @app.post("/api/desktop/redeem")
+    def redeem(body: DesktopProof):
+        session = desktop.redeem(body.state, body.code, body.verifier)
+        return {"accessToken": session.access_token, "refreshToken": session.refresh_token,
+                "expiresIn": session.expires_in, "userId": session.user_id, "refreshKind": "account-oauth"}
+
+    @app.post("/api/desktop/refresh")
+    def refresh(body: DesktopRefresh):
+        try:
+            session = desktop.refresh(body.refresh_token, body.user_id)
+        except AuthFault as error:
+            if error.code == "authentication_session_rejected":
+                return JSONResponse({"error_code": "session_expired"}, 401)
+            return JSONResponse({"error_code": "account_service_unavailable"}, 503)
+        return {"access_token": session.access_token, "refresh_token": session.refresh_token, "expires_in": session.expires_in}

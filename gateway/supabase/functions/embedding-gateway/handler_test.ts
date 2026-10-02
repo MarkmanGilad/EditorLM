@@ -102,7 +102,7 @@ Deno.test("caller cannot supply identity, usage, counts, or invalid Unicode", as
     const f = fixture(); equal((await f.run(body)).status, 400); equal(f.posts(), 0);
   }
 });
-for (const [error, status] of [["rate_limited", 429], ["allowance_exhausted", 402], ["provider_paused", 503]] as const) {
+for (const [error, status] of [["rate_limited", 429], ["allowance_exhausted", 402], ["provider_paused", 503], ["entitlement_required", 403]] as const) {
   Deno.test(`reservation refusal ${error}`, async () => { const f = fixture({ reservationError: error }); equal((await f.run()).status, status); equal(f.posts(), 0); });
 }
 Deno.test("duplicate requests never dispatch again", async () => {

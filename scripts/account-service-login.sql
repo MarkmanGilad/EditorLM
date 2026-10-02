@@ -46,6 +46,13 @@ begin
         where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e')
       and has_function_privilege(principal, p.oid, 'EXECUTE'))
     or not has_schema_privilege(principal, 'editorlm_web', 'USAGE')
+    or exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname='editorlm_web' and has_function_privilege(principal,p.oid,'EXECUTE')
+        and p.oid::regprocedure::text not in ('editorlm_web.preview_trial(uuid,text,text,boolean)',
+          'editorlm_web.signin_policy(text)',
+          'editorlm_web.report_trial_identity_failure(text)',
+          'editorlm_web.transfer_trial(uuid,text,uuid,text,text,uuid,integer,jsonb,text,text,timestamp with time zone)',
+          'editorlm_web.activate_trial(uuid,text,uuid,text,text,uuid,integer,text,text,timestamp with time zone,jsonb,text)'))
     or exists(select 1 from (values ('editorlm_web.records'), ('editorlm_web.rate_limits')) as t(name)
       cross join unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) as rights(privilege)
       where not has_table_privilege(principal, t.name, rights.privilege)) then

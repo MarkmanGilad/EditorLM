@@ -1,0 +1,31 @@
+name: Trial maintenance
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: billing-trial-maintenance
+  cancel-in-progress: false
+
+jobs:
+  maintain:
+    # Configure the variable and protected environment only at approved launch.
+    if: github.ref == 'refs/heads/main' && vars.EDITORLM_TRIAL_MAINTENANCE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: billing-maintenance
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Expire free credit, remove expired trial identities and check alerts
+        env:
+          EDITORLM_TRIAL_MAINTENANCE_ENABLED: 'true'
+          EDITORLM_TRIAL_MAINTENANCE_KEY: ${{ secrets.EDITORLM_TRIAL_MAINTENANCE_KEY }}
+        run: node scripts/billing-trial-maintenance.cjs

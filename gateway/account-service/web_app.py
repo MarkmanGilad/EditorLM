@@ -1,4 +1,4 @@
-"""Server-rendered sign-in completion; no public signup form or browser tokens."""
+"""Server-rendered account access; browser credentials never enter page content."""
 from __future__ import annotations
 
 import html
@@ -15,11 +15,18 @@ from pydantic import BaseModel, ConfigDict, Field
 from auth_provider import AuthFault
 from account_routes import register_account_routes
 from admin_routes import register_admin_routes
+from plan_admin_routes import register_plan_admin_routes
+from offer_admin_routes import register_offer_admin_routes
+from access_request_routes import register_access_request_routes
 from closure_routes import register_closure_routes
 from browser_handoff import BrowserHandoff
 from browser_routes import register_browser_routes
 from browser_sessions import BrowserSessions
 from email_signin import EmailSignIn, SignInFault
+from website_routes import register_website_routes, source_address
+from website_signin import WebsiteSignIn
+from desktop_signin import DesktopSignIn
+from desktop_routes import register_desktop_routes
 
 COOKIE = "__Secure-editorlm-completion"
 SECURITY_HEADERS = {
@@ -47,7 +54,11 @@ class SafeRequests:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
-                message["headers"] = list(message.get("headers", [])) + [(k.lower().encode(), v.encode()) for k, v in SECURITY_HEADERS.items()]
+                headers = dict(SECURITY_HEADERS)
+                if scope["method"] == "GET" and scope["path"] == "/auth/website":
+                    headers["Content-Security-Policy"] = headers["Content-Security-Policy"].replace(
+                        "script-src 'self'", "script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com")
+                message["headers"] = list(message.get("headers", [])) + [(k.lower().encode(), v.encode()) for k, v in headers.items()]
             await send(message)
 
         if scope["method"] in {"POST", "PUT", "PATCH", "DELETE"}:
@@ -116,7 +127,7 @@ def expired_page() -> HTMLResponse:
     return page("Open EditorLM to try again", "This sign-in link is no longer available. Request a new email from EditorLM.", status=410)
 
 
-def create_app(flow: EmailSignIn, web_origin: str, gateway=None) -> FastAPI:
+def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None, website_options=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         normal_exit = False
@@ -149,7 +160,18 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None) -> FastAPI:
     register_browser_routes(app, handoff, sessions, web_origin, page)
     register_account_routes(app, sessions, gateway, web_origin, page)
     register_admin_routes(app, sessions, gateway, web_origin, page)
+    register_plan_admin_routes(app, sessions, gateway, web_origin, page)
+    register_offer_admin_routes(app, sessions, gateway, page)
+    register_access_request_routes(app, sessions, gateway, web_origin, page)
     register_closure_routes(app, sessions, gateway, web_origin, page)
+    website = None
+    if trials is not None:
+        options = dict(website_options or {})
+        trusted = options.pop("trusted_proxies", ())
+        website = WebsiteSignIn(flow.store, flow.provider, sessions, trials, flow.rate_key, clock=flow.clock, **options)
+        register_website_routes(app, website, web_origin, page, trusted_proxies=trusted)
+        desktop = DesktopSignIn(flow.store, flow.provider, sessions, website, web_origin, flow.rate_key, clock=flow.clock)
+        register_desktop_routes(app, desktop, web_origin, page, lambda request: source_address(request, trusted))
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, error):
@@ -182,6 +204,8 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None) -> FastAPI:
 
     @app.post("/api/sign-in/start")
     def start(body: StartSignIn):
+        if website is not None and website.policy()["web_trial_mode"]:
+            return JSONResponse({"error": "website_sign_in_required", "url": web_origin + "/sign-in"}, 410)
         flow.start(body.email, body.state, body.challenge, body.locale, body.callback_uri)
         return {"status": "email_requested"}
 

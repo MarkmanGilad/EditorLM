@@ -1,0 +1,40 @@
+"""Optional trial secrets fail closed for activation without breaking old login."""
+import base64
+import ipaddress
+import json
+import logging
+from urllib.parse import urlsplit
+
+from trial_identity import TrialIdentity
+
+
+def website_configuration(environment):
+    identity = None
+    try:
+        keys = json.loads(environment.get("EDITORLM_TRIAL_IDENTITY_KEYS", "{}"))
+        identity = TrialIdentity(environment.get("EDITORLM_TRIAL_ACTIVE_KEY", ""),
+                                 {key: base64.b64decode(value, validate=True) for key, value in keys.items()})
+    except Exception:
+        logging.getLogger(__name__).error("trial_identity_configuration_unavailable")
+    legal = {}
+    try:
+        values = json.loads(environment.get("EDITORLM_TRIAL_LEGAL_DOCUMENTS", "{}"))
+        for kind in ("terms", "privacy"):
+            item = values[kind]
+            url = urlsplit(item["url"])
+            if (not isinstance(item["version"], str) or not 1 <= len(item["version"]) <= 120
+                    or url.scheme != "https" or url.hostname not in {"editorlm.com", "www.editorlm.com", "app.editorlm.com"}
+                    or url.username or url.password or url.port not in {None, 443} or url.fragment or not url.path.startswith("/")):
+                raise ValueError()
+        legal = values
+    except Exception:
+        logging.getLogger(__name__).error("trial_legal_configuration_unavailable")
+    networks = []
+    for value in environment.get("EDITORLM_ACCOUNT_TRUSTED_PROXIES", "").split(","):
+        if value.strip():
+            network = ipaddress.ip_network(value.strip(), strict=True)
+            if network.prefixlen == 0:
+                raise ValueError("account_trusted_proxy_invalid")
+            networks.append(str(network))
+    return identity, {"site_key": environment.get("EDITORLM_TURNSTILE_SITE_KEY") or None,
+                      "legal": legal, "trusted_proxies": tuple(networks)}

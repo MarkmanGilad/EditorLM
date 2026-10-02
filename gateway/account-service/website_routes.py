@@ -1,0 +1,254 @@
+"""Standalone website sign-in and explicit, version-bound trial consent."""
+from __future__ import annotations
+
+import html
+import ipaddress
+
+from fastapi import Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import RedirectResponse
+
+from browser_routes import SESSION_COOKIE, form_fields, set_session_cookie
+from auth_provider import AuthFault
+from email_signin import SignInFault
+from trial_identity import TrialFault
+from desktop_routes import CONNECT_COOKIE
+
+WEBSITE_COOKIE = "__Host-editorlm-signin"
+
+
+def source_address(request, trusted_proxies=()):
+    # Trust only explicitly configured peer networks. Walk from the immediate
+    # proxy back to the first untrusted hop, never the caller's leftmost value.
+    try:
+        peer = ipaddress.ip_address(request.client.host)
+        networks = tuple(ipaddress.ip_network(item, strict=True) for item in trusted_proxies)
+        if not any(peer in network for network in networks):
+            return str(peer)
+        values = request.headers.getlist("x-forwarded-for")
+        if len(values) != 1 or len(values[0]) > 1024:
+            raise ValueError()
+        chain = [ipaddress.ip_address(item.strip()) for item in values[0].split(",")]
+        if not chain or len(chain) > 10:
+            raise ValueError()
+        for address in reversed(chain):
+            peer = address
+            if not any(peer in network for network in networks):
+                break
+        return str(peer)
+    except (ValueError, AttributeError):
+        raise SignInFault("sign_in_request_invalid") from None
+
+
+def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
+    def hidden(csrf):
+        return f'<input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">'
+
+    def website_error(code, locale="en", status=410):
+        he = locale == "he"
+        reasons = {
+            "sign_in_rate_limited": ("בוצעו יותר מדי בקשות. המתן דקה ונסה שוב.", "Too many requests. Wait a minute and try again."),
+            "sign_in_human_required": ("בדיקת האדם לא הושלמה או פגה. התחל שוב.", "Human verification failed or expired. Start again."),
+            "sign_in_unavailable": ("הכניסה לאתר אינה זמינה כרגע. נסה שוב מאוחר יותר.", "Website sign-in is temporarily unavailable. Try again later."),
+        }
+        message = reasons.get(code, ("הקישור פג או נפתח בדפדפן אחר. התחל כניסה מחדש בדפדפן זה.",
+                                     "This link expired or was opened in another browser. Start sign-in again in this browser."))[0 if he else 1]
+        response = page("כניסה לחשבון" if he else "Account sign-in", message, locale=locale, status=status,
+                        form='<p><a href="/sign-in">' + ("כניסה מחדש" if he else "Start again") + '</a></p>')
+        if status in {429, 503}:
+            response.headers["Retry-After"] = "60"
+        return response
+
+    @app.get("/sign-in")
+    def start_page(request: Request):
+        query = request.query_params
+        if set(query) - {"locale", "group"} or any(len(query.getlist(k)) != 1 for k in query):
+            raise SignInFault("sign_in_request_invalid")
+        locale = query.get("locale", "en")
+        try:
+            cookie = website.open(locale, query.get("group"))
+        except SignInFault as error:
+            return website_error(error.code, locale, 503)
+        response = RedirectResponse("/auth/website", 303)
+        response.set_cookie(WEBSITE_COOKIE, cookie, max_age=900, secure=True, httponly=True, samesite="lax", path="/")
+        return response
+
+    @app.get("/auth/website")
+    def form_page(request: Request):
+        try:
+            current = website.view(request.cookies.get(WEBSITE_COOKIE, ""))
+        except SignInFault as error:
+            return website_error(error.code, status=503 if error.code == "sign_in_unavailable" else 410)
+        he = current["locale"] == "he"
+        title = "כניסה והרשמה" if he else "Sign in or register"
+        if current["phase"] == "sent":
+            return page(title, "אם ניתן לשלוח קישור לכתובת הזו, יישלח אליה דואר. פתח את הקישור באותו דפדפן."
+                        if he else "If a sign-in link can be sent to this address, you will receive an email. Open it in this same browser.",
+                        locale=current["locale"], form='<p><a href="/sign-in">' + ("התחלה מחדש" if he else "Start again") + '</a></p>')
+        if current["phase"] == "confirm":
+            return page(title, ("אישור כניסה לחשבון: " if he else "Confirm sign-in to: ") + current["email"],
+                locale=current["locale"], form='<form method="post" action="/auth/website/finish">' + hidden(current["csrf"]) +
+                '<button type="submit">' + ("אישור כניסה" if he else "Confirm sign-in") + '</button></form>')
+        if current["phase"] != "form":
+            return website_error("sign_in_expired", current["locale"])
+        privacy = website.privacy_document()
+        notice = (
+            "G.O. Markman Holdings LLC תעבד את כתובת הדואר ונתוני האבטחה שלך לצורך כניסה, ניהול חשבון ומניעת שימוש לרעה, "
+            "בעזרת ספקי השירות המפורטים במדיניות הפרטיות, ובהם Supabase, Render, Resend ו־Cloudflare Turnstile. "
+            "מסירת המידע לבחירתך; בלעדיו לא ניתן להשלים כניסה. לעיון במידע, תיקון ופניות פרטיות: "
+            if he else
+            "G.O. Markman Holdings LLC processes your email and security information for sign-in, account administration "
+            "and abuse prevention with the providers described in our Privacy Policy, including Supabase, Render, Resend "
+            "and Cloudflare Turnstile. Providing this information is voluntary; without it, sign-in cannot be completed. "
+            "For access, correction and privacy inquiries, contact "
+        )
+        notice = ('<p id="signin-privacy-notice">' + html.escape(notice) +
+            '<a href="mailto:gilad@markman.co.il">gilad@markman.co.il</a>. ' +
+            '<a href="' + html.escape(privacy["url"], quote=True) + '" target="_blank" rel="noopener noreferrer">' +
+            ("מדיניות הפרטיות" if he else "Privacy Policy") + '</a></p>')
+        form = notice + ('<form method="post" action="/auth/website/send">' + hidden(current["csrf"]) +
+            '<label>' + ("כתובת דואר" if he else "Email address") + '<input type="email" name="email" autocomplete="email" maxlength="254" required></label>' +
+            '<label>' + ("קוד קבוצה (לא חובה)" if he else "Group code (optional)") + '<input name="group" maxlength="100" autocomplete="off" dir="ltr"></label>' +
+            f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key, quote=True)}" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
+            '<button type="submit">' + ("שליחת קישור כניסה" if he else "Email a sign-in link") + '</button></form>' +
+            '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>')
+        return page(title, "אפשר להירשם גם בלי להתקין את האפליקציה. פרטי הניסיון יוצגו לאחר אימות הדואר."
+                    if he else "You can register without installing the app. Trial details follow email verification.", locale=current["locale"], form=form)
+
+    @app.post("/auth/website/send")
+    async def send(request: Request):
+        fields = await form_fields(request, origin, {"csrf", "email", "group", "cf-turnstile-response"})
+        try:
+            await run_in_threadpool(website.start, request.cookies.get(WEBSITE_COOKIE, ""), fields["csrf"], fields["email"],
+                                   fields["group"], fields["cf-turnstile-response"], source_address(request, trusted_proxies))
+        except SignInFault as error:
+            return website_error(error.code, status=429 if error.code == "sign_in_rate_limited" else 503 if error.code == "sign_in_unavailable" else 400)
+        return RedirectResponse("/auth/website", 303)
+
+    @app.get("/auth/website-complete")
+    def complete(request: Request):
+        query = request.query_params
+        try:
+            if set(query) != {"state", "code"} or any(len(query.getlist(k)) != 1 for k in query):
+                raise SignInFault()
+            website.callback(request.cookies.get(WEBSITE_COOKIE, ""), query["state"], query["code"])
+        except SignInFault as error:
+            return website_error(error.code)
+        return RedirectResponse("/auth/website", 303)
+
+    @app.post("/auth/website/finish")
+    async def finish(request: Request):
+        fields = await form_fields(request, origin, {"csrf"})
+        try:
+            cookie = await run_in_threadpool(website.finish, request.cookies.get(WEBSITE_COOKIE, ""), fields["csrf"])
+        except (SignInFault, AuthFault):
+            return website_error("sign_in_expired")
+        response = RedirectResponse("/register/trial", 303)
+        set_session_cookie(response, cookie)
+        response.delete_cookie(WEBSITE_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        return response
+
+    def trial_problem(request, error, context=None):
+        context = context or website.sessions.read(request.cookies.get(SESSION_COOKIE, ""))
+        he = context.locale == "he"
+        offers = {"trial_group_unavailable", "trial_invitation_unavailable", "trial_offer_unavailable", "plan_revision_conflict", "plan_unavailable", "trial_transfer_conflict"}
+        choice = error.code in offers
+        message = (("ההזמנה או קוד הקבוצה אינם זמינים. אפשר לבחור במפורש בהרשמה הכללית." if he else
+                    "This invitation or group is unavailable. You may explicitly choose general registration.") if choice else
+                   ("לא ניתן לאשר את הפעלת הניסיון כרגע. החשבון מחובר. בדוק שוב מאוחר יותר." if he else
+                    "The trial cannot be activated right now. You are signed in; a new trial has not been confirmed. Try again later."))
+        form = '<p><a href="/register/trial">' + ("בדיקה מחדש" if he else "Check again") + '</a> · <a href="/account">' + (
+            "פרטי החשבון" if he else "Account details") + '</a></p>'
+        if getattr(error, "review_allowed", False):
+            form += '<form method="post" action="/register/review">' + hidden(context.csrf) + '<button>' + (
+                "בדיקת התנאים מחדש" if he else "Review current terms") + '</button></form>'
+        if choice:
+            form += '<form method="post" action="/register/general">' + hidden(context.csrf) + '<button>' + (
+                "בחירה בהרשמה כללית" if he else "Choose general registration") + '</button></form>'
+        if error.code == "trial_transfer_conflict":
+            message = "תנאי הניסיון השתנו מאז שהוצגו. הבקשה הזו לא שינתה את התוכנית. בדוק ואשר מחדש את התנאים העדכניים." if he else "The trial terms changed after this page was shown. This request did not change the plan. Review and approve the current terms."
+        return page("הפעלת ניסיון" if he else "Activate a trial", message, locale=context.locale, form=form, status=409 if choice else 503)
+
+    @app.get("/register/trial")
+    def trial(request: Request):
+        cookie = request.cookies.get(SESSION_COOKIE, "")
+        try:
+            context, result = website.preview(cookie)
+        except TrialFault as error:
+            return trial_problem(request, error)
+        he = context.locale == "he"
+        if result["state"] == "existing_account":
+            return RedirectResponse("/auth/connect/view" if request.cookies.get(CONNECT_COOKIE) else "/account", 303)
+        if result["state"] not in {"trial_available", "trial_transfer_available"}:
+            transferred = result["state"] == "trial_transferred"
+            success = result["state"] in {"trial_activated", "trial_transferred"}
+            message = (("הניסיון הופעל. אפשר להתחבר מהאפליקציה כשתהיה מוכנה." if he else "Your trial is active. You can sign in from the app when it is ready.") if success else
+                       ("החשבון נוצר ללא ניסיון פעיל, משום שהניסיון כבר נוצל או אינו זמין לכתובת זו. אפשר לפנות לבקשת גישה." if he else
+                        "Your account is ready without an active trial because a trial was already used or is unavailable for this address. Contact support to request access."))
+            if transferred:
+                message = "התוכנית שונתה. תקופת הניסיון והיתרה נשמרו; לא הוענקו טוקנים נוספים." if he else "Your plan changed. The trial period and balance are preserved; no additional tokens were granted."
+            detail = ''
+            if success:
+                detail = '<p>' + html.escape(result["plan_name"]) + ' — ' + f'{result["tokens"]:,} ' + (
+                    "טוקנים הוענקו." if he else "tokens granted.") + '</p>'
+                if result.get("ends_at"):
+                    detail += '<p>' + ("סיום הניסיון (UTC): " if he else "Trial ends (UTC): ") + '<bdi>' + html.escape(result["ends_at"]) + '</bdi></p>'
+            if request.cookies.get(CONNECT_COOKIE):
+                detail += '<p><a class="button" href="/auth/connect/view">' + ("המשך לחיבור האפליקציה" if he else "Continue connecting the app") + '</a></p>'
+            return page("החשבון מוכן" if he else "Your account is ready", message, locale=context.locale,
+                        form=detail + '<p><a href="/account">' + ("פרטי החשבון" if he else "Account details") + '</a></p>')
+        transfer = result["state"] == "trial_transfer_available"
+        form = ''
+        if transfer:
+            current = result["current"]
+            form += '<p>' + ("התוכנית הנוכחית: " if he else "Current plan: ") + html.escape(current["name"]) + '</p>'
+            form += '<p>' + ("חבילות נוכחיות: " if he else "Current packages: ") + html.escape(', '.join(current["capability_ids"])) + '</p>'
+            form += '<p>' + ("תקופת הניסיון נשמרת (UTC): " if he else "The trial period is preserved (UTC): ") + '<bdi>' + html.escape(current["starts_at"]) + ' — ' + html.escape(current["ends_at"]) + '</bdi></p>'
+            form += '<p>' + ("המעבר יחול מיד אחרי האישור וללא תשלום או חידוש בתשלום. היתרה הקיימת נשמרת לפי תוקפה, בכפוף לשימוש רגיל; לא ניתן מענק נוסף. חבילות התוכנית יוחלפו כמפורט להלן; מתנות חבילה נפרדות נשמרות." if he else
+                "The change takes effect immediately after approval, with no payment or paid renewal. Existing credit keeps its expiry and remains subject to normal usage; no new grant is added. Plan packages will change as shown below; separate package gifts remain.") + '</p>'
+        else:
+            form += '<p>' + ("הניסיון מתחיל לאחר האישור וההפעלה המוצלחת, ומוגבל בזמן ובטוקנים כמפורט להלן. אין חיוב אוטומטי בסיומו. טוקני הניסיון שלא נוצלו פוקעים, וגישה חדשה להטמעה, לחיפוש המחייב הטמעת שאילתה ולכישורים המנוהלים נעצרת. הקבצים, העריכה וחיפוש הטקסט המקומיים נשארים זמינים. אפשר לבקש הארכה דרך החשבון; אישורה אינו מובטח." if he else
+                "The trial starts after approval and successful activation, with the time and token limits shown below. There is no automatic charge when it ends. Unused trial tokens expire, and new embedding, searches requiring a new query embedding and managed skills stop. Local files, editing and text search remain available. You may request an extension through My Account; approval is not guaranteed.") + '</p>'
+        form += '<form method="post" action="/register/trial">' + hidden(context.csrf) + '<input type="hidden" name="review_id" value="' + html.escape(result["review_id"], quote=True) + '">'
+        for offer in result["offers"]:
+            name = html.escape(offer["name"])
+            unit = ("ימים" if offer["duration_unit"] == "day" else "חודשים") if he else ("days" if offer["duration_unit"] == "day" else "months")
+            if offer["duration_count"] == 1:
+                unit = ("יום" if offer["duration_unit"] == "day" else "חודש") if he else ("day" if offer["duration_unit"] == "day" else "month")
+            checked = ' checked' if len(result["offers"]) == 1 else ''
+            form += f'<label><input type="radio" name="selection" value="{offer["selection"]}" required{checked}> {name}'
+            if not transfer:
+                form += f' — {offer["tokens"]:,} ' + ("טוקנים" if he else "tokens") + f'; {offer["duration_count"]} {unit}'
+            form += '</label>'
+            if offer["capability_ids"]:
+                form += '<p>' + ("חבילות מקצועיות: " if he else "Professional packages: ") + html.escape(', '.join(offer["capability_ids"])) + '</p>'
+        terms = html.escape(result["legal"]["terms"]["url"], quote=True)
+        privacy = html.escape(result["legal"]["privacy"]["url"], quote=True)
+        form += '<label><input type="checkbox" name="consent" value="yes" required> ' + ("אני מאשר את " if he else "I accept the ") + \
+                f'<a href="{terms}" target="_blank" rel="noopener noreferrer">' + ("תנאי השימוש" if he else "Terms") + '</a> ' + \
+                ("ואת " if he else "and ") + f'<a href="{privacy}" target="_blank" rel="noopener noreferrer">' + ("מדיניות הפרטיות" if he else "Privacy Policy") + '</a>.</label>'
+        form += '<button type="submit">' + (("אישור שינוי התוכנית" if he else "Approve plan change") if transfer else ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial")) + '</button></form>'
+        if transfer:
+            form += '<p><a href="/account">' + ("שמירת התוכנית הנוכחית" if he else "Keep my current plan") + '</a></p>'
+        return page(("שינוי תוכנית הניסיון" if he else "Change trial plan") if transfer else ("בחירת תוכנית ניסיון" if he else "Choose your trial"), context.email, locale=context.locale, form=form)
+
+    @app.post("/register/general")
+    async def general(request: Request):
+        fields = await form_fields(request, origin, {"csrf"})
+        await run_in_threadpool(website.general, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"])
+        return RedirectResponse("/register/trial", 303)
+
+    @app.post("/register/review")
+    async def review_again(request: Request):
+        fields = await form_fields(request, origin, {"csrf"})
+        await run_in_threadpool(website.review_again, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"])
+        return RedirectResponse("/register/trial", 303)
+
+    @app.post("/register/trial")
+    async def activate(request: Request):
+        fields = await form_fields(request, origin, {"csrf", "selection", "consent", "review_id"})
+        try:
+            await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"])
+        except TrialFault as error:
+            return trial_problem(request, error)
+        return RedirectResponse("/register/trial", 303)

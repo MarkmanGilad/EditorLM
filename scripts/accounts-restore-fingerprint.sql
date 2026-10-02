@@ -2,12 +2,14 @@
 -- Results contain deterministic hashes/metadata, never account rows or secrets.
 begin;
 create temporary table editorlm_restore_audit(kind text, item text, value jsonb) on commit drop;
+-- Restore may run on another OS/time zone and compact previously dropped columns.
+set local timezone='UTC';
 do $$ declare r record; v jsonb; begin
   for r in select n.nspname, c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
     where n.nspname in ('auth','public','editorlm_private','editorlm_web') and c.relkind='r'
     order by n.nspname,c.relname loop
     execute format('select jsonb_build_object(''rows'', count(*), ''sha256'',
-      encode(sha256(convert_to(coalesce(string_agg(to_jsonb(t)::text, E''\n'' order by to_jsonb(t)::text), ''''), ''UTF8'')), ''hex''))
+      encode(sha256(convert_to(coalesce(string_agg(to_jsonb(t)::text, E''\n'' order by to_jsonb(t)::text collate "C"), ''''), ''UTF8'')), ''hex''))
       from %I.%I t', r.nspname, r.relname) into v;
     insert into editorlm_restore_audit values ('table', r.nspname||'.'||r.relname, v);
   end loop;
@@ -21,7 +23,7 @@ insert into editorlm_restore_audit
 select 'relation', n.nspname||'.'||c.relname, jsonb_build_object(
   'kind',c.relkind::text,'owner',pg_get_userbyid(c.relowner),'rls',c.relrowsecurity,'forced_rls',c.relforcerowsecurity,
   'acl',(select jsonb_agg(jsonb_build_array(pg_get_userbyid(a.grantor),case when a.grantee=0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
-    a.privilege_type,a.is_grantable) order by a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+    a.privilege_type,a.is_grantable) order by pg_get_userbyid(a.grantor)::text collate "C", (case when a.grantee=0 then 'PUBLIC' else pg_get_userbyid(a.grantee)::text end) collate "C", a.privilege_type,a.is_grantable)
     from aclexplode(coalesce(c.relacl,acldefault(case when c.relkind='S' then 's'::"char" else 'r'::"char" end,c.relowner))) a))
 from pg_class c join pg_namespace n on n.oid=c.relnamespace
 where n.nspname in ('auth','public','editorlm_private','editorlm_web') and c.relkind in ('r','S','v');
@@ -29,13 +31,13 @@ insert into editorlm_restore_audit
 select 'function', n.nspname||'.'||p.proname||'('||pg_get_function_identity_arguments(p.oid)||')', jsonb_build_object(
   'definition',pg_get_functiondef(p.oid),'owner',pg_get_userbyid(p.proowner),
   'acl',(select jsonb_agg(jsonb_build_array(pg_get_userbyid(a.grantor),case when a.grantee=0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
-    a.privilege_type,a.is_grantable) order by a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+    a.privilege_type,a.is_grantable) order by pg_get_userbyid(a.grantor)::text collate "C", (case when a.grantee=0 then 'PUBLIC' else pg_get_userbyid(a.grantee)::text end) collate "C", a.privilege_type,a.is_grantable)
     from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a))
 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
 where n.nspname in ('auth','public','editorlm_private','editorlm_web') and p.prokind in ('f','p');
 insert into editorlm_restore_audit
 select 'column', n.nspname||'.'||c.relname||'.'||a.attname, jsonb_build_object(
-  'position',a.attnum,'type',format_type(a.atttypid,a.atttypmod),'not_null',a.attnotnull,
+  'position',row_number() over (partition by c.oid order by a.attnum),'type',format_type(a.atttypid,a.atttypmod),'not_null',a.attnotnull,
   'identity',a.attidentity::text,'generated',a.attgenerated::text,'default',pg_get_expr(d.adbin,d.adrelid))
 from pg_attribute a join pg_class c on c.oid=a.attrelid join pg_namespace n on n.oid=c.relnamespace
 left join pg_attrdef d on d.adrelid=a.attrelid and d.adnum=a.attnum
@@ -59,7 +61,7 @@ where n.nspname in ('auth','public','editorlm_private','editorlm_web') and not t
 insert into editorlm_restore_audit
 select 'schema',n.nspname,jsonb_build_object('owner',pg_get_userbyid(n.nspowner),
   'acl',(select jsonb_agg(jsonb_build_array(pg_get_userbyid(a.grantor),case when a.grantee=0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
-    a.privilege_type,a.is_grantable) order by a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+    a.privilege_type,a.is_grantable) order by pg_get_userbyid(a.grantor)::text collate "C", (case when a.grantee=0 then 'PUBLIC' else pg_get_userbyid(a.grantee)::text end) collate "C", a.privilege_type,a.is_grantable)
     from aclexplode(coalesce(n.nspacl,acldefault('n',n.nspowner))) a))
 from pg_namespace n where n.nspname in ('auth','public','editorlm_private','editorlm_web');
 select jsonb_agg(jsonb_build_object('kind',kind,'item',item,'value',value) order by kind,item) from editorlm_restore_audit;

@@ -51,7 +51,8 @@ def register_account_routes(app, sessions, gateway, origin, page):
         try:
             if gateway is None:
                 raise AccountFault()
-            overview = gateway.overview(context.access_token)
+            billing = gateway.billing(context.access_token)
+            overview = billing["overview"]
             history = gateway.history(context.access_token, int(before) if before else None)
         except AccountFault as error:
             if error.code == "browser_sign_in_required":
@@ -67,6 +68,22 @@ def register_account_routes(app, sessions, gateway, origin, page):
             "deleted": text("This account is closed.", "החשבון נסגר."),
         }
         content = f'<p><bdi>{html.escape(context.email)}</bdi></p>'
+        assignment = billing["plan"]["assignment"]
+        if assignment:
+            statuses = {"active": text("Active", "בתוקף"), "expired": text("Expired", "הסתיימה"),
+                        "scheduled": text("Scheduled", "טרם התחילה"), "revoked": text("Ended", "בוטלה")}
+            end = datetime.fromisoformat(assignment["ends_at"].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            content += '<section class="account-plan"><h2>' + html.escape(assignment["name"]) + '</h2><p>' + statuses[assignment["status"]] + '</p><p>' + text("Ends", "תאריך סיום") + f': <bdi>{end}</bdi></p></section>'
+        elif billing["plan"]["legacy_fallback"]:
+            content += '<p>' + text("Existing account access", "גישת חשבון קיימת") + '</p>'
+        if overview["status"] == "active" and not billing["plan_active"]:
+            content += '<p role="status">' + text(
+                "No active plan. New embedding, semantic searches that need a new query vector, and managed skill delivery are unavailable. Local files, editing, text search and cached results remain. Contact support to request an extension; adding tokens alone does not renew access.",
+                "אין תוכנית בתוקף. הטמעה חדשה, חיפוש סמנטי שדורש וקטור שאילתה חדש ומסירת כישורים מנוהלים אינם זמינים. הקבצים, העריכה, חיפוש טקסט ותוצאות שבמטמון נשמרים. אפשר לפנות לתמיכה לבקשת הארכה; תוספת טוקנים לבדה אינה מחדשת גישה.") + '</p>'
+        elif overview["status"] == "active" and overview["available_tokens"] == 0:
+            content += '<p role="status">' + text(
+                "No embedding tokens remain. Your plan is still active; running out of tokens does not disable its managed skills. You can request more tokens below.",
+                "טוקני ההטמעה נגמרו. התוכנית עדיין בתוקף; אפס יתרה אינו מבטל את הכישורים הכלולים בה. אפשר לבקש תוספת בהמשך העמוד.") + '</p>'
         if overview["status"] in notices:
             content += f'<p role="status">{notices[overview["status"]]}</p>'
         if overview["provider_paused"] and overview["status"] == "active":
@@ -78,6 +95,7 @@ def register_account_routes(app, sessions, gateway, origin, page):
         updated = datetime.fromisoformat(overview["as_of"].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         content += '</dl><p class="small">' + text("Updated", "עודכן") + f' <bdi>{updated}</bdi></p>'
         if overview["status"] == "active":
+            content += '<p><a href="/account/access-request">' + text("Request trial access or an extension", "בקשת גישה לניסיון או הארכה") + '</a></p>'
             if overview["credit_request_pending"]:
                 content += '<p role="status">' + text("Your request for more tokens is pending.", "בקשת התוספת ממתינה לטיפול.") + '</p>'
             else:

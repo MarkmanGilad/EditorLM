@@ -16,7 +16,7 @@ const messages: Record<string, [string, string]> = {
   client_update_required: ["Update EditorLM before installing this package.", "יש לעדכן את EditorLM לפני התקנת החבילה."],
   capability_release_revoked: ["This package version was revoked. Refresh the catalog for an available version.", "גרסת החבילה בוטלה. יש לרענן את הקטלוג לבחירת גרסה זמינה."],
   capability_entitlement_required: ["Your account does not have access to this package.", "לחשבון שלך אין הרשאה לחבילה הזו."],
-  skill_entitlement_required: ["Your account needs managed-skill access. Check its activation with EditorLM support.", "נדרשת הרשאת סקילס לחשבון. יש לבדוק את הפעלתו מול תמיכת EditorLM."],
+  skill_entitlement_required: ["An active plan and managed-skill access are required. Check My Account or contact EditorLM support. Your local files are preserved.", "נדרשות תוכנית בתוקף והרשאה לכישורים מנוהלים. בדוק את החשבון שלי או פנה לתמיכה. הקבצים המקומיים נשמרים."],
   skill_rate_limited: ["Too many requests. Wait briefly and retry.", "נשלחו בקשות רבות מדי. יש להמתין מעט ולנסות שוב."],
   capability_release_unavailable: ["This package version is unavailable. Refresh the catalog.", "גרסת החבילה אינה זמינה. יש לרענן את הקטלוג."],
   capability_release_not_found: ["This package version was not found. Refresh the catalog.", "גרסת החבילה לא נמצאה. יש לרענן את הקטלוג."],

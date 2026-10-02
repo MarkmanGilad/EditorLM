@@ -4,9 +4,9 @@ import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
-import { getSignInFormHtml, getSignInFormScript, getWebmailLinksHtml, signInFormStyles, type SignInFormState } from "./signInForm.js";
+import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
-export type PanelAction = "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-in-email-changed" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help";
+export type PanelAction = "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help";
 
 export interface EditorLmPanelState {
   migration?: { state: string; reasons: string[]; running?: boolean; operationId?: string };
@@ -15,7 +15,6 @@ export interface EditorLmPanelState {
   accountState?: EditorLmAccountState;
   accountStatusError?: string;
   accountDisplay?: EditorLmAccountDisplay;
-  signInEmail?: string;
   signInForm?: SignInFormState;
   interfaceLocale?: string;
   primaryAction?: PanelAction;
@@ -27,9 +26,11 @@ export interface EditorLmPanelState {
 /** Only layout/account transitions replace the document; live counters do not. */
 export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision: number): string {
   const display = state.accountDisplay, snapshot = display?.snapshot;
-  return JSON.stringify({ ...state, signInEmail: undefined, signInForm: undefined, signInFormRevision,
+  return JSON.stringify({ ...state, signInForm: undefined, signInFormRevision,
     sourceInventory: Boolean(state.sourceInventory), basicProcessing: undefined,
     accountDisplay: display && { state: display.state, stale: display.stale, snapshot: Boolean(snapshot),
+      planName: snapshot?.planName, planStatus: snapshot?.planStatus, planEndsAt: snapshot?.planEndsAt,
+      planActive: snapshot?.planActive, managedSkillsAllowed: snapshot?.managedSkillsAllowed,
       empty: snapshot ? snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens === 0 : false } });
 }
 
@@ -66,7 +67,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     ? `<button class="primary" data-command="open-welcome">${t("Review Usage Terms", "עיון בתנאי השימוש")}</button>`
     : state.primaryAction && setupAllowed
       ? getActionButton(state.primaryAction, he)
-      : getAccountAction(accountState, { sentEmail: state.signInEmail, ...state.signInForm }, state.interfaceLocale);
+      : getAccountAction(accountState, state.signInForm ?? {}, state.interfaceLocale);
   return `<!DOCTYPE html>
 <html lang="${he ? "he" : "en"}" dir="${he ? "rtl" : "ltr"}">
 <head>
@@ -110,8 +111,6 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
   <main>
     <p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError, he)}
-    ${state.signInEmail ? `<div class="notice"><p><strong>${t("Check your email to finish registration.", "בדוק את הדואר להשלמת ההרשמה.")}</strong></p><p>${t("EditorLM sent a confirmation link to", "EditorLM שלח קישור אישור לכתובת")} <code dir="ltr">${escapeHtml(state.signInEmail)}</code>.</p><p>${t("Open the email, click the link, and allow the browser to return to VS Code. Keep VS Code open. If it does not arrive, check Spam or Junk.", "פתח את ההודעה, לחץ על הקישור ואפשר לדפדפן לחזור ל־VS Code. השאר את VS Code פתוח. אם ההודעה לא הגיעה, בדוק בדואר הזבל.")}</p></div>` : ""}
-    ${state.signInEmail ? getWebmailLinksHtml(state.interfaceLocale) : ""}
     ${state.migration ? `<div class="notice"><strong>${state.migration.running ? t("Upgrading…", "משדרג…") : state.migration.state === "upgrade_available" ? t("Project upgrade required", "הפרויקט דורש שדרוג") : t("Project recovery required", "נדרשת בדיקה לפני המשך העבודה")}</strong><p>${state.migration.state === "upgrade_available" ? t("This project was created with an earlier version of EditorLM. Upgrade it to continue. A backup of changed and removed files will be saved first.", "הפרויקט נוצר בגרסה קודמת של EditorLM. יש לשדרג אותו כדי להמשיך. לפני השינוי יישמר גיבוי של הקבצים שיוחלפו או יימחקו.") : t("This project needs recovery or a compatibility check before work can continue. Keep its files intact.", "נדרש שחזור או בירור תאימות לפני המשך העבודה. יש לשמור את קובצי הפרויקט כפי שהם.")}</p><details><summary>${t("Technical details", "פרטים טכניים")}</summary><p dir="ltr">${escapeHtml(state.migration.reasons.join(" "))}</p></details>${!state.migration.running && state.migration.state === "upgrade_available" ? `<button data-command="upgrade-project">${t("Upgrade Project", "שדרוג הפרויקט")}</button>` : !state.migration.running && state.migration.operationId ? `<button data-command="recover-project-upgrade">${t("Restore before upgrade", "שחזור למצב שלפני השדרוג")}</button>` : ""}</div>` : action}
     ${state.migration && (!usageConsentAccepted || ["signed-out", "unconfigured"].includes(accountState)) ? action : ""}
     ${state.initialized && usageConsentAccepted && !state.migration ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}</div>` : ""}
@@ -208,6 +207,9 @@ function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): st
   const updated = escapeHtml(new Date(snapshot.fetchedAt).toLocaleString(he ? "he-IL" : "en-US"));
   return `<section class="account-balance" aria-label="${t("Embedding tokens", "טוקני הטמעה")}">
     ${display.stale ? `<p class="warning">${t("Last known balance — not refreshed.", "היתרה האחרונה הידועה — לא רועננה.")}</p>` : ""}
+    ${snapshot.planName ? `<p><strong>${escapeHtml(snapshot.planName)}</strong> · ${({ active: t("Active", "בתוקף"), scheduled: t("Scheduled", "טרם התחילה"), expired: t("Expired", "הסתיימה"), revoked: t("Ended", "בוטלה"), none: "", legacy: "" })[snapshot.planStatus ?? "none"]}</p>` : ""}
+    ${snapshot.planEndsAt ? `<p>${t("Ends (UTC)", "תאריך סיום (UTC)")}: <bdi>${escapeHtml(new Date(snapshot.planEndsAt).toISOString().replace("T", " ").slice(0, 16))}</bdi></p>` : ""}
+    ${!display.stale && display.state === "active" && snapshot.planActive === false ? `<p class="notice">${t("No active plan. New embedding, semantic searches needing a new query vector and managed skill delivery are unavailable. Local files, editing, text search and cached results remain. Open My Account for extension guidance.", "אין תוכנית בתוקף. הטמעה חדשה, חיפוש סמנטי שדורש וקטור חדש ומסירת כישורים מנוהלים אינם זמינים. הקבצים, העריכה, חיפוש הטקסט והתוצאות שבמטמון נשמרים. פתח את החשבון שלי להנחיות לבקשת הארכה.")}</p>` : ""}
     <p>${t("Available embedding tokens", "טוקני הטמעה זמינים")}</p><strong data-panel-text="available">${available.toLocaleString("en-US")}</strong>
     <details data-disclosure="balance-details"><summary>${t("Balance details", "פירוט היתרה")}</summary>
       <p data-panel-text="used">${t("Used", "נוצלו")}: ${snapshot.usedTokens.toLocaleString("en-US")}</p>
@@ -215,7 +217,7 @@ function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): st
       <p class="account-time" data-panel-text="updated">${t("Updated", "עודכן")}: ${updated}</p>
     </details>
     ${display.stale ? `<p class="account-time" data-panel-text="staleUpdated">${t("Last updated", "עדכון אחרון")}: ${updated}</p>` : ""}
-    ${!display.stale && display.state === "active" && available === 0 ? `<p class="notice">${t("No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.", "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הסקילים המנוהלים נשארים זמינים גם ללא יתרת טוקנים.")}</p>` : ""}
+    ${!display.stale && display.state === "active" && snapshot.planActive !== false && available === 0 ? `<p class="notice">${t("No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.", "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הסקילים המנוהלים נשארים זמינים גם ללא יתרת טוקנים.")}</p>` : ""}
   </section>`;
 }
 

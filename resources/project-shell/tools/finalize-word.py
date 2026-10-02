@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import uuid
 from pathlib import Path, PurePosixPath
 from project_layout import existing_project_path
 from runtime_guard import verify_managed_runtime
@@ -28,6 +29,61 @@ def ps_quote(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
+def quarantine_owned_word_recovery(record, token):
+    """Move only recovery files carrying this invocation's unique document marker.
+
+    Called only after the identity-recorded Word process has exited. A private
+    copy preserves failed generated work; unrelated and changing files stay put.
+    """
+    moved = []
+    archive = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "EditorLM" / "word-recovery" / token
+    for folder in dict.fromkeys(record.get("recoveryPaths", [])):
+        if not isinstance(folder, str) or not folder: continue
+        root = Path(folder)
+        if not root.is_dir() or root.is_symlink(): continue
+        root = root.resolve()
+        for source in root.rglob("*"):
+            if source.suffix.lower() not in {".asd", ".as$"} or source.is_symlink() or not source.is_file(): continue
+            if not source.resolve().is_relative_to(root) or source.stat().st_size > 128 * 1024 * 1024: continue
+            data = source.read_bytes()
+            if token.encode("utf-16le") not in data and token.encode("ascii") not in data: continue
+            archive.mkdir(parents=True, exist_ok=True)
+            if archive.resolve() != archive.absolute(): raise RuntimeError("Word recovery archive must not traverse links.")
+            target = archive / (hashlib.sha256(str(source).encode()).hexdigest()[:16] + "-" + source.name)
+            with target.open("xb") as stream: stream.write(data)
+            if target.read_bytes() != data: raise RuntimeError("Word recovery archive verification failed.")
+            if source.read_bytes() == data:
+                source.unlink()
+                moved.append(str(target))
+    return moved
+
+
+def strip_word_recovery_marker(output, token):
+    """Remove this call's internal ownership variable from the generated DOCX."""
+    from lxml import etree
+    with zipfile.ZipFile(output) as package:
+        items = [(entry, package.read(entry)) for entry in package.infolist()]
+    rewritten = []
+    for entry, data in items:
+        if entry.filename == "word/settings.xml":
+            root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
+            word = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+            for prop in list(root.iter(word + "docVar")):
+                if prop.get(word + "name") == "EditorLMAutomationLease" and prop.get(word + "val") == token:
+                    parent = prop.getparent()
+                    parent.remove(prop)
+                    if not len(parent): parent.getparent().remove(parent)
+            data = etree.tostring(root, encoding="UTF-8", xml_declaration=True)
+        rewritten.append((entry, data))
+    staged = output.with_name(output.name + ".recovery-marker.tmp")
+    try:
+        with zipfile.ZipFile(staged, "w") as package:
+            for entry, data in rewritten: package.writestr(entry, data)
+        os.replace(staged, output)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def run_word_script(body, timeout):
     """Bound COM calls and reap only a newly created, identity-recorded Word.
 
@@ -38,6 +94,8 @@ def run_word_script(body, timeout):
     with tempfile.TemporaryDirectory(prefix="editorlm-word-call-") as directory:
         lease = Path(directory) / "owned.json"
         handed_off = Path(directory) / "handed-off"
+        exited = Path(directory) / "exited"
+        token = "editorlm-word-" + uuid.uuid4().hex
         script = Path(directory) / "word.ps1"
         prelude = r'''$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -49,14 +107,22 @@ function Register-OwnedWord($application) {
   $created = @(Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { $baseline -notcontains $_.Id })
   if ($created.Count -ne 1) { throw 'Cannot establish unambiguous ownership of a new Word instance.' }
   $process = $created[0]
-  @{ pid = $process.Id; started = $process.StartTime.ToFileTimeUtc().ToString() } | ConvertTo-Json -Compress | Set-Content -LiteralPath $leasePath -Encoding UTF8
+  $recoveryPaths = @((Join-Path $env:APPDATA "Microsoft\Word"), (Join-Path $env:LOCALAPPDATA "Microsoft\Office\UnsavedFiles"))
+  try { $recoveryPaths += [string]$application.Options.DefaultFilePath(5) } catch {}
+  @{ pid = $process.Id; started = $process.StartTime.ToFileTimeUtc().ToString(); recoveryPaths = $recoveryPaths } | ConvertTo-Json -Compress | Set-Content -LiteralPath $leasePath -Encoding UTF8
+}
+function Mark-OwnedWordDocument($document) {
+  $null = $document.Variables.Add('EditorLMAutomationLease', $recoveryToken)
 }
 '''
-        script.write_text("$leasePath = " + ps_quote(lease) + "\n$handoffPath = " + ps_quote(handed_off) + "\n" + prelude + body, encoding="utf-8-sig")
+        script.write_text("$recoveryToken = " + ps_quote(token) + "\n$leasePath = " + ps_quote(lease) + "\n$handoffPath = " + ps_quote(handed_off) + "\n" + prelude + body, encoding="utf-8-sig")
         try:
-            return subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+            result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+            result.word_recovery_token = token
+            return result
         finally:
+            primary_failure = sys.exception()
             if lease.is_file() and not handed_off.exists():
                 # Never enumerate or stop arbitrary Word instances on failure.
                 cleanup = Path(directory) / "cleanup.ps1"
@@ -64,14 +130,19 @@ function Register-OwnedWord($application) {
 $process = Get-Process -Id $lease.pid -ErrorAction SilentlyContinue
 if ($process -and $process.ProcessName -eq 'WINWORD' -and $process.StartTime.ToFileTimeUtc().ToString() -eq $lease.started) {
   Stop-Process -Id $process.Id -Force
-  $null = $process.WaitForExit(5000)
+  if (-not $process.WaitForExit(5000)) { throw 'Owned Word did not exit.' }
 }
+if (-not (Get-Process -Id $lease.pid -ErrorAction SilentlyContinue)) { Set-Content -LiteralPath ''' + ps_quote(exited) + r''' -Value 'exited' }
 ''', encoding="utf-8-sig")
                 try:
                     subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(cleanup)],
                                    capture_output=True, timeout=10)
-                except (OSError, subprocess.TimeoutExpired):
-                    pass  # Preserve the original diagnostic; never broaden cleanup.
+                    if exited.is_file():
+                        quarantine_owned_word_recovery(json.loads(lease.read_text(encoding="utf-8-sig")), token)
+                except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as cleanup_failure:
+                    if primary_failure is None:
+                        raise RuntimeError("Word recovery cleanup was incomplete; generated work was preserved for inspection.") from cleanup_failure
+                    print('EDITORLM_WORD_RECOVERY_CLEANUP_FAILED: owned recovery was preserved for inspection.', file=sys.stderr)
 
 
 def work_path(value, suffixes):
@@ -155,25 +226,28 @@ try {{
   $import = $word.Documents.Open({quote(html_path)}, $false, $true)
   if ({template_value} -ne $null) {{
     $document = $word.Documents.Add({template_value})
+    Mark-OwnedWordDocument $document
     $control = @($document.ContentControls | Where-Object {{ $_.Tag -eq 'EditorLMContent' }}) | Select-Object -First 1
     if ($control) {{ $range = $control.Range }} elseif ($document.Bookmarks.Exists('EDITORLM_CONTENT')) {{ $range = $document.Bookmarks.Item('EDITORLM_CONTENT').Range }} else {{ throw 'Template has no single insertion marker. Use prepare_template to create an editable copy, fill its regions with native document tools, then render_only to validate and review it.' }}
     $range.Text = ''
     $range.FormattedText = $import.Content.FormattedText
-  }} else {{ $document = $import; $import = $null }}
+  }} else {{ $document = $import; $import = $null; Mark-OwnedWordDocument $document }}
   # Explicit primitive types prevent Windows PowerShell from passing a wrapped PSObject to COM.
   [string]$savePath = {quote(output)}
   [int]$saveFormat = 16
   $document.SaveAs2([ref]$savePath, [ref]$saveFormat)
-  if ($import) {{ $import.Close(0) }}
-  $document.Close(0)
-  $word.Quit()
-}} catch {{ if ($import) {{ $import.Close(0) }}; if ($document) {{ $document.Close(0) }}; $word.Quit(); throw }}
+}} finally {{
+  if ($import) {{ try {{ $import.Close(0) }} catch {{}} }}
+  if ($document) {{ try {{ $document.Close(0) }} catch {{}} }}
+  try {{ $word.Quit() }} catch {{}}
+}}
 ''', encoding="utf-8-sig")
         result = run_word_script(script.read_text(encoding="utf-8-sig"), 90)
         if result.returncode == 30:
             raise WordUnavailable("Microsoft Word is unavailable or automation access was denied.")
         if result.returncode != 0:
             raise RuntimeError("Microsoft Word could not import the HTML and create the DOCX: " + result.stderr.strip())
+        strip_word_recovery_marker(output, result.word_recovery_token)
 
 
 def pandoc():
@@ -340,8 +414,8 @@ try {{
   $document = $word.Documents.Open({quote(source)}, $false, $true, $false)
   $document.ExportAsFixedFormat({quote(output)}, 17)
 }} finally {{
-  if ($document) {{ $document.Close(0) }}
-  if ($word) {{ $word.Quit() }}
+  if ($document) {{ try {{ $document.Close(0) }} catch {{}} }}
+  if ($word) {{ try {{ $word.Quit() }} catch {{}} }}
 }}
 ''', encoding="utf-8-sig")
         try:

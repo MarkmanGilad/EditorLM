@@ -9,9 +9,9 @@ import { initializeProject } from "../src/project/projectInitializer.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 
-test("Word lifecycle regressions cover eight reviews, invalid intermediates, timeout ownership and localized styles", async () => {
+test("Word lifecycle regressions cover review, timeout and recovery ownership, output metadata and localized styles", async () => {
   const result = await promisify(execFile)("python", ["-B", "test/word_view_lifecycle_test.py"]);
-  assert.match(result.stderr, /Ran 5 tests/);
+  assert.match(result.stderr, /Ran 8 tests/);
   assert.match(result.stderr, /OK/);
 });
 

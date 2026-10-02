@@ -681,17 +681,20 @@ test("manual and maintained embedding share one owner and conflicting multi-sour
   }
 });
 
-test("manual provider budget rejection releases all owners and remains pending for a retry", async () => {
+for (const [failureCode, expectedNote] of [
+  ["allowance_exhausted", "Waiting for budget."],
+  ["entitlement_required", "Waiting for an active EditorLM plan. Open My Account to request an extension."],
+]) test(`manual provider ${failureCode} rejection releases all owners and remains pending for a retry`, async () => {
   const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
   try {
     await service.projectStatus();
     const quote = await service.quoteEmbedding(["sources/alpha.md", "sources/beta.md"]);
     const actual = bridge.embed.bind(bridge);
-    bridge.embed = async () => { throw new EmbeddingBridgeError("allowance_exhausted", "Provider budget changed after quote"); };
-    await assert.rejects(service.embedSources(quote.quoteId), (error: any) => error.code === "allowance_exhausted");
+    bridge.embed = async () => { throw new EmbeddingBridgeError(failureCode!, "Provider access changed after quote"); };
+    await assert.rejects(service.embedSources(quote.quoteId), (error: any) => error.code === failureCode);
     for (const record of Object.values((await readSourceRegistry(root)).sources)) {
       assert.equal(record.activeOperations, undefined);
-      assert.deepEqual(record.versions[record.currentVersion].domains.embedding, { status: "pending", note: "Waiting for budget." });
+      assert.deepEqual(record.versions[record.currentVersion].domains.embedding, { status: "pending", note: expectedNote });
     }
     bridge.embed = actual;
     await service.embedSources(quote.quoteId);

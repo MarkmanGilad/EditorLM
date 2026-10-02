@@ -31,6 +31,15 @@ const publicMessages: Record<string, string> = {
   editorlm_account_refresh_timeout: "EditorLM account refresh timed out. Check the connection and retry.",
   registration_inventory_invalid: "EditorLM registration ownership data is invalid. Preserve it and contact support before resetting registrations.",
   capability_entitlement_required: "Your account no longer has access to this package. Review access in EditorLM: Manage Capabilities; retained files have not been deleted.",
+  entitlement_required: "No active EditorLM plan. Open My Account to request an extension. Local files and existing results are preserved.",
+  allowance_exhausted: "No embedding tokens available. Open My Account to request more. Local files and existing results are preserved.",
+  skill_entitlement_required: "An active plan and managed-skill access are required. Check My Account or contact EditorLM support. Local files are preserved.",
+};
+
+const hebrewBillingMessages: Record<string, string> = {
+  entitlement_required: "אין תוכנית EditorLM בתוקף. פתח את החשבון שלי לבקשת הארכה. הקבצים והתוצאות הקיימים נשמרים.",
+  allowance_exhausted: "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הקבצים והתוצאות הקיימים נשמרים.",
+  skill_entitlement_required: "נדרשות תוכנית בתוקף והרשאה לכישורים מנוהלים. בדוק את החשבון שלי או פנה לתמיכה. הקבצים המקומיים נשמרים.",
 };
 
 /** Return curated EditorLM guidance while keeping arbitrary exception text and local paths private. */
@@ -47,7 +56,7 @@ export function publicError(error: unknown, fallbackCode: string, locale = "en")
     !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(error.message);
   return {
     code,
-    message: publicMessages[code] ?? (authored ? error.message : `EditorLM request failed (${code}).`),
+    message: (locale === "he" ? hebrewBillingMessages[code] : undefined) ?? publicMessages[code] ?? (authored ? error.message : `EditorLM request failed (${code}).`),
   };
 }
 

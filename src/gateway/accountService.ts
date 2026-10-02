@@ -8,7 +8,7 @@ import { BrowserLinkState } from "./browserLinkState.js";
 import { accountRefreshResponse } from "./accountRefreshTransport.js";
 import { editorLmApplicationDataRoot } from "../core/usageConsent.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
-import { parseAccountSnapshot, type EditorLmAccountState, type EditorLmAllowanceSnapshot, type EditorLmAccountDisplay } from "./accountSnapshot.js";
+import { parseBillingSnapshot, type EditorLmAccountState, type EditorLmAllowanceSnapshot, type EditorLmAccountDisplay } from "./accountSnapshot.js";
 export type { EditorLmAccountState, EditorLmAllowanceSnapshot } from "./accountSnapshot.js";
 
 const sessionSecretKey = "editorlm.accountSession";
@@ -19,6 +19,8 @@ interface AccountSession {
   accessToken: string;
   refreshToken: string;
   expiresAt: number;
+  refreshKind?: "account-oauth";
+  userId?: string;
 }
 
 export class EditorLmAccountService {
@@ -117,32 +119,33 @@ export class EditorLmAccountService {
     return { state, snapshot, stale: Boolean(snapshot && (state === "unavailable" || Date.parse(snapshot.expiresAt) <= Date.now())) };
   }
 
-  async startPasswordlessSignIn(email: string, locale = "en"): Promise<void> {
+  async startWebsiteSignIn(locale = "en"): Promise<void> {
     requireGatewayConfiguration();
     // Preserve query separators supplied by VS Code; the strict validator below
     // still permits only our fixed callback and a single numeric window ID.
     const callbackUri = requireDesktopCallback((await vscode.env.asExternalUri(
       vscode.Uri.parse("vscode://editorlm.editorlm/auth-callback"))).toString(true));
     await this.waitForAccountWeb(locale);
-    const waitMessage = locale === "he" ? "בדוק את הדוא״ל, או המתן דקה לפני בקשת קישור נוסף."
-      : "Check your inbox, or wait one minute before requesting another email.";
+    const waitMessage = locale === "he" ? "המשך בדפדפן שנפתח, או המתן דקה לפני כניסה חדשה."
+      : "Continue in the browser, or wait one minute before starting again.";
     const pending = await this.withSessionMutationLock(() => this.signInState.start(callbackUri)).catch(error => {
       if (error instanceof Error && error.message === "editorlm_sign_in_resend_wait") throw new Error(waitMessage);
       throw error;
     });
     const origin = trustedServiceUrl("https://app.editorlm.com", "account-web").origin;
-    const response = await fetch(`${origin}/api/sign-in/start`, {
+    const response = await fetch(`${origin}/api/desktop/start`, {
       method: "POST", ...transportOptions(15_000),
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, ...pending, callback_uri: callbackUri, locale: locale === "he" ? "he" : "en" }),
+      body: JSON.stringify({ ...pending, callback_uri: callbackUri, locale: locale === "he" ? "he" : "en" }),
     });
-    if (response.status === 429) throw new Error(locale === "he" ? "המתן דקה לפני בקשת דוא״ל נוסף."
-      : "Wait one minute before requesting another sign-in email.");
+    if (response.status === 429) throw new Error(locale === "he" ? "המתן דקה לפני כניסה חדשה."
+      : "Wait one minute before starting sign-in again.");
     if (!response.ok) {
-      throw new Error("EditorLM could not confirm the email request. Check your inbox before trying again.");
+      throw new Error("EditorLM could not start website sign-in. Try again later.");
     }
-    const result = await boundedJson(response, 8192) as { status?: unknown };
-    if (result.status !== "email_requested") throw new Error("EditorLM received an invalid sign-in response.");
+    const result = await boundedJson(response, 8192) as { url?: unknown };
+    const url = requireWebsiteSignInUrl(result.url, pending.state);
+    if (!await vscode.env.openExternal(vscode.Uri.parse(url))) throw new Error("EditorLM could not open the sign-in website. Try again.");
   }
 
   /** Returns a current EditorLM token only for the narrow hosted gateway client. */
@@ -176,17 +179,19 @@ export class EditorLmAccountService {
     await this.withSessionMutationLock(async () => {
       const session = await this.signInState.consume(uri, async proof => {
         const origin = trustedServiceUrl("https://app.editorlm.com", "account-web").origin;
-        const response = await fetch(`${origin}/api/sign-in/redeem`, {
+        const response = await fetch(`${origin}/api/desktop/redeem`, {
           method: "POST", ...transportOptions(15_000), headers: { "Content-Type": "application/json" }, body: JSON.stringify(proof),
         });
-        if (!response.ok) throw new Error("EditorLM sign-in could not finish. Request a new sign-in email from this EditorLM window.");
-        const result = await boundedJson(response, 65536) as { accessToken?: unknown; refreshToken?: unknown; expiresIn?: unknown };
+        if (!response.ok) throw new Error("EditorLM sign-in could not finish. Choose Sign in again in this EditorLM window.");
+        const result = await boundedJson(response, 65536) as { accessToken?: unknown; refreshToken?: unknown; expiresIn?: unknown; userId?: unknown; refreshKind?: unknown };
         if (typeof result.accessToken !== "string" || !result.accessToken || result.accessToken.length > 16384 || /\s/.test(result.accessToken)
           || typeof result.refreshToken !== "string" || !result.refreshToken || result.refreshToken.length > 16384 || /\s/.test(result.refreshToken)
-          || typeof result.expiresIn !== "number" || !Number.isInteger(result.expiresIn) || result.expiresIn <= 0 || result.expiresIn > 86400) {
+          || typeof result.expiresIn !== "number" || !Number.isInteger(result.expiresIn) || result.expiresIn <= 0 || result.expiresIn > 86400
+          || result.refreshKind !== "account-oauth" || !validUserId(result.userId)) {
           throw new Error("EditorLM received an invalid sign-in session.");
         }
-        return { accessToken: result.accessToken, refreshToken: result.refreshToken, expiresAt: Date.now() + result.expiresIn * 1000 };
+        return { accessToken: result.accessToken, refreshToken: result.refreshToken, expiresAt: Date.now() + result.expiresIn * 1000,
+          refreshKind: "account-oauth", userId: result.userId } satisfies AccountSession;
       });
       await this.secrets.store(sessionSecretKey, JSON.stringify(session));
       this.clearSnapshot();
@@ -291,7 +296,8 @@ export class EditorLmAccountService {
   private async accountStatus(accessToken: string): Promise<EditorLmAllowanceSnapshot> {
     const configuration = requireGatewayConfiguration();
     const requestSequence = ++this.statusRequestSequence;
-    const response = await fetch(`${configuration.url}/rest/v1/rpc/get_current_editorlm_account`, {
+    const startedAt = Date.now();
+    const response = await fetch(`${configuration.url}/rest/v1/rpc/get_current_editorlm_billing`, {
       method: "POST", ...transportOptions(),
       headers: {
         apikey: configuration.publishableKey,
@@ -307,14 +313,17 @@ export class EditorLmAccountService {
         : detail?.message === "account_configuration_invalid" ? "editorlm_account_configuration_invalid" : "editorlm_account_unavailable";
       throw Error(code);
     }
-    const snapshot = parseAccountSnapshot(await boundedJson(response, 8192), Date.now());
+    const values = await boundedJson(response, 16384), receivedAt = Date.now();
+    const snapshot = parseBillingSnapshot(values, receivedAt, Math.max(0, receivedAt - startedAt));
     const current = await this.readSession();
     if (current?.accessToken !== accessToken) throw Error("editorlm_account_changed");
     if (requestSequence < this.appliedStatusSequence && this.lastSnapshot && this.snapshotOwner === accessToken) return { ...this.lastSnapshot };
     const previous = this.lastSnapshot;
     const changed = this.snapshotOwner !== accessToken || !previous || snapshot.accountStatus !== previous.accountStatus
       || snapshot.allowanceTokens !== previous.allowanceTokens || snapshot.usedTokens !== previous.usedTokens
-      || snapshot.reservedTokens !== previous.reservedTokens;
+      || snapshot.reservedTokens !== previous.reservedTokens || snapshot.planName !== previous.planName
+      || snapshot.planStatus !== previous.planStatus || snapshot.planEndsAt !== previous.planEndsAt
+      || snapshot.planActive !== previous.planActive || snapshot.managedSkillsAllowed !== previous.managedSkillsAllowed;
     this.lastSnapshot = snapshot;
     this.snapshotOwner = accessToken;
     this.appliedStatusSequence = requestSequence;
@@ -362,10 +371,12 @@ export class EditorLmAccountService {
 
   private async performRefresh(session: AccountSession, timeoutMs = refreshRequestTimeoutMs): Promise<AccountSession> {
     const configuration = requireGatewayConfiguration();
+    const oauth = session.refreshKind === "account-oauth";
     const { response, values: payload } = await accountRefreshResponse(
-      `${configuration.url}/auth/v1/token?grant_type=refresh_token`,
-      { apikey: configuration.publishableKey, "Content-Type": "application/json" },
-      JSON.stringify({ refresh_token: session.refreshToken }), timeoutMs);
+      oauth ? `${trustedServiceUrl("https://app.editorlm.com", "account-web").origin}/api/desktop/refresh`
+        : `${configuration.url}/auth/v1/token?grant_type=refresh_token`,
+      oauth ? { "Content-Type": "application/json" } : { apikey: configuration.publishableKey, "Content-Type": "application/json" },
+      JSON.stringify({ refresh_token: session.refreshToken, ...(oauth ? { user_id: session.userId } : {}) }), timeoutMs);
     if (!response.ok) {
       // An HTTP status alone does not prove the user's session was revoked:
       // a bad deployment/API key can also produce 400/401 responses.
@@ -388,7 +399,8 @@ export class EditorLmAccountService {
       || typeof expiresIn !== "number" || !Number.isInteger(expiresIn) || expiresIn <= 0 || expiresIn > 86400) {
       throw new Error("EditorLM received an invalid refreshed sign-in session.");
     }
-    const refreshed = { accessToken, refreshToken, expiresAt: Date.now() + expiresIn * 1000 } satisfies AccountSession;
+    const refreshed = { accessToken, refreshToken, expiresAt: Date.now() + expiresIn * 1000,
+      ...(oauth ? { refreshKind: "account-oauth" as const, userId: session.userId } : {}) } satisfies AccountSession;
     // Sign-out or a completed sign-in may have replaced this session while the
     // network request was running. Never restore or overwrite that newer state.
     const current = await this.readSession();
@@ -416,7 +428,9 @@ export class EditorLmAccountService {
     try {
       const session = JSON.parse(raw) as AccountSession;
       return session && validSessionToken(session.accessToken) && validSessionToken(session.refreshToken)
-        && Number.isFinite(session.expiresAt) && session.expiresAt > 0 ? session : undefined;
+        && Number.isFinite(session.expiresAt) && session.expiresAt > 0
+        && (session.refreshKind === undefined && session.userId === undefined
+          || session.refreshKind === "account-oauth" && validUserId(session.userId)) ? session : undefined;
     } catch {
       return undefined;
     }
@@ -425,6 +439,21 @@ export class EditorLmAccountService {
 
 function validSessionToken(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 16384 && !/\s/.test(value);
+}
+
+function validUserId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
+}
+
+export function requireWebsiteSignInUrl(value: unknown, state: string): string {
+  if (typeof value !== "string") throw Error("editorlm_sign_in_response_invalid");
+  let url: URL;
+  try { url = new URL(value); } catch { throw Error("editorlm_sign_in_response_invalid"); }
+  if (url.origin !== "https://app.editorlm.com" || url.pathname !== "/auth/connect" || url.username || url.password || url.hash
+    || url.searchParams.getAll("state").length !== 1 || url.searchParams.get("state") !== state
+    || url.searchParams.getAll("code").length !== 1 || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get("code") ?? "")
+    || [...url.searchParams.keys()].some(key => key !== "state" && key !== "code")) throw Error("editorlm_sign_in_response_invalid");
+  return url.href;
 }
 
 function isUnauthorizedStatusError(error: unknown): boolean {

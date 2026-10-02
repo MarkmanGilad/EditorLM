@@ -17,6 +17,19 @@ test("public errors redact arbitrary exception text and retain a neutral code", 
   assert.ok(!result.message.includes("Users"));
 });
 
+test("billing errors distinguish expiry from exhaustion without disclosing transport details", () => {
+  for (const locale of ["he", "en"]) {
+    for (const code of ["entitlement_required", "allowance_exhausted", "skill_entitlement_required"]) {
+      const result = publicError(Object.assign(new Error("private-path-and-server-detail"), { code }), "tool_error", locale);
+      assert.equal(result.code, code);
+      assert.doesNotMatch(result.message, /private-path|request failed/);
+      assert.match(result.message, locale === "he" ? /הקבצים/ : /files/);
+      if (code === "allowance_exhausted") assert.match(result.message, locale === "he" ? /טוקני/ : /tokens/);
+      else assert.match(result.message, locale === "he" ? /תוכנית/ : /plan/);
+    }
+  }
+});
+
 test("known plain-error codes preserve actionable guidance across the bridge", () => {
   for (const code of ["editorlm_registration_busy", "editorlm_account_refresh_busy", "editorlm_account_refresh_timeout", "capability_state_repair_required"]) {
     const result = publicError(new Error(code), "bridge_error");

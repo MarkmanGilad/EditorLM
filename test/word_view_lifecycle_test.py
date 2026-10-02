@@ -79,13 +79,65 @@ class WordViewLifecycleTests(unittest.TestCase):
                 with self.assertRaises(subprocess.TimeoutExpired): function("test", 1)
             self.assertEqual(seen, ["word.ps1"] if handoff else ["word.ps1", "cleanup.ps1"])
 
+    def test_recovery_quarantine_requires_this_calls_marker_and_preserves_other_files(self):
+        function = runpy.run_path(str(TOOLS / "finalize-word.py"))["quarantine_owned_word_recovery"]
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder); recovery = root / "recovery"; recovery.mkdir()
+            token = "editorlm-word-test-unique"
+            owned = recovery / "owned.asd"; data = b"binary" + token.encode("utf-16le"); owned.write_bytes(data)
+            unrelated = recovery / "user.asd"; unrelated.write_bytes(b"unsaved user work")
+            wrong_type = recovery / "user.docx"; wrong_type.write_bytes(data)
+            with patch.dict("os.environ", {"LOCALAPPDATA": str(root / "local")}):
+                moved = function({"recoveryPaths": [str(recovery), str(recovery)]}, token)
+            self.assertEqual(len(moved), 1)
+            self.assertEqual(pathlib.Path(moved[0]).read_bytes(), data)
+            self.assertFalse(owned.exists())
+            self.assertEqual(unrelated.read_bytes(), b"unsaved user work")
+            self.assertEqual(wrong_type.read_bytes(), data)
+
+    def test_recovery_that_changes_during_quarantine_is_preserved(self):
+        function = runpy.run_path(str(TOOLS / "finalize-word.py"))["quarantine_owned_word_recovery"]
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder); recovery = root / "recovery"; recovery.mkdir()
+            token = "editorlm-word-test-concurrent"; source = recovery / "owned.asd"
+            data = token.encode(); source.write_bytes(data); native_read = pathlib.Path.read_bytes; reads = []
+            def read(path):
+                if path == source:
+                    reads.append(path)
+                    if len(reads) == 2: path.write_bytes(b"newer content")
+                return native_read(path)
+            with patch.dict("os.environ", {"LOCALAPPDATA": str(root / "local")}), patch.object(pathlib.Path, "read_bytes", read):
+                self.assertEqual(function({"recoveryPaths": [str(recovery)]}, token), [])
+            self.assertEqual(source.read_bytes(), b"newer content")
+            archived = list((root / "local/EditorLM/word-recovery" / token).iterdir())
+            self.assertEqual(archived[0].read_bytes(), data)
+
+    def test_internal_ownership_variable_is_removed_without_changing_document_parts(self):
+        function = runpy.run_path(str(TOOLS / "finalize-word.py"))["strip_word_recovery_marker"]
+        with tempfile.TemporaryDirectory() as folder:
+            output = pathlib.Path(folder) / "generated.docx"; Document().save(output)
+            with zipfile.ZipFile(output) as package: parts = {name: package.read(name) for name in package.namelist()}
+            settings = XML.fromstring(parts["word/settings.xml"])
+            variables = XML.SubElement(settings, qn("w:docVars"))
+            for name, value in [("EditorLMAutomationLease", "this-call"), ("UserTemplateVariable", "keep me")]:
+                entry = XML.SubElement(variables, qn("w:docVar")); entry.set(qn("w:name"), name); entry.set(qn("w:val"), value)
+            parts["word/settings.xml"] = XML.tostring(settings)
+            with zipfile.ZipFile(output, "w") as package:
+                for name, data in parts.items(): package.writestr(name, data)
+            function(output, "this-call")
+            with zipfile.ZipFile(output) as package:
+                for name, data in parts.items():
+                    if name != "word/settings.xml": self.assertEqual(package.read(name), data)
+                variables = list(XML.fromstring(package.read("word/settings.xml")).iter(qn("w:docVar")))
+                self.assertEqual([(v.get(qn("w:name")), v.get(qn("w:val"))) for v in variables], [("UserTemplateVariable", "keep me")])
+
     def test_converter_style_ids_map_to_existing_same_type_template_styles(self):
         from docx_creation import normalize_generated_docx
         template = TOOLS.parents[1] / "templates/defaults/Hebrew-Template.dotx"
         protected = template.read_bytes()
         with tempfile.TemporaryDirectory() as folder:
             generated = pathlib.Path(folder) / "generated.docx"
-            doc = Document(); doc.add_paragraph("כותרת MRI", style="Heading 1"); doc.save(generated)
+            doc = Document(); doc.add_paragraph("Ã—â€ºÃ—â€¢Ã—ÂªÃ—Â¨Ã—Âª MRI", style="Heading 1"); doc.save(generated)
             normalize_generated_docx(generated, template)
             with zipfile.ZipFile(generated) as archive:
                 root = XML.fromstring(archive.read("word/document.xml"))
