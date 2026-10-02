@@ -89,7 +89,7 @@ def register_browser_routes(app, handoff, sessions, origin: str, page):
     async def browser_fault(request, error):
         status = {"request_not_allowed": 403, "browser_auth_required": 401, "browser_sign_in_required": 401,
                   "account_service_unavailable": 503, "browser_rate_limited": 429}.get(error.code, 410)
-        if request.url.path.startswith(("/auth/website", "/register/")):
+        if request.url.path.startswith(("/auth/website", "/auth/connect", "/register/")):
             if error.code == "browser_sign_in_required":
                 return RedirectResponse("/sign-in", 303)
             return page("Account request could not finish", "Sign in again or retry the request later.", status=status,

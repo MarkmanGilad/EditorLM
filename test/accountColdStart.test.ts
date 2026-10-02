@@ -16,7 +16,7 @@ async function fixture(health: (init: RequestInit) => Promise<Response>, nativeU
   const transport = realRequire("./transportPolicy.js");
   runInNewContext(await readFile(filename, "utf8"), { exports, Error, Date, URL, setTimeout,
     require: (name: string) => name === "vscode"
-      ? { Uri: { parse: (value: string) => value }, env: { asExternalUri: async (value: string) => nativeUri
+      ? { Uri: { parse: (value: string) => value }, env: { openExternal: async () => true, asExternalUri: async (value: string) => nativeUri
         ? { toString: (skipEncoding = false) => `${value}?windowId${skipEncoding ? "=" : "%3D"}7` }
         : `${value}?windowId=7` }, workspace: { getConfiguration: () => ({ get: (key: string) => key === "supabaseUrl"
         ? "https://kggaqypblwbpttlovtns.supabase.co" : "fixture-public" }) } }
@@ -40,10 +40,10 @@ async function fixture(health: (init: RequestInit) => Promise<Response>, nativeU
         return health(init);
       }
       assert.equal(init.method, "POST");
-      if (url === "https://app.editorlm.com/api/sign-in/start") {
+      if (url === "https://app.editorlm.com/api/desktop/start") {
         const body = JSON.parse(String(init.body));
         assert.equal(body.callback_uri, "vscode://editorlm.editorlm/auth-callback?windowId=7");
-        return Response.json({ status: "email_requested" });
+        return Response.json({ url: `https://app.editorlm.com/auth/connect?state=${body.state}&code=${"b".repeat(43)}` });
       }
       assert.equal(url, "https://app.editorlm.com/api/browser/start");
       const body = JSON.parse(String(init.body));
@@ -55,14 +55,29 @@ async function fixture(health: (init: RequestInit) => Promise<Response>, nativeU
   return { service, values, calls, budgets };
 }
 
-test("native VS Code URI serialization preserves window routing before requesting email", async () => {
+test("native VS Code URI serialization preserves window routing before opening website sign-in", async () => {
   // VS Code Uri.toString() escapes '=' in its query. A plain-string mock hid
   // the installed-client failure, which happened before the first HTTP request.
   const f = await fixture(async () => Response.json({ status: "ok", service: "editorlm-account" }), true);
-  await f.service.startPasswordlessSignIn("fixture@example.invalid");
-  assert.deepEqual(f.calls, ["https://app.editorlm.com/healthz", "https://app.editorlm.com/api/sign-in/start"]);
+  await f.service.startWebsiteSignIn();
+  assert.deepEqual(f.calls, ["https://app.editorlm.com/healthz", "https://app.editorlm.com/api/desktop/start"]);
   assert.equal(JSON.parse(f.values.get("editorlm.pendingSignIn.v2")!).callbackUri,
     "vscode://editorlm.editorlm/auth-callback?windowId=7");
+});
+
+test("website launch accepts only the fixed origin, purpose and initiating state", async () => {
+  const filename = join(__dirname, "../src/gateway/accountService.js");
+  const realRequire = createRequire(filename), exports: Record<string, any> = {};
+  runInNewContext(await readFile(filename, "utf8"), { exports, URL, Error,
+    require: (name: string) => name === "vscode" ? {} : realRequire(name) }, { filename });
+  const state = "a".repeat(64), valid = `https://app.editorlm.com/auth/connect?state=${state}&code=${"b".repeat(43)}`;
+  assert.equal(exports.requireWebsiteSignInUrl(valid, state), valid);
+  for (const url of [null, "bad-url", valid.replace("https:", "http:"), valid.replace("app.editorlm.com", "attacker.invalid"),
+    valid.replace("/auth/connect", "/auth/website"), valid.replace(`state=${state}`, `state=${"c".repeat(64)}`),
+    valid + "#fragment", valid + "&next=https://attacker.invalid", valid + `&state=${state}`, valid + "&code=other",
+    valid.replace("https://", "https://user:password@"), valid.replace("b".repeat(43), "short")]) {
+    assert.throws(() => exports.requireWebsiteSignInUrl(url, state), /editorlm_sign_in_response_invalid/);
+  }
 });
 
 test("cold account hosting gets a public wait before either expiring proof is created", async () => {
@@ -73,7 +88,7 @@ test("cold account hosting gets a public wait before either expiring proof is cr
     const f = await fixture(async () => { entered(); return pending; });
     if (action === "browser") f.values.set("editorlm.accountSession", JSON.stringify({
       accessToken: "fixture-access", refreshToken: "fixture-refresh", expiresAt: Date.now() + 3600000 }));
-    const operation = action === "sign-in" ? f.service.startPasswordlessSignIn("fixture@example.invalid") : f.service.startBrowserLink();
+    const operation = action === "sign-in" ? f.service.startWebsiteSignIn() : f.service.startBrowserLink();
     await started;
     assert.equal(f.values.has("editorlm.pendingSignIn.v2"), false);
     assert.equal(f.values.has("editorlm.pendingBrowserLink.v1"), false);
@@ -106,7 +121,7 @@ test("failed readiness leaves session and existing proof intact and never retrie
       f.values.set("editorlm.pendingSignIn.v2", "existing-sign-in");
       f.values.set("editorlm.pendingBrowserLink.v1", "existing-browser-link");
       const before = [...f.values];
-      await assert.rejects(f.service.startPasswordlessSignIn("fixture@example.invalid", locale), (error: Error) => {
+      await assert.rejects(f.service.startWebsiteSignIn(locale), (error: Error) => {
         assert.equal(error.message, locale === "he" ? "לא ניתן להתחבר ל־EditorLM כרגע. נסה שוב בעוד דקה."
           : "EditorLM could not connect. Try again in a minute.");
         return true;

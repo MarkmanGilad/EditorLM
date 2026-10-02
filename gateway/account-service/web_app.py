@@ -21,8 +21,10 @@ from browser_handoff import BrowserHandoff
 from browser_routes import register_browser_routes
 from browser_sessions import BrowserSessions
 from email_signin import EmailSignIn, SignInFault
-from website_routes import register_website_routes
+from website_routes import register_website_routes, source_address
 from website_signin import WebsiteSignIn
+from desktop_signin import DesktopSignIn
+from desktop_routes import register_desktop_routes
 
 COOKIE = "__Secure-editorlm-completion"
 SECURITY_HEADERS = {
@@ -164,6 +166,8 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
         trusted = options.pop("trusted_proxies", ())
         website = WebsiteSignIn(flow.store, flow.provider, sessions, trials, flow.rate_key, clock=flow.clock, **options)
         register_website_routes(app, website, web_origin, page, trusted_proxies=trusted)
+        desktop = DesktopSignIn(flow.store, flow.provider, sessions, website, web_origin, flow.rate_key, clock=flow.clock)
+        register_desktop_routes(app, desktop, web_origin, page, lambda request: source_address(request, trusted))
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, error):

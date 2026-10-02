@@ -2317,7 +2317,8 @@ test("the welcome page handles setup without explaining the later workflow", () 
   assert.match(needsConsent, /Allow EditorLM's local tools/);
   assert.doesNotMatch(needsConsent, /ChatGPT|Codex uses/);
   assert.match(needsConsent, /Embedding and semantic search use my EditorLM token allowance/);
-  assert.match(needsConsent, /2,000,000 tokens/);
+  assert.match(needsConsent, /trial allowance and expiry are shown on the EditorLM website/);
+  assert.doesNotMatch(needsConsent, /2,000,000 tokens/);
   assert.match(needsConsent, /Codex or Claude subscriptions are paid separately/);
   assert.match(needsConsent, /data-command="accept-usage-consent" disabled/);
   assert.doesNotMatch(needsConsent, /Register or Sign In to EditorLM/);
@@ -2325,22 +2326,19 @@ test("the welcome page handles setup without explaining the later workflow", () 
   const signedOut = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out" });
   assert.match(signedOut, /Sign in to get started/);
   assert.match(signedOut, /data-sign-in-command="editorlm-sign-in"/);
-  assert.match(signedOut, /type="email"/);
-  assert.match(signedOut, /Send sign-in link/);
-  assert.match(signedOut, /No password to remember/);
+  assert.doesNotMatch(signedOut, /type="email"/);
+  assert.match(signedOut, /Sign in/);
+  assert.match(signedOut, /EditorLM website/);
   assert.doesNotMatch(signedOut, /native|initialize|semantic|connection approval/);
   assert.doesNotMatch(signedOut, /Open or Create Project Folder/);
 
-  const emailSent = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out", signInEmail: "writer@example.com" });
-  assert.match(emailSent, /Check your email/);
-  assert.match(emailSent, /writer@example\.com/);
-  assert.match(emailSent, /Open the email and click its confirmation link/);
-  assert.match(emailSent, /allow the browser to return you to VS Code/i);
-  assert.match(emailSent, /<details><summary>Email hasn’t arrived\?/);
-  assert.match(emailSent, /Send another email/);
-  const pending = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "invited", signInEmail: "writer@example.com" });
+  const opened = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "signed-out", signInForm: { opened: true } });
+  assert.match(opened, /Continue sign-in in your browser/);
+  assert.match(opened, /keep this window open/);
+  assert.doesNotMatch(opened, /Email hasn’t arrived|Send another email|type="email"/);
+  const pending = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "invited" });
   assert.match(pending, /Your account is awaiting access/);
-  assert.doesNotMatch(pending, /Check your email|data-command="editorlm-sign-in"/);
+  assert.doesNotMatch(pending, /data-sign-in-command=/);
 
   const noFolder = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active" });
   assert.match(noFolder, /Let’s set up your project/);
@@ -2440,18 +2438,11 @@ test("the EditorLM panel distinguishes an account-status failure from a pending 
   assert.doesNotMatch(html, /waiting for a beta invitation/);
 });
 
-test("the EditorLM panel explains how to complete email registration", () => {
-  const html = getEditorLmPanelHtml({
-    initialized: false,
-    accountState: "signed-out",
-    signInEmail: "writer@example.com",
-  });
-
-  assert.match(html, /Check your email to finish registration/);
-  assert.match(html, /click the link/);
-  assert.match(html, /return to VS Code/);
-  assert.match(html, /check Spam or Junk/);
-  assert.match(html, /Send another email/);
+test("the EditorLM panel directs sign-in to the website", () => {
+  const html = getEditorLmPanelHtml({ initialized: false, accountState: "signed-out", signInForm: { opened: true } });
+  assert.match(html, /Continue sign-in in your browser/);
+  assert.match(html, /keep this window open/);
+  assert.doesNotMatch(html, /Send another email|type="email"/);
 });
 
 test("the panel leaves language selection to the capability wizard", () => {

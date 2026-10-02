@@ -56,7 +56,7 @@ test("welcome does not bypass consent, account problems, or uninitialized folder
   }
 });
 
-test("background welcome refresh preserves input focus and draft, but feedback and reset render", async () => {
+test("background welcome refresh preserves sign-in button focus, but feedback and reset render", async () => {
   const source = await readFile("out/src/extension.js", "utf8");
   const start = source.indexOf("async function refreshWelcomePanel(");
   const end = source.indexOf("class EditorLmPanelProvider", start);
@@ -73,28 +73,17 @@ test("background welcome refresh preserves input focus and draft, but feedback a
   const refresh = runInNewContext(`${source.slice(start, end)}; refreshWelcomePanel`, context);
   await refresh(account, provider);
   focused = true;
-  // Exercise focus before the first character and between every keystroke.
-  for (const draft of ["", "t", "te", "test@example.com"]) {
-    form.edit(draft);
-    for (let i = 0; i < 3; i++) await refresh(account, provider);
-    assert.equal(focused, true);
-    assert.equal(renders, 1, "An unchanged background event replaced the input DOM");
-    assert.equal(form.state.email, draft);
-  }
-  await form.submit("invalid");
-  await refresh(account, provider);
+  for (let i = 0; i < 3; i++) await refresh(account, provider);
+  assert.equal(focused, true);
+  assert.equal(renders, 1, "Background events preserve the sign-in button focus");
+  await form.submit(); await refresh(account, provider);
   assert.equal(renders, 2);
-  assert.match(html, /Enter a valid email/);
+  assert.match(html, /"opened":true/);
   focused = true;
-  form.edit("valid@example.com");
   await refresh(account, provider);
-  assert.equal(focused, true, "Locally clearing feedback must not replace the edited field");
-  await form.submit("valid@example.com");
-  await refresh(account, provider);
-  assert.match(html, /valid@example.com/);
-  form.reset();
-  await refresh(account, provider);
-  assert.doesNotMatch(html, /valid@example.com/);
+  assert.equal(focused, true);
+  form.reset(); await refresh(account, provider);
+  assert.doesNotMatch(html, /"opened":true/);
   const last = renders;
   context.activeWelcomePanel = { webview: { set html(value: string) { renders++; html = value; } } };
   await refresh(account, provider);

@@ -3,7 +3,7 @@
 alter table editorlm_web.records drop constraint records_purpose_check;
 alter table editorlm_web.records add constraint records_purpose_check check (purpose in (
   'email_signin','email_view','desktop_handoff','browser_flow','browser_candidate',
-  'browser_session','mfa_setup','website_signin','website_trial'));
+  'browser_session','mfa_setup','website_signin','website_trial','desktop_signin','desktop_candidate'));
 
 -- Only the restricted website role may inspect routing policy. Never expose
 -- account-existence or domain decisions through an anonymous HTTP response.

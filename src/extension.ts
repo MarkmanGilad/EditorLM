@@ -217,8 +217,8 @@ export function activate(context: vscode.ExtensionContext): void {
           : "You’re signed in. EditorLM could not check your account yet. Try again shortly.");
       } catch (error) {
         const message = error instanceof Error && error.message === "editorlm_sign_in_state_invalid"
-          ? "Open the EditorLM window where you requested sign-in, then request a new email."
-          : error instanceof Error ? error.message : "EditorLM sign-in failed. Request a new sign-in email.";
+          ? "Open the EditorLM window where you started sign-in, then choose Sign in again."
+          : error instanceof Error ? error.message : "EditorLM sign-in failed. Choose Sign in again.";
         void vscode.window.showErrorMessage(message);
       }
     },
@@ -785,12 +785,9 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
   await refreshWelcomePanel(accountService, provider);
   if (activeWelcomePanel !== panel) return;
 
-  panel.webview.onDidReceiveMessage(async (message: { command?: string; email?: unknown; localToolsAccepted?: boolean; editorLmTokenCostsAccepted?: boolean }) => {
+  panel.webview.onDidReceiveMessage(async (message: { command?: string; localToolsAccepted?: boolean; editorLmTokenCostsAccepted?: boolean }) => {
     if (activeWelcomePanel !== panel) return; // This tab may now belong to capability setup.
     switch (message.command) {
-      case "sign-in-email-changed":
-        provider.editSignInEmail(message.email);
-        break;
       case "accept-usage-consent":
         if (message.localToolsAccepted && message.editorLmTokenCostsAccepted) {
           await acceptUsageConsent();
@@ -803,7 +800,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
         await vscode.commands.executeCommand("editorlm.home.focus");
         break;
       case "editorlm-sign-in":
-        await provider.startSignIn(message.email);
+        await provider.startSignIn();
         break;
       case "my-account":
         await vscode.commands.executeCommand("editorlm.myAccount");
@@ -851,14 +848,12 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
     accountState,
     incompleteSetup,
     usageConsentAccepted,
-    signInEmail: provider.signInFormState.sentEmail,
     signInForm: provider.signInFormState,
     interfaceLocale: provider.locale,
   };
-  // Typing is local DOM state. Background refreshes must not replace the form
-  // (and its focus/caret) just because its draft address changed. The controller
-  // advances its render revision for submission, feedback and reset, not edits.
-  const signature = JSON.stringify({ ...state, signInEmail: undefined, signInForm: undefined,
+  // Preserve button focus during background refreshes. Submission, feedback
+  // and reset advance the controller's render revision.
+  const signature = JSON.stringify({ ...state, signInForm: undefined,
     signInFormRevision: provider.signInFormRevision });
   if (welcomeRenderStates.get(panel) === signature) return;
   welcomeRenderStates.set(panel, signature);
@@ -880,11 +875,11 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     private readonly onStateChanged: () => void = () => {},
     private readonly interfaceLocale: () => string = () => "en",
   ) {
-    this.signInForm = new SignInFormController(async email => {
+    this.signInForm = new SignInFormController(async () => {
       if (!await hasUsageConsent() || await this.accountService.state() !== "signed-out") {
         throw Error("sign_in_not_available");
       }
-      await this.accountService.startPasswordlessSignIn(email, this.interfaceLocale());
+      await this.accountService.startWebsiteSignIn(this.interfaceLocale());
     }, () => this.refresh(), this.interfaceLocale);
   }
 
@@ -892,7 +887,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   get signInFormRevision() { return this.signInForm.renderRevision; }
   get locale(): string { return this.interfaceLocale(); }
   clearSignInForm(): void { this.signInForm.reset(); }
-  editSignInEmail(email: unknown): void { this.signInForm.edit(email); }
 
   async startSetup(): Promise<void> {
     if (getWorkspaceRoot() && !vscode.workspace.isTrusted) {
@@ -916,7 +910,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  async startSignIn(email: unknown): Promise<void> { await this.signInForm.submit(email); }
+  async startSignIn(): Promise<void> { await this.signInForm.submit(); }
 
   accountSignedOut(): void {
     this.clearSignInForm();
@@ -995,12 +989,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         await this.openAccountMenu();
         return;
       }
-      if (message.command === "sign-in-email-changed") {
-        this.editSignInEmail(message.email);
-        return;
-      }
       if (message.command === "start-sign-in") {
-        await this.startSignIn(message.email);
+        await this.startSignIn();
         return;
       }
       if (message.command === "sign-out") {
@@ -1073,7 +1063,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       accountState,
       accountDisplay,
       accountStatusError: this.accountService.statusError,
-      signInEmail: accountState === "signed-out" ? this.signInForm.state.sentEmail : undefined,
       signInForm: this.signInForm.state,
       interfaceLocale: this.interfaceLocale(),
       primaryAction: root ? (primaryAction ? "open-setup" : undefined) : "open-setup",
@@ -1082,7 +1071,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       sourceRegistrationUnavailable,
       migration: migration && !["current", "uninitialized"].includes(migration.state) ? { ...migration, running: root ? isMigrationRunning(root.fsPath) : false } : undefined,
     };
-    const signature = JSON.stringify({ ...state, signInEmail: undefined, signInForm: undefined,
+    const signature = JSON.stringify({ ...state, signInForm: undefined,
       signInFormRevision: this.signInForm.renderRevision });
     if (signature === this.lastRenderState) return;
     this.lastRenderState = signature;

@@ -26,6 +26,7 @@ const python = process.env.EDITORLM_TEST_PYTHON || join(root, '.test-runtime/Scr
 const jwtSecret = randomBytes(48).toString('base64url');
 const trialIdentityKey = randomBytes(32).toString('base64');
 let accountWebBase;
+let standaloneBrowserCookie, standaloneUserId;
 const origin = 'http://localhost:31991'; // Not listened on; redirects are inspected, never followed.
 const callback = `${origin}/auth/complete`;
 const oauthCallback = `${origin}/auth/browser-complete`;
@@ -691,6 +692,8 @@ async function main() {
     const finishes = await Promise.all([form('/auth/website/finish', cookie, { csrf }), form('/auth/website/finish', cookie, { csrf })]);
     assert.deepEqual(finishes.map(value => value.status).sort(), [303, 410]);
     const browserCookie = finishes.find(value => value.status === 303).headers.getSetCookie().find(value => value.startsWith('__Host-editorlm-session=')).split(';')[0];
+    standaloneBrowserCookie = browserCookie;
+    standaloneUserId = userId;
     const trial = await (await page('/register/trial', browserCookie)).text();
     assert.ok(trial.includes('500,000'));
     assert.ok(trial.includes('https://editorlm.com/terms/v1'));
@@ -706,6 +709,52 @@ async function main() {
       body: JSON.stringify({ email, state: randomBytes(32).toString('hex'), challenge: pkce().challenge }) });
     assert.equal(old.status, 410);
     assert.equal(mail.length, previous + 1);
+  });
+  await check('browser-approved desktop PKCE redeems once, refreshes independently and survives browser logout', async () => {
+    const proof = pkce(), state = randomBytes(32).toString('hex');
+    const post = (path, body) => fetch(accountWebBase + path, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const page = (path, cookie) => fetch(accountWebBase + path, { redirect: 'manual', headers: { cookie }, signal: AbortSignal.timeout(15000) });
+    const form = (path, cookie, body) => fetch(accountWebBase + path, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
+      headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
+    const start = await post('/api/desktop/start', { state, challenge: proof.challenge, locale: 'he',
+      callback_uri: 'vscode://editorlm.editorlm/auth-callback?windowId=7' });
+    assert.equal(start.status, 200);
+    const link = new URL((await start.json()).url);
+    const bound = await page(link.pathname + link.search, standaloneBrowserCookie);
+    assert.equal(bound.status, 303);
+    const candidate = bound.headers.get('set-cookie').split(';')[0];
+    const both = standaloneBrowserCookie + '; ' + candidate;
+    const view = await page('/auth/connect/view', both);
+    assert.equal(view.status, 200);
+    const html = await view.text();
+    assert.ok(html.includes('standalone-website@example.invalid'));
+    const csrf = html.match(/name="csrf" value="([^"]+)"/)[1];
+    const confirmed = await form('/auth/connect/confirm', both, { csrf });
+    assert.equal(confirmed.status, 303);
+    const native = new URL(confirmed.headers.get('location'));
+    assert.equal(native.searchParams.get('windowId'), '7');
+    const exchangeBody = { state, code: native.searchParams.get('code'), verifier: proof.verifier };
+    assert.equal((await post('/api/desktop/redeem', { ...exchangeBody, verifier: pkce().verifier })).status, 410);
+    const exchanges = await Promise.all([post('/api/desktop/redeem', exchangeBody), post('/api/desktop/redeem', exchangeBody)]);
+    assert.deepEqual(exchanges.map(value => value.status).sort(), [200, 410]);
+    const session = await exchanges.find(value => value.status === 200).json();
+    assert.equal(session.refreshKind, 'account-oauth');
+    assert.equal(session.userId, standaloneUserId);
+    expect(await request('/user', { token: session.accessToken }), 200);
+    assert.equal(await sql(`select count(*) from auth.sessions where user_id='${standaloneUserId}'`), '2');
+    const renewed = await post('/api/desktop/refresh', { refresh_token: session.refreshToken, user_id: session.userId });
+    assert.equal(renewed.status, 200);
+    const tokens = await renewed.json();
+    assert.equal((await page('/account', standaloneBrowserCookie)).status, 200);
+    assert.equal((await form('/account/sign-out', standaloneBrowserCookie, { csrf })).status, 401);
+    const afterLogout = await post('/api/desktop/refresh', { refresh_token: tokens.refresh_token, user_id: session.userId });
+    assert.equal(afterLogout.status, 200);
+    const final = await afterLogout.json();
+    expect(await request('/user', { token: final.access_token }), 200);
+    expect(await request('/logout?scope=local', { method: 'POST', token: final.access_token }), 204);
+    assert.equal((await post('/api/desktop/refresh', { refresh_token: final.refresh_token, user_id: session.userId })).status, 401);
+    assert.equal(await sql(`select count(*)||':'||sum(delta_tokens) from public.credit_ledger where account_id='${standaloneUserId}'`), '1:500000');
   });
   console.log(`Supabase Auth contract checks passed: ${assertions}; synthetic users only; no Docker or external mail.`);
 }

@@ -12,6 +12,7 @@ from browser_routes import SESSION_COOKIE, form_fields, set_session_cookie
 from auth_provider import AuthFault
 from email_signin import SignInFault
 from trial_identity import TrialFault
+from desktop_routes import CONNECT_COOKIE
 
 WEBSITE_COOKIE = "__Host-editorlm-signin"
 
@@ -160,7 +161,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
             return trial_problem(request, error)
         he = context.locale == "he"
         if result["state"] == "existing_account":
-            return RedirectResponse("/account", 303)
+            return RedirectResponse("/auth/connect/view" if request.cookies.get(CONNECT_COOKIE) else "/account", 303)
         if result["state"] != "trial_available":
             success = result["state"] == "trial_activated"
             message = (("הניסיון הופעל. אפשר להתחבר מהאפליקציה כשתהיה מוכנה." if he else "Your trial is active. You can sign in from the app when it is ready.") if success else
@@ -172,6 +173,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
                     "טוקנים הוענקו." if he else "tokens granted.") + '</p>'
                 if result.get("ends_at"):
                     detail += '<p>' + ("סיום הניסיון (UTC): " if he else "Trial ends (UTC): ") + '<bdi>' + html.escape(result["ends_at"]) + '</bdi></p>'
+            if request.cookies.get(CONNECT_COOKIE):
+                detail += '<p><a class="button" href="/auth/connect/view">' + ("המשך לחיבור האפליקציה" if he else "Continue connecting the app") + '</a></p>'
             return page("החשבון מוכן" if he else "Your account is ready", message, locale=context.locale,
                         form=detail + '<p><a href="/account">' + ("פרטי החשבון" if he else "Account details") + '</a></p>')
         form = '<form method="post" action="/register/trial">' + hidden(context.csrf)

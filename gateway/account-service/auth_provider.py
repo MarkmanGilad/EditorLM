@@ -119,7 +119,13 @@ class AuthProvider:
                             failure = {}
                         # Invalid client configuration is not proof that the
                         # user's rotating refresh token should be destroyed.
-                        if isinstance(failure, dict) and failure.get("error") == "invalid_grant":
+                        # GoTrue forwards its refresh service errors on this
+                        # OAuth endpoint using error_code, as well as OAuth's
+                        # invalid_grant. Only definitive session failures clear
+                        # the caller's credentials; configuration/outages do not.
+                        if isinstance(failure, dict) and (failure.get("error") == "invalid_grant" or
+                                failure.get("error_code") in {"refresh_token_not_found", "refresh_token_already_used",
+                                                              "session_not_found", "session_expired"}):
                             raise AuthFault("authentication_session_rejected")
                         raise AuthFault()
                     raise AuthFault("authentication_rejected")
