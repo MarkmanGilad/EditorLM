@@ -231,6 +231,51 @@ async function testTrialActivation({ sql, asRole, check }) {
       assert.ok(all.some(row => row.revoked));
       assert.ok(all.some(row => row.redemptions > 0));
     });
+    await check('trial maintenance health is worker-only and exposes unresolved alert counts without private identities', async () => {
+      const query = 'select public.get_editorlm_trial_maintenance_health()';
+      for (const role of ['anon', 'authenticated', 'editorlm_account_web']) {
+        await assert.rejects(asRole(role, admin, query, 'aal2'), /permission denied/);
+      }
+      const before = JSON.parse(await worker(query));
+      assert.deepEqual(Object.keys(before).sort(), ['enabled', 'pending_expiry_accounts', 'pending_identity_rows', 'unresolved_expiry_alerts', 'unresolved_identity_alerts'].sort());
+      assert.equal(before.enabled, true);
+      await sql(`insert into public.editorlm_incidents(operation_key,code,account_id) values
+        ('maintenance-test-identity','trial_identity_key_missing','${first}'),
+        ('maintenance-test-expiry','free_allocation_expiry_failed','${first}'),
+        ('maintenance-test-other','other_fixture','${first}')`);
+      const after = JSON.parse(await worker(query));
+      assert.equal(after.unresolved_identity_alerts, before.unresolved_identity_alerts + 1);
+      assert.equal(after.unresolved_expiry_alerts, before.unresolved_expiry_alerts + 1);
+      assert.ok(!JSON.stringify(after).includes(first));
+      await sql("update public.editorlm_incidents set resolved_at=now() where operation_key in ('maintenance-test-identity','maintenance-test-expiry')");
+      assert.deepEqual(JSON.parse(await worker(query)), before);
+    });
+    await check('scheduled worker performs real bounded cleanup once and preserves unresolved alerts for operator review', async () => {
+      const account = await create('maintenance-worker@example.invalid'), redemption = next();
+      await sql(`update public.editorlm_accounts set status='active' where id='${account}'`);
+      const gift = JSON.parse(await call(`select public.admin_grant_editorlm_tokens('${account}',123,now()+interval '1 day','${next()}','Scheduled cleanup fixture')`));
+      await sql(`update public.editorlm_free_allocations set expires_at=now()-interval '1 second' where id='${gift.allocation_id}';
+        insert into editorlm_private.trial_redemptions(id,account_id,retention_until) values('${redemption}','${account}',now()-interval '1 second')`);
+      const { maintain } = require('./billing-trial-maintenance.cjs');
+      const rpc = async (name, args) => {
+        assert.ok(['get_editorlm_trial_maintenance_health','expire_editorlm_free_allocations','cleanup_editorlm_trial_identities'].includes(name));
+        if (args.p_limit !== undefined) assert.ok(Number.isInteger(args.p_limit) && args.p_limit > 0 && args.p_limit <= 1000);
+        return JSON.parse(await worker(`select public.${name}(${args.p_limit === undefined ? '' : args.p_limit})`));
+      };
+      const result = await maintain(rpc);
+      assert.equal(result.cancelled_tokens, 123);
+      assert.equal(result.removed_identity_rows, 1);
+      assert.equal(result.pending_identity_rows, 0);
+      assert.equal(result.pending_expiry_accounts, 0);
+      assert.equal(result.status, 'attention_required'); // Earlier missing-key incident was deliberately not acknowledged.
+      assert.equal(await amount(account), '0');
+      assert.equal(await sql(`select count(*) from editorlm_private.trial_redemptions where id='${redemption}'`), '0');
+      const repeated = await maintain(rpc);
+      assert.equal(repeated.cancelled_tokens, 0);
+      assert.equal(repeated.removed_identity_rows, 0);
+      assert.equal(repeated.unresolved_identity_alerts, result.unresolved_identity_alerts);
+      assert.equal(await worker('select count(*) from public.reconcile_editorlm_credit()'), '0');
+    });
     await check('website mail routing is private, permits existing login during signup closure and checks blocked new domains', async () => {
       const policy = email => web(`select editorlm_web.signin_policy(${quote(email)})`).then(JSON.parse);
       for (const role of ['anon', 'authenticated', 'service_role']) {

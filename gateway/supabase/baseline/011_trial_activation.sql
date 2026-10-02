@@ -360,6 +360,24 @@ begin
 end;
 $$;
 
+-- Only aggregate trial-maintenance signals leave the worker boundary. Neither
+-- identity material nor account IDs are returned to the scheduler's logs.
+create function public.get_editorlm_trial_maintenance_health() returns jsonb
+language plpgsql security definer set search_path='' stable as $$
+begin
+  perform editorlm_private.require_worker();
+  return jsonb_build_object(
+    'enabled',(select web_trial_mode from public.embedding_service_config where singleton),
+    'pending_expiry_accounts',(select count(*) from public.editorlm_accounts a where a.status not in ('closing','deleted')
+      and exists(select 1 from public.editorlm_free_allocations f where f.account_id=a.id and f.expires_at<=now()
+        and f.tokens>f.used_tokens+f.reserved_tokens+f.cancelled_tokens)),
+    'pending_identity_rows',(select count(*) from editorlm_private.trial_redemptions where retention_until<=now()),
+    'unresolved_expiry_alerts',(select count(*) from public.editorlm_incidents where resolved_at is null and code='free_allocation_expiry_failed'),
+    'unresolved_identity_alerts',(select count(*) from public.editorlm_incidents where resolved_at is null
+      and code in ('trial_identity_unavailable','trial_identity_key_changed','trial_identity_key_missing')));
+end;
+$$;
+
 alter table public.editorlm_trial_activations enable row level security;
 alter table public.editorlm_trial_invitations enable row level security;
 alter table public.editorlm_trial_groups enable row level security;
@@ -384,3 +402,5 @@ grant execute on function public.admin_enable_editorlm_web_trials(text,text,uuid
   public.admin_create_editorlm_trial_group(text,text,uuid,timestamptz,integer,uuid,text),
   public.admin_revoke_editorlm_trial_offer(text,uuid,integer,uuid,text) to authenticated;
 grant execute on function public.cleanup_editorlm_trial_identities(integer) to service_role;
+revoke all on function public.get_editorlm_trial_maintenance_health() from public,anon,authenticated,service_role,editorlm_account_web;
+grant execute on function public.get_editorlm_trial_maintenance_health() to service_role;
