@@ -26,6 +26,9 @@ from web_app import create_app
 LEGAL = {key: {"version": "v1", "url": "https://editorlm.com/" + key + "/v1"} for key in ("terms", "privacy")}
 OFFER = {"selection": "default", "plan_id": "77000000-0000-4000-8000-000000000003", "revision": 1,
          "name": "Trial <safe>", "tokens": 500000, "duration_unit": "month", "duration_count": 1, "capability_ids": ["professional"]}
+CURRENT = {"assignment_id": "77000000-0000-4000-8000-000000000004", "plan_id": "77000000-0000-4000-8000-000000000005",
+           "revision": 1, "name": "Current <trial>", "starts_at": "2026-10-01T12:00:00+00:00", "ends_at": "2026-11-01T12:00:00+00:00",
+           "capability_ids": [], "transfer_sequence": 0}
 
 
 class WebsiteProvider(BrowserProvider):
@@ -55,10 +58,16 @@ class Trials:
         self.existing = False
         self.preview_failure = None
         self.terms_version = "v1"
+        self.transfer_offer = None
+        self.transfers = []
+        self.transfer_failure = False
 
     def preview(self, access, group_code=None, *, general=False):
         if self.existing:
             return {"state": "existing_account"}
+        if self.transfer_offer:
+            return {"state": "trial_transfer_available", "offers": [self.transfer_offer], "choice_required": False,
+                    "terms_version": "v1", "privacy_version": "v1", "current": CURRENT}
         if (group_code or self.preview_failure) and not general:
             raise TrialFault("trial_group_unavailable")
         return {"state": "trial_available", "offers": [OFFER], "choice_required": False,
@@ -67,6 +76,12 @@ class Trials:
     def activate(self, access, **kwargs):
         self.activations.append(kwargs)
         return {"state": "trial_activated", "tokens": 500000}
+
+    def transfer(self, access, **kwargs):
+        self.transfers.append(kwargs)
+        if self.transfer_failure:
+            raise TrialFault(self.transfer_failure if isinstance(self.transfer_failure, str) else "trial_service_unavailable")
+        return {"state": "trial_transferred", "tokens": 0, "ends_at": CURRENT["ends_at"]}
 
 
 class WebsiteTests(unittest.TestCase):
@@ -125,15 +140,96 @@ class WebsiteTests(unittest.TestCase):
         for secret in ("bootstrap-access", "browser-access", "browser-refresh", "verified-website-code"):
             self.assertNotIn(secret, finished.text + str(finished.headers) + page.text)
         csrf = re.search('name="csrf" value="([^"]+)"', page.text)[1]
+        review = re.search('name="review_id" value="([^"]+)"', page.text)[1]
         self.assertEqual(self.client.post("/register/trial", headers={"origin": self.origin}, data={
-            "csrf": csrf, "selection": "default", "consent": "no"}).status_code, 503)
+            "csrf": csrf, "selection": "default", "consent": "no", "review_id": review}).status_code, 503)
         self.assertEqual(self.trials.activations, [])
         for _ in range(2):
             self.assertEqual(self.client.post("/register/trial", headers={"origin": self.origin}, data={
-                "csrf": csrf, "selection": "default", "consent": "yes"}).status_code, 303)
+                "csrf": csrf, "selection": "default", "consent": "yes", "review_id": review}).status_code, 303)
         self.assertEqual(len(self.trials.activations), 1)
         self.assertEqual(self.trials.activations[0]["terms_version"], "v1")
         self.assertIn("הניסיון הופעל", self.client.get("/register/trial").text)
+
+    def test_transfer_has_explicit_consent_and_retries_the_same_review_without_activation(self):
+        self.form(locale="he"); self.complete()
+        self.trials.transfer_offer = {**OFFER, "selection": "invitation"}
+        page = self.client.get("/register/trial")
+        self.assertIn("אישור שינוי התוכנית", page.text)
+        self.assertIn("לא ניתן מענק נוסף", page.text)
+        self.assertIn("Current &lt;trial&gt;", page.text)
+        self.assertIn("שמירת התוכנית הנוכחית", page.text)
+        fields = {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "review_id")}
+        fields.update(selection="invitation", consent="yes")
+        self.assertEqual(self.trials.transfers, [])
+        self.trials.transfer_failure = True
+        post = lambda data: self.client.post("/register/trial", headers={"origin": self.origin}, data=data)
+        self.assertEqual(post({**fields, "consent": "no"}).status_code, 503)
+        self.assertEqual(self.trials.transfers, [])
+        self.assertEqual(post(fields).status_code, 503)
+        self.assertEqual(self.client.post("/register/review", headers={"origin": self.origin}, data={"csrf": fields["csrf"]}).status_code, 400)
+        self.assertEqual(self.client.post("/register/general", headers={"origin": self.origin}, data={"csrf": fields["csrf"]}).status_code, 400)
+        self.trials.transfer_offer = {**OFFER, "selection": "invitation", "revision": 2}
+        with patch.dict(LEGAL["terms"], {"version": "v2", "url": "https://editorlm.com/terms/v2"}):
+            refreshed = self.client.get("/register/trial")
+        self.assertIn("https://editorlm.com/terms/v1", refreshed.text)
+        self.assertNotIn("https://editorlm.com/terms/v2", refreshed.text)
+        self.assertIn(fields["review_id"], refreshed.text)
+        self.trials.transfer_failure = False
+        self.assertEqual(post(fields).status_code, 303)
+        self.assertEqual(self.trials.transfers[0], self.trials.transfers[1])
+        self.assertEqual(self.trials.transfers[1]["current"], CURRENT)
+        self.assertEqual(self.trials.transfers[1]["offer"]["revision"], 1)
+        self.assertEqual(self.trials.activations, [])
+        self.assertIn("התוכנית שונתה", self.client.get("/register/trial").text)
+
+    def test_definite_transfer_rejection_allows_a_new_explicit_review(self):
+        self.form(); self.complete()
+        self.trials.transfer_offer = {**OFFER, "selection": "invitation"}
+        page = self.client.get("/register/trial")
+        fields = {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "review_id")}
+        self.trials.transfer_failure = "trial_transfer_conflict"
+        rejected = self.client.post("/register/trial", headers={"origin": self.origin}, data={**fields, "selection": "invitation", "consent": "yes"})
+        self.assertEqual(rejected.status_code, 409)
+        self.assertIn('action="/register/review"', rejected.text)
+        self.trials.transfer_offer = {**self.trials.transfer_offer, "revision": 2}
+        self.assertEqual(self.client.post("/register/review", headers={"origin": self.origin}, data={"csrf": fields["csrf"]}).status_code, 303)
+        self.assertNotIn(fields["review_id"], self.client.get("/register/trial").text)
+        self.assertEqual(len(self.trials.transfers), 1)
+
+    def test_completion_of_an_old_action_does_not_replace_a_new_browser_review(self):
+        self.form(); self.complete()
+        self.trials.transfer_offer = {**OFFER, "selection": "invitation"}
+        page = self.client.get("/register/trial")
+        fields = {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "review_id")}
+        cookie = self.client.cookies.get(SESSION_COOKIE)
+        original = self.trials.transfer
+        def finish_after_new_review(access, **kwargs):
+            with self.store.transaction() as tx:
+                current = tx.get("website_trial", record_id(cookie))
+                current["action"] = "new-review-sentinel"
+                tx.put("website_trial", record_id(cookie), current, self.now + 900, account_id=USER)
+            return original(access, **kwargs)
+        with patch.object(self.trials, "transfer", side_effect=finish_after_new_review):
+            self.assertEqual(self.client.post("/register/trial", headers={"origin": self.origin},
+                data={**fields, "selection": "invitation", "consent": "yes"}).status_code, 303)
+        with self.store.transaction() as tx:
+            current = tx.get("website_trial", record_id(cookie))
+        self.assertEqual(current["action"], "new-review-sentinel")
+        self.assertIsNone(current.get("result"))
+
+    def test_a_new_preview_cannot_replace_the_terms_an_older_form_approved(self):
+        self.form(); self.complete()
+        self.trials.transfer_offer = {**OFFER, "selection": "invitation"}
+        old = self.client.get("/register/trial")
+        fields = {name: re.search('name="' + name + '" value="([^"]+)"', old.text)[1] for name in ("csrf", "review_id")}
+        self.trials.transfer_offer = {**self.trials.transfer_offer, "revision": 2, "name": "Changed terms"}
+        new = self.client.get("/register/trial")
+        self.assertNotIn(fields["review_id"], new.text)
+        rejected = self.client.post("/register/trial", headers={"origin": self.origin}, data={**fields, "selection": "invitation", "consent": "yes"})
+        self.assertEqual(rejected.status_code, 503)
+        self.assertEqual(self.trials.transfers, [])
+        self.assertEqual(self.trials.activations, [])
 
     def test_different_browser_csrf_wrong_state_expiry_and_replay(self):
         self.form()

@@ -161,7 +161,7 @@ class WebsiteSignIn:
         if current.get("accepted_at"):
             # Retry the exact approved operation after an uncertain outcome;
             # a reload cannot silently replace its plan/version or consent time.
-            return context, current["preview"]
+            return context, {**current["preview"], "review_id": current["action"]}
         preview = self.trials.preview(context.access_token, current["group"], general=current["general"])
         if preview["state"] == "existing_account":
             return context, preview
@@ -170,29 +170,48 @@ class WebsiteSignIn:
         for kind in ("terms", "privacy"):
             if self.legal.get(kind, {}).get("version") != preview[kind + "_version"]:
                 raise TrialFault("trial_terms_unavailable")
+        preview = {**preview, "legal": {kind: dict(self.legal[kind]) for kind in ("terms", "privacy")}}
         with self.store.transaction() as tx:
             current = tx.get("website_trial", record_id(session_cookie)) or current
             if current.get("result"):
                 return context, current["result"]
-            current.update(preview=preview, action=current.get("action") or str(uuid4()))
+            if current.get("accepted_at"):
+                return context, {**current["preview"], "review_id": current["action"]}
+            if current.get("preview") != preview:
+                current["action"] = str(uuid4())
+            current.update(preview=preview)
             tx.put("website_trial", record_id(session_cookie), current, self.clock() + 900, account_id=context.user_id)
-        return context, preview
+        return context, {**preview, "review_id": current["action"]}
 
     def general(self, session_cookie, csrf):
         context = self.sessions.read(session_cookie)
         if not self.sessions.csrf_matches(context, csrf):
             raise SignInFault("sign_in_request_invalid")
         with self.store.transaction() as tx:
+            current = tx.get("website_trial", record_id(session_cookie))
+            if current and current.get("accepted_at") and not current.get("rejected") and not current.get("result"):
+                raise SignInFault("sign_in_request_invalid")
             tx.put("website_trial", record_id(session_cookie), {"group": None, "general": True},
                    self.clock() + 900, account_id=context.user_id)
 
-    def activate(self, session_cookie, csrf, selection, consent):
+    def review_again(self, session_cookie, csrf):
+        context = self.sessions.read(session_cookie)
+        if not self.sessions.csrf_matches(context, csrf):
+            raise SignInFault("sign_in_request_invalid")
+        with self.store.transaction() as tx:
+            current = tx.get("website_trial", record_id(session_cookie))
+            if not current or not current.get("rejected") or current.get("result"):
+                raise SignInFault("sign_in_request_invalid")
+            tx.put("website_trial", record_id(session_cookie), {"group": current["group"], "general": current["general"]},
+                   self.clock() + 900, account_id=context.user_id)
+
+    def activate(self, session_cookie, csrf, selection, consent, review_id):
         context = self.sessions.read(session_cookie)
         if not self.sessions.csrf_matches(context, csrf) or consent != "yes":
             raise TrialFault("trial_terms_required")
         with self.store.transaction() as tx:
             current = tx.get("website_trial", record_id(session_cookie))
-            if not current or "preview" not in current:
+            if not current or "preview" not in current or review_id != current.get("action"):
                 raise TrialFault("trial_terms_required")
             if current.get("result"):
                 return current["result"]
@@ -206,12 +225,28 @@ class WebsiteSignIn:
             current.update(selection=selection, accepted_at=current.get("accepted_at") or self.clock())
             tx.put("website_trial", record_id(session_cookie), current, self.clock() + 900, account_id=context.user_id)
         preview = current["preview"]
-        result = self.trials.activate(context.access_token, action_id=current["action"], offer=offer,
-            terms_version=preview["terms_version"], privacy_version=preview["privacy_version"],
-            accepted_at=datetime.fromtimestamp(current["accepted_at"], timezone.utc), group_code=current["group"])
-        if result["state"] == "trial_activated":
+        transfer = preview["state"] == "trial_transfer_available"
+        perform = self.trials.transfer if transfer else self.trials.activate
+        try:
+            result = perform(context.access_token, action_id=current["action"], offer=offer,
+                terms_version=preview["terms_version"], privacy_version=preview["privacy_version"],
+                accepted_at=datetime.fromtimestamp(current["accepted_at"], timezone.utc), group_code=current["group"],
+                **({"current": preview["current"]} if transfer else {}))
+        except TrialFault as error:
+            if error.code in {"trial_transfer_conflict", "plan_revision_conflict", "trial_group_unavailable", "trial_invitation_unavailable",
+                              "trial_offer_unavailable", "plan_unavailable", "trial_terms_required", "trial_signup_closed"}:
+                with self.store.transaction() as tx:
+                    latest = tx.get("website_trial", record_id(session_cookie))
+                    if latest and latest.get("action") == current["action"] and not latest.get("result"):
+                        latest["rejected"] = True
+                        tx.put("website_trial", record_id(session_cookie), latest, self.clock() + 900, account_id=context.user_id)
+                        error.review_allowed = True
+            raise
+        if result["state"] in {"trial_activated", "trial_transferred"}:
             result = {**result, "plan_name": offer["name"]}
         with self.store.transaction() as tx:
-            current["result"] = result
-            tx.put("website_trial", record_id(session_cookie), current, self.clock() + 900, account_id=context.user_id)
+            latest = tx.get("website_trial", record_id(session_cookie))
+            if latest and latest.get("action") == current["action"]:
+                latest["result"] = result
+                tx.put("website_trial", record_id(session_cookie), latest, self.clock() + 900, account_id=context.user_id)
         return result

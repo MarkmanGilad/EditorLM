@@ -139,7 +139,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
     def trial_problem(request, error, context=None):
         context = context or website.sessions.read(request.cookies.get(SESSION_COOKIE, ""))
         he = context.locale == "he"
-        offers = {"trial_group_unavailable", "trial_invitation_unavailable", "trial_offer_unavailable", "plan_revision_conflict", "plan_unavailable"}
+        offers = {"trial_group_unavailable", "trial_invitation_unavailable", "trial_offer_unavailable", "plan_revision_conflict", "plan_unavailable", "trial_transfer_conflict"}
         choice = error.code in offers
         message = (("ההזמנה או קוד הקבוצה אינם זמינים. אפשר לבחור במפורש בהרשמה הכללית." if he else
                     "This invitation or group is unavailable. You may explicitly choose general registration.") if choice else
@@ -147,9 +147,14 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
                     "The trial cannot be activated right now. You are signed in; a new trial has not been confirmed. Try again later."))
         form = '<p><a href="/register/trial">' + ("בדיקה מחדש" if he else "Check again") + '</a> · <a href="/account">' + (
             "פרטי החשבון" if he else "Account details") + '</a></p>'
+        if getattr(error, "review_allowed", False):
+            form += '<form method="post" action="/register/review">' + hidden(context.csrf) + '<button>' + (
+                "בדיקת התנאים מחדש" if he else "Review current terms") + '</button></form>'
         if choice:
             form += '<form method="post" action="/register/general">' + hidden(context.csrf) + '<button>' + (
                 "בחירה בהרשמה כללית" if he else "Choose general registration") + '</button></form>'
+        if error.code == "trial_transfer_conflict":
+            message = "תנאי הניסיון השתנו מאז שהוצגו. הבקשה הזו לא שינתה את התוכנית. בדוק ואשר מחדש את התנאים העדכניים." if he else "The trial terms changed after this page was shown. This request did not change the plan. Review and approve the current terms."
         return page("הפעלת ניסיון" if he else "Activate a trial", message, locale=context.locale, form=form, status=409 if choice else 503)
 
     @app.get("/register/trial")
@@ -162,11 +167,14 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
         he = context.locale == "he"
         if result["state"] == "existing_account":
             return RedirectResponse("/auth/connect/view" if request.cookies.get(CONNECT_COOKIE) else "/account", 303)
-        if result["state"] != "trial_available":
-            success = result["state"] == "trial_activated"
+        if result["state"] not in {"trial_available", "trial_transfer_available"}:
+            transferred = result["state"] == "trial_transferred"
+            success = result["state"] in {"trial_activated", "trial_transferred"}
             message = (("הניסיון הופעל. אפשר להתחבר מהאפליקציה כשתהיה מוכנה." if he else "Your trial is active. You can sign in from the app when it is ready.") if success else
                        ("החשבון נוצר ללא ניסיון פעיל, משום שהניסיון כבר נוצל או אינו זמין לכתובת זו. אפשר לפנות לבקשת גישה." if he else
                         "Your account is ready without an active trial because a trial was already used or is unavailable for this address. Contact support to request access."))
+            if transferred:
+                message = "התוכנית שונתה. תקופת הניסיון והיתרה נשמרו; לא הוענקו טוקנים נוספים." if he else "Your plan changed. The trial period and balance are preserved; no additional tokens were granted."
             detail = ''
             if success:
                 detail = '<p>' + html.escape(result["plan_name"]) + ' — ' + f'{result["tokens"]:,} ' + (
@@ -177,22 +185,35 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
                 detail += '<p><a class="button" href="/auth/connect/view">' + ("המשך לחיבור האפליקציה" if he else "Continue connecting the app") + '</a></p>'
             return page("החשבון מוכן" if he else "Your account is ready", message, locale=context.locale,
                         form=detail + '<p><a href="/account">' + ("פרטי החשבון" if he else "Account details") + '</a></p>')
-        form = '<form method="post" action="/register/trial">' + hidden(context.csrf)
+        transfer = result["state"] == "trial_transfer_available"
+        form = ''
+        if transfer:
+            current = result["current"]
+            form += '<p>' + ("התוכנית הנוכחית: " if he else "Current plan: ") + html.escape(current["name"]) + '</p>'
+            form += '<p>' + ("חבילות נוכחיות: " if he else "Current packages: ") + html.escape(', '.join(current["capability_ids"])) + '</p>'
+            form += '<p>' + ("תקופת הניסיון נשמרת (UTC): " if he else "The trial period is preserved (UTC): ") + '<bdi>' + html.escape(current["starts_at"]) + ' — ' + html.escape(current["ends_at"]) + '</bdi></p>'
+            form += '<p>' + ("המעבר יחול מיד אחרי האישור וללא תשלום או חידוש בתשלום. היתרה הקיימת נשמרת לפי תוקפה, בכפוף לשימוש רגיל; לא ניתן מענק נוסף. חבילות התוכנית יוחלפו כמפורט להלן; מתנות חבילה נפרדות נשמרות." if he else
+                "The change takes effect immediately after approval, with no payment or paid renewal. Existing credit keeps its expiry and remains subject to normal usage; no new grant is added. Plan packages will change as shown below; separate package gifts remain.") + '</p>'
+        form += '<form method="post" action="/register/trial">' + hidden(context.csrf) + '<input type="hidden" name="review_id" value="' + html.escape(result["review_id"], quote=True) + '">'
         for offer in result["offers"]:
             name = html.escape(offer["name"])
             unit = ("ימים" if offer["duration_unit"] == "day" else "חודשים") if he else ("days" if offer["duration_unit"] == "day" else "months")
             checked = ' checked' if len(result["offers"]) == 1 else ''
-            form += f'<label><input type="radio" name="selection" value="{offer["selection"]}" required{checked}> {name} — {offer["tokens"]:,} ' + (
-                "טוקנים" if he else "tokens") + f'; {offer["duration_count"]} {unit}</label>'
+            form += f'<label><input type="radio" name="selection" value="{offer["selection"]}" required{checked}> {name}'
+            if not transfer:
+                form += f' — {offer["tokens"]:,} ' + ("טוקנים" if he else "tokens") + f'; {offer["duration_count"]} {unit}'
+            form += '</label>'
             if offer["capability_ids"]:
                 form += '<p>' + ("חבילות מקצועיות: " if he else "Professional packages: ") + html.escape(', '.join(offer["capability_ids"])) + '</p>'
-        terms = html.escape(website.legal["terms"]["url"], quote=True)
-        privacy = html.escape(website.legal["privacy"]["url"], quote=True)
+        terms = html.escape(result["legal"]["terms"]["url"], quote=True)
+        privacy = html.escape(result["legal"]["privacy"]["url"], quote=True)
         form += '<label><input type="checkbox" name="consent" value="yes" required> ' + ("אני מאשר את " if he else "I accept the ") + \
                 f'<a href="{terms}" target="_blank" rel="noopener noreferrer">' + ("תנאי השימוש" if he else "Terms") + '</a> ' + \
                 ("ואת " if he else "and ") + f'<a href="{privacy}" target="_blank" rel="noopener noreferrer">' + ("מדיניות הפרטיות" if he else "Privacy Policy") + '</a>.</label>'
-        form += '<button type="submit">' + ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial") + '</button></form>'
-        return page("בחירת תוכנית ניסיון" if he else "Choose your trial", context.email, locale=context.locale, form=form)
+        form += '<button type="submit">' + (("אישור שינוי התוכנית" if he else "Approve plan change") if transfer else ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial")) + '</button></form>'
+        if transfer:
+            form += '<p><a href="/account">' + ("שמירת התוכנית הנוכחית" if he else "Keep my current plan") + '</a></p>'
+        return page(("שינוי תוכנית הניסיון" if he else "Change trial plan") if transfer else ("בחירת תוכנית ניסיון" if he else "Choose your trial"), context.email, locale=context.locale, form=form)
 
     @app.post("/register/general")
     async def general(request: Request):
@@ -200,11 +221,17 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
         await run_in_threadpool(website.general, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"])
         return RedirectResponse("/register/trial", 303)
 
+    @app.post("/register/review")
+    async def review_again(request: Request):
+        fields = await form_fields(request, origin, {"csrf"})
+        await run_in_threadpool(website.review_again, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"])
+        return RedirectResponse("/register/trial", 303)
+
     @app.post("/register/trial")
     async def activate(request: Request):
-        fields = await form_fields(request, origin, {"csrf", "selection", "consent"})
+        fields = await form_fields(request, origin, {"csrf", "selection", "consent", "review_id"})
         try:
-            await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"])
+            await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"])
         except TrialFault as error:
             return trial_problem(request, error)
         return RedirectResponse("/register/trial", 303)

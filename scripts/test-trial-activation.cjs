@@ -98,6 +98,99 @@ async function testTrialActivation({ sql, asRole, check }) {
       assert.equal(await sql(`select ends_at=(starts_at at time zone 'UTC'+interval '1 month') at time zone 'UTC'
         from public.editorlm_plan_assignments where account_id='${first}'`), 't');
     });
+    await check('existing trial transfer requires the verified owner, exact current terms and narrow website authority', async () => {
+      const moving = await create('transfer-trial@example.invalid');
+      await activate(moving);
+      await call(`select public.admin_create_editorlm_trial_invitation(${quote(users.get(moving))},'${privatePlan}',now()+interval '1 day','${next()}','Requested transfer')`);
+      const offered = await preview(moving), action = next();
+      assert.equal(offered.state, 'trial_transfer_available');
+      assert.equal(offered.current.plan_id, plan);
+      assert.equal(offered.offers[0].selection, 'invitation');
+      assert.equal(offered.current.transfer_sequence, 0);
+      const accepted = await sql("select now()-interval '1 second'");
+      const operation = (options = {}) => `select editorlm_web.transfer_trial('${moving}',${quote(options.email || users.get(moving))},'${options.action || action}',
+        'invitation',null,'${privatePlan}',1,${quote(JSON.stringify(options.expected || offered.current))}::jsonb,
+        ${quote(options.terms === undefined ? 'terms-v1' : options.terms)},'privacy-v1',${quote(accepted)}::timestamptz)`;
+      for (const role of ['anon','authenticated','service_role']) await assert.rejects(asRole(role, moving, operation(), 'aal2'), /permission denied/);
+      await assert.rejects(web(operation({ email: 'different@example.invalid' })), /account_unverified/);
+      await assert.rejects(web(operation({ terms: null })), /trial_terms_required/);
+      await assert.rejects(web(operation({ expected: { ...offered.current, transfer_sequence: 5 } })), /trial_transfer_conflict/);
+      assert.equal(await amount(moving), '500000');
+      assert.equal(await sql(`select plan_id from public.editorlm_plan_assignments where account_id='${moving}'`), plan);
+      const allocations = await sql(`select jsonb_agg(to_jsonb(a)) from public.editorlm_free_allocations a where account_id='${moving}'`);
+      const ledger = await sql(`select count(*) from public.credit_ledger where account_id='${moving}'`);
+      const moved = await Promise.all([web(operation()), web(operation())]);
+      assert.equal(moved[0], moved[1]);
+      const result = JSON.parse(moved[0]);
+      assert.equal(result.state, 'trial_transferred');
+      assert.equal(result.tokens, 0);
+      assert.equal(result.assignment_id, offered.current.assignment_id);
+      assert.equal(result.starts_at, offered.current.starts_at);
+      assert.equal(result.ends_at, offered.current.ends_at);
+      assert.equal(await sql(`select count(*) from editorlm_private.trial_transfers where account_id='${moving}'`), '1');
+      assert.equal(await sql(`select count(*) from public.credit_ledger where account_id='${moving}'`), ledger);
+      assert.equal(await sql(`select jsonb_agg(to_jsonb(a)) from public.editorlm_free_allocations a where account_id='${moving}'`), allocations);
+      const current = JSON.parse(await asRole('authenticated', moving, 'select public.get_current_editorlm_plan()'));
+      assert.equal(current.assignment.plan_id, privatePlan);
+      assert.deepEqual(current.assignment.capability_ids, ['medical.il-disability']);
+      await assert.rejects(web(operation({ action: next() })), /trial_transfer_conflict/);
+      await assert.rejects(web(operation({ terms: 'different-version' })), /trial_transfer_conflict/);
+      assert.equal((await preview(moving)).state, 'existing_account');
+    });
+    await check('two existing trials cannot consume the final group transfer twice or reset their trial clocks', async () => {
+      const members = [await create('transfer-group-one@example.invalid'), await create('transfer-group-two@example.invalid')];
+      for (const member of members) await activate(member);
+      const hash = '4'.repeat(64), group = next();
+      await call(`select public.admin_create_editorlm_trial_group('Transfer group','${hash}','${privatePlan}',now()+interval '1 day',1,'${group}','Requested transfer group')`);
+      const offers = await Promise.all(members.map(member => preview(member, hash)));
+      const operations = members.map((member, i) => `select editorlm_web.transfer_trial('${member}',${quote(users.get(member))},'${next()}',
+        'group','${hash}','${privatePlan}',1,${quote(JSON.stringify(offers[i].current))}::jsonb,'terms-v1','privacy-v1',now()-interval '1 second')`);
+      const results = await Promise.allSettled(operations.map(operation => web(operation)));
+      assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+      assert.match(results.find(result => result.status === 'rejected').reason.message, /trial_group_unavailable/);
+      assert.equal(await sql(`select redemptions from public.editorlm_trial_groups where id='${group}'`), '1');
+      for (let i = 0; i < members.length; i++) {
+        const current = JSON.parse(await asRole('authenticated', members[i], 'select public.get_current_editorlm_plan()'));
+        assert.equal(new Date(current.assignment.ends_at).getTime(), new Date(offers[i].current.ends_at).getTime());
+        assert.equal(await amount(members[i]), '500000');
+      }
+    });
+    await check('changed or expired trial terms reject an old transfer approval without consuming its invitation', async () => {
+      const account = await create('transfer-expiry@example.invalid'); await activate(account);
+      const invitation = next();
+      await call(`select public.admin_create_editorlm_trial_invitation(${quote(users.get(account))},'${privatePlan}',now()+interval '1 day','${invitation}','Requested transfer')`);
+      const offered = await preview(account);
+      const operation = `select editorlm_web.transfer_trial('${account}',${quote(users.get(account))},'${next()}',
+        'invitation',null,'${privatePlan}',1,${quote(JSON.stringify(offered.current))}::jsonb,'terms-v1','privacy-v1',now()-interval '1 second')`;
+      await call(`select public.admin_extend_editorlm_trial('${offered.current.assignment_id}',${quote(offered.current.ends_at)}::timestamptz,
+        ${quote(offered.current.ends_at)}::timestamptz+interval '1 day','${next()}','Separate approved extension')`);
+      await assert.rejects(web(operation), /trial_transfer_conflict/);
+      assert.equal(await sql(`select redeemed_at is null from public.editorlm_trial_invitations where id='${invitation}'`), 't');
+      await sql(`update public.editorlm_plan_assignments set starts_at=now()-interval '2 days',ends_at=now()-interval '1 day'
+        where id='${offered.current.assignment_id}'`);
+      assert.equal((await preview(account)).state, 'existing_account');
+      await assert.rejects(web(operation), /trial_transfer_conflict/);
+      assert.equal(await sql(`select plan_id from public.editorlm_plan_assignments where account_id='${account}'`), plan);
+      assert.equal(await sql(`select count(*) from editorlm_private.trial_transfers where account_id='${account}'`), '0');
+    });
+    await check('transfer receipt failure rolls back rights and offer consumption together', async () => {
+      const account = await create('transfer-rollback@example.invalid'); await activate(account);
+      const invitation = next();
+      await call(`select public.admin_create_editorlm_trial_invitation(${quote(users.get(account))},'${privatePlan}',now()+interval '1 day','${invitation}','Requested transfer')`);
+      const offered = await preview(account), action = next(), accepted = await sql("select now()-interval '1 second'");
+      const operation = `select editorlm_web.transfer_trial('${account}',${quote(users.get(account))},'${action}',
+        'invitation',null,'${privatePlan}',1,${quote(JSON.stringify(offered.current))}::jsonb,'terms-v1','privacy-v1',${quote(accepted)}::timestamptz)`;
+      await sql(`create function public.fail_transfer_fixture() returns trigger language plpgsql as $$ begin
+        if new.account_id='${account}' then raise exception 'transfer_fixture_failure'; end if; return new; end $$;
+        create trigger fail_transfer_fixture before insert on editorlm_private.trial_transfers for each row execute function public.fail_transfer_fixture()`);
+      try { await assert.rejects(web(operation), /transfer_fixture_failure/); }
+      finally { await sql('drop trigger fail_transfer_fixture on editorlm_private.trial_transfers; drop function public.fail_transfer_fixture()'); }
+      assert.equal(await sql(`select plan_id from public.editorlm_plan_assignments where account_id='${account}'`), plan);
+      assert.equal(await sql(`select redeemed_at is null from public.editorlm_trial_invitations where id='${invitation}'`), 't');
+      assert.equal(await amount(account), '500000');
+      assert.equal(JSON.parse(await web(operation)).state, 'trial_transferred');
+      assert.equal(await worker('select count(*) from public.reconcile_editorlm_credit()'), '0');
+    });
     await check('account deletion retains the email HMAC for one year; repeats do not reset retention or consume a grant', async () => {
       await asRole('authenticated', first, `select public.request_editorlm_account_closure('${next()}','credit-cancellation-v1',true,500000)`);
       const retained = await sql(`select retention_until from editorlm_private.trial_redemptions where account_id='${first}'`);

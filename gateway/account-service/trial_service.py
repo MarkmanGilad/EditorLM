@@ -14,7 +14,7 @@ from trial_identity import TrialFault, TrialIdentity, group_code_hash, normalize
 
 TRIAL_ERRORS = {"account_unverified", "account_inactive", "trial_signup_closed", "trial_terms_required",
                 "trial_choice_required", "trial_group_unavailable", "trial_invitation_unavailable", "trial_offer_unavailable", "plan_unavailable",
-                "plan_revision_conflict", "trial_identity_unavailable", "trial_identity_key_changed", "trial_identity_key_missing"}
+                "plan_revision_conflict", "trial_transfer_conflict", "trial_identity_unavailable", "trial_identity_key_changed", "trial_identity_key_missing"}
 
 
 def _uuid(value):
@@ -40,6 +40,20 @@ def _offer(value):
     _uuid(value.get("plan_id")); _version(value.get("name"))
     if value.get("offer_id") is not None:
         _uuid(value["offer_id"])
+    return value
+
+
+def _transfer_context(value):
+    if (not isinstance(value, dict) or type(value.get("revision")) is not int or value["revision"] < 1
+            or type(value.get("transfer_sequence")) is not int or value["transfer_sequence"] < 0
+            or not isinstance(value.get("capability_ids"), list)
+            or len(value["capability_ids"]) > 100
+            or any(not isinstance(cap, str) or len(cap) > 120 for cap in value["capability_ids"])):
+        raise ValueError()
+    _uuid(value.get("assignment_id")); _uuid(value.get("plan_id")); _version(value.get("name"))
+    start, end = (datetime.fromisoformat(value[key].replace("Z", "+00:00")) for key in ("starts_at", "ends_at"))
+    if start.tzinfo is None or end.tzinfo is None or end <= start:
+        raise ValueError()
     return value
 
 
@@ -91,15 +105,40 @@ class TrialService:
         if result.get("state") == "existing_account":
             return {"state": "existing_account"}
         try:
-            if (result.get("state") != "trial_available" or not isinstance(result.get("offers"), list)
+            if (result.get("state") not in {"trial_available", "trial_transfer_available"} or not isinstance(result.get("offers"), list)
                     or not 1 <= len(result["offers"]) <= 2 or type(result.get("choice_required")) is not bool
                     or result["choice_required"] != (len(result["offers"]) > 1)):
                 raise ValueError()
             for offer in result["offers"]:
                 _offer(offer)
+            if result["state"] == "trial_transfer_available":
+                _transfer_context(result.get("current"))
+                if any(offer["selection"] == "default" for offer in result["offers"]):
+                    raise ValueError()
             _version(result.get("terms_version")); _version(result.get("privacy_version"))
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError, AttributeError):
             raise TrialFault() from None
+        return result
+
+    def transfer(self, access_token, *, action_id, offer, current, terms_version, privacy_version, accepted_at, group_code=None):
+        user = self._user(access_token)
+        try:
+            _uuid(action_id); _offer(offer); _transfer_context(current)
+            _version(terms_version); _version(privacy_version)
+            if offer["selection"] not in {"invitation", "group"} or not isinstance(accepted_at, datetime) or accepted_at.tzinfo is None:
+                raise ValueError()
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise TrialFault("trial_terms_required") from None
+        # No eligibility secret or new grant: only a still-current, explicitly
+        # approved trial assignment can change its professional access.
+        result = self._call("select editorlm_web.transfer_trial(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (user["id"], user["email"], action_id, offer["selection"], group_code_hash(group_code), offer["plan_id"],
+             offer["revision"], Jsonb(current), terms_version, privacy_version, accepted_at.astimezone(timezone.utc)))
+        if (result.get("state") != "trial_transferred" or type(result.get("tokens")) is not int or result["tokens"] != 0
+            or result.get("assignment_id") != current["assignment_id"] or result.get("plan_id") != offer["plan_id"]
+            or type(result.get("revision")) is not int or result.get("revision") != offer["revision"] or result.get("starts_at") != current["starts_at"]
+            or result.get("ends_at") != current["ends_at"]):
+            raise TrialFault()
         return result
 
     def activate(self, access_token, *, action_id, offer, terms_version, privacy_version, accepted_at, group_code=None):

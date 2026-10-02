@@ -33,6 +33,18 @@ create table public.editorlm_trial_activations (
   activated_at timestamptz not null default now(),
   result jsonb not null
 );
+create table editorlm_private.trial_transfers (
+  action_id uuid primary key,
+  account_id uuid not null references public.editorlm_accounts(id) on delete cascade,
+  assignment_id uuid not null references public.editorlm_plan_assignments(id) on delete cascade,
+  request jsonb not null,
+  before_terms jsonb not null,
+  after_terms jsonb not null,
+  accepted_at timestamptz not null,
+  applied_at timestamptz not null default now(),
+  result jsonb not null
+);
+create index trial_transfer_assignment on editorlm_private.trial_transfers(assignment_id);
 create table public.editorlm_trial_invitations (
   id uuid primary key,
   created_at timestamptz not null default now(),
@@ -217,6 +229,87 @@ begin
 end;
 $$;
 
+create function editorlm_private.trial_transfer_context(p_account_id uuid) returns jsonb
+language sql security definer set search_path='' set timezone='UTC' stable as $$
+  select jsonb_build_object('assignment_id',a.id,'plan_id',a.plan_id,'revision',a.plan_revision,
+    'starts_at',a.starts_at,'ends_at',a.ends_at,'name',v.name,'capability_ids',v.capability_ids,
+    'transfer_sequence',(select count(*) from editorlm_private.trial_transfers where assignment_id=a.id))
+  from public.editorlm_plan_assignments a join public.editorlm_plan_versions v
+    on (v.plan_id,v.revision)=(a.plan_id,a.plan_revision)
+  where a.account_id=p_account_id and a.revoked_at is null and a.starts_at<=now() and a.ends_at>now() and v.kind='trial'
+    and not exists(select 1 from public.editorlm_plan_assignments other where other.account_id=a.account_id
+      and other.id<>a.id and other.revoked_at is null and other.ends_at>now());
+$$;
+
+create function editorlm_private.preview_trial_transfer(p_account_id uuid,p_email text,p_group_hash text,p_general boolean) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare current_terms jsonb; offers jsonb:='[]'::jsonb; offer jsonb; settings public.embedding_service_config%rowtype;
+begin
+  current_terms:=editorlm_private.trial_transfer_context(p_account_id);
+  select * into settings from public.embedding_service_config where singleton;
+  if p_general or current_terms is null or not settings.web_trial_mode or not settings.signup_enabled or not settings.grants_enabled then
+    return jsonb_build_object('state','existing_account'); end if;
+  if exists(select 1 from public.editorlm_trial_invitations where email=p_email and revoked_at is null and expires_at>now() and redeemed_by is null) then
+    offer:=editorlm_private.trial_offer(p_email,null,'invitation');
+    if (offer->>'plan_id',offer->>'revision') is distinct from (current_terms->>'plan_id',current_terms->>'revision') then
+      offers:=offers||jsonb_build_array(offer); end if;
+  end if;
+  if p_group_hash is not null then
+    offer:=editorlm_private.trial_offer(p_email,p_group_hash,'group');
+    if (offer->>'plan_id',offer->>'revision') is distinct from (current_terms->>'plan_id',current_terms->>'revision')
+      and not exists(select 1 from jsonb_array_elements(offers) x where x->>'plan_id'=offer->>'plan_id') then
+      offers:=offers||jsonb_build_array(offer); end if;
+  end if;
+  if jsonb_array_length(offers)=0 then return jsonb_build_object('state','existing_account'); end if;
+  return jsonb_build_object('state','trial_transfer_available','current',current_terms,'offers',offers,
+    'terms_version',settings.trial_terms_version,'privacy_version',settings.trial_privacy_version,
+    'choice_required',jsonb_array_length(offers)>1);
+end;
+$$;
+
+create function editorlm_web.transfer_trial(p_account_id uuid,p_verified_email text,p_action_id uuid,p_selection text,
+  p_group_hash text,p_plan_id uuid,p_plan_revision integer,p_expected jsonb,p_terms_version text,p_privacy_version text,p_accepted_at timestamptz)
+returns jsonb language plpgsql security definer set search_path='' set timezone='UTC' as $$
+declare settings public.embedding_service_config%rowtype; email text; previous editorlm_private.trial_transfers%rowtype;
+  current_terms jsonb; offer jsonb; result jsonb; request jsonb;
+begin
+  select * into settings from public.embedding_service_config where singleton for update;
+  email:=editorlm_private.verified_trial_account(p_account_id,p_verified_email);
+  if p_action_id is null then raise exception 'trial_terms_required'; end if;
+  request:=jsonb_build_array(p_selection,p_group_hash,p_plan_id,p_plan_revision,p_expected,p_terms_version,p_privacy_version,p_accepted_at);
+  select * into previous from editorlm_private.trial_transfers where action_id=p_action_id;
+  if found then
+    if previous.account_id<>p_account_id or previous.request<>request then raise exception 'trial_transfer_conflict'; end if;
+    return previous.result;
+  end if;
+  if not settings.web_trial_mode or not settings.signup_enabled or not settings.grants_enabled then raise exception 'trial_signup_closed'; end if;
+  if p_selection is null or p_selection not in ('invitation','group') or p_terms_version is null or p_privacy_version is null
+    or p_terms_version is distinct from settings.trial_terms_version or p_privacy_version is distinct from settings.trial_privacy_version
+    or p_accepted_at is null or not isfinite(p_accepted_at) or p_accepted_at>now() or p_accepted_at<now()-interval '15 minutes'
+    then raise exception 'trial_terms_required'; end if;
+  if not exists(select 1 from public.editorlm_accounts where id=p_account_id and status='active') then raise exception 'account_inactive'; end if;
+  current_terms:=editorlm_private.trial_transfer_context(p_account_id);
+  if current_terms is null or current_terms is distinct from p_expected then raise exception 'trial_transfer_conflict'; end if;
+  offer:=editorlm_private.trial_offer(email,p_group_hash,p_selection);
+  if p_plan_id is distinct from (offer->>'plan_id')::uuid or p_plan_revision is distinct from (offer->>'revision')::integer
+    then raise exception 'plan_revision_conflict'; end if;
+  if (offer->>'plan_id',offer->>'revision') is not distinct from (current_terms->>'plan_id',current_terms->>'revision')
+    then raise exception 'trial_transfer_conflict'; end if;
+  -- Update rights under the original trial clock and allocation identity. The
+  -- immutable versions and this consent receipt retain both sets of terms.
+  update public.editorlm_plan_assignments set plan_id=p_plan_id,plan_revision=p_plan_revision
+    where id=(current_terms->>'assignment_id')::uuid;
+  perform editorlm_private.sync_plan_capabilities(p_account_id);
+  if p_selection='invitation' then update public.editorlm_trial_invitations set redeemed_by=p_account_id,redeemed_at=now() where id=(offer->>'offer_id')::uuid;
+  else update public.editorlm_trial_groups set redemptions=redemptions+1 where id=(offer->>'offer_id')::uuid; end if;
+  result:=jsonb_build_object('state','trial_transferred','assignment_id',current_terms->>'assignment_id','plan_id',p_plan_id,
+    'revision',p_plan_revision,'starts_at',current_terms->>'starts_at','ends_at',current_terms->>'ends_at','tokens',0);
+  insert into editorlm_private.trial_transfers(action_id,account_id,assignment_id,request,before_terms,after_terms,accepted_at,result)
+    values(p_action_id,p_account_id,(current_terms->>'assignment_id')::uuid,request,current_terms,offer,p_accepted_at,result);
+  return result;
+end;
+$$;
+
 create function editorlm_web.preview_trial(p_account_id uuid,p_verified_email text,p_group_hash text default null,p_general boolean default false) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare v_email text; settings public.embedding_service_config%rowtype; invitation_id uuid; invitation_plan uuid; group_plan uuid;
@@ -224,10 +317,10 @@ declare v_email text; settings public.embedding_service_config%rowtype; invitati
 begin
   select * into settings from public.embedding_service_config where singleton for share;
   v_email:=editorlm_private.verified_trial_account(p_account_id,p_verified_email);
-  if exists(select 1 from public.editorlm_accounts where id=p_account_id and status='active') then
-    return jsonb_build_object('state','existing_account'); end if;
-  if not settings.web_trial_mode or not settings.signup_enabled or not settings.grants_enabled then raise exception 'trial_signup_closed'; end if;
   if p_general is null or (p_general and p_group_hash is not null) then raise exception 'trial_choice_required'; end if;
+  if exists(select 1 from public.editorlm_accounts where id=p_account_id and status='active') then
+    return editorlm_private.preview_trial_transfer(p_account_id,v_email,p_group_hash,p_general); end if;
+  if not settings.web_trial_mode or not settings.signup_enabled or not settings.grants_enabled then raise exception 'trial_signup_closed'; end if;
   if p_general then
     return jsonb_build_object('state','trial_available','offers',jsonb_build_array(editorlm_private.trial_offer(v_email,null,'default')),
       'terms_version',settings.trial_terms_version,'privacy_version',settings.trial_privacy_version,'choice_required',false);
@@ -382,7 +475,7 @@ alter table public.editorlm_trial_activations enable row level security;
 alter table public.editorlm_trial_invitations enable row level security;
 alter table public.editorlm_trial_groups enable row level security;
 revoke all on public.editorlm_trial_activations,public.editorlm_trial_invitations,public.editorlm_trial_groups,
-  editorlm_private.trial_identity_keys,editorlm_private.trial_redemptions,editorlm_private.trial_identities
+  editorlm_private.trial_identity_keys,editorlm_private.trial_redemptions,editorlm_private.trial_identities,editorlm_private.trial_transfers
   from public,anon,authenticated,service_role,editorlm_account_web;
 revoke all on all functions in schema editorlm_private from public,anon,authenticated,service_role,editorlm_account_web;
 revoke all on function editorlm_web.preview_trial(uuid,text,text,boolean),editorlm_web.report_trial_identity_failure(text),
@@ -390,6 +483,9 @@ revoke all on function editorlm_web.preview_trial(uuid,text,text,boolean),editor
   from public,anon,authenticated,service_role,editorlm_account_web;
 grant execute on function editorlm_web.preview_trial(uuid,text,text,boolean),editorlm_web.report_trial_identity_failure(text),
   editorlm_web.activate_trial(uuid,text,uuid,text,text,uuid,integer,text,text,timestamptz,jsonb,text) to editorlm_account_web;
+revoke all on function editorlm_web.transfer_trial(uuid,text,uuid,text,text,uuid,integer,jsonb,text,text,timestamptz)
+  from public,anon,authenticated,service_role,editorlm_account_web;
+grant execute on function editorlm_web.transfer_trial(uuid,text,uuid,text,text,uuid,integer,jsonb,text,text,timestamptz) to editorlm_account_web;
 revoke all on function public.admin_get_editorlm_trial_offers(timestamptz,uuid,integer) from public,anon,authenticated,service_role,editorlm_account_web;
 grant execute on function public.admin_get_editorlm_trial_offers(timestamptz,uuid,integer) to authenticated;
 revoke all on function public.admin_enable_editorlm_web_trials(text,text,uuid,text),

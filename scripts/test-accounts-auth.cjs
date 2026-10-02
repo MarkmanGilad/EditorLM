@@ -736,7 +736,7 @@ async function main() {
     const trial = await (await page('/register/trial', browserCookie)).text();
     assert.ok(trial.includes('500,000'));
     assert.ok(trial.includes('https://editorlm.com/terms/v1'));
-    const consent = { csrf: trial.match(/name="csrf" value="([^"]+)"/)[1], selection: 'default', consent: 'yes' };
+    const consent = { csrf: trial.match(/name="csrf" value="([^"]+)"/)[1], review_id: trial.match(/name="review_id" value="([^"]+)"/)[1], selection: 'default', consent: 'yes' };
     const activations = await Promise.all([form('/register/trial', browserCookie, consent), form('/register/trial', browserCookie, consent)]);
     assert.deepEqual(activations.map(value => value.status), [303, 303]);
     assert.equal(await sql(`select count(*)||':'||sum(delta_tokens) from public.credit_ledger where account_id='${userId}'`), '1:500000');
@@ -748,6 +748,34 @@ async function main() {
       body: JSON.stringify({ email, state: randomBytes(32).toString('hex'), challenge: pkce().challenge }) });
     assert.equal(old.status, 410);
     assert.equal(mail.length, previous + 1);
+  });
+  await check('verified website owner explicitly approves one trial transfer without new credit or a restarted period', async () => {
+    const operator = await sql("select id from auth.users where email='trial-operator@example.invalid'");
+    const track = randomUUID(), target = randomUUID();
+    const old = JSON.parse(await sql(`select to_jsonb(a) from public.editorlm_plan_assignments a where account_id='${standaloneUserId}'`));
+    const balance = await sql(`select allowance_tokens from public.embedding_entitlements where account_id='${standaloneUserId}'`);
+    await sql(`begin; set local role authenticated; set local "request.jwt.claims"='${JSON.stringify({ sub: operator, role: 'authenticated', aal: 'aal2' })}';
+      select public.admin_put_editorlm_track('${track}','Transfer fixture',false,true,0,'${randomUUID()}','fixture');
+      select public.admin_put_editorlm_plan('${target}','${track}','Medical transfer','trial',900000,'month',2,array['medical.il-disability'],false,true,0,'${randomUUID()}','fixture');
+      select public.admin_create_editorlm_trial_invitation('standalone-website@example.invalid','${target}',now()+interval '1 day','${randomUUID()}','Requested transfer'); commit;
+      update editorlm_web.records set expires_at=now()-interval '1 second' where purpose='website_trial' and account_id='${standaloneUserId}'`);
+    const page = () => fetch(accountWebBase + '/register/trial', { headers: { cookie: standaloneBrowserCookie }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    const response = await page(); assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.ok(html.includes('אישור שינוי התוכנית') && html.includes('לא ניתן מענק נוסף') && html.includes('Medical transfer'));
+    const fields = { csrf: html.match(/name="csrf" value="([^"]+)"/)[1], review_id: html.match(/name="review_id" value="([^"]+)"/)[1], selection: 'invitation', consent: 'yes' };
+    const submit = values => fetch(accountWebBase + '/register/trial', { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
+      headers: { origin, cookie: standaloneBrowserCookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(values) });
+    assert.equal((await submit({ ...fields, consent: 'no' })).status, 503);
+    assert.equal(await sql(`select plan_id from public.editorlm_plan_assignments where account_id='${standaloneUserId}'`), old.plan_id);
+    const moved = await Promise.all([submit(fields), submit(fields)]);
+    assert.deepEqual(moved.map(result => result.status), [303, 303]);
+    const current = JSON.parse(await sql(`select to_jsonb(a) from public.editorlm_plan_assignments a where account_id='${standaloneUserId}'`));
+    assert.equal(current.plan_id, target);
+    assert.equal(current.id, old.id); assert.equal(current.starts_at, old.starts_at); assert.equal(current.ends_at, old.ends_at);
+    assert.equal(await sql(`select allowance_tokens from public.embedding_entitlements where account_id='${standaloneUserId}'`), balance);
+    assert.equal(await sql(`select count(*) from editorlm_private.trial_transfers where account_id='${standaloneUserId}'`), '1');
+    assert.ok((await (await page()).text()).includes('התוכנית שונתה'));
   });
   await check('browser-approved desktop PKCE redeems once, refreshes independently and survives browser logout', async () => {
     const proof = pkce(), state = randomBytes(32).toString('hex');

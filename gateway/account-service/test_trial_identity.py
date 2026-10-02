@@ -92,6 +92,24 @@ class TrialServiceTests(unittest.TestCase):
         self.assertIn("report_trial_identity_failure", self.calls[1][0])
         self.assertEqual(self.calls[1][1], ("trial_identity_unavailable",))
 
+    def test_transfer_preserves_dates_and_never_requires_or_forwards_eligibility_keys(self):
+        from test_website_signin import CURRENT, OFFER
+        offer = {**OFFER, "selection": "invitation"}
+        service = TrialService(self.store, self.provider, None)
+        self.result = {"state": "trial_transfer_available", "current": CURRENT, "offers": [offer], "choice_required": False,
+                       "terms_version": "terms-1", "privacy_version": "privacy-1"}
+        self.assertEqual(service.preview("access")["current"], CURRENT)
+        self.result = {"state": "trial_transferred", "assignment_id": CURRENT["assignment_id"], "plan_id": offer["plan_id"],
+                       "revision": 1, "starts_at": CURRENT["starts_at"], "ends_at": CURRENT["ends_at"], "tokens": 0}
+        approval = {**self.approval, "offer": offer, "current": CURRENT}
+        self.assertEqual(service.transfer("access", **approval)["tokens"], 0)
+        self.assertIn("editorlm_web.transfer_trial", self.calls[-1][0])
+        self.assertEqual(self.calls[-1][1][7].obj, CURRENT)
+        self.assertNotIn("digest", repr(self.calls))
+        self.result = {**self.result, "tokens": 1}
+        with self.assertRaises(TrialFault):
+            service.transfer("access", **approval)
+
     def test_invalid_terms_or_offer_never_reaches_database(self):
         for change in [{"terms_version": None}, {"accepted_at": datetime.now()}, {"offer": {}},
                        {"offer": {**self.approval["offer"], "revision": True}}]:
