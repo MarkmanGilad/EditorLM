@@ -87,7 +87,7 @@ async function main() {
       await require('./test-billing-schema.cjs').testBillingSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
       await require('./test-billing-plans.cjs').testBillingPlans({ sql, asRole, check });
       await require('./test-free-allocations.cjs').testFreeAllocations({ sql, asRole, check });
-      await require('./test-trial-activation.cjs').testTrialActivation({ sql, asRole, check });
+      await require('./test-trial-activation.cjs').testTrialActivation({ sql, asRole, check, database, postgresTool, pgDump, pgRestore });
       await require('./test-trial-access-requests.cjs').testTrialAccessRequests({ sql, asRole, check });
       process.stdout.write(`PASS ${assertions} focused billing checks on disposable localhost databases.\n`);
       return;
@@ -1130,7 +1130,7 @@ async function main() {
     await require('./test-billing-schema.cjs').testBillingSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
     await require('./test-billing-plans.cjs').testBillingPlans({ sql, asRole, check });
     await require('./test-free-allocations.cjs').testFreeAllocations({ sql, asRole, check });
-    await require('./test-trial-activation.cjs').testTrialActivation({ sql, asRole, check });
+    await require('./test-trial-activation.cjs').testTrialActivation({ sql, asRole, check, database, postgresTool, pgDump, pgRestore });
     await require('./test-trial-access-requests.cjs').testTrialAccessRequests({ sql, asRole, check });
     process.stdout.write(`PASS ${assertions} real PostgreSQL billing checks, including concurrent sessions and backup/restore.\n`);
   } finally {

@@ -781,3 +781,7 @@ Current manual acceptance additions: `test/prepare06BehaviorAcceptance.cjs`, `te
 New implementation files: src/integrations/copilotMcpProvider.ts and src/project/agentConnectionNotice.ts. Focused coverage is in test/copilotMcpProvider.test.ts, test/copilotSetup.test.ts and test/copilotSharedAssets.test.ts. Docs/Copilot/04_Add_Copilot_Provider.sql is a separately approved operator action, not an automatic migration.
 
 [Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).
+
+### Populated trial recovery verification
+
+`scripts/test-trial-recovery.cjs` is invoked by the trial fixture in both account database runners. It restores populated plan, allocation, consent, offer and identity records, verifies unchanged activation receipts and permissions, and exercises repeat-trial prevention using separately supplied synthetic keys. It creates and removes only disposable localhost recovery data.

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { createHmac } = require('node:crypto');
 
-async function testTrialActivation({ sql, asRole, check }) {
+async function testTrialActivation({ sql, asRole, check, database, postgresTool, pgDump, pgRestore }) {
   const id = n => `bb000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
   let number = 100;
   const next = () => id(number++);
@@ -384,6 +384,12 @@ async function testTrialActivation({ sql, asRole, check }) {
       assert.equal((await policy('invited@blocked-website.invalid')).send_allowed, true);
       assert.equal((await policy('new@blocked-website.invalid')).send_allowed, false);
       await assert.rejects(policy('Invalid@Example.invalid'), /sign_in_request_invalid/);
+    });
+    const recoveryAccount = [...users].find(([, email]) => email === 'rotated-trial@example.invalid')[0];
+    await require('./test-trial-recovery.cjs').testTrialRecovery({
+      sql, check, database, postgresTool, pgDump, pgRestore,
+      account: recoveryAccount, email: users.get(recoveryAccount), plan,
+      identityKeys: fullKeys(recoveryAccount),
     });
   } finally {
     // Operator-only fixture teardown; no public operation can undo cutover.

@@ -581,3 +581,7 @@ Owner test reset update, 22 September 2026: the user designated `markman.gilad@g
 The request host contract now includes github-copilot. A locally signed Windows-only provider candidate depends on the existing core; the targeted catalog SQL and normal package-publication SQL are review artifacts, not production changes. Historical migration/reset chains must not be applied. Separate owner approval remains required for production SQL.
 
 [Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).
+
+## Versioned public legal documents
+
+`gateway/account-service/legal_routes.py` exposes only the fixed public file allowlist under `/legal/`, independently of browser sign-in. The bundled bilingual HTML files preserve the owner-approved publication sections, with version and effective date; internal editorial notes stay in `Docs/Billing`. A same-origin stylesheet preserves Hebrew RTL and English LTR under the existing CSP without inline-script/style exceptions. Future amendments require new document versions and paths. `EDITORLM_TRIAL_LEGAL_DOCUMENTS` explicitly binds signup consent to the deployed URLs and versions; adding routes does not enable trials or change this setting automatically.
