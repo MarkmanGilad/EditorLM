@@ -11,6 +11,7 @@ from uuid import UUID
 import httpx
 
 from auth_provider import _token, validate_publishable_key
+from trial_identity import group_code_hash, normalized_email, TrialFault
 
 PLAN_ACTIONS = {
     "track": ("admin_put_editorlm_track", {"id", "name", "public", "active", "expected_revision"}),
@@ -22,8 +23,11 @@ PLAN_ACTIONS = {
     "gift": ("admin_grant_editorlm_capability", {"account_id", "capability_id", "ends_at"}),
     "revoke_gift": ("admin_revoke_editorlm_capability_grant", {"grant_id"}),
     "tokens": ("admin_grant_editorlm_tokens", {"account_id", "tokens", "expires_at"}),
+    "invitation": ("admin_create_editorlm_trial_invitation", {"email", "plan_id", "expires_at"}),
+    "group": ("admin_create_editorlm_trial_group", {"name", "code", "plan_id", "expires_at", "max_redemptions"}),
+    "revoke_offer": ("admin_revoke_editorlm_trial_offer", {"kind", "id", "expected_revision"}),
 }
-PLAN_RPCS = {entry[0] for entry in PLAN_ACTIONS.values()} | {"admin_get_editorlm_plans", "admin_get_editorlm_plan_operation"}
+PLAN_RPCS = {entry[0] for entry in PLAN_ACTIONS.values()} | {"admin_get_editorlm_plans", "admin_get_editorlm_plan_operation", "admin_get_editorlm_trial_offers"}
 
 
 class AccountFault(Exception):
@@ -88,7 +92,8 @@ class AccountGateway:
                                "invalid_credit_operation", "credit_operation_conflict", "credit_cancellation_confirmation_required",
                                "closure_balance_changed", "deletion_confirmation_required", "user_closure_required", "auth_cleanup_pending",
                                "invalid_plan", "invalid_plan_capabilities", "plan_revision_conflict", "plan_unavailable", "track_unavailable",
-                               "plan_assignment_exists", "paid_plan_not_enabled", "default_trial_plan_required", "invalid_free_allocation"}
+                               "plan_assignment_exists", "paid_plan_not_enabled", "default_trial_plan_required", "invalid_free_allocation",
+                               "invalid_trial_invitation", "trial_invitation_exists", "invalid_trial_group", "invalid_trial_offer", "expiring_grant_required"}
                     message = values.get("message") if isinstance(values, dict) else None
                     raise AccountFault(message if message in allowed else "account_service_unavailable")
                 return values
@@ -183,12 +188,23 @@ class AccountGateway:
             raise AccountFault("invalid_admin_action")
         values = {}
         for key, value in data.items():
-            if key in {"id", "track_id", "plan_id", "account_id", "assignment_id", "grant_id"}:
+            if key in {"code", "email"}:
+                try:
+                    value = group_code_hash(value) if key == "code" else normalized_email(value)
+                    if value is None:
+                        raise TrialFault()
+                except TrialFault:
+                    raise AccountFault("invalid_trial_group" if key == "code" else "invalid_trial_invitation") from None
+                if key == "code":
+                    key = "code_hash"
+            elif key in {"id", "track_id", "plan_id", "account_id", "assignment_id", "grant_id"}:
                 value = identifier(value)
             elif key in {"expected_end", "new_end", "ends_at", "expires_at"}:
                 value = timestamp(value)
-            elif key in {"tokens", "duration_count", "expected_revision"}:
+            elif key in {"tokens", "duration_count", "expected_revision", "max_redemptions"}:
                 value = integer(value, minimum=1 if key == "duration_count" else 0)
+                if key == "max_redemptions" and not 1 <= value <= 100000:
+                    raise AccountFault("invalid_trial_group")
             elif key in {"active", "public", "enabled"}:
                 if type(value) is not bool:
                     raise AccountFault("invalid_plan")
@@ -204,6 +220,12 @@ class AccountGateway:
         result = self._rpc(PLAN_ACTIONS[action][0], token, values)
         if not isinstance(result, dict):
             raise AccountFault("account_response_invalid")
+        if action in {"group", "invitation"}:
+            if (result.get("group_id" if action == "group" else "invitation_id") != values["p_action_id"]
+                or result.get("plan_id") != values["p_plan_id"]
+                or datetime.fromisoformat(timestamp(result.get("expires_at")).replace("Z", "+00:00")) != datetime.fromisoformat(values["p_expires_at"].replace("Z", "+00:00"))
+                or action == "group" and result.get("max_redemptions") != values["p_max_redemptions"]):
+                raise AccountFault("account_response_invalid")
         return result
 
     def admin_plan_operation(self, token, action_id):
@@ -246,6 +268,35 @@ class AccountGateway:
                 identifier(lot.get("id")); timestamp(lot.get("expires_at"))
                 for key in ("tokens", "used_tokens", "reserved_tokens", "available_tokens"):
                     integer(lot.get(key))
+        return result
+
+    def admin_trial_offers(self, token, before_at=None, before_id=None):
+        if (before_at is None) != (before_id is None):
+            raise AccountFault("request_not_allowed")
+        previous = None
+        if before_at is not None:
+            before_at, before_id = timestamp(before_at), identifier(before_id)
+            previous = (datetime.fromisoformat(before_at.replace("Z", "+00:00")), before_id)
+        rows = self._rpc("admin_get_editorlm_trial_offers", token, {"p_before_at": before_at, "p_before_id": before_id, "p_limit": 25})
+        if not isinstance(rows, list) or len(rows) > 25:
+            raise AccountFault("account_response_invalid")
+        result = []
+        for row in rows:
+            if (not isinstance(row, dict) or row.get("kind") not in {"invitation", "group"} or type(row.get("revoked")) is not bool
+                or any(not isinstance(row.get(k), str) or not 1 <= len(row[k]) <= limit for k, limit in (("name", 254), ("plan_name", 120)))):
+                raise AccountFault("account_response_invalid")
+            row_id, created = identifier(row.get("id")), timestamp(row.get("created_at"))
+            key = (datetime.fromisoformat(created.replace("Z", "+00:00")), row_id)
+            if previous is not None and key >= previous:
+                raise AccountFault("account_response_invalid")
+            previous = key
+            used, maximum = integer(row.get("redemptions")), integer(row.get("max_redemptions"), minimum=1)
+            if maximum > 100000 or used > maximum:
+                raise AccountFault("account_response_invalid")
+            result.append({"id": row_id, "kind": row["kind"], "created_at": created, "name": row["name"], "plan_name": row["plan_name"],
+                           "plan_id": identifier(row.get("plan_id")), "expires_at": timestamp(row.get("expires_at")),
+                           "revision": integer(row.get("revision"), minimum=1), "revoked": row["revoked"],
+                           "redemptions": used, "max_redemptions": maximum})
         return result
 
     def history(self, token, before=None):

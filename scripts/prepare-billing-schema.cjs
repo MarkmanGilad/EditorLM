@@ -12,6 +12,7 @@ const EXPIRY_GATE = '  perform editorlm_private.expire_free_allocations(p_accoun
 const ALLOCATION_GATE = '  if not editorlm_private.free_allocation_dispatch_allowed(p_account_id,p_request_id,p_attempt_id) then return false; end if;\n';
 const REQUEST_ADDITIONS = [RESERVE_GATE, DISPATCH_GATE, EXPIRY_GATE, ALLOCATION_GATE];
 const AUTH_TRIAL_GATE = '  if settings.web_trial_mode then return new; end if;\n';
+const LEGACY_GRANT_GATE = "  perform 1 from public.embedding_service_config where singleton for share;\n  if p_delta_tokens>0 and exists(select 1 from public.embedding_service_config where singleton and web_trial_mode)\n    and not exists(select 1 from public.credit_ledger where operation_key='admin:'||p_action_id::text)\n    then raise exception 'expiring_grant_required'; end if;\n";
 const BILLING_MODULES = ['009_plans.sql', '010_free_allocations.sql', '011_trial_activation.sql', '012_website_signin.sql'];
 function sqlFunction(source, name) {
   const marker = `create function ${name}(`;
@@ -33,9 +34,11 @@ async function billingPayload(root = path.resolve(__dirname, '..')) {
   const managed = await read(path.join(directory, '004_managed_access.sql'));
   const accounts = await read(path.join(directory, '001_accounts.sql'));
   if (accounts.split(AUTH_TRIAL_GATE).length !== 2) throw Error('billing_auth_gate_changed');
+  if (accounts.split(LEGACY_GRANT_GATE).length !== 2) throw Error('billing_grant_gate_changed');
   const originals = [
     { name: 'public.get_current_editorlm_account', body: sqlFunction(accounts, 'public.get_current_editorlm_account').body },
     { name: 'public.create_editorlm_account_for_user', body: sqlFunction(accounts.replace(AUTH_TRIAL_GATE, ''), 'public.create_editorlm_account_for_user').body },
+    { name: 'public.admin_adjust_editorlm_credit', body: sqlFunction(accounts.replace(LEGACY_GRANT_GATE, ''), 'public.admin_adjust_editorlm_credit').body },
     ...['editorlm_private.managed_access_allowed', 'public.authorize_capability_transport_request',
       'public.authorize_capability_request', 'public.list_capability_releases',
       'public.provision_editorlm_capability_entitlements', 'public.provision_new_editorlm_capability']
@@ -46,6 +49,7 @@ async function billingPayload(root = path.resolve(__dirname, '..')) {
   const replacements = ['public.reserve_embedding_request', 'public.begin_embedding_dispatch']
     .map(name => sqlFunction(requests, name).definition.replace('create function ', 'create or replace function '));
   replacements.push(sqlFunction(accounts, 'public.create_editorlm_account_for_user').definition.replace('create function ', 'create or replace function '));
+  replacements.push(sqlFunction(accounts, 'public.admin_adjust_editorlm_credit').definition.replace('create function ', 'create or replace function '));
   const body = `${module}\n${replacements.join('\n')}\n`;
   return { body, sha256: hash(body), originals };
 }
@@ -126,4 +130,4 @@ if (require.main === module) {
     .catch(error => { process.stderr.write(error.message + '\n'); process.exitCode = 1; });
   }
 }
-module.exports = { billingPayload, prepareBillingSchema, writeBillingSchema, checkBillingSchema, UPDATE_ID, RESERVE_GATE, DISPATCH_GATE, REQUEST_ADDITIONS, BILLING_MODULES, AUTH_TRIAL_GATE };
+module.exports = { billingPayload, prepareBillingSchema, writeBillingSchema, checkBillingSchema, UPDATE_ID, RESERVE_GATE, DISPATCH_GATE, REQUEST_ADDITIONS, BILLING_MODULES, AUTH_TRIAL_GATE, LEGACY_GRANT_GATE };

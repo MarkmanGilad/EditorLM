@@ -201,6 +201,18 @@ class AdminWebTests(unittest.TestCase):
         self.assertEqual(self.client.post("/admin/action", data=self.action(), headers={"origin": "https://evil.invalid"}).status_code, 403)
         self.assertFalse(any(name == "admin_adjust_editorlm_credit" for name, _, _ in self.calls))
 
+    def test_legacy_gift_form_routes_admin_to_expiring_grants(self):
+        self.elevate()
+        page = self.post("/admin/lookup", {"csrf": self.csrf, "query": OTHER})
+        self.assertIn('value="" selected', page.text)
+        self.assertNotIn('value="add_credit"', page.text)
+        self.assertIn('/admin/plans?account=' + OTHER, page.text)
+        self.faults["admin_adjust_editorlm_credit"] = "expiring_grant_required"
+        rejected = self.post("/admin/action", self.action())
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn("New token gifts require an expiry", rejected.text)
+        self.assertNotIn("Change applied", rejected.text)
+
     def test_cleanup_requires_typed_target_and_preserves_confirmation_after_outage(self):
         self.elevate()
         self.target.update(status="deleted", closure_requested=True, auth_cleanup_pending=True)
@@ -276,11 +288,13 @@ class PlanAdminTests(unittest.TestCase):
                         "capability_ids": ["medical.il-disability"], "account": None, "history": [],
                         "default_trial_plan_id": OTHER, "legacy_fallback_enabled": True}
         self.operation_state = "not_confirmed"
+        self.offers = []
         AdminWebTests.setUp(self)
 
     def rpc(self, request):
         name = request.url.path.rsplit("/", 1)[-1]
-        if name not in {"admin_get_editorlm_plans", "admin_put_editorlm_track", "admin_put_editorlm_plan", "admin_get_editorlm_plan_operation", "admin_grant_editorlm_tokens"}:
+        if name not in {"admin_get_editorlm_plans", "admin_put_editorlm_track", "admin_put_editorlm_plan", "admin_get_editorlm_plan_operation", "admin_grant_editorlm_tokens",
+                        "admin_get_editorlm_trial_offers", "admin_create_editorlm_trial_group", "admin_create_editorlm_trial_invitation", "admin_revoke_editorlm_trial_offer"}:
             return AdminWebTests.rpc(self, request)
         args, token = json.loads(request.content), request.headers["authorization"]
         self.calls.append((name, args, token))
@@ -290,6 +304,15 @@ class PlanAdminTests(unittest.TestCase):
             return httpx.Response(400, json={"message": self.faults[name]})
         if name == "admin_get_editorlm_plans":
             return httpx.Response(200, json=self.catalog)
+        if name == "admin_get_editorlm_trial_offers":
+            return httpx.Response(200, json=self.offers)
+        if name in {"admin_create_editorlm_trial_group", "admin_create_editorlm_trial_invitation"}:
+            group = name.endswith("group")
+            return httpx.Response(200, json={"group_id" if group else "invitation_id": args["p_action_id"],
+                "plan_id": args["p_plan_id"], "expires_at": args["p_expires_at"],
+                **({"max_redemptions": args["p_max_redemptions"]} if group else {})})
+        if name == "admin_revoke_editorlm_trial_offer":
+            return httpx.Response(200, json={"offer_id": args["p_id"], "revoked": True, "revision": args["p_expected_revision"] + 1})
         if name == "admin_get_editorlm_plan_operation":
             return httpx.Response(200, json={"state": self.operation_state})
         if name == "admin_grant_editorlm_tokens":
@@ -399,6 +422,81 @@ class PlanAdminTests(unittest.TestCase):
         preview = self.post("/admin/plans/preview", self.draft_track())
         self.assertIn("סיבה", preview.text)
         self.assertIn("אישור השינוי", preview.text)
+
+    def test_group_code_is_random_shown_after_commit_and_sent_to_sql_only_as_hash(self):
+        from trial_identity import group_code_hash
+        self.assertEqual(self.client.get("/admin/offers").status_code, 403)
+        self.elevate()
+        page = self.client.get("/admin/offers")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Create group code", page.text)
+        self.assertIn("Trial &lt;unsafe&gt;", page.text)
+        draft = {"csrf": self.csrf, "action": "group", "action_id": str(uuid4()), "reason": "Invite researchers",
+                 "name": "Group <unsafe>", "plan_id": OTHER, "expires_at": "2027-01-01T12:00:00Z", "max_redemptions": "10"}
+        self.assertEqual(self.post("/admin/plans/preview", {**draft, "code": "a" * 43}).status_code, 403)
+        preview = self.post("/admin/plans/preview", draft)
+        self.assertEqual(preview.status_code, 200)
+        fields = self.confirmed(preview)
+        payload = json.loads(fields["payload"])
+        self.assertRegex(payload["code"], r"^[A-Za-z0-9_-]{43}$")
+        self.assertFalse(any(name == "admin_create_editorlm_trial_group" for name, _, _ in self.calls))
+        created = self.post("/admin/plans/apply", fields)
+        self.assertEqual(created.status_code, 200)
+        self.assertIn(payload["code"], created.text)
+        self.assertIn("group=" + payload["code"], created.text)
+        self.assertIn("Group &lt;unsafe&gt;", created.text)
+        args = next(args for name, args, _ in self.calls if name == "admin_create_editorlm_trial_group")
+        self.assertNotIn(payload["code"], json.dumps(args))
+        self.assertEqual(args["p_code_hash"], group_code_hash(payload["code"]))
+        self.assertEqual(args["p_action_id"], fields["action_id"])
+        self.assertEqual(args["p_max_redemptions"], 10)
+
+    def test_offer_list_requires_mfa_and_rejects_duplicate_or_partial_cursors(self):
+        self.admin = True
+        self.assertEqual(self.client.get("/admin/offers").headers["location"], "/admin/mfa")
+        self.elevate()
+        self.assertEqual(self.client.get("/admin/offers?before_id=" + USER + "&before_id=" + OTHER).status_code, 403)
+        for query in ["?before_id=" + USER, "?before_at=bad&before_id=" + USER,
+                      "?before_at=2026-10-01T12:00:00Z&before_id=bad"]:
+            self.assertEqual(self.client.get("/admin/offers" + query).status_code, 403)
+        self.assertFalse(any(name == "admin_get_editorlm_trial_offers" for name, _, _ in self.calls))
+
+    def test_uncertain_group_creation_retains_code_and_action_for_safe_retry(self):
+        self.elevate()
+        draft = {"csrf": self.csrf, "action": "group", "action_id": str(uuid4()), "reason": "Requested group",
+                 "name": "Group", "plan_id": OTHER, "expires_at": "2027-01-01T12:00:00Z", "max_redemptions": "5"}
+        fields = self.confirmed(self.post("/admin/plans/preview", draft))
+        self.faults["admin_create_editorlm_trial_group"] = "unknown-private-error"
+        failed = self.post("/admin/plans/apply", fields)
+        self.assertEqual(failed.status_code, 503)
+        self.assertNotIn("unknown-private-error", failed.text)
+        self.assertEqual(self.confirmed(failed), fields)
+        del self.faults["admin_create_editorlm_trial_group"]
+        self.assertEqual(self.post("/admin/plans/apply", self.confirmed(failed)).status_code, 200)
+        attempts = [args for name, args, _ in self.calls if name == "admin_create_editorlm_trial_group"]
+        self.assertEqual(attempts[0], attempts[1])
+
+    def test_personal_invitation_normalizes_email_and_revoke_keeps_revision(self):
+        self.elevate()
+        draft = {"csrf": self.csrf, "action": "invitation", "action_id": str(uuid4()), "reason": "Requested invitation",
+                 "email": "Person+Trial@Example.invalid", "plan_id": OTHER, "expires_at": "2027-01-01T12:00:00Z"}
+        fields = self.confirmed(self.post("/admin/plans/preview", draft))
+        created = self.post("/admin/plans/apply", fields)
+        self.assertEqual(created.status_code, 200)
+        self.assertIn("No email was sent", created.text)
+        args = next(args for name, args, _ in self.calls if name == "admin_create_editorlm_trial_invitation")
+        self.assertEqual(args["p_email"], "person+trial@example.invalid")
+        self.offers = [{"kind": "invitation", "id": USER, "created_at": "2026-10-01T12:00:00Z", "name": "person+trial@example.invalid",
+                        "plan_id": OTHER, "plan_name": "Trial", "expires_at": "2027-01-01T12:00:00Z", "revision": 2,
+                        "revoked": False, "redemptions": 0, "max_redemptions": 1}]
+        self.assertIn("Revoke future use", self.client.get("/admin/offers").text)
+        revoke = {"csrf": self.csrf, "action": "revoke_offer", "action_id": str(uuid4()), "reason": "Owner request",
+                  "kind": "invitation", "id": USER, "expected_revision": "2"}
+        confirmed = self.confirmed(self.post("/admin/plans/preview", revoke))
+        response = self.post("/admin/plans/apply", confirmed)
+        self.assertEqual(response.headers["location"], "/admin/offers")
+        args = next(args for name, args, _ in self.calls if name == "admin_revoke_editorlm_trial_offer")
+        self.assertEqual(args["p_expected_revision"], 2)
 
 
 if __name__ == "__main__":

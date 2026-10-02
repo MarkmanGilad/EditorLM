@@ -593,6 +593,45 @@ async function main() {
       assert.equal((await page('/account', cookie)).status, 401);
       expect(await request('/user', { token: desktop.access_token }), 200);
     });
+    await check('offer administration creates random group codes once, lists usage and revokes with real MFA and SQL', async () => {
+      const decode = value => value.replaceAll('&quot;', '"').replaceAll('&#x27;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+      const review = async draft => {
+        const response = await form('/admin/plans/preview', uiAdminCookie, { csrf: uiAdminCsrf, action_id: randomUUID(), reason: 'Synthetic offer setup', ...draft });
+        assert.equal(response.status, 200);
+        return Object.fromEntries(Object.entries(fields(await response.text())).map(([key, value]) => [key, decode(value)]));
+      };
+      const track = randomUUID(), plan = randomUUID();
+      assert.equal((await form('/admin/plans/apply', uiAdminCookie, await review({ action: 'track', id: track, name: 'Offers track', public: 'true', active: 'true', expected_revision: '0' }))).status, 303);
+      assert.equal((await form('/admin/plans/apply', uiAdminCookie, await review({ action: 'plan', id: plan, track_id: track, name: 'Offers trial', kind: 'trial', tokens: '500000',
+        duration_unit: 'month', duration_count: '1', capability_ids: '', public: 'false', active: 'true', expected_revision: '0' }))).status, 303);
+      assert.equal((await page('/admin/offers', usageBrowserCookie)).status, 403);
+      const expires = new Date(Date.now() + 86400000).toISOString();
+      const approved = await review({ action: 'group', name: 'Researchers group', plan_id: plan, expires_at: expires, max_redemptions: '2' });
+      const code = JSON.parse(approved.payload).code;
+      assert.match(code, /^[A-Za-z0-9_-]{43}$/);
+      const created = await Promise.all([form('/admin/plans/apply', uiAdminCookie, approved), form('/admin/plans/apply', uiAdminCookie, approved)]);
+      assert.deepEqual(created.map(value => value.status), [200, 200]);
+      for (const response of created) assert.ok((await response.text()).includes('group=' + code));
+      assert.equal(await sql(`select count(*) from public.editorlm_trial_groups where id='${approved.action_id}'`), '1');
+      const expectedHash = createHash('sha256').update('editorlm-trial-group-v1\0' + code).digest('hex');
+      assert.equal(await sql(`select code_hash from public.editorlm_trial_groups where id='${approved.action_id}'`), expectedHash);
+      assert.equal(await sql(`select count(*) from public.editorlm_admin_audit where operation_key='billing:${approved.action_id}'`), '1');
+      const list = await page('/admin/offers', uiAdminCookie);
+      assert.equal(list.status, 200);
+      const inventory = await list.text();
+      assert.ok(inventory.includes('Researchers group'));
+      assert.ok(!inventory.includes(code) && !inventory.includes(expectedHash));
+      const invitation = await review({ action: 'invitation', email: 'Offer.Recipient+Test@Example.invalid', plan_id: plan, expires_at: expires });
+      const invited = await form('/admin/plans/apply', uiAdminCookie, invitation);
+      assert.equal(invited.status, 200);
+      assert.ok((await invited.text()).includes('No email was sent'));
+      assert.equal(await sql(`select email from public.editorlm_trial_invitations where id='${invitation.action_id}'`), 'offer.recipient+test@example.invalid');
+      const revoke = await review({ action: 'revoke_offer', kind: 'group', id: approved.action_id, expected_revision: '1' });
+      assert.equal((await form('/admin/plans/apply', uiAdminCookie, revoke)).status, 303);
+      assert.equal(await sql(`select (revoked_at is not null)::text||':'||revision from public.editorlm_trial_groups where id='${approved.action_id}'`), 'true:2');
+      assert.equal((await form('/admin/plans/apply', uiAdminCookie, revoke)).status, 303);
+      assert.equal(await sql(`select revision from public.editorlm_trial_groups where id='${approved.action_id}'`), '2');
+    });
   });
   await check('browser session can enroll and verify real MFA for admin SQL', async () => {
     const factor = expect(await request('/factors', { token: browser.access_token, method: 'POST', body: { factor_type: 'totp', friendly_name: 'Local contract factor', issuer: 'EditorLM test' } }), 200);

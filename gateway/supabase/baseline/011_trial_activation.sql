@@ -35,6 +35,7 @@ create table public.editorlm_trial_activations (
 );
 create table public.editorlm_trial_invitations (
   id uuid primary key,
+  created_at timestamptz not null default now(),
   email text not null check (email=lower(btrim(email)) and length(email) between 3 and 254),
   plan_id uuid not null references public.editorlm_plans(id),
   expires_at timestamptz not null check (isfinite(expires_at)),
@@ -47,6 +48,7 @@ create unique index editorlm_trial_invitation_pending_email on public.editorlm_t
   where redeemed_by is null and revoked_at is null;
 create table public.editorlm_trial_groups (
   id uuid primary key,
+  created_at timestamptz not null default now(),
   name text not null check (length(btrim(name)) between 1 and 120),
   code_hash text not null unique check (code_hash ~ '^[a-f0-9]{64}$'),
   plan_id uuid not null references public.editorlm_plans(id),
@@ -144,6 +146,29 @@ begin
   if not found then raise exception 'plan_revision_conflict'; end if;
   return editorlm_private.billing_admin_finish(p_action_id,actor,null,action,p_reason,
     jsonb_build_object('offer_id',p_id,'revoked',true,'revision',p_expected_revision+1));
+end;
+$$;
+
+create function public.admin_get_editorlm_trial_offers(p_before_at timestamptz default null,p_before_id uuid default null,p_limit integer default 25)
+returns jsonb language plpgsql security definer set search_path='' stable as $$
+declare actor uuid:=editorlm_private.require_admin(); result jsonb;
+begin
+  if p_limit is null or p_limit not between 1 and 100 or (p_before_at is null)<>(p_before_id is null)
+    or p_before_at is not null and not isfinite(p_before_at) then raise exception 'invalid_page_size'; end if;
+  select coalesce(jsonb_agg(to_jsonb(offers) order by created_at desc,id desc),'[]'::jsonb) into result from (
+    select o.*,v.name as plan_name from (
+      select 'invitation'::text as kind,id,created_at,email as name,plan_id,expires_at,revision,
+        revoked_at is not null as revoked,case when redeemed_at is null then 0 else 1 end as redemptions,1 as max_redemptions
+        from public.editorlm_trial_invitations
+      union all
+      select 'group',id,created_at,name,plan_id,expires_at,revision,revoked_at is not null,redemptions,max_redemptions
+        from public.editorlm_trial_groups
+    ) o join public.editorlm_plans p on p.id=o.plan_id
+      join public.editorlm_plan_versions v on (v.plan_id,v.revision)=(p.id,p.revision)
+    where p_before_at is null or (o.created_at,o.id)<(p_before_at,p_before_id)
+    order by o.created_at desc,o.id desc limit p_limit
+  ) offers;
+  return result;
 end;
 $$;
 
@@ -347,6 +372,8 @@ revoke all on function editorlm_web.preview_trial(uuid,text,text,boolean),editor
   from public,anon,authenticated,service_role,editorlm_account_web;
 grant execute on function editorlm_web.preview_trial(uuid,text,text,boolean),editorlm_web.report_trial_identity_failure(text),
   editorlm_web.activate_trial(uuid,text,uuid,text,text,uuid,integer,text,text,timestamptz,jsonb,text) to editorlm_account_web;
+revoke all on function public.admin_get_editorlm_trial_offers(timestamptz,uuid,integer) from public,anon,authenticated,service_role,editorlm_account_web;
+grant execute on function public.admin_get_editorlm_trial_offers(timestamptz,uuid,integer) to authenticated;
 revoke all on function public.admin_enable_editorlm_web_trials(text,text,uuid,text),
   public.admin_create_editorlm_trial_invitation(text,uuid,timestamptz,uuid,text),
   public.admin_create_editorlm_trial_group(text,text,uuid,timestamptz,integer,uuid,text),

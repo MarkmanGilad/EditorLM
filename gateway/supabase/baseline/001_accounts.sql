@@ -240,6 +240,10 @@ create function public.admin_adjust_editorlm_credit(
 declare actor uuid := editorlm_private.require_admin(); entry_id bigint;
 begin
   if p_action_id is null then raise exception 'invalid_credit_operation'; end if;
+  perform 1 from public.embedding_service_config where singleton for share;
+  if p_delta_tokens>0 and exists(select 1 from public.embedding_service_config where singleton and web_trial_mode)
+    and not exists(select 1 from public.credit_ledger where operation_key='admin:'||p_action_id::text)
+    then raise exception 'expiring_grant_required'; end if;
   entry_id := editorlm_private.post_credit(p_account_id,
     case when p_delta_tokens > 0 then 'admin_manual_grant'::public.editorlm_credit_kind else 'adjustment'::public.editorlm_credit_kind end,
     p_delta_tokens, 'admin:' || p_action_id::text, p_reason, actor);

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 from urllib.parse import parse_qs, urlencode
 from uuid import uuid4
 
@@ -29,9 +30,11 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                   "capability_ids": ("Professional packages", "חבילות מקצועיות"), "capability_id": ("Professional package", "חבילה מקצועית"),
                   "ends_at": ("Ends at", "מסתיים ב־"), "new_end": ("New end", "סיום חדש"), "expected_end": ("Current end", "סיום נוכחי"),
                   "expires_at": ("Expires at", "תוקף עד"), "allocation_id": ("Allocation ID", "מזהה מענק"),
-                  "kind": ("Plan type", "סוג תוכנית"), "revision": ("Version", "גרסה"), "expected_revision": ("Current version", "גרסה נוכחית"),
+                  "kind": ("Type", "סוג"), "revision": ("Version", "גרסה"), "expected_revision": ("Current version", "גרסה נוכחית"),
                   "before": ("Before", "לפני"), "after": ("After", "אחרי"),
                   "assignment_id": ("Assignment ID", "מזהה הקצאה"), "grant_id": ("Gift ID", "מזהה מתנה")}
+        labels.update(email=("Email", "דואר"), max_redemptions=("Maximum redemptions", "מכסת מימושים"),
+                      invitation_id=("Invitation ID", "מזהה הזמנה"), group_id=("Group ID", "מזהה קבוצה"), offer_id=("Offer ID", "מזהה הזמנה או קבוצה"))
         content = '<dl>'
         for key, value in values.items():
             if key not in labels:
@@ -45,8 +48,8 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                     value = ', '.join(str(item) for item in value) or text(context, "None", "ללא")
                 elif value is None:
                     value = text(context, "None", "ללא")
-                elif value in {"trial", "personal", "company", "month", "day"}:
-                    value = text(context, str(value), {"trial": "ניסיון", "personal": "אישי", "company": "חברה", "month": "חודשים קלנדריים", "day": "ימים"}[value])
+                elif value in {"trial", "personal", "company", "month", "day", "invitation", "group"}:
+                    value = text(context, str(value), {"trial": "ניסיון", "personal": "אישי", "company": "חברה", "month": "חודשים קלנדריים", "day": "ימים", "invitation": "הזמנה אישית", "group": "קוד קבוצה"}[value])
                 shown = escaped(value)
             content += '<dt>' + text(context, *labels[key]) + '</dt><dd dir="auto">' + shown + '</dd>'
         return content + '</dl>'
@@ -82,6 +85,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
 
     def catalog_view(context, data, edit_track=None, edit_plan=None):
         body = '<p><a href="/admin">' + text(context, "Account administration", "ניהול חשבונות") + '</a></p>'
+        body += '<p><a href="/admin/offers">' + text(context, "Invitations and group codes", "הזמנות וקודי קבוצה") + '</a></p>'
         body += '<h2>' + text(context, "Tracks", "מסלולים") + '</h2><ul>'
         for row in data["tracks"]:
             body += '<li><a href="/admin/plans?' + urlencode({"track": row["id"]}) + '">' + escaped(row["name"]) + '</a></li>'
@@ -186,6 +190,8 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                   "extend": ("Trial extension", "הארכת ניסיון"), "default": ("Default trial", "ניסיון ברירת מחדל"),
                   "fallback": ("Temporary access exception", "חריג גישה זמני"), "gift": ("Professional gift", "מתנה מקצועית"),
                   "revoke_gift": ("Revoke gift", "ביטול מתנה"), "tokens": ("Token gift with expiry", "מתנת טוקנים עם תוקף")}
+        labels.update(invitation=("Personal invitation", "הזמנה אישית"), group=("Group code", "קוד קבוצה"),
+                      revoke_offer=("Revoke future redemptions", "ביטול מימושים עתידיים"))
         content += '<h2>' + text(context, *labels[action]) + '</h2>' + details(context, payload)
         content += '<p>' + text(context, "Reason: ", "סיבה: ") + escaped(reason) + '</p>'
         content += '<form method="post" action="/admin/plans/apply">' + hidden("csrf", context.csrf) + hidden("action", action)
@@ -199,7 +205,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
         try:
             peek = parse_qs((await request.body()).decode("ascii"), strict_parsing=True, keep_blank_values=True, max_num_fields=120)
             action = peek["action"][0]
-            expected = PLAN_ACTIONS[action][1] | {"csrf", "action", "action_id", "reason"}
+            expected = (PLAN_ACTIONS[action][1] - ({"code"} if action == "group" else set())) | {"csrf", "action", "action_id", "reason"}
         except (ValueError, UnicodeError, KeyError, IndexError):
             raise BrowserFault("request_not_allowed") from None
         fields = await form_fields(request, origin, expected, repeated="capability_ids" if action == "plan" else None)
@@ -208,13 +214,15 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
             raise BrowserFault("request_not_allowed")
         if needs_mfa:
             return RedirectResponse("/admin/mfa", 303)
-        payload = {key: fields[key] for key in PLAN_ACTIONS[action][1]}
+        payload = {key: fields[key] for key in PLAN_ACTIONS[action][1] if key != "code"}
+        if action == "group":
+            payload["code"] = secrets.token_urlsafe(32)
         for key in payload:
             if key in {"public", "active", "enabled"}:
                 if payload[key] not in {"true", "false"}:
                     raise BrowserFault("request_not_allowed")
                 payload[key] = payload[key] == "true"
-            elif key in {"tokens", "duration_count", "expected_revision"}:
+            elif key in {"tokens", "duration_count", "expected_revision", "max_redemptions"}:
                 if not re.fullmatch(r"[0-9]{1,13}", payload[key]):
                     raise AccountFault("invalid_plan")
                 payload[key] = int(payload[key])
@@ -249,16 +257,18 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                             text(context, "The plan or operation changed. Reload and review a new change.", "התוכנית או הפעולה השתנו. טען מחדש ובדוק את השינוי לפני אישור."),
                             locale=context.locale, form='<a href="/admin/plans">' + text(context, "Reload", "טעינה מחדש") + '</a>', status=409)
             if error.code in {"default_trial_plan_required", "invalid_plan", "invalid_plan_capabilities", "plan_unavailable", "track_unavailable",
-                              "plan_assignment_exists", "paid_plan_not_enabled", "invalid_admin_action", "account_inactive", "invalid_free_allocation"}:
+                              "plan_assignment_exists", "paid_plan_not_enabled", "invalid_admin_action", "account_inactive", "invalid_free_allocation",
+                              "invalid_trial_invitation", "trial_invitation_exists", "invalid_trial_group", "invalid_trial_offer"}:
                 messages = {
                     "default_trial_plan_required": ("Choose another active public default trial before disabling this plan or track.", "בחר ניסיון פומבי ופעיל אחר כברירת מחדל לפני השבתת התוכנית או המסלול."),
                     "plan_assignment_exists": ("This account already has a current plan. Extend it or wait until it ends.", "לחשבון כבר יש תוכנית בתוקף. אפשר להאריך אותה או להמתין לסיומה."),
                     "paid_plan_not_enabled": ("Only free trial plans can be assigned at present.", "בשלב זה אפשר להקצות רק תוכניות ניסיון חינמיות."),
+                    "trial_invitation_exists": ("This address already has an active invitation. Review or revoke it before creating another.", "לכתובת כבר יש הזמנה פעילה. יש לבדוק או לבטל אותה לפני יצירת הזמנה אחרת."),
                 }
                 message = messages.get(error.code, ("Check the plan, account, dates and selected packages before trying again.", "בדוק את התוכנית, החשבון, התאריכים והחבילות שנבחרו לפני ניסיון נוסף."))
                 return page(text(context, "Change not applied", "השינוי לא בוצע"), text(context, *message), locale=context.locale,
                             form='<a href="/admin/plans">' + text(context, "Return to plans", "חזרה לתוכניות") + '</a>', status=400)
-            if error.code in {"account_service_unavailable", "account_response_invalid"}:
+            if error.code in {"account_service_unavailable", "account_response_invalid"} and fields["action"] not in {"group", "invitation"}:
                 try:
                     receipt = await run_in_threadpool(gateway.admin_plan_operation, context.access_token, fields["action_id"])
                     if receipt["state"] == "committed":
@@ -270,4 +280,18 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                                 text(context, "The change was not confirmed. Check current account status; retry only this same operation.",
                                      "השינוי לא אושר. בדוק את מצב החשבון; ניסיון חוזר ייעשה רק באותה פעולה."), 503)
         query = '?' + urlencode({"account": payload["account_id"]}) if payload.get("account_id") else ''
+        if fields["action"] in {"group", "invitation"}:
+            # Keep the original random code on an uncertain-result retry. It is
+            # never persisted in business tables or an operation receipt.
+            group = fields["action"] == "group"
+            link = origin + "/sign-in?" + urlencode({"locale": context.locale, **({"group": payload["code"]} if group else {})})
+            content = details(context, {key: value for key, value in payload.items() if key != "code"})
+            if group:
+                content += '<p>' + text(context, "Copy this code now; it cannot be retrieved from the database. If it is lost, revoke this group and create a new one.", "העתק את הקוד כעת; אי אפשר לשחזר אותו מהמסד. אם אבד, בטל את הקבוצה וצור חדשה.") + '</p><p><code dir="ltr">' + escaped(payload["code"]) + '</code></p>'
+            else:
+                content += '<p>' + text(context, "Only the invited verified email can receive this offer. No email was sent.", "רק הכתובת שהוזמנה ואומתה יכולה לקבל את ההצעה. לא נשלח דואר.") + '</p>'
+            content += '<p><a rel="noreferrer" href="' + escaped(link) + '"><bdi>' + escaped(link) + '</bdi></a></p><p><a href="/admin/offers">' + text(context, "Manage offers", "ניהול הזמנות וקבוצות") + '</a></p>'
+            return page(text(context, "Offer created", "ההזמנה נוצרה"), text(context, "Copy and share the registration link.", "העתק והפץ את קישור ההרשמה."), locale=context.locale, form=content)
+        if fields["action"] == "revoke_offer":
+            return RedirectResponse("/admin/offers", 303)
         return RedirectResponse("/admin/plans" + query, 303)

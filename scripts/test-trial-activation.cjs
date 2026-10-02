@@ -40,6 +40,9 @@ async function testTrialActivation({ sql, asRole, check }) {
       await call(`select public.admin_put_editorlm_plan('${target}','${track}','Website trial','trial',500000,'month',1,${caps},${visible},true,0,'${next()}','fixture')`);
     }
     await call(`select public.admin_set_editorlm_default_trial('${plan}','${next()}','fixture')`);
+    const legacyGrantId = next();
+    const legacyGrant = `select public.admin_adjust_editorlm_credit('${admin}',25,'${legacyGrantId}','Legacy fixture')`;
+    const legacyEntry = await call(legacyGrant);
     await check('website cutover requires launch configuration, MFA and disables legacy grants permanently', async () => {
       const enable = `select public.admin_enable_editorlm_web_trials('terms-v1','privacy-v1','${next()}','Public trial cutover')`;
       await assert.rejects(call(enable), /trial_launch_not_ready/);
@@ -47,6 +50,11 @@ async function testTrialActivation({ sql, asRole, check }) {
       await call(`select public.admin_set_editorlm_legacy_fallback(false,'${next()}','fixture')`);
       await assert.rejects(asRole('authenticated', admin, enable), /admin_mfa_required/);
       assert.equal(await call(enable), await call(enable));
+      assert.equal(await call(legacyGrant), legacyEntry, 'Retrying a pre-cutover receipt does not create another grant');
+      await assert.rejects(call(`select public.admin_adjust_editorlm_credit('${admin}',25,'${next()}','Forbidden new legacy grant')`), /expiring_grant_required/);
+      await assert.rejects(call(legacyGrant.replace(',25,', ',26,')), /credit_operation_conflict/);
+      await call(`select public.admin_adjust_editorlm_credit('${admin}',-5,'${next()}','Adjustment remains available')`);
+      assert.equal(await amount(admin), '20');
       await assert.rejects(call(`select public.admin_set_editorlm_legacy_fallback(true,'${next()}','fixture')`), /trial_legacy_fallback_forbidden/);
       const fresh = await create('unverified-trial@example.invalid', false);
       await sql(`update auth.users set email_confirmed_at=now() where id='${fresh}'; update auth.users set email_confirmed_at=email_confirmed_at where id='${fresh}'`);
@@ -202,6 +210,26 @@ async function testTrialActivation({ sql, asRole, check }) {
       assert.equal(await amount(account), '0');
       assert.equal(await worker('select public.cleanup_editorlm_trial_identities()'), '0');
       await assert.rejects(asRole('authenticated', admin, 'select public.cleanup_editorlm_trial_identities()'), /permission denied/);
+    });
+    await check('offer inventory is MFA-only, paginates stably and never returns raw codes or hashes', async () => {
+      const query = 'select public.admin_get_editorlm_trial_offers(null,null,1)';
+      for (const role of ['anon', 'service_role', 'editorlm_account_web']) await assert.rejects(asRole(role, admin, query), /permission denied/);
+      await assert.rejects(asRole('authenticated', admin, query), /admin_mfa_required/);
+      await assert.rejects(asRole('authenticated', first, query, 'aal2'), /admin_required/);
+      await assert.rejects(call("select public.admin_get_editorlm_trial_offers(now(),null,1)"), /invalid_page_size/);
+      const firstPage = JSON.parse(await call(query));
+      assert.equal(firstPage.length, 1);
+      const item = firstPage[0];
+      assert.ok(['invitation', 'group'].includes(item.kind));
+      assert.equal(item.code_hash, undefined);
+      assert.equal(item.code, undefined);
+      const nextPage = JSON.parse(await call(`select public.admin_get_editorlm_trial_offers(${quote(item.created_at)},'${item.id}',1)`));
+      assert.equal(nextPage.length, 1);
+      assert.notEqual(nextPage[0].id, item.id);
+      const all = JSON.parse(await call('select public.admin_get_editorlm_trial_offers()'));
+      assert.deepEqual(all.slice(0, 2).map(row => row.id), [item.id, nextPage[0].id]);
+      assert.ok(all.some(row => row.revoked));
+      assert.ok(all.some(row => row.redemptions > 0));
     });
     await check('website mail routing is private, permits existing login during signup closure and checks blocked new domains', async () => {
       const policy = email => web(`select editorlm_web.signin_policy(${quote(email)})`).then(JSON.parse);

@@ -49,8 +49,8 @@ def register_admin_routes(app, sessions, gateway, origin, page):
                 + '<button>' + text(context, "Find account", "חיפוש חשבון") + '</button></form>')
 
     def action_form(context, target, retry=None):
-        values = retry or {"action_id": str(uuid4()), "action": "add_credit", "amount": "", "reason": "", "confirmation": ""}
-        actions = [("add_credit", "Add tokens", "הוספת טוקנים"), ("remove_credit", "Remove tokens", "הפחתת טוקנים"),
+        values = retry or {"action_id": str(uuid4()), "action": "", "amount": "", "reason": "", "confirmation": ""}
+        actions = [("", "Choose an action", "בחר פעולה"), ("remove_credit", "Remove tokens", "הפחתת טוקנים"),
                    ("suspend", "Pause account", "השהיית חשבון"), ("reactivate", "Reactivate account", "הפעלת חשבון"),
                    ("disable_skills", "Disable managed skills", "השבתת סקילים מנוהלים"), ("enable_skills", "Enable managed skills", "הפעלת סקילים מנוהלים")]
         cleanup = target.get("status") == "deleted" or values.get("action") == "record_auth_cleanup"
@@ -86,7 +86,7 @@ def register_admin_routes(app, sessions, gateway, origin, page):
             body += f'<p role="status">{escaped(message)}</p>'
         body += lookup_form(context)
         if target:
-            body += '<p><a href="/admin/plans?account=' + escaped(target["id"]) + '">' + text(context, "Manage this account plan", "ניהול תוכנית החשבון") + '</a></p>'
+            body += '<p><a href="/admin/plans?account=' + escaped(target["id"]) + '">' + text(context, "Manage this account plan and token gifts with expiry", "ניהול תוכנית החשבון ומתנות טוקנים עם תוקף") + '</a></p>'
             body += '<h2 dir="auto">' + escaped(target.get("email") or target["id"]) + '</h2><p class="small" dir="ltr">' + escaped(target["id"]) + '</p>'
             if "allowance_tokens" in target:
                 available = target["allowance_tokens"] - target["used_tokens"] - target["reserved_tokens"]
@@ -184,6 +184,7 @@ def register_admin_routes(app, sessions, gateway, origin, page):
                 "auth_cleanup_pending": text(context, "The Auth identity still exists. Complete the provider-dashboard deletion first.", "זהות ההתחברות עדיין קיימת. השלם תחילה את המחיקה בלוח הספק."),
                 "deletion_confirmation_required": text(context, "Type the exact account ID and add a reason.", "הקלד את מזהה החשבון המדויק והוסף סיבה."),
                 "invalid_credit_operation": text(context, "Enter a positive whole token amount and a reason.", "הזן כמות טוקנים שלמה וחיובית וסיבה."),
+                "expiring_grant_required": text(context, "New token gifts require an expiry. Open Manage this account plan and token gifts with expiry above.", "מתנות טוקנים חדשות דורשות תוקף. פתח את ניהול תוכנית החשבון ומתנות הטוקנים בקישור למעלה."),
             }
             message = messages.get(error.code, text(context, "The change could not be confirmed. Check the account before retrying this same action.",
                                   "לא ניתן לאשר את השינוי. בדוק את החשבון לפני ניסיון חוזר של אותה פעולה."))
