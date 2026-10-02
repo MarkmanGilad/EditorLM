@@ -520,6 +520,8 @@ for (const failDownload of [false, true]) test(`signed medical package preparati
     const core = bundle.releases.find(item => item.id === "editorlm.core")!;
     const medical = structuredClone(bundle.releases.find(item => item.id === "medical.il-disability")!);
     const bytes: Record<string,string> = {"DisabilityStatue.html":"reference", "SOURCE_VERSION":"edition", "sourceExtractor.js":"exports.edition = 2;"};
+    // This approved historical fixture contains only the original three medical assets.
+    medical.components = medical.components.filter(component => component.type !== "project-assets" || Object.hasOwn(bytes, component.config!.asset!));
     medical.assets = Object.entries(bytes).map(([file,text]) => ({path:file,size:Buffer.byteLength(text),sha256:hash(text)}));
     const releases = [core, medical];
     const previous = releases.map(item => ({...structuredClone(item),version:"0.9.0",dependencies:item.dependencies.map(dep=>({...dep,version:"0.9.0"}))}));

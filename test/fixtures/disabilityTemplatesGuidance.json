@@ -1,0 +1,7 @@
+[
+  {
+    "file": "skills/finalize/references/docx-templates.md",
+    "before": "Reopen the saved DOCX and validate/render it before delivery; successful saving alone is not verification.\n",
+    "after": "Reopen the saved DOCX and validate/render it before delivery; successful saving alone is not verification.\n\n## Optional disability-package pleading template\n\nWhen medical.il-disability supplies `.editorlm/law/templates/Claim-Template.dotx`, offer it for a court pleading. This is a protected formatting template with generic placeholders, not legal evidence or a completed claim. The same package includes `.editorlm/law/templates/Hebrew-Template.dotx` for ordinary Hebrew documents. Use the pleading template only when selected by the user; the ordinary Hebrew default remains unchanged.\n"
+  }
+]

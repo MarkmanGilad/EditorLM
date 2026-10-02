@@ -20,6 +20,8 @@ async function fixture(action: (root: string) => Promise<void>): Promise<void> {
     for (const item of ["gateway/supabase/baseline", "resources/capability-trust.json", ...[...RELEASES, "provider.github-copilot"].map((id: string) => `gateway/skill-service/capability-releases/${id}`)]) {
       await fs.cp(item, join(root, item), { recursive: true });
     }
+    // Keep this historical assembler fixture frozen before the optional 2.3.4 templates.
+    await fs.rm(join(root, "gateway/skill-service/capability-releases/medical.il-disability/2.3.4"), { recursive: true, force: true });
     await action(root);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
