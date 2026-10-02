@@ -51,7 +51,7 @@ class AccountGateway:
         self.client.close()
 
     def _rpc(self, name, token, body):
-        if name not in {"get_editorlm_account_overview", "get_editorlm_credit_history", "get_editorlm_usage_history", "request_editorlm_credit",
+        if name not in {"get_editorlm_account_overview", "get_current_editorlm_plan", "get_editorlm_credit_history", "get_editorlm_usage_history", "request_editorlm_credit",
                         "get_editorlm_admin_context", "admin_lookup_editorlm_account", "admin_adjust_editorlm_credit",
                         "admin_set_editorlm_account_access", "request_editorlm_account_closure", "admin_record_editorlm_auth_cleanup"}:
             raise AccountFault("request_not_allowed")
@@ -108,6 +108,34 @@ class AccountGateway:
         return {**numbers, "status": data["status"], "credit_request_pending": data["credit_request_pending"],
                 "provider_paused": data["provider_paused"], "admin_available": data["admin_available"], "closure": closure,
                 "as_of": timestamp(data.get("as_of"))}
+
+    def plan(self, token):
+        """Separate RPC; never change the legacy seven-column account contract."""
+        data = self._rpc("get_current_editorlm_plan", token, {})
+        if not isinstance(data, dict) or any(type(data.get(key)) is not bool for key in ("service_allowed", "legacy_fallback")):
+            raise AccountFault("account_response_invalid")
+        assignment = data.get("assignment")
+        if assignment is not None:
+            if (not isinstance(assignment, dict) or assignment.get("kind") not in {"trial", "personal", "company"}
+                    or assignment.get("status") not in {"active", "scheduled", "expired", "revoked"}
+                    or not isinstance(assignment.get("name"), str) or not 1 <= len(assignment["name"].strip()) <= 120):
+                raise AccountFault("account_response_invalid")
+            caps = assignment.get("capability_ids")
+            if (not isinstance(caps, list) or len(caps) > 100
+                    or any(not isinstance(cap, str) or not re.fullmatch(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*", cap) for cap in caps)
+                    or len(set(caps)) != len(caps)):
+                raise AccountFault("account_response_invalid")
+            start, end = timestamp(assignment.get("starts_at")), timestamp(assignment.get("ends_at"))
+            if datetime.fromisoformat(start.replace("Z", "+00:00")) >= datetime.fromisoformat(end.replace("Z", "+00:00")):
+                raise AccountFault("account_response_invalid")
+            assignment = {"assignment_id": identifier(assignment.get("assignment_id")), "plan_id": identifier(assignment.get("plan_id")),
+                          "revision": integer(assignment.get("revision"), minimum=1), "name": assignment["name"],
+                          "kind": assignment["kind"], "status": assignment["status"], "tokens": integer(assignment.get("tokens")),
+                          "starts_at": start, "ends_at": end, "capability_ids": caps}
+        if assignment is not None and data["legacy_fallback"]:
+            raise AccountFault("account_response_invalid")
+        return {"assignment": assignment, "service_allowed": data["service_allowed"],
+                "legacy_fallback": data["legacy_fallback"], "as_of": timestamp(data.get("as_of"))}
 
     def history(self, token, before=None):
         if before is not None:

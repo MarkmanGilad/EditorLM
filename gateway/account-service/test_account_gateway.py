@@ -24,6 +24,24 @@ USAGE = {"request_id": USER, "completed_at": SNAPSHOT["as_of"], "actual_tokens":
 
 
 class AccountTests(unittest.TestCase):
+    def test_plan_uses_a_separate_account_scoped_rpc_and_validates_response(self):
+        calls = []
+        assignment = {"assignment_id": USER, "plan_id": USER, "revision": 1, "name": "Trial", "kind": "trial",
+                      "status": "active", "tokens": 500000, "starts_at": "2026-10-01T00:00:00Z",
+                      "ends_at": "2026-11-01T00:00:00Z", "capability_ids": ["medical.il-disability"]}
+        data = {"assignment": assignment, "service_allowed": True, "legacy_fallback": False, "as_of": SNAPSHOT["as_of"]}
+        gateway = self.gateway(lambda request: calls.append(request) or httpx.Response(200, json=data))
+        self.assertEqual(gateway.plan("fixture-access")["assignment"], assignment)
+        self.assertEqual(calls[0].url.path, "/rest/v1/rpc/get_current_editorlm_plan")
+        self.assertEqual(json.loads(calls[0].content), {})
+        for invalid in [None, {}, {**data, "legacy_fallback": True}, {**data, "service_allowed": 1},
+                        {**data, "assignment": {**assignment, "tokens": True}},
+                        {**data, "assignment": {**assignment, "ends_at": assignment["starts_at"]}},
+                        {**data, "assignment": {**assignment, "capability_ids": ["medical.il-disability"] * 2}}]:
+            gateway = self.gateway(lambda request, value=invalid: httpx.Response(200, json=value))
+            with self.assertRaises(AccountFault):
+                gateway.plan("fixture-access")
+
     def gateway(self, handler):
         gateway = AccountGateway("https://kggaqypblwbpttlovtns.supabase.co/rest/v1", "sb_publishable_fixture",
                                  transport=httpx.MockTransport(handler))

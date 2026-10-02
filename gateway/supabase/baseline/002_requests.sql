@@ -141,6 +141,7 @@ begin
       return jsonb_build_object('state', existing.state, 'should_execute', false, 'remaining_tokens', available);
     end if;
   end if;
+  if not editorlm_private.plan_access_allowed(p_account_id) then return jsonb_build_object('error', 'entitlement_required'); end if;
   if settings.provider_paused then return jsonb_build_object('error', 'provider_paused'); end if;
   if p_recovery_of_request_id is not null then
     select * into original from public.embedding_requests where account_id = p_account_id and request_id = p_recovery_of_request_id;
@@ -182,6 +183,7 @@ begin
   select * into request_row from public.embedding_requests where account_id = p_account_id and request_id = p_request_id for update;
   if not found or request_row.attempt_id is distinct from p_attempt_id then raise exception 'embedding_attempt_stale'; end if;
   if request_row.state <> 'reserved' or settings.provider_paused then return false; end if;
+  if not editorlm_private.plan_access_allowed(p_account_id) then return false; end if;
   if not editorlm_private.enforce_editorlm_spend_limits(
     request_row.reserved_tokens::numeric * request_row.input_microusd_per_million_tokens / 1000000,
     p_account_id, p_request_id) then return false; end if;

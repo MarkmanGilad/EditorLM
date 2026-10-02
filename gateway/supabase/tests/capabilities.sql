@@ -34,7 +34,7 @@ select throws_ok($$update public.capability_releases set signed_envelope = '{}' 
 select throws_ok($$delete from public.capability_releases where capability_id = 'medical.il-disability' and version = '999.0.0'$$, 'P0001', 'capability_release_immutable', 'release history cannot be deleted');
 select throws_ok($$truncate public.capability_releases$$, 'P0001', 'capability_release_immutable', 'release history cannot be truncated');
 insert into public.capability_catalog (capability_id, category) values ('expertise.trigger-test', 'expertise');
-select ok(exists(select 1 from public.account_capability_entitlements where account_id = auth.uid() and capability_id = 'expertise.trigger-test'), 'catalog insertion provisions active accounts');
+select ok(not exists(select 1 from public.account_capability_entitlements where account_id = auth.uid() and capability_id = 'expertise.trigger-test'), 'catalog insertion does not grant new expertise to every active account');
 update public.skill_entitlements set enabled = false where account_id = auth.uid();
 select is(public.authorize_capability_request('medical.il-disability', '999.0.0'), 'capability_entitlement_required', 'base entitlement remains mandatory');
 update public.skill_entitlements set enabled = true where account_id = auth.uid();

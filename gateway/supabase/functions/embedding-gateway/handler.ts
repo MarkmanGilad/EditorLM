@@ -69,6 +69,7 @@ export function createEmbeddingHandler(dependencies: Dependencies) {
         p_chunk_count: payload.chunks.length, p_input_fingerprint: fingerprint, p_fingerprint_key_id: keyId,
         p_recovery_of_request_id: payload.recoveryOfRequestId ?? null }));
       if (reservation.error) {
+        if (reservation.error === "entitlement_required") throw new Failure("entitlement_required", 403);
         const code = reservation.error === "rate_limited" ? "rate_limit_exceeded" : reservation.error === "allowance_exhausted" ? "allowance_exhausted" : "embedding_paused";
         throw new Failure(code, code === "rate_limit_exceeded" ? 429 : code === "allowance_exhausted" ? 402 : 503);
       }

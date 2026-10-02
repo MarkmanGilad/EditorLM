@@ -1115,6 +1115,7 @@ async function main() {
         rmSync(backupDirectory, { recursive: true, force: true });
       }
     });
+    await require('./test-billing-plans.cjs').testBillingPlans({ sql, asRole, check });
     process.stdout.write(`PASS ${assertions} real PostgreSQL billing checks, including concurrent sessions and backup/restore.\n`);
   } finally {
     // Exact database created above; no path, production URL or user input enters DROP.

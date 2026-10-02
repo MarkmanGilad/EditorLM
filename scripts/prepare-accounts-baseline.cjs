@@ -9,7 +9,7 @@ const { verifyCapabilityRelease } = require('../out/src/capabilities/signatures.
 const MODULES = Object.freeze([
   '001_accounts.sql', '002_requests.sql', '003_account_actions.sql',
   '004_managed_access.sql', '005_account_web.sql', '006_manual_retention.sql',
-  '007_operations.sql', '008_direct_alerts.sql',
+  '007_operations.sql', '008_direct_alerts.sql', '009_plans.sql',
 ]);
 const RELEASES = Object.freeze([
   'editorlm.core', 'medical.il-disability', 'ocr.fra', 'provider.claude-code', 'provider.codex',
