@@ -1,7 +1,7 @@
 # 07 — טיוטת מדיניות פרטיות / Privacy Policy Draft
 
 **סטטוס:** טיוטה לעיון המפעיל; לא פורסמה ולא אושרה משפטית. מתארת את ההפצה החינמית המתוכננת. יש להשלים את בדיקות הייצור וההשלמות שבסוף המסמך לפני פרסום.
-**נערך:** 2026-10-02. **מזהה טיוטה:** trial-privacy-2026-10-02-draft1. אין להשתמש בו כגרסת מסמך ציבורי לפני אישור ופרסום.
+**נערך:** 2026-10-02. **מזהה טיוטה:** trial-privacy-2026-10-02-draft2. אין להשתמש בו כגרסת מסמך ציבורי לפני אישור ופרסום.
 
 ## א. נוסח מוצע לפרסום בעברית
 
@@ -11,7 +11,7 @@
 
 #### 1. מי אחראי וכיצד פונים
 
-G.O. Markman Holdings LLC מפעילה את EditorLM ואחראית לעיבוד מידע החשבון והשירות המתואר כאן. לפניות פרטיות, עיון, תיקון או בקשת מחיקה: [gilad@markman.co.il](mailto:gilad@markman.co.il).
+G.O. Markman Holdings LLC, חברה שהתאגדה במדינת מסצ׳וסטס, ארצות הברית, מפעילה את EditorLM ואחראית לעיבוד מידע החשבון והשירות המתואר כאן. כתובת החברה: 93 Goodell Street, Belchertown, MA 01007, USA. לפניות פרטיות, עיון, תיקון או בקשת מחיקה: [gilad@markman.co.il](mailto:gilad@markman.co.il).
 
 מסירת מידע לצורך פתיחת חשבון היא לבחירתך ואינה חובה חוקית מצדך. ללא כתובת דואר מאומתת ונתוני האבטחה הנדרשים לא נוכל לפתוח חשבון או לספק שירותים המחייבים כניסה. בחירה שלא להעביר טקסט להטמעה מונעת את ההטמעה ואת החיפוש הסמנטי התלוי בה; אין בכך מחיקה של הקבצים המקומיים.
 
@@ -85,7 +85,7 @@ G.O. Markman Holdings LLC מפעילה את EditorLM ואחראית לעיבוד
 
 #### 1. Responsibility and contact
 
-G.O. Markman Holdings LLC operates EditorLM and is responsible for the account and service data processing described here. Contact [gilad@markman.co.il](mailto:gilad@markman.co.il) for privacy inquiries, access, correction or deletion requests.
+G.O. Markman Holdings LLC, a company organized in Massachusetts, United States, operates EditorLM and is responsible for the account and service data processing described here. Our address is 93 Goodell Street, Belchertown, MA 01007, USA. Contact [gilad@markman.co.il](mailto:gilad@markman.co.il) for privacy inquiries, access, correction or deletion requests.
 
 Providing information to open an account is voluntary, not a legal obligation on your part. Without a verified email address and necessary security information, we cannot open an account or provide authenticated services. Choosing not to transmit text for embedding prevents embedding and dependent semantic searches; it does not delete local files.
 
@@ -161,7 +161,7 @@ Policy updates will carry a new date and version. We will give appropriate notic
 
 ## ד. השלמות פנימיות לפני פרסום — אינן חלק מהמדיניות הציבורית
 
-1. **פרטי המפעיל והדין:** השם והדואר נמסרו בידי הבעלים ב־2026-10-02. להשלים מדינת התאגדות ומען ולבדוק עם ייעוץ מתאים את דרישות הדין לפי קהל ההשקה; אין להסיק תחולת דין או פטור ממנו ממספר EIN. אין כאן אישור משפטי, קביעה שאין חובת רישום/הודעה/ממונה, או הצהרת התאמה ל־GDPR.
+1. **פרטי המפעיל והדין:** השם, הדואר, ההתאגדות במסצ׳וסטס והכתובת נמסרו בידי הבעלים ב־2026-10-02 ושולבו בנוסח; לא בוצע אימות רישום עצמאי. לבדוק עם ייעוץ מתאים את דרישות הדין לפי קהל ההשקה; אין להסיק תחולת דין או פטור ממנו ממספר EIN. אין כאן אישור משפטי, קביעה שאין חובת רישום/הודעה/ממונה, או הצהרת התאמה ל־GDPR.
 2. **ספקים והעברות:** לאמת לפני פתיחה לציבור את חוזי עיבוד המידע, אזורי השירות, הרשאות והעברות בין מדינות. Turnstile מתוכנן ונוסחו כלול לקראת ההפעלה; טרם אומת חיבור ייצור. לא אומת מסלול Zero Data Retention ב־OpenAI ואין להבטיח אותו.
 3. **ניטור ושמירה:** לתעד את תקופות לוגי האירוח, דואר התמיכה ויצואי הגיבוי המקומיים. גיבוי Supabase Pro מתוכנן למחזור של שבעה ימים; אין להסיק ממנו מחיקה של יצוא עצמאי. אין להסתפק בנוסח הציבורי הכללי במקום נוהל. ניקוי חשבונות סגורים ורישומים תפעוליים מחייב בעל תפקיד וביצוע; לא לטעון שכולו אוטומטי. לבחון קביעת תקופות קצרות יותר לרישומים שאינם נחוצים עוד.
 4. **בדיקת תעבורה בפועל:** לאמת העדר תוכן מקור בלוגים, רשימת עוגיות ורכיבי האתר, היעדר כלי פרסום/ניתוח נוספים והודעות השגיאה. אם יימצאו רכיבים נוספים, לעדכן את הגילוי וההסכמה לפני פרסום. עצם כתיבת המדיניות אינה בדיקת אבטחה.

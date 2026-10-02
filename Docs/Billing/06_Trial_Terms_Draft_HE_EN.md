@@ -1,8 +1,8 @@
 # 06 — טיוטת תנאי שימוש לניסיון חינמי / Free Trial Terms Draft
 
 **סטטוס:** טיוטה לעיון המפעיל, לא פורסמה ולא אושרה משפטית. הנוסח מתאר את ההפצה החינמית המתוכננת לאחר השלמת בדיקות הקבלה.
-**נערך:** 2026-10-02. **מזהה טיוטה:** trial-terms-2026-10-02-draft1. אין להזין מזהה זה כהסכמה למסמך ציבורי לפני אישור ופרסום.
-**מפעיל, לפי פרטים שמסר הבעלים:** G.O. Markman Holdings LLC; דואר לפניות: gilad@markman.co.il.
+**נערך:** 2026-10-02. **מזהה טיוטה:** trial-terms-2026-10-02-draft2. אין להזין מזהה זה כהסכמה למסמך ציבורי לפני אישור ופרסום.
+**מפעיל, לפי פרטים שמסר הבעלים:** G.O. Markman Holdings LLC; התאגדה במסצ׳וסטס, ארה״ב; כתובת: 93 Goodell Street, Belchertown, MA 01007, USA; דואר לפניות: gilad@markman.co.il.
 
 ## א. נוסח מוצע לפרסום בעברית
 
@@ -12,7 +12,7 @@
 
 #### 1. השירות והמפעיל
 
-EditorLM מופעל על ידי G.O. Markman Holdings LLC (״אנחנו״). לפניות בנושא השירות או תנאים אלה: [gilad@markman.co.il](mailto:gilad@markman.co.il).
+EditorLM מופעל על ידי G.O. Markman Holdings LLC (״אנחנו״), חברה שהתאגדה במדינת מסצ׳וסטס, ארצות הברית. כתובת החברה: 93 Goodell Street, Belchertown, MA 01007, USA. לפניות בנושא השירות או תנאים אלה: [gilad@markman.co.il](mailto:gilad@markman.co.il).
 
 EditorLM מסייע לארגן ולעבד מקורות מקומיים, לחפש בהם ולעבוד עם כלי בינה מלאכותית ליצירת מסמכים המבוססים על מקורות. תנאים אלה חלים על האתר, החשבון ורכיבי EditorLM במסגרת הניסיון החינמי. בעת הפעלת הניסיון נבקש את אישורך לתנאים ונציג את מדיניות הפרטיות. תנאי ספקים חיצוניים חלים בנפרד על שירותיהם.
 
@@ -70,7 +70,7 @@ EditorLM מסייע לארגן ולעבד מקורות מקומיים, לחפש 
 
 #### 1. Service and operator
 
-EditorLM is operated by G.O. Markman Holdings LLC ("we"). Contact us about the service or these terms at [gilad@markman.co.il](mailto:gilad@markman.co.il).
+EditorLM is operated by G.O. Markman Holdings LLC ("we"), a company organized in Massachusetts, United States. Our address is 93 Goodell Street, Belchertown, MA 01007, USA. Contact us about the service or these terms at [gilad@markman.co.il](mailto:gilad@markman.co.il).
 
 EditorLM helps organize and process local sources, search them, and work with AI tools to create source-grounded documents. These terms cover the website, account and EditorLM components provided during the free trial. Trial activation requires acceptance of these terms and presents our Privacy Policy. External providers' terms apply separately to their services.
 
@@ -123,8 +123,8 @@ We will publish revised terms with a new date and version. Changes requiring ren
 ## ג. הערות פנימיות — אינן חלק מהנוסח לפרסום
 
 - זו טיוטת עבודה, לא חוות דעת משפטית או אישור עמידה בדין. מומלצת בדיקה משפטית לקראת פתיחה לציבור, בפרט לחברה אמריקאית המשרתת גם משתמשים בישראל ובחומר רגיש.
-- שם החברה וכתובת הפניות נמסרו ב־2026-10-02. לא אומתו רישום החברה, מדינת התאגדות או מען. מספר EIN שנמסר בשיחה אינו נדרש לצורכי נוסח זה ולא נכלל בו.
+- שם החברה, הדואר, ההתאגדות במסצ׳וסטס והכתובת נמסרו בידי הבעלים ב־2026-10-02 ושולבו בשתי השפות. לא בוצע אימות רישום עצמאי. מספר EIN שנמסר בשיחה אינו נדרש לצורכי נוסח זה ולא נכלל בו.
 - אין כאן בחירה שרירותית של דין מדינתי בארה״ב, סמכות שיפוט, בוררות, גיל מינימום, פטור אחריות גורף או שפה גוברת. אלה אינם החלטות מוצר שכבר אושרו.
-- לפני פרסום: לאשר את הנוסח; להשלים פרטי עסק נוספים ככל שנדרשים; לקבוע כתובות ציבוריות, תאריך וגרסה; לקשר למדיניות הפרטיות ולהבטיח התאמה בין שתי השפות.
+- לפני פרסום: לאשר את הנוסח; לקבוע כתובות ציבוריות, תאריך וגרסה; לקשר למדיניות הפרטיות ולהבטיח התאמה בין שתי השפות.
 - יש להתאים את ההצעה המוצגת להגדרות בפועל. ברירת המחדל המתוכננת היא חודש ושני מיליון טוקנים; בכוונה אין קיבוע של כל ההצעות לאותה מכסה בתנאים הכלליים.
 - בסיס מוצר: [תוכנית ההכנות](02_Preparation_Without_Development_HE.md), [כללי המוצר](00_Billing_General_Plan_HE.md), [מימוש הניסיון ותנאי ההפצה](05_Stage_3_Web_Trial_And_Release_HE.md). פרסום אינו מאשר קבלה טכנית ואינו מפעיל הרשמה.
