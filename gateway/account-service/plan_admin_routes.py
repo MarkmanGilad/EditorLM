@@ -18,9 +18,25 @@ from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
 
 
-def register_plan_admin_routes(app, sessions, gateway, origin, page):
+def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_legal=None):
     def text(context, en, he):
         return he if context.locale == "he" else en
+
+    def launch_versions():
+        if not isinstance(launch_legal, dict):
+            raise AccountFault("trial_launch_not_ready")
+        versions = {}
+        for kind in ("terms", "privacy"):
+            document = launch_legal.get(kind)
+            if (not isinstance(document, dict) or not isinstance(document.get("version"), str)
+                    or not 1 <= len(document["version"].strip()) <= 120 or not document.get("url")):
+                raise AccountFault("trial_launch_not_ready")
+            versions[kind + "_version"] = document["version"]
+        return versions
+
+    def check_launch(action, payload):
+        if action == "enable_trials" and payload != launch_versions():
+            raise AccountFault("trial_terms_required")
 
     def utc_display(value):
         return datetime.fromisoformat(timestamp(value).replace("Z", "+00:00")).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -37,6 +53,8 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                   "kind": ("Type", "סוג"), "revision": ("Version", "גרסה"), "expected_revision": ("Current version", "גרסה נוכחית"),
                   "before": ("Before", "לפני"), "after": ("After", "אחרי"),
                   "assignment_id": ("Assignment ID", "מזהה הקצאה"), "grant_id": ("Gift ID", "מזהה מתנה")}
+        labels.update(terms_version=("Terms version", "גרסת התנאים"), privacy_version=("Privacy version", "גרסת הפרטיות"),
+                      web_trial_mode=("Website trials enabled", "ניסיון באתר פעיל"))
         labels.update(email=("Email", "דואר"), max_redemptions=("Maximum redemptions", "מכסת מימושים"),
                       invitation_id=("Invitation ID", "מזהה הזמנה"), group_id=("Group ID", "מזהה קבוצה"), offer_id=("Offer ID", "מזהה הזמנה או קבוצה"), request_id=("Request ID", "מזהה בקשה"))
         content = '<dl>'
@@ -135,6 +153,15 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
         body += form(context, "fallback", text(context, "Temporary access exception", "חריג גישה זמני"),
                      field(context, "enabled", "Enabled", "פעיל", str(data["legacy_fallback_enabled"]).lower(),
                            [("false", text(context, "Disabled", "כבוי")), ("true", text(context, "Enabled", "פעיל"))]))
+        if launch_legal:
+            versions = launch_versions()
+            content = '<p>' + text(context,
+                "Enable website sign-in and trial activation only after launch checks. Existing accounts must have a valid plan before disabling the temporary access exception. This replaces the old signup grant and cannot restore the old sign-in mode. No payment is enabled.",
+                "יש להפעיל כניסה וניסיון באתר רק לאחר בדיקות המוכנות. לפני כיבוי חריג הגישה הזמני יש להקצות תוכנית תקפה לחשבונות הקיימים. הפעולה מחליפה את מענק ההרשמה הישן ואינה מאפשרת חזרה למסלול הכניסה הישן. גבייה אינה מופעלת.") + '</p>'
+            content += details(context, versions)
+            for key, value in versions.items():
+                content += hidden(key, value)
+            body += form(context, "enable_trials", text(context, "Enable website trials", "הפעלת ניסיון באתר"), content)
         target = data.get("account")
         if target:
             body += '<h2>' + text(context, "Account plan", "תוכנית החשבון") + '</h2><p dir="ltr">' + escaped(target["id"]) + '</p>'
@@ -197,6 +224,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                   "extend": ("Trial extension", "הארכת ניסיון"), "default": ("Default trial", "ניסיון ברירת מחדל"),
                   "fallback": ("Temporary access exception", "חריג גישה זמני"), "gift": ("Professional gift", "מתנה מקצועית"),
                   "revoke_gift": ("Revoke gift", "ביטול מתנה"), "tokens": ("Token gift with expiry", "מתנת טוקנים עם תוקף")}
+        labels.update(enable_trials=("Enable website trials", "הפעלת ניסיון באתר"))
         labels.update(invitation=("Personal invitation", "הזמנה אישית"), group=("Group code", "קוד קבוצה"),
                       revoke_offer=("Revoke future redemptions", "ביטול מימושים עתידיים"), close_request=("Close request without granting access", "סגירת בקשה ללא מתן גישה"))
         content += '<h2>' + text(context, *labels[action]) + '</h2>' + review + details(context, payload)
@@ -238,7 +266,10 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
         identifier(fields["action_id"])
         if not 1 <= len(fields["reason"].strip()) <= 300:
             raise AccountFault("invalid_admin_action")
+        check_launch(action, payload)
         review = ''
+        if action == "enable_trials":
+            review = '<p>' + text(context, "This permanently replaces the old signup mode. Confirm only after checking CAPTCHA, email and existing-account access.", "פעולה זו מחליפה לצמיתות את מסלול ההרשמה הישן. יש לאשר רק לאחר בדיקת הגנת האדם, הדואר וגישת החשבונות הקיימים.") + '</p>'
         if action == "assign":
             data = await run_in_threadpool(gateway.admin_plans, context.access_token, payload["account_id"])
             selected = next((row for row in data["plans"] if row["id"] == payload["plan_id"]), None)
@@ -266,6 +297,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
         except ValueError:
             raise BrowserFault("request_not_allowed") from None
         try:
+            check_launch(fields["action"], payload)
             await run_in_threadpool(gateway.admin_plan_action, context.access_token, fields["action"], payload, fields["action_id"], fields["reason"])
         except AccountFault as error:
             if error.code in {"admin_required", "admin_mfa_required", "browser_sign_in_required"}:
@@ -280,8 +312,12 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page):
                             locale=context.locale, form='<a href="/admin/plans">' + text(context, "Reload", "טעינה מחדש") + '</a>', status=409)
             if error.code in {"default_trial_plan_required", "invalid_plan", "invalid_plan_capabilities", "plan_unavailable", "track_unavailable",
                               "plan_assignment_exists", "paid_plan_not_enabled", "invalid_admin_action", "account_inactive", "invalid_free_allocation",
-                              "invalid_trial_invitation", "trial_invitation_exists", "invalid_trial_group", "invalid_trial_offer"}:
+                              "invalid_trial_invitation", "trial_invitation_exists", "invalid_trial_group", "invalid_trial_offer",
+                              "trial_launch_not_ready", "trial_terms_required", "trial_legacy_fallback_forbidden"}:
                 messages = {
+                    "trial_launch_not_ready": ("Website trials are not ready. Check server configuration, the public default plan, signup and grants, and the temporary access exception.", "הניסיון באתר עדיין אינו מוכן. בדוק הגדרות שרת, תוכנית ברירת מחדל פומבית, הרשמה ומענקים וחריג גישה זמני."),
+                    "trial_terms_required": ("Published legal versions changed. Reload and review the operation again.", "גרסאות המסמכים שפורסמו השתנו. טען מחדש ובדוק את הפעולה שוב."),
+                    "trial_legacy_fallback_forbidden": ("Website trials are already enabled; the temporary access exception cannot be restored.", "הניסיון באתר כבר הופעל; אי אפשר להחזיר את חריג הגישה הזמני."),
                     "default_trial_plan_required": ("Choose another active public default trial before disabling this plan or track.", "בחר ניסיון פומבי ופעיל אחר כברירת מחדל לפני השבתת התוכנית או המסלול."),
                     "plan_assignment_exists": ("This account already has a current plan. Extend it or wait until it ends.", "לחשבון כבר יש תוכנית בתוקף. אפשר להאריך אותה או להמתין לסיומה."),
                     "paid_plan_not_enabled": ("Only free trial plans can be assigned at present.", "בשלב זה אפשר להקצות רק תוכניות ניסיון חינמיות."),

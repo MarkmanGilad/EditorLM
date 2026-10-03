@@ -14,6 +14,7 @@ from auth_provider import _token, validate_publishable_key
 from trial_identity import group_code_hash, normalized_email, TrialFault
 
 PLAN_ACTIONS = {
+    "enable_trials": ("admin_enable_editorlm_web_trials", {"terms_version", "privacy_version"}),
     "track": ("admin_put_editorlm_track", {"id", "name", "public", "active", "expected_revision"}),
     "plan": ("admin_put_editorlm_plan", {"id", "track_id", "name", "kind", "tokens", "duration_unit", "duration_count", "capability_ids", "public", "active", "expected_revision"}),
     "assign": ("admin_assign_editorlm_plan", {"account_id", "plan_id", "expected_revision"}),
@@ -95,7 +96,8 @@ class AccountGateway:
                                "invalid_plan", "invalid_plan_capabilities", "plan_revision_conflict", "plan_unavailable", "track_unavailable",
                                "plan_assignment_exists", "paid_plan_not_enabled", "default_trial_plan_required", "invalid_free_allocation",
                                "invalid_trial_invitation", "trial_invitation_exists", "invalid_trial_group", "invalid_trial_offer", "expiring_grant_required",
-                               "trial_request_unavailable", "trial_request_already_handled", "trial_request_rate_limited"}
+                               "trial_request_unavailable", "trial_request_already_handled", "trial_request_rate_limited",
+                               "trial_launch_not_ready", "trial_terms_required", "trial_legacy_fallback_forbidden"}
                     message = values.get("message") if isinstance(values, dict) else None
                     raise AccountFault(message if message in allowed else "account_service_unavailable")
                 return values
@@ -221,6 +223,9 @@ class AccountGateway:
         values.update(p_action_id=identifier(action_id), p_reason=reason.strip())
         result = self._rpc(PLAN_ACTIONS[action][0], token, values)
         if not isinstance(result, dict):
+            raise AccountFault("account_response_invalid")
+        if action == "enable_trials" and (result.get("web_trial_mode") is not True
+                or any(result.get(key) != data[key] for key in ("terms_version", "privacy_version"))):
             raise AccountFault("account_response_invalid")
         if action in {"group", "invitation"}:
             if (result.get("group_id" if action == "group" else "invitation_id") != values["p_action_id"]

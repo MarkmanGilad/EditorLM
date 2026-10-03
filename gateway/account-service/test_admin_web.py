@@ -47,7 +47,8 @@ class AdminWebTests(unittest.TestCase):
         gateway = AccountGateway("https://kggaqypblwbpttlovtns.supabase.co/rest/v1", "sb_publishable_fixture",
                                  transport=httpx.MockTransport(self.rpc))
         service = EmailSignIn(self.store, self.provider, secrets.token_bytes(32), clock=lambda: self.now)
-        self.client = TestClient(create_app(service, self.origin, gateway), base_url=self.origin, follow_redirects=False)
+        self.client = TestClient(create_app(service, self.origin, gateway, trials=getattr(self, "trials", None),
+                                                website_options=getattr(self, "website_options", None)), base_url=self.origin, follow_redirects=False)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
         self.client.cookies.set(SESSION_COOKIE, self.cookie)
