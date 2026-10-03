@@ -1,6 +1,8 @@
 """Standalone website sign-in and explicit, version-bound trial consent."""
 from __future__ import annotations
 
+import hashlib
+import secrets
 import html
 import ipaddress
 
@@ -13,6 +15,7 @@ from auth_provider import AuthFault
 from email_signin import SignInFault
 from trial_identity import TrialFault
 from desktop_routes import CONNECT_COOKIE
+from desktop_signin import DesktopFault
 
 WEBSITE_COOKIE = "__Host-editorlm-signin"
 
@@ -57,7 +60,28 @@ def source_address(request, trusted_proxies=(), *, mode="proxy-chain"):
         raise SignInFault("sign_in_request_invalid") from None
 
 
-def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain"):
+def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None):
+    def connection(request):
+        cookie = request.cookies.get(CONNECT_COOKIE, "")
+        if not cookie or desktop is None:
+            return "", ""
+        current = desktop.view(cookie)
+        proof = hashlib.sha256(cookie.encode()).hexdigest()
+        return ('<p>Connect this account to EditorLM in VS Code window ' +
+                html.escape(current["window"]) + '.</p><input type="hidden" name="connect" value="' + proof + '">'), proof
+
+    def check_connection(request, fields):
+        _, proof = connection(request)
+        if proof and not secrets.compare_digest(fields.get("connect", ""), proof):
+            raise DesktopFault("desktop_sign_in_invalid")
+        return bool(proof)
+
+    def connected_response(request, session_cookie, csrf):
+        target = desktop.confirm(request.cookies[CONNECT_COOKIE], session_cookie, csrf)
+        response = RedirectResponse(target, 303)
+        response.delete_cookie(CONNECT_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        return response
+
     def hidden(csrf):
         return f'<input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">'
 
@@ -103,9 +127,10 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                         if he else "If a sign-in link can be sent to this address, you will receive an email. Open it in this same browser.",
                         locale=current["locale"], form='<p><a href="/sign-in">' + ("התחלה מחדש" if he else "Start again") + '</a></p>')
         if current["phase"] == "confirm":
+            connect_form, connect_proof = connection(request)
             return page(title, ("אישור כניסה לחשבון: " if he else "Confirm sign-in to: ") + current["email"],
-                locale=current["locale"], form='<form method="post" action="/auth/website/finish">' + hidden(current["csrf"]) +
-                '<button type="submit">' + ("אישור כניסה" if he else "Confirm sign-in") + '</button></form>')
+                locale=current["locale"], form='<form method="post" action="/auth/website/finish">' + hidden(current["csrf"]) + connect_form +
+                '<button type="submit">' + (("אישור כניסה וחיבור EditorLM" if he else "Confirm sign-in and connect EditorLM") if connect_proof else ("אישור כניסה" if he else "Confirm sign-in")) + '</button></form>')
         if current["phase"] != "form":
             return website_error("sign_in_expired", current["locale"])
         privacy = website.privacy_document()
@@ -156,12 +181,21 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
 
     @app.post("/auth/website/finish")
     async def finish(request: Request):
-        fields = await form_fields(request, origin, {"csrf"})
+        fields = await form_fields(request, origin, {"csrf", "connect"} if request.cookies.get(CONNECT_COOKIE) else {"csrf"})
+        connect = check_connection(request, fields)
         try:
             cookie = await run_in_threadpool(website.finish, request.cookies.get(WEBSITE_COOKIE, ""), fields["csrf"])
         except (SignInFault, AuthFault):
             return website_error("sign_in_expired")
         response = RedirectResponse("/register/trial", 303)
+        if connect:
+            context = website.sessions.read(cookie)
+            try:
+                ready = website.trials.preview(context.access_token)["state"] == "existing_account"
+            except TrialFault:
+                ready = False  # Preserve the signed-in browser; trial page explains the failure.
+            if ready:
+                response = connected_response(request, cookie, context.csrf)
         set_session_cookie(response, cookie)
         response.delete_cookie(WEBSITE_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response
@@ -247,7 +281,9 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         form += '<label><input type="checkbox" name="consent" value="yes" required> ' + ("אני מאשר את " if he else "I accept the ") + \
                 f'<a href="{terms}" target="_blank" rel="noopener noreferrer">' + ("תנאי השימוש" if he else "Terms") + '</a> ' + \
                 ("ואת " if he else "and ") + f'<a href="{privacy}" target="_blank" rel="noopener noreferrer">' + ("מדיניות הפרטיות" if he else "Privacy Policy") + '</a>.</label>'
-        form += '<button type="submit">' + (("אישור שינוי התוכנית" if he else "Approve plan change") if transfer else ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial")) + '</button></form>'
+        connect_form, connect_proof = connection(request) if not plan_change else ("", "")
+        form += connect_form
+        form += '<button type="submit">' + (("אישור שינוי התוכנית" if he else "Approve plan change") if transfer else ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial")) + (" and connect EditorLM" if connect_proof else "") + '</button></form>'
         if transfer:
             form += '<p><a href="/account">' + ("שמירת התוכנית הנוכחית" if he else "Keep my current plan") + '</a></p>'
         return page(("שינוי תוכנית" if he else "Change plan") if plan_change else ("שינוי תוכנית הניסיון" if he else "Change trial plan") if transfer else ("בחירת תוכנית ניסיון" if he else "Choose your trial"), context.email, locale=context.locale, form=form)
@@ -334,9 +370,15 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
 
     @app.post("/register/trial")
     async def activate(request: Request):
-        fields = await form_fields(request, origin, {"csrf", "selection", "consent", "review_id"})
+        expected = {"csrf", "selection", "consent", "review_id"}
+        if request.cookies.get(CONNECT_COOKIE):
+            expected.add("connect")
+        fields = await form_fields(request, origin, expected)
+        connect = check_connection(request, fields)
         try:
             await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"])
         except TrialFault as error:
             return trial_problem(request, error)
+        if connect:
+            return connected_response(request, request.cookies[SESSION_COOKIE], fields["csrf"])
         return RedirectResponse("/register/trial", 303)
