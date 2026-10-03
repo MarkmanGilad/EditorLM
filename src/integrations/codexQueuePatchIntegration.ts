@@ -4,8 +4,10 @@ import { getInterfaceLocale } from "../ui/interfaceLocale.js";
 
 export function registerCodexQueuePatch(context: vscode.ExtensionContext): void {
   let running: Promise<void> | undefined;
+  let checkPending = false;
   const check = () => {
-    if (running || !vscode.workspace.isTrusted) return;
+    if (!vscode.workspace.isTrusted) return;
+    if (running) { checkPending = true; return; }
     const extension = vscode.extensions.getExtension("openai.chatgpt");
     if (!extension) return;
     running = applyCodexQueuePatch(extension.extensionPath, extension.packageJSON.version).then(result => {
@@ -19,7 +21,10 @@ export function registerCodexQueuePatch(context: vscode.ExtensionContext): void 
     }).catch(error => {
       // Host compatibility must never prevent EditorLM from activating.
       console.warn("EditorLM Codex queue workaround was not applied:", error instanceof Error ? error.message : "unknown_error");
-    }).finally(() => { running = undefined; });
+    }).finally(() => {
+      running = undefined;
+      if (checkPending) { checkPending = false; check(); }
+    });
   };
   context.subscriptions.push(vscode.extensions.onDidChange(check), vscode.workspace.onDidGrantWorkspaceTrust(check));
   check();
