@@ -553,3 +553,13 @@ The disability capability 2.3.4 supplies two protected formatting templates unde
 The September 24 SaveAs diagnostic scripts could leave unsaved synthetic documents behind when SaveAs blocked before Close/Quit. Word later restored their AutoRecover files. The managed saver now closes its own documents in independent finally guards, records Word process identity, and marks generated documents with a unique invocation variable. After that owned process exits, only recovery files containing the exact variable token are copied to the private local EditorLM word-recovery directory, verified, and removed from Word recovery locations. Unrelated recovery files and user Word processes remain untouched. The marker is removed from successful DOCX outputs.
 
 Validation: native Word generation and marker removal passed; an injected failure with a marked native Word binary recovery fixture passed. The hidden-instance automatic AutoRecover trial did not produce a recovery file, so real automatic recovery/restart acceptance remains unverified. Regression tests cover exact ownership, concurrent file changes, and preservation of unrelated document variables. Native diagnostic scripts must use the owned-process wrapper and mark generated documents; do not change global AutoRecover settings. No capability minimum-client requirement changes are part of this fix.
+
+### Optional macOS PDF renderer and approval helper
+
+Candidate 2.6.35 makes LibreOffice optional during Mac installation: explicit
+skip or a failed attempt allows remaining setup to continue, while the final
+window retains a PDF limitation and a retry direction. Hash/signature checks
+remain intact; the pinned download uses the official archive host. The bundled
+`native/approve-macos-installer.py` runs the existing signed native builder,
+Apple submission, stapling, validation and Gatekeeper with existing Keychain
+credentials. See the [native Mac operator instructions](../Installation/02_MacOS_Native_Installer.md).

@@ -150,7 +150,15 @@ final class SetupDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if status == 0 {
             heading.stringValue = "EditorLM is ready"
             detail.stringValue = "Continue in the EditorLM window to sign in and choose your project."
-            activity.stringValue = "Installation completed successfully."
+            let warningURL = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/EditorLM/state/libreoffice-unavailable.txt")
+            if let warning = try? String(contentsOf: warningURL, encoding: .utf8) {
+                heading.stringValue = "EditorLM is ready with a limitation"
+                detail.stringValue = warning.trimmingCharacters(in: .whitespacesAndNewlines)
+                activity.stringValue = "Continue in EditorLM. LibreOffice was not installed."
+            } else {
+                activity.stringValue = "Installation completed successfully."
+            }
             progress.doubleValue = 12
         } else {
             heading.stringValue = "Installation did not complete"

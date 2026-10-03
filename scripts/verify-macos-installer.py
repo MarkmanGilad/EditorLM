@@ -29,7 +29,7 @@ with ZipFile(zip_path) as archive:
     assert b'\r' not in command and b'__EDITORLM_VERSION__' not in command
     assert version.encode() in command
     assert (archive.getinfo(command_name).external_attr >> 16) & 0o111, 'Command is not executable'
-    for name in ['EditorLM-Consent.js', 'EditorLM-Admin.applescript', 'native/EditorLMSetup.swift', 'native/postinstall', 'native/build-native-macos-installer.py', 'README.txt', 'install-node-runtime.py',
+    for name in ['EditorLM-Consent.js', 'EditorLM-Admin.applescript', 'native/EditorLMSetup.swift', 'native/postinstall', 'native/approve-macos-installer.py', 'native/build-native-macos-installer.py', 'README.txt', 'install-node-runtime.py',
                  'node-runtime-manifest.json', 'python-requirements-runtime.txt']:
         assert archive.read(prefix + name), f'Missing {name}'
 print('macOS archive integrity, executable mode and shared VSIX identity passed; native execution not tested.')

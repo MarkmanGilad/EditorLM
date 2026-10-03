@@ -22,6 +22,7 @@ LOG_ROOT="$HOME/Library/Logs/EditorLM"
 LOG_PATH="$LOG_ROOT/install-$EDITORLM_VERSION.log"
 TEMP_ROOT=""
 INSTALL_SUCCEEDED=0
+LIBREOFFICE_WARNING_PATH="$APP_SUPPORT_ROOT/state/libreoffice-unavailable.txt"
 WINDOW_OPENED=0
 CURRENT_STEP="Preparing your EditorLM workspace"
 VSCODE_APP=""
@@ -215,7 +216,10 @@ install_python_runtime() {
   "$RUNTIME_PYTHON" -c "import bs4, openpyxl, pypdf, pypdfium2, docx, pptx, xlrd; from PIL import Image; print('EditorLM private Python runtime verified.')"
 }
 
-install_libreoffice_renderer() {
+install_libreoffice_renderer() (
+  set -e
+  local mount_root=""
+  trap 'if [[ -n "$mount_root" && -d "$mount_root" ]]; then /usr/bin/hdiutil detach "$mount_root" >/dev/null 2>&1 || true; fi' EXIT
   local architecture download_url expected_hash disk_image mount_root source_app actual_hash
   if [[ -x "$LIBREOFFICE_APP/Contents/MacOS/soffice" ]]; then
     echo "EditorLM PDF renderer verified."
@@ -223,16 +227,16 @@ install_libreoffice_renderer() {
   fi
   architecture="$(/usr/bin/uname -m)"
   if [[ "$architecture" == "arm64" ]]; then
-    download_url="https://download.documentfoundation.org/libreoffice/stable/$LIBREOFFICE_VERSION/mac/aarch64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_aarch64.dmg"
+    download_url="https://downloadarchive.documentfoundation.org/libreoffice/stable/$LIBREOFFICE_VERSION/mac/aarch64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_aarch64.dmg"
     expected_hash="8858D8058DA4F862F47559486814E65EFC27294DA67C5E4BB56B006B1EE59F89"
   else
-    download_url="https://download.documentfoundation.org/libreoffice/stable/$LIBREOFFICE_VERSION/mac/x86_64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_x86-64.dmg"
+    download_url="https://downloadarchive.documentfoundation.org/libreoffice/stable/$LIBREOFFICE_VERSION/mac/x86_64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_x86-64.dmg"
     expected_hash="2DCBCE4894E01BC1ECD594658E2CBDA70FF7BFCD0B310F35D38887797172D09E"
   fi
   disk_image="$TEMP_ROOT/libreoffice-$LIBREOFFICE_VERSION.dmg"
   mount_root="$TEMP_ROOT/libreoffice-mount"
   echo "Downloading LibreOffice for EditorLM PDF finalization..."
-  /usr/bin/curl --fail --location --retry 3 "$download_url" --output "$disk_image"
+  /usr/bin/curl --fail --location --connect-timeout 20 --max-time 180 --retry 1 "$download_url" --output "$disk_image"
   actual_hash="$(/usr/bin/shasum -a 256 "$disk_image" | /usr/bin/awk '{print toupper($1)}')"
   if [[ "$actual_hash" != "$expected_hash" ]]; then
     echo "The LibreOffice download failed its integrity check."
@@ -254,7 +258,7 @@ install_libreoffice_renderer() {
     exit 1
   fi
   echo "EditorLM PDF renderer verified."
-}
+)
 
 install_pandoc_runtime() {
   local architecture asset_name expected_hash archive extract_root extracted_runtime actual_hash
@@ -515,7 +519,30 @@ echo "Step 3 of 12: Node runtime"
 echo "Step 4 of 12: Pandoc"
 install_pandoc_runtime
 echo "Step 5 of 12: LibreOffice"
-install_libreoffice_renderer
+prepare_optional_libreoffice() {
+  mkdir -p "$APP_SUPPORT_ROOT/state"
+  if [[ -x "$LIBREOFFICE_APP/Contents/MacOS/soffice" ]]; then
+    rm -f "$LIBREOFFICE_WARNING_PATH"
+    return 0
+  fi
+  local choice status
+  choice="$(/usr/bin/osascript -e 'button returned of (display dialog "LibreOffice is needed for PDF creation through LibreOffice. You can install it now, or continue without this PDF capability and run EditorLM Setup again later." buttons {"Continue without PDF", "Install LibreOffice"} default button "Install LibreOffice" with title "EditorLM")' 2>/dev/null || true)"
+  status=1
+  if [[ "$choice" == "Install LibreOffice" ]]; then
+    # Run outside a conditional: errexit must remain active inside the subshell.
+    set +e
+    install_libreoffice_renderer
+    status=$?
+    set -e
+  fi
+  if [[ $status -eq 0 ]]; then
+    rm -f "$LIBREOFFICE_WARNING_PATH"
+  else
+    printf '%s\n' "LibreOffice is unavailable. PDF creation through LibreOffice is unavailable. Run EditorLM Setup again to retry." > "$LIBREOFFICE_WARNING_PATH"
+    echo "EDITORLM_WARNING:$(cat "$LIBREOFFICE_WARNING_PATH")"
+  fi
+}
+prepare_optional_libreoffice
 
 echo "Step 6 of 12: VS Code profile"
 PROFILE_EXISTED=0

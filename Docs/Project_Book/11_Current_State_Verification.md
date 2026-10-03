@@ -930,3 +930,32 @@ A native post-update 2.6.33 check remains pending before the next service rollou
 The owner confirmed the native 2.6.33 post-schema rehearsal passed. PR 13 merged as `839e43243731fe540d720a12a438af0217701c21` after both CI jobs passed on `beb8bf2c05d249de9ad663831550ba0f6332be03`; executable contents were checked equal. Render account-service deployment `dep-db02vr3ncjis73898ogg` is Live at the tested commit. Eight HTTP probes passed, covering health, source-matching CSS, legacy/new input validation, foreign-Origin rejection, anonymous admin rejection and intentionally unavailable website sign-in. They do not prove a successful live login.
 
 Embedding gateway version 15 is ACTIVE with JWT verification retained, bundle SHA-256 `46ce47f1b8ee6b908bf70fa2972a063afa7c0b6025ab4d71193be7105530fedb`; anonymous calls return 401. Both service health endpoints return 200. Legacy fallback remains enabled, web trial mode is off and there are no plan assignments. The owner subsequently confirmed the presentation project works on 2.6.33 after the service rollout. A live denied-entitlement check, legal publication, CAPTCHA/email setup, maintenance and 2.6.34 installer acceptance remain open. No installer was published or presentation client updated. See Billing document 05 for scope and evidence.
+
+## 2.6.35 optional macOS LibreOffice and approval helper — 3 October 2026
+
+At the owner's approval, Mac setup can continue without LibreOffice, either by
+explicit choice or after a failed attempt. The final native window reports the
+PDF limitation and directs the user to retry setup. Download integrity and app
+signature checks still precede copying; the pinned 26.8.0 URLs use the official
+archive host. Other dependency/activation failures remain fatal. Successful
+retry clears the persistent warning. The ZIP includes a one-command approval
+helper using the existing Developer ID pair and notarytool Keychain profile;
+it builds, signs, explicitly submits to Apple, staples, validates and assesses
+Gatekeeper without receiving passwords or publishing the installer.
+
+Verification: the offline paired release build passed 1,066 tests, zero failures
+and four optional skips. Eight native packaging/helper fixtures passed, including
+actual Bash execution for skip, download failure, hash/signature failure,
+administrator denial, successful installation and existing-renderer recovery.
+Shell syntax, archive integrity/executable mode/shared VSIX, exact native helper
+and Swift payload, and all 178 packaged compiled modules passed. Private logs
+and SHA-256 hashes: `.test-runtime/macos-optional-2.6.35-package.log` and
+`.test-runtime/macos-optional-2.6.35-verification.json`.
+
+The owner supplied successful native 2.6.33 signing, Apple Accepted,
+stapling/validation and Gatekeeper output on M5/Tahoe 26.5, followed by a
+LibreOffice connection failure during installation. That is partial prior-version
+evidence. Changed 2.6.35 native Swift/UI/installation, clean-install completion
+and Intel acceptance remain unverified. The matched Windows/Mac/VSIX candidate
+is local only; no installer promotion/upload, service deployment or user-project
+upgrade was performed. The published 2.6.33 set is retained.

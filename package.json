@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.6.34",
+  "version": "2.6.35",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,

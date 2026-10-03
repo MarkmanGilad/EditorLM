@@ -178,5 +178,71 @@ class NativeBuilderTests(unittest.TestCase):
         self.assertFalse(receipt["nativeInstallationTested"])
 
 
+class OptionalLibreOfficeTests(unittest.TestCase):
+    def test_skip_failure_success_and_retry_clear_warning(self):
+        import subprocess
+        import os
+        repository = Path(__file__).resolve().parent.parent
+        source = (repository / "installer/macos/Install-EditorLM.command").read_text()
+        download = source[source.index("install_libreoffice_renderer() ("):source.index("install_pandoc_runtime()")]
+        wrapper = source[source.index("prepare_optional_libreoffice() {"):source.index('\necho "Step 6')]
+        # Exercise the actual worker functions, replacing only native system boundaries.
+        download = download.replace("/usr/bin/curl", "fake_curl").replace("/usr/bin/hdiutil", "fake_hdiutil")
+        download = download.replace("/usr/bin/shasum", "fake_hash").replace("/usr/bin/codesign", "fake_codesign")
+        download = download.replace("/usr/bin/osascript", "fake_notice")
+        wrapper = wrapper.replace("/usr/bin/osascript", "fake_choice")
+        bash = Path("C:/Program Files/Git/bin/bash.exe") if os.name == "nt" else Path("/bin/bash")
+        for scenario in ("skip", "download-failure", "bad-hash", "bad-signature", "admin-denied", "success", "existing"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).as_posix()
+                if os.name == "nt":
+                    root = "/" + root[0].lower() + root[2:]
+                program = f"""set -euo pipefail
+APP_SUPPORT_ROOT='{root}'
+TEMP_ROOT="$APP_SUPPORT_ROOT/temp"
+LIBREOFFICE_APP="$APP_SUPPORT_ROOT/LibreOffice.app"
+LIBREOFFICE_VERSION=26.8.0
+LIBREOFFICE_WARNING_PATH="$APP_SUPPORT_ROOT/state/libreoffice-unavailable.txt"
+scenario='{scenario}'
+mkdir -p "$TEMP_ROOT" "$APP_SUPPORT_ROOT/state"
+echo 'previous warning' > "$LIBREOFFICE_WARNING_PATH"
+fake_choice() {{ if [[ "$scenario" == skip ]]; then echo 'Continue without PDF'; else echo 'Install LibreOffice'; fi; }}
+fake_notice() {{ :; }}
+fake_curl() {{ [[ "$scenario" != download-failure ]]; }}
+fake_hash() {{ if [[ "$scenario" == bad-hash ]]; then echo bad; elif [[ "$(uname -m)" == arm64 ]]; then echo 8858D8058DA4F862F47559486814E65EFC27294DA67C5E4BB56B006B1EE59F89; else echo 2DCBCE4894E01BC1ECD594658E2CBDA70FF7BFCD0B310F35D38887797172D09E; fi; }}
+fake_hdiutil() {{ if [[ "$1" == attach ]]; then mkdir -p "$TEMP_ROOT/libreoffice-mount/LibreOffice.app"; fi; }}
+fake_codesign() {{ [[ "$scenario" != bad-signature ]]; }}
+run_as_administrator() {{ [[ "$scenario" != admin-denied ]] || return 1; mkdir -p "$LIBREOFFICE_APP/Contents/MacOS"; printf '#!/bin/sh\\nexit 0\\n' > "$LIBREOFFICE_APP/Contents/MacOS/soffice"; chmod +x "$LIBREOFFICE_APP/Contents/MacOS/soffice"; }}
+if [[ "$scenario" == existing ]]; then run_as_administrator; fi
+{download}
+{wrapper}
+echo REACHED_NEXT_STEP
+if [[ -f "$LIBREOFFICE_WARNING_PATH" ]]; then echo WARNING_RETAINED; else echo NO_WARNING; fi
+"""
+                result = subprocess.run([str(bash)], input=program, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertIn("REACHED_NEXT_STEP", result.stdout)
+                self.assertIn("NO_WARNING" if scenario in ("success", "existing") else "WARNING_RETAINED", result.stdout)
+                if scenario not in ("success", "existing"):
+                    self.assertIn("EDITORLM_WARNING:", result.stdout)
+
+    def test_approval_script_passes_explicit_submission_and_keychain_without_shell(self):
+        spec = importlib.util.spec_from_file_location("approve", Path(__file__).resolve().parent.parent / "installer/macos/approve-macos-installer.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "EditorLM-Setup-9.8.7-macOS.zip"
+            bundle.write_bytes(b"fixture")
+            args = argparse.Namespace(bundle=bundle, signer="A Name (TEAM)", keychain_profile="private profile", output_dir=None)
+            command = module.command(args)
+            self.assertIn("--notarize", command)
+            self.assertEqual(command[command.index("--app-identity") + 1], "Developer ID Application: A Name (TEAM)")
+            self.assertEqual(command[command.index("--keychain-profile") + 1], "private profile")
+            self.assertEqual(command[command.index("--output-dir") + 1], str(bundle.parent / "EditorLM-9.8.7-signed"))
+            args.bundle = bundle.parent / "wrong.zip"
+            with self.assertRaises(ValueError):
+                module.command(args)
+
+
 if __name__ == "__main__":
     unittest.main()
