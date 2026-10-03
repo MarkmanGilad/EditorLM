@@ -100,7 +100,7 @@ async function prepareBaseline(root = path.resolve(__dirname, '..')) {
   }
   for (const id of RELEASES) {
     // Verify the newly published optional templates without changing historical reset SQL.
-    const reviewedVersions = [...REVIEWED_VERSIONS, ...(id === "medical.il-disability" ? ["2.3.4"] : []), ...(id !== "ocr.fra" ? ["2.3.5"] : [])];
+    const reviewedVersions = [...REVIEWED_VERSIONS, ...(id === "medical.il-disability" ? ["2.3.4"] : []), "2.3.5"];
     if (!same(await fs.readdir(path.join(releaseRoot, id)), reviewedVersions)) throw Error('baseline_release_inventory_changed');
     for (const version of reviewedVersions.filter(item => item !== VERSION)) {
       const assetDirectory = path.join(releaseRoot, id, version);

@@ -11,6 +11,26 @@ const { installerNames, uploadInstallers, githubClient } = requireScript("./scri
 const expected = [{ id: "editorlm.core", version: "2.2.0", components: [{ skills: ["new-core"] }] }];
 const healthy = { status: "ok", skillCatalogRevision: "156", datasetVersion: "1.0.1" };
 
+test("actual latest signed Windows packages resolve together, including optional OCR languages", async () => {
+  const { verifyCapabilityRelease } = await import("../src/capabilities/signatures.js");
+  const { compareVersions } = await import("../src/capabilities/contracts.js");
+  const { resolveCapabilityReleases } = await import("../src/capabilities/resolver.js");
+  const trust = JSON.parse(await fs.readFile("resources/capability-trust.json", "utf8"));
+  const keys = new Map<string, string>(trust.keys.map((key: {id: string; publicKey: string}) => [key.id, key.publicKey]));
+  const releaseRoot = "gateway/skill-service/capability-releases";
+  const releases = [];
+  for (const entry of await fs.readdir(releaseRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const versions = (await fs.readdir(join(releaseRoot, entry.name))).filter(version => /^\d+\.\d+\.\d+$/.test(version)).sort(compareVersions);
+    const version = versions.at(-1)!;
+    releases.push(verifyCapabilityRelease(JSON.parse(await fs.readFile(join(releaseRoot, entry.name, version, "envelope.json"), "utf8")), keys));
+  }
+  const clientVersion = JSON.parse(await fs.readFile("package.json", "utf8")).version;
+  const requested = releases.map(({id, version}) => ({id, version}));
+  assert.ok(requested.some(release => release.id === "ocr.fra"));
+  assert.equal(resolveCapabilityReleases(requested, releases, {clientVersion, os: "win32", arch: "x64"}).length, releases.length);
+});
+
 test("GitHub draft lookup finds the release before its tag exists and preserves real API errors", () => {
   const draft = { id: 10, tag_name: "v2.5.0", draft: true, assets: [] };
   const client = githubClient((_command: string, args: string[]) => args[1].includes('/tags/')
