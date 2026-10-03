@@ -125,7 +125,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             ("מדיניות הפרטיות" if he else "Privacy Policy") + '</a></p>')
         form = notice + ('<form method="post" action="/auth/website/send">' + hidden(current["csrf"]) +
             '<label>' + ("כתובת דואר" if he else "Email address") + '<input type="email" name="email" autocomplete="email" maxlength="254" required></label>' +
-            '<label>' + ("קוד קבוצה (לא חובה)" if he else "Group code (optional)") + '<input name="group" maxlength="100" autocomplete="off" dir="ltr"></label>' +
+            '<label>' + ("קוד קבוצה (לא חובה)" if he else "Group code (optional)") + '<input name="group" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AB2JK9" dir="ltr"></label>' +
             f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key, quote=True)}" data-size="compact" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
             '<button type="submit">' + ("שליחת קישור כניסה" if he else "Email a sign-in link") + '</button></form>' +
             '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>')
@@ -183,6 +183,11 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         if choice:
             form += '<form method="post" action="/register/general">' + hidden(context.csrf) + '<button>' + (
                 "בחירה בהרשמה כללית" if he else "Choose general registration") + '</button></form>'
+        if error.code == "trial_group_rate_limited":
+            message = "Too many group-code checks. Wait up to an hour before trying again."
+            response = page("Group code checks paused", message, locale=context.locale, form=form, status=429)
+            response.headers["Retry-After"] = "3600"
+            return response
         if error.code == "trial_transfer_conflict":
             message = "תנאי הניסיון השתנו מאז שהוצגו. הבקשה הזו לא שינתה את התוכנית. בדוק ואשר מחדש את התנאים העדכניים." if he else "The trial terms changed after this page was shown. This request did not change the plan. Review and approve the current terms."
         return page("הפעלת ניסיון" if he else "Activate a trial", message, locale=context.locale, form=form, status=409 if choice else 503)

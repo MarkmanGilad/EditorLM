@@ -59,7 +59,7 @@ class AdminWebTests(unittest.TestCase):
         token = request.headers["authorization"]
         self.calls.append((name, args, token))
         if name in self.faults:
-            return httpx.Response(400, json={"message": self.faults[name]})
+            return httpx.Response(400, json=self.faults[name] if isinstance(self.faults[name], dict) else {"message": self.faults[name]})
         if name == "get_editorlm_admin_context":
             return httpx.Response(200, json={"mfa_required": token != "Bearer mfa-access"}) if self.admin else httpx.Response(400, json={"message": "admin_required"})
         if name.startswith("admin_") and (not self.admin or token != "Bearer mfa-access"):
@@ -302,7 +302,7 @@ class PlanAdminTests(unittest.TestCase):
         if not self.admin or token != "Bearer mfa-access":
             return httpx.Response(400, json={"message": "admin_mfa_required"})
         if name in self.faults:
-            return httpx.Response(400, json={"message": self.faults[name]})
+            return httpx.Response(400, json=self.faults[name] if isinstance(self.faults[name], dict) else {"message": self.faults[name]})
         if name == "admin_get_editorlm_plans":
             return httpx.Response(200, json=self.catalog)
         if name == "admin_get_editorlm_trial_offers":
@@ -479,7 +479,7 @@ class PlanAdminTests(unittest.TestCase):
         self.assertEqual(preview.status_code, 200)
         fields = self.confirmed(preview)
         payload = json.loads(fields["payload"])
-        self.assertRegex(payload["code"], r"^[A-Za-z0-9_-]{43}$")
+        self.assertRegex(payload["code"], r"^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$")
         self.assertFalse(any(name == "admin_create_editorlm_trial_group" for name, _, _ in self.calls))
         created = self.post("/admin/plans/apply", fields)
         self.assertEqual(created.status_code, 200)
@@ -501,6 +501,22 @@ class PlanAdminTests(unittest.TestCase):
                       "?before_at=2026-10-01T12:00:00Z&before_id=bad"]:
             self.assertEqual(self.client.get("/admin/offers" + query).status_code, 403)
         self.assertFalse(any(name == "admin_get_editorlm_trial_offers" for name, _, _ in self.calls))
+
+    def test_group_code_collision_generates_new_review_without_ambiguous_retry(self):
+        self.elevate()
+        draft = {"csrf": self.csrf, "action": "group", "action_id": str(uuid4()), "reason": "Requested group",
+                 "name": "Group", "plan_id": OTHER, "expires_at": "2027-01-01T12:00:00Z", "max_redemptions": "5"}
+        fields = self.confirmed(self.post("/admin/plans/preview", draft))
+        old = json.loads(fields["payload"])["code"]
+        self.faults["admin_create_editorlm_trial_group"] = {"code": "23505",
+            "message": 'duplicate key value violates unique constraint "editorlm_trial_groups_code_hash_key"'}
+        failed = self.post("/admin/plans/apply", fields)
+        self.assertEqual(failed.status_code, 409)
+        replacement = self.confirmed(failed)
+        self.assertNotEqual(json.loads(replacement["payload"])["code"], old)
+        self.assertNotEqual(replacement["action_id"], fields["action_id"])
+        del self.faults["admin_create_editorlm_trial_group"]
+        self.assertEqual(self.post("/admin/plans/apply", replacement).status_code, 200)
 
     def test_uncertain_group_creation_retains_code_and_action_for_safe_retry(self):
         self.elevate()

@@ -9,6 +9,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from auth_provider import AuthFault
+from secret_records import record_id
 from trial_identity import TrialFault, TrialIdentity, group_code_hash, normalized_email
 
 
@@ -96,12 +97,27 @@ class TrialService:
             # grant. Log only a fixed operator signal, never the DB diagnostic.
             logging.getLogger(__name__).error("trial_identity_alert_unavailable")
 
+    def _group_hash(self, user, code):
+        if code is None:
+            return None
+        # Commit counters before validation/SQL so rejected guesses count too.
+        # Shared persistent buckets cannot be reset by switching browser sessions.
+        try:
+            with self.store.transaction() as tx:
+                checks = [tx.allow(record_id("trial-group-account:" + user["id"]), 10, 900),
+                          tx.allow(record_id("trial-group-global"), 300, 3600)]
+        except psycopg.Error:
+            raise TrialFault() from None
+        if not all(checks):
+            raise TrialFault("trial_group_rate_limited")
+        return group_code_hash(code)
+
     def preview(self, access_token, group_code=None, *, general=False):
         user = self._user(access_token)
         if type(general) is not bool:
             raise TrialFault("trial_choice_required")
         result = self._call("select editorlm_web.preview_trial(%s,%s,%s,%s)",
-                            (user["id"], user["email"], group_code_hash(group_code), general))
+                            (user["id"], user["email"], self._group_hash(user, group_code), general))
         if result.get("state") == "existing_account":
             return {"state": "existing_account"}
         try:
@@ -132,7 +148,7 @@ class TrialService:
         # No eligibility secret or new grant: only a still-current, explicitly
         # approved trial assignment can change its professional access.
         result = self._call("select editorlm_web.transfer_trial(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (user["id"], user["email"], action_id, offer["selection"], group_code_hash(group_code), offer["plan_id"],
+            (user["id"], user["email"], action_id, offer["selection"], self._group_hash(user, group_code), offer["plan_id"],
              offer["revision"], Jsonb(current), terms_version, privacy_version, accepted_at.astimezone(timezone.utc)))
         if (result.get("state") != "trial_transferred" or type(result.get("tokens")) is not int or result["tokens"] != 0
             or result.get("assignment_id") != current["assignment_id"] or result.get("plan_id") != offer["plan_id"]
@@ -162,7 +178,7 @@ class TrialService:
             raise TrialFault("trial_identity_unavailable")
         identities = self.identity.verified_identity(user["email"])
         result = self._call("select editorlm_web.activate_trial(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                            (user["id"], user["email"], action_id, offer["selection"], group_code_hash(group_code), plan_id,
+                            (user["id"], user["email"], action_id, offer["selection"], self._group_hash(user, group_code), plan_id,
                              revision, terms_version, privacy_version, accepted_at.astimezone(timezone.utc), Jsonb(identities), self.identity.active_key))
         if result.get("state") in {"existing_account", "trial_already_used", "trial_not_available"}:
             return {"state": result["state"]}

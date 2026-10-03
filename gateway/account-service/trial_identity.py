@@ -4,6 +4,14 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
+import secrets
+
+
+GROUP_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+
+
+def new_group_code() -> str:
+    return "".join(secrets.choice(GROUP_CODE_ALPHABET) for _ in range(6))
 
 
 class TrialFault(Exception):
@@ -41,8 +49,12 @@ class TrialIdentity:
 def group_code_hash(code: str | None) -> str | None:
     if code is None:
         return None
-    # Website-generated invitation codes carry 256 random bits. A typo cannot
-    # silently become a general signup, and raw codes are never sent to SQL.
-    if not isinstance(code, str) or re.fullmatch(r"[A-Za-z0-9_-]{43}", code) is None:
+    if not isinstance(code, str):
         raise TrialFault("trial_group_unavailable")
+    if len(code) == 6 and all(char in GROUP_CODE_ALPHABET + GROUP_CODE_ALPHABET.lower() for char in code):
+        code = code.upper()
+    elif re.fullmatch(r"[A-Za-z0-9_-]{43}", code) is None:
+        raise TrialFault("trial_group_unavailable")
+    # Already issued long codes retain their case-sensitive digest. No source
+    # records are rewritten, and neither format sends raw codes to SQL.
     return hashlib.sha256(("editorlm-trial-group-v1\0" + code).encode("ascii")).hexdigest()
