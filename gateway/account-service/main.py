@@ -30,7 +30,7 @@ def configured_app():
         gateway = AccountGateway(os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1", os.environ["SUPABASE_PUBLISHABLE_KEY"])
         identity, website_options = website_configuration(os.environ)
         return create_app(EmailSignIn(store, provider, rate_key), "https://app.editorlm.com", gateway,
-                          trials=TrialService(store, provider, identity), website_options=website_options)
+                          trials=TrialService(store, provider, identity, rate_key=rate_key), website_options=website_options)
     except Exception:
         raise RuntimeError("account_service_configuration_invalid") from None
 

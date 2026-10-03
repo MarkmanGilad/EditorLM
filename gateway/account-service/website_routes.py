@@ -200,6 +200,25 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         response.delete_cookie(WEBSITE_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response
 
+    def group_rate_problem(context, error, form=""):
+        he = context.locale == "he"
+        wait = max(1, int(getattr(error, "retry_after", 900)))
+        minutes = (wait + 59) // 60
+        network = getattr(error, "rate_scope", "") == "network"
+        message = (f"Too many incorrect group codes. Try again in {minutes} minutes." +
+                   (" This limit applies to your shared network address." if network else ""))
+        if he:
+            message = f"בוצעו יותר מדי ניסיונות עם קוד קבוצה שגוי. אפשר לנסות שוב בעוד {minutes} דקות."
+            if network:
+                message += " המגבלה חלה על כתובת הרשת המשותפת שלך."
+        if getattr(error, "rate_scope", "") == "emergency":
+            message = (f"Group-code checks are temporarily paused due to unusual activity. Try again in {minutes} minutes."
+                       if not he else f"בדיקת קודי הקבוצה הושהתה זמנית עקב פעילות חריגה. אפשר לנסות שוב בעוד {minutes} דקות.")
+        response = page("בדיקת קודי קבוצה הושהתה" if he else "Group code checks paused", message,
+                        locale=context.locale, form=form, status=429)
+        response.headers["Retry-After"] = str(wait)
+        return response
+
     def trial_problem(request, error, context=None):
         context = context or website.sessions.read(request.cookies.get(SESSION_COOKIE, ""))
         he = context.locale == "he"
@@ -218,10 +237,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             form += '<form method="post" action="/register/general">' + hidden(context.csrf) + '<button>' + (
                 "בחירה בהרשמה כללית" if he else "Choose general registration") + '</button></form>'
         if error.code == "trial_group_rate_limited":
-            message = "Too many group-code checks. Wait up to an hour before trying again."
-            response = page("Group code checks paused", message, locale=context.locale, form=form, status=429)
-            response.headers["Retry-After"] = "3600"
-            return response
+            return group_rate_problem(context, error, form)
         if error.code == "trial_transfer_conflict":
             message = "תנאי הניסיון השתנו מאז שהוצגו. הבקשה הזו לא שינתה את התוכנית. בדוק ואשר מחדש את התנאים העדכניים." if he else "The trial terms changed after this page was shown. This request did not change the plan. Review and approve the current terms."
         return page("הפעלת ניסיון" if he else "Activate a trial", message, locale=context.locale, form=form, status=409 if choice else 503)
@@ -292,7 +308,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     def trial(request: Request):
         cookie = request.cookies.get(SESSION_COOKIE, "")
         try:
-            context, result = website.preview(cookie)
+            context, result = website.preview(cookie, source=source_address(request, trusted_proxies, mode=client_ip_mode))
         except TrialFault as error:
             return trial_problem(request, error)
         return trial_view(request, context, result)
@@ -312,9 +328,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     def plan_change_problem(request, error):
         context = website.sessions.read(request.cookies.get(SESSION_COOKIE, ""))
         if error.code == "trial_group_rate_limited":
-            response = plan_change_form(context, "Too many group-code checks. Wait up to an hour before trying again.", 429)
-            response.headers["Retry-After"] = "3600"
-            return response
+            return group_rate_problem(context, error)
         if error.code in {"trial_group_unavailable", "trial_plan_change_unavailable", "trial_offer_unavailable", "plan_unavailable", "trial_signup_closed"}:
             return plan_change_form(context, "This code does not offer an available change for your current trial. Your plan has not changed.", 409)
         if error.code in {"trial_transfer_conflict", "plan_revision_conflict", "trial_terms_required"}:
@@ -340,7 +354,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     @app.get("/account/change-plan/review")
     def plan_change_review(request: Request):
         try:
-            context, result = website.preview(request.cookies.get(SESSION_COOKIE, ""), plan_change=True)
+            context, result = website.preview(request.cookies.get(SESSION_COOKIE, ""), plan_change=True, source=source_address(request, trusted_proxies, mode=client_ip_mode))
         except TrialFault as error:
             return plan_change_problem(request, error)
         if result["state"] == "existing_account":
@@ -351,7 +365,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     async def confirm_plan_change(request: Request):
         fields = await form_fields(request, origin, {"csrf", "selection", "consent", "review_id"})
         try:
-            await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"], plan_change=True)
+            await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"], plan_change=True, source=source_address(request, trusted_proxies, mode=client_ip_mode))
         except TrialFault as error:
             return plan_change_problem(request, error)
         return RedirectResponse("/account/change-plan/review", 303)
@@ -376,7 +390,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         fields = await form_fields(request, origin, expected)
         connect = check_connection(request, fields)
         try:
-            await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"])
+            await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"], source=source_address(request, trusted_proxies, mode=client_ip_mode))
         except TrialFault as error:
             return trial_problem(request, error)
         if connect:

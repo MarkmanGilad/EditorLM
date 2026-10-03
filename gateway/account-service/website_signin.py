@@ -167,7 +167,7 @@ class WebsiteSignIn:
         context = self.sessions.read(session_cookie)
         if not self.sessions.csrf_matches(context, csrf):
             raise SignInFault("sign_in_request_invalid")
-        if not isinstance(group_code, str) or not 1 <= len(group_code) <= 100:
+        if not isinstance(group_code, str) or not 0 <= len(group_code) <= 100:
             raise TrialFault("trial_group_unavailable")
         with self.store.transaction() as tx:
             current = tx.get("website_trial", record_id("plan-change:" + session_cookie))
@@ -177,7 +177,7 @@ class WebsiteSignIn:
             tx.put("website_trial", record_id("plan-change:" + session_cookie), {"group": group_code, "general": False},
                    self.clock() + 900, account_id=context.user_id)
 
-    def preview(self, session_cookie, *, plan_change=False):
+    def preview(self, session_cookie, *, plan_change=False, source=None):
         purpose = "website_trial"
         review_key = record_id("plan-change:" + session_cookie) if plan_change else record_id(session_cookie)
         context = self.sessions.read(session_cookie)
@@ -190,7 +190,7 @@ class WebsiteSignIn:
             # a reload cannot silently replace its plan/version or consent time.
             return context, {**current["preview"], "review_id": current["action"]}
         requested_group, requested_general = current["group"], current["general"]
-        preview = self.trials.preview(context.access_token, requested_group, general=requested_general)
+        preview = self.trials.preview(context.access_token, requested_group, general=requested_general, **({"source": source} if source is not None else {}))
         if preview["state"] == "existing_account":
             return context, preview
         if plan_change:
@@ -242,7 +242,7 @@ class WebsiteSignIn:
             tx.put("website_trial", record_id(session_cookie), {"group": current["group"], "general": current["general"]},
                    self.clock() + 900, account_id=context.user_id)
 
-    def activate(self, session_cookie, csrf, selection, consent, review_id, *, plan_change=False):
+    def activate(self, session_cookie, csrf, selection, consent, review_id, *, plan_change=False, source=None):
         purpose = "website_trial"
         review_key = record_id("plan-change:" + session_cookie) if plan_change else record_id(session_cookie)
         context = self.sessions.read(session_cookie)
@@ -272,7 +272,7 @@ class WebsiteSignIn:
             result = perform(context.access_token, action_id=current["action"], offer=offer,
                 terms_version=preview["terms_version"], privacy_version=preview["privacy_version"],
                 accepted_at=datetime.fromtimestamp(current["accepted_at"], timezone.utc), group_code=current["group"],
-                **({"current": preview["current"]} if transfer else {}))
+                **({"current": preview["current"]} if transfer else {}), **({"source": source} if source is not None else {}))
         except TrialFault as error:
             if error.code in {"trial_transfer_conflict", "plan_revision_conflict", "trial_group_unavailable", "trial_invitation_unavailable",
                               "trial_offer_unavailable", "plan_unavailable", "trial_terms_required", "trial_signup_closed"}:

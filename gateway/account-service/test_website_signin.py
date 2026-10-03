@@ -62,7 +62,7 @@ class Trials:
         self.transfers = []
         self.transfer_failure = False
 
-    def preview(self, access, group_code=None, *, general=False):
+    def preview(self, access, group_code=None, *, general=False, source=None):
         if self.existing:
             return {"state": "existing_account"}
         if self.transfer_offer:
@@ -102,8 +102,37 @@ class WebsiteTests(unittest.TestCase):
         with patch.object(self.trials, "preview", side_effect=TrialFault("trial_group_rate_limited")):
             response = self.client.get("/register/trial")
         self.assertEqual(response.status_code, 429)
-        self.assertEqual(response.headers["Retry-After"], "3600")
-        self.assertIn("Too many group-code checks", response.text)
+        self.assertEqual(response.headers["Retry-After"], "900")
+        self.assertIn("Too many incorrect group codes", response.text)
+
+    def test_network_rate_message_uses_actual_wait_and_names_shared_address(self):
+        self.form()
+        self.complete()
+        error = TrialFault("trial_group_rate_limited")
+        error.retry_after, error.rate_scope = 1801, "network"
+        with patch.object(self.trials, "preview", side_effect=error):
+            response = self.client.get("/register/trial")
+        self.assertEqual(response.headers["Retry-After"], "1801")
+        self.assertIn("31 minutes", response.text)
+        self.assertIn("shared network address", response.text)
+
+    def test_global_emergency_message_does_not_blame_the_account(self):
+        self.form()
+        self.complete()
+        error = TrialFault("trial_group_rate_limited")
+        error.retry_after, error.rate_scope = 600, "emergency"
+        with patch.object(self.trials, "preview", side_effect=error):
+            response = self.client.get("/register/trial")
+        self.assertIn("unusual activity", response.text)
+        self.assertIn("10 minutes", response.text)
+        self.assertNotIn("Too many incorrect", response.text)
+
+    def test_group_preview_does_not_trust_a_caller_supplied_forwarded_address(self):
+        self.form()
+        self.complete()
+        with patch.object(self.trials, "preview", wraps=self.trials.preview) as preview:
+            self.client.get("/register/trial", headers={"x-forwarded-for": "8.8.8.8"})
+        self.assertEqual(preview.call_args.kwargs["source"], "203.0.113.9")
 
     def new_client(self, ip="203.0.113.9"):
         return TestClient(create_app(self.flow, self.origin, trials=self.trials,
@@ -265,7 +294,7 @@ class WebsiteTests(unittest.TestCase):
         with patch.object(self.trials, "preview", side_effect=TrialFault("trial_group_rate_limited")):
             response = self.plan_review()
         self.assertEqual(response.status_code, 429)
-        self.assertEqual(response.headers["Retry-After"], "3600")
+        self.assertEqual(response.headers["Retry-After"], "900")
 
     def test_plan_change_review_cannot_attach_an_old_offer_to_a_new_code(self):
         self.plan_form()

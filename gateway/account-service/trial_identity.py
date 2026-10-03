@@ -49,10 +49,11 @@ class TrialIdentity:
 def group_code_hash(code: str | None) -> str | None:
     if code is None:
         return None
-    if not isinstance(code, str):
+    if not isinstance(code, str) or len(code) > 100:
         raise TrialFault("trial_group_unavailable")
-    if len(code) == 6 and all(char in GROUP_CODE_ALPHABET + GROUP_CODE_ALPHABET.lower() for char in code):
-        code = code.upper()
+    compact = re.sub(r"[\s-]", "", code)
+    if len(compact) == 6 and all(char in GROUP_CODE_ALPHABET + GROUP_CODE_ALPHABET.lower() for char in compact):
+        code = compact.upper()
     elif re.fullmatch(r"[A-Za-z0-9_-]{43}", code) is None:
         raise TrialFault("trial_group_unavailable")
     # Already issued long codes retain their case-sensitive digest. No source
