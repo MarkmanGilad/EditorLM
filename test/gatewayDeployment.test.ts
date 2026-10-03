@@ -43,9 +43,9 @@ test("embedding token lookup does not repeat the account-status round trip", asy
   assert.match(method, /refreshSession/);
 });
 
-test("account hosting is a separate free native service with operator-supplied secrets and gated deployment", async () => {
+test("account hosting is a separate paid native service with operator-supplied secrets and gated deployment", async () => {
   const blueprint = await readFile("render-accounts.yaml", "utf8");
-  assert.match(blueprint, /name: editorlm-account-service\s+runtime: python\s+plan: free/);
+  assert.match(blueprint, /name: editorlm-account-service\s+runtime: python\s+plan: 0\.5c-512mb/);
   assert.match(blueprint, /rootDir: gateway\/account-service/);
   assert.match(blueprint, /buildCommand: python -m pip install -r requirements.txt/);
   assert.match(blueprint, /startCommand: python serve.py/);
