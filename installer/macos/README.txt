@@ -22,3 +22,8 @@ This explicitly submits the signed installer to Apple using the existing
 editorlm-notary Keychain profile, then staples and validates Apple's approval
 and checks Gatekeeper. No passwords are passed to this script. Native install
 acceptance and publication remain separate. Existing PKGs are never overwritten.
+
+If macOS denies app preparation, Setup opens System Settings and asks you to
+allow EditorLM Setup in Privacy & Security > App Management. Enable it, return
+and choose Retry. If macOS requires restarting Setup, close and reopen the app.
+Do not disable macOS protections or force-trust certificates.

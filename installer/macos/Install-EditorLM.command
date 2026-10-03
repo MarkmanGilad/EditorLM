@@ -546,6 +546,52 @@ prepare_optional_libreoffice
 
 echo "Step 6 of 12: VS Code profile"
 PROFILE_EXISTED=0
+ensure_app_management_permission() {
+  local app_root="$1" node="$2" probe_status choice message cancel retry
+  while true; do
+    probe_status=0
+    "$node" - "$app_root" <<'APP_PERMISSION' || probe_status=$?
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomBytes } = require('node:crypto');
+const file = path.join(process.argv[2], 'editorlm-permission-' + randomBytes(8).toString('hex') + '.tmp');
+let owned = false;
+try {
+  fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
+  owned = true;
+  fs.unlinkSync(file);
+  owned = false;
+} catch (error) {
+  if (owned) { try { fs.unlinkSync(file); } catch {} }
+  console.error(error.message);
+  process.exitCode = ['EPERM', 'EACCES'].includes(error.code) ? 77 : 1;
+}
+APP_PERMISSION
+    if [[ $probe_status -eq 0 ]]; then
+      echo "EDITORLM_WAITING:"
+      return 0
+    fi
+    if [[ $probe_status -ne 77 ]]; then return "$probe_status"; fi
+    message="macOS blocked installation permission. Open System Settings > Privacy & Security > App Management and enable EditorLM Setup. Return here and click Retry. If macOS requires restarting Setup, close this window and reopen EditorLM Setup from Applications."
+    cancel="Close setup"
+    retry="Retry"
+    if /usr/bin/defaults read -g AppleLanguages 2>/dev/null | /usr/bin/grep -Eq '(^|[^a-z])he([-_]|[^a-z]|$)'; then
+      message="macOS חסמה הרשאה להתקנה. פתח הגדרות המערכת > פרטיות ואבטחה > ניהול יישומים והפעל את EditorLM Setup. חזור לכאן ולחץ נסה שוב. אם נדרשת הפעלה מחדש, סגור את ההתקנה ופתח שוב את EditorLM Setup מתיקיית יישומים."
+      cancel="סגור התקנה"
+      retry="נסה שוב"
+    fi
+    echo "EDITORLM_WAITING:$message"
+    /usr/bin/open -b com.apple.systempreferences >/dev/null 2>&1 || true
+    choice="$(/usr/bin/osascript -e 'on run argv
+      return button returned of (display dialog (item 1 of argv) buttons {item 2 of argv, item 3 of argv} default button (item 3 of argv) with title "EditorLM")
+    end run' "$message" "$cancel" "$retry" 2>/dev/null || true)"
+    if [[ "$choice" != "$retry" ]]; then
+      echo "$message"
+      return 77
+    fi
+  done
+}
+
 prepare_copilot_rtl() {
   local app_root="$VSCODE_APP/Contents/Resources/app"
   local node="$APP_SUPPORT_ROOT/runtime/node/node"
@@ -572,6 +618,7 @@ prepare_copilot_rtl() {
     done
   fi
   echo "EDITORLM_WAITING:"
+  ensure_app_management_permission "$app_root" "$node" || return $?
   "$node" "$helper" --prepare "$app_root"
 }
 prepare_copilot_rtl

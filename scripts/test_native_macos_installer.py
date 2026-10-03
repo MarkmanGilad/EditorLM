@@ -96,7 +96,7 @@ class NativeBuilderTests(unittest.TestCase):
         with patch.object(builder.platform, "system", return_value="Darwin"), patch.object(builder, "run", side_effect=self.fake_run):
             output = builder.build(self.args())
         self.assertTrue(output.is_file())
-        receipt = json.loads(next(output.parent.glob("*.json")).read_text())
+        receipt = json.loads(next(output.parent.glob("*.json")).read_text(encoding="utf-8"))
         self.assertFalse(receipt["signed"])
         self.assertFalse(receipt["notarized"])
         self.assertFalse(receipt["nativeInstallationTested"])
@@ -134,7 +134,7 @@ class NativeBuilderTests(unittest.TestCase):
         subprocess.run([sys.executable, str(repository / "scripts/verify-macos-installer.py"),
                         str(fixture / "release/candidates/editorlm-9.8.7.vsix"), str(archive)], check=True, capture_output=True)
         builder.unpack_bundle(archive, self.root / "unpacked")
-        command = (self.root / "unpacked/Install EditorLM.command").read_text()
+        command = (self.root / "unpacked/Install EditorLM.command").read_text(encoding="utf-8")
         self.assertIn("editorlm-rtf-3.3.8.vsix", command)
         self.assertIn("editorlm-email-0.2.7.vsix", command)
         self.assertNotIn("/usr/bin/sudo", command)
@@ -173,7 +173,7 @@ class NativeBuilderTests(unittest.TestCase):
         self.assertIn("--keychain-profile", submit.call_args.args[0])
         self.assertTrue(any("stapler" in call and "validate" in call for call in self.calls))
         self.assertTrue(any(Path(call[0]).name == "spctl" for call in self.calls))
-        receipt = json.loads(next(output.parent.glob("*.json")).read_text())
+        receipt = json.loads(next(output.parent.glob("*.json")).read_text(encoding="utf-8"))
         self.assertTrue(receipt["signed"] and receipt["notarized"])
         self.assertFalse(receipt["nativeInstallationTested"])
 
@@ -183,7 +183,7 @@ class OptionalLibreOfficeTests(unittest.TestCase):
         import subprocess
         import os
         repository = Path(__file__).resolve().parent.parent
-        source = (repository / "installer/macos/Install-EditorLM.command").read_text()
+        source = (repository / "installer/macos/Install-EditorLM.command").read_text(encoding="utf-8")
         download = source[source.index("install_libreoffice_renderer() ("):source.index("install_pandoc_runtime()")]
         wrapper = source[source.index("prepare_optional_libreoffice() {"):source.index('\necho "Step 6')]
         # Exercise the actual worker functions, replacing only native system boundaries.
@@ -225,6 +225,43 @@ if [[ -f "$LIBREOFFICE_WARNING_PATH" ]]; then echo WARNING_RETAINED; else echo N
                 self.assertIn("NO_WARNING" if scenario in ("success", "existing") else "WARNING_RETAINED", result.stdout)
                 if scenario not in ("success", "existing"):
                     self.assertIn("EDITORLM_WARNING:", result.stdout)
+
+    def test_app_management_permission_retries_or_stops_with_actionable_status(self):
+        import os
+        import subprocess
+        repository = Path(__file__).resolve().parent.parent
+        source = (repository / "installer/macos/Install-EditorLM.command").read_text(encoding="utf-8")
+        function = source[source.index("ensure_app_management_permission() {"):source.index("prepare_copilot_rtl() {")]
+        function = function.replace("/usr/bin/defaults", "fake_defaults").replace("/usr/bin/osascript", "fake_dialog").replace("/usr/bin/open", "fake_settings")
+        bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else "/bin/bash"
+        for scenario in ("allowed", "retry", "cancel", "other-error", "hebrew-cancel"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).as_posix()
+                if os.name == "nt": root = "/" + root[0].lower() + root[2:]
+                program = f"""set -euo pipefail
+root='{root}'
+scenario='{scenario}'
+fake_node() {{ cat >/dev/null; if [[ "$scenario" == allowed || -f "$root/granted" ]]; then return 0; elif [[ "$scenario" == other-error ]]; then return 1; else return 77; fi; }}
+fake_defaults() {{ if [[ "$scenario" == hebrew-cancel ]]; then echo '(he-IL)'; else echo '(en-US)'; fi; }}
+fake_settings() {{ echo settings >> "$root/events"; }}
+fake_dialog() {{ echo dialog >> "$root/events"; if [[ "$scenario" == retry ]]; then touch "$root/granted"; echo Retry; else echo Cancel; fi; }}
+{function}
+status=0
+ensure_app_management_permission fixture fake_node || status=$?
+echo STATUS:$status
+"""
+                result = subprocess.run([bash], input=program, capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                expected = 0 if scenario in ("allowed", "retry") else 1 if scenario == "other-error" else 77
+                self.assertIn(f"STATUS:{expected}", result.stdout)
+                events = Path(directory) / "events"
+                if scenario in ("allowed", "other-error"):
+                    self.assertFalse(events.exists())
+                else:
+                    self.assertEqual(events.read_text(encoding="utf-8").splitlines(), ["settings", "dialog"])
+                    self.assertIn("EDITORLM_WAITING:", result.stdout)
+                    if scenario == "hebrew-cancel": self.assertIn("ניהול יישומים", result.stdout)
+                    else: self.assertIn("App Management", result.stdout)
 
     def test_approval_script_passes_explicit_submission_and_keychain_without_shell(self):
         spec = importlib.util.spec_from_file_location("approve", Path(__file__).resolve().parent.parent / "installer/macos/approve-macos-installer.py")

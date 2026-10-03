@@ -563,3 +563,15 @@ remain intact; the pinned download uses the official archive host. The bundled
 `native/approve-macos-installer.py` runs the existing signed native builder,
 Apple submission, stapling, validation and Gatekeeper with existing Keychain
 credentials. See the [native Mac operator instructions](../Installation/02_MacOS_Native_Installer.md).
+
+### Native Mac permission and Unix bridge preparation
+
+Candidate 2.6.36 reports macOS App Management denial with Hebrew/English settings
+instructions, Retry and an actionable final window on cancellation. It probes a
+unique temporary file before app preparation; it does not grant permissions or
+relax validation. Unix local bridge sockets use unique private short /tmp
+directories instead of potentially overlong globalStorage paths, with a native
+byte-limit check and endpoint cleanup. Windows named pipes remain unchanged.
+The owner reported no warning on reopening via two VS Code icons; their exact
+application paths remain to be identified. No integrity warning is hidden or
+checksum check disabled; acceptance of the installer-targeted copy remains open.

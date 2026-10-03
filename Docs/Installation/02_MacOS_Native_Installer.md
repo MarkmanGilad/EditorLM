@@ -89,3 +89,28 @@ failed downloading LibreOffice from `download.documentfoundation.org`; the
 provided log shows four connection failures. This is partial native evidence,
 not clean-install acceptance or native Intel verification. The 2.6.35 changed
 worker and native UI still require a fresh Mac run.
+
+## Mac App Management and local bridge correction — candidate 2.6.36
+
+The owner's 2.6.35 run passed native signing, Apple approval, stapling/validation
+and Gatekeeper, and skipped LibreOffice. Preparation then received EPERM in the
+user-owned VS Code app. Enabling EditorLM Setup in macOS App Management allowed
+progress. Candidate 2.6.36 checks write permission before preparing the app;
+EPERM/EACCES opens System Settings and explains Privacy & Security > App Management
+in Hebrew or English, with Retry or Close setup. Other write errors stay fatal.
+Closing without granting permission retains the same explicit instruction in the
+native completion window. No permission is granted automatically.
+
+The later Mac screenshot shows activation failed binding a 117-byte Unix socket
+under VS Code globalStorage, despite displaying the sign-in page. This is not
+completed native acceptance. The local bridge now creates a private mode-0700,
+unique short directory under /tmp, checks the resolved socket path byte length,
+and cleans it after shutdown or a failed startup. Windows named pipes and the
+existing bridge authentication/registry contract remain unchanged.
+
+The owner later reported two VS Code icons opening without a warning after
+reopening. Their application paths have not yet been identified, so acceptance
+of the exact installer-targeted copy remains pending. Cached product metadata
+is a possible explanation, not a verified cause. Checksums and signature checks
+are not suppressed. The changed 2.6.36 AppKit UI,
+permission retry and local bridge require fresh native Mac acceptance.

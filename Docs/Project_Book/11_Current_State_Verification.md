@@ -967,3 +967,42 @@ match the local verification record for all three files. This owner-accessible
 draft is for Mac transfer/testing only: no release promotion, service deployment,
 visibility change or Billing/native installation acceptance was performed.
 Private remote evidence: `.test-runtime/macos-candidate-2.6.35-remote.json`.
+
+## 2.6.36 Mac permission guidance and bounded local bridge sockets — 3 October 2026
+
+Approved Mac fixes: setup probes app-directory write permission before RTL
+preparation. EPERM/EACCES opens System Settings and explains App Management
+in Hebrew or English, offering Retry or Close setup; cancellation retains an
+actionable native final window. Other errors remain fatal. No permission is
+automatically granted and no checksum/signature protection is disabled.
+
+The Mac screenshot showed installer activation failing on a 117-byte local
+socket path, despite opening the sign-in page. Unix bridges now use unique
+private 0700 directories under /tmp, check the resolved UTF-8 path byte limit,
+and clean sockets/directories on shutdown or failed startup. Windows named
+pipes, registry descriptors and authentication remain unchanged.
+
+Nine native packaging/helper fixtures passed, including actual Bash permission
+retry/cancel, unrelated write errors and Hebrew guidance. The focused bridge,
+registry and Mac-runtime suite passed eight checks with its native Unix connection
+check skipped on Windows. Full final release testing passed 1,072 tests, zero
+failures and five skips. The first broad run had a transient Windows access
+failure in unchanged automatic conversion and an obsolete Mac ASCII-only
+assertion; conversion passed alone, the Mac assertion was updated to permit
+UTF-8 guidance, and the full rerun passed. Shared VSIX, native payload bytes,
+macOS archive/executable mode and all 179 packaged compiled modules passed.
+Private logs/hashes: `.test-runtime/macos-permission-2.6.36-*`.
+
+The matched 2.6.36 trio was uploaded as owner-accessible draft `mac-test-2.6.36`
+in the private Downloads repository. Remote sizes and SHA-256 match all three
+local candidates. No installer promotion, service deployment, visibility change
+or project upgrade was performed. The published 2.6.33 set is retained.
+
+Owner evidence for 2.6.35 confirms signing/notarization/stapling/Gatekeeper,
+LibreOffice skip and progress after enabling App Management. It does not confirm
+completed activation: the later screenshot shows the failed local socket. The
+owner subsequently reopened two VS Code icons without warnings; their paths
+remain to be identified before attributing the old integrity warning to caching.
+Changed 2.6.36 native UI, permission retry, successful activation/local connection
+and clean Mac/Intel acceptance remain open. Billing registration acceptance is
+separate and is not claimed.
