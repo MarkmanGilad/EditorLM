@@ -36,7 +36,7 @@ exports.prepare = async (root, vscode) => {
   };
   globalThis.fetch = async input => {
     const url = String(input instanceof Request ? input.url : input);
-    if (url !== 'https://kggaqypblwbpttlovtns.supabase.co/rest/v1/rpc/get_current_editorlm_billing') {
+    if (url !== 'https://kggaqypblwbpttlovtns.supabase.co/rest/v1/rpc/get_current_editorlm_billing_v2') {
       throw Error('Host acceptance blocked external request: ' + new URL(url).pathname);
     }
     accountReads++;

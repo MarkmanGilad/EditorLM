@@ -70,7 +70,7 @@ class AccountGateway:
         self.client.close()
 
     def _rpc(self, name, token, body):
-        if name not in {"get_editorlm_account_overview", "get_current_editorlm_billing", "get_current_editorlm_plan", "get_editorlm_credit_history", "get_editorlm_usage_history", "request_editorlm_credit", "request_editorlm_trial_access", "get_current_editorlm_trial_request",
+        if name not in {"get_editorlm_account_overview", "get_current_editorlm_billing_v2", "get_current_editorlm_plan", "get_editorlm_credit_history", "get_editorlm_usage_history", "request_editorlm_credit", "request_editorlm_trial_access", "get_current_editorlm_trial_request",
                         "get_editorlm_admin_context", "admin_lookup_editorlm_account", "admin_adjust_editorlm_credit",
                         "admin_set_editorlm_account_access", "request_editorlm_account_closure", "admin_record_editorlm_auth_cleanup"} | PLAN_RPCS:
             raise AccountFault("request_not_allowed")
@@ -144,6 +144,9 @@ class AccountGateway:
     def _plan(data):
         if not isinstance(data, dict) or any(type(data.get(key)) is not bool for key in ("service_allowed", "legacy_fallback")):
             raise AccountFault("account_response_invalid")
+        administrator = data.get("administrator_access", False)
+        if type(administrator) is not bool or administrator and (data.get("assignment") is not None or data["legacy_fallback"]):
+            raise AccountFault("account_response_invalid")
         assignment = data.get("assignment")
         if assignment is not None:
             if (not isinstance(assignment, dict) or assignment.get("kind") not in {"trial", "personal", "company"}
@@ -164,16 +167,18 @@ class AccountGateway:
                           "starts_at": start, "ends_at": end, "capability_ids": caps}
         if assignment is not None and data["legacy_fallback"]:
             raise AccountFault("account_response_invalid")
-        return {"assignment": assignment, "service_allowed": data["service_allowed"],
+        return {"assignment": assignment, "administrator_access": administrator, "service_allowed": data["service_allowed"],
                 "legacy_fallback": data["legacy_fallback"], "as_of": timestamp(data.get("as_of"))}
 
     def billing(self, token):
         """Plan and expiry-aware balance from one database statement snapshot."""
-        data = self._rpc("get_current_editorlm_billing", token, {})
+        data = self._rpc("get_current_editorlm_billing_v2", token, {})
         if not isinstance(data, dict) or type(data.get("plan_active")) is not bool:
             raise AccountFault("account_response_invalid")
         overview, plan = self._overview(data.get("overview")), self._plan(data.get("plan"))
-        active = plan["legacy_fallback"] or bool(plan["assignment"] and plan["assignment"]["status"] == "active")
+        if plan["administrator_access"] and (overview["status"] != "active" or not overview["admin_available"]):
+            raise AccountFault("account_response_invalid")
+        active = plan["administrator_access"] or plan["legacy_fallback"] or bool(plan["assignment"] and plan["assignment"]["status"] == "active")
         if data["plan_active"] != active or plan["service_allowed"] and not active:
             raise AccountFault("account_response_invalid")
         boundary = data.get("next_change_at")

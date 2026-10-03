@@ -117,7 +117,7 @@ test("website sign-in proceeds from signed-out through approved callback and sig
         assert.equal(body.code, "a".repeat(43));
         return Response.json({ accessToken: "fixture-access", refreshToken: "fixture-refresh", expiresIn: 3600, userId: "77000000-0000-4000-8000-000000000001", refreshKind: "account-oauth" });
       }
-      assert.ok(url.endsWith("/rpc/get_current_editorlm_billing"));
+      assert.ok(url.endsWith("/rpc/get_current_editorlm_billing_v2"));
       if (offline) throw Error("fixture offline");
       return Response.json(billing({ status: accountStatus, allowance_tokens: 1000, used_tokens: 0, reserved_tokens: 0,
         model: "text-embedding-3-large", pricing_version: "fixture", input_microusd_per_million_tokens: 130000 }));

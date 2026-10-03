@@ -18,6 +18,12 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
+### Permanent administrator access — local verification, 2026-10-03
+
+The protected enabled administrator role now supplies managed/professional access independently of a trial, while active verified identity, skill enablement, release revocation, finite funding and MFA administration remain enforced. The new billing-v2 display identifies administrator access without a trial expiry; legacy account and billing response contracts remain valid. No account conversion or token grant is included. A separate immutable function-only handoff preserves the already deployed billing update.
+
+Full verification passed 1,075 extension tests with five optional skips, 135 real PostgreSQL groups and 26 real local Auth/SMTP/HTTP/SQL groups. The Auth probe used already available skill-service Python dependencies; its first run lacked tiktoken and did not complete. A fresh encrypted production dump was restored to an isolated localhost cluster; all records and the old account RPC were preserved through update, late-failure rollback and replay. Both billing versions validated for four active accounts including the administrator. Read-only production preflight matched the rehearsed source structure. No production update or new installer publication occurred; deployment awaits coordination with the separately prepared user dashboard.
+
 ### Installer activation wait correction — 2026-10-03, local source
 
 The owner's clean Hyper-V run of 2.6.36 installed its components but failed the activation-receipt wait after exactly ten minutes. The owner subsequently reported an active EditorLM connection in the running app. This confirms usable startup by user report, not successful installer completion or source-processing acceptance. Both installer workers now wait up to one hour; request validity covers that interval plus five minutes for launch. The Windows wizard explicitly directs continuation in VS Code and yields focus during setup. Identity-bound receipts and native Trust checks remain enforced.
