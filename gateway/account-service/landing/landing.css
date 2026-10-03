@@ -140,10 +140,34 @@ p { margin: 0; }
 .footer nav a { color: var(--muted); font-size: 14px; text-decoration: none; }
 .footer nav a:hover { color: var(--navy); text-decoration: underline; }
 
+/* Agent choice and illustrated workspace */
+.agent-choice { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.agent-chip { border: 1px solid transparent; border-radius: 999px; padding: 7px 13px; font-size: 14px; font-weight: 700; }
+.agent-codex { background: #daf1eb; color: #175c4e; border-color: #b4ddd1; }
+.agent-claude { background: #fbe8dc; color: #884628; border-color: #edc6af; }
+.agent-copilot { background: #eae3fc; color: #5e3d99; border-color: #d5c7f4; }
+.agent-note { color: var(--muted); font-size: 13px; margin-top: 9px; }
+.hero { background: radial-gradient(ellipse at 85% 15%, #e3dcfa 0, transparent 45%), radial-gradient(ellipse at 10% 90%, #e1f3ee 0, transparent 40%); }
+.flow-card:first-child { background: #edf7ff; border-color: #c8e1f5; }
+.flow-agent { background: linear-gradient(160deg, #eee5ff, #fff); border-color: #d8c7f1; }
+.flow-doc { background: #f0faf5; border-color: #c3e2d2; }
+.workspace-section { background: linear-gradient(180deg, #fff, #f6f8fc); }
+.workspace-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin-top: 36px; }
+.workspace-card { overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: #fff; box-shadow: 0 8px 26px rgba(20,38,90,.06); }
+.workspace-art { padding: 12px 8px 0; }
+.workspace-art svg { width: 100%; height: auto; }
+.tone-blue .workspace-art { background: #e7f0ff; }
+.tone-purple .workspace-art { background: #f0e9fc; }
+.tone-mint .workspace-art { background: #e2f5ee; }
+.tone-peach .workspace-art { background: #fff0e5; }
+.workspace-copy { padding: 23px 22px 26px; }
+.workspace-copy h3 { font-size: 21px; line-height: 1.2; }
+.workspace-copy p { margin-top: 11px; color: var(--muted); font-size: 15.5px; }
+
 /* Responsive */
 @media (max-width: 1040px) {
   .hero-grid, .medical-grid { grid-template-columns: minmax(0, 1fr); }
-  .features, .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .features, .steps, .workspace-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   .topnav { display: none; }
@@ -152,7 +176,7 @@ p { margin: 0; }
   .flow { grid-template-columns: minmax(0, 1fr); }
   .flow-arrow { transform: rotate(90deg); justify-self: center; }
   .flow-card { min-height: 0; }
-  .features, .steps, .downloads { grid-template-columns: minmax(0, 1fr); }
+  .features, .steps, .downloads, .workspace-grid { grid-template-columns: minmax(0, 1fr); }
   .section { padding: 64px 0; }
   .cta-row .btn { width: 100%; }
   .footer nav { margin-inline-start: 0; }
