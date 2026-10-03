@@ -134,6 +134,132 @@ class WebsiteTests(unittest.TestCase):
             "state": self.provider.sent[-1][1], "code": "verified-website-code"}).status_code, 303)
         return self.client.post("/auth/website/finish", headers={"origin": self.origin}, data={"csrf": self.csrf})
 
+    def plan_form(self):
+        from auth_provider import AuthSession
+        from browser_sessions import BrowserSessions
+        sessions = BrowserSessions(self.store, self.provider, clock=lambda: self.now)
+        with self.store.transaction() as tx:
+            cookie = sessions.issue(tx, AuthSession("browser-access", "browser-refresh", 3600, USER), "en")
+        self.client.cookies.set(SESSION_COOKIE, cookie)
+        response = self.client.get("/account/change-plan")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('/assets/account.css', response.text)
+        self.plan_csrf = re.search('name="csrf" value="([^"]+)"', response.text)[1]
+        return response
+
+    def plan_post(self, path, data):
+        return self.client.post(path, headers={"origin": self.origin}, data=data)
+
+    def plan_review(self, code="ab2jk9"):
+        response = self.plan_post("/account/change-plan", {"csrf": self.plan_csrf, "group": code})
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/account/change-plan/review")
+        return self.client.get(response.headers["location"])
+
+    def plan_approval(self, response):
+        return {**{name: re.search('name="' + name + '" value="([^"]+)"', response.text)[1]
+                   for name in ("csrf", "review_id")}, "selection": "group", "consent": "yes"}
+
+    def test_authenticated_plan_change_needs_no_email_and_only_transfers_after_consent(self):
+        self.plan_form()
+        self.trials.transfer_offer = {**OFFER, "selection": "group"}
+        review = self.plan_review()
+        self.assertEqual(review.status_code, 200)
+        self.assertIn('action="/account/change-plan/confirm"', review.text)
+        self.assertIn("no new grant is added", review.text)
+        self.assertIn("Keep my current plan", review.text)
+        self.assertEqual(self.trials.transfers, [])
+        fields = self.plan_approval(review)
+        self.assertEqual(self.plan_post("/account/change-plan/confirm", {**fields, "consent": "no"}).status_code, 409)
+        self.assertEqual(self.trials.transfers, [])
+        self.assertEqual(self.plan_post("/account/change-plan/confirm", fields).status_code, 303)
+        success = self.client.get("/account/change-plan/review")
+        self.assertIn("Your plan changed", success.text)
+        self.assertIn(CURRENT["ends_at"], success.text)
+        self.assertNotIn("tokens granted", success.text)
+        self.assertEqual(self.trials.transfers[0]["group_code"], "ab2jk9")
+        self.assertEqual(self.trials.transfers[0]["current"], CURRENT)
+        self.assertEqual(self.provider.sent, [])
+        self.assertEqual(self.trials.activations, [])
+        self.assertEqual(self.plan_post("/account/change-plan/confirm", fields).status_code, 303)
+        self.assertEqual(len(self.trials.transfers), 1)
+
+    def test_plan_change_rejects_unauthenticated_csrf_and_foreign_origin(self):
+        self.assertEqual(self.client.get("/account/change-plan").status_code, 401)
+        self.plan_form()
+        fields = {"csrf": self.plan_csrf, "group": "AB2JK9"}
+        self.assertEqual(self.client.post("/account/change-plan", data=fields).status_code, 403)
+        self.assertEqual(self.plan_post("/account/change-plan", {**fields, "csrf": "bad"}).status_code, 400)
+        self.assertEqual(self.trials.transfers, [])
+
+    def test_plan_change_invalid_same_or_expired_offer_does_not_activate_trial(self):
+        self.plan_form()
+        self.assertEqual(self.plan_review("bad").status_code, 409)
+        self.trials.existing = True
+        self.assertEqual(self.plan_review().status_code, 409)
+        self.trials.existing = False
+        with patch.object(self.trials, "preview", return_value={"state": "trial_available"}):
+            self.assertEqual(self.plan_review().status_code, 409)
+        self.assertEqual(self.trials.activations, [])
+        self.assertEqual(self.trials.transfers, [])
+
+    def test_plan_change_uses_group_only_and_does_not_share_signup_approvals(self):
+        self.plan_form()
+        self.trials.transfer_offer = {**OFFER, "selection": "invitation"}
+        self.assertEqual(self.plan_review().status_code, 409)
+        self.trials.transfer_offer = {**OFFER, "selection": "group"}
+        fields = self.plan_approval(self.plan_review())
+        self.assertEqual(self.plan_post("/register/trial", fields).status_code, 503)
+        self.assertEqual(self.plan_post("/account/change-plan/confirm", {**fields, "selection": "default"}).status_code, 409)
+        self.assertEqual(self.trials.activations, [])
+        self.assertEqual(self.trials.transfers, [])
+
+    def test_plan_change_uncertain_result_preserves_review_and_blocks_new_code(self):
+        self.plan_form()
+        self.trials.transfer_offer = {**OFFER, "selection": "group"}
+        fields = self.plan_approval(self.plan_review())
+        self.trials.transfer_failure = True
+        self.assertEqual(self.plan_post("/account/change-plan/confirm", fields).status_code, 503)
+        self.assertEqual(self.plan_post("/account/change-plan", {"csrf": self.plan_csrf, "group": "CD3MN8"}).status_code, 409)
+        self.trials.transfer_offer = {**self.trials.transfer_offer, "revision": 2}
+        cached = self.client.get("/account/change-plan/review")
+        self.assertIn(fields["review_id"], cached.text)
+        self.trials.transfer_failure = False
+        self.assertEqual(self.plan_post("/account/change-plan/confirm", fields).status_code, 303)
+        self.assertEqual(self.trials.transfers[0], self.trials.transfers[1])
+
+    def test_plan_change_stale_review_and_definite_rejection_allow_fresh_review(self):
+        self.plan_form()
+        self.trials.transfer_offer = {**OFFER, "selection": "group"}
+        old = self.plan_approval(self.plan_review())
+        self.trials.transfer_offer = {**self.trials.transfer_offer, "revision": 2}
+        new = self.plan_approval(self.client.get("/account/change-plan/review"))
+        self.assertNotEqual(old["review_id"], new["review_id"])
+        self.assertEqual(self.plan_post("/account/change-plan/confirm", old).status_code, 409)
+        self.assertEqual(self.trials.transfers, [])
+        self.trials.transfer_failure = "trial_transfer_conflict"
+        self.assertEqual(self.plan_post("/account/change-plan/confirm", new).status_code, 409)
+        self.trials.transfer_failure = False
+        self.assertEqual(self.plan_review("CD3MN8").status_code, 200)
+
+    def test_plan_change_rate_limit_returns_retry_header(self):
+        self.plan_form()
+        with patch.object(self.trials, "preview", side_effect=TrialFault("trial_group_rate_limited")):
+            response = self.plan_review()
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["Retry-After"], "3600")
+
+    def test_plan_change_review_cannot_attach_an_old_offer_to_a_new_code(self):
+        self.plan_form()
+        self.trials.transfer_offer = {**OFFER, "selection": "group"}
+        original = self.trials.preview
+        def replace_code(*args, **kwargs):
+            self.plan_post("/account/change-plan", {"csrf": self.plan_csrf, "group": "CD3MN8"})
+            return original(*args, **kwargs)
+        with patch.object(self.trials, "preview", side_effect=replace_code):
+            self.assertEqual(self.plan_review().status_code, 409)
+        self.assertEqual(self.trials.transfers, [])
+
     def test_privacy_notice_precedes_email_and_human_verification_in_both_languages(self):
         for locale in ("he", "en"):
             with self.subTest(locale=locale):

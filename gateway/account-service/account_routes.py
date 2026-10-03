@@ -17,7 +17,7 @@ from browser_routes import SESSION_COOKIE, form_fields, set_session_cookie
 from browser_sessions import BrowserFault
 
 
-def register_account_routes(app, sessions, gateway, origin, page):
+def register_account_routes(app, sessions, gateway, origin, page, *, plan_changes=False):
     def sign_in_page():
         return page("Open your account from EditorLM", "Choose My Account in EditorLM to connect this browser.", status=401)
 
@@ -97,6 +97,8 @@ def register_account_routes(app, sessions, gateway, origin, page):
         updated = datetime.fromisoformat(overview["as_of"].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         content += '</dl><p class="small">' + text("Updated", "עודכן") + f' <bdi>{updated}</bdi></p>'
         if overview["status"] == "active":
+            if plan_changes and not billing["plan"]["administrator_access"]:
+                content += '<p><a class="button secondary" href="/account/change-plan">' + text("Change plan", "שינוי תוכנית") + '</a></p>'
             if not billing["plan"]["administrator_access"]:
                 content += '<p><a href="/account/access-request">' + text("Request trial access or an extension", "בקשת גישה לניסיון או הארכה") + '</a></p>'
             if overview["credit_request_pending"]:

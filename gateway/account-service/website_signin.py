@@ -163,19 +163,42 @@ class WebsiteSignIn:
             tx.delete("website_signin", record_id(cookie))
         return session_cookie
 
-    def preview(self, session_cookie):
+    def start_plan_change(self, session_cookie, csrf, group_code):
+        context = self.sessions.read(session_cookie)
+        if not self.sessions.csrf_matches(context, csrf):
+            raise SignInFault("sign_in_request_invalid")
+        if not isinstance(group_code, str) or not 1 <= len(group_code) <= 100:
+            raise TrialFault("trial_group_unavailable")
+        with self.store.transaction() as tx:
+            current = tx.get("website_plan_change", record_id(session_cookie))
+            if current and current.get("accepted_at") and not current.get("rejected") and not current.get("result"):
+                # An uncertain transfer must be retried with its original review.
+                raise TrialFault("trial_transfer_conflict")
+            tx.put("website_plan_change", record_id(session_cookie), {"group": group_code, "general": False},
+                   self.clock() + 900, account_id=context.user_id)
+
+    def preview(self, session_cookie, *, plan_change=False):
+        purpose = "website_plan_change" if plan_change else "website_trial"
         context = self.sessions.read(session_cookie)
         with self.store.transaction() as tx:
-            current = tx.get("website_trial", record_id(session_cookie)) or {"group": None, "general": False}
+            current = tx.get(purpose, record_id(session_cookie)) or {"group": None, "general": False}
         if current.get("result"):
             return context, current["result"]
         if current.get("accepted_at"):
             # Retry the exact approved operation after an uncertain outcome;
             # a reload cannot silently replace its plan/version or consent time.
             return context, {**current["preview"], "review_id": current["action"]}
-        preview = self.trials.preview(context.access_token, current["group"], general=current["general"])
+        requested_group, requested_general = current["group"], current["general"]
+        preview = self.trials.preview(context.access_token, requested_group, general=requested_general)
         if preview["state"] == "existing_account":
             return context, preview
+        if plan_change:
+            if preview["state"] != "trial_transfer_available":
+                raise TrialFault("trial_plan_change_unavailable")
+            offers = [offer for offer in preview["offers"] if offer["selection"] == "group"]
+            if not offers:
+                raise TrialFault("trial_plan_change_unavailable")
+            preview = {**preview, "offers": offers, "choice_required": False}
         # Legal URLs point to the exact approved versions; absent/stale content
         # must not be represented as consent. Existing login needs no new consent.
         for kind in ("terms", "privacy"):
@@ -183,15 +206,17 @@ class WebsiteSignIn:
                 raise TrialFault("trial_terms_unavailable")
         preview = {**preview, "legal": {kind: dict(self.legal[kind]) for kind in ("terms", "privacy")}}
         with self.store.transaction() as tx:
-            current = tx.get("website_trial", record_id(session_cookie)) or current
+            current = tx.get(purpose, record_id(session_cookie)) or current
             if current.get("result"):
                 return context, current["result"]
             if current.get("accepted_at"):
                 return context, {**current["preview"], "review_id": current["action"]}
+            if current.get("group") != requested_group or current.get("general") != requested_general:
+                raise TrialFault("trial_transfer_conflict")
             if current.get("preview") != preview:
                 current["action"] = str(uuid4())
             current.update(preview=preview)
-            tx.put("website_trial", record_id(session_cookie), current, self.clock() + 900, account_id=context.user_id)
+            tx.put(purpose, record_id(session_cookie), current, self.clock() + 900, account_id=context.user_id)
         return context, {**preview, "review_id": current["action"]}
 
     def general(self, session_cookie, csrf):
@@ -216,16 +241,19 @@ class WebsiteSignIn:
             tx.put("website_trial", record_id(session_cookie), {"group": current["group"], "general": current["general"]},
                    self.clock() + 900, account_id=context.user_id)
 
-    def activate(self, session_cookie, csrf, selection, consent, review_id):
+    def activate(self, session_cookie, csrf, selection, consent, review_id, *, plan_change=False):
+        purpose = "website_plan_change" if plan_change else "website_trial"
         context = self.sessions.read(session_cookie)
         if not self.sessions.csrf_matches(context, csrf) or consent != "yes":
             raise TrialFault("trial_terms_required")
         with self.store.transaction() as tx:
-            current = tx.get("website_trial", record_id(session_cookie))
+            current = tx.get(purpose, record_id(session_cookie))
             if not current or "preview" not in current or review_id != current.get("action"):
                 raise TrialFault("trial_terms_required")
             if current.get("result"):
                 return current["result"]
+            if plan_change and (current["preview"]["state"] != "trial_transfer_available" or selection != "group"):
+                raise TrialFault("trial_plan_change_unavailable")
             offers = current["preview"]["offers"]
             offer = next((item for item in offers if item["selection"] == selection), None)
             if not offer:
@@ -234,7 +262,7 @@ class WebsiteSignIn:
                 raise TrialFault("trial_choice_required")
             # Stable operation/consent time survives an unknown database outcome.
             current.update(selection=selection, accepted_at=current.get("accepted_at") or self.clock())
-            tx.put("website_trial", record_id(session_cookie), current, self.clock() + 900, account_id=context.user_id)
+            tx.put(purpose, record_id(session_cookie), current, self.clock() + 900, account_id=context.user_id)
         preview = current["preview"]
         transfer = preview["state"] == "trial_transfer_available"
         perform = self.trials.transfer if transfer else self.trials.activate
@@ -247,17 +275,17 @@ class WebsiteSignIn:
             if error.code in {"trial_transfer_conflict", "plan_revision_conflict", "trial_group_unavailable", "trial_invitation_unavailable",
                               "trial_offer_unavailable", "plan_unavailable", "trial_terms_required", "trial_signup_closed"}:
                 with self.store.transaction() as tx:
-                    latest = tx.get("website_trial", record_id(session_cookie))
+                    latest = tx.get(purpose, record_id(session_cookie))
                     if latest and latest.get("action") == current["action"] and not latest.get("result"):
                         latest["rejected"] = True
-                        tx.put("website_trial", record_id(session_cookie), latest, self.clock() + 900, account_id=context.user_id)
+                        tx.put(purpose, record_id(session_cookie), latest, self.clock() + 900, account_id=context.user_id)
                         error.review_allowed = True
             raise
         if result["state"] in {"trial_activated", "trial_transferred"}:
             result = {**result, "plan_name": offer["name"]}
         with self.store.transaction() as tx:
-            latest = tx.get("website_trial", record_id(session_cookie))
+            latest = tx.get(purpose, record_id(session_cookie))
             if latest and latest.get("action") == current["action"]:
                 latest["result"] = result
-                tx.put("website_trial", record_id(session_cookie), latest, self.clock() + 900, account_id=context.user_id)
+                tx.put(purpose, record_id(session_cookie), latest, self.clock() + 900, account_id=context.user_id)
         return result
