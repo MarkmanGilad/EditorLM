@@ -37,7 +37,7 @@ class BrowserSessions:
     def values(self, session: AuthSession, locale: str) -> dict:
         return {"user_id": session.user_id, "access_token": session.access_token,
                 "refresh_token": session.refresh_token, "expires_at": self.clock() + session.expires_in,
-                "csrf": opaque_token(), "locale": locale}
+                "csrf": opaque_token(), "locale": "en"}
 
     def issue(self, tx, session: AuthSession, locale: str) -> str:
         cookie = opaque_token()
@@ -91,7 +91,7 @@ class BrowserSessions:
             raise BrowserFault("browser_sign_in_required")
         factors = tuple({"id": factor["id"], "factor_type": factor.get("factor_type"), "status": factor.get("status")}
                         for factor in user.get("factors", []) if isinstance(factor, dict) and isinstance(factor.get("id"), str))
-        return BrowserContext(current["user_id"], current["access_token"], current["csrf"], current["locale"], user["email"], factors)
+        return BrowserContext(current["user_id"], current["access_token"], current["csrf"], "en", user["email"], factors)
 
     def _mfa_limit(self, context: BrowserContext, action: str, limit: int) -> None:
         # Commit failed-attempt counts separately from the provider operation.

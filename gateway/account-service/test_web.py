@@ -49,12 +49,12 @@ class WebTests(unittest.TestCase):
         self.assertEqual(result.json()["accessToken"], "opaque-access")
         self.assertIn("signed in", self.client.get("/auth/complete/view").text)
 
-    def test_hebrew_completion_is_concise_and_rtl(self):
+    def test_hebrew_request_completion_is_english_and_concise(self):
         self.start("he")
         self.client.get("/auth/complete", params={"state": self.state, "code": "test-provider-code"})
         view = self.client.get("/auth/complete/view")
-        self.assertIn('lang="he" dir="rtl"', view.text)
-        self.assertIn("השלמת ההתחברות ב־EditorLM", view.text)
+        self.assertIn('lang="en" dir="ltr"', view.text)
+        self.assertIn("Click to complete sign-in", view.text)
         self.assertEqual(view.text.count("<button"), 1)
 
     def test_desktop_handoff_has_localized_next_step_without_premature_success(self):
@@ -66,8 +66,8 @@ class WebTests(unittest.TestCase):
                 view = self.client.get("/auth/complete/view")
                 self.assertIn('src="/assets/desktop-handoff.js" defer', view.text)
                 self.assertIn('method="post" action="/auth/complete/open"', view.text)
-                self.assertIn('data-next-title="' + ("המשך בהתקנה בתוך VS Code" if locale == "he" else "Continue setup in VS Code"), view.text)
-                self.assertIn("ניסיון נוסף להשלמת ההתחברות" if locale == "he" else "Try completing sign-in again", view.text)
+                self.assertIn('data-next-title="' + "Continue setup in VS Code", view.text)
+                self.assertIn("Try completing sign-in again", view.text)
                 self.assertNotIn("You’re signed in", view.text)
                 self.assertNotIn("התחברת בהצלחה", view.text)
                 self.assertNotIn("test-provider-code", view.text)
@@ -112,6 +112,49 @@ class WebTests(unittest.TestCase):
         rejected = self.client.post("/api/sign-in/start", json={}, headers={"origin": "https://attacker.invalid"})
         self.assertEqual(rejected.status_code, 403)
         self.assertEqual(self.client.post("/auth/complete/open", data={"csrf": "unknown"}).status_code, 403)
+
+    def test_english_landing_page_download_link_and_branded_pages(self):
+        from landing_routes import DEFAULT_DOWNLOAD_URL, download_url
+        landing = self.client.get("/")
+        self.assertEqual(landing.status_code, 200)
+        self.assertIn('<html lang="en" dir="ltr">', landing.text)
+        self.assertIn('class="logo-mark"', landing.text)
+        self.assertNotIn("{{logo}}", landing.text)
+        self.assertIn('href="/download"', landing.text)
+        self.assertIn('href="https://app.editorlm.com/sign-in"', landing.text)
+        self.assertIn('href="https://app.editorlm.com/account"', landing.text)
+        public_site = self.client.get("https://editorlm.com/")
+        self.assertEqual(public_site.status_code, 200)
+        self.assertIn('href="https://app.editorlm.com/sign-in"', public_site.text)
+        self.assertNotIn('href="/sign-in"', public_site.text)
+        self.assertNotIn("style=", landing.text)
+        self.assertNotIn("<script", landing.text)
+        self.assertIn("default-src 'none'", landing.headers["content-security-policy"])
+        self.assertEqual(self.client.get("/he").status_code, 404)
+        self.assertEqual(self.client.get("/assets/landing.css").headers["content-type"], "text/css; charset=utf-8")
+        download = self.client.get("/download")
+        self.assertEqual((download.status_code, download.headers["location"]), (302, DEFAULT_DOWNLOAD_URL))
+        self.assertEqual(download_url({"EDITORLM_DOWNLOAD_URL": "https://downloads.example/editorlm"}), "https://downloads.example/editorlm")
+        for invalid in ("http://downloads.example", "javascript:alert(1)", "https://user:pass@downloads.example"):
+            with self.assertRaises(RuntimeError):
+                download_url({"EDITORLM_DOWNLOAD_URL": invalid})
+        self.start("he")
+        self.client.get("/auth/complete", params={"state": self.state, "code": "test-provider-code"})
+        view = self.client.get("/auth/complete/view")
+        self.assertIn('<header class="site-header"><a class="logo" href="/"', view.text)
+
+    def test_landing_domain_keeps_sign_in_and_admin_on_account_origin(self):
+        for path in ("/sign-in?locale=he", "/account", "/admin/users", "/auth/website"):
+            response = self.client.get("https://editorlm.com" + path)
+            self.assertEqual(response.status_code, 307)
+            self.assertEqual(response.headers["location"], self.origin + path)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertNotIn("set-cookie", response.headers)
+        blocked = self.client.post("https://editorlm.com/auth/website/send", data={"email": "owner@example.invalid"})
+        self.assertEqual(blocked.status_code, 403)
+        self.assertEqual(self.provider.sent, [])
+        self.assertEqual(self.client.get("/account").status_code, 401)
+        self.assertEqual(self.client.get("https://editorlm.com/assets/landing.css").status_code, 200)
 
     def test_body_limit_and_security_headers(self):
         response = self.client.post("/api/sign-in/start", content="x" * 8193)

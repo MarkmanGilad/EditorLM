@@ -66,9 +66,9 @@ class AccountTests(unittest.TestCase):
                 client.cookies.set(SESSION_COOKIE, cookie)
                 page = client.get("/account")
                 self.assertEqual(page.status_code, 200)
-                self.assertIn("חשבון מנהל" if locale == "he" else "Administrator account", page.text)
+                self.assertIn("Administrator account", page.text)
                 self.assertNotIn('href="/account/access-request"', page.text)
-                self.assertNotIn("תאריך סיום" if locale == "he" else "Ends:", page.text)
+                self.assertNotIn("Ends:", page.text)
                 self.assertIn('href="/admin"', page.text)
                 self.assertIn('1,999,850', page.text)
 
@@ -96,11 +96,11 @@ class AccountTests(unittest.TestCase):
                     self.assertIn('&lt;Trial &amp; fixture&gt;', page.text)
                     self.assertIn('2026-10-01 00:00 UTC', page.text)
                     if active:
-                        self.assertIn("התוכנית עדיין בתוקף" if locale == "he" else "Your plan is still active", page.text)
-                        self.assertNotIn("אין תוכנית בתוקף" if locale == "he" else "No active plan", page.text)
+                        self.assertIn("Your plan is still active", page.text)
+                        self.assertNotIn("No active plan", page.text)
                     else:
-                        self.assertIn("אין תוכנית בתוקף" if locale == "he" else "No active plan", page.text)
-                        self.assertIn("תוצאות שבמטמון נשמרים" if locale == "he" else "cached results remain", page.text)
+                        self.assertIn("No active plan", page.text)
+                        self.assertIn("cached results remain", page.text)
                         self.assertNotIn("Your plan is still active", page.text)
 
     def test_plan_uses_a_separate_account_scoped_rpc_and_validates_response(self):
@@ -240,7 +240,7 @@ class AccountTests(unittest.TestCase):
             client.cookies.set(SESSION_COOKIE, cookie)
             page = client.get("/account")
             self.assertEqual(page.status_code, 200)
-            self.assertIn('dir="rtl"', page.text)
+            self.assertIn('lang="en" dir="ltr"', page.text)
             self.assertIn("1,999,850", page.text)
             self.assertNotIn('<script>alert', page.text)
             self.assertIn('&lt;script&gt;', page.text)

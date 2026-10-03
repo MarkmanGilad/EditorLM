@@ -65,7 +65,7 @@ class AccessRequestTests(unittest.TestCase):
         attempts = [args for name, args, _ in self.calls if name == "request_editorlm_trial_access"]
         self.assertEqual(attempts[0], attempts[1])
 
-    def test_daily_limit_is_explained_and_hebrew_status_does_not_promise_credit(self):
+    def test_daily_limit_is_explained_and_hebrew_request_status_is_english(self):
         fields = fixtures.hidden_fields(self.client.get("/account/access-request"))
         self.faults["request_editorlm_trial_access"] = "trial_request_rate_limited"
         self.assertEqual(self.post("/account/access-request", fields).status_code, 429)
@@ -75,8 +75,8 @@ class AccessRequestTests(unittest.TestCase):
         self.client.cookies.set(SESSION_COOKIE, cookie)
         self.request_row = {"id": str(uuid4()), "status": "resolved", "created_at": "2026-10-02T10:00:00Z", "resolved_at": "2026-10-02T11:00:00Z"}
         page = self.client.get("/account/access-request")
-        self.assertIn('dir="rtl"', page.text)
-        self.assertIn("בדוק את התוכנית והיתרה", page.text)
+        self.assertIn('lang="en" dir="ltr"', page.text)
+        self.assertIn("Check the current plan and token balance", page.text)
 
     def test_queue_requires_mfa_escapes_identity_and_closure_needs_preview_and_reason(self):
         self.assertEqual(self.client.get("/admin/requests").status_code, 403)

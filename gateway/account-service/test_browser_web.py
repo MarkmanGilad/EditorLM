@@ -99,9 +99,9 @@ class BrowserWebTests(unittest.TestCase):
         self.assertEqual(self.provider.issued, 1, "No new session before desktop approval")
         self.assertEqual(self.client.post("/auth/browser/finish", headers={"origin": self.origin}, data={"csrf": self.csrf}).status_code, 410)
 
-    def test_hebrew_page_one_action_no_third_party_script_or_inline_code(self):
+    def test_hebrew_request_page_is_english_with_one_action_and_no_inline_code(self):
         view = self.bind("he")
-        self.assertIn('lang="he" dir="rtl"', view.text)
+        self.assertIn('lang="en" dir="ltr"', view.text)
         self.assertEqual(view.text.count('class="button"'), 1)
         self.assertIn('src="/assets/browser-handoff.js"', view.text)
         self.assertNotIn("unsafe-inline", view.headers["content-security-policy"])

@@ -33,6 +33,7 @@ class EmailSignIn:
                 or not _matches(email, r"[^\s@<>\x00-\x1f]{1,64}@[^\s@<>\x00-\x1f]{1,189}")
                 or len(email) > 254 or locale not in {"en", "he"}):
             raise SignInFault("sign_in_request_invalid")
+        locale = "en"  # The website is English-only; current app versions may still request "he".
         if callback_uri is not None:
             match = re.fullmatch(r"vscode://editorlm\.editorlm/auth-callback\?windowId=([1-9][0-9]{0,9})", callback_uri) if isinstance(callback_uri, str) else None
             if not match or int(match[1]) > 2147483647:

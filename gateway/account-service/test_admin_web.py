@@ -107,7 +107,7 @@ class AdminWebTests(unittest.TestCase):
         self.client.cookies.clear()
         self.assertEqual(self.client.get("/account/usage").status_code, 401)
 
-    def test_usage_pagination_uses_both_cursor_parts_and_hebrew_page_keeps_unknown_explicit(self):
+    def test_usage_pagination_uses_both_cursor_parts_and_hebrew_session_page_is_english_and_keeps_unknown_explicit(self):
         self.usage_rows = [{**USAGE, "request_id": f"77000000-0000-4000-8000-{number:012d}"} for number in range(25, 0, -1)]
         response = self.client.get("/account/usage")
         self.assertEqual(response.status_code, 200)
@@ -123,9 +123,9 @@ class AdminWebTests(unittest.TestCase):
         self.usage_rows = [{**USAGE, "actual_tokens": None, "usage_basis": "unknown", "cost_basis": "estimated", "charged_tokens": 0}]
         response = self.client.get("/account/usage")
         self.assertEqual(response.status_code, 200)
-        self.assertIn('dir="rtl"', response.text)
-        self.assertIn("הספק לא דיווח על היקף השימוש", response.text)
-        self.assertIn("ללא חיוב", response.text)
+        self.assertIn('lang="en" dir="ltr"', response.text)
+        self.assertIn("Provider usage not reported", response.text)
+        self.assertIn("No charge", response.text)
 
     def elevate(self):
         self.admin = True
@@ -414,6 +414,27 @@ class PlanAdminTests(unittest.TestCase):
         del fields["expires_at"]
         self.assertEqual(self.post("/admin/plans/preview", fields).status_code, 403)
 
+    def test_date_fields_use_utc_pickers_and_accept_picker_values(self):
+        self.elevate()
+        self.assertIn('name="expires_at" type="datetime-local"', self.client.get("/admin/offers").text)
+        self.catalog["account"] = {"id": OTHER, "status": "active", "gifts": [],
+                                   "assignment": {"id": USER, "plan_id": OTHER, "name": "Trial", "kind": "trial", "revoked": False,
+                                                  "ends_at": "2026-11-03T10:15:42Z"},
+                                   "credit": {"available_tokens": 0, "reserved_tokens": 0, "used_tokens": 0, "allocations": []}}
+        response = self.client.get("/admin/plans?account=" + OTHER)
+        self.assertNotRegex(response.text, r'name="(expires_at|new_end|ends_at)" type="text"')
+        self.assertIn('name="expires_at" type="datetime-local"', response.text)
+        self.assertIn('name="new_end" type="datetime-local" value="2026-11-03T10:15"', response.text)
+        fields = {"csrf": self.csrf, "action": "tokens", "action_id": str(uuid4()), "reason": "Picker gift",
+                  "account_id": OTHER, "tokens": "10", "expires_at": "2027-01-01T12:30"}
+        preview = self.post("/admin/plans/preview", fields)
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(json.loads(self.confirmed(preview)["payload"])["expires_at"], "2027-01-01T12:30:00Z")
+        group = {"csrf": self.csrf, "action": "group", "action_id": str(uuid4()), "reason": "Picker group",
+                 "name": "Group", "plan_id": OTHER, "expires_at": "2027-01-01T12:30:15", "max_redemptions": "5"}
+        self.assertEqual(json.loads(self.confirmed(self.post("/admin/plans/preview", group))["payload"])["expires_at"], "2027-01-01T12:30:15Z")
+        self.assertEqual(self.post("/admin/plans/preview", {**fields, "expires_at": "2027-01-01 12:30"}).status_code, 403)
+
     def test_unknown_result_queries_original_receipt_and_preserves_the_action_id(self):
         self.elevate()
         fields = self.confirmed(self.post("/admin/plans/preview", self.draft_track()))
@@ -428,7 +449,7 @@ class PlanAdminTests(unittest.TestCase):
         self.faults["admin_put_editorlm_track"] = "plan_revision_conflict"
         self.assertEqual(self.post("/admin/plans/apply", fields).status_code, 409)
 
-    def test_hebrew_plan_management_and_confirmation_use_rtl_and_readable_labels(self):
+    def test_hebrew_session_plan_management_and_confirmation_are_english(self):
         self.elevate()
         with self.store.transaction() as tx:
             cookie = self.sessions.issue(tx, AuthSession("mfa-access", "browser-refresh", 3600, USER), "he")
@@ -437,11 +458,11 @@ class PlanAdminTests(unittest.TestCase):
         self.csrf = self.sessions.read(cookie).csrf
         view = self.client.get("/admin/plans")
         self.assertEqual(view.status_code, 200)
-        self.assertIn('dir="rtl"', view.text)
-        self.assertIn("חבילות מקצועיות", view.text)
+        self.assertIn('lang="en" dir="ltr"', view.text)
+        self.assertIn("Professional packages", view.text)
         preview = self.post("/admin/plans/preview", self.draft_track())
-        self.assertIn("סיבה", preview.text)
-        self.assertIn("אישור השינוי", preview.text)
+        self.assertIn("Reason", preview.text)
+        self.assertIn("Confirm this change", preview.text)
 
     def test_group_code_is_random_shown_after_commit_and_sent_to_sql_only_as_hash(self):
         from trial_identity import group_code_hash

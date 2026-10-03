@@ -76,7 +76,7 @@ class DesktopTests(unittest.TestCase):
         browser_cookie = self.signed_browser()
         page = self.bind()
         self.assertEqual(self.provider.issued, 0)
-        self.assertIn('dir="rtl"', page.text)
+        self.assertIn('lang="en" dir="ltr"', page.text)
         proof = self.approve()
         self.assertEqual(self.provider.issued, 0)
         bad = self.client.post("/api/desktop/redeem", json={**proof, "verifier": secrets.token_urlsafe(48)})

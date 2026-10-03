@@ -18,6 +18,16 @@ from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
 
 
+DATE_FIELDS = {"expires_at", "ends_at", "new_end"}
+
+
+def picker_timestamp(value):
+    """Read a browser date-time picker value as UTC; full ISO timestamps remain valid."""
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?", value):
+        return value + (":00Z" if len(value) == 16 else "Z")
+    return value
+
+
 def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_legal=None):
     def text(context, en, he):
         return he if context.locale == "he" else en
@@ -40,6 +50,9 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
 
     def utc_display(value):
         return datetime.fromisoformat(timestamp(value).replace("Z", "+00:00")).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    def picker_value(value):
+        return utc_display(value)[:16]
 
     def details(context, values):
         labels = {"name": ("Name", "שם"), "tokens": ("Tokens", "טוקנים"), "duration_count": ("Duration", "משך"),
@@ -181,7 +194,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
             if target["status"] not in {"closing", "deleted"}:
                 body += form(context, "tokens", text(context, "Token gift with expiry", "מתנת טוקנים עם תוקף"),
                              hidden("account_id", target["id"]) + field(context, "tokens", "Tokens", "טוקנים", kind="number")
-                             + field(context, "expires_at", "Expires at (UTC, ISO date and time)", "תוקף עד (תאריך ושעה ב־UTC)"))
+                             + field(context, "expires_at", "Expires at (UTC)", "תוקף עד (שעון UTC)", kind="datetime-local"))
                 for row in data["plans"]:
                     if row["active"] and row["kind"] == "trial":
                         body += form(context, "assign", text(context, "Assign: ", "הקצאת תוכנית: ") + row["name"],
@@ -189,11 +202,11 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
                 if assigned and assigned["kind"] == "trial" and not assigned["revoked"]:
                     body += form(context, "extend", text(context, "Extend trial without additional tokens", "הארכת ניסיון ללא תוספת טוקנים"),
                                  hidden("assignment_id", assigned["id"]) + hidden("expected_end", assigned["ends_at"])
-                                 + field(context, "new_end", "New end (UTC, ISO date and time)", "סיום חדש (תאריך ושעה ב־UTC)", utc_display(assigned["ends_at"])))
+                                 + field(context, "new_end", "New end (UTC)", "סיום חדש (שעון UTC)", picker_value(assigned["ends_at"]), kind="datetime-local"))
                 if data["capability_ids"]:
                     body += form(context, "gift", text(context, "Professional package gift", "מתנת חבילה מקצועית"),
                                  hidden("account_id", target["id"]) + field(context, "capability_id", "Package", "חבילה", "", [(c, c) for c in data["capability_ids"]])
-                                 + field(context, "ends_at", "Expires at (UTC)", "תוקף עד (UTC)"))
+                                 + field(context, "ends_at", "Expires at (UTC)", "תוקף עד (שעון UTC)", kind="datetime-local"))
                 for gift in target.get("gifts", []):
                     if not gift["revoked"]:
                         body += form(context, "revoke_gift", text(context, "Revoke gift: ", "ביטול מתנה: ") + gift["capability_id"], hidden("grant_id", gift["id"]))
@@ -262,6 +275,12 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
                 if not re.fullmatch(r"[0-9]{1,13}", payload[key]):
                     raise AccountFault("invalid_plan")
                 payload[key] = int(payload[key])
+            elif key in DATE_FIELDS:
+                payload[key] = picker_timestamp(payload[key])
+                try:
+                    timestamp(payload[key])
+                except AccountFault:
+                    raise BrowserFault("request_not_allowed") from None
             elif key == "capability_ids":
                 payload[key] = [value.strip() for value in payload[key].split(",") if value.strip()]
         identifier(fields["action_id"])

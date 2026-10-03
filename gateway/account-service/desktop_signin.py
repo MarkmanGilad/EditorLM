@@ -30,6 +30,7 @@ class DesktopSignIn:
         if (not re.fullmatch(r"[a-f0-9]{64}", state) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge)
                 or not match or int(match[1]) > 2147483647 or locale not in {"en", "he"}):
             raise DesktopFault("desktop_sign_in_invalid")
+        locale = "en"  # The website is English-only; current app versions may still request "he".
         if not self.website.policy()["web_trial_mode"]:
             raise DesktopFault("desktop_sign_in_unavailable")
         source_id = hmac.new(self.rate_key, b"desktop-source:" + source.encode(), hashlib.sha256).hexdigest()
