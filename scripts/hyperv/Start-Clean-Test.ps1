@@ -1,13 +1,15 @@
 [CmdletBinding()]
 param(
   [string]$VMName = 'EditorLM-Clean',
-  [string]$Checkpoint = 'Pre-EditorLM'
+  [string]$Checkpoint = 'Pre-EditorLM',
+  # VM reset + newest installer only; the server test account is not looked up or changed.
+  [switch]$SkipAccountReset
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# One-step clean test run:
+# One-step clean test run (with -SkipAccountReset, steps 1-2 skip the account):
 #   1. finds the owner test account on the server (read-only preview);
 #   2. after ONE typed confirmation: deletes that test account (existing guarded
 #      reset tool), restores the VM to the clean checkpoint (discarding VM state);
@@ -40,6 +42,8 @@ try {
   if ($snapshot.Count -ne 1) { throw "Expected exactly one checkpoint named '$Checkpoint'; found $($snapshot.Count). Nothing was changed." }
   Write-Log "VM state: $($vm.State); checkpoint created $($snapshot[0].CreationTime)"
 
+  $accountId = $null
+  if (-not $SkipAccountReset) {
   # Server account preview (read-only).
   Push-Location -LiteralPath $scripts
   try { $raw = & node $tool --preview } finally { Pop-Location }
@@ -55,12 +59,12 @@ try {
     else { throw "Unexpected account lookup response (fields: $(@($result.PSObject.Properties.Name) -join ', ')). Nothing was changed." }
   }
   if ($rows.Count -gt 1) { throw 'More than one matching test account. Nothing was changed.' }
-  $accountId = $null
   if ($rows.Count -eq 1) {
     $accountId = [string]$rows[0].account_id
     if ($accountId -notmatch '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$') { throw 'Invalid account identity. Nothing was changed.' }
     Write-Log "Test account $email exists: $accountId"
   } else { Write-Log "Test account ${email}: not found (already deleted)." }
+  } else { Write-Log 'Account reset skipped (VM reset only).' }
 
   Write-Host ''
   Write-Host 'This will:' -ForegroundColor Cyan
@@ -81,13 +85,16 @@ try {
   }
 
   $vm = Get-VM -Name $VMName
-  if ($vm.State -ne 'Off') {
+  $stateBefore = "$($vm.State)"
+  if ($stateBefore -ne 'Off') {
     Stop-VM -VM $vm -TurnOff -Force
-    Write-Log "VM turned off (was $($vm.State)); its state is being discarded by the restore."
+    Write-Log "VM turned off (was $stateBefore); its state is being discarded by the restore."
   }
   Restore-VMSnapshot -VMSnapshot $snapshot[0] -Confirm:$false
   Write-Log "VM restored to '$Checkpoint'."
 
+  # Deliver exits 1 only on failure; without the account step nothing set this yet (StrictMode).
+  $global:LASTEXITCODE = 0
   & (Join-Path $PSScriptRoot 'Deliver-Latest-Installer.ps1') -VMName $VMName
   if ($LASTEXITCODE -ne 0) { throw 'Installer delivery failed; see %LOCALAPPDATA%\EditorLM\HyperV\hyperv-deliver.log.' }
   Write-Log 'RESULT: READY - install from C:\EditorLM-Test-Input in the VM.'
