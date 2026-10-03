@@ -1006,3 +1006,11 @@ remain to be identified before attributing the old integrity warning to caching.
 Changed 2.6.36 native UI, permission retry, successful activation/local connection
 and clean Mac/Intel acceptance remain open. Billing registration acceptance is
 separate and is not claimed.
+
+## 2.6.36 paired installer publication — 3 October 2026
+
+At the owner's explicit request, the complete existing workspace changes were committed on `codex/billing` in `689c466`: the Word corrections draft and its index entry, Hyper-V test controls, account-reset response parsing, and billing acceptance status. The changed PowerShell scripts passed parser checks; no destructive VM or account-reset operation was executed for this verification. Five existing installer-publication regression tests passed.
+
+`npm run publish:installers -- --project <open presentation project>` completed successfully. Its fresh authenticated live catalog check confirmed catalog revision 183, dataset 1.0.1 and all six expected signed capability releases. VSIX isolated loading/tokenizer, Windows product version, and macOS archive integrity/executable/shared-VSIX checks passed. Receipt: `release/verified-2.6.36.json`, verified at 2026-10-03T10:42:48.557Z. Remote size and SHA-256 checks confirmed the exact Windows EXE, macOS ZIP and VSIX trio. The private Downloads prerelease is published, not a draft: https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.6.36 . Repository visibility was checked and remains private.
+
+The superseded local 2.6.33 installer trio was removed only after successful publication; capability packages and historical verification receipts were preserved. No product rebuild, source push to main, or service deployment was needed for this publication. Native clean Windows/Mac acceptance, new-user trial registration, the requested administrator access correction and authorized test-account deletion remain outstanding; publication does not claim these checks or changes complete.
