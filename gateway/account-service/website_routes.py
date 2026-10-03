@@ -17,10 +17,27 @@ from desktop_routes import CONNECT_COOKIE
 WEBSITE_COOKIE = "__Host-editorlm-signin"
 
 
-def source_address(request, trusted_proxies=()):
+def source_address(request, trusted_proxies=(), *, mode="proxy-chain"):
     # Trust only explicitly configured peer networks. Walk from the immediate
     # proxy back to the first untrusted hop, never the caller's leftmost value.
     try:
+        if mode == "render-edge":
+            # Explicitly selected only for Render public web ingress. Render's
+            # Cloudflare edge overwrites this header; XFF remains caller-tainted.
+            # Same-workspace private-network services are inside this trust
+            # boundary. Never enable for a directly public origin or untrusted
+            # private-network workloads. Missing/ambiguous values fail closed.
+            values = request.headers.getlist("cf-connecting-ip")
+            if trusted_proxies or len(values) != 1 or not 1 <= len(values[0]) <= 45 or "%" in values[0]:
+                raise ValueError()
+            address = ipaddress.ip_address(values[0])
+            if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+                address = address.ipv4_mapped
+            if not address.is_global or address.is_multicast:
+                raise ValueError()
+            return str(address)
+        if mode != "proxy-chain":
+            raise ValueError()
         peer = ipaddress.ip_address(request.client.host)
         networks = tuple(ipaddress.ip_network(item, strict=True) for item in trusted_proxies)
         if not any(peer in network for network in networks):
@@ -40,7 +57,7 @@ def source_address(request, trusted_proxies=()):
         raise SignInFault("sign_in_request_invalid") from None
 
 
-def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
+def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain"):
     def hidden(csrf):
         return f'<input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">'
 
@@ -120,7 +137,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=()):
         fields = await form_fields(request, origin, {"csrf", "email", "group", "cf-turnstile-response"})
         try:
             await run_in_threadpool(website.start, request.cookies.get(WEBSITE_COOKIE, ""), fields["csrf"], fields["email"],
-                                   fields["group"], fields["cf-turnstile-response"], source_address(request, trusted_proxies))
+                                   fields["group"], fields["cf-turnstile-response"],
+                                   source_address(request, trusted_proxies, mode=client_ip_mode))
         except SignInFault as error:
             return website_error(error.code, status=429 if error.code == "sign_in_rate_limited" else 503 if error.code == "sign_in_unavailable" else 400)
         return RedirectResponse("/auth/website", 303)

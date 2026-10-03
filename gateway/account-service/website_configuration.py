@@ -36,5 +36,11 @@ def website_configuration(environment):
             if network.prefixlen == 0:
                 raise ValueError("account_trusted_proxy_invalid")
             networks.append(str(network))
+    mode = environment.get("EDITORLM_ACCOUNT_CLIENT_IP_MODE", "proxy-chain")
+    if mode not in {"proxy-chain", "render-edge"}:
+        raise ValueError("account_client_ip_mode_invalid")
+    if mode == "render-edge" and (networks or environment.get("RENDER") != "true"
+                                 or environment.get("RENDER_SERVICE_TYPE") != "web"):
+        raise ValueError("account_render_edge_configuration_invalid")
     return identity, {"site_key": environment.get("EDITORLM_TURNSTILE_SITE_KEY") or None,
-                      "legal": legal, "trusted_proxies": tuple(networks)}
+                      "legal": legal, "trusted_proxies": tuple(networks), "client_ip_mode": mode}
