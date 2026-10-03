@@ -1080,3 +1080,8 @@ Publication acceptance: PR 27 merged as `512ee953b834c69669d1a7323335fb2115a4b8e
 ### 2.6.39 owner-requested draft upload — 2026-10-03
 
 At the owner's explicit request, the matched 2.6.39 Windows EXE, macOS ZIP and shared VSIX candidates were uploaded to the owner-only draft `mac-test-2.6.39`: https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/untagged-8e59d2a26b8d0e5d4ecc. All three remote sizes and GitHub SHA-256 digests match the local artifacts. The repository currently reports PUBLIC visibility; this operation did not change visibility and the draft remains unpublished. Native Mac installation/signing and release promotion remain pending. The macOS archive includes `native/approve-macos-installer.py` for signing, notarization and stapling with the existing Keychain profile. Source/package changes were already committed in `79766a7a`; unrelated in-progress account-reset changes are excluded from this upload-record commit.
+
+
+### Direct platform download buttons — 2026-10-03
+
+The landing page now selects distinct Windows and macOS download redirects, pointing directly to the published 2.6.37 EXE and ZIP assets instead of the GitHub Releases page. Platform-specific HTTPS installer URL overrides support a future signed macOS PKG; release-list URLs and incompatible suffixes are rejected. Unsupported platforms return 400. The Mac button explicitly says ZIP because a signed native PKG has not been published. Twelve account-web tests passed with the existing dependency runtime. Source changes do not update the live website until the configured main/CI deployment completes. The 2.6.39 draft is not promoted by this change.

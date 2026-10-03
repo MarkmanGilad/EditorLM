@@ -9,20 +9,24 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from brand import logo
 
-DEFAULT_DOWNLOAD_URL = "https://github.com/MarkmanGilad/EditorLM-Downloads/releases"
+DEFAULT_DOWNLOAD_URLS = {
+    "windows": "https://github.com/MarkmanGilad/EditorLM-Downloads/releases/download/v2.6.37/EditorLM-Setup-2.6.37.exe",
+    "macos": "https://github.com/MarkmanGilad/EditorLM-Downloads/releases/download/v2.6.37/EditorLM-Setup-2.6.37-macOS.zip",
+}
 
 
-def download_url(environ=os.environ) -> str:
-    value = environ.get("EDITORLM_DOWNLOAD_URL", "").strip() or DEFAULT_DOWNLOAD_URL
+def download_url(platform, environ=os.environ) -> str:
+    value = environ.get("EDITORLM_DOWNLOAD_" + platform.upper() + "_URL", "").strip() or DEFAULT_DOWNLOAD_URLS[platform]
     parts = urlsplit(value)
-    if parts.scheme != "https" or not parts.netloc or parts.username or parts.password:
-        raise RuntimeError("EDITORLM_DOWNLOAD_URL must be an https URL")
+    suffixes = (".exe",) if platform == "windows" else (".zip", ".pkg", ".dmg")
+    if parts.scheme != "https" or not parts.netloc or parts.username or parts.password or not parts.path.lower().endswith(suffixes):
+        raise RuntimeError("Download URL must be an https installer-file URL for " + platform)
     return value
 
 
 def register_landing_routes(app, account_origin, environ=os.environ):
     folder = Path(__file__).with_name("landing")
-    target = download_url(environ)
+    targets = {platform: download_url(platform, environ) for platform in DEFAULT_DOWNLOAD_URLS}
     content = (folder / "index.html").read_text(encoding="utf-8").replace("{{logo}}", logo("/"))
 
     # The public site can use a separate domain; authentication stays on its canonical origin.
@@ -36,8 +40,10 @@ def register_landing_routes(app, account_origin, environ=os.environ):
         return HTMLResponse(content)
 
     @app.get("/download", include_in_schema=False)
-    def download():
-        return RedirectResponse(target, 302)
+    def download(platform: str = "windows"):
+        if platform not in targets:
+            return Response("Unsupported download platform", status_code=400)
+        return RedirectResponse(targets[platform], 302)
 
     @app.get("/assets/landing.css", include_in_schema=False)
     def landing_stylesheet():
