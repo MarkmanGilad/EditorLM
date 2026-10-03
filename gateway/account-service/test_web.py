@@ -143,6 +143,19 @@ class WebTests(unittest.TestCase):
         view = self.client.get("/auth/complete/view")
         self.assertIn('<header class="site-header"><a class="logo" href="/"', view.text)
 
+    def test_landing_domain_keeps_sign_in_and_admin_on_account_origin(self):
+        for path in ("/sign-in?locale=he", "/account", "/admin/users", "/auth/website"):
+            response = self.client.get("https://editorlm.com" + path)
+            self.assertEqual(response.status_code, 307)
+            self.assertEqual(response.headers["location"], self.origin + path)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertNotIn("set-cookie", response.headers)
+        blocked = self.client.post("https://editorlm.com/auth/website/send", data={"email": "owner@example.invalid"})
+        self.assertEqual(blocked.status_code, 403)
+        self.assertEqual(self.provider.sent, [])
+        self.assertEqual(self.client.get("/account").status_code, 401)
+        self.assertEqual(self.client.get("https://editorlm.com/assets/landing.css").status_code, 200)
+
     def test_body_limit_and_security_headers(self):
         response = self.client.post("/api/sign-in/start", content="x" * 8193)
         self.assertEqual(response.status_code, 413)

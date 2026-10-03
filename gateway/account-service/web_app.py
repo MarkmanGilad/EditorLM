@@ -4,7 +4,7 @@ from __future__ import annotations
 import html
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote, urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
@@ -64,6 +64,17 @@ class SafeRequests:
                         "script-src 'self'", "script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com")
                 message["headers"] = list(message.get("headers", [])) + [(k.lower().encode(), v.encode()) for k, v in headers.items()]
             await send(message)
+
+        # Keep authentication cookies and form origins on the account domain,
+        # including visitors who type an account path on the public landing domain.
+        host = dict(scope["headers"]).get(b"host", b"").split(b":", 1)[0].lower()
+        public_path = scope["path"] in {"/", "/download", "/assets/landing.css", "/healthz"} or scope["path"].startswith("/legal/")
+        if host == b"editorlm.com" and urlsplit(self.origin).hostname != "editorlm.com" and not public_path:
+            if scope["method"] not in {"GET", "HEAD"}:
+                return await JSONResponse({"error": "request_not_allowed"}, 403)(scope, receive, safe_send)
+            query = scope.get("query_string", b"").decode("latin-1")
+            target = self.origin + quote(scope["path"], safe="/") + ("?" + query if query else "")
+            return await RedirectResponse(target, 307)(scope, receive, safe_send)
 
         if scope["method"] in {"POST", "PUT", "PATCH", "DELETE"}:
             headers = dict(scope["headers"])
