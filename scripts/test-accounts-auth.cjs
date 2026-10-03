@@ -25,7 +25,7 @@ const restRole = `editorlm_rest_test_${randomBytes(8).toString('hex')}`;
 const python = process.env.EDITORLM_TEST_PYTHON || join(root, '.test-runtime/Scripts/python.exe');
 const jwtSecret = randomBytes(48).toString('base64url');
 const trialIdentityKey = randomBytes(32).toString('base64');
-let accountWebBase;
+let accountWebBase, enableTrialsThroughAdmin;
 let standaloneBrowserCookie, standaloneUserId;
 const origin = 'http://localhost:31991'; // Not listened on; redirects are inspected, never followed.
 const callback = `${origin}/auth/complete`;
@@ -663,6 +663,55 @@ async function main() {
       assert.ok((await (await page('/account/access-request', usageBrowserCookie)).text()).includes('closed without an extension'));
       assert.equal(await sql(`select allowance_tokens from public.embedding_entitlements where account_id='${desktop.user.id}'`), before);
     });
+    // Retain the real MFA browser session for cutover after legacy-flow checks.
+    enableTrialsThroughAdmin = async () => {
+      const decode = value => value.replaceAll('&quot;', '"').replaceAll('&#x27;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+      const review = async draft => {
+        const response = await form('/admin/plans/preview', uiAdminCookie, {
+          csrf: uiAdminCsrf, action_id: randomUUID(), reason: 'Verified local trial cutover', ...draft,
+        });
+        assert.equal(response.status, 200);
+        return Object.fromEntries(Object.entries(fields(await response.text())).map(([key, value]) => [key, decode(value)]));
+      };
+      const state = () => sql("select web_trial_mode::text||':'||legacy_entitlement_fallback_enabled from public.embedding_service_config where singleton");
+      const credit = () => sql("select count(*)::text||':'||coalesce(sum(delta_tokens),0) from public.credit_ledger");
+      assert.equal(await state(), 'false:true');
+      assert.equal((await page('/sign-in', '')).status, 503);
+      const beforeCredit = await credit();
+      const approval = await review({ action: 'enable_trials', terms_version: 'terms-v1', privacy_version: 'privacy-v1' });
+      assert.equal((await form('/admin/plans/apply', '', approval)).status, 401);
+      assert.equal((await form('/admin/plans/apply', uiAdminCookie, { ...approval, csrf: 'wrong' })).status, 403);
+      const premature = await form('/admin/plans/apply', uiAdminCookie, approval);
+      assert.equal(premature.status, 400);
+      assert.ok((await premature.text()).includes('temporary access exception'));
+      assert.equal(await state(), 'false:true');
+      assert.equal(await sql(`select count(*) from public.editorlm_admin_audit where operation_key='billing:${approval.action_id}'`), '0');
+      const fallback = await review({ action: 'fallback', enabled: 'false' });
+      assert.equal((await form('/admin/plans/apply', uiAdminCookie, fallback)).status, 303);
+      const changed = { ...approval, payload: JSON.stringify({ terms_version: 'invented-version', privacy_version: 'privacy-v1' }) };
+      assert.equal((await form('/admin/plans/apply', uiAdminCookie, changed)).status, 400);
+      assert.equal(await state(), 'false:false');
+      const concurrent = await Promise.all([form('/admin/plans/apply', uiAdminCookie, approval), form('/admin/plans/apply', uiAdminCookie, approval)]);
+      assert.deepEqual(concurrent.map(response => response.status), [303,303]);
+      assert.equal(await state(), 'true:false');
+      assert.equal(await credit(), beforeCredit);
+      const receipt = JSON.parse(await sql(`select json_build_object('count',count(*),'actor',min(actor_id::text),'result',min(result))
+        from public.editorlm_admin_audit where operation_key='billing:${approval.action_id}'`));
+      assert.equal(receipt.count, 1);
+      assert.equal(receipt.actor, uiAdminUser.id);
+      assert.deepEqual(JSON.parse(receipt.result), { web_trial_mode: true, terms_version: 'terms-v1', privacy_version: 'privacy-v1' });
+      assert.equal((await form('/admin/plans/apply', uiAdminCookie, approval)).status, 303);
+      const opened = await page('/sign-in', '');
+      assert.equal(opened.status, 303);
+      assert.equal(opened.headers.get('location'), '/auth/website');
+      const signinCookie = opened.headers.get('set-cookie').split(';')[0];
+      const signinForm = await page('/auth/website', signinCookie);
+      assert.equal(signinForm.status, 200);
+      assert.ok((await signinForm.text()).includes('cf-turnstile'));
+      const restore = await review({ action: 'fallback', enabled: 'true' });
+      assert.equal((await form('/admin/plans/apply', uiAdminCookie, restore)).status, 400);
+      assert.equal(await state(), 'true:false');
+    };
   });
   await check('browser session can enroll and verify real MFA for admin SQL', async () => {
     const factor = expect(await request('/factors', { token: browser.access_token, method: 'POST', body: { factor_type: 'totp', friendly_name: 'Local contract factor', issuer: 'EditorLM test' } }), 200);
@@ -715,12 +764,12 @@ async function main() {
       body: { email: 'trial-operator@example.invalid', password: randomBytes(32).toString('base64url'), email_confirm: true } }), 200);
     const track = randomUUID(), plan = randomUUID();
     await sql(`insert into public.editorlm_admins(account_id) values('${operator.id}');
-      update public.embedding_service_config set signup_enabled=true,grants_enabled=true,legacy_entitlement_fallback_enabled=false;
+      update public.embedding_service_config set signup_enabled=true,grants_enabled=true,legacy_entitlement_fallback_enabled=true;
       begin; set local role authenticated; set local "request.jwt.claims"='${JSON.stringify({ sub: operator.id, role: 'authenticated', aal: 'aal2' })}';
       select public.admin_put_editorlm_track('${track}','Trial fixture',true,true,0,'${randomUUID()}','fixture');
       select public.admin_put_editorlm_plan('${plan}','${track}','Web trial','trial',500000,'month',1,array[]::text[],true,true,0,'${randomUUID()}','fixture');
-      select public.admin_set_editorlm_default_trial('${plan}','${randomUUID()}','fixture');
-      select public.admin_enable_editorlm_web_trials('terms-v1','privacy-v1','${randomUUID()}','fixture'); commit;`);
+      select public.admin_set_editorlm_default_trial('${plan}','${randomUUID()}','fixture'); commit;`);
+    await check('website cutover uses real MFA, audited SQL, fixed legal versions and one concurrent operation', enableTrialsThroughAdmin);
     const email = 'web-trial@example.invalid', password = randomBytes(32).toString('base64url');
     const user = expect(await request('/admin/users', { method: 'POST', token: testAdminToken(), body: { email, password, email_confirm: true } }), 200);
     assert.equal(await sql(`select status||':'||allowance_tokens from public.editorlm_accounts a join public.embedding_entitlements e on e.account_id=a.id where a.id='${user.id}'`), 'invited:0');
