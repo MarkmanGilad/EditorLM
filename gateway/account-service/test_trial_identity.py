@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from trial_identity import TrialFault, TrialIdentity, group_code_hash
+from trial_identity import TrialFault, TrialIdentity, group_code_hash, new_group_code, GROUP_CODE_ALPHABET
 from trial_service import TrialService
 
 
@@ -30,6 +30,20 @@ class TrialIdentityTests(unittest.TestCase):
                              ("v1", {"v1": "a" * 32}), ("bad key", {"bad key": b"a" * 32})]:
             with self.assertRaises(TrialFault):
                 TrialIdentity(active, keys)
+
+    def test_short_codes_normalize_case_without_changing_issued_long_codes(self):
+        self.assertEqual(group_code_hash("ab2jk9"), group_code_hash("AB2JK9"))
+        self.assertEqual(group_code_hash("aB2Jk9"), group_code_hash("AB2JK9"))
+        self.assertEqual(group_code_hash("x" * 43), hashlib.sha256(
+            ("editorlm-trial-group-v1\0" + "x" * 43).encode("ascii")).hexdigest())
+        self.assertNotEqual(group_code_hash("x" * 43), group_code_hash("X" * 43))
+        for value in ("ABO234", "ABI234", "ABL234", "AB0234", "AB1234", " AB2JK9", "AB2JK9 ", "ＡB2JK9"):
+            with self.assertRaises(TrialFault):
+                group_code_hash(value)
+        for _ in range(100):
+            code = new_group_code()
+            self.assertEqual(len(code), 6)
+            self.assertTrue(all(char in GROUP_CODE_ALPHABET for char in code))
 
     def test_group_code_hash_rejects_invalid_input_instead_of_falling_back(self):
         self.assertIsNone(group_code_hash(None))
@@ -134,3 +148,89 @@ class TrialServiceTests(unittest.TestCase):
         with self.assertRaises(TrialFault) as failure:
             self.service.preview("access")
         self.assertEqual(failure.exception.code, "trial_service_unavailable")
+
+
+class GroupCodeRateTests(unittest.TestCase):
+    def setUp(self):
+        from test_auth import MemoryStore
+        self.now = 100000.0
+        self.store = MemoryStore(lambda: self.now)
+        self.user = {"id": str(uuid4()), "email": "verified@example.invalid", "email_confirmed_at": "now"}
+        self.provider = type("Provider", (), {"verified_user": lambda _, token: self.user})()
+        self.service = TrialService(self.store, self.provider, None)
+        self.calls = []
+        def call(query, values):
+            self.calls.append((query, values))
+            raise TrialFault("trial_group_unavailable")
+        self.service._call = call
+
+    def check(self, code="AB2JK9", expected="trial_group_unavailable"):
+        with self.assertRaises(TrialFault) as raised:
+            self.service.preview("access", code)
+        self.assertEqual(raised.exception.code, expected)
+
+    def test_failed_and_malformed_guesses_count_and_window_recovers(self):
+        for _ in range(5):
+            self.check()
+            self.check("bad")
+        self.assertEqual(len(self.calls), 5)
+        self.check(expected="trial_group_rate_limited")
+        self.now += 900
+        self.check()
+        self.assertEqual(len(self.calls), 6)
+
+    def test_account_bucket_survives_new_service_and_access_token(self):
+        for _ in range(10):
+            self.check()
+        another = TrialService(self.store, self.provider, None)
+        another._call = self.service._call
+        with self.assertRaises(TrialFault) as raised:
+            another.preview("different-access", "ab2jk9")
+        self.assertEqual(raised.exception.code, "trial_group_rate_limited")
+        self.assertEqual(len(self.calls), 10)
+
+    def test_global_bucket_blocks_rotating_accounts_and_recovers(self):
+        for _ in range(300):
+            self.user["id"] = str(uuid4())
+            self.check()
+        self.user["id"] = str(uuid4())
+        self.check(expected="trial_group_rate_limited")
+        self.now += 3600
+        self.check()
+        self.assertEqual(len(self.calls), 301)
+
+    def test_non_group_preview_remains_available_and_short_hash_reaches_sql(self):
+        self.service._call = lambda query, values: (self.calls.append((query, values)) or {"state": "existing_account"})
+        self.service.preview("access", "ab2jk9")
+        self.assertEqual(self.calls[-1][1][2], group_code_hash("AB2JK9"))
+        for _ in range(9):
+            self.service.preview("access", "AB2JK9")
+        self.check(expected="trial_group_rate_limited")
+        self.assertEqual(self.service.preview("access"), {"state": "existing_account"})
+        self.assertIsNone(self.calls[-1][1][2])
+
+    def test_parallel_guesses_share_the_same_atomic_budget(self):
+        from concurrent.futures import ThreadPoolExecutor
+        def attempt(_):
+            try:
+                self.service.preview("access", "AB2JK9")
+            except TrialFault as error:
+                return error.code
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(attempt, range(24)))
+        self.assertEqual(outcomes.count("trial_group_unavailable"), 10)
+        self.assertEqual(outcomes.count("trial_group_rate_limited"), 14)
+        self.assertEqual(len(self.calls), 10)
+
+    def test_activation_and_transfer_cannot_bypass_preview_budget(self):
+        from test_website_signin import CURRENT, OFFER
+        for _ in range(10):
+            self.check()
+        approval = dict(action_id=str(uuid4()), offer={**OFFER, "selection": "group"},
+            terms_version="v1", privacy_version="v1", accepted_at=datetime.now(timezone.utc), group_code="AB2JK9")
+        self.service.identity = TrialIdentity("v1", {"v1": b"k" * 32})
+        for method, extra in [(self.service.activate, {}), (self.service.transfer, {"current": CURRENT})]:
+            with self.assertRaises(TrialFault) as raised:
+                method("access", **approval, **extra)
+            self.assertEqual(raised.exception.code, "trial_group_rate_limited")
+        self.assertEqual(len(self.calls), 10)

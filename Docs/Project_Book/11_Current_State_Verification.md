@@ -1064,3 +1064,12 @@ Validation: all 155 existing account-service tests passed after the final HTML/C
 ### Owner-requested direct native Mac installer download — 2026-10-03
 
 The owner supplied the signed 2.6.39 PKG and requested a direct public website download. Its SHA-256 matches the signing receipt: `4ec1bacf966952236a74b1162701d95e011d67c1f4a4a1070cbaffe32805e773`; size 697,011,735 bytes. The receipt reports signed/notarized true and nativeInstallationTested false. The shared VSIX digest matches the 2.6.39 candidate. This supplemental native artifact is published separately at `native-macos-2.6.39`, without promoting or replacing the verified matched installer set. Windows retains published 2.6.37. Platform-specific website buttons redirect directly to the EXE/PKG files; configuration rejects release-list links and incompatible file types. Website deployment uses the existing main/CI path. Native installation acceptance remains unverified.
+
+
+### Short group registration codes — 2026-10-03
+
+The owner approved six-character group codes using `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (31 symbols; 887,503,681 combinations). New codes use cryptographic randomness; short-code input accepts lowercase. Previously issued long codes keep their original case-sensitive hash and remain usable. Only hashes reach business tables. The existing unique `code_hash` constraint prevents collisions; a confirmed constraint collision generates a fresh code and review, while uncertain outcomes preserve the original code/action for retry. No schema changes or data rewrite were performed.
+
+Group-code preview, activation and transfer share persistent counters: 10 checks per verified account per 15 minutes and 300 checks globally per hour. Malformed and unsuccessful checks consume the budget, including concurrent requests and new browser sessions; ordinary login without a group code remains available. The website reports HTTP 429 with a retry delay. CAPTCHA, email verification, expiry, revocation and redemption limits remain in force.
+
+Local verification: account-service unit/route suite and Python compilation. Deployment and live new-group registration are still pending; this entry does not claim production acceptance.

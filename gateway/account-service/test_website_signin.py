@@ -96,6 +96,15 @@ class WebsiteTests(unittest.TestCase):
         self.client = self.new_client()
         self.client.__enter__()
 
+    def test_group_rate_limit_returns_retry_response(self):
+        self.form()
+        self.complete()
+        with patch.object(self.trials, "preview", side_effect=TrialFault("trial_group_rate_limited")):
+            response = self.client.get("/register/trial")
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["Retry-After"], "3600")
+        self.assertIn("Too many group-code checks", response.text)
+
     def new_client(self, ip="203.0.113.9"):
         return TestClient(create_app(self.flow, self.origin, trials=self.trials,
             website_options={"site_key": "0xValidSiteKey", "legal": LEGAL}), base_url=self.origin,
