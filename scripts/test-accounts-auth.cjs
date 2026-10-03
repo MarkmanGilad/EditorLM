@@ -608,7 +608,7 @@ async function main() {
       const expires = new Date(Date.now() + 86400000).toISOString();
       const approved = await review({ action: 'group', name: 'Researchers group', plan_id: plan, expires_at: expires, max_redemptions: '2' });
       const code = JSON.parse(approved.payload).code;
-      assert.match(code, /^[A-Za-z0-9_-]{43}$/);
+      assert.match(code, /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
       const created = await Promise.all([form('/admin/plans/apply', uiAdminCookie, approved), form('/admin/plans/apply', uiAdminCookie, approved)]);
       assert.deepEqual(created.map(value => value.status), [200, 200]);
       for (const response of created) assert.ok((await response.text()).includes('group=' + code));
