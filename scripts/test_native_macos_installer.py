@@ -193,7 +193,7 @@ class NativeBuilderTests(unittest.TestCase):
 
 
 class OptionalLibreOfficeTests(unittest.TestCase):
-    def test_skip_failure_success_and_retry_clear_warning(self):
+    def test_automatic_renderer_failure_success_and_retry_clear_warning(self):
         import subprocess
         import os
         repository = Path(__file__).resolve().parent.parent
@@ -204,9 +204,9 @@ class OptionalLibreOfficeTests(unittest.TestCase):
         download = download.replace("/usr/bin/curl", "fake_curl").replace("/usr/bin/hdiutil", "fake_hdiutil")
         download = download.replace("/usr/bin/shasum", "fake_hash").replace("/usr/bin/codesign", "fake_codesign")
         download = download.replace("/usr/bin/osascript", "fake_notice")
-        wrapper = wrapper.replace("/usr/bin/osascript", "fake_choice")
+        self.assertNotIn("/usr/bin/osascript", wrapper)
         bash = Path("C:/Program Files/Git/bin/bash.exe") if os.name == "nt" else Path("/bin/bash")
-        for scenario in ("skip", "download-failure", "bad-hash", "bad-signature", "admin-denied", "success", "existing", "bundled-success", "bundled-bad-hash"):
+        for scenario in ("download-failure", "bad-hash", "bad-signature", "admin-denied", "success", "existing", "bundled-success", "bundled-bad-hash"):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).as_posix()
                 if os.name == "nt":
@@ -221,7 +221,6 @@ LIBREOFFICE_WARNING_PATH="$APP_SUPPORT_ROOT/state/libreoffice-unavailable.txt"
 scenario='{scenario}'
 mkdir -p "$TEMP_ROOT" "$APP_SUPPORT_ROOT/state"
 echo 'previous warning' > "$LIBREOFFICE_WARNING_PATH"
-fake_choice() {{ if [[ "$scenario" == skip ]]; then echo 'Continue without PDF'; else echo 'Install LibreOffice'; fi; }}
 fake_notice() {{ :; }}
 fake_curl() {{ [[ "$scenario" != download-failure && "$scenario" != bundled-* ]]; }}
 fake_hash() {{ if [[ "$scenario" == bad-hash || "$scenario" == bundled-bad-hash ]]; then echo bad; elif [[ "$(uname -m)" == arm64 ]]; then echo 8858D8058DA4F862F47559486814E65EFC27294DA67C5E4BB56B006B1EE59F89; else echo 2DCBCE4894E01BC1ECD594658E2CBDA70FF7BFCD0B310F35D38887797172D09E; fi; }}

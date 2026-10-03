@@ -537,16 +537,13 @@ prepare_optional_libreoffice() {
     rm -f "$LIBREOFFICE_WARNING_PATH"
     return 0
   fi
-  local choice status
-  choice="$(/usr/bin/osascript -e 'button returned of (display dialog "LibreOffice is needed for PDF creation through LibreOffice. You can install it now, or continue without this PDF capability and run EditorLM Setup again later." buttons {"Continue without PDF", "Install LibreOffice"} default button "Install LibreOffice" with title "EditorLM")' 2>/dev/null || true)"
-  status=1
-  if [[ "$choice" == "Install LibreOffice" ]]; then
-    # Run outside a conditional: errexit must remain active inside the subshell.
-    set +e
-    install_libreoffice_renderer
-    status=$?
-    set -e
-  fi
+  local status
+  # Installation consent covers the bundled PDF renderer; no separate skip prompt.
+  # Run outside a conditional: errexit must remain active inside the subshell.
+  set +e
+  install_libreoffice_renderer
+  status=$?
+  set -e
   if [[ $status -eq 0 ]]; then
     rm -f "$LIBREOFFICE_WARNING_PATH"
   else
