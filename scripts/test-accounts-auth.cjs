@@ -395,7 +395,7 @@ async function main() {
       const cookie = completion.headers.get('set-cookie').split(';')[0];
       const view = await fetch(`${webBase}/auth/complete/view`, { headers: { cookie } });
       const html = await view.text();
-      assert.ok(html.includes('dir="rtl"'));
+      assert.ok(html.includes('lang="en" dir="ltr"'));
       const csrf = html.match(/name="csrf" value="([^"]+)"/)?.[1];
       assert.ok(csrf);
       const opened = await fetch(`${webBase}/auth/complete/open`, { method: 'POST', redirect: 'manual',
