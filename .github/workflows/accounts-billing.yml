@@ -38,6 +38,10 @@ on:
       - "scripts/Account-Service-Setup.cmd"
       - "scripts/Embedding-Key-Setup.cmd"
       - "scripts/protected-signing-key.cjs"
+      - "scripts/backup-signing-key.cjs"
+      - "scripts/backup-trial-identity.cjs"
+      - "test/signingBackup.test.ts"
+      - "test/trialIdentityBackup.test.ts"
       - "scripts/windows-key-protection.ps1"
       - "scripts/prepare-accounts-baseline.cjs"
       - "scripts/prepare-accounts-beta-reset.cjs"
@@ -90,6 +94,10 @@ on:
       - "scripts/Account-Service-Setup.cmd"
       - "scripts/Embedding-Key-Setup.cmd"
       - "scripts/protected-signing-key.cjs"
+      - "scripts/backup-signing-key.cjs"
+      - "scripts/backup-trial-identity.cjs"
+      - "test/signingBackup.test.ts"
+      - "test/trialIdentityBackup.test.ts"
       - "scripts/windows-key-protection.ps1"
       - "scripts/prepare-accounts-baseline.cjs"
       - "scripts/prepare-accounts-beta-reset.cjs"
@@ -125,7 +133,7 @@ jobs:
       - run: npm ci
       - run: npm run compile
       - name: Disposable encrypted setup and signing fixtures, no production secrets
-        run: node --test out/test/accountSetup.test.js out/test/embeddingKeySetup.test.js out/test/protectedSigningKey.test.js
+        run: node --test out/test/accountSetup.test.js out/test/embeddingKeySetup.test.js out/test/protectedSigningKey.test.js out/test/signingBackup.test.js out/test/trialIdentityBackup.test.js
   contracts-and-database:
     runs-on: ubuntu-24.04
     steps:
