@@ -43,14 +43,14 @@ def bearer(request: Request) -> str:
     return values[0][7:]
 
 
-async def form_fields(request: Request, origin: str, expected: set[str], *, repeated: str | None = None) -> dict[str, str]:
+async def form_fields(request: Request, origin: str, expected: set[str], *, repeated: str | None = None, optional: set[str] | None = None) -> dict[str, str]:
     if (request.headers.get("origin") != origin
             or request.headers.get("content-type", "").split(";", 1)[0] != "application/x-www-form-urlencoded"):
         raise BrowserFault("request_not_allowed")
     try:
         fields = parse_qs((await request.body()).decode("ascii"), strict_parsing=True,
-                          keep_blank_values=True, max_num_fields=len(expected) + (100 if repeated else 0))
-        if set(fields) != expected or any(len(value) != 1 for key, value in fields.items() if key != repeated):
+                          keep_blank_values=True, max_num_fields=len(expected) + len(optional or ()) + (100 if repeated else 0))
+        if not expected <= set(fields) <= expected | (optional or set()) or any(len(value) != 1 for key, value in fields.items() if key != repeated):
             raise ValueError()
         return {key: ','.join(value for value in values if value) if key == repeated else values[0] for key, values in fields.items()}
     except (ValueError, UnicodeError):

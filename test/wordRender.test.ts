@@ -15,15 +15,21 @@ test("Word lifecycle regressions cover review, timeout and recovery ownership, o
   assert.match(result.stderr, /OK/);
 });
 
-test("DOCX creation validates before publishing or rendering", async () => {
+test("DOCX creation resolves template, output and validation problems and reports them", async () => {
   const result = await promisify(execFile)("python", ["-B", "test/word_creation_validation_test.py"]);
   assert.match(result.stderr, /Ran 5 tests/);
   assert.match(result.stderr, /OK/);
 });
 
-test("active DOCX validators cover numbering, inherited RTL, tables and hyperlink identities", async () => {
+test("active DOCX validators cover numbering, inherited RTL, tables, hyperlink identities and document-only styles", async () => {
   const result = await promisify(execFile)("python", ["-B", "test/docx_validation_test.py"]);
-  assert.match(result.stderr, /Ran 8 tests/);
+  assert.match(result.stderr, /Ran 9 tests/);
+  assert.match(result.stderr, /OK/);
+});
+
+test("Word conversion resolves missing styles, header relationships and sections inside the document only", async () => {
+  const result = await promisify(execFile)("python", ["-B", "test/word_resolution_test.py"]);
+  assert.match(result.stderr, /Ran 6 tests/);
   assert.match(result.stderr, /OK/);
 });
 
@@ -69,7 +75,7 @@ with tempfile.TemporaryDirectory() as folder:
  changed=Document(source); changed.styles['Normal'].font.bold=True; changed.save(source)
  result=validate()
  assert result['validation']['template']['status']=='failed', result
- assert result['review']['reason']=='structural_validation_failed'
+ assert result['review']['reason']=='test_no_renderer'
  assert result['viewing']['status']=='not_opened'
 assert template.read_bytes()==template_bytes
 `;

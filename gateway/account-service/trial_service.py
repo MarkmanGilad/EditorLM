@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import logging
+import hashlib
+import hmac
+import ipaddress
 from uuid import UUID
 
 import psycopg
@@ -59,8 +62,9 @@ def _transfer_context(value):
 
 
 class TrialService:
-    def __init__(self, store, provider, identity: TrialIdentity | None):
+    def __init__(self, store, provider, identity: TrialIdentity | None, *, rate_key=None):
         self.store, self.provider, self.identity = store, provider, identity
+        self.rate_key = rate_key
 
     def _user(self, access_token):
         try:
@@ -97,27 +101,67 @@ class TrialService:
             # grant. Log only a fixed operator signal, never the DB diagnostic.
             logging.getLogger(__name__).error("trial_identity_alert_unavailable")
 
-    def _group_hash(self, user, code):
+    def group_code_alert(self):
+        with self.store.transaction() as tx:
+            count, wait = tx.rate_read(record_id("trial-group-global-v2"))
+        return {"failures": count, "retry_after": wait, "emergency": count >= 3000} if count >= 300 else None
+
+    def _checked_call(self, user, code, source, query, values, index):
         if code is None:
-            return None
-        # Commit counters before validation/SQL so rejected guesses count too.
-        # Shared persistent buckets cannot be reset by switching browser sessions.
+            return self._call(query, values)
         try:
+            address = ipaddress.ip_address(source)
+            if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+                address = address.ipv4_mapped
+            if not isinstance(self.rate_key, bytes) or len(self.rate_key) < 32:
+                raise ValueError()
+            network = hmac.new(self.rate_key, ("trial-group-source:" + str(address)).encode("ascii"), hashlib.sha256).hexdigest()
+        except (ValueError, TypeError):
+            raise TrialFault() from None
+        buckets = [(record_id("trial-group-account:" + user["id"]), 10, 900, "account"),
+                   (record_id("trial-group-daily:" + user["id"]), 30, 86400, "account_daily"),
+                   (network, 30, 3600, "network"),
+                   (record_id("trial-group-global-v2"), 3000, 3600, "emergency")]
+        failure, result, alert = None, None, None
+        try:
+            # Lock all buckets in stable order, across validation and recording.
+            # A caught rejection commits its counters; outages never spend them.
             with self.store.transaction() as tx:
-                checks = [tx.allow(record_id("trial-group-account:" + user["id"]), 10, 900),
-                          tx.allow(record_id("trial-group-global"), 300, 3600)]
+                statuses = [(bucket, tx.rate_status(bucket[0])) for bucket in sorted(buckets)]
+                blocked = [(bucket, state) for bucket, state in statuses if state[0] >= bucket[1]]
+                if blocked:
+                    bucket, state = max(blocked, key=lambda item: item[1][1])
+                    failure = TrialFault("trial_group_rate_limited")
+                    failure.retry_after, failure.rate_scope = state[1], bucket[3]
+                else:
+                    try:
+                        digest = group_code_hash(code)
+                        params = list(values)
+                        params[index] = digest
+                        result = self._call(query, tuple(params))
+                    except TrialFault as error:
+                        failure = error
+                        if error.code == "trial_group_unavailable":
+                            for identifier, limit, seconds, scope in buckets:
+                                tx.allow(identifier, limit, seconds)
+                            count, _ = tx.rate_read(record_id("trial-group-global-v2"))
+                            if count in {300, 3000}:
+                                alert = "trial_group_emergency" if count == 3000 else "trial_group_attack_alert"
         except psycopg.Error:
             raise TrialFault() from None
-        if not all(checks):
-            raise TrialFault("trial_group_rate_limited")
-        return group_code_hash(code)
+        if alert:
+            # One fixed signal per threshold/window, no codes, IPs or identities.
+            logging.getLogger(__name__).warning(alert)
+        if failure:
+            raise failure
+        return result
 
-    def preview(self, access_token, group_code=None, *, general=False):
+    def preview(self, access_token, group_code=None, *, general=False, source=None):
         user = self._user(access_token)
         if type(general) is not bool:
             raise TrialFault("trial_choice_required")
-        result = self._call("select editorlm_web.preview_trial(%s,%s,%s,%s)",
-                            (user["id"], user["email"], self._group_hash(user, group_code), general))
+        result = self._checked_call(user, group_code, source, "select editorlm_web.preview_trial(%s,%s,%s,%s)",
+                            (user["id"], user["email"], None, general), 2)
         if result.get("state") == "existing_account":
             return {"state": "existing_account"}
         try:
@@ -136,7 +180,7 @@ class TrialService:
             raise TrialFault() from None
         return result
 
-    def transfer(self, access_token, *, action_id, offer, current, terms_version, privacy_version, accepted_at, group_code=None):
+    def transfer(self, access_token, *, action_id, offer, current, terms_version, privacy_version, accepted_at, group_code=None, source=None):
         user = self._user(access_token)
         try:
             _uuid(action_id); _offer(offer); _transfer_context(current)
@@ -147,9 +191,9 @@ class TrialService:
             raise TrialFault("trial_terms_required") from None
         # No eligibility secret or new grant: only a still-current, explicitly
         # approved trial assignment can change its professional access.
-        result = self._call("select editorlm_web.transfer_trial(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (user["id"], user["email"], action_id, offer["selection"], self._group_hash(user, group_code), offer["plan_id"],
-             offer["revision"], Jsonb(current), terms_version, privacy_version, accepted_at.astimezone(timezone.utc)))
+        result = self._checked_call(user, group_code, source, "select editorlm_web.transfer_trial(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (user["id"], user["email"], action_id, offer["selection"], None, offer["plan_id"],
+             offer["revision"], Jsonb(current), terms_version, privacy_version, accepted_at.astimezone(timezone.utc)), 4)
         if (result.get("state") != "trial_transferred" or type(result.get("tokens")) is not int or result["tokens"] != 0
             or result.get("assignment_id") != current["assignment_id"] or result.get("plan_id") != offer["plan_id"]
             or type(result.get("revision")) is not int or result.get("revision") != offer["revision"] or result.get("starts_at") != current["starts_at"]
@@ -157,7 +201,7 @@ class TrialService:
             raise TrialFault()
         return result
 
-    def activate(self, access_token, *, action_id, offer, terms_version, privacy_version, accepted_at, group_code=None):
+    def activate(self, access_token, *, action_id, offer, terms_version, privacy_version, accepted_at, group_code=None, source=None):
         user = self._user(access_token)
         try:
             action_id = str(UUID(action_id))
@@ -177,9 +221,9 @@ class TrialService:
             self._report_identity_failure("trial_identity_unavailable")
             raise TrialFault("trial_identity_unavailable")
         identities = self.identity.verified_identity(user["email"])
-        result = self._call("select editorlm_web.activate_trial(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                            (user["id"], user["email"], action_id, offer["selection"], self._group_hash(user, group_code), plan_id,
-                             revision, terms_version, privacy_version, accepted_at.astimezone(timezone.utc), Jsonb(identities), self.identity.active_key))
+        result = self._checked_call(user, group_code, source, "select editorlm_web.activate_trial(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                            (user["id"], user["email"], action_id, offer["selection"], None, plan_id,
+                             revision, terms_version, privacy_version, accepted_at.astimezone(timezone.utc), Jsonb(identities), self.identity.active_key), 4)
         if result.get("state") in {"existing_account", "trial_already_used", "trial_not_available"}:
             return {"state": result["state"]}
         try:

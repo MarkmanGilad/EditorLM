@@ -98,3 +98,20 @@ class FlowTransaction:
                             then clock_timestamp()+make_interval(secs=>%s) else editorlm_web.rate_limits.expires_at end
           returning attempts""", (identifier, seconds, seconds)).fetchone()[0]
         return attempts <= limit
+
+    def rate_status(self, identifier: str) -> tuple[int, int]:
+        """Serialize a bucket's first use without inserting a zero counter."""
+        # The existing table permits only positive failure counts. Transaction
+        # advisory locks cover absent rows too and need no schema/role change.
+        key = int(identifier[:16], 16)
+        if key >= 2**63:
+            key -= 2**64
+        self.connection.execute("select pg_advisory_xact_lock(%s::bigint)", (key,))
+        return self.rate_read(identifier, lock=True)
+
+    def rate_read(self, identifier: str, *, lock=False) -> tuple[int, int]:
+        row = self.connection.execute("""select attempts,
+          greatest(0,ceil(extract(epoch from expires_at-clock_timestamp())))::integer
+          from editorlm_web.rate_limits where id=%s""" + (" for update" if lock else ""),
+          (identifier,)).fetchone()
+        return (row[0], row[1]) if row and row[1] > 0 else (0, 0)

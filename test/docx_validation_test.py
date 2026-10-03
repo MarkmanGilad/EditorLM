@@ -32,19 +32,21 @@ def directional_run(paragraph, text, rtl):
 
 
 class DocxValidationTests(unittest.TestCase):
-    def test_filename_field_remains_ltr_and_left_aligned(self):
-        found = False
-        for section in self.document.sections:
-            for container in (section.header, section.footer):
-                for paragraph in container.paragraphs:
-                    instruction = "".join(e.text or "" for e in paragraph._p.iter(qn("w:instrText")))
-                    if "FILENAME" not in instruction.upper(): continue
-                    found = True
-                    props = paragraph._p.get_or_add_pPr()
-                    self.assertEqual(props.find(qn("w:bidi")).get(qn("w:val")), "0")
-                    self.assertEqual(props.find(qn("w:jc")).get(qn("w:val")), "left")
-                    props.find(qn("w:bidi")).set(qn("w:val"), "1")
-        self.assertTrue(found)
+    def test_managed_template_has_no_footer_path_and_user_filename_field_stays_ltr(self):
+        # The managed template no longer prints a local path; user templates keep the LTR rule.
+        with zipfile.ZipFile(TEMPLATE) as package:
+            self.assertFalse(any("footer" in name for name in package.namelist() if name != "word/footnotes.xml"))
+            self.assertNotIn("FILENAME", package.read("word/document.xml").decode())
+        footer = self.document.sections[0].footer
+        footer.is_linked_to_previous = False
+        paragraph = footer.paragraphs[0]
+        run = paragraph.add_run()._r
+        instruction = OxmlElement("w:instrText"); instruction.text = "FILENAME"; run.append(instruction)
+        props = paragraph._p.get_or_add_pPr()
+        for style in props.findall(qn("w:pStyle")): props.remove(style)
+        props.append(element("w:bidi", val="0")); props.append(element("w:jc", val="left"))
+        self.assertEqual(self.check()["structure"]["status"], "passed")
+        props.find(qn("w:bidi")).set(qn("w:val"), "1")
         result = self.check()
         self.assertEqual(result["structure"]["status"], "failed")
         self.assertIn("FILENAME", result["structure"]["reason"])
@@ -114,8 +116,26 @@ class DocxValidationTests(unittest.TestCase):
         result = self.check()
         self.assertEqual(result["structure"]["status"], "passed", result)
         self.assertEqual(result["template"]["status"], "passed", result)
+        # A document-only restart value is preserved, not a template change.
         override[-1].set(qn("w:val"), "2")
-        self.assertEqual(self.check()["template"]["status"], "failed")
+        self.assertEqual(self.check()["template"]["status"], "passed")
+        abstract.find(qn("w:lvl") + "/" + qn("w:numFmt")).set(qn("w:val"), "upperRoman")
+        result = self.check()
+        self.assertEqual(result["template"]["status"], "failed")
+        self.assertIn("changed abstract numbering definition", result["template"]["reason"])
+
+    def test_document_only_styles_must_be_used_and_never_change_template_styles(self):
+        from docx.enum.style import WD_STYLE_TYPE
+        style = self.document.styles.add_style("Added Code", WD_STYLE_TYPE.CHARACTER)
+        style.font.name = "Courier New"
+        self.document.add_paragraph().add_run("code", style="Added Code")
+        result = self.check()
+        self.assertEqual(result["template"]["status"], "passed", result)
+        self.assertEqual([s["name"] for s in result["template"]["addedStyles"]], ["Added Code"])
+        self.document.styles.add_style("Unused Extra", WD_STYLE_TYPE.PARAGRAPH)
+        result = self.check()
+        self.assertEqual(result["template"]["status"], "failed")
+        self.assertIn("unused added style", result["template"]["reason"])
 
     def test_missing_numbering_definition_fails(self):
         p = self.document.add_paragraph("List item")

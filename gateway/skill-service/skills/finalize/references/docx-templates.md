@@ -18,7 +18,13 @@ If the final Word viewing request reports `viewing.status` as `failed` or `unava
 
 Templates supply formatting only and remain protected. Use the explicitly selected DOTX or DOCX. Otherwise check `.editorlm/templates/defaults/` and `sources/templates/` for a suitable template, applying any language-specific default below: use one clearly suitable template, ask when several fit, and offer no template or a user-supplied one when none fits. A content starter is not a formatting template.
 
-Use existing styles without direct formatting or changes to styles, theme, section layout, headers or footers unless requested. Ask when a required style is missing or a content destination remains ambiguous after inspecting the document; do not silently substitute an unsupported template requirement. New list instances may only reuse existing abstract numbering and restart at 1. Keep technical paths LTR and left-aligned. These requirements apply to any generator.
+Use existing styles without direct formatting or changes to styles, theme, section layout, headers or footers unless requested. The template file itself never changes. Ask when a content destination remains ambiguous after inspecting the document. Keep technical paths LTR and left-aligned. These requirements apply to any generator.
+
+Conversion does not fail over styles, lists, layout or an existing output name. It first maps each style to an existing template style; a style with no equivalent is added to the generated document only, and a list without a compatible template definition keeps its own definition in that document. The result reports these as `resolutions`, `styles.added` and `styles.mapped`, including any renamed style and the chosen output name. Tell the user briefly what was added, mapped or renamed, and that they can ask for a different solution, such as mapping to another existing style. Relationship renumbering and media renames are internal and need no mention. Never remove bold, italic, headings, code or links from the content to avoid a style or list mismatch. If an older EditorLM still reports a missing style, ask the user instead.
+
+When the result contains `validation_failed_delivered`, the document was saved but is not verified: name the failed checks, do not present it as complete, and offer the next fix.
+
+When you fill a template copy yourself instead of using the conversion route, preserve the approved content's links, bold and italic text, and headings; report to the user anything that could not be preserved.
 
 ## Hebrew or mixed Hebrew/English
 

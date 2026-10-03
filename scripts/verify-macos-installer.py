@@ -31,9 +31,9 @@ with ZipFile(zip_path) as archive:
     for relative in ['patch.cjs', 'rtl-fix.js', 'LICENSE.txt', 'fonts/OFL.txt']:
         assert archive.read(prefix + 'copilot-rtl/' + relative) == (repository / 'vendor/copilot-rtl' / relative).read_bytes(), f'RTL helper differs: {relative}'
     assert archive.read(prefix + 'editorlm-copilot-rtl-2.3.3.vsix'), 'Missing RTL VSIX'
-    assert archive.read(prefix + 'prepare-print.cjs') == (repository / 'installer/prepare-print.cjs').read_bytes(), 'Print helper differs'
-    assert archive.read(prefix + 'prepare-print-vsix.py') == (repository / 'installer/prepare-print-vsix.py').read_bytes(), 'Print archive helper differs'
-    assert archive.read(prefix + 'verify-installed-vsix.py') == (repository / 'installer/verify-installed-vsix.py').read_bytes(), 'Installed payload verifier differs'
+    assert archive.read(prefix + 'prepare-print.cjs') == (repository / 'installer/prepare-print.cjs').read_text(encoding='utf-8').replace('\r\n', '\n').encode('utf-8'), 'Print helper differs'
+    assert archive.read(prefix + 'prepare-print-vsix.py') == (repository / 'installer/prepare-print-vsix.py').read_text(encoding='utf-8').replace('\r\n', '\n').encode('utf-8'), 'Print archive helper differs'
+    assert archive.read(prefix + 'verify-installed-vsix.py') == (repository / 'installer/verify-installed-vsix.py').read_text(encoding='utf-8').replace('\r\n', '\n').encode('utf-8'), 'Installed payload verifier differs'
     command_name = prefix + 'Install EditorLM.command'
     command = archive.read(command_name)
     assert b'\r' not in command and b'__EDITORLM_VERSION__' not in command

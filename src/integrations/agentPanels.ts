@@ -33,3 +33,15 @@ export async function hideUnselectedCopilotChat(hosts: readonly AgentHost[], com
     return true;
   } catch { return false; }
 }
+
+export const chatVisibilitySelectionKey = "editorlm.chatVisibilitySelection.v1";
+/** Apply once per saved selection; startup must preserve the user's later layout. */
+export async function syncCopilotChatVisibility(hosts: readonly AgentHost[], commands: readonly string[], execute: (command: string, ...args: unknown[]) => PromiseLike<unknown>, previous: string | undefined, record: (selection: string) => PromiseLike<void>): Promise<boolean> {
+  if (!hosts.length) return false;
+  const selection = JSON.stringify([...new Set(hosts)].sort());
+  if (selection === previous) return false;
+  if (hosts.includes(copilotAgentHost)) { await record(selection); return false; }
+  const hidden = await hideUnselectedCopilotChat(hosts, commands, execute);
+  if (hidden) await record(selection);
+  return hidden;
+}

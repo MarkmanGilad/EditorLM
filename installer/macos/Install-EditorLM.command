@@ -538,7 +538,7 @@ prepare_optional_libreoffice() {
     return 0
   fi
   local status
-  # Installation consent covers the bundled PDF renderer; no separate skip prompt.
+  # Installation consent covers automatic PDF-renderer installation, from the bundle or the verified download.
   # Run outside a conditional: errexit must remain active inside the subshell.
   set +e
   install_libreoffice_renderer

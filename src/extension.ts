@@ -1,4 +1,4 @@
-import { hideUnselectedCopilotChat, openAgentPanels } from "./integrations/agentPanels.js";
+import { syncCopilotChatVisibility, chatVisibilitySelectionKey, openAgentPanels } from "./integrations/agentPanels.js";
 import { registerCodexQueuePatch } from "./integrations/codexQueuePatchIntegration.js";
 import { reprocessMigrationHeldSource } from "./project/projectMigrationRecovery.js";
 import { inspectProjectMigration } from "./project/projectMigrationInspection.js";
@@ -143,7 +143,8 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
       vscode.workspace.getConfiguration().inspect<string>(installationProfileSetting)?.globalValue)) {
       const execute = (command: string, ...args: unknown[]) => vscode.commands.executeCommand(command, ...args);
-      if (await hideUnselectedCopilotChat(projectCapabilities.hosts, await vscode.commands.getCommands(true), execute)) {
+      if (await syncCopilotChatVisibility(projectCapabilities.hosts, await vscode.commands.getCommands(true), execute,
+        context.workspaceState.get<string>(chatVisibilitySelectionKey), selection => context.workspaceState.update(chatVisibilitySelectionKey, selection))) {
         await openAgentPanels(projectCapabilities.hosts, execute);
       }
     }
