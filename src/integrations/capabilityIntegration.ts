@@ -27,7 +27,7 @@ import { capabilitySetupHtml } from "../ui/capabilitySetup.js";
 import { openProjectAgentExtension } from "./projectAgentExtension.js";
 import { openCopilotSetup } from "./copilotSetup.js";
 import { waitForExtensionRegistration, type ExtensionRegistryView } from "./extensionRegistration.js";
-import { openAgentPanels } from "./agentPanels.js";
+import { openAgentPanels, syncCopilotChatVisibility, chatVisibilitySelectionKey } from "./agentPanels.js";
 import { activeSetupStates, createOncePerOperation, followSetupInBackground } from "./setupFollower.js";
 import { chatSettingOwnerKey, enableChatForSelectedCopilot, type ChatSettingOwner } from "../ui/copilotDefault.js";
 import { projectLanguage, setupOcrLanguages, validateOcrLanguages } from "../core/languages.js";
@@ -62,9 +62,13 @@ async function revealEditorLmSidebar(): Promise<void> {
     await vscode.commands.executeCommand("editorlm.home.focus");
   } catch { /* A visibility failure must not change the completed installation result. */ }
 }
-/** Keep the native Chat surface available and open every ready assistant panel. */
-async function showInstalledAgents(hosts: AgentHost[]): Promise<void> {
+/** Hide only unselected Copilot Chat, then open every ready assistant panel. */
+async function showInstalledAgents(hosts: AgentHost[], context: vscode.ExtensionContext): Promise<void> {
   if (!hosts.length) return;
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const selected = root ? await readProjectCapabilities(root) : undefined;
+  if (selected) await syncCopilotChatVisibility(selected.hosts, await vscode.commands.getCommands(true), (command, ...args) => vscode.commands.executeCommand(command, ...args),
+    context.workspaceState.get<string>(chatVisibilitySelectionKey), selection => context.workspaceState.update(chatVisibilitySelectionKey, selection));
   await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args));
 }
 export function revealCapabilitySetup(): boolean {
@@ -343,7 +347,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if ((current.state === "completed" || current.state === "failed" && hosts.some(host => host.pending) && hosts.some(host => host.ready)) && completionRevealedFor !== id) {
           completionRevealedFor = id;
           await revealEditorLmSidebar();
-          await showInstalledAgents(hosts.filter(host => host.ready).map(host => host.host));
+          await showInstalledAgents(hosts.filter(host => host.ready).map(host => host.host), context);
         }
         // Local verification is automatic once per operation; errors require an explicit retry.
         if ((["completed", "cancelled"].includes(current.state) || current.state === "failed" && !hosts.some(host => host.pending)) && timer) { clearInterval(timer); timer = undefined; }
@@ -475,11 +479,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           panelOpen: () => Boolean(activeCapabilityPanel),
           onCompleted: async hosts => {
             await revealEditorLmSidebar();
-            await showInstalledAgents(hosts);
+            await showInstalledAgents(hosts, context);
             void vscode.window.showInformationMessage(he ? "ההגדרה של EditorLM הושלמה." : "EditorLM setup is complete.");
           },
           onAttention: hosts => {
-            void showInstalledAgents(hosts ?? []);
+            void showInstalledAgents(hosts ?? [], context);
             const open = he ? "פתח הגדרות" : "Open Settings";
             void vscode.window.showWarningMessage(he ? "ההגדרה של EditorLM דורשת את תשומת לבך." : "EditorLM setup needs your attention.", open)
               .then(choice => { if (choice === open) void vscode.commands.executeCommand("editorlm.manageCapabilities"); });

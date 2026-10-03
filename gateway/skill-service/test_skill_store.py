@@ -115,6 +115,12 @@ class SkillStoreTests(unittest.TestCase):
                 if change["file"] == relative:
                     self.assertEqual(body.count(change["before"]), 1, relative)
                     body = body.replace(change["before"], change["after"])
+            # Owner-approved Word correction plan 19: resolve and report instead of failing.
+            resolution_changes = json.loads((ROOT.parents[1] / "test/fixtures/wordResolutionGuidance.json").read_text(encoding="utf-8"))
+            for change in resolution_changes:
+                if change["file"] == relative:
+                    self.assertEqual(body.count(change["before"]), 1, relative)
+                    body = body.replace(change["before"], change["after"])
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"
@@ -192,7 +198,7 @@ class SkillStoreTests(unittest.TestCase):
             relative = f"{record['directory']}/SKILL.md"
             expected = (self.proposal / "bootstrap/skills" / relative).read_text(encoding="utf-8")
             if record['directory'] in ('embedding', 'evidence-assessment', 'source-processing', 'medical-evidence-classification', 'medical-committee-argument'):
-                description = re.search(r'^description: .+$', self.store.load(name).body, re.M)[0]
+                description = re.search(r'^description: .+$', self.store.load(name).body, re.M)[0].rstrip('\r')
                 expected = re.sub(r'^description: .+$', lambda match: description, expected, flags=re.M)
             self.assertEqual((shell / "skills/stubs" / relative).read_text(encoding="utf-8"), expected)
             self.assertIn(name, (shell / "skills/stubs" / relative).read_text(encoding="utf-8"))

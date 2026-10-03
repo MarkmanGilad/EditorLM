@@ -1,8 +1,8 @@
 """Prepare a private, locally downloaded Print VSIX before its first activation.
 
 VS Code downloads and installs it in a temporary CLI-only extension directory.
-The existing exact-hash guard prepares that copy. No Print payload is shipped
-with EditorLM; the locally prepared archive is deleted after installation.
+The existing exact-hash guard prepares that copy. A bundled original archive
+can supply the input; only the private prepared archive is deleted afterward.
 """
 import argparse
 import json
@@ -27,7 +27,7 @@ def repack(source, output, original, prepared):
             result.writestr(backup, original)
 
 
-def prepare(stage, output, node):
+def prepare(stage, output, node, source_archive=None):
     inventory = json.loads((stage / "extensions/extensions.json").read_text(encoding="utf-8-sig"))
     entries = [e for e in inventory if e.get("identifier", {}).get("id") == "pdconsec.vscode-print"]
     if len(entries) != 1:
@@ -41,7 +41,8 @@ def prepare(stage, output, node):
     if (manifest.get("publisher"), manifest.get("name"), manifest.get("version")) != ("pdconsec", "vscode-print", entry["version"]):
         raise ValueError("print_staging_manifest_mismatch")
     candidates = []
-    for file in (stage / "data/CachedExtensionVSIXs").iterdir():
+    archives = [source_archive] if source_archive is not None else (stage / "data/CachedExtensionVSIXs").iterdir()
+    for file in archives:
         if not file.is_file() or file.is_symlink() or not is_zipfile(file):
             continue
         with ZipFile(file) as archive:
@@ -73,5 +74,6 @@ if __name__ == "__main__":
     parser.add_argument("--stage", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--node", type=Path, required=True)
+    parser.add_argument("--source", type=Path)
     args = parser.parse_args()
-    prepare(args.stage, args.output, args.node)
+    prepare(args.stage, args.output, args.node, args.source)

@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { resolve } from "node:path";
-import { agentHosts, copilotAgentHost } from "../core/agentHosts.js";
+import { agentHosts, copilotAgentHost, hostAvailableOnPlatform } from "../core/agentHosts.js";
 import { copilotImageTransportEdit, copilotImageUploadSetting } from "./copilotImageTransport.js";
 
 /** Edit only the current project's JSONC; the private Copilot key is not registered
@@ -8,7 +8,7 @@ import { copilotImageTransportEdit, copilotImageUploadSetting } from "./copilotI
  */
 export async function configureCopilotImageTransport(project: string, selected: boolean): Promise<void> {
   const folders = vscode.workspace.workspaceFolders;
-  if (process.platform !== "win32" || !vscode.workspace.isTrusted || folders?.length !== 1
+  if (!hostAvailableOnPlatform(copilotAgentHost, process.platform) || !vscode.workspace.isTrusted || folders?.length !== 1
     || folders[0].uri.scheme !== "file" || resolve(folders[0].uri.fsPath) !== resolve(project)) return;
   const uri = vscode.Uri.joinPath(folders[0].uri, ".vscode", "settings.json");
   let document: vscode.TextDocument;

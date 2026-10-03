@@ -173,6 +173,80 @@ def default_template(root, text):
     return None
 
 
+def usable_default_template(root, text):
+    template = default_template(root, text)
+    return template if template is not None and template.is_file() else None
+
+
+def free_output_path(root, relative):
+    """Choose 'name (2).docx' etc.; an existing document is never replaced."""
+    number = 2
+    while True:
+        candidate = relative.with_name(f"{relative.stem} ({number}){relative.suffix}")
+        if not project_path(root, candidate).exists(): return candidate
+        number += 1
+
+
+def select_template(root, requested, text, resolutions):
+    """Return (template, dot_template). Unusable selections fall back with a report."""
+    if not requested:
+        return usable_default_template(root, text), None
+    try:
+        template = existing_project_path(root, requested)
+    except (OSError, ValueError):
+        template = None
+    suffix = template.suffix.lower() if template is not None else ""
+    if template is not None and template.is_file() and suffix == ".dotx":
+        return template, None
+    if template is not None and template.is_file() and suffix == ".docx":
+        # Word and Pandoc both accept an ordinary DOCX as the formatting source.
+        resolutions.append({"code": "template_docx_used"})
+        return template, None
+    if template is not None and template.is_file() and suffix == ".dot":
+        return None, template
+    resolutions.append({"code": "template_unusable_default_used",
+                        "reason": "missing" if template is None or not template.is_file() else "unsupported_format"})
+    return usable_default_template(root, text), None
+
+
+def convert_dot_template(dot, temporary):
+    """Save a private DOTX copy of a legacy DOT through Word; the original is only read."""
+    if os.name != "nt": raise WordUnavailable("Microsoft Word automation is unavailable on this platform.")
+    converted = temporary / "selected-template.dotx"
+    result = run_word_script(f'''try {{ $word = New-Object -ComObject Word.Application }} catch {{ [Console]::Error.WriteLine('EDITORLM_WORD_UNAVAILABLE: ' + $_.Exception.Message); exit 30 }}
+Register-OwnedWord $word
+$word.Visible = $false
+$word.DisplayAlerts = 0
+try {{
+  $document = $word.Documents.Open({ps_quote(dot)}, $false, $true)
+  Mark-OwnedWordDocument $document
+  [string]$savePath = {ps_quote(converted)}
+  [int]$saveFormat = 14
+  $document.SaveAs2([ref]$savePath, [ref]$saveFormat)
+}} finally {{
+  if ($document) {{ try {{ $document.Close(0) }} catch {{}} }}
+  try {{ $word.Quit() }} catch {{}}
+}}
+''', 90)
+    if result.returncode == 30:
+        raise WordUnavailable("Microsoft Word is unavailable or automation access was denied.")
+    if result.returncode != 0 or not is_valid_docx(converted):
+        raise RuntimeError("Microsoft Word could not convert the DOT template.")
+    strip_word_recovery_marker(converted, result.word_recovery_token)
+    return converted
+
+
+def stable_review(root, document, expected_sha, resolutions):
+    """Render for review; one retry if the file changed underneath, then report."""
+    review = render_for_review(root, document)
+    if hashlib.sha256(document.read_bytes()).hexdigest() != expected_sha:
+        review = render_for_review(root, document)
+        if hashlib.sha256(document.read_bytes()).hexdigest() != expected_sha:
+            resolutions.append({"code": "document_changed_during_review"})
+            review = dict(review, visualVerified=False)
+    return review
+
+
 def is_valid_docx(path):
     try:
         with zipfile.ZipFile(path) as package:
@@ -536,30 +610,41 @@ def main():
             raise ValueError("Validation templates must be DOCX or DOTX files.")
         validation = validate_docx(source, template, root)
         failed = any(item.get("status") == "failed" for item in validation.values() if isinstance(item, dict))
-        review = ({"status": "unavailable", "reason": "structural_validation_failed", "visualVerified": False}
-                  if failed else render_for_review(root, source))
-        if hashlib.sha256(source.read_bytes()).hexdigest() != validation["sourceSha256"]:
-            raise ValueError("DOCX changed during review rendering.")
+        # Failed checks are findings; the unchanged document is still rendered for review.
+        resolutions = []
+        review = stable_review(root, source, validation["sourceSha256"], resolutions)
         viewing = {"requested": args.open_in, "status": "not_opened"}
-        if args.open_in == "word" and not failed:
+        if args.open_in == "word" and failed:
+            viewing["reason"] = "validation_failed"
+        elif args.open_in == "word":
             try:
                 open_in_word(source)
                 viewing["status"] = "opened" if os.name == "nt" else "unavailable"
             except RuntimeError as error:
                 viewing.update(status="failed", reason=str(error))
-        print(json.dumps({"outputPath": args.source, "validation": validation, "review": review, "viewing": viewing}, ensure_ascii=False))
+        print(json.dumps({"outputPath": args.source, "resolutions": resolutions, "validation": validation, "review": review, "viewing": viewing}, ensure_ascii=False))
         return
+    # Resolvable conditions never stop the work: each automatic resolution is
+    # reported so the user can request a different one.
+    resolutions = []
     output_relative = work_path(args.output, {".docx"}) if args.output else PurePosixPath(args.source.removesuffix(".delivery.md") + ".docx") if args.source.endswith(".delivery.md") else PurePosixPath(args.source).with_suffix(".docx")
     output = project_path(root, output_relative)
-    if output.exists(): raise ValueError("Output already exists; choose a new DOCX filename.")
+    if output.exists():
+        output_relative = free_output_path(root, output_relative)
+        output = project_path(root, output_relative)
+        resolutions.append({"code": "output_renamed", "outputPath": output_relative.as_posix()})
     text = source.read_text(encoding="utf-8")
-    template = existing_project_path(root, args.template) if args.template else default_template(root, text)
-    if template is not None and template.suffix.lower() == ".dot":
-        raise ValueError("EDITORLM_WORD_DIAGNOSTIC word_template_dot_requires_conversion")
-    if template is not None and (template.suffix.lower() != ".dotx" or not template.is_file()): raise ValueError("Word templates must be existing DOTX files.")
+    template, dot_template = select_template(root, args.template, text, resolutions)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="editorlm-word-") as directory:
         temporary = Path(directory)
+        if dot_template is not None:
+            try:
+                template = convert_dot_template(dot_template, temporary)
+                resolutions.append({"code": "template_dot_converted"})
+            except (WordUnavailable, RuntimeError, OSError, subprocess.TimeoutExpired):
+                template = usable_default_template(root, text)
+                resolutions.append({"code": "template_dot_unconvertible_default_used"})
         html = html_from_source(root, source, temporary)
         staged = temporary / "finalized.docx"
         if args.force_fallback:
@@ -567,30 +652,44 @@ def main():
         else:
             try:
                 powershell_word(html, staged, template)
+                if not is_valid_docx(staged):
+                    raise RuntimeError("Microsoft Word could not import the HTML and create the DOCX: invalid package")
             except WordUnavailable:
                 fallback(root, html, staged, text, template)
+                resolutions.append({"code": "word_unavailable_pandoc_used"})
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                staged.unlink(missing_ok=True)
+                try:
+                    fallback(root, html, staged, text, template)
+                except RuntimeError:
+                    raise RuntimeError(str(error) + "; the Pandoc fallback was also unavailable.") from error
+                resolutions.append({"code": "word_import_failed_pandoc_used"})
         if not is_valid_docx(staged):
             raise RuntimeError("DOCX validation failed; no output was published.")
         from docx_creation import normalize_generated_docx
-        normalize_generated_docx(staged, template)
+        normalization = normalize_generated_docx(staged, template)
+        resolutions.extend(normalization["resolutions"])
         from docx_validation import validate_docx
         validation = validate_docx(staged, template, root, output)
-        failures = {name: item for name, item in validation.items()
-                    if isinstance(item, dict) and item.get("status") == "failed"}
+        failures = sorted(name for name, item in validation.items()
+                          if isinstance(item, dict) and item.get("status") == "failed")
         if failures:
-            raise RuntimeError("DOCX validation failed; no output was published: " + json.dumps(failures, ensure_ascii=False))
+            # Delivered with full results; never presented as verified.
+            resolutions.append({"code": "validation_failed_delivered", "checks": failures})
         shutil.move(str(staged), output)
-    review = render_for_review(root, output)
-    if hashlib.sha256(output.read_bytes()).hexdigest() != validation["sourceSha256"]:
-        raise ValueError("DOCX changed during review rendering.")
+    review = stable_review(root, output, validation["sourceSha256"], resolutions)
     viewing = {"requested": args.open_in, "status": "not_opened"}
-    if args.open_in == "word":
+    if args.open_in == "word" and failures:
+        viewing["reason"] = "validation_failed"
+    elif args.open_in == "word":
         try:
             open_in_word(output)
             viewing["status"] = "opened" if os.name == "nt" else "unavailable"
         except RuntimeError as error:
             viewing.update(status="failed", reason=str(error))
-    print(json.dumps({"outputPath": output_relative.as_posix(), "validation": validation, "review": review, "viewing": viewing}, ensure_ascii=False))
+    print(json.dumps({"outputPath": output_relative.as_posix(), "resolutions": resolutions,
+                      "styles": {"added": normalization["addedStyles"], "mapped": normalization["mappedStyles"]},
+                      "validation": validation, "review": review, "viewing": viewing}, ensure_ascii=False))
 
 
 if __name__ == "__main__": main()

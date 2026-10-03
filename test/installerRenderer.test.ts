@@ -4,6 +4,30 @@ import { promises as fs } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 
+test("optional Windows renderer continues after failure, retains warning and clears it on retry", { skip: process.platform !== "win32" }, () => {
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
+    $ErrorActionPreference='Stop'
+    $ast=[System.Management.Automation.Language.Parser]::ParseFile($env:EDITORLM_INSTALLER_SOURCE,[ref]$null,[ref]$null)
+    $definition=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-EditorLmOptionalPdfRenderer'},$true)
+    Invoke-Expression $definition.Extent.Text
+    $env:LOCALAPPDATA=$env:EDITORLM_RENDERER_FIXTURE
+    function Install-EditorLmPdfRenderer { if($script:fail){throw 'fixture HTTP 403'} }
+    function Publish-InstallerStatus { param($Message) $script:status=$Message }
+    $script:fail=$true
+    Install-EditorLmOptionalPdfRenderer
+    $warning=Join-Path $env:LOCALAPPDATA 'EditorLM\\logs\\libreoffice-warning.txt'
+    if(-not (Test-Path -LiteralPath $warning)){throw 'Warning lost'}
+    if((Get-Content -LiteralPath $warning -Raw) -notmatch 'PDF export.*unavailable.*again'){throw 'Limitation or retry missing'}
+    if($status -notmatch 'setup will continue'){throw 'Continuation not reported'}
+    $script:fail=$false
+    Install-EditorLmOptionalPdfRenderer
+    if(Test-Path -LiteralPath $warning){throw 'Stale warning after successful retry'}
+  `], { encoding: "utf8", windowsHide: true, timeout: 30_000,
+    env: { ...process.env, EDITORLM_INSTALLER_SOURCE: resolve("installer/Install-EditorLM.ps1"),
+      EDITORLM_RENDERER_FIXTURE: resolve(".test-runtime/optional-renderer") } });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
 test("Windows PDF renderer uses a pinned official MSI without requiring winget", async () => {
   const source = await fs.readFile("installer/Install-EditorLM.ps1", "utf8");
   assert.match(source, /libreOfficeVersion = "26\.8\.0"/);
@@ -19,11 +43,12 @@ test("renderer handles reuse, download verification, administrator cancellation,
     $ErrorActionPreference='Stop'
     $ast=[System.Management.Automation.Language.Parser]::ParseFile($env:EDITORLM_INSTALLER_SOURCE,[ref]$null,[ref]$null)
     $definition=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-EditorLmPdfRenderer'},$true)
-    Invoke-Expression $definition.Extent.Text
+    Invoke-Expression ($definition.Extent.Text.Replace('$PSScriptRoot', '$env:TEMP'))
     $libreOfficeVersion='fixture'; $libreOfficeSha256='pinned'; $libreOfficeUrl='https://official.invalid/fixture.msi'
+    function Test-Path { param($LiteralPath,$PathType) return $scenario -in @('bundled','bundledhash') }
     function Find-EditorLmPdfRenderer { if($scenario -eq 'existing' -or ($script:started -and $scenario -ne 'missing')) {return 'verified-soffice.exe'} }
     function Publish-InstallerStatus { param($Message,$DownloadPath,$ActivityPath) $script:statuses += $Message; if($ActivityPath){$script:activity=$true} }
-    function Test-EditorLmFileHash { param($Path,$Hash) $script:checks++; return $scenario -eq 'cached' -or ($script:checks -gt 1 -and $scenario -ne 'hash') }
+    function Test-EditorLmFileHash { param($Path,$Hash) $script:checks++; return $scenario -in @('cached','bundled') -or ($script:checks -gt 1 -and $scenario -notin @('hash','bundledhash')) }
     function Invoke-InstallerDownload { param($Uri,$OutFile,$Message) $script:downloaded=$true; if($scenario -eq 'network'){throw 'fixture network failure'} }
     function Get-AuthenticodeSignature { param($FilePath) return @{Status=$(if($scenario -eq 'signature'){'NotSigned'}else{'Valid'})} }
     function New-Item { param($ItemType,$Path,[switch]$Force) }
@@ -35,7 +60,7 @@ test("renderer handles reuse, download verification, administrator cancellation,
       $script:started=$true
       return @{ExitCode=$(if($scenario -eq 'msifailure'){1603}elseif($scenario -eq 'restart'){3010}else{0})}
     }
-    foreach($scenario in @('existing','download','cached','hash','signature','network','cancel','msifailure','restart','missing')) {
+    foreach($scenario in @('existing','download','cached','hash','signature','network','cancel','msifailure','restart','missing','bundled','bundledhash')) {
       $script:checks=0;$script:started=$false;$script:downloaded=$false;$script:activity=$false;$script:statuses=@();$failure=''
       try { Install-EditorLmPdfRenderer } catch { $failure=$_.Exception.Message }
       switch($scenario) {
@@ -49,11 +74,13 @@ test("renderer handles reuse, download verification, administrator cancellation,
         'msifailure' {if($failure -notmatch '1603'){throw 'MSI error lost'}}
         'restart' {if($failure){throw 'Restart-required success rejected'}}
         'missing' {if($failure -notmatch 'renderer was not found'){throw 'Missing renderer accepted'}}
+        'bundled' {if($downloaded -or -not $started -or $failure){throw 'Bundled MSI downloaded or not installed'}}
+        'bundledhash' {if($downloaded -or $started -or $failure -notmatch 'bundled.*integrity check'){throw 'Invalid bundled MSI accepted or downloaded'}}
       }
       Write-Output ('PASS '+$scenario)
     }
   `], { encoding: "utf8", windowsHide: true, timeout: 30_000,
     env: { ...process.env, EDITORLM_INSTALLER_SOURCE: resolve("installer/Install-EditorLM.ps1") } });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.equal(result.stdout.match(/PASS /g)?.length, 10, result.stdout);
+  assert.equal(result.stdout.match(/PASS /g)?.length, 12, result.stdout);
 });

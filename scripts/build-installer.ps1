@@ -19,6 +19,19 @@ if (-not (Test-Path -LiteralPath $officeVsixPath -PathType Leaf)) { throw "Build
 $emailVsixPath = Join-Path $repositoryRoot "release\email-reader\editorlm-email-0.2.7.vsix"
 if (-not (Test-Path -LiteralPath $emailVsixPath -PathType Leaf)) { throw "Build the bundled email viewer first." }
 $installerDefinition = Join-Path $installerSource "EditorLM.iss"
+$thirdPartyManifest = Get-Content -LiteralPath (Join-Path $installerSource 'third-party-manifest.json') -Raw | ConvertFrom-Json
+foreach ($package in $thirdPartyManifest.packages) {
+  if ('windows' -notin $package.platforms) { continue }
+  $packagePath = Join-Path $repositoryRoot ('release\third-party\' + $package.path)
+  if (-not (Test-Path -LiteralPath $packagePath -PathType Leaf)) {
+    throw "Missing or invalid bundled installer: $($package.name)"
+  }
+  $packageStream = [IO.File]::OpenRead($packagePath)
+  $packageHasher = [Security.Cryptography.SHA256]::Create()
+  try { $packageHash = ([BitConverter]::ToString($packageHasher.ComputeHash($packageStream))).Replace('-', '').ToLowerInvariant() }
+  finally { $packageStream.Dispose(); $packageHasher.Dispose() }
+  if ($packageHash -ne $package.sha256) { throw "Missing or invalid bundled installer: $($package.name)" }
+}
 $powerShellInstaller = Join-Path $installerSource "Install-EditorLM.ps1"
 $setupFileName = "EditorLM-Setup-$Version.exe"
 $setupPath = Join-Path $releaseRoot $setupFileName

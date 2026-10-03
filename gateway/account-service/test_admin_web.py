@@ -46,6 +46,7 @@ class AdminWebTests(unittest.TestCase):
         self.closure_result = {"state": "closed_auth_cleanup_pending", "cancelled_tokens": 1999900}
         gateway = AccountGateway("https://kggaqypblwbpttlovtns.supabase.co/rest/v1", "sb_publishable_fixture",
                                  transport=httpx.MockTransport(self.rpc))
+        self.gateway = gateway
         service = EmailSignIn(self.store, self.provider, secrets.token_bytes(32), clock=lambda: self.now)
         self.client = TestClient(create_app(service, self.origin, gateway, trials=getattr(self, "trials", None),
                                                 website_options=getattr(self, "website_options", None)), base_url=self.origin, follow_redirects=False)
@@ -136,6 +137,31 @@ class AdminWebTests(unittest.TestCase):
     def action(self, **values):
         return {"csrf": self.csrf, "account_id": OTHER, "action_id": str(uuid4()), "action": "add_credit",
                 "amount": "100", "reason": "Approved fixture grant", "confirmation": "", **values}
+
+    def test_group_attack_alert_requires_admin_mfa_and_clears_when_window_ends(self):
+        reads = []
+        alert = {"failures": 300, "retry_after": 3600, "emergency": False}
+        def read_alert():
+            reads.append(True)
+            return alert
+        trials = type("Trials", (), {"group_code_alert": staticmethod(read_alert)})()
+        flow = EmailSignIn(self.store, self.provider, secrets.token_bytes(32), clock=lambda: self.now)
+        with TestClient(create_app(flow, self.origin, self.gateway, trials=trials),
+                        base_url=self.origin, follow_redirects=False) as client:
+            client.cookies.set(SESSION_COOKIE, self.cookie)
+            self.assertEqual(client.get("/admin").status_code, 403)
+            self.admin = True
+            self.assertEqual(client.get("/admin").status_code, 303)
+            self.assertEqual(reads, [])
+            self.elevate()
+            response = client.get("/admin")
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("Group-code security alert", response.text)
+            self.assertNotIn("Emergency blocking is active", response.text)
+            alert["emergency"] = True
+            self.assertIn("Emergency blocking is active", client.get("/admin").text)
+            alert = None
+            self.assertNotIn("Group-code security alert", client.get("/admin").text)
 
     def test_admin_mfa_gates_get_and_direct_post_before_any_target_access(self):
         for path in ("/admin", "/admin/mfa"):

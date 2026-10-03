@@ -1031,15 +1031,14 @@ export function sourceProcessingDiagnostic(stderr: string): { code: string; mess
 
 function wordProcessDiagnostic(stderr: string): { code: string; message: string } | undefined {
   // Only authored messages cross the public boundary; never echo source text or paths.
+  // Template, style, list, layout, output-name and validation mismatches are
+  // resolved by the tool and returned in `resolutions`; only cases with no
+  // technically possible document remain errors here.
   const cases: Array<[RegExp, string, string]> = [
-    [/EDITORLM_WORD_DIAGNOSTIC word_template_dot_requires_conversion/, "word_template_dot_requires_conversion", "DOT templates are not supported. Open the template in Microsoft Word and use Save As to create a separate Word Template (*.dotx) copy, then select that copy and retry. Preserve the original; renaming the extension is not a conversion."],
-    [/Word templates must be existing DOTX files\./, "word_template_format_unsupported", "Select an existing DOTX template. For a DOT template, use Microsoft Word Save As to create a separate DOTX copy; do not just rename the extension."],
     [/Template must contain EditorLMContent or EDITORLM_CONTENT\./, "word_template_insertion_point_missing", "The template needs an EditorLMContent content control or an EDITORLM_CONTENT bookmark. Prepare a separate compatible template copy; preserve the original."],
-    [/Template lacks existing numbering definitions|Template lacks a compatible existing list definition|Template lists support only existing definitions restarted at 1|Generated content lacks its (?:numbering instance|abstract numbering)/, "word_template_numbering_incompatible", "The selected template cannot support the generated lists with its existing numbering definitions. No final document was published; review list formatting in a separate template copy."],
-    [/Template lacks the generated content style:/, "word_template_style_missing", "The selected template lacks a style required by the document. No final document was published."],
-    [/DOCX validation failed; no output was published/, "word_validation_failed", "The generated DOCX failed structural, template, directionality or reference validation. No final document was published."],
+    [/DOCX validation failed; no output was published/, "word_validation_failed", "Neither Microsoft Word nor the Pandoc fallback produced a readable DOCX package. Check the delivery source and the EditorLM runtime; the source was preserved."],
     [/Pandoc could not create the intermediate HTML:/, "word_html_conversion_failed", "The document could not be converted to intermediate HTML. Check delivery formatting and the installed Pandoc runtime."],
-    [/Microsoft Word could not import the HTML and create the DOCX:/, "word_import_failed", "Microsoft Word could not import the document into the selected template. No final document was published."],
+    [/Microsoft Word could not import the HTML and create the DOCX:/, "word_import_failed", "Microsoft Word could not create the document and the Pandoc fallback was unavailable. Repair or update the EditorLM installation; the source was preserved."],
     [/Output already exists; choose a new DOCX filename\./, "word_output_exists", "The output DOCX already exists. Choose a new filename; the existing document was preserved."],
   ];
   const match = cases.find(([pattern]) => pattern.test(stderr));

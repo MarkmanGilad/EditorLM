@@ -1,4 +1,4 @@
-import { copilotAgentHost } from "../core/agentHosts.js";
+import { copilotAgentHost, hostAvailableOnPlatform } from "../core/agentHosts.js";
 import * as vscode from "vscode";
 import { resolve } from "node:path";
 import { agentHosts } from "../core/agentHosts.js";
@@ -15,7 +15,7 @@ const definitions = new Map<string, vscode.McpStdioServerDefinition>();
 let changed: vscode.EventEmitter<void> | undefined;
 
 async function allowed(project: string): Promise<boolean> {
-  if (process.platform !== "win32" || !vscode.workspace.isTrusted || !await hasUsageConsent()
+  if (!hostAvailableOnPlatform(copilotAgentHost, process.platform) || !vscode.workspace.isTrusted || !await hasUsageConsent()
     || (await missingHostConsent([host])).length) return false;
   if (vscode.workspace.getConfiguration("chat").get<boolean>("disableAIFeatures", false)
     || !vscode.extensions.getExtension(agentHosts[host].extensionId)) return false;
@@ -27,7 +27,7 @@ async function allowed(project: string): Promise<boolean> {
 
 /** Native provider: no workspace MCP config and no credentials in the definition. */
 export function registerCopilotMcpProvider(context: vscode.ExtensionContext): void {
-  if (process.platform !== "win32" || typeof vscode.lm?.registerMcpServerDefinitionProvider !== "function") return;
+  if (!hostAvailableOnPlatform(copilotAgentHost, process.platform) || typeof vscode.lm?.registerMcpServerDefinitionProvider !== "function") return;
   changed = new vscode.EventEmitter<void>();
   const emitter = changed;
   const watcher = vscode.workspace.createFileSystemWatcher("**/.editorlm/state/capabilities.json");
@@ -53,7 +53,7 @@ export function registerCopilotMcpProvider(context: vscode.ExtensionContext): vo
 }
 
 export async function applyCopilotMcpRegistration(context: vscode.ExtensionContext, registry: string, project: string, approvedInstall = false): Promise<boolean> {
-  if (process.platform !== "win32" || !vscode.workspace.isTrusted || !await hasUsageConsent()
+  if (!hostAvailableOnPlatform(copilotAgentHost, process.platform) || !vscode.workspace.isTrusted || !await hasUsageConsent()
     || (await missingHostConsent([host])).length) return false;
   const state = await readProjectCapabilitiesOptional(project);
   if (!state?.hosts.includes(host) || !approvedInstall && !state.enabled[agentHosts[host].providerId]) return false;

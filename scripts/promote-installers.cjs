@@ -70,9 +70,9 @@ async function main() {
   }
   resolveCapabilityReleases(expected.map(({ id, version }) => ({ id, version })), expected, { clientVersion: version, os: 'win32', arch: 'x64' });
   const copilot = expected.find(release => release.id === 'provider.github-copilot');
-  assert.ok(copilot && copilot.targets.every(target => target.os === 'win32'), 'Copilot requires a signed Windows-only package.');
+  assert.ok(copilot, 'Copilot requires a signed package.');
   for (const arch of ['arm64', 'x64']) {
-    resolveCapabilityReleases(['editorlm.core', 'provider.codex', 'provider.claude-code'].map(id => {
+    resolveCapabilityReleases(['editorlm.core', 'provider.codex', 'provider.claude-code', 'provider.github-copilot'].map(id => {
       const release = expected.find(item => item.id === id);
       assert.ok(release, `Missing Mac setup package: ${id}`);
       return { id, version: release.version };

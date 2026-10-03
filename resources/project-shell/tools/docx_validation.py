@@ -78,13 +78,63 @@ def _numbering_map(root, tag, id_attribute):
     }
 
 
+STYLE_REFERENCES = (qn("w:pStyle"), qn("w:rStyle"), qn("w:tblStyle"))
+
+
+def _compare_styles(template, output, problems):
+    """Template styles must be unchanged; document-only additions must be in use."""
+    if template is None or output is None:
+        if _xml_bytes(template) != _xml_bytes(output): problems.append("changed word/styles.xml")
+        return []
+    for tag in ("w:docDefaults", "w:latentStyles"):
+        if _xml_bytes(template.find(qn(tag))) != _xml_bytes(output.find(qn(tag))):
+            problems.append(f"changed word/styles.xml {tag.split(':')[1]}")
+    template_styles = {e.get(qn("w:styleId")): e for e in template.findall(qn("w:style"))}
+    output_styles = {e.get(qn("w:styleId")): e for e in output.findall(qn("w:style"))}
+    for style_id, style in template_styles.items():
+        if _xml_bytes(style) != _xml_bytes(output_styles.get(style_id)):
+            problems.append(f"changed style {style_id}")
+    return {key: value for key, value in output_styles.items() if key not in template_styles}
+
+
+def _used_styles(package):
+    used = set()
+    for name in package.namelist():
+        if re.fullmatch(r"word/(document|footnotes|endnotes|comments|header\d+|footer\d+)\.xml", name):
+            for node in ET.fromstring(package.read(name)).iter():
+                if node.tag in STYLE_REFERENCES and node.get(qn("w:val")): used.add(node.get(qn("w:val")))
+    return used
+
+
+def _check_added_styles(added, template, used, problems):
+    names = {(e.find(qn("w:name")).get(qn("w:val")) or "").lower()
+             for e in template.findall(qn("w:style")) if e.find(qn("w:name")) is not None}
+    required = set(used)
+    pending = [key for key in used if key in added]
+    while pending:
+        based = added[pending.pop()].find(qn("w:basedOn"))
+        parent = based.get(qn("w:val")) if based is not None else None
+        if parent in added and parent not in required:
+            required.add(parent); pending.append(parent)
+    report = []
+    for style_id, style in added.items():
+        name_node = style.find(qn("w:name"))
+        name = name_node.get(qn("w:val")) if name_node is not None else style_id
+        if style_id not in required: problems.append(f"unused added style {style_id}")
+        if (name or "").lower() in names: problems.append(f"added style duplicates template name {style_id}")
+        report.append({"id": style_id, "name": name, "type": style.get(qn("w:type"))})
+    return report
+
+
 def validate_structure(template_path, output_path):
-    """Reject template-structure changes outside permitted list instances."""
+    """Reject template changes; report document-only style and list additions."""
     problems = []
+    details = {"addedStyles": [], "addedListDefinitions": 0}
     with zipfile.ZipFile(template_path) as template, zipfile.ZipFile(output_path) as output:
-        for name in ("word/styles.xml",):
-            if _xml_bytes(_package_xml(template, name)) != _xml_bytes(_package_xml(output, name)):
-                problems.append(f"changed {name}")
+        template_style_root = _package_xml(template, "word/styles.xml")
+        added = _compare_styles(template_style_root, _package_xml(output, "word/styles.xml"), problems)
+        if added:
+            details["addedStyles"] = _check_added_styles(added, template_style_root, _used_styles(output), problems)
 
         template_names = set(template.namelist())
         output_names = set(output.namelist())
@@ -113,8 +163,11 @@ def validate_structure(template_path, output_path):
         output_numbering = _package_xml(output, "word/numbering.xml")
         template_abstract = _numbering_map(template_numbering, "w:abstractNum", "w:abstractNumId")
         output_abstract = _numbering_map(output_numbering, "w:abstractNum", "w:abstractNumId")
-        if template_abstract != output_abstract:
-            problems.append("changed abstract numbering definitions")
+        for abstract_id, value in template_abstract.items():
+            if output_abstract.get(abstract_id) != value:
+                problems.append(f"changed abstract numbering definition {abstract_id}")
+        # Document-only list definitions are permitted and reported; template ones stay unchanged.
+        details["addedListDefinitions"] = len(output_abstract.keys() - template_abstract.keys())
 
         template_nums = _numbering_map(template_numbering, "w:num", "w:numId")
         output_nums = _numbering_map(output_numbering, "w:num", "w:numId")
@@ -126,27 +179,13 @@ def validate_structure(template_path, output_path):
                 item for item in output_numbering.findall(qn("w:num"))
                 if item.get(qn("w:numId")) == num_id
             )
-            children = list(element)
             abstract_ref = element.find(qn("w:abstractNumId"))
-            overrides = element.findall(qn("w:lvlOverride"))
-            valid_override = (
-                len(overrides) == 1
-                and overrides[0].get(qn("w:ilvl")) == "0"
-                and len(list(overrides[0])) == 1
-                and overrides[0].find(qn("w:startOverride")) is not None
-                and overrides[0].find(qn("w:startOverride")).get(qn("w:val")) == "1"
-            )
-            if (
-                len(children) != 2
-                or abstract_ref is None
-                or abstract_ref.get(qn("w:val")) not in template_abstract
-                or not valid_override
-            ):
+            if abstract_ref is None or abstract_ref.get(qn("w:val")) not in output_abstract:
                 problems.append(f"invalid new numbering instance {num_id}")
 
     if problems:
         raise ValueError("DOCX structure differs from the template: " + "; ".join(problems))
-    return True
+    return details
 
 
 def _style_chain(styles, style_id):
@@ -304,8 +343,10 @@ def validate_docx(source, template=None, project_root=None, document_path=None):
         report["structure"] = {"status": "failed", "reason": str(error)}
     if template is not None and report["structure"]["status"] == "passed":
         try:
-            validate_structure(template, source)
+            details = validate_structure(template, source)
             report["template"] = {"status": "passed"}
+            if details["addedStyles"]: report["template"]["addedStyles"] = details["addedStyles"]
+            if details["addedListDefinitions"]: report["template"]["addedListDefinitions"] = details["addedListDefinitions"]
         except (ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as error:
             report["template"] = {"status": "failed", "reason": str(error)}
     if hashlib.sha256(source.read_bytes()).hexdigest() != before:

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "packages": [
+    {"name":"win-x64.msi","path":"libreoffice-26.8.0/win-x64.msi","platforms":["windows"],"sha256":"4aa6c6e1895f4055104effcb556bd3362d20c6ad707c149543304f395ef9db95"},
+    {"name":"mac-arm64.dmg","path":"libreoffice-26.8.0/mac-arm64.dmg","platforms":["macos"],"sha256":"8858d8058da4f862f47559486814e65efc27294da67c5e4bb56b006b1ee59f89"},
+    {"name":"mac-x64.dmg","path":"libreoffice-26.8.0/mac-x64.dmg","platforms":["macos"],"sha256":"2dcbce4894e01bc1ecd594658e2cbda70ff7bfcd0b310f35d38887797172d09e"},
+    {"name":"pandoc-3.10.2-windows-x86_64.zip","path":"pandoc-3.10.2-windows-x86_64.zip","platforms":["windows"],"sha256":"52487faaa63f8cef5363d5a771097da001228d61c6f44f32ed41b27a98c0278c"},
+    {"name":"pandoc-3.10.2-arm64-macOS.zip","path":"pandoc-3.10.2-arm64-macOS.zip","platforms":["macos"],"sha256":"a30bd546062f0b29c25f45a71f951b7a1cf4f998d5b43974ea2c2416133f2e99"},
+    {"name":"pandoc-3.10.2-x86_64-macOS.zip","path":"pandoc-3.10.2-x86_64-macOS.zip","platforms":["macos"],"sha256":"437d378af72e9648f6fb42c170031218a3c2f31cf5089234cf2d0413f91481d0"},
+    {"name":"print-1.6.0.vsix","path":"print-1.6.0.vsix","platforms":["windows","macos"],"sha256":"677e4af6bc29f255e92169c28a7785d41b28c72d86c17320560fdabc24b6fe1f"}
+  ]
+}

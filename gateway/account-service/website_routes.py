@@ -10,6 +10,7 @@ from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 
+from browser_sessions import BrowserFault
 from browser_routes import SESSION_COOKIE, form_fields, set_session_cookie
 from auth_provider import AuthFault
 from email_signin import SignInFault
@@ -61,13 +62,18 @@ def source_address(request, trusted_proxies=(), *, mode="proxy-chain"):
 
 
 def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None):
-    def connection(request):
+    def connection(request, locale="en"):
         cookie = request.cookies.get(CONNECT_COOKIE, "")
         if not cookie or desktop is None:
             return "", ""
-        current = desktop.view(cookie)
+        try:
+            current = desktop.view(cookie)
+        except DesktopFault:
+            request.state.discard_connection = True
+            return "", ""
         proof = hashlib.sha256(cookie.encode()).hexdigest()
-        return ('<p>Connect this account to EditorLM in VS Code window ' +
+        message = "חיבור חשבון זה ל־EditorLM בחלון VS Code מספר " if locale == "he" else "Connect this account to EditorLM in VS Code window "
+        return ('<p>' + message +
                 html.escape(current["window"]) + '.</p><input type="hidden" name="connect" value="' + proof + '">'), proof
 
     def check_connection(request, fields):
@@ -76,11 +82,18 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             raise DesktopFault("desktop_sign_in_invalid")
         return bool(proof)
 
-    def connected_response(request, session_cookie, csrf):
-        target = desktop.confirm(request.cookies[CONNECT_COOKIE], session_cookie, csrf)
-        response = RedirectResponse(target, 303)
-        response.delete_cookie(CONNECT_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+    def clear_connection(response, request):
+        if getattr(request.state, "discard_connection", False):
+            response.delete_cookie(CONNECT_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response
+
+    def connected_response(request, session_cookie, csrf):
+        try:
+            target = desktop.confirm(request.cookies[CONNECT_COOKIE], session_cookie, csrf)
+        except (DesktopFault, AuthFault, BrowserFault, TrialFault):
+            target = "/register/trial"  # Keep successful browser sign-in or trial activation.
+        request.state.discard_connection = True
+        return clear_connection(RedirectResponse(target, 303), request)
 
     def hidden(csrf):
         return f'<input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">'
@@ -127,10 +140,10 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                         if he else "If a sign-in link can be sent to this address, you will receive an email. Open it in this same browser.",
                         locale=current["locale"], form='<p><a href="/sign-in">' + ("התחלה מחדש" if he else "Start again") + '</a></p>')
         if current["phase"] == "confirm":
-            connect_form, connect_proof = connection(request)
-            return page(title, ("אישור כניסה לחשבון: " if he else "Confirm sign-in to: ") + current["email"],
+            connect_form, connect_proof = connection(request, current["locale"])
+            return clear_connection(page(title, ("אישור כניסה לחשבון: " if he else "Confirm sign-in to: ") + current["email"],
                 locale=current["locale"], form='<form method="post" action="/auth/website/finish">' + hidden(current["csrf"]) + connect_form +
-                '<button type="submit">' + (("אישור כניסה וחיבור EditorLM" if he else "Confirm sign-in and connect EditorLM") if connect_proof else ("אישור כניסה" if he else "Confirm sign-in")) + '</button></form>')
+                '<button type="submit">' + (("אישור כניסה וחיבור EditorLM" if he else "Confirm sign-in and connect EditorLM") if connect_proof else ("אישור כניסה" if he else "Confirm sign-in")) + '</button></form>'), request)
         if current["phase"] != "form":
             return website_error("sign_in_expired", current["locale"])
         privacy = website.privacy_document()
@@ -181,7 +194,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
 
     @app.post("/auth/website/finish")
     async def finish(request: Request):
-        fields = await form_fields(request, origin, {"csrf", "connect"} if request.cookies.get(CONNECT_COOKIE) else {"csrf"})
+        fields = await form_fields(request, origin, {"csrf"}, optional={"connect"})
         connect = check_connection(request, fields)
         try:
             cookie = await run_in_threadpool(website.finish, request.cookies.get(WEBSITE_COOKIE, ""), fields["csrf"])
@@ -189,15 +202,36 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             return website_error("sign_in_expired")
         response = RedirectResponse("/register/trial", 303)
         if connect:
-            context = website.sessions.read(cookie)
             try:
+                context = website.sessions.read(cookie)
                 ready = website.trials.preview(context.access_token)["state"] == "existing_account"
-            except TrialFault:
-                ready = False  # Preserve the signed-in browser; trial page explains the failure.
+            except (DesktopFault, AuthFault, BrowserFault, TrialFault):
+                request.state.discard_connection = True
+                ready = False  # Preserve successful browser sign-in.
             if ready:
                 response = connected_response(request, cookie, context.csrf)
+        clear_connection(response, request)
         set_session_cookie(response, cookie)
         response.delete_cookie(WEBSITE_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        return response
+
+    def group_rate_problem(context, error, form=""):
+        he = context.locale == "he"
+        wait = max(1, int(getattr(error, "retry_after", 900)))
+        minutes = (wait + 59) // 60
+        network = getattr(error, "rate_scope", "") == "network"
+        message = (f"Too many incorrect group codes. Try again in {minutes} minutes." +
+                   (" This limit applies to your shared network address." if network else ""))
+        if he:
+            message = f"בוצעו יותר מדי ניסיונות עם קוד קבוצה שגוי. אפשר לנסות שוב בעוד {minutes} דקות."
+            if network:
+                message += " המגבלה חלה על כתובת הרשת המשותפת שלך."
+        if getattr(error, "rate_scope", "") == "emergency":
+            message = (f"Group-code checks are temporarily paused due to unusual activity. Try again in {minutes} minutes."
+                       if not he else f"בדיקת קודי הקבוצה הושהתה זמנית עקב פעילות חריגה. אפשר לנסות שוב בעוד {minutes} דקות.")
+        response = page("בדיקת קודי קבוצה הושהתה" if he else "Group code checks paused", message,
+                        locale=context.locale, form=form, status=429)
+        response.headers["Retry-After"] = str(wait)
         return response
 
     def trial_problem(request, error, context=None):
@@ -218,10 +252,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             form += '<form method="post" action="/register/general">' + hidden(context.csrf) + '<button>' + (
                 "בחירה בהרשמה כללית" if he else "Choose general registration") + '</button></form>'
         if error.code == "trial_group_rate_limited":
-            message = "Too many group-code checks. Wait up to an hour before trying again."
-            response = page("Group code checks paused", message, locale=context.locale, form=form, status=429)
-            response.headers["Retry-After"] = "3600"
-            return response
+            return group_rate_problem(context, error, form)
         if error.code == "trial_transfer_conflict":
             message = "תנאי הניסיון השתנו מאז שהוצגו. הבקשה הזו לא שינתה את התוכנית. בדוק ואשר מחדש את התנאים העדכניים." if he else "The trial terms changed after this page was shown. This request did not change the plan. Review and approve the current terms."
         return page("הפעלת ניסיון" if he else "Activate a trial", message, locale=context.locale, form=form, status=409 if choice else 503)
@@ -229,7 +260,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     def trial_view(request, context, result, *, plan_change=False):
         he = context.locale == "he"
         if result["state"] == "existing_account":
-            return RedirectResponse("/auth/connect/view" if request.cookies.get(CONNECT_COOKIE) else "/account", 303)
+            return RedirectResponse("/auth/connect/view" if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False) else "/account", 303)
         if result["state"] not in {"trial_available", "trial_transfer_available"}:
             transferred = result["state"] == "trial_transferred"
             success = result["state"] in {"trial_activated", "trial_transferred"}
@@ -246,7 +277,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                     detail = '<p>' + html.escape(result["plan_name"]) + '</p>'
                 if result.get("ends_at"):
                     detail += '<p>' + ("סיום הניסיון (UTC): " if he else "Trial ends (UTC): ") + '<bdi>' + html.escape(result["ends_at"]) + '</bdi></p>'
-            if request.cookies.get(CONNECT_COOKIE):
+            if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False):
                 detail += '<p><a class="button" href="/auth/connect/view">' + ("המשך לחיבור האפליקציה" if he else "Continue connecting the app") + '</a></p>'
             return page("החשבון מוכן" if he else "Your account is ready", message, locale=context.locale,
                         form=detail + '<p><a href="/account">' + ("פרטי החשבון" if he else "Account details") + '</a></p>')
@@ -281,9 +312,9 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         form += '<label><input type="checkbox" name="consent" value="yes" required> ' + ("אני מאשר את " if he else "I accept the ") + \
                 f'<a href="{terms}" target="_blank" rel="noopener noreferrer">' + ("תנאי השימוש" if he else "Terms") + '</a> ' + \
                 ("ואת " if he else "and ") + f'<a href="{privacy}" target="_blank" rel="noopener noreferrer">' + ("מדיניות הפרטיות" if he else "Privacy Policy") + '</a>.</label>'
-        connect_form, connect_proof = connection(request) if not plan_change else ("", "")
+        connect_form, connect_proof = connection(request, context.locale) if not plan_change else ("", "")
         form += connect_form
-        form += '<button type="submit">' + (("אישור שינוי התוכנית" if he else "Approve plan change") if transfer else ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial")) + (" and connect EditorLM" if connect_proof else "") + '</button></form>'
+        form += '<button type="submit">' + (("אישור שינוי התוכנית" if he else "Approve plan change") if transfer else ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial")) + ((" וחיבור EditorLM" if he else " and connect EditorLM") if connect_proof else "") + '</button></form>'
         if transfer:
             form += '<p><a href="/account">' + ("שמירת התוכנית הנוכחית" if he else "Keep my current plan") + '</a></p>'
         return page(("שינוי תוכנית" if he else "Change plan") if plan_change else ("שינוי תוכנית הניסיון" if he else "Change trial plan") if transfer else ("בחירת תוכנית ניסיון" if he else "Choose your trial"), context.email, locale=context.locale, form=form)
@@ -292,35 +323,45 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     def trial(request: Request):
         cookie = request.cookies.get(SESSION_COOKIE, "")
         try:
-            context, result = website.preview(cookie)
+            context, result = website.preview(cookie, source=source_address(request, trusted_proxies, mode=client_ip_mode))
         except TrialFault as error:
             return trial_problem(request, error)
-        return trial_view(request, context, result)
+        connection(request, context.locale)
+        return clear_connection(trial_view(request, context, result), request)
+
+    def plan_text(context, en, he):
+        return he if context.locale == "he" else en
 
     def plan_change_form(context, message="", status=200, *, pending=False):
         form = '<p><bdi>' + html.escape(context.email) + '</bdi></p>'
         if message:
             form += '<p role="status">' + html.escape(message) + '</p>'
         if pending:
-            form += '<p><a class="button" href="/account/change-plan/review">Review pending change</a></p>'
+            form += '<p><a class="button" href="/account/change-plan/review">' + plan_text(context, "Review pending change", "בדיקת השינוי הממתין") + '</a></p>'
         form += '<form method="post" action="/account/change-plan">' + hidden(context.csrf)
-        form += '<label>Group code<input name="group" required maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AB2JK9" dir="ltr"></label>'
-        form += '<button>Review plan change</button></form><p><a href="/account">Back to My Account</a></p>'
-        return page("Change plan", "Enter your group code to review the proposed plan before approving the change.",
+        form += '<label>' + plan_text(context, "Group code", "קוד קבוצה") + '<input name="group" required maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AB2JK9" dir="ltr"></label>'
+        form += '<button>' + plan_text(context, "Review plan change", "בדיקת שינוי התוכנית") + '</button></form><p><a href="/account">' + plan_text(context, "Back to My Account", "חזרה לחשבון שלי") + '</a></p>'
+        return page(plan_text(context, "Change plan", "שינוי תוכנית"), plan_text(context,
+                    "This option is for an active trial eligible for transfer. Enter your group code to review the proposed plan before approving the change. It does not start a new trial or add tokens.",
+                    "אפשרות זו מיועדת לניסיון פעיל שניתן להעביר לתוכנית אחרת. הזן קוד קבוצה כדי לבדוק את התוכנית המוצעת לפני אישור השינוי. הפעולה אינה מתחילה ניסיון חדש ואינה מוסיפה טוקנים."),
                     locale=context.locale, form=form, status=status)
 
     def plan_change_problem(request, error):
         context = website.sessions.read(request.cookies.get(SESSION_COOKIE, ""))
         if error.code == "trial_group_rate_limited":
-            response = plan_change_form(context, "Too many group-code checks. Wait up to an hour before trying again.", 429)
-            response.headers["Retry-After"] = "3600"
-            return response
+            return group_rate_problem(context, error)
         if error.code in {"trial_group_unavailable", "trial_plan_change_unavailable", "trial_offer_unavailable", "plan_unavailable", "trial_signup_closed"}:
-            return plan_change_form(context, "This code does not offer an available change for your current trial. Your plan has not changed.", 409)
+            return plan_change_form(context, plan_text(context,
+                "This code does not offer an available change for your current trial. Your plan has not changed.",
+                "קוד זה אינו מאפשר שינוי זמין לניסיון הנוכחי שלך. התוכנית שלך לא השתנתה."), 409)
         if error.code in {"trial_transfer_conflict", "plan_revision_conflict", "trial_terms_required"}:
-            return plan_change_form(context, "The review could not be applied. If a change is awaiting confirmation, open its review before entering another code.", 409, pending=True)
-        form = '<p><a class="button" href="/account/change-plan/review">Review or retry this change</a></p><p><a href="/account">Back to My Account</a></p>'
-        return page("Plan change not confirmed", "We could not confirm the result. Review or retry the same change before starting another.",
+            return plan_change_form(context, plan_text(context,
+                "The review could not be applied. If a change is awaiting confirmation, open its review before entering another code.",
+                "לא ניתן היה לבצע את השינוי שנבדק. אם שינוי ממתין לאישור, פתח את הבדיקה שלו לפני הזנת קוד אחר."), 409, pending=True)
+        form = '<p><a class="button" href="/account/change-plan/review">' + plan_text(context, "Review or retry this change", "בדיקה או ניסיון חוזר של שינוי זה") + '</a></p><p><a href="/account">' + plan_text(context, "Back to My Account", "חזרה לחשבון שלי") + '</a></p>'
+        return page(plan_text(context, "Plan change not confirmed", "שינוי התוכנית לא אושר"), plan_text(context,
+                    "We could not confirm the result. Review or retry the same change before starting another.",
+                    "לא ניתן לאשר את תוצאת הפעולה. בדוק או נסה שוב את אותו שינוי לפני התחלת שינוי אחר."),
                     locale=context.locale, form=form, status=503)
 
     @app.get("/account/change-plan")
@@ -340,18 +381,18 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     @app.get("/account/change-plan/review")
     def plan_change_review(request: Request):
         try:
-            context, result = website.preview(request.cookies.get(SESSION_COOKIE, ""), plan_change=True)
+            context, result = website.preview(request.cookies.get(SESSION_COOKIE, ""), plan_change=True, source=source_address(request, trusted_proxies, mode=client_ip_mode))
         except TrialFault as error:
             return plan_change_problem(request, error)
         if result["state"] == "existing_account":
-            return plan_change_form(context, "This code does not offer a different plan for an active trial. Your plan has not changed.", 409)
+            return plan_change_form(context, plan_text(context, "This code does not offer a different plan for an active trial. Your plan has not changed.", "קוד זה אינו מציע תוכנית אחרת לניסיון פעיל. התוכנית שלך לא השתנתה."), 409)
         return trial_view(request, context, result, plan_change=True)
 
     @app.post("/account/change-plan/confirm")
     async def confirm_plan_change(request: Request):
         fields = await form_fields(request, origin, {"csrf", "selection", "consent", "review_id"})
         try:
-            await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"], plan_change=True)
+            await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"], plan_change=True, source=source_address(request, trusted_proxies, mode=client_ip_mode))
         except TrialFault as error:
             return plan_change_problem(request, error)
         return RedirectResponse("/account/change-plan/review", 303)
@@ -371,14 +412,12 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     @app.post("/register/trial")
     async def activate(request: Request):
         expected = {"csrf", "selection", "consent", "review_id"}
-        if request.cookies.get(CONNECT_COOKIE):
-            expected.add("connect")
-        fields = await form_fields(request, origin, expected)
+        fields = await form_fields(request, origin, expected, optional={"connect"})
         connect = check_connection(request, fields)
         try:
-            await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"])
+            await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"], source=source_address(request, trusted_proxies, mode=client_ip_mode))
         except TrialFault as error:
             return trial_problem(request, error)
         if connect:
             return connected_response(request, request.cookies[SESSION_COOKIE], fields["csrf"])
-        return RedirectResponse("/register/trial", 303)
+        return clear_connection(RedirectResponse("/register/trial", 303), request)

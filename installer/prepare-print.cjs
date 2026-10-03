@@ -1,7 +1,7 @@
-// Narrow startup correction for PDConSec Print 1.6.0, downloaded normally by VS Code.
+// Narrow startup correction for PDConSec Print 1.6.0, supplied as an original VSIX.
 // Its old settings copier mistakes the current alternateBrowser namespace for a
 // setting and writes it to an unregistered key. Skip unregistered destinations.
-// This does not redistribute Print, change user settings, or edit VS Code itself.
+// Attribution for the private derived archive is in THIRD_PARTY_INSTALLERS.txt.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');

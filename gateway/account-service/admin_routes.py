@@ -24,7 +24,7 @@ def hidden(name, value):
     return f'<input type="hidden" name="{name}" value="{escaped(value)}">'
 
 
-def register_admin_routes(app, sessions, gateway, origin, page):
+def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_alert=None):
     def text(context, en, he):
         return he if context.locale == "he" else en
 
@@ -80,7 +80,14 @@ def register_admin_routes(app, sessions, gateway, origin, page):
         return content
 
     def view(context, target=None, message="", retry=None, status=200):
+        alert = group_code_alert() if group_code_alert else None
         body = '<p><a href="/account">' + text(context, "My Account", "החשבון שלי") + '</a></p>'
+        if alert:
+            body += '<p role="alert">' + text(context,
+                "Group-code security alert: at least 300 failed guesses in the current hour.",
+                "התראת אבטחה לקודי קבוצה: לפחות 300 ניסיונות שגויים בשעה הנוכחית.") + ' ' + text(context,
+                "Emergency blocking is active." if alert["emergency"] else "Customers remain subject to account and network limits.",
+                "חסימת החירום פעילה." if alert["emergency"] else "מגבלות החשבון והרשת ממשיכות לפעול.") + '</p>'
         body += '<p><a href="/admin/users">' + text(context, "All users, balances and usage", "כל המשתמשים, יתרות ושימוש") + '</a></p>'
         body += '<p><a href="/admin/plans">' + text(context, "Plans and trials", "תוכניות וניסיון") + '</a></p>'
         body += '<p><a href="/admin/requests">' + text(context, "Trial access requests", "בקשות גישה לניסיון") + '</a></p>'

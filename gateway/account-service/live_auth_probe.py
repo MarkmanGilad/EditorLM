@@ -114,6 +114,33 @@ def main():
                 return item is not None
         with ThreadPoolExecutor(max_workers=2) as workers:
             assert sum(workers.map(lambda _: consume(), range(2))) == 1
+        # Real restricted-role PostgreSQL acceptance for the group-code guard.
+        from trial_service import TrialService
+        from trial_identity import TrialFault
+        guard_user = {"id": config["user_id"], "email": "guard@example.invalid", "email_confirmed_at": "verified"}
+        guard_provider = type("Provider", (), {"verified_user": lambda _, token: guard_user})()
+        guard = TrialService(store, guard_provider, None, rate_key=secrets.token_bytes(32))
+        guard._call = lambda query, values: {"state": "existing_account"}
+        for _ in range(12):
+            guard.preview("synthetic", "ab2-jk9 ", source="203.0.113.20")
+        with store.transaction() as tx:
+            assert tx.rate_read(record_id("trial-group-account:" + guard_user["id"])) == (0, 0)
+        def invalid_call(query, values):
+            raise TrialFault("trial_group_unavailable")
+        guard._call = invalid_call
+        def guess(_):
+            try:
+                guard.preview("synthetic", "bad", source="203.0.113.20")
+            except TrialFault as error:
+                return error.code
+        with ThreadPoolExecutor(max_workers=8) as workers:
+            outcomes = list(workers.map(guess, range(24)))
+        assert outcomes.count("trial_group_unavailable") == 10, outcomes
+        assert outcomes.count("trial_group_rate_limited") == 14, outcomes
+        with store.transaction() as tx:
+            assert tx.rate_read(record_id("trial-group-account:" + guard_user["id"]))[0] == 10
+            assert tx.rate_read(record_id("trial-group-global-v2"))[0] == 10
+        print("Group-code guard: successful checks are free; real PostgreSQL parallel failure budget is atomic.")
         print("Product Auth adapter: separate OAuth session, refresh, prior consent and restricted PostgreSQL row locking passed.")
         if config.get("serve_port"):
             import uvicorn
@@ -145,7 +172,7 @@ def main():
                     "/auth/website-complete?" + urlencode({"state": state})}), body={"email": email,
                     "create_user": create_user, "code_challenge": challenge, "code_challenge_method": "s256"})
             provider.send_website_email = fixture_email
-            trial = TrialService(store, provider, TrialIdentity("probe", {"probe": base64.b64decode(config["trial_identity_key"])}))
+            trial = TrialService(store, provider, TrialIdentity("probe", {"probe": base64.b64decode(config["trial_identity_key"])}), rate_key=secrets.token_bytes(32))
             legal = {kind: {"version": kind + "-v1", "url": "https://editorlm.com/" + kind + "/v1"} for kind in ("terms", "privacy")}
             app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32)), config["web_origin"], gateway,
                              trials=trial, website_options={"site_key": "local-human-fixture-key", "legal": legal})

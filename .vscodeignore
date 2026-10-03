@@ -5,6 +5,7 @@ resources/Law/**
 out/src/impairmentSchedule/**
 resources/project-shell/skills/stubs/medical-*/**
 .test-runtime/**
+.test-supabase
 .test-supabase/**
 .test-postgres/**
 .playwright-cli/**

@@ -82,19 +82,25 @@ async function prepareBaseline(root = path.resolve(__dirname, '..')) {
   if (!same(await fs.readdir(releaseRoot), [...RELEASES, supplementalId])) throw Error('baseline_release_inventory_changed');
   const inputs = [], reviewedInputs = [], releases = [];
   // Verify the new provider as retained inventory only; never add it to the historical baseline/reset.
-  if (!same(await fs.readdir(path.join(releaseRoot, supplementalId)), ['2.3.2', '2.3.3'])) throw Error('baseline_release_inventory_changed');
+  if (!same(await fs.readdir(path.join(releaseRoot, supplementalId)), ['2.3.2', '2.3.3', '2.3.5'])) throw Error('baseline_release_inventory_changed');
   // Pin retained provider envelopes; neither enters the historical publication SQL.
   for (const [version, expected] of Object.entries({
     '2.3.2': '57a24d1906f83761804c9f4f68156946550e40fd9ee5156e84d05a0d1f85e5ef',
     '2.3.3': 'f0c9827bec8858d80a998f869beeef77ac6760679a69407967b572d066631c18',
+    '2.3.5': '587f6a33408bb4f433d9cd6163ba84348fec4bb2ac006d6f4b4bf2f76a6d8a3b',
   })) {
     const directory = path.join(releaseRoot, supplementalId, version);
     const envelope = JSON.parse(await fs.readFile(path.join(directory, 'envelope.json'), 'utf8'));
     if (sha256(JSON.stringify(envelope)) !== expected) throw Error('baseline_supplemental_release_changed');
+    if (version === '2.3.5') {
+      const release = verifyCapabilityRelease(envelope, keys);
+      if (release.id !== supplementalId || release.version !== version) throw Error('baseline_release_identity_mismatch');
+      reviewedInputs.push({ envelope, assetDirectory: directory });
+    }
   }
   for (const id of RELEASES) {
     // Verify the newly published optional templates without changing historical reset SQL.
-    const reviewedVersions = id === "medical.il-disability" ? [...REVIEWED_VERSIONS, "2.3.4"] : REVIEWED_VERSIONS;
+    const reviewedVersions = [...REVIEWED_VERSIONS, ...(id === "medical.il-disability" ? ["2.3.4"] : []), ...(id !== "ocr.fra" ? ["2.3.5"] : [])];
     if (!same(await fs.readdir(path.join(releaseRoot, id)), reviewedVersions)) throw Error('baseline_release_inventory_changed');
     for (const version of reviewedVersions.filter(item => item !== VERSION)) {
       const assetDirectory = path.join(releaseRoot, id, version);

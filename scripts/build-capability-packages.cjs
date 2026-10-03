@@ -53,8 +53,9 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
   // Keep Windows in the same release so exact core dependencies stay usable.
   // Medical/OCR packages retain their existing platform boundary.
   if (includeMacos) for (const release of releases) {
-    if (release.id === "provider.github-copilot" || release.category !== "core" && release.category !== "provider") continue;
+    if (release.category !== "core" && release.category !== "provider") continue;
     release.targets = [...release.targets, { os: "darwin", arch: "arm64" }, { os: "darwin", arch: "x64" }];
+    if (release.id === "provider.github-copilot" && compareVersions(release.minimumClientVersion, "2.6.41") < 0) release.minimumClientVersion = "2.6.41";
     if (compareVersions(release.minimumClientVersion, "2.5.4") < 0) release.minimumClientVersion = "2.5.4";
   }
   if (includeMacos) for (const release of releases) {

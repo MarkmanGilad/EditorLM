@@ -558,6 +558,8 @@ Validation: native Word generation and marker removal passed; an injected failur
 
 ### Optional macOS PDF renderer and approval helper
 
+Windows also treats LibreOffice as optional in both full setup and runtime repair. A failed renderer attempt leaves the remaining installation running, records the reason in the installation log and saves `libreoffice-warning.txt` under `%LOCALAPPDATA%/EditorLM/logs/`. The wizard retains the PDF-export limitation and retry direction on its final page. A successful retry or an existing renderer removes the warning. The pinned Windows MSI retains its official download URL, SHA-256 and Windows signature checks; invalid bytes are never executed. Local renderer/progress regression tests passed; matched 2.6.38 candidates are packaged, while native Hyper-V acceptance remains pending.
+
 Candidate 2.6.35 makes LibreOffice optional during Mac installation: explicit
 skip or a failed attempt allows remaining setup to continue, while the final
 window retains a PDF limitation and a retry direction. Hash/signature checks
@@ -577,3 +579,17 @@ byte-limit check and endpoint cleanup. Windows named pipes remain unchanged.
 The owner reported no warning on reopening via two VS Code icons; their exact
 application paths remain to be identified. No integrity warning is hidden or
 checksum check disabled; acceptance of the installer-targeted copy remains open.
+
+
+### Bundled LibreOffice, Pandoc and Print
+
+The matched 2.6.39 installer candidates carry original LibreOffice 26.8.0, Pandoc 3.10.2 and Print 1.6.0 packages. Windows carries x64 packages; the single macOS ZIP carries Intel and Apple Silicon DMGs and Pandoc archives. Build gates verify every package against installer/third-party-manifest.json before packaging. Runtime setup prefers the bundled bytes and retains hash and platform-signature checks; invalid bundled files are rejected instead of replaced by a network download. Legacy standalone runtime repair can still download when no payload is supplied. Print is installed in a private CLI stage and prepared from its bundled original VSIX before activation, without requiring a Marketplace download/cache. Licenses, corresponding-source pointers and derivative attribution are retained in THIRD_PARTY_INSTALLERS.txt and the original packages.
+
+Raw verified packages are operator cache under release/third-party/, outside Git. Python, VS Code, Python libraries, Node, Windows OCR/languages and user-selected assistant extensions retain their existing download behavior. The existing optional LibreOffice warning/retry behavior remains. No installer publication or native-platform acceptance is implied by local packaging.
+
+
+### Copilot Chat view visibility (2.6.41 candidate)
+
+When the saved project host selection excludes GitHub Copilot, EditorLM removes only `workbench.panel.chat.view.copilot` through its idempotent `removeView` command, then reveals ready selected assistants. It never closes the secondary sidebar, disables AI features, or removes Codex/Claude views. The installed VS Code command implementation was inspected locally: materialize the Chat view first because removal operates only on a visible view; selecting Copilot uses the normal open command to restore it. Startup applies this only in the independently configured installer-owned profile. Completion reads the complete saved selection so a selected but pending Copilot is retained. If commands are unavailable, setup continues without guessing another command. Native Windows and macOS UI acceptance remains pending.
+
+Validation: TypeScript compilation and 16 focused tests passed. Full suite: 1,084 passed, five skipped; the single golden-asset failure was caused by checkout line endings and passed both host-baseline tests after matching the existing fixture bytes, without changing fixture expectations. Packaging is explicitly paused pending the concurrent Word converter fix.

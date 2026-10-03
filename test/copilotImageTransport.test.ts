@@ -34,7 +34,7 @@ test("explicit choices, changed ownership, other versions and ambiguous input re
   assert.equal(edit(duplicated, { ...enabled, selected: false }).text, duplicated);
 });
 
-test("VS Code adapter limits writes to the selected clean project and preserves inherited choices", async () => {
+for (const platform of ["win32", "darwin"]) test(`VS Code ${platform} adapter limits writes to the selected clean project and preserves inherited choices`, async () => {
   const project = resolve("image-transport-test");
   let text = '{\n  "unrelated": true\n}', dirty = false, errors = false, saves = 0, writes = 0;
   let setting: { globalValue?: boolean; workspaceValue?: boolean } = {};
@@ -44,7 +44,7 @@ test("VS Code adapter limits writes to the selected clean project and preserves 
   const workspace = { isTrusted: true, workspaceFolders: [{ uri: { scheme: "file", fsPath: project } }], workspaceFile: undefined,
     openTextDocument: async () => document, getConfiguration: () => ({ inspect: () => setting }),
     applyEdit: async (value: Edit) => { writes++; text = value.text; return true; } };
-  const processStub = { platform: "win32" };
+  const processStub = { platform };
   const vscode = { workspace, Uri: { joinPath: () => ({ fsPath: `${project}/.vscode/settings.json` }) },
     extensions: { getExtension: () => ({ packageJSON: { version: "0.67.0" } }) },
     languages: { getDiagnostics: () => errors ? [{ severity: 0 }] : [] }, DiagnosticSeverity: { Error: 0 },
@@ -56,9 +56,9 @@ test("VS Code adapter limits writes to the selected clean project and preserves 
     { exports, process: processStub, require: (name: string) => { assert.ok(dependencies[name], name); return dependencies[name]; } });
   const configure = exports.configureCopilotImageTransport!;
   for (const change of [() => dirty = true, () => errors = true, () => workspace.isTrusted = false,
-    () => processStub.platform = "darwin", () => setting = { globalValue: true }, () => setting = { globalValue: false }]) {
+    () => processStub.platform = "linux", () => setting = { globalValue: true }, () => setting = { globalValue: false }]) {
     change(); await configure(project, true); assert.equal(writes, 0);
-    dirty = errors = false; workspace.isTrusted = true; processStub.platform = "win32"; setting = {};
+    dirty = errors = false; workspace.isTrusted = true; processStub.platform = platform; setting = {};
   }
   await configure(resolve("different-project"), true); assert.equal(writes, 0);
   const original = text;

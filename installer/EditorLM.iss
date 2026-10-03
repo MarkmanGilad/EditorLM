@@ -31,6 +31,10 @@ WizardStyle=modern
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
+Source: "{#RepositoryRoot}\release\third-party\libreoffice-26.8.0\win-x64.msi"; DestDir: "{tmp}\third-party"; Flags: deleteafterinstall
+Source: "{#RepositoryRoot}\release\third-party\pandoc-3.10.2-windows-x86_64.zip"; DestDir: "{tmp}\third-party"; Flags: deleteafterinstall
+Source: "{#RepositoryRoot}\release\third-party\print-1.6.0.vsix"; DestDir: "{tmp}\third-party"; Flags: deleteafterinstall
+Source: "{#RepositoryRoot}\installer\THIRD_PARTY_INSTALLERS.txt"; DestDir: "{localappdata}\EditorLM";
 Source: "{#RepositoryRoot}\installer\prepare-print.cjs"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\prepare-print-vsix.py"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\verify-installed-vsix.py"; DestDir: "{tmp}"; Flags: deleteafterinstall
@@ -61,6 +65,7 @@ var
   FocusedCodeWindow: Boolean;
   ActionNotice: TPanel;
   ActionInstruction: TNewStaticText;
+  PdfRendererWarning: AnsiString;
 
 function SetForegroundWindow(hWnd: HWND): Boolean;
   external 'SetForegroundWindow@user32.dll stdcall';
@@ -353,6 +358,7 @@ begin
   end;
 
   SetupFailed := False;
+  LoadStringFromFile(ExpandConstant('{localappdata}\EditorLM\logs\libreoffice-warning.txt'), PdfRendererWarning);
   WizardForm.ProgressGauge.Style := npbstNormal;
   WizardForm.ProgressGauge.Position := WizardForm.ProgressGauge.Max;
   WizardForm.StatusLabel.Caption := 'EditorLM installation completed.';
@@ -370,6 +376,8 @@ begin
     WizardForm.FinishedLabel.Caption := 'Close this wizard and run setup again. Completed components can be reused.' + #13#10 + #13#10 +
       'The installation log is:' + #13#10 + AvailableInstallLog();
   end;
+  if (CurPageID = wpFinished) and (not SetupFailed) and (PdfRendererWarning <> '') then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10 + #13#10 + PdfRendererWarning;
 end;
 
 function GetCustomSetupExitCode(): Integer;

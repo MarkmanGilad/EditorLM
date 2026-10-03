@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import * as registry from "../src/core/agentHosts.js";
 import { enableChatForSelectedCopilot } from "../src/ui/copilotDefault.js";
 
-test("native provider rechecks selection, consent, trust, platform and definition integrity", async () => {
+for (const platform of ["win32", "darwin"]) test(`native ${platform} provider rechecks selection, consent, trust, platform and definition integrity`, async () => {
   let selected = true, consent = true, enabled = true, disabled = false;
   let provider: any, installs = 0;
   const project = resolve("synthetic-project");
@@ -20,7 +20,7 @@ test("native provider rechecks selection, consent, trust, platform and definitio
     EventEmitter: class { event() {} fire() {} dispose() {} }, Uri: { file: (fsPath: string) => ({ fsPath }) },
     McpStdioServerDefinition: Definition, lm: { registerMcpServerDefinitionProvider: (_id: string, value: any) => { provider = value; return { dispose() {} }; } } };
   const exports: any = {};
-  const processStub = { platform: "win32" };
+  const processStub = { platform };
   const dependencies: Record<string, any> = {
     vscode, "node:path": { resolve }, "../core/agentHosts.js": registry,
     "../core/usageConsent.js": { hasUsageConsent: async () => consent, missingHostConsent: async () => consent ? [] : ["github-copilot"] },
@@ -45,11 +45,11 @@ test("native provider rechecks selection, consent, trust, platform and definitio
   copy.command = "untrusted-command";
   await assert.rejects(provider.resolveMcpServerDefinition(copy), /capability_provider_not_enabled/);
   for (const change of [() => selected = false, () => consent = false, () => enabled = false, () => disabled = true,
-    () => workspace.isTrusted = false, () => processStub.platform = "darwin"]) {
+    () => workspace.isTrusted = false, () => processStub.platform = "linux"]) {
     change();
     assert.equal((await provider.provideMcpServerDefinitions()).length, 0);
     await assert.rejects(provider.resolveMcpServerDefinition(definition), /capability_provider_not_enabled/);
-    selected = consent = enabled = workspace.isTrusted = true; disabled = false; processStub.platform = "win32";
+    selected = consent = enabled = workspace.isTrusted = true; disabled = false; processStub.platform = platform;
   }
   await exports.disableCopilotMcp(context, project);
   assert.equal((await provider.provideMcpServerDefinitions()).length, 0);

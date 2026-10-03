@@ -114,3 +114,10 @@ of the exact installer-targeted copy remains pending. Cached product metadata
 is a possible explanation, not a verified cause. Checksums and signature checks
 are not suppressed. The changed 2.6.36 AppKit UI,
 permission retry and local bridge require fresh native Mac acceptance.
+
+
+## Automatic bundled LibreOffice installation — 4 October 2026
+
+Starting with candidate 2.6.40, Mac setup installs the included LibreOffice renderer automatically under installation consent, without the obsolete install-or-skip dialog. Existing installations are reused. Integrity/signature checks and administrator permission remain required. A failed renderer install continues setup with the existing persistent PDF limitation warning; success clears it. The change requires building and notarizing a new native PKG on the signing Mac; the previously uploaded 2.6.39 PKG is unchanged.
+
+Verification for 2.6.40: nine native packaging/worker fixture tests passed; the full client gate passed 1,084 tests with five skips on retry. The first run hit a transient automatic DOCX source-file access failure; all ten isolated automatic-source tests passed before the successful repeat. Windows EXE compilation and macOS archive/shared VSIX verification passed. Native Mac signing/installation and publication remain pending; website PKG remains 2.6.39. Private logs: `.test-runtime/macos-libreoffice-2.6.40-*`.

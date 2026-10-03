@@ -76,7 +76,7 @@ export function distinctAssetHosts(hosts: readonly AgentHost[], field: "skillsDi
 
 export const copilotAgentHost = "github-copilot" as const satisfies AgentHost;
 export function hostAvailableOnPlatform(host: AgentHost, platform: string = process.platform): boolean {
-  return host !== copilotAgentHost || platform === "win32";
+  return host !== copilotAgentHost || platform === "win32" || platform === "darwin";
 }
 export function initialProviderIds(platform: string = process.platform): string[] {
   return platform === "win32" ? [agentHosts[copilotAgentHost].providerId] : [];

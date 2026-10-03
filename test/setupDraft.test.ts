@@ -40,5 +40,6 @@ test("automatic review requires an explicit target, first-run state and availabl
   assert.equal(canReviewPendingSetup(draft, resolve("other-folder"), true, catalog), false);
   assert.equal(canReviewPendingSetup(draft, project, false, catalog), false);
   assert.throws(() => canReviewPendingSetup(draft, project, true, []), /capability_setup_selection_unavailable/);
-  assert.throws(() => canReviewPendingSetup(draft, project, true, catalog, "darwin"), /capability_setup_selection_unavailable/);
+  assert.equal(canReviewPendingSetup(draft, project, true, catalog, "darwin"), true);
+  assert.throws(() => canReviewPendingSetup(draft, project, true, catalog, "linux"), /capability_setup_selection_unavailable/);
 });

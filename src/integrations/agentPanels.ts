@@ -17,3 +17,31 @@ export async function openAgentPanels(hosts: readonly AgentHost[], execute: (com
   }
   return opened;
 }
+
+/** Hide only Copilot's view, preserving the sidebar and every external agent.
+ * removeView is idempotent; toggleVisibility would reveal an already hidden view.
+ * Materialize the container first because VS Code's removeView operates only on
+ * a visible view. Callers subsequently open their selected agents.
+ */
+export async function hideUnselectedCopilotChat(hosts: readonly AgentHost[], commands: readonly string[], execute: (command: string, ...args: unknown[]) => PromiseLike<unknown>): Promise<boolean> {
+  if (!hosts.length || hosts.includes(copilotAgentHost)) return false;
+  const remove = "workbench.panel.chat.view.copilot.removeView";
+  if (!commands.includes(remove) || !commands.includes(agentPanelCommands[copilotAgentHost])) return false;
+  try {
+    await execute(agentPanelCommands[copilotAgentHost]);
+    await execute(remove);
+    return true;
+  } catch { return false; }
+}
+
+export const chatVisibilitySelectionKey = "editorlm.chatVisibilitySelection.v1";
+/** Apply once per saved selection; startup must preserve the user's later layout. */
+export async function syncCopilotChatVisibility(hosts: readonly AgentHost[], commands: readonly string[], execute: (command: string, ...args: unknown[]) => PromiseLike<unknown>, previous: string | undefined, record: (selection: string) => PromiseLike<void>): Promise<boolean> {
+  if (!hosts.length) return false;
+  const selection = JSON.stringify([...new Set(hosts)].sort());
+  if (selection === previous) return false;
+  if (hosts.includes(copilotAgentHost)) { await record(selection); return false; }
+  const hidden = await hideUnselectedCopilotChat(hosts, commands, execute);
+  if (hidden) await record(selection);
+  return hidden;
+}

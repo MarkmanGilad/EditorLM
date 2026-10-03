@@ -55,6 +55,14 @@ class MemoryStore:
         self.rates[identifier] = (count + 1, expiry)
         return count + 1 <= limit
 
+    def rate_status(self, identifier):
+        return self.rate_read(identifier)
+
+    def rate_read(self, identifier, *, lock=False):
+        import math
+        count, expiry = self.rates.get(identifier, (0, 0))
+        return (count, math.ceil(expiry-self.clock())) if expiry > self.clock() else (0, 0)
+
 
 class FakeProvider:
     def __init__(self):

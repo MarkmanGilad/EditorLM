@@ -11,6 +11,7 @@ from auth_provider import AuthSession, pkce_challenge
 from browser_routes import SESSION_COOKIE
 from browser_sessions import BrowserSessions
 from desktop_routes import CONNECT_COOKIE
+from desktop_signin import DesktopSignIn, DesktopFault
 from email_signin import EmailSignIn
 from secret_records import record_id
 from test_auth import MemoryStore
@@ -188,6 +189,59 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(response.headers["location"].startswith("vscode://"))
         self.assertEqual(len(self.trials.activations), 1)
         self.assertEqual(self.provider.issued, 1)
+
+    def expire_connection(self):
+        cookie = self.client.cookies.get(CONNECT_COOKIE)
+        with self.store.transaction() as tx:
+            tx.delete("desktop_candidate", record_id(cookie))
+
+    def test_stale_connection_does_not_block_website_confirmation_or_session(self):
+        fields = self.email_confirmation()
+        self.expire_connection()
+        page = self.client.get("/auth/website")
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn('name="connect"', page.text)
+        self.assertIsNone(self.client.cookies.get(CONNECT_COOKIE))
+        response = self.client.post("/auth/website/finish", headers={"origin": self.origin}, data={"csrf": fields["csrf"]})
+        self.assertEqual(response.headers["location"], "/register/trial")
+        self.assertTrue(self.client.cookies.get(SESSION_COOKIE))
+
+    def test_connection_expiring_after_confirmation_page_keeps_browser_signed_in(self):
+        fields = self.email_confirmation()
+        self.expire_connection()
+        response = self.client.post("/auth/website/finish", headers={"origin": self.origin}, data=fields)
+        self.assertEqual(response.status_code, 303)
+        self.assertTrue(self.client.cookies.get(SESSION_COOKIE))
+        self.assertIsNone(self.client.cookies.get(CONNECT_COOKIE))
+
+    def test_handoff_failure_after_email_confirmation_keeps_browser_session(self):
+        fields = self.email_confirmation()
+        with patch.object(DesktopSignIn, "confirm", side_effect=DesktopFault()):
+            response = self.client.post("/auth/website/finish", headers={"origin": self.origin}, data=fields)
+        self.assertEqual(response.headers["location"], "/register/trial")
+        self.assertTrue(self.client.cookies.get(SESSION_COOKIE))
+        self.assertIsNone(self.client.cookies.get(CONNECT_COOKIE))
+        self.assertEqual(self.provider.issued, 1)  # Browser only, no desktop redeem.
+
+    def test_handoff_failure_after_trial_activation_preserves_success(self):
+        self.trials.existing = False
+        self.signed_browser(); self.bind()
+        page = self.client.get("/register/trial")
+        fields = {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "connect", "review_id")}
+        fields.update(selection="default", consent="yes")
+        with patch.object(DesktopSignIn, "confirm", side_effect=DesktopFault()):
+            response = self.client.post("/register/trial", headers={"origin": self.origin}, data=fields)
+        self.assertEqual(response.headers["location"], "/register/trial")
+        self.assertEqual(len(self.trials.activations), 1)
+        self.assertIsNone(self.client.cookies.get(CONNECT_COOKIE))
+        self.assertIn("Your account is ready", self.client.get("/register/trial").text)
+
+    def test_hebrew_combined_confirmation_has_no_english_connection_text(self):
+        fields = self.email_confirmation()
+        with patch.object(WebsiteSignIn, "view", return_value={"phase": "confirm", "email": "owner@example.invalid", "csrf": fields["csrf"], "locale": "he"}):
+            page = self.client.get("/auth/website")
+        self.assertIn("חיבור חשבון זה", page.text)
+        self.assertNotIn("Connect this account", page.text)
 
     def test_closed_cutover_and_refresh_error_contract(self):
         self.policy["web_trial_mode"] = False
