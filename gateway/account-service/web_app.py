@@ -162,7 +162,10 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     register_browser_routes(app, handoff, sessions, web_origin, page)
     register_account_routes(app, sessions, gateway, web_origin, page)
     register_admin_routes(app, sessions, gateway, web_origin, page)
-    register_plan_admin_routes(app, sessions, gateway, web_origin, page)
+    launch_options = website_options or {}
+    launch_legal = launch_options.get("legal") if (trials is not None and getattr(trials, "identity", None)
+                                                    and launch_options.get("site_key")) else None
+    register_plan_admin_routes(app, sessions, gateway, web_origin, page, launch_legal=launch_legal)
     register_offer_admin_routes(app, sessions, gateway, page)
     register_access_request_routes(app, sessions, gateway, web_origin, page)
     register_closure_routes(app, sessions, gateway, web_origin, page)
