@@ -420,9 +420,9 @@ initialize_editorlm_activation_request() {
 wait_for_editorlm_activation() {
   local deadline
   echo "Waiting for the installed EditorLM extension in the open window..."
-  printf '\033[1;34mACTION REQUIRED: In VS Code, click Restricted Mode, choose Trust, and confirm.\033[0m\n'
+  printf '\033[1;34mACTION REQUIRED: Continue in the EditorLM setup window in VS Code. Approve Trust if requested. Keep this installer open; activation can wait up to 60 minutes.\033[0m\n'
   /usr/bin/open -a "Visual Studio Code" || true
-  deadline=$((SECONDS + 600))
+  deadline=$((SECONDS + 3600))
   while (( SECONDS < deadline )); do
     if [[ -f "$ACTIVATION_RECEIPT_PATH" ]] && "$RUNTIME_PYTHON" -c \
       'import json,sys; data=json.load(open(sys.argv[1], encoding="utf-8")); raise SystemExit(0 if data == {"schemaVersion": 1, "nonce": sys.argv[2], "activated": True} else 1)' \
@@ -435,7 +435,7 @@ wait_for_editorlm_activation() {
     sleep 0.2
   done
 
-  echo "The EditorLM extension did not confirm activation in the open window within 10 minutes. If VS Code shows Restricted Mode, click it and approve Trust before retrying."
+  echo "The EditorLM extension did not confirm activation in the open window within 60 minutes. EditorLM was installed. Continue in its setup window in VS Code and check the installation log."
   return 1
 }
 
@@ -690,7 +690,7 @@ for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-pri
 done
 
 echo "Step 12 of 12: Opening EditorLM and waiting for approval"
-echo "EDITORLM_WAITING:Continue in VS Code and approve workspace Trust if requested."
+echo "EDITORLM_WAITING:Continue in the EditorLM setup window in VS Code. Approve Trust if requested. Keep this installer open; activation can wait up to 60 minutes."
 CURRENT_STEP="Opening EditorLM"
 set_welcome_content 4
 if [[ $PROFILE_EXISTED -eq 1 ]]; then

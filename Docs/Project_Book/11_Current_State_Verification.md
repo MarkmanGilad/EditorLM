@@ -18,6 +18,12 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
+### Installer activation wait correction — 2026-10-03, local source
+
+The owner's clean Hyper-V run of 2.6.36 installed its components but failed the activation-receipt wait after exactly ten minutes. The owner subsequently reported an active EditorLM connection in the running app. This confirms usable startup by user report, not successful installer completion or source-processing acceptance. Both installer workers now wait up to one hour; request validity covers that interval plus five minutes for launch. The Windows wizard explicitly directs continuation in VS Code and yields focus during setup. Identity-bound receipts and native Trust checks remain enforced.
+
+TypeScript compilation and 116 installer/workflow tests passed; after adding the final virtual-clock regression, all 12 activation/progress tests passed again. These checks cover acceptance after a simulated 40-minute delay, a genuine 60-minute timeout with cleanup and no false success, request expiry, and the user-action progress signal. New native Windows/macOS installation and packaging remain pending; the published 2.6.36 artifacts have not changed.
+
 ### Local billing development checkpoint — 2026-10-02
 
 Hebrew browser signup and trial transfer also passed against real local Auth, SMTP, HTTP and PostgreSQL. The browser requested a test email, opened its link in the initiating browser, confirmed sign-in, rejected activation without consent and activated one 500,000-token trial after consent. A medical invitation was then prepared; cancellation preserved the original plan and confirmation changed only the plan, preserving assignment identity, start/end dates and credit with no second grant. The 25 standard Auth checks plus the interactive browser check passed (26 in this run). Only the human-verification widget/verdict was replaced locally; no live Turnstile, external email or real-account legal acceptance occurred. The private comparison is in `.test-runtime/billing-signup-browser-result.json`; the temporary database was removed.
