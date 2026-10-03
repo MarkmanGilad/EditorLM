@@ -115,7 +115,10 @@ class WebTests(unittest.TestCase):
 
     def test_english_landing_page_download_link_and_branded_pages(self):
         from landing_routes import DEFAULT_DOWNLOAD_URL, download_url
-        landing = self.client.get("/")
+        app_home = self.client.get("/")
+        self.assertEqual(app_home.status_code, 308)
+        self.assertEqual(app_home.headers["location"], "https://editorlm.com/")
+        landing = self.client.get("https://editorlm.com/")
         self.assertEqual(landing.status_code, 200)
         self.assertIn('<html lang="en" dir="ltr">', landing.text)
         self.assertIn('class="logo-mark"', landing.text)
