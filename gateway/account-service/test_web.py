@@ -114,7 +114,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.client.post("/auth/complete/open", data={"csrf": "unknown"}).status_code, 403)
 
     def test_english_landing_page_download_link_and_branded_pages(self):
-        from landing_routes import DEFAULT_DOWNLOAD_URL, download_url
+        from landing_routes import DEFAULT_DOWNLOAD_URLS, download_url
         app_home = self.client.get("/")
         self.assertEqual(app_home.status_code, 308)
         self.assertEqual(app_home.headers["location"], "https://editorlm.com/")
@@ -123,7 +123,8 @@ class WebTests(unittest.TestCase):
         self.assertIn('<html lang="en" dir="ltr">', landing.text)
         self.assertIn('class="logo-mark"', landing.text)
         self.assertNotIn("{{logo}}", landing.text)
-        self.assertIn('href="/download"', landing.text)
+        self.assertIn('href="/download?platform=windows"', landing.text)
+        self.assertIn('href="/download?platform=macos"', landing.text)
         self.assertIn('href="https://app.editorlm.com/sign-in"', landing.text)
         self.assertIn('href="https://app.editorlm.com/account"', landing.text)
         public_site = self.client.get("https://editorlm.com/")
@@ -135,12 +136,15 @@ class WebTests(unittest.TestCase):
         self.assertIn("default-src 'none'", landing.headers["content-security-policy"])
         self.assertEqual(self.client.get("/he").status_code, 404)
         self.assertEqual(self.client.get("/assets/landing.css").headers["content-type"], "text/css; charset=utf-8")
-        download = self.client.get("/download")
-        self.assertEqual((download.status_code, download.headers["location"]), (302, DEFAULT_DOWNLOAD_URL))
-        self.assertEqual(download_url({"EDITORLM_DOWNLOAD_URL": "https://downloads.example/editorlm"}), "https://downloads.example/editorlm")
-        for invalid in ("http://downloads.example", "javascript:alert(1)", "https://user:pass@downloads.example"):
+        for platform, target in DEFAULT_DOWNLOAD_URLS.items():
+            download = self.client.get("/download", params={"platform": platform})
+            self.assertEqual((download.status_code, download.headers["location"]), (302, target))
+            self.assertEqual(download.headers["cache-control"], "no-store")
+        self.assertEqual(self.client.get("/download?platform=linux").status_code, 400)
+        self.assertEqual(download_url("macos", {"EDITORLM_DOWNLOAD_MACOS_URL": "https://downloads.example/EditorLM.pkg"}), "https://downloads.example/EditorLM.pkg")
+        for invalid in ("http://downloads.example/file.exe", "javascript:alert(1)", "https://user:pass@downloads.example/file.exe", "https://github.com/example/releases", "https://downloads.example/file.zip"):
             with self.assertRaises(RuntimeError):
-                download_url({"EDITORLM_DOWNLOAD_URL": invalid})
+                download_url("windows", {"EDITORLM_DOWNLOAD_WINDOWS_URL": invalid})
         self.start("he")
         self.client.get("/auth/complete", params={"state": self.state, "code": "test-provider-code"})
         view = self.client.get("/auth/complete/view")
