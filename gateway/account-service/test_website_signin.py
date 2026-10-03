@@ -184,6 +184,24 @@ class WebsiteTests(unittest.TestCase):
         self.assertEqual(self.plan_post("/account/change-plan/confirm", fields).status_code, 303)
         self.assertEqual(len(self.trials.transfers), 1)
 
+    def test_plan_change_uses_database_allowed_purpose_and_isolated_key(self):
+        self.plan_form()
+        self.trials.transfer_offer = {**OFFER, "selection": "group"}
+        original_put = self.store.put
+        def checked_put(purpose, *args, **kwargs):
+            self.assertIn(purpose, {"email_signin", "email_view", "desktop_handoff", "browser_flow",
+                "browser_candidate", "browser_session", "mfa_setup", "website_signin", "website_trial",
+                "desktop_signin", "desktop_candidate"})
+            return original_put(purpose, *args, **kwargs)
+        with patch.object(self.store, "put", side_effect=checked_put):
+            review = self.plan_review()
+            self.assertEqual(review.status_code, 200)
+            approval = self.plan_post("/account/change-plan/confirm", self.plan_approval(review))
+            self.assertEqual(approval.status_code, 303)
+        keys = [key for purpose, key in self.store.records if purpose == "website_trial"]
+        self.assertIn(record_id("plan-change:" + self.client.cookies.get(SESSION_COOKIE)), keys)
+        self.assertNotIn(record_id(self.client.cookies.get(SESSION_COOKIE)), keys)
+
     def test_plan_change_rejects_unauthenticated_csrf_and_foreign_origin(self):
         self.assertEqual(self.client.get("/account/change-plan").status_code, 401)
         self.plan_form()
