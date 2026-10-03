@@ -4,6 +4,7 @@ import html
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from brand import logo
@@ -29,7 +30,9 @@ def register_landing_routes(app, account_origin, environ=os.environ):
         content = content.replace(f'href="{route}"', f'href="{html.escape(account_origin + route, quote=True)}"')
 
     @app.get("/", include_in_schema=False)
-    def landing():
+    def landing(request: Request):
+        if request.url.hostname == "app.editorlm.com":
+            return RedirectResponse("https://editorlm.com/", 308)
         return HTMLResponse(content)
 
     @app.get("/download", include_in_schema=False)
