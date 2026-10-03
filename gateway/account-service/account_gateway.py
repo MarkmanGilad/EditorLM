@@ -29,6 +29,10 @@ PLAN_ACTIONS = {
     "revoke_offer": ("admin_revoke_editorlm_trial_offer", {"kind", "id", "expected_revision"}),
     "close_request": ("admin_close_editorlm_trial_request", {"request_id"}),
 }
+USER_FILTERS = ("all", "low_balance", "trial_ending", "never_used", "inactive", "expired", "suspended", "pending", "administrators")
+USER_SORTS = ("created", "last_used", "used", "available", "trial_end")
+USER_SUMMARY = ("registered", "registered_7d", "trial_started", "used_once", "active_7d", "trials_ending_7d",
+                "pending_requests", "month_tokens", "month_cost_microusd")
 PLAN_RPCS = {entry[0] for entry in PLAN_ACTIONS.values()} | {"admin_get_editorlm_plans", "admin_get_editorlm_plan_operation", "admin_get_editorlm_trial_offers", "admin_get_editorlm_trial_requests"}
 
 
@@ -72,7 +76,8 @@ class AccountGateway:
     def _rpc(self, name, token, body):
         if name not in {"get_editorlm_account_overview", "get_current_editorlm_billing_v2", "get_current_editorlm_plan", "get_editorlm_credit_history", "get_editorlm_usage_history", "request_editorlm_credit", "request_editorlm_trial_access", "get_current_editorlm_trial_request",
                         "get_editorlm_admin_context", "admin_lookup_editorlm_account", "admin_adjust_editorlm_credit",
-                        "admin_set_editorlm_account_access", "request_editorlm_account_closure", "admin_record_editorlm_auth_cleanup"} | PLAN_RPCS:
+                        "admin_set_editorlm_account_access", "request_editorlm_account_closure", "admin_record_editorlm_auth_cleanup",
+                        "admin_list_editorlm_accounts", "admin_get_editorlm_user_summary"} | PLAN_RPCS:
             raise AccountFault("request_not_allowed")
         try:
             with self.client.stream("POST", f"{self.origin}/rpc/{name}", json=body,
@@ -89,7 +94,7 @@ class AccountGateway:
                 values = json.loads(content)
                 if response.status_code != 200:
                     allowed = {"account_not_found", "account_configuration_invalid", "account_inactive", "action_conflict",
-                               "admin_required", "admin_mfa_required", "invalid_admin_action", "invalid_account_lookup",
+                               "admin_required", "admin_mfa_required", "invalid_admin_action", "invalid_account_lookup", "invalid_account_list",
                                "account_closed", "account_closing", "account_unverified", "insufficient_available_credit",
                                "invalid_credit_operation", "credit_operation_conflict", "credit_cancellation_confirmation_required",
                                "closure_balance_changed", "deletion_confirmation_required", "user_closure_required", "auth_cleanup_pending",
@@ -449,6 +454,59 @@ class AccountGateway:
         return {**numbers, "id": identifier(result.get("id")), "email": email, "status": result["status"],
                 "skills_enabled": result["skills_enabled"], "closure_requested": result["closure_requested"],
                 "auth_cleanup_pending": result["auth_cleanup_pending"]}
+
+    def admin_users(self, token, *, filter="all", threshold=None, days=None, track_id=None, search=None,
+                    include_deleted=False, sort="created", offset=0, limit=50):
+        if (filter not in USER_FILTERS or sort not in USER_SORTS or type(include_deleted) is not bool
+                or type(offset) is not int or not 0 <= offset <= 1000000 or type(limit) is not int or not 1 <= limit <= 100
+                or (filter == "low_balance") != (threshold is not None) or (filter in {"trial_ending", "inactive"}) != (days is not None)
+                or threshold is not None and (type(threshold) is not int or not 0 <= threshold <= 1000000000000)
+                or days is not None and (type(days) is not int or not 1 <= days <= 3650)
+                or search is not None and (not isinstance(search, str) or not 1 <= len(search.strip()) <= 320)):
+            raise AccountFault("invalid_account_list")
+        result = self._rpc("admin_list_editorlm_accounts", token, {
+            "p_filter": filter, "p_threshold": threshold, "p_days": days, "p_track_id": identifier(track_id) if track_id else None,
+            "p_search": search.strip() if search else None, "p_include_deleted": include_deleted, "p_sort": sort,
+            "p_offset": offset, "p_limit": limit})
+        if (not isinstance(result, dict) or not isinstance(result.get("rows"), list) or len(result["rows"]) > limit
+                or result.get("offset") != offset or result.get("limit") != limit):
+            raise AccountFault("account_response_invalid")
+        total = integer(result.get("total"))
+        if result["rows"] and offset + len(result["rows"]) > total:
+            raise AccountFault("account_response_invalid")
+        rows = []
+        for row in result["rows"]:
+            if not isinstance(row, dict) or row.get("status") not in {"invited", "active", "suspended", "closing", "deleted"}:
+                raise AccountFault("account_response_invalid")
+            email = row.get("email")
+            if email is not None and (not isinstance(email, str) or len(email) > 320):
+                raise AccountFault("account_response_invalid")
+            if any(type(row.get(key)) is not bool for key in ("administrator", "pending_request")):
+                raise AccountFault("account_response_invalid")
+            available = row.get("available_tokens")
+            if type(available) is not int or abs(available) > 9223372036854775807:
+                raise AccountFault("account_response_invalid")
+            plan = None
+            if row.get("plan_name") is not None:
+                if (not isinstance(row["plan_name"], str) or not isinstance(row.get("track_name"), str)
+                        or row.get("plan_kind") not in {"trial", "personal", "company"}
+                        or row.get("plan_status") not in {"active", "expired", "revoked", "scheduled"}):
+                    raise AccountFault("account_response_invalid")
+                plan = {"name": row["plan_name"], "kind": row["plan_kind"], "track_id": identifier(row.get("track_id")),
+                        "track_name": row["track_name"], "ends_at": timestamp(row.get("plan_ends_at")), "status": row["plan_status"]}
+            rows.append({"id": identifier(row.get("id")), "email": email, "status": row["status"],
+                         "created_at": timestamp(row.get("created_at")), "administrator": row["administrator"],
+                         "available_tokens": available, "pending_request": row["pending_request"], "plan": plan,
+                         "last_used_at": timestamp(row["last_used_at"]) if row.get("last_used_at") is not None else None,
+                         **{key: integer(row.get(key)) for key in ("used_tokens", "reserved_tokens", "used_7d", "cost_microusd")}})
+        return {"total": total, "offset": offset, "limit": limit, "rows": rows}
+
+    def admin_user_summary(self, token):
+        result = self._rpc("admin_get_editorlm_user_summary", token, {})
+        if not isinstance(result, dict):
+            raise AccountFault("account_response_invalid")
+        summary = {key: integer(result.get(key)) for key in USER_SUMMARY}
+        return {**summary, "month_start": timestamp(result.get("month_start")), "as_of": timestamp(result.get("as_of"))}
 
     def admin_action(self, token, target, action_id, action, reason, amount=0, confirmation=""):
         target, action_id = identifier(target), identifier(action_id)

@@ -203,3 +203,69 @@ test("initialized panel exposes languages and add-ons without changing agent wor
   const setup = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
   assert.match(setup, /\["completed", "cancelled"\].includes\(previous.state\)\) operationId = undefined/);
 });
+
+test("Account page offers the administrator dashboard only to administrator accounts", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async openAccountMenu()");
+  const end = source.indexOf("resolveWebviewView(", start);
+  for (const status of ["administrator", "active", undefined]) {
+    const commands: string[] = [], rendered: boolean[] = [], pages: any[] = [];
+    const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+      interfaceLocale_js_1: interfaceLocale,
+      accountPage_js_1: { accountPageHtml: (_: string, __: boolean, administrator: boolean) => { rendered.push(administrator); return "account page"; } },
+      usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
+      vscode: {
+        ViewColumn: { Active: 1 },
+        window: { createWebviewPanel: () => {
+          const page: any = { webview: { html: "", onDidReceiveMessage: (cb: any) => { page.receive = cb; }, postMessage: () => {} },
+            reveal: () => {}, onDidDispose: (cb: any) => { page.dispose = cb; } };
+          pages.push(page); return page;
+        } },
+        commands: { executeCommand: async (id: string) => { commands.push(id); } },
+      },
+    });
+    const provider = { accountPage: undefined, interfaceLocale: () => "en", refresh: () => {},
+      accountService: { getSignedInEmail: async () => "admin@example.com", onDidChangeAccount: () => ({ dispose() {} }),
+        getDisplayState: async () => status === undefined ? Promise.reject(Error("unavailable")) : ({ state: "active", stale: false, snapshot: { planStatus: status } }) } };
+    await open.call(provider);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(rendered.at(-1), status === "administrator");
+    await pages[0].receive({ command: "admin-dashboard" });
+    assert.deepEqual(commands, status === "administrator" ? ["editorlm.adminDashboard"] : []);
+    pages[0].dispose();
+  }
+});
+
+test("Account page discards stale administrator replies and applies role changes after a pending action", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async openAccountMenu()"), end = source.indexOf("resolveWebviewView(", start);
+  const replies: Array<(value: unknown) => void> = [], rendered: boolean[] = [];
+  let changed!: () => void, receive!: (message: unknown) => Promise<void>, dispose!: () => void, finish!: () => void;
+  const page = { webview: { html: "", postMessage() {}, onDidReceiveMessage: (callback: typeof receive) => { receive = callback; } },
+    onDidDispose: (callback: () => void) => { dispose = callback; }, reveal() {} };
+  const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+    interfaceLocale_js_1: interfaceLocale,
+    accountPage_js_1: { accountPageHtml: (_locale: string, _busy: boolean, admin: boolean) => { rendered.push(admin); return "fixture"; } },
+    usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
+    vscode: { ViewColumn: { Active: 1 }, window: { createWebviewPanel: () => page },
+      commands: { executeCommand: () => new Promise<void>(resolve => { finish = resolve; }) } },
+  });
+  const provider = { accountPage: undefined, interfaceLocale: () => "en",
+    accountService: { getSignedInEmail: async () => "fixture@example.invalid",
+      getDisplayState: () => new Promise(resolve => replies.push(resolve)),
+      onDidChangeAccount: (callback: () => void) => { changed = callback; return { dispose() {} }; } } };
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+  await open.call(provider);
+  try {
+    replies[0]({ snapshot: { planStatus: "administrator" } }); await flush();
+    assert.equal(rendered.at(-1), true);
+    const pending = receive({ command: "my-account" });
+    changed(); replies[1]({ snapshot: { planStatus: "active" } }); await flush();
+    finish(); await pending;
+    assert.equal(rendered.at(-1), false, "Role change during an action must not be dropped");
+    changed(); changed();
+    replies[3]({ snapshot: { planStatus: "active" } }); await flush();
+    replies[2]({ snapshot: { planStatus: "administrator" } }); await flush();
+    assert.equal(rendered.at(-1), false, "Older account reply must not restore administrator UI");
+  } finally { dispose(); }
+});

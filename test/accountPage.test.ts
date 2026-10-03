@@ -77,3 +77,13 @@ test("changing language during an account action keeps the new document busy unt
     button.onclick(); assert.equal(messages.at(-1).command, "my-account");
   }
 });
+
+test("administrator dashboard action appears only for administrator accounts", () => {
+  for (const locale of ["en", "he"]) {
+    assert.doesNotMatch(accountPageHtml(locale), /data-action="admin-dashboard"/);
+    const html = accountPageHtml(locale, false, true);
+    assert.match(html, /data-action="admin-dashboard"/);
+    assert.ok(html.includes(locale === "he" ? "לוח בקרה למנהל" : "Administrator dashboard"));
+    assert.match(accountPageHtml(locale, true, true), /data-action="admin-dashboard" disabled/);
+  }
+});

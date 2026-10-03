@@ -109,6 +109,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
 
     def catalog_view(context, data, edit_track=None, edit_plan=None):
         body = '<p><a href="/admin">' + text(context, "Account administration", "ניהול חשבונות") + '</a></p>'
+        body += '<p><a href="/admin/users">' + text(context, "All users, balances and usage", "כל המשתמשים, יתרות ושימוש") + '</a></p>'
         body += '<p><a href="/admin/offers">' + text(context, "Invitations and group codes", "הזמנות וקודי קבוצה") + '</a></p>'
         body += '<p><a href="/admin/requests">' + text(context, "Trial access requests", "בקשות גישה לניסיון") + '</a></p>'
         body += '<h2>' + text(context, "Tracks", "מסלולים") + '</h2><ul>'

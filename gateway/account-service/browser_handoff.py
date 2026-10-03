@@ -10,6 +10,9 @@ from auth_provider import AuthFault, pkce_challenge
 from browser_sessions import BrowserFault, BrowserSessions, valid_cookie
 from secret_records import opaque_token, record_id
 
+# The administrator browser link opens the user dashboard; the website still enforces role and MFA.
+LANDING = {"account": "/account", "admin": "/admin/users"}
+
 
 class BrowserHandoff:
     def __init__(self, store, provider, sessions: BrowserSessions, web_origin: str, *, clock=time.time):
@@ -69,7 +72,7 @@ class BrowserHandoff:
                 current["locale"] = flow["locale"]
                 tx.put("browser_session", record_id(existing_cookie), current, None, account_id=flow["user_id"])
                 tx.delete("browser_flow", record_id(state))
-                return {"existing": True, "target": "/" + flow["target"]}
+                return {"existing": True, "target": LANDING[flow["target"]]}
             cookie, code = opaque_token(), opaque_token()
             expires = self.clock() + 60
             candidate = {"state": state, "csrf": opaque_token(), "number": f"{secrets.randbelow(1000000):06d}",
@@ -155,4 +158,4 @@ class BrowserHandoff:
             new_cookie = opaque_token()
             tx.put("browser_session", record_id(new_cookie), session, None, account_id=session["user_id"], replace=False)
             tx.delete("browser_candidate", record_id(cookie))
-            return {"cookie": new_cookie, "target": "/" + candidate["target"]}
+            return {"cookie": new_cookie, "target": LANDING[candidate["target"]]}

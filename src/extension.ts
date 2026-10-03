@@ -169,18 +169,24 @@ export function activate(context: vscode.ExtensionContext): void {
   }));
   context.subscriptions.push(accountService, accountService.onDidChangeAccount(() => provider.refresh()));
   const installerActivationPromise = handlePendingInstallerActivation(accountService, provider, mcpRegistrationPromise, context);
-  context.subscriptions.push(vscode.commands.registerCommand("editorlm.myAccount", async () => {
+  const openAccountWebsite = async (target: "account" | "admin") => {
     const locale = getInterfaceLocale();
     try {
       const url = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
         title: locale === "he" ? "מתחבר ל־EditorLM. הפעולה עשויה להימשך כדקה." : "Connecting to EditorLM. This may take a minute." },
-        () => accountService.startBrowserLink("account", locale));
+        () => accountService.startBrowserLink(target, locale));
       if (!await vscode.env.openExternal(vscode.Uri.parse(url))) throw Error("browser_not_opened");
     } catch {
-      void vscode.window.showErrorMessage(locale === "he" ? "לא ניתן לפתוח את החשבון כרגע. בדוק שהתחברת ונסה שוב."
-        : "Your account could not open. Check that you’re signed in, then try My Account again.");
+      void vscode.window.showErrorMessage(target === "admin"
+        ? (locale === "he" ? "לא ניתן לפתוח את לוח הבקרה כרגע. בדוק שהתחברת בחשבון מנהל ונסה שוב."
+          : "The administrator dashboard could not open. Check that you’re signed in with an administrator account, then try again.")
+        : (locale === "he" ? "לא ניתן לפתוח את החשבון כרגע. בדוק שהתחברת ונסה שוב."
+          : "Your account could not open. Check that you’re signed in, then try My Account again."));
     }
-  }));
+  };
+  context.subscriptions.push(vscode.commands.registerCommand("editorlm.myAccount", () => openAccountWebsite("account")));
+  // Shown only for administrator accounts; the website still enforces the role and MFA.
+  context.subscriptions.push(vscode.commands.registerCommand("editorlm.adminDashboard", () => openAccountWebsite("admin")));
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
       if (uri.path === "/open-pdf") {
@@ -925,6 +931,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.accountPage = page;
     let busy = false, disposed = false;
     let renderedActionPending = false;
+    let renderedAdministrator = false, administratorRevision = 0;
     let emailRevision = 0;
     const updateEmail = async () => {
       const revision = ++emailRevision;
@@ -934,16 +941,29 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const accountChanges = this.accountService.onDidChangeAccount(() => {
       void page.webview.postMessage({ type: "account-email" });
       void updateEmail();
+      void updateAdministrator();
     });
     const renderAccountPage = () => {
       const locale = this.interfaceLocale();
       emailRevision++; // Ignore replies targeting the previous language document.
       page.title = locale === "he" ? "EditorLM · חשבון" : "EditorLM · Account";
       renderedActionPending = busy;
-      page.webview.html = accountPageHtml(locale, busy);
+      renderedAdministrator = administrator;
+      page.webview.html = accountPageHtml(locale, busy, administrator);
+    };
+    let administrator = false;
+    const updateAdministrator = async () => {
+      const revision = ++administratorRevision;
+      let value = false; // Unknown status never offers the administrator action.
+      try { value = (await this.accountService.getDisplayState()).snapshot?.planStatus === "administrator"; } catch { value = false; }
+      if (!disposed && revision === administratorRevision && value !== administrator) {
+        administrator = value;
+        if (!busy) renderAccountPage();
+      }
     };
     const languageChanges = onInterfaceLocaleChanged(renderAccountPage);
     renderAccountPage();
+    void updateAdministrator();
     const usage = attachAccountUsage(page, getUsageWorkspaceRoot);
     page.onDidDispose(() => { disposed = true; languageChanges.dispose(); usage.dispose(); accountChanges.dispose(); if (this.accountPage === page) this.accountPage = undefined; });
     page.webview.onDidReceiveMessage(async message => {
@@ -953,16 +973,19 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         await updateEmail(); return;
       }
       if (message?.command === "close") { page.dispose(); return; }
-      if (disposed || busy || !["my-account", "refresh-account", "sign-out"].includes(message?.command)) return;
+      if (disposed || busy || !["my-account", "refresh-account", "sign-out", "admin-dashboard"].includes(message?.command)) return;
+      if (message.command === "admin-dashboard" && !administrator) return;
       busy = true;
       let error: string | undefined;
       try {
         if (message.command === "my-account") await vscode.commands.executeCommand("editorlm.myAccount");
+        else if (message.command === "admin-dashboard") await vscode.commands.executeCommand("editorlm.adminDashboard");
         else if (message.command === "sign-out") await vscode.commands.executeCommand("editorlm.signOut");
         else this.refresh();
       } catch { error = this.interfaceLocale() === "he" ? "לא ניתן להשלים את הפעולה בחשבון. נסה שוב." : "EditorLM could not complete the account action. Please try again."; }
       finally {
         busy = false;
+        if (!disposed && renderedAdministrator !== administrator) renderAccountPage();
         if (!disposed) void page.webview.postMessage({ type: "action-finished", error });
       }
     });
