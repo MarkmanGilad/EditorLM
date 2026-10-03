@@ -297,7 +297,7 @@ export class EditorLmAccountService {
     const configuration = requireGatewayConfiguration();
     const requestSequence = ++this.statusRequestSequence;
     const startedAt = Date.now();
-    const response = await fetch(`${configuration.url}/rest/v1/rpc/get_current_editorlm_billing`, {
+    const response = await fetch(`${configuration.url}/rest/v1/rpc/get_current_editorlm_billing_v2`, {
       method: "POST", ...transportOptions(),
       headers: {
         apikey: configuration.publishableKey,

@@ -10,7 +10,7 @@ function Set-InstallerStep {
 
 # Shared by the worker and its read-only progress supervisor. ASCII for PS 5.1.
 function Publish-InstallerStatus {
-  param([string]$Message, [string]$DownloadPath = '', [string]$ActivityPath = '', [switch]$Waiting, [ValidateSet('', 'close-vscode', 'trust')][string]$WaitingReason = '', [long]$WindowHandle = 0, [long]$DownloadTotalBytes = -1, [string]$InstallDirectory = '')
+  param([string]$Message, [string]$DownloadPath = '', [string]$ActivityPath = '', [switch]$Waiting, [ValidateSet('', 'close-vscode', 'trust', 'setup')][string]$WaitingReason = '', [long]$WindowHandle = 0, [long]$DownloadTotalBytes = -1, [string]$InstallDirectory = '')
   if ($WaitingReason) { $Waiting = $true }
   Write-Host $Message
   if (-not $ProgressPath) { return }
@@ -72,6 +72,8 @@ function Get-InstallerProgressText {
     $warning = 'Save your work and close ALL VS Code windows. Setup will continue automatically.'
   } elseif ($Waiting -and $WaitingReason -eq 'trust') {
     $warning = 'In the EditorLM window: click Restricted Mode, choose Trust, and confirm. Setup will continue automatically.'
+  } elseif ($Waiting -and $WaitingReason -eq 'setup') {
+    $warning = 'Switch to the EditorLM setup window in VS Code and follow its instructions. Keep this installer open; setup will finish automatically.'
   } elseif ($Waiting) {
     $warning = 'Your action is needed. Follow the instruction above; keep this installer open.'
   }

@@ -69,7 +69,9 @@ def register_account_routes(app, sessions, gateway, origin, page):
         }
         content = f'<p><bdi>{html.escape(context.email)}</bdi></p>'
         assignment = billing["plan"]["assignment"]
-        if assignment:
+        if billing["plan"]["administrator_access"]:
+            content += '<section class="account-plan"><h2>' + text("Administrator account", "חשבון מנהל") + '</h2></section>'
+        elif assignment:
             statuses = {"active": text("Active", "בתוקף"), "expired": text("Expired", "הסתיימה"),
                         "scheduled": text("Scheduled", "טרם התחילה"), "revoked": text("Ended", "בוטלה")}
             end = datetime.fromisoformat(assignment["ends_at"].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -95,7 +97,8 @@ def register_account_routes(app, sessions, gateway, origin, page):
         updated = datetime.fromisoformat(overview["as_of"].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         content += '</dl><p class="small">' + text("Updated", "עודכן") + f' <bdi>{updated}</bdi></p>'
         if overview["status"] == "active":
-            content += '<p><a href="/account/access-request">' + text("Request trial access or an extension", "בקשת גישה לניסיון או הארכה") + '</a></p>'
+            if not billing["plan"]["administrator_access"]:
+                content += '<p><a href="/account/access-request">' + text("Request trial access or an extension", "בקשת גישה לניסיון או הארכה") + '</a></p>'
             if overview["credit_request_pending"]:
                 content += '<p role="status">' + text("Your request for more tokens is pending.", "בקשת התוספת ממתינה לטיפול.") + '</p>'
             else:

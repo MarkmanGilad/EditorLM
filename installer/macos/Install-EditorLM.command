@@ -22,6 +22,7 @@ LOG_ROOT="$HOME/Library/Logs/EditorLM"
 LOG_PATH="$LOG_ROOT/install-$EDITORLM_VERSION.log"
 TEMP_ROOT=""
 INSTALL_SUCCEEDED=0
+LIBREOFFICE_WARNING_PATH="$APP_SUPPORT_ROOT/state/libreoffice-unavailable.txt"
 WINDOW_OPENED=0
 CURRENT_STEP="Preparing your EditorLM workspace"
 VSCODE_APP=""
@@ -215,7 +216,10 @@ install_python_runtime() {
   "$RUNTIME_PYTHON" -c "import bs4, openpyxl, pypdf, pypdfium2, docx, pptx, xlrd; from PIL import Image; print('EditorLM private Python runtime verified.')"
 }
 
-install_libreoffice_renderer() {
+install_libreoffice_renderer() (
+  set -e
+  local mount_root=""
+  trap 'if [[ -n "$mount_root" && -d "$mount_root" ]]; then /usr/bin/hdiutil detach "$mount_root" >/dev/null 2>&1 || true; fi' EXIT
   local architecture download_url expected_hash disk_image mount_root source_app actual_hash
   if [[ -x "$LIBREOFFICE_APP/Contents/MacOS/soffice" ]]; then
     echo "EditorLM PDF renderer verified."
@@ -223,16 +227,16 @@ install_libreoffice_renderer() {
   fi
   architecture="$(/usr/bin/uname -m)"
   if [[ "$architecture" == "arm64" ]]; then
-    download_url="https://download.documentfoundation.org/libreoffice/stable/$LIBREOFFICE_VERSION/mac/aarch64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_aarch64.dmg"
+    download_url="https://downloadarchive.documentfoundation.org/libreoffice/stable/$LIBREOFFICE_VERSION/mac/aarch64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_aarch64.dmg"
     expected_hash="8858D8058DA4F862F47559486814E65EFC27294DA67C5E4BB56B006B1EE59F89"
   else
-    download_url="https://download.documentfoundation.org/libreoffice/stable/$LIBREOFFICE_VERSION/mac/x86_64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_x86-64.dmg"
+    download_url="https://downloadarchive.documentfoundation.org/libreoffice/stable/$LIBREOFFICE_VERSION/mac/x86_64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_x86-64.dmg"
     expected_hash="2DCBCE4894E01BC1ECD594658E2CBDA70FF7BFCD0B310F35D38887797172D09E"
   fi
   disk_image="$TEMP_ROOT/libreoffice-$LIBREOFFICE_VERSION.dmg"
   mount_root="$TEMP_ROOT/libreoffice-mount"
   echo "Downloading LibreOffice for EditorLM PDF finalization..."
-  /usr/bin/curl --fail --location --retry 3 "$download_url" --output "$disk_image"
+  /usr/bin/curl --fail --location --connect-timeout 20 --max-time 180 --retry 1 "$download_url" --output "$disk_image"
   actual_hash="$(/usr/bin/shasum -a 256 "$disk_image" | /usr/bin/awk '{print toupper($1)}')"
   if [[ "$actual_hash" != "$expected_hash" ]]; then
     echo "The LibreOffice download failed its integrity check."
@@ -254,7 +258,7 @@ install_libreoffice_renderer() {
     exit 1
   fi
   echo "EditorLM PDF renderer verified."
-}
+)
 
 install_pandoc_runtime() {
   local architecture asset_name expected_hash archive extract_root extracted_runtime actual_hash
@@ -416,9 +420,9 @@ initialize_editorlm_activation_request() {
 wait_for_editorlm_activation() {
   local deadline
   echo "Waiting for the installed EditorLM extension in the open window..."
-  printf '\033[1;34mACTION REQUIRED: In VS Code, click Restricted Mode, choose Trust, and confirm.\033[0m\n'
+  printf '\033[1;34mACTION REQUIRED: Continue in the EditorLM setup window in VS Code. Approve Trust if requested. Keep this installer open; activation can wait up to 60 minutes.\033[0m\n'
   /usr/bin/open -a "Visual Studio Code" || true
-  deadline=$((SECONDS + 600))
+  deadline=$((SECONDS + 3600))
   while (( SECONDS < deadline )); do
     if [[ -f "$ACTIVATION_RECEIPT_PATH" ]] && "$RUNTIME_PYTHON" -c \
       'import json,sys; data=json.load(open(sys.argv[1], encoding="utf-8")); raise SystemExit(0 if data == {"schemaVersion": 1, "nonce": sys.argv[2], "activated": True} else 1)' \
@@ -431,7 +435,7 @@ wait_for_editorlm_activation() {
     sleep 0.2
   done
 
-  echo "The EditorLM extension did not confirm activation in the open window within 10 minutes. If VS Code shows Restricted Mode, click it and approve Trust before retrying."
+  echo "The EditorLM extension did not confirm activation in the open window within 60 minutes. EditorLM was installed. Continue in its setup window in VS Code and check the installation log."
   return 1
 }
 
@@ -515,10 +519,79 @@ echo "Step 3 of 12: Node runtime"
 echo "Step 4 of 12: Pandoc"
 install_pandoc_runtime
 echo "Step 5 of 12: LibreOffice"
-install_libreoffice_renderer
+prepare_optional_libreoffice() {
+  mkdir -p "$APP_SUPPORT_ROOT/state"
+  if [[ -x "$LIBREOFFICE_APP/Contents/MacOS/soffice" ]]; then
+    rm -f "$LIBREOFFICE_WARNING_PATH"
+    return 0
+  fi
+  local choice status
+  choice="$(/usr/bin/osascript -e 'button returned of (display dialog "LibreOffice is needed for PDF creation through LibreOffice. You can install it now, or continue without this PDF capability and run EditorLM Setup again later." buttons {"Continue without PDF", "Install LibreOffice"} default button "Install LibreOffice" with title "EditorLM")' 2>/dev/null || true)"
+  status=1
+  if [[ "$choice" == "Install LibreOffice" ]]; then
+    # Run outside a conditional: errexit must remain active inside the subshell.
+    set +e
+    install_libreoffice_renderer
+    status=$?
+    set -e
+  fi
+  if [[ $status -eq 0 ]]; then
+    rm -f "$LIBREOFFICE_WARNING_PATH"
+  else
+    printf '%s\n' "LibreOffice is unavailable. PDF creation through LibreOffice is unavailable. Run EditorLM Setup again to retry." > "$LIBREOFFICE_WARNING_PATH"
+    echo "EDITORLM_WARNING:$(cat "$LIBREOFFICE_WARNING_PATH")"
+  fi
+}
+prepare_optional_libreoffice
 
 echo "Step 6 of 12: VS Code profile"
 PROFILE_EXISTED=0
+ensure_app_management_permission() {
+  local app_root="$1" node="$2" probe_status choice message cancel retry
+  while true; do
+    probe_status=0
+    "$node" - "$app_root" <<'APP_PERMISSION' || probe_status=$?
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomBytes } = require('node:crypto');
+const file = path.join(process.argv[2], 'editorlm-permission-' + randomBytes(8).toString('hex') + '.tmp');
+let owned = false;
+try {
+  fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
+  owned = true;
+  fs.unlinkSync(file);
+  owned = false;
+} catch (error) {
+  if (owned) { try { fs.unlinkSync(file); } catch {} }
+  console.error(error.message);
+  process.exitCode = ['EPERM', 'EACCES'].includes(error.code) ? 77 : 1;
+}
+APP_PERMISSION
+    if [[ $probe_status -eq 0 ]]; then
+      echo "EDITORLM_WAITING:"
+      return 0
+    fi
+    if [[ $probe_status -ne 77 ]]; then return "$probe_status"; fi
+    message="macOS blocked installation permission. Open System Settings > Privacy & Security > App Management and enable EditorLM Setup. Return here and click Retry. If macOS requires restarting Setup, close this window and reopen EditorLM Setup from Applications."
+    cancel="Close setup"
+    retry="Retry"
+    if /usr/bin/defaults read -g AppleLanguages 2>/dev/null | /usr/bin/grep -Eq '(^|[^a-z])he([-_]|[^a-z]|$)'; then
+      message="macOS חסמה הרשאה להתקנה. פתח הגדרות המערכת > פרטיות ואבטחה > ניהול יישומים והפעל את EditorLM Setup. חזור לכאן ולחץ נסה שוב. אם נדרשת הפעלה מחדש, סגור את ההתקנה ופתח שוב את EditorLM Setup מתיקיית יישומים."
+      cancel="סגור התקנה"
+      retry="נסה שוב"
+    fi
+    echo "EDITORLM_WAITING:$message"
+    /usr/bin/open -b com.apple.systempreferences >/dev/null 2>&1 || true
+    choice="$(/usr/bin/osascript -e 'on run argv
+      return button returned of (display dialog (item 1 of argv) buttons {item 2 of argv, item 3 of argv} default button (item 3 of argv) with title "EditorLM")
+    end run' "$message" "$cancel" "$retry" 2>/dev/null || true)"
+    if [[ "$choice" != "$retry" ]]; then
+      echo "$message"
+      return 77
+    fi
+  done
+}
+
 prepare_copilot_rtl() {
   local app_root="$VSCODE_APP/Contents/Resources/app"
   local node="$APP_SUPPORT_ROOT/runtime/node/node"
@@ -545,6 +618,7 @@ prepare_copilot_rtl() {
     done
   fi
   echo "EDITORLM_WAITING:"
+  ensure_app_management_permission "$app_root" "$node" || return $?
   "$node" "$helper" --prepare "$app_root"
 }
 prepare_copilot_rtl
@@ -616,7 +690,7 @@ for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-pri
 done
 
 echo "Step 12 of 12: Opening EditorLM and waiting for approval"
-echo "EDITORLM_WAITING:Continue in VS Code and approve workspace Trust if requested."
+echo "EDITORLM_WAITING:Continue in the EditorLM setup window in VS Code. Approve Trust if requested. Keep this installer open; activation can wait up to 60 minutes."
 CURRENT_STEP="Opening EditorLM"
 set_welcome_content 4
 if [[ $PROFILE_EXISTED -eq 1 ]]; then

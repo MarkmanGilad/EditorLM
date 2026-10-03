@@ -1,3 +1,4 @@
+import { createBridgeEndpoint } from "./bridgeEndpoint.js";
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
 import { agentHosts, isAgentHost, parseAgentHost, type AgentHost } from "../core/agentHosts.js";
 import { EmbeddingBridgeError, type EmbeddingBridge } from "../embedding/embeddingService.js";
@@ -43,9 +44,6 @@ export async function startEditorLmBridge(
   await fs.mkdir(context.globalStorageUri.fsPath, { recursive: true });
   const bridgeId = `${process.pid}-${randomBytes(8).toString("hex")}`;
   const secret = randomBytes(32).toString("hex");
-  const pipeName = process.platform === "win32"
-    ? `\\\\.\\pipe\\editorlm-${bridgeId}`
-    : path.join(context.globalStorageUri.fsPath, `bridge-${bridgeId}.sock`);
   const registryPath = path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges");
   const descriptorPath = path.join(registryPath, `bridge-${bridgeId}.json`);
   await fs.mkdir(registryPath, { recursive: true });
@@ -77,27 +75,34 @@ export async function startEditorLmBridge(
       );
     });
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(pipeName, () => { server.off("error", reject); resolve(); });
-  });
-  await fs.writeFile(descriptorPath, `${JSON.stringify({
-    schemaVersion: 2,
-    pid: process.pid,
-    bridgeId,
-    workspaceRoot: vscode.workspace.workspaceFolders?.length === 1 ? vscode.workspace.workspaceFolders[0].uri.fsPath : null,
-    pipeName,
-    secret,
-    createdAt: new Date().toISOString(),
-    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString(),
-  }, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  const endpoint = await createBridgeEndpoint(bridgeId);
+  const { pipeName } = endpoint;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(pipeName, () => { server.off("error", reject); resolve(); });
+    });
+    await fs.writeFile(descriptorPath, `${JSON.stringify({
+      schemaVersion: 2,
+      pid: process.pid,
+      bridgeId,
+      workspaceRoot: vscode.workspace.workspaceFolders?.length === 1 ? vscode.workspace.workspaceFolders[0].uri.fsPath : null,
+      pipeName,
+      secret,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString(),
+    }, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  } catch (error) {
+    if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
+    await endpoint.cleanup().catch(() => {});
+    throw error;
+  }
 
   return {
     registryPath,
     dispose: () => {
-      server.close();
+      server.close(() => { void endpoint.cleanup().catch(() => {}); });
       void fs.unlink(descriptorPath).catch(() => {});
-      if (process.platform !== "win32") void fs.unlink(pipeName).catch(() => {});
     },
   };
 }

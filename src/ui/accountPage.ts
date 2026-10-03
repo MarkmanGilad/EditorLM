@@ -2,13 +2,14 @@ import { randomBytes } from "node:crypto";
 import { accountUsageHtml, accountUsageScript } from "./accountUsage.js";
 
 /** Local action chooser; the signed-in email is supplied from the local session. */
-export function accountPageHtml(locale: string, actionPending = false): string {
+export function accountPageHtml(locale: string, actionPending = false, administrator = false): string {
   const he = locale === "he";
   const t = (en: string, hebrew: string) => he ? hebrew : en;
   const nonce = randomBytes(16).toString("base64");
   const actions = [
     ["my-account", t("My Account", "החשבון שלי"), t("Open your account in the browser. You may be asked to approve the browser connection.", "פתח את החשבון בדפדפן. ייתכן שתתבקש לאשר את חיבור הדפדפן.")],
     ["refresh-account", t("Refresh balance", "רענן יתרה"), t("Request an updated balance in the EditorLM panel.", "בקש לעדכן את היתרה המוצגת בפאנל EditorLM.")],
+    ...(administrator ? [["admin-dashboard", t("Administrator dashboard", "לוח בקרה למנהל"), t("Open all users, balances and usage in the browser. Administrator verification with your authenticator app is required.", "פתח בדפדפן את כל המשתמשים, היתרות והשימוש. נדרש אימות מנהל באפליקציית האימות.")]] : []),
     ["sign-out", t("Sign out or change account", "התנתק או החלף חשבון"), t("Sign out of EditorLM and return to sign-in. Your local projects are kept.", "התנתק מ־EditorLM וחזור למסך ההתחברות. הפרויקטים המקומיים נשמרים.")],
   ];
   return `<!doctype html><html lang="${he ? "he" : "en"}" dir="${he ? "rtl" : "ltr"}"><head>

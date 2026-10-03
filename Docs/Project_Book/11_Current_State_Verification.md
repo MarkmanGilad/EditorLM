@@ -18,6 +18,18 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
+### Permanent administrator access — local verification, 2026-10-03
+
+The protected enabled administrator role now supplies managed/professional access independently of a trial, while active verified identity, skill enablement, release revocation, finite funding and MFA administration remain enforced. The new billing-v2 display identifies administrator access without a trial expiry; legacy account and billing response contracts remain valid. No account conversion or token grant is included. A separate immutable function-only handoff preserves the already deployed billing update.
+
+Full verification passed 1,075 extension tests with five optional skips, 135 real PostgreSQL groups and 26 real local Auth/SMTP/HTTP/SQL groups. The Auth probe used already available skill-service Python dependencies; its first run lacked tiktoken and did not complete. A fresh encrypted production dump was restored to an isolated localhost cluster; all records and the old account RPC were preserved through update, late-failure rollback and replay. Both billing versions validated for four active accounts including the administrator. Read-only production preflight matched the rehearsed source structure. No production update or new installer publication occurred; deployment awaits coordination with the separately prepared user dashboard.
+
+### Installer activation wait correction — 2026-10-03, local source
+
+The owner's clean Hyper-V run of 2.6.36 installed its components but failed the activation-receipt wait after exactly ten minutes. The owner subsequently reported an active EditorLM connection in the running app. This confirms usable startup by user report, not successful installer completion or source-processing acceptance. Both installer workers now wait up to one hour; request validity covers that interval plus five minutes for launch. The Windows wizard explicitly directs continuation in VS Code and yields focus during setup. Identity-bound receipts and native Trust checks remain enforced.
+
+TypeScript compilation and 116 installer/workflow tests passed; after adding the final virtual-clock regression, all 12 activation/progress tests passed again. These checks cover acceptance after a simulated 40-minute delay, a genuine 60-minute timeout with cleanup and no false success, request expiry, and the user-action progress signal. New native Windows/macOS installation and packaging remain pending; the published 2.6.36 artifacts have not changed.
+
 ### Local billing development checkpoint — 2026-10-02
 
 Hebrew browser signup and trial transfer also passed against real local Auth, SMTP, HTTP and PostgreSQL. The browser requested a test email, opened its link in the initiating browser, confirmed sign-in, rejected activation without consent and activated one 500,000-token trial after consent. A medical invitation was then prepared; cancellation preserved the original plan and confirmation changed only the plan, preserving assignment identity, start/end dates and credit with no second grant. The 25 standard Auth checks plus the interactive browser check passed (26 in this run). Only the human-verification widget/verdict was replaced locally; no live Turnstile, external email or real-account legal acceptance occurred. The private comparison is in `.test-runtime/billing-signup-browser-result.json`; the temporary database was removed.
@@ -930,3 +942,94 @@ A native post-update 2.6.33 check remains pending before the next service rollou
 The owner confirmed the native 2.6.33 post-schema rehearsal passed. PR 13 merged as `839e43243731fe540d720a12a438af0217701c21` after both CI jobs passed on `beb8bf2c05d249de9ad663831550ba0f6332be03`; executable contents were checked equal. Render account-service deployment `dep-db02vr3ncjis73898ogg` is Live at the tested commit. Eight HTTP probes passed, covering health, source-matching CSS, legacy/new input validation, foreign-Origin rejection, anonymous admin rejection and intentionally unavailable website sign-in. They do not prove a successful live login.
 
 Embedding gateway version 15 is ACTIVE with JWT verification retained, bundle SHA-256 `46ce47f1b8ee6b908bf70fa2972a063afa7c0b6025ab4d71193be7105530fedb`; anonymous calls return 401. Both service health endpoints return 200. Legacy fallback remains enabled, web trial mode is off and there are no plan assignments. The owner subsequently confirmed the presentation project works on 2.6.33 after the service rollout. A live denied-entitlement check, legal publication, CAPTCHA/email setup, maintenance and 2.6.34 installer acceptance remain open. No installer was published or presentation client updated. See Billing document 05 for scope and evidence.
+
+## 2.6.35 optional macOS LibreOffice and approval helper — 3 October 2026
+
+At the owner's approval, Mac setup can continue without LibreOffice, either by
+explicit choice or after a failed attempt. The final native window reports the
+PDF limitation and directs the user to retry setup. Download integrity and app
+signature checks still precede copying; the pinned 26.8.0 URLs use the official
+archive host. Other dependency/activation failures remain fatal. Successful
+retry clears the persistent warning. The ZIP includes a one-command approval
+helper using the existing Developer ID pair and notarytool Keychain profile;
+it builds, signs, explicitly submits to Apple, staples, validates and assesses
+Gatekeeper without receiving passwords or publishing the installer.
+
+Verification: the offline paired release build passed 1,066 tests, zero failures
+and four optional skips. Eight native packaging/helper fixtures passed, including
+actual Bash execution for skip, download failure, hash/signature failure,
+administrator denial, successful installation and existing-renderer recovery.
+Shell syntax, archive integrity/executable mode/shared VSIX, exact native helper
+and Swift payload, and all 178 packaged compiled modules passed. Private logs
+and SHA-256 hashes: `.test-runtime/macos-optional-2.6.35-package.log` and
+`.test-runtime/macos-optional-2.6.35-verification.json`.
+
+The owner supplied successful native 2.6.33 signing, Apple Accepted,
+stapling/validation and Gatekeeper output on M5/Tahoe 26.5, followed by a
+LibreOffice connection failure during installation. That is partial prior-version
+evidence. Changed 2.6.35 native Swift/UI/installation, clean-install completion
+and Intel acceptance remain unverified. The matched Windows/Mac/VSIX candidate
+is local only; no installer promotion/upload, service deployment or user-project
+upgrade was performed. The published 2.6.33 set is retained.
+
+Owner-requested transfer: the verified 2.6.35 matched trio was uploaded to the
+private Downloads repository as draft `mac-test-2.6.35`, titled
+“EditorLM 2.6.35 - Mac installation test”. GitHub asset sizes and SHA-256 values
+match the local verification record for all three files. This owner-accessible
+draft is for Mac transfer/testing only: no release promotion, service deployment,
+visibility change or Billing/native installation acceptance was performed.
+Private remote evidence: `.test-runtime/macos-candidate-2.6.35-remote.json`.
+
+## 2.6.36 Mac permission guidance and bounded local bridge sockets — 3 October 2026
+
+Approved Mac fixes: setup probes app-directory write permission before RTL
+preparation. EPERM/EACCES opens System Settings and explains App Management
+in Hebrew or English, offering Retry or Close setup; cancellation retains an
+actionable native final window. Other errors remain fatal. No permission is
+automatically granted and no checksum/signature protection is disabled.
+
+The Mac screenshot showed installer activation failing on a 117-byte local
+socket path, despite opening the sign-in page. Unix bridges now use unique
+private 0700 directories under /tmp, check the resolved UTF-8 path byte limit,
+and clean sockets/directories on shutdown or failed startup. Windows named
+pipes, registry descriptors and authentication remain unchanged.
+
+Nine native packaging/helper fixtures passed, including actual Bash permission
+retry/cancel, unrelated write errors and Hebrew guidance. The focused bridge,
+registry and Mac-runtime suite passed eight checks with its native Unix connection
+check skipped on Windows. Full final release testing passed 1,072 tests, zero
+failures and five skips. The first broad run had a transient Windows access
+failure in unchanged automatic conversion and an obsolete Mac ASCII-only
+assertion; conversion passed alone, the Mac assertion was updated to permit
+UTF-8 guidance, and the full rerun passed. Shared VSIX, native payload bytes,
+macOS archive/executable mode and all 179 packaged compiled modules passed.
+Private logs/hashes: `.test-runtime/macos-permission-2.6.36-*`.
+
+The matched 2.6.36 trio was uploaded as owner-accessible draft `mac-test-2.6.36`
+in the private Downloads repository. Remote sizes and SHA-256 match all three
+local candidates. No installer promotion, service deployment, visibility change
+or project upgrade was performed. The published 2.6.33 set is retained.
+
+Owner evidence for 2.6.35 confirms signing/notarization/stapling/Gatekeeper,
+LibreOffice skip and progress after enabling App Management. It does not confirm
+completed activation: the later screenshot shows the failed local socket. The
+owner subsequently reopened two VS Code icons without warnings; their paths
+remain to be identified before attributing the old integrity warning to caching.
+Changed 2.6.36 native UI, permission retry, successful activation/local connection
+and clean Mac/Intel acceptance remain open. Billing registration acceptance is
+separate and is not claimed.
+
+## 2.6.36 paired installer publication — 3 October 2026
+
+At the owner's explicit request, the complete existing workspace changes were committed on `codex/billing` in `689c466`: the Word corrections draft and its index entry, Hyper-V test controls, account-reset response parsing, and billing acceptance status. The changed PowerShell scripts passed parser checks; no destructive VM or account-reset operation was executed for this verification. Five existing installer-publication regression tests passed.
+
+`npm run publish:installers -- --project <open presentation project>` completed successfully. Its fresh authenticated live catalog check confirmed catalog revision 183, dataset 1.0.1 and all six expected signed capability releases. VSIX isolated loading/tokenizer, Windows product version, and macOS archive integrity/executable/shared-VSIX checks passed. Receipt: `release/verified-2.6.36.json`, verified at 2026-10-03T10:42:48.557Z. Remote size and SHA-256 checks confirmed the exact Windows EXE, macOS ZIP and VSIX trio. The private Downloads prerelease is published, not a draft: https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.6.36 . Repository visibility was checked and remains private.
+
+The superseded local 2.6.33 installer trio was removed only after successful publication; capability packages and historical verification receipts were preserved. No product rebuild, source push to main, or service deployment was needed for this publication. Native clean Windows/Mac acceptance, new-user trial registration, the requested administrator access correction and authorized test-account deletion remain outstanding; publication does not claim these checks or changes complete.
+## Codex 26.930 family queue compatibility — 3 October 2026 (not yet packaged)
+
+The owner explicitly approved all 26.930 sub-versions and will follow the OpenAI upstream fix. The runtime now checks the Windows 26.930 family instead of an exact-version or whole-bundle hash allowlist. It discovers the current webview asset by its queue anchor and validates unique anchors plus required queue-method structure before modifying either file. Other families, mismatched vendor manifests, incompatible code and ambiguous assets remain untouched. An extension-registration event arriving during an active check now triggers a subsequent check; the regression failed before this change and passed afterward.
+
+Compilation and 30 targeted queue, agent-setup and installer-selection checks passed. Isolated copies of actual 26.930.21537 and 26.930.31730 vendor bundles passed preflight refusal, complete application, JavaScript parsing, idempotence and reinstall recovery; their patched hashes matched the independently computed expected results. Eleven probes of the extracted 26.930.31730 queue coordinator reproduced accepted-message stalls before the fix and checked recovery, preservation of unconfirmed messages, follower restrictions and a distinct receipt identifier. Two release-handler cases verified JSON acknowledgement and unchanged sent/unsent arguments. Private evidence: `.test-runtime/codex-family-regression.log`, `.test-runtime/queue-build-copy-results.json`, `.test-runtime/queue-31730-results.json`.
+
+No installed Codex bundle was modified. This is source-level verification, not a live Hyper-V conversation acceptance result. The published EditorLM 2.6.36 installers still contain the previous exact-version workaround. The next matched Windows/macOS release must include this change; publication remains deferred until the parallel administrator dashboard is ready.

@@ -57,3 +57,60 @@ The simulated tests do not compile Swift, run AppleScript or execute Apple's pac
 - [Apple: Packaging Mac software for distribution](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
 - [Apple: Customizing the notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
 - [Apple: Distribution XML reference](https://developer.apple.com/library/archive/documentation/DeveloperTools/Reference/DistributionDefinitionRef/Chapters/Distribution_XML_Ref.html)
+
+## Optional LibreOffice and one-command approval — 3 October 2026
+
+Candidate 2.6.35 allows continuing without LibreOffice. Setup offers this before
+attempting a download and also continues after LibreOffice installation failure.
+SHA-256 and app signature checks remain required before copying a download.
+The worker uses the official archive host for the pinned 26.8.0 build, with bounded
+download waits. A persistent local warning is shown in the final native window;
+PDF creation through LibreOffice remains unavailable until a successful retry.
+Other installation failures still stop setup. Reopening EditorLM Setup retries
+LibreOffice and removes the warning after success or finding the installed renderer.
+
+The ZIP includes `native/approve-macos-installer.py`. With an existing matching
+Developer ID Application/Installer pair and `editorlm-notary` Keychain profile:
+
+```sh
+python3 native/approve-macos-installer.py \
+  --bundle '/path/to/EditorLM-Setup-2.6.35-macOS.zip' \
+  --signer 'Name (TEAMID)'
+```
+
+The helper invokes the existing native builder with explicit notarization,
+then staples, validates and checks Gatekeeper. It accepts no passwords and does
+not install prerequisites, install the PKG or publish artifacts.
+
+Owner-provided 2.6.33 Mac output confirms native compilation/parser check,
+signed PKG creation, Apple Accepted, successful stapling/validation and
+Gatekeeper Notarized Developer ID on M5/macOS Tahoe 26.5. Full installation
+failed downloading LibreOffice from `download.documentfoundation.org`; the
+provided log shows four connection failures. This is partial native evidence,
+not clean-install acceptance or native Intel verification. The 2.6.35 changed
+worker and native UI still require a fresh Mac run.
+
+## Mac App Management and local bridge correction — candidate 2.6.36
+
+The owner's 2.6.35 run passed native signing, Apple approval, stapling/validation
+and Gatekeeper, and skipped LibreOffice. Preparation then received EPERM in the
+user-owned VS Code app. Enabling EditorLM Setup in macOS App Management allowed
+progress. Candidate 2.6.36 checks write permission before preparing the app;
+EPERM/EACCES opens System Settings and explains Privacy & Security > App Management
+in Hebrew or English, with Retry or Close setup. Other write errors stay fatal.
+Closing without granting permission retains the same explicit instruction in the
+native completion window. No permission is granted automatically.
+
+The later Mac screenshot shows activation failed binding a 117-byte Unix socket
+under VS Code globalStorage, despite displaying the sign-in page. This is not
+completed native acceptance. The local bridge now creates a private mode-0700,
+unique short directory under /tmp, checks the resolved socket path byte length,
+and cleans it after shutdown or a failed startup. Windows named pipes and the
+existing bridge authentication/registry contract remain unchanged.
+
+The owner later reported two VS Code icons opening without a warning after
+reopening. Their application paths have not yet been identified, so acceptance
+of the exact installer-targeted copy remains pending. Cached product metadata
+is a possible explanation, not a verified cause. Checksums and signature checks
+are not suppressed. The changed 2.6.36 AppKit UI,
+permission retry and local bridge require fresh native Mac acceptance.

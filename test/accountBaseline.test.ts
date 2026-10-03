@@ -13,6 +13,10 @@ const { prepareBetaReset, writeBetaReset, checkBetaReset, OLD_TABLES, OLD_FUNCTI
   createRequire(resolve("package.json"))("./scripts/prepare-accounts-beta-reset.cjs");
 const { writeBillingSchema, checkBillingSchema, prepareBillingSchema } =
   createRequire(resolve("package.json"))("./scripts/prepare-billing-schema.cjs");
+const { writeAdministratorAccess, checkAdministratorAccess } =
+  createRequire(resolve("package.json"))("./scripts/prepare-administrator-access.cjs");
+const { writeAdminUserDashboard, checkAdminUserDashboard } =
+  createRequire(resolve("package.json"))("./scripts/prepare-admin-user-dashboard.cjs");
 
 async function fixture(action: (root: string) => Promise<void>): Promise<void> {
   // The historical SQL still publishes five packages. The assembler also checks
@@ -42,11 +46,42 @@ test("forward billing handoff refuses overwrite, invalid baseline, stale source 
   });
 });
 
+test("administrator function handoff refuses overwrite and detects stale or altered deployment files", async () => {
+  await fixture(async root => {
+    const folder = join(root, "administrator-handoff");
+    const manifest = await writeAdministratorAccess(folder, root);
+    assert.deepEqual(await checkAdministratorAccess(folder, root), manifest);
+    await assert.rejects(writeAdministratorAccess(folder, root), { code: "EEXIST" });
+    const file = join(folder, "billing-administrator-access-001.sql"), original = await fs.readFile(file, "utf8");
+    await fs.appendFile(file, "-- changed SQL\n");
+    await assert.rejects(checkAdministratorAccess(folder, root), /handoff_stale_or_modified/);
+    await fs.writeFile(file, original);
+    await fs.appendFile(join(root, "gateway/supabase/baseline/014_administrator_access.sql"), "\n-- changed source\n");
+    await assert.rejects(checkAdministratorAccess(folder, root), /handoff_stale_or_modified/);
+  });
+});
+
+test("administrator dashboard handoff refuses overwrite and detects stale or altered deployment files", async () => {
+  await fixture(async root => {
+    const folder = join(root, "dashboard-handoff");
+    const manifest = await writeAdminUserDashboard(folder, root);
+    assert.equal(manifest.functionCount, 2);
+    assert.deepEqual(await checkAdminUserDashboard(folder, root), manifest);
+    await assert.rejects(writeAdminUserDashboard(folder, root), { code: "EEXIST" });
+    const file = join(folder, "billing-admin-user-dashboard-001.sql"), original = await fs.readFile(file, "utf8");
+    await fs.appendFile(file, "-- changed SQL\n");
+    await assert.rejects(checkAdminUserDashboard(folder, root), /handoff_stale_or_modified/);
+    await fs.writeFile(file, original);
+    await fs.appendFile(join(root, "gateway/supabase/baseline/015_admin_user_dashboard.sql"), "\n-- changed source\n");
+    await assert.rejects(checkAdminUserDashboard(folder, root), /handoff_stale_or_modified/);
+  });
+});
+
 test("one reproducible deployment contains all modules and the five existing signed packages", async () => {
   await fixture(async root => {
   const first = await prepareBaseline(root), second = await prepareBaseline(root);
   assert.deepEqual(first, second);
-  assert.equal(first.manifest.modules.length, 13);
+  assert.equal(first.manifest.modules.length, 15);
   assert.equal(first.manifest.releases.length, 5);
   assert.equal(first.manifest.sqlSha256, hash(first.sql));
   assert.deepEqual(first.manifest.releases.map((item: { id: string }) => item.id), RELEASES);

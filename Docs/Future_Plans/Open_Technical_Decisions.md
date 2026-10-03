@@ -4,9 +4,9 @@ Decisions that the delivered work did not settle, collected so that the Project 
 
 ## Retire the temporary Codex message-queue workaround
 
-EditorLM applies the two fixes from [OpenAI issue 49975](https://github.com/openai/codex/issues/49975#issuecomment-5948285058) only to the verified Windows Codex extension **26.930.21537**, using exact original/patched bundle hashes. All other versions are skipped, including every future release. No automatic download or version pin is added.
+At the owner's explicit request on 3 October 2026, EditorLM applies the two fixes from [OpenAI issue 49975](https://github.com/openai/codex/issues/49975#issuecomment-5948285058) to compatible Windows Codex builds throughout **26.930.x**, without restricting sub-versions or whole-bundle hashes. All other version families are skipped. Unique code anchors, required queue-method structure, vendor identity, full preflight and concurrent-change protection remain mandatory. Incompatible future code is refused rather than edited blindly. No automatic download or version pin is added. The owner will follow OpenAI's upstream resolution.
 
-After OpenAI releases a fix, verify normal sending, active-run follow-ups, receipt-based queue removal and preservation of undelivered messages without the workaround. Then delete `src/integrations/codexQueuePatch.ts`, `src/integrations/codexQueuePatchIntegration.ts`, their activation hook and dedicated tests; update both Project Book editions. Do not extend the version allowlist on the assumption that a future version is still affected. A new version automatically receives no patch, but publication alone does not establish that OpenAI fixed the bug.
+After OpenAI releases a fix, verify normal sending, active-run follow-ups, receipt-based queue removal and preservation of undelivered messages without the workaround. Then delete `src/integrations/codexQueuePatch.ts`, `src/integrations/codexQueuePatchIntegration.ts`, their activation hook and dedicated tests; update both Project Book editions. Publication of a newer build alone does not establish that OpenAI fixed the bug. Do not extend this approval beyond the 26.930 family without a new owner decision.
 
 ## Evaluation-driven decisions
 

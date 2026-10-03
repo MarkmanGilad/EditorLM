@@ -64,7 +64,8 @@ export async function readPendingInstallerActivationRequest(
     || !installerActivationNoncePattern.test(pending.nonce)
     || !Number.isFinite(createdAt)
     || createdAt > now + 60_000
-    || now - createdAt > 15 * 60_000
+    // The installer waits one hour; allow five minutes for launch/extension setup.
+    || now - createdAt > 65 * 60_000
   ) {
     throw new Error("EditorLM received an invalid or expired installer activation file.");
   }

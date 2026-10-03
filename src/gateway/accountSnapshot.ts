@@ -14,7 +14,7 @@ export interface EditorLmAllowanceSnapshot {
   pricingVersion: string;
   inputMicrousdPerMillionTokens?: number;
   planName?: string;
-  planStatus?: "active" | "scheduled" | "expired" | "revoked" | "none" | "legacy";
+  planStatus?: "active" | "scheduled" | "expired" | "revoked" | "none" | "legacy" | "administrator";
   planEndsAt?: string;
   planActive?: boolean;
   managedSkillsAllowed?: boolean;
@@ -59,9 +59,12 @@ export function parseBillingSnapshot(value: unknown, now = Date.now(), elapsedMs
     return Number.isFinite(parsed) ? parsed : invalid();
   };
   const asOf = timestamp(plan.as_of);
+  const administrator = plan.administrator_access === undefined ? false : plan.administrator_access;
+  if (typeof administrator !== "boolean" || administrator && (snapshot.accountStatus !== "active"
+    || plan.assignment !== null || plan.legacy_fallback)) invalid();
   snapshot.planActive = data.plan_active;
   snapshot.managedSkillsAllowed = plan.service_allowed;
-  if (plan.assignment === null) snapshot.planStatus = plan.legacy_fallback ? "legacy" : "none";
+  if (plan.assignment === null) snapshot.planStatus = administrator ? "administrator" : plan.legacy_fallback ? "legacy" : "none";
   else {
     const assignment = plan.assignment;
     if (!assignment || typeof assignment !== "object" || Array.isArray(assignment) || plan.legacy_fallback
@@ -75,7 +78,7 @@ export function parseBillingSnapshot(value: unknown, now = Date.now(), elapsedMs
     snapshot.planStatus = assignment.status;
     snapshot.planEndsAt = assignment.ends_at;
   }
-  if (data.plan_active !== (snapshot.planStatus === "active" || snapshot.planStatus === "legacy")
+  if (data.plan_active !== (snapshot.planStatus === "active" || snapshot.planStatus === "legacy" || administrator)
     || plan.service_allowed && !data.plan_active) invalid();
   if (data.next_change_at !== null) {
     const remaining = timestamp(data.next_change_at) - asOf;

@@ -46,6 +46,28 @@ test("billing snapshots expire at the next plan or credit boundary and reject ma
   }
 });
 
+test("administrator display has no invented trial, expiry or legacy fallback and retains finite tokens", () => {
+  const data = { ...billing(row), plan: { assignment: null, administrator_access: true,
+    service_allowed: true, legacy_fallback: false, as_of: new Date().toISOString() } };
+  const snapshot = parseBillingSnapshot(data);
+  assert.equal(snapshot.planStatus, "administrator");
+  assert.equal(snapshot.planActive, true);
+  assert.equal(snapshot.planEndsAt, undefined);
+  assert.equal(snapshot.allowanceTokens, row.allowance_tokens);
+  for (const locale of ["en", "he"]) {
+    const html = getEditorLmPanelHtml({ initialized: true, accountState: "active", interfaceLocale: locale,
+      accountDisplay: { state: "active", snapshot, stale: false } });
+    assert.match(html, /Administrator account|חשבון מנהל/);
+    assert.doesNotMatch(html, /Ends \(UTC\)|תאריך סיום \(UTC\)|No active plan|אין תוכנית בתוקף/);
+  }
+  for (const invalid of [
+    { ...data, plan_active: false }, { ...data, account: { ...row, status: "suspended" } },
+    ...[1, "true", null].map(administrator_access => ({ ...data, plan: { ...data.plan, administrator_access } })),
+    { ...data, plan: { ...data.plan, legacy_fallback: true } },
+    { ...data, plan: { ...data.plan, assignment: { name: "Trial" } } },
+  ]) assert.throws(() => parseBillingSnapshot(invalid), /editorlm_account_response_invalid/);
+});
+
 test("the panel distinguishes exhausted credit from expired plans and preserves local-work guidance", () => {
   const now = Date.parse("2026-10-02T12:00:00Z");
   for (const locale of ["he", "en"]) {
@@ -84,7 +106,7 @@ async function fixture() {
     : name === "../shared/ownedFileLock.js" ? { acquireOwnedFileLock: async () => ({ release: async () => {} }) }
     : realRequire(name), Error, Buffer, Date: class extends Date { static now() { return now; } }, setTimeout,
     fetch: async (url: string, init: RequestInit) => {
-      assert.ok(url.endsWith("/rpc/get_current_editorlm_billing"));
+      assert.ok(url.endsWith("/rpc/get_current_editorlm_billing_v2"));
       assert.equal(init.redirect, "error");
       return state.fetch();
     } }, { filename });

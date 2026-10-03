@@ -478,6 +478,8 @@ Installer Trust handoff and logging (2.5.7): the wizard requests foreground acti
 Installer startup now prepares local runtimes before creating the named profile on Windows and macOS. Windows profile bootstrap starts minimized with `--skip-welcome --skip-release-notes`. The earlier candidate hid the secondary sidebar and closed the built-in Chat surface during some first-install activations; that behavior is superseded. Current source neither writes a sidebar-visibility default nor invokes `workbench.action.closeAuxiliaryBar`. Trust instructions use large dark text on a light-blue background in both the wizard and shared webview. Since 2.6.18, activation never guesses a Code handle from a title; the wizard remains accessible for manual switching when no uniquely bound handle is available. Native Trust remains mandatory. Full clean-machine focus acceptance is still required.
 
 
+Windows and macOS wait up to 60 minutes for the activation receipt. The extension accepts a pending request for 65 minutes, including a five-minute launch allowance; nonce, target profile/version, Trust and receipt checks remain required. Windows labels this interval as a setup action, directs the user to the EditorLM setup window and releases the wizard's topmost state until activation completes. A missing receipt still fails with an explicit timeout and never counts as successful installation.
+
 Delayed registration/capability startup awaits the pending installer activation promise. This prevents the welcome timer from replacing the Trust instruction before native approval. Actual download percentages describe transferred bytes only, not the progress of unpacking or installing files. Unknown download totals show received bytes without a percentage. Python component labels are an allowlisted mapping from the latest log in this run's own log family; component log contents are not displayed as UI instructions. File size and modification time both count as observed activity. Quiet installation continues to show a neutral running message; a quiet download reports waiting for more data rather than a failed install.
 
 
@@ -553,3 +555,25 @@ The disability capability 2.3.4 supplies two protected formatting templates unde
 The September 24 SaveAs diagnostic scripts could leave unsaved synthetic documents behind when SaveAs blocked before Close/Quit. Word later restored their AutoRecover files. The managed saver now closes its own documents in independent finally guards, records Word process identity, and marks generated documents with a unique invocation variable. After that owned process exits, only recovery files containing the exact variable token are copied to the private local EditorLM word-recovery directory, verified, and removed from Word recovery locations. Unrelated recovery files and user Word processes remain untouched. The marker is removed from successful DOCX outputs.
 
 Validation: native Word generation and marker removal passed; an injected failure with a marked native Word binary recovery fixture passed. The hidden-instance automatic AutoRecover trial did not produce a recovery file, so real automatic recovery/restart acceptance remains unverified. Regression tests cover exact ownership, concurrent file changes, and preservation of unrelated document variables. Native diagnostic scripts must use the owned-process wrapper and mark generated documents; do not change global AutoRecover settings. No capability minimum-client requirement changes are part of this fix.
+
+### Optional macOS PDF renderer and approval helper
+
+Candidate 2.6.35 makes LibreOffice optional during Mac installation: explicit
+skip or a failed attempt allows remaining setup to continue, while the final
+window retains a PDF limitation and a retry direction. Hash/signature checks
+remain intact; the pinned download uses the official archive host. The bundled
+`native/approve-macos-installer.py` runs the existing signed native builder,
+Apple submission, stapling, validation and Gatekeeper with existing Keychain
+credentials. See the [native Mac operator instructions](../Installation/02_MacOS_Native_Installer.md).
+
+### Native Mac permission and Unix bridge preparation
+
+Candidate 2.6.36 reports macOS App Management denial with Hebrew/English settings
+instructions, Retry and an actionable final window on cancellation. It probes a
+unique temporary file before app preparation; it does not grant permissions or
+relax validation. Unix local bridge sockets use unique private short /tmp
+directories instead of potentially overlong globalStorage paths, with a native
+byte-limit check and endpoint cleanup. Windows named pipes remain unchanged.
+The owner reported no warning on reopening via two VS Code icons; their exact
+application paths remain to be identified. No integrity warning is hidden or
+checksum check disabled; acceptance of the installer-targeted copy remains open.

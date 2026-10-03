@@ -788,8 +788,8 @@ function Wait-EditorLmActivation {
   if (-not $activationNonce -or -not $activationReceiptPath) { throw 'The EditorLM activation request was not initialized.' }
   try {
     $lastState = ''
-    Publish-InstallerStatus -Message 'Activating EditorLM. Switch to the EditorLM setup window in VS Code to continue.'
-    $activationDeadline = [DateTime]::UtcNow.AddMinutes(10)
+    Publish-InstallerStatus -Message 'Continue in the EditorLM setup window in VS Code. This installer waits up to 60 minutes for activation.' -WaitingReason 'setup'
+    $activationDeadline = [DateTime]::UtcNow.AddMinutes(60)
     while ([DateTime]::UtcNow -lt $activationDeadline) {
       if (Test-Path -LiteralPath $activationReceiptPath -PathType Leaf) {
         try {
@@ -806,11 +806,11 @@ function Wait-EditorLmActivation {
           $state = Get-Content -Raw -LiteralPath $activationStatePath | ConvertFrom-Json
           $updated = [DateTime]::Parse($state.updatedAt).ToUniversalTime()
           if ((Test-EditorLmActivationTarget $state) -and $updated -le [DateTime]::UtcNow.AddMinutes(1) -and
-              $updated -ge [DateTime]::UtcNow.AddMinutes(-15) -and $state.state -ne $lastState) {
+              $updated -ge [DateTime]::UtcNow.AddMinutes(-65) -and $state.state -ne $lastState) {
             if ($state.state -eq 'waiting_for_trust') {
               Publish-InstallerStatus -Message 'ACTION REQUIRED: Switch to the EditorLM setup window in VS Code. Open Restricted Mode, choose Trust, and confirm.' -WaitingReason 'trust'
             } elseif ($state.state -eq 'activating') {
-              Publish-InstallerStatus -Message 'Activating EditorLM'
+              Publish-InstallerStatus -Message 'Continue in the EditorLM setup window in VS Code. Keep this installer open until activation finishes.' -WaitingReason 'setup'
             }
             $lastState = $state.state
           }
@@ -821,7 +821,7 @@ function Wait-EditorLmActivation {
       # a uniquely bound native handle, keep the wizard accessible for manual switching.
       Start-Sleep -Milliseconds 200
     }
-    throw 'EditorLM was installed, but activation did not finish within 10 minutes. Switch to the EditorLM setup window in VS Code and check its instructions and the installation log.'
+    throw 'EditorLM was installed, but activation did not finish within 60 minutes. Switch to the EditorLM setup window in VS Code and check its instructions and the installation log.'
   } finally { Clear-EditorLmActivationRequest }
 }
 

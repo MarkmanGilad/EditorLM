@@ -35,6 +35,8 @@ test("installer progress distinguishes elapsed time, observed bytes, quiet perio
     if ($waiting[3] -ne 'EDITORLM_WAITING:1') { throw 'Missing user-action focus signal' }
     $close = Get-InstallerProgressText -Message 'Waiting to close VS Code' -ElapsedSeconds 31 -QuietSeconds 0 -Waiting $true -WaitingReason 'close-vscode'
     if ($close[2] -notmatch 'Save your work and close ALL VS Code windows.*automatically' -or $close[2] -match 'EditorLM window|Trust|Restricted Mode') { throw 'Wrong close-VS-Code instruction' }
+    $setup = Get-InstallerProgressText -Message 'Activating EditorLM' -ElapsedSeconds 1200 -QuietSeconds 1000 -Waiting $true -WaitingReason 'setup'
+    if ($setup[2] -notmatch 'Switch to the EditorLM setup window in VS Code.*finish automatically' -or $setup[3] -ne 'EDITORLM_WAITING:1') { throw 'Long setup must keep user-action guidance and yield focus' }
     $generic = Get-InstallerProgressText -Message 'Another user action' -ElapsedSeconds 32 -QuietSeconds 0 -Waiting $true
     if ($generic[2] -match 'Trust|EditorLM window|close ALL') { throw 'Unspecified wait guessed a user action' }
     $unsafe = Get-InstallerProgressText -Message "line1\r\nline2" -ElapsedSeconds 0 -QuietSeconds 0

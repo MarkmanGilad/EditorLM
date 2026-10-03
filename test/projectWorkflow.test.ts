@@ -2172,7 +2172,7 @@ test("the canonical Windows installer verifies activation and keeps Workspace Tr
   assert.doesNotMatch(installer, /--open-url|\$activationUri/);
   assert.match(installer, /EditorLM-extension-activation-\$activationNonce\.json/);
   assert.match(installer, /AddMinutes\(10\)/);
-  assert.match(installer, /activation did not finish within 10 minutes/);
+  assert.match(installer, /activation did not finish within 60 minutes/);
   assert.doesNotMatch(installer, /Start-Sleep -Seconds 2/);
   assert.doesNotMatch(installer, /security\.workspace\.trust\.enabled/);
   assert.match(extension, /readPendingInstallerActivationRequest\(undefined, undefined,/);
@@ -2279,11 +2279,11 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.doesNotMatch(installer, /--open-url|activation_uri/);
   assert.match(installer, /EditorLM-extension-activation-\$ACTIVATION_NONCE\.json/);
   assert.match(installer, /uuidgen/);
-  assert.match(installer, /deadline=\$\(\(SECONDS \+ 600\)\)/);
-  assert.match(installer, /did not confirm activation in the open window within 10 minutes/);
+  assert.match(installer, /deadline=\$\(\(SECONDS \+ 3600\)\)/);
+  assert.match(installer, /did not confirm activation in the open window within 60 minutes/);
   assert.match(installer, /ACTION REQUIRED: APPROVE RESTRICTED MODE/);
   assert.match(installer, /SETUP WILL NOT CONTINUE UNTIL YOU APPROVE TRUST/);
-  assert.doesNotMatch(installer, /[^\x00-\x7F]/);
+  assert.doesNotMatch(installer, /\uFFFD/); // macOS supports UTF-8 Hebrew permission guidance.
   assert.match(installer, /"schemaVersion": 1, "nonce": sys\.argv\[2\], "activated": True/);
   const execution = installer.slice(installer.lastIndexOf('VSCODE_APP="$(install_vscode_if_needed)"'));
   assert.ok(execution.indexOf('ensure_profile "$VSCODE_APP" "$CODE_COMMAND"') > execution.indexOf("install_libreoffice_renderer"));

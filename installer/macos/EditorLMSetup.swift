@@ -150,8 +150,25 @@ final class SetupDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if status == 0 {
             heading.stringValue = "EditorLM is ready"
             detail.stringValue = "Continue in the EditorLM window to sign in and choose your project."
-            activity.stringValue = "Installation completed successfully."
+            let warningURL = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/EditorLM/state/libreoffice-unavailable.txt")
+            if let warning = try? String(contentsOf: warningURL, encoding: .utf8) {
+                heading.stringValue = "EditorLM is ready with a limitation"
+                detail.stringValue = warning.trimmingCharacters(in: .whitespacesAndNewlines)
+                activity.stringValue = "Continue in EditorLM. LibreOffice was not installed."
+            } else {
+                activity.stringValue = "Installation completed successfully."
+            }
             progress.doubleValue = 12
+        } else if status == 77 {
+            let hebrew = Locale.preferredLanguages.first?.hasPrefix("he") ?? false
+            heading.stringValue = hebrew ? "נדרשת הרשאה להתקנה" : "Installation permission is required"
+            detail.stringValue = hebrew
+                ? "הגדרות המערכת > פרטיות ואבטחה > ניהול יישומים: הפעל את EditorLM Setup."
+                : "System Settings > Privacy & Security > App Management: enable EditorLM Setup."
+            activity.stringValue = hebrew
+                ? "לאחר האישור, סגור ופתח שוב את EditorLM Setup."
+                : "After approval, close and reopen EditorLM Setup."
         } else {
             heading.stringValue = "Installation did not complete"
             detail.stringValue = "Stopped while: \(stage). Your installation log contains the details."

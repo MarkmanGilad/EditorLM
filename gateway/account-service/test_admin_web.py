@@ -64,7 +64,7 @@ class AdminWebTests(unittest.TestCase):
             return httpx.Response(200, json={"mfa_required": token != "Bearer mfa-access"}) if self.admin else httpx.Response(400, json={"message": "admin_required"})
         if name.startswith("admin_") and (not self.admin or token != "Bearer mfa-access"):
             return httpx.Response(400, json={"message": "admin_mfa_required"})
-        result = {"get_editorlm_account_overview": self.snapshot, "get_current_editorlm_billing": billing_snapshot(self.snapshot), "get_editorlm_credit_history": [], "get_editorlm_usage_history": self.usage_rows,
+        result = {"get_editorlm_account_overview": self.snapshot, "get_current_editorlm_billing_v2": billing_snapshot(self.snapshot), "get_editorlm_credit_history": [], "get_editorlm_usage_history": self.usage_rows,
                   "admin_lookup_editorlm_account": self.target, "admin_adjust_editorlm_credit": 5,
                   "admin_set_editorlm_account_access": "applied", "admin_record_editorlm_auth_cleanup": "recorded",
                   "request_editorlm_account_closure": self.closure_result}[name]

@@ -11,3 +11,19 @@ EditorLM beta installer for macOS
 This beta package is not yet signed or notarized by EditorLM and has not passed native Mac installation acceptance. Project setup requires published, signed core and agent packages for your Mac architecture; packaging this ZIP does not publish them. macOS OCR and native Word automation are not included.
 
 The installer downloads the official universal VS Code build, the official Python 3.12.10 universal installer when needed, pinned Python libraries, a private Node runtime, Pandoc, LibreOffice when absent, and the Print extension. Agent extensions are installed only after selection and approval in EditorLM Setup. Installation logs are stored under ~/Library/Logs/EditorLM.
+
+LibreOffice is optional during setup. Choose Continue without PDF to proceed;
+failed installation also continues with a visible PDF limitation. Run EditorLM
+Setup again later to install LibreOffice and clear that warning.
+
+Build and approve the graphical installer on your signing Mac in one command:
+python3 native/approve-macos-installer.py --bundle /path/to/EditorLM-Setup-VERSION-macOS.zip --signer "Name (TEAMID)"
+This explicitly submits the signed installer to Apple using the existing
+editorlm-notary Keychain profile, then staples and validates Apple's approval
+and checks Gatekeeper. No passwords are passed to this script. Native install
+acceptance and publication remain separate. Existing PKGs are never overwritten.
+
+If macOS denies app preparation, Setup opens System Settings and asks you to
+allow EditorLM Setup in Privacy & Security > App Management. Enable it, return
+and choose Retry. If macOS requires restarting Setup, close and reopen the app.
+Do not disable macOS protections or force-trust certificates.

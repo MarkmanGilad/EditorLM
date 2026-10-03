@@ -33,13 +33,44 @@ class AccountTests(unittest.TestCase):
         data = billing_snapshot(SNAPSHOT)
         gateway = self.gateway(lambda request: calls.append(request) or httpx.Response(200, json=data))
         self.assertEqual(gateway.billing("fixture-access")["overview"], SNAPSHOT)
-        self.assertEqual([request.url.path for request in calls], ["/rest/v1/rpc/get_current_editorlm_billing"])
+        self.assertEqual([request.url.path for request in calls], ["/rest/v1/rpc/get_current_editorlm_billing_v2"])
         for invalid in [None, {}, {**data, "plan_active": 1}, {**data, "overview": {**SNAPSHOT, "available_tokens": 0}},
                         {**data, "next_change_at": SNAPSHOT["as_of"]}, {**data, "next_change_at": "tomorrow"},
                         {**data, "plan": {**data["plan"], "as_of": "2026-09-06T10:00:00+00:00"}}]:
             gateway = self.gateway(lambda request, value=invalid: httpx.Response(200, json=value))
             with self.assertRaises(AccountFault):
                 gateway.billing("fixture-access")
+
+    def test_administrator_requires_consistent_server_role_and_has_no_trial_expiry_or_offer(self):
+        data = {**billing_snapshot({**SNAPSHOT, "admin_available": True}), "plan": {
+            "assignment": None, "administrator_access": True, "legacy_fallback": False,
+            "service_allowed": True, "as_of": SNAPSHOT["as_of"]}}
+        for invalid in [
+                {**data, "plan_active": False}, {**data, "overview": SNAPSHOT},
+                {**data, "overview": {**data["overview"], "status": "suspended"}},
+                *[{**data, "plan": {**data["plan"], "administrator_access": value}} for value in (1, "true", None)],
+                {**data, "plan": {**data["plan"], "legacy_fallback": True}}]:
+            gateway = self.gateway(lambda request, value=invalid: httpx.Response(200, json=value))
+            with self.assertRaises(AccountFault):
+                gateway.billing("fixture-access")
+        for locale in ("he", "en"):
+            now = 1000000
+            store, provider = MemoryStore(lambda: now), BrowserProvider()
+            sessions = BrowserSessions(store, provider, clock=lambda: now)
+            with store.transaction() as tx:
+                cookie = sessions.issue(tx, AuthSession("browser-access", "browser-refresh", 3600, USER), locale)
+            gateway = self.gateway(lambda request: httpx.Response(200, json=data if request.url.path.endswith("get_current_editorlm_billing_v2") else []))
+            self.assertTrue(gateway.billing("fixture-access")["plan"]["administrator_access"])
+            app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32), clock=lambda: now), "https://app.editorlm.com", gateway)
+            with TestClient(app, base_url="https://app.editorlm.com") as client:
+                client.cookies.set(SESSION_COOKIE, cookie)
+                page = client.get("/account")
+                self.assertEqual(page.status_code, 200)
+                self.assertIn("חשבון מנהל" if locale == "he" else "Administrator account", page.text)
+                self.assertNotIn('href="/account/access-request"', page.text)
+                self.assertNotIn("תאריך סיום" if locale == "he" else "Ends:", page.text)
+                self.assertIn('href="/admin"', page.text)
+                self.assertIn('1,999,850', page.text)
 
     def test_account_page_distinguishes_trial_expiry_from_exhaustion_in_both_languages(self):
         assignment = {"assignment_id": USER, "plan_id": USER, "revision": 1, "name": '<Trial & fixture>', "kind": "trial",
@@ -56,7 +87,7 @@ class AccountTests(unittest.TestCase):
                 data = {**billing_snapshot(overview), "plan_active": active, "plan": {
                     "assignment": {**assignment, "status": "active" if active else "expired"},
                     "service_allowed": active, "legacy_fallback": False, "as_of": overview["as_of"]}}
-                gateway = self.gateway(lambda request: httpx.Response(200, json=data if request.url.path.endswith("get_current_editorlm_billing") else []))
+                gateway = self.gateway(lambda request: httpx.Response(200, json=data if request.url.path.endswith("get_current_editorlm_billing_v2") else []))
                 app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32), clock=lambda: now), "https://app.editorlm.com", gateway)
                 with TestClient(app, base_url="https://app.editorlm.com") as client:
                     client.cookies.set(SESSION_COOKIE, cookie)
@@ -194,7 +225,7 @@ class AccountTests(unittest.TestCase):
             self.assertEqual(request.headers["authorization"], "Bearer browser-access")
             if state["fail"]:
                 return httpx.Response(503, json={"message": "connection-secret"})
-            if request.url.path.endswith("get_current_editorlm_billing"):
+            if request.url.path.endswith("get_current_editorlm_billing_v2"):
                 return httpx.Response(200, json=billing_snapshot({**SNAPSHOT, "credit_request_pending": state["pending"]}))
             if request.url.path.endswith("get_editorlm_credit_history"):
                 return httpx.Response(200, json=[{"id": 1, "kind": "signup_free_grant", "delta_tokens": 2000000,

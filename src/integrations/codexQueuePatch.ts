@@ -1,47 +1,44 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 // Temporary upstream workaround: https://github.com/openai/codex/issues/49975
-// Remove after verifying OpenAI's fix. Never broaden this version/build allowlist.
-export const codexQueuePatchVersion = "26.930.21537";
-export interface CodexPatchFile {
-  relativePath: string; originalSha256: string; patchedSha256: string;
-  before: string; after: string;
+// Owner-approved scope: every 26.930 sub-version, while the required code structure remains compatible.
+export const codexQueuePatchVersionFamily = "26.930";
+export interface CodexPatchPattern {
+  before: string; after: string; required: readonly string[];
 }
 const releaseHandler = '"queued-follow-up-send-lock-release":async({conversationId:e,messageId:r,lockId:n,sent:o})=>{this.queuedFollowUpSendLocks.release({conversationId:e,messageId:r,lockId:n,sent:o})';
 const recoveryAnchor = "if(!d()||r==null||!t.tryAcquireStartTurn(e)";
 const recovery = "if(r?.submission!=null&&this.options.getStreamRole(e)?.role===`owner`&&this.options.wasMessageAccepted(e,r.submissionOptions?.clientUserMessageId??r.id)){let id=r.id;await this.#_(e,e=>e.filter(x=>x.id!==id),u);this.#d(e,id);this.rerun.add(e);return}";
-export const codexQueuePatchFiles: readonly CodexPatchFile[] = [
-  { relativePath: "out/extension.js",
-    originalSha256: "241516830f7a2fa29ae50c7f5a3a4011f4964697f8d883631ab69ef40f683bab",
-    patchedSha256: "29ef7a7b720fda2c37a3f2f75ef6ab2b1aef99bc75430a63bd9a6354065600f9",
-    before: releaseHandler + "}", after: releaseHandler + ";return{success:!0}}" },
-  { relativePath: "webview/assets/app-initial-3a8f7fe2e714.js",
-    originalSha256: "80719bd99e56ddba2e832a53feb86292598078be9913ce344a592adc408ba135",
-    patchedSha256: "fce5dd474bdefb6fa156fa5bfb5daf975551255a26fb8477a62db0e2aca744f9",
-    before: recoveryAnchor, after: recovery + recoveryAnchor },
-];
-const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+export const codexQueuePatchPatterns: Readonly<Record<"release" | "recovery", CodexPatchPattern>> = {
+  release: { before: releaseHandler + "}", after: releaseHandler + ";return{success:!0}}", required: [] },
+  recovery: { before: recoveryAnchor, after: recovery + recoveryAnchor, required: [
+    "async#u(e,t,n){let r,i=!1,a=null,o=!1,s=!1,c=n?.operation??t,l,u=this.#l(e),d=",
+    "#d(e,t){this.accepted.get(e)?.get(t)?.result.resolve({status:`queued`,messageId:t}),this.#f(e,t)}",
+    "async#_(e,t,n,r=!0,i=[]){if(this.disposed)return Promise.reject(Error(`Queued message coordinator retired`));",
+    "this.options.wasMessageAccepted(e,t.id)||this.serverQueue?.findByClientMessageId(e,t.id)!=null",
+  ] },
+};
 
-/** Full-build hashes prevent matching a similar-looking untested vendor bundle. */
-export function planCodexPatchFile(bytes: Buffer, patch: CodexPatchFile): Buffer | undefined {
-  const hash = digest(bytes);
-  if (hash === patch.patchedSha256) return undefined;
-  if (hash !== patch.originalSha256) throw Error("codex_patch_unknown_build");
+/** Version-family support does not authorize editing incompatible or ambiguous code. */
+export function planCodexPatchFile(bytes: Buffer, patch: CodexPatchPattern): Buffer | undefined {
   const text = bytes.toString("utf8");
+  if (!bytes.equals(Buffer.from(text, "utf8")) || patch.required.some(anchor => !text.includes(anchor))) throw Error("codex_patch_incompatible_structure");
+  if (text.includes(patch.after)) {
+    const remaining = text.replace(patch.after, "");
+    if (remaining.includes(patch.before) || remaining.includes(patch.after)) throw Error("codex_patch_anchor_mismatch");
+    return undefined;
+  }
   if (text.split(patch.before).length !== 2) throw Error("codex_patch_anchor_mismatch");
-  const next = Buffer.from(text.replace(patch.before, patch.after), "utf8");
-  if (digest(next) !== patch.patchedSha256) throw Error("codex_patch_output_mismatch");
-  return next;
+  return Buffer.from(text.replace(patch.before, patch.after), "utf8");
 }
 
 export type CodexQueuePatchResult = "skipped" | "busy" | "already-applied" | "applied";
 export async function applyCodexQueuePatch(extensionRoot: string, version: string, platform = process.platform): Promise<CodexQueuePatchResult> {
-  // A new version is deliberately not patched, even if it contains similar code.
-  if (platform !== "win32" || version !== codexQueuePatchVersion) return "skipped";
+  if (platform !== "win32" || !/^26\.930\.\d+$/.test(version)) return "skipped";
   const manifest = JSON.parse(await fs.readFile(path.join(extensionRoot, "package.json"), "utf8")) as { name?: string; publisher?: string; version?: string };
-  if (manifest.publisher !== "openai" || manifest.name !== "chatgpt" || manifest.version !== codexQueuePatchVersion) return "skipped";
+  if (manifest.publisher !== "openai" || manifest.name !== "chatgpt" || manifest.version !== version) return "skipped";
   const root = await fs.realpath(extensionRoot);
   const lockPath = path.join(root, ".editorlm-codex-queue-patch.lock");
   let lock;
@@ -50,11 +47,23 @@ export async function applyCodexQueuePatch(extensionRoot: string, version: strin
   const staged: Array<{ file: string; temp: string; original: Buffer; next: Buffer }> = [];
   const changed: typeof staged = [];
   try {
-    // Validate both files before touching either; partial known prior patches are OK.
-    for (const patch of codexQueuePatchFiles) {
-      const file = path.join(root, patch.relativePath);
+    const readBundle = async (relativePath: string) => {
+      const file = path.join(root, relativePath);
       if ((await fs.lstat(file)).isSymbolicLink() || await fs.realpath(file) !== file) throw Error("codex_patch_path_mismatch");
       const original = await fs.readFile(file);
+      return { file, original };
+    };
+    const extension = await readBundle("out/extension.js");
+    const candidates: Array<{ file: string; original: Buffer }> = [];
+    for (const name of await fs.readdir(path.join(root, "webview/assets"))) {
+      if (!/^app-initial-[a-z0-9-]+\.js$/.test(name)) continue;
+      const candidate = await readBundle(path.join("webview/assets", name));
+      if (candidate.original.includes(codexQueuePatchPatterns.recovery.before)) candidates.push(candidate);
+    }
+    if (candidates.length !== 1) throw Error("codex_patch_ambiguous_bundle");
+    // Fully validate both files before touching either. Bundle names can change between sub-versions.
+    for (const [bundle, patch] of [[extension, codexQueuePatchPatterns.release], [candidates[0], codexQueuePatchPatterns.recovery]] as const) {
+      const { file, original } = bundle;
       const next = planCodexPatchFile(original, patch);
       if (next) staged.push({ file, temp: `${file}.editorlm-${randomUUID()}.tmp`, original, next });
     }
