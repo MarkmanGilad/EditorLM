@@ -1088,3 +1088,8 @@ Verification: 172 account-service tests passed, including authenticated entry wi
 
 
 Live acceptance: PR 30 merged as `d274fe49d0e544847086faaaaf2a085a805e1eb1` after CI run `37151593742` passed both required jobs, including real PostgreSQL/Auth checks. With the previously verified Auto-Deploy Off, one exact-commit deployment was performed: `dep-db0mcqu0tbcc738fs77g`, Live, 47.5 seconds, initiated 2026-10-03 at 23:32:43 Asia/Jerusalem. The authenticated code-entry page opened successfully and its live screenshot was inspected. Health and stylesheet returned 200; anonymous entry/review routes returned 401. No production code redemption, consent acceptance, plan transfer or grant was performed; transfer behavior is verified by automated tests. No installer or hosting-setting change. Private screenshots remain under `.test-runtime/`.
+
+
+### Plan-change storage correction — 2026-10-04
+
+A live code submission exposed that `website_plan_change` was not accepted by the existing `records_purpose_check`; in-memory tests had not enforced that constraint. Plan-change reviews now use the already allowed `website_trial` purpose with a separately hashed `plan-change:` session key. Signup reviews keep their original key. Encryption, expiry, account binding and immutable retries are unchanged. No schema alteration, migration or stored-record rewrite is required. The new regression test enforces the deployed purpose allowlist through review and transfer and verifies key isolation. All 173 account-service tests, Python compilation and diff checks passed locally; deployment acceptance pending.
