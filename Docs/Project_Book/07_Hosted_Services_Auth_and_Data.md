@@ -586,3 +586,8 @@ The request host contract now includes github-copilot. A locally signed Windows-
 ## Versioned public legal documents
 
 `gateway/account-service/legal_routes.py` exposes only the fixed public file allowlist under `/legal/`, independently of browser sign-in. The bundled bilingual HTML files preserve the owner-approved publication sections, with version and effective date; internal editorial notes stay in `Docs/Billing`. A same-origin stylesheet preserves Hebrew RTL and English LTR under the existing CSP without inline-script/style exceptions. Future amendments require new document versions and paths. `EDITORLM_TRIAL_LEGAL_DOCUMENTS` explicitly binds signup consent to the deployed URLs and versions; adding routes does not enable trials or change this setting automatically.
+
+
+### Combined desktop sign-in confirmation (2026-10-04)
+
+When sign-in starts from EditorLM, email confirmation identifies the target VS Code window and confirms account sign-in and connection together. Existing accounts return directly to that window. New accounts retain explicit, version-bound trial consent; its activation button also approves the same window connection, removing the intermediate success and second connection-confirmation pages. Standalone website registration and already-authenticated desktop confirmation remain unchanged. A digest of the browser-bound connection cookie ties the posted approval to the displayed target; changed/expired targets fail closed. No GET approves a connection and no desktop session is minted before redemption. All 176 account-service tests passed, including combined flows and missing consent. Native browser handoff still requires live verification.
