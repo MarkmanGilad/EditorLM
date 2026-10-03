@@ -959,3 +959,11 @@ evidence. Changed 2.6.35 native Swift/UI/installation, clean-install completion
 and Intel acceptance remain unverified. The matched Windows/Mac/VSIX candidate
 is local only; no installer promotion/upload, service deployment or user-project
 upgrade was performed. The published 2.6.33 set is retained.
+
+Owner-requested transfer: the verified 2.6.35 matched trio was uploaded to the
+private Downloads repository as draft `mac-test-2.6.35`, titled
+“EditorLM 2.6.35 - Mac installation test”. GitHub asset sizes and SHA-256 values
+match the local verification record for all three files. This owner-accessible
+draft is for Mac transfer/testing only: no release promotion, service deployment,
+visibility change or Billing/native installation acceptance was performed.
+Private remote evidence: `.test-runtime/macos-candidate-2.6.35-remote.json`.
