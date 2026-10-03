@@ -11,7 +11,7 @@ from brand import logo
 
 DEFAULT_DOWNLOAD_URLS = {
     "windows": "https://github.com/MarkmanGilad/EditorLM-Downloads/releases/download/v2.6.37/EditorLM-Setup-2.6.37.exe",
-    "macos": "https://github.com/MarkmanGilad/EditorLM-Downloads/releases/download/v2.6.37/EditorLM-Setup-2.6.37-macOS.zip",
+    "macos": "https://github.com/MarkmanGilad/EditorLM-Downloads/releases/download/native-macos-2.6.39/EditorLM-Setup-2.6.39.pkg",
 }
 
 

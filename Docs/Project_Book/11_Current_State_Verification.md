@@ -1085,3 +1085,8 @@ At the owner's explicit request, the matched 2.6.39 Windows EXE, macOS ZIP and s
 ### Direct platform download buttons — 2026-10-03
 
 The landing page now selects distinct Windows and macOS download redirects, pointing directly to the published 2.6.37 EXE and ZIP assets instead of the GitHub Releases page. Platform-specific HTTPS installer URL overrides support a future signed macOS PKG; release-list URLs and incompatible suffixes are rejected. Unsupported platforms return 400. The Mac button explicitly says ZIP because a signed native PKG has not been published. Twelve account-web tests passed with the existing dependency runtime. Source changes do not update the live website until the configured main/CI deployment completes. The 2.6.39 draft is not promoted by this change.
+
+
+### Signed 2.6.39 native PKG upload and website handoff — 2026-10-03
+
+The owner-provided PKG appeared locally after Dropbox retrieval; it was hidden from device synchronization. Local and remote SHA-256 equal `4ec1bacf966952236a74b1162701d95e011d67c1f4a4a1070cbaffe32805e773`, size 697,011,735 bytes. Its supplied receipt reports signed/notarized true, matching shared VSIX 2.6.39, and nativeInstallationTested false. At the owner's request the supplemental PKG was published at https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/native-macos-2.6.39 . Anonymous direct asset access returns the GitHub binary-asset redirect. The matched installer promotion flow and Windows 2.6.37 remain unchanged. Twelve website tests passed; focused PR 28 merged to main as `1a7404028f46e31fe33ef9119edb1e9d55d3e1c5`. CI and configured automatic website deployment were pending at this handoff; live success is not yet claimed.
