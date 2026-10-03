@@ -235,8 +235,15 @@ install_libreoffice_renderer() (
   fi
   disk_image="$TEMP_ROOT/libreoffice-$LIBREOFFICE_VERSION.dmg"
   mount_root="$TEMP_ROOT/libreoffice-mount"
-  echo "Downloading LibreOffice for EditorLM PDF finalization..."
-  /usr/bin/curl --fail --location --connect-timeout 20 --max-time 180 --retry 1 "$download_url" --output "$disk_image"
+  local bundled_image
+  if [[ "$architecture" == "arm64" ]]; then bundled_image="$SCRIPT_DIR/third-party/mac-arm64.dmg"; else bundled_image="$SCRIPT_DIR/third-party/mac-x64.dmg"; fi
+  if [[ -f "$bundled_image" ]]; then
+    disk_image="$bundled_image"
+    echo "Preparing bundled LibreOffice for PDF finalization..."
+  else
+    echo "Downloading LibreOffice for EditorLM PDF finalization..."
+    /usr/bin/curl --fail --location --connect-timeout 20 --max-time 180 --retry 1 "$download_url" --output "$disk_image"
+  fi
   actual_hash="$(/usr/bin/shasum -a 256 "$disk_image" | /usr/bin/awk '{print toupper($1)}')"
   if [[ "$actual_hash" != "$expected_hash" ]]; then
     echo "The LibreOffice download failed its integrity check."
@@ -276,8 +283,13 @@ install_pandoc_runtime() {
   fi
   archive="$TEMP_ROOT/$asset_name"
   extract_root="$TEMP_ROOT/pandoc"
-  echo "Downloading EditorLM's pinned Pandoc runtime..."
-  /usr/bin/curl --fail --location --retry 3 "https://github.com/jgm/pandoc/releases/download/$PANDOC_VERSION/$asset_name" --output "$archive"
+  if [[ -f "$SCRIPT_DIR/third-party/$asset_name" ]]; then
+    archive="$SCRIPT_DIR/third-party/$asset_name"
+    echo "Preparing bundled Pandoc runtime..."
+  else
+    echo "Downloading EditorLM's pinned Pandoc runtime..."
+    /usr/bin/curl --fail --location --retry 3 "https://github.com/jgm/pandoc/releases/download/$PANDOC_VERSION/$asset_name" --output "$archive"
+  fi
   actual_hash="$(/usr/bin/shasum -a 256 "$archive" | /usr/bin/awk '{print toupper($1)}')"
   if [[ "$actual_hash" != "$expected_hash" ]]; then
     echo "The Pandoc download failed its integrity check."
@@ -654,8 +666,16 @@ else
   PRINT_STAGE="$TEMP_ROOT/print-stage"
   mkdir -p "$PRINT_STAGE"
   echo "Downloading and preparing Print before activation..."
-  "$CODE_COMMAND" --user-data-dir "$PRINT_STAGE/data" --extensions-dir "$PRINT_STAGE/extensions" --install-extension pdconsec.vscode-print --do-not-include-pack-dependencies
-  "$RUNTIME_PYTHON" "$SCRIPT_DIR/prepare-print-vsix.py" --stage "$PRINT_STAGE" --output "$PRINT_STAGE/prepared-print.vsix" --node "$APP_SUPPORT_ROOT/runtime/node/node" > "$PRINT_STAGE/prepared.json"
+  PRINT_SOURCE="pdconsec.vscode-print"
+  PRINT_PREPARE_ARGS=()
+  if [[ -f "$SCRIPT_DIR/third-party/print-1.6.0.vsix" ]]; then
+    PRINT_SOURCE="$SCRIPT_DIR/third-party/print-1.6.0.vsix"
+    PRINT_HASH="$(/usr/bin/shasum -a 256 "$PRINT_SOURCE" | /usr/bin/awk '{print toupper($1)}')"
+    [[ "$PRINT_HASH" == "677E4AF6BC29F255E92169C28A7785D41B28C72D86C17320560FDABC24B6FE1F" ]] || { echo 'Bundled Print integrity check failed.'; exit 1; }
+    PRINT_PREPARE_ARGS=(--source "$PRINT_SOURCE")
+  fi
+  "$CODE_COMMAND" --user-data-dir "$PRINT_STAGE/data" --extensions-dir "$PRINT_STAGE/extensions" --install-extension "$PRINT_SOURCE" --do-not-include-pack-dependencies
+  "$RUNTIME_PYTHON" "$SCRIPT_DIR/prepare-print-vsix.py" --stage "$PRINT_STAGE" --output "$PRINT_STAGE/prepared-print.vsix" --node "$APP_SUPPORT_ROOT/runtime/node/node" "${PRINT_PREPARE_ARGS[@]}" > "$PRINT_STAGE/prepared.json"
   cat "$PRINT_STAGE/prepared.json"
   PRINT_VERSION="$("$RUNTIME_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$PRINT_STAGE/prepared.json")"
   PRINT_INSTALLED="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions --show-versions)"

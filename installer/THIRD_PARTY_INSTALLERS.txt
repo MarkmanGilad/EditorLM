@@ -1,0 +1,21 @@
+EditorLM includes the following separate third-party packages, with their
+original licensing information retained inside the supplied archives.
+
+LibreOffice 26.8.0, The Document Foundation and contributors.
+Original, unmodified Windows MSI and macOS DMG packages.
+Licenses and component notices: https://www.libreoffice.org/licenses/
+Corresponding source: https://download.documentfoundation.org/libreoffice/src/26.8.0/
+LibreOffice is a registered trademark of The Document Foundation.
+
+Pandoc 3.10.2, John MacFarlane and contributors.
+Original, unmodified archives, including their license notices.
+License and corresponding source: https://github.com/jgm/pandoc/tree/3.10.2
+
+Print 1.6.0, Copyright 2019-2022 PD Consulting and Security.
+Original Marketplace VSIX; the full Modified MIT License is in
+extension/LICENSE.md inside print-1.6.0.vsix.
+Source: https://github.com/PDConSec/vsc-print
+EditorLM's private startup preparation is a derivative of Print: it guards
+the settings migration before the first activation. Print remains a separate
+component, supplied without an additional fee, with its attribution and license
+retained in the privately prepared VSIX. EditorLM is not the author of Print.

@@ -579,3 +579,10 @@ byte-limit check and endpoint cleanup. Windows named pipes remain unchanged.
 The owner reported no warning on reopening via two VS Code icons; their exact
 application paths remain to be identified. No integrity warning is hidden or
 checksum check disabled; acceptance of the installer-targeted copy remains open.
+
+
+### Bundled LibreOffice, Pandoc and Print
+
+The matched 2.6.39 installer candidates carry original LibreOffice 26.8.0, Pandoc 3.10.2 and Print 1.6.0 packages. Windows carries x64 packages; the single macOS ZIP carries Intel and Apple Silicon DMGs and Pandoc archives. Build gates verify every package against installer/third-party-manifest.json before packaging. Runtime setup prefers the bundled bytes and retains hash and platform-signature checks; invalid bundled files are rejected instead of replaced by a network download. Legacy standalone runtime repair can still download when no payload is supplied. Print is installed in a private CLI stage and prepared from its bundled original VSIX before activation, without requiring a Marketplace download/cache. Licenses, corresponding-source pointers and derivative attribution are retained in THIRD_PARTY_INSTALLERS.txt and the original packages.
+
+Raw verified packages are operator cache under release/third-party/, outside Git. Python, VS Code, Python libraries, Node, Windows OCR/languages and user-selected assistant extensions retain their existing download behavior. The existing optional LibreOffice warning/retry behavior remains. No installer publication or native-platform acceptance is implied by local packaging.

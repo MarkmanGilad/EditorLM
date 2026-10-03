@@ -300,7 +300,10 @@ function Install-EditorLmPdfRenderer {
   # Use TheDocumentFoundation.LibreOffice's official MSI directly. A clean
   # Windows account/Sandbox need not have App Installer or winget registered.
   $msiPath = Join-Path $env:TEMP "EditorLM-LibreOffice-$libreOfficeVersion.msi"
+  $bundledMsi = Join-Path $PSScriptRoot 'third-party\win-x64.msi'
+  if (Test-Path -LiteralPath $bundledMsi -PathType Leaf) { $msiPath = $bundledMsi }
   if (-not (Test-EditorLmFileHash $msiPath $libreOfficeSha256)) {
+    if ($msiPath -eq $bundledMsi) { throw 'The bundled LibreOffice installer failed its integrity check.' }
     Invoke-InstallerDownload -Uri $libreOfficeUrl -OutFile $msiPath -Message "Downloading LibreOffice $libreOfficeVersion for PDF export"
   }
   if (-not (Test-EditorLmFileHash $msiPath $libreOfficeSha256)) {
@@ -342,9 +345,11 @@ function Install-EditorLmPandocRuntime {
     return
   }
   $archivePath = Join-Path $env:TEMP "EditorLM-Pandoc-$pandocVersion.zip"
+  $bundledPandoc = Join-Path $PSScriptRoot "third-party\pandoc-$pandocVersion-windows-x86_64.zip"
+  if (Test-Path -LiteralPath $bundledPandoc -PathType Leaf) { $archivePath = $bundledPandoc }
   $extractRoot = Join-Path $env:TEMP "EditorLM-Pandoc-$pandocVersion"
   try {
-    Invoke-InstallerDownload -Uri $pandocUrl -OutFile $archivePath -Message "Downloading Pandoc $pandocVersion"
+    if ($archivePath -ne $bundledPandoc) { Invoke-InstallerDownload -Uri $pandocUrl -OutFile $archivePath -Message "Downloading Pandoc $pandocVersion" }
     if (-not (Test-EditorLmFileHash $archivePath $pandocSha256)) {
       throw "The downloaded Pandoc runtime failed its integrity check."
     }
@@ -368,7 +373,7 @@ function Install-EditorLmPandocRuntime {
     Move-Item -LiteralPath $extractedRuntime -Destination $pandocRuntimeRoot
     if (-not (Test-EditorLmPandocRuntime)) { throw "Pandoc installation did not provide the required version." }
   } finally {
-    if (Test-Path -LiteralPath $archivePath -PathType Leaf) { Remove-Item -LiteralPath $archivePath -Force }
+    if ($archivePath -ne $bundledPandoc -and (Test-Path -LiteralPath $archivePath -PathType Leaf)) { Remove-Item -LiteralPath $archivePath -Force }
     if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
   }
   Write-Host "EditorLM Pandoc runtime verified."
@@ -689,8 +694,14 @@ function Install-PreparedPrint([string]$CodeCommand) {
   $stage = Join-Path $env:TEMP ('EditorLM-print-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $stage | Out-Null
   try {
-    Publish-InstallerStatus -Message 'Downloading and preparing Print before activation'
-    $process = Start-VsCodeCliProcess $CodeCommand @('--user-data-dir', (Join-Path $stage 'data'), '--extensions-dir', (Join-Path $stage 'extensions'), '--install-extension', 'pdconsec.vscode-print', '--do-not-include-pack-dependencies')
+    $printSource = 'pdconsec.vscode-print'
+    $bundledPrint = Join-Path $PSScriptRoot 'third-party\print-1.6.0.vsix'
+    if (Test-Path -LiteralPath $bundledPrint -PathType Leaf) {
+      if (-not (Test-EditorLmFileHash $bundledPrint '677E4AF6BC29F255E92169C28A7785D41B28C72D86C17320560FDABC24B6FE1F')) { throw 'The bundled Print archive failed its integrity check.' }
+      $printSource = $bundledPrint
+    }
+    Publish-InstallerStatus -Message 'Preparing Print before activation'
+    $process = Start-VsCodeCliProcess $CodeCommand @('--user-data-dir', (Join-Path $stage 'data'), '--extensions-dir', (Join-Path $stage 'extensions'), '--install-extension', $printSource, '--do-not-include-pack-dependencies')
     try {
       if (-not $process.WaitForExit(180000)) {
         & taskkill.exe /PID $process.Id /T /F *> $null
@@ -700,7 +711,9 @@ function Install-PreparedPrint([string]$CodeCommand) {
       if ($process.ExitCode -ne 0) { throw 'Print download failed.' }
     } finally { $process.Dispose() }
     $prepared = Join-Path $stage 'prepared-print.vsix'
-    $preparedResult = & $runtimePython (Join-Path $PSScriptRoot 'prepare-print-vsix.py') --stage $stage --output $prepared --node (Join-Path $env:LOCALAPPDATA 'EditorLM\runtime\node\node.exe')
+    $prepareArguments = @('--stage', $stage, '--output', $prepared, '--node', (Join-Path $env:LOCALAPPDATA 'EditorLM\runtime\node\node.exe'))
+    if ($printSource -eq $bundledPrint) { $prepareArguments += @('--source', $bundledPrint) }
+    $preparedResult = & $runtimePython (Join-Path $PSScriptRoot 'prepare-print-vsix.py') @prepareArguments
     if ($LASTEXITCODE -ne 0) { throw 'Print archive preparation failed. See the installation log.' }
     Write-Host ($preparedResult -join [Environment]::NewLine)
     $preparedVersion = ($preparedResult | ConvertFrom-Json).version

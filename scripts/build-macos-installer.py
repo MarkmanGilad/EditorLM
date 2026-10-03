@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -34,6 +36,18 @@ def main() -> None:
     installer_root = root / "installer"
     macos_root = installer_root / "macos"
     prefix = f"EditorLM-Setup-{version}-macOS"
+    packages = json.loads((installer_root / 'third-party-manifest.json').read_text(encoding='utf-8'))['packages']
+    bundled = []
+    for package in packages:
+        if 'macos' not in package['platforms']:
+            continue
+        source = root / 'release/third-party' / package['path']
+        if not source.is_file():
+            raise SystemExit(f"Missing or invalid bundled installer: {package['name']}")
+        with source.open('rb') as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() != package['sha256']:
+                raise SystemExit(f"Missing or invalid bundled installer: {package['name']}")
+        bundled.append((package['name'], source))
     output = release / f"{prefix}.zip"
     output.unlink(missing_ok=True)
 
@@ -41,6 +55,10 @@ def main() -> None:
         b"__EDITORLM_VERSION__", version.encode("ascii")
     )
     with ZipFile(output, "w") as archive:
+        for name, source in bundled:
+            archive.write(source, f'{prefix}/third-party/{name}')
+        add_file(archive, f'{prefix}/THIRD_PARTY_INSTALLERS.txt', normalized_text(installer_root / 'THIRD_PARTY_INSTALLERS.txt'), 0o100644)
+        add_file(archive, f'{prefix}/third-party-manifest.json', normalized_text(installer_root / 'third-party-manifest.json'), 0o100644)
         for name in ("install-node-runtime.py", "node-runtime-manifest.json", "prepare-print.cjs", "prepare-print-vsix.py", "verify-installed-vsix.py"):
             add_file(archive, f"{prefix}/{name}", normalized_text(installer_root / name), 0o100644)
         add_file(archive, f"{prefix}/Install EditorLM.command", command, 0o100755)

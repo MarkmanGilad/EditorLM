@@ -111,6 +111,14 @@ class NativeBuilderTests(unittest.TestCase):
         repository = Path(__file__).resolve().parent.parent
         fixture = self.root / "repository"
         shutil.copytree(repository / "installer/macos", fixture / "installer/macos")
+        shutil.copy2(repository / 'installer/THIRD_PARTY_INSTALLERS.txt', fixture / 'installer/THIRD_PARTY_INSTALLERS.txt')
+        package_bytes = b'private bundled installer fixture'
+        package_directory = fixture / 'release/third-party'
+        package_directory.mkdir(parents=True)
+        (package_directory / 'fixture.dmg').write_bytes(package_bytes)
+        (fixture / 'installer/third-party-manifest.json').write_text(json.dumps({'schemaVersion':1,'packages':[{
+            'name':'fixture.dmg','path':'fixture.dmg','platforms':['macos'],
+            'sha256':hashlib.sha256(package_bytes).hexdigest()}]}), encoding='utf-8')
         for name in ("install-node-runtime.py", "node-runtime-manifest.json", "python-requirements-runtime.txt", "prepare-print.cjs", "prepare-print-vsix.py", "verify-installed-vsix.py"):
             shutil.copy2(repository / "installer" / name, fixture / "installer" / name)
         shutil.copytree(repository / "vendor/copilot-rtl", fixture / "vendor/copilot-rtl")
@@ -134,6 +142,12 @@ class NativeBuilderTests(unittest.TestCase):
         subprocess.run([sys.executable, str(repository / "scripts/verify-macos-installer.py"),
                         str(fixture / "release/candidates/editorlm-9.8.7.vsix"), str(archive)], check=True, capture_output=True)
         builder.unpack_bundle(archive, self.root / "unpacked")
+        self.assertEqual((self.root / 'unpacked/third-party/fixture.dmg').read_bytes(), package_bytes)
+        (package_directory / 'fixture.dmg').write_bytes(b'corrupt bytes')
+        rejected = subprocess.run([sys.executable, str(repository / 'scripts/build-macos-installer.py'),
+            '--version','9.8.7','--repository-root',str(fixture)], capture_output=True)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn(b'Missing or invalid bundled installer', rejected.stderr)
         command = (self.root / "unpacked/Install EditorLM.command").read_text(encoding="utf-8")
         self.assertIn("editorlm-rtf-3.3.8.vsix", command)
         self.assertIn("editorlm-email-0.2.7.vsix", command)
@@ -192,13 +206,14 @@ class OptionalLibreOfficeTests(unittest.TestCase):
         download = download.replace("/usr/bin/osascript", "fake_notice")
         wrapper = wrapper.replace("/usr/bin/osascript", "fake_choice")
         bash = Path("C:/Program Files/Git/bin/bash.exe") if os.name == "nt" else Path("/bin/bash")
-        for scenario in ("skip", "download-failure", "bad-hash", "bad-signature", "admin-denied", "success", "existing"):
+        for scenario in ("skip", "download-failure", "bad-hash", "bad-signature", "admin-denied", "success", "existing", "bundled-success", "bundled-bad-hash"):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).as_posix()
                 if os.name == "nt":
                     root = "/" + root[0].lower() + root[2:]
                 program = f"""set -euo pipefail
 APP_SUPPORT_ROOT='{root}'
+SCRIPT_DIR="$APP_SUPPORT_ROOT"
 TEMP_ROOT="$APP_SUPPORT_ROOT/temp"
 LIBREOFFICE_APP="$APP_SUPPORT_ROOT/LibreOffice.app"
 LIBREOFFICE_VERSION=26.8.0
@@ -208,12 +223,13 @@ mkdir -p "$TEMP_ROOT" "$APP_SUPPORT_ROOT/state"
 echo 'previous warning' > "$LIBREOFFICE_WARNING_PATH"
 fake_choice() {{ if [[ "$scenario" == skip ]]; then echo 'Continue without PDF'; else echo 'Install LibreOffice'; fi; }}
 fake_notice() {{ :; }}
-fake_curl() {{ [[ "$scenario" != download-failure ]]; }}
-fake_hash() {{ if [[ "$scenario" == bad-hash ]]; then echo bad; elif [[ "$(uname -m)" == arm64 ]]; then echo 8858D8058DA4F862F47559486814E65EFC27294DA67C5E4BB56B006B1EE59F89; else echo 2DCBCE4894E01BC1ECD594658E2CBDA70FF7BFCD0B310F35D38887797172D09E; fi; }}
+fake_curl() {{ [[ "$scenario" != download-failure && "$scenario" != bundled-* ]]; }}
+fake_hash() {{ if [[ "$scenario" == bad-hash || "$scenario" == bundled-bad-hash ]]; then echo bad; elif [[ "$(uname -m)" == arm64 ]]; then echo 8858D8058DA4F862F47559486814E65EFC27294DA67C5E4BB56B006B1EE59F89; else echo 2DCBCE4894E01BC1ECD594658E2CBDA70FF7BFCD0B310F35D38887797172D09E; fi; }}
 fake_hdiutil() {{ if [[ "$1" == attach ]]; then mkdir -p "$TEMP_ROOT/libreoffice-mount/LibreOffice.app"; fi; }}
 fake_codesign() {{ [[ "$scenario" != bad-signature ]]; }}
 run_as_administrator() {{ [[ "$scenario" != admin-denied ]] || return 1; mkdir -p "$LIBREOFFICE_APP/Contents/MacOS"; printf '#!/bin/sh\\nexit 0\\n' > "$LIBREOFFICE_APP/Contents/MacOS/soffice"; chmod +x "$LIBREOFFICE_APP/Contents/MacOS/soffice"; }}
 if [[ "$scenario" == existing ]]; then run_as_administrator; fi
+if [[ "$scenario" == bundled-* ]]; then mkdir -p "$SCRIPT_DIR/third-party"; touch "$SCRIPT_DIR/third-party/mac-arm64.dmg" "$SCRIPT_DIR/third-party/mac-x64.dmg"; fi
 {download}
 {wrapper}
 echo REACHED_NEXT_STEP
@@ -222,8 +238,8 @@ if [[ -f "$LIBREOFFICE_WARNING_PATH" ]]; then echo WARNING_RETAINED; else echo N
                 result = subprocess.run([str(bash)], input=program, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 self.assertIn("REACHED_NEXT_STEP", result.stdout)
-                self.assertIn("NO_WARNING" if scenario in ("success", "existing") else "WARNING_RETAINED", result.stdout)
-                if scenario not in ("success", "existing"):
+                self.assertIn("NO_WARNING" if scenario in ("success", "existing", "bundled-success") else "WARNING_RETAINED", result.stdout)
+                if scenario not in ("success", "existing", "bundled-success"):
                     self.assertIn("EDITORLM_WARNING:", result.stdout)
 
     def test_app_management_permission_retries_or_stops_with_actionable_status(self):

@@ -1,5 +1,6 @@
 """Verify archive integrity and the exact shared VSIX, without native Mac claims."""
 import json
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -18,6 +19,15 @@ with ZipFile(zip_path) as archive:
     assert all(name.startswith(prefix) and '..' not in Path(name).parts for name in names)
     assert archive.read(prefix + vsix_path.name) == vsix_path.read_bytes(), 'Mac VSIX differs'
     repository = Path(__file__).resolve().parent.parent
+    manifest_name = prefix + 'third-party-manifest.json'
+    expected_manifest = vsix_path.resolve().parents[2] / 'installer/third-party-manifest.json'
+    manifest = json.loads(archive.read(manifest_name))
+    assert manifest == json.loads(expected_manifest.read_text(encoding='utf-8')), 'Bundled package manifest differs'
+    for package in manifest['packages']:
+        if 'macos' in package['platforms']:
+            with archive.open(prefix + 'third-party/' + package['name']) as stream:
+                assert hashlib.file_digest(stream, 'sha256').hexdigest() == package['sha256'], f"Bundled package differs: {package['name']}"
+    assert archive.read(prefix + 'THIRD_PARTY_INSTALLERS.txt'), 'Missing third-party notices'
     for relative in ['patch.cjs', 'rtl-fix.js', 'LICENSE.txt', 'fonts/OFL.txt']:
         assert archive.read(prefix + 'copilot-rtl/' + relative) == (repository / 'vendor/copilot-rtl' / relative).read_bytes(), f'RTL helper differs: {relative}'
     assert archive.read(prefix + 'editorlm-copilot-rtl-2.3.3.vsix'), 'Missing RTL VSIX'
