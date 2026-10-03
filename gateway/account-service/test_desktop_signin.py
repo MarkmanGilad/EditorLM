@@ -131,6 +131,64 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.client.get("/register/trial").headers["location"], "/auth/connect/view")
         self.assertEqual(self.client.get("/auth/connect/view").status_code, 200)
 
+    def email_confirmation(self):
+        self.bind()
+        self.client.get("/sign-in")
+        page = self.client.get("/auth/website")
+        csrf = re.search('name="csrf" value="([^"]+)"', page.text)[1]
+        response = self.client.post("/auth/website/send", headers={"origin": self.origin}, data={
+            "csrf": csrf, "email": "owner@example.invalid", "group": "",
+            "cf-turnstile-response": secrets.token_urlsafe(64)})
+        self.assertEqual(response.status_code, 303)
+        self.client.get("/auth/website-complete", params={"state": self.provider.sent[-1][1], "code": "verified-website-code"})
+        page = self.client.get("/auth/website")
+        self.assertIn("Confirm sign-in and connect EditorLM", page.text)
+        self.assertIn("VS Code window 7", page.text)
+        return {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "connect")}
+
+    def test_existing_account_combines_email_confirmation_and_app_connection(self):
+        fields = self.email_confirmation()
+        self.assertEqual(self.provider.issued, 0)
+        response = self.client.post("/auth/website/finish", headers={"origin": self.origin}, data=fields)
+        self.assertEqual(response.status_code, 303)
+        self.assertTrue(response.headers["location"].startswith("vscode://"))
+        proof = parse_qs(urlsplit(response.headers["location"]).query)
+        response = self.client.post("/api/desktop/redeem", json={"state": self.state, "code": proof["code"][0], "verifier": self.verifier})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.provider.issued, 2)
+
+    def test_combined_confirmation_rejects_changed_target_before_email_exchange(self):
+        fields = self.email_confirmation()
+        response = self.client.post("/auth/website/finish", headers={"origin": self.origin}, data={**fields, "connect": "wrong"})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.provider.exchanges, 0)
+        self.assertEqual(self.provider.issued, 0)
+
+    def test_new_account_combines_trial_consent_and_connection_only_after_activation(self):
+        self.trials.existing = False
+        fields = self.email_confirmation()
+        response = self.client.post("/auth/website/finish", headers={"origin": self.origin}, data=fields)
+        self.assertEqual(response.headers["location"], "/register/trial")
+        page = self.client.get("/register/trial")
+        self.assertIn("and connect EditorLM", page.text)
+        self.assertEqual(self.provider.issued, 1)
+        fields = {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "connect", "review_id")}
+        fields.update(selection="default", consent="no")
+        response = self.client.post("/register/trial", headers={"origin": self.origin}, data=fields)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(self.trials.activations, [])
+        fields["consent"] = "yes"
+        original = self.trials.activate
+        def activated(*args, **kwargs):
+            result = original(*args, **kwargs)
+            self.trials.existing = True
+            return result
+        with patch.object(self.trials, "activate", side_effect=activated):
+            response = self.client.post("/register/trial", headers={"origin": self.origin}, data=fields)
+        self.assertTrue(response.headers["location"].startswith("vscode://"))
+        self.assertEqual(len(self.trials.activations), 1)
+        self.assertEqual(self.provider.issued, 1)
+
     def test_closed_cutover_and_refresh_error_contract(self):
         self.policy["web_trial_mode"] = False
         self.assertEqual(self.start().status_code, 503)

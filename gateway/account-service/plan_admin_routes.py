@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-import secrets
+from trial_identity import new_group_code
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlencode
 from uuid import uuid4
@@ -265,7 +265,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
             return RedirectResponse("/admin/mfa", 303)
         payload = {key: fields[key] for key in PLAN_ACTIONS[action][1] if key != "code"}
         if action == "group":
-            payload["code"] = secrets.token_urlsafe(32)
+            payload["code"] = new_group_code()
         for key in payload:
             if key in {"public", "active", "enabled"}:
                 if payload[key] not in {"true", "false"}:
@@ -320,6 +320,11 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
             check_launch(fields["action"], payload)
             await run_in_threadpool(gateway.admin_plan_action, context.access_token, fields["action"], payload, fields["action_id"], fields["reason"])
         except AccountFault as error:
+            if fields["action"] == "group" and error.code == "trial_group_code_collision":
+                payload["code"] = new_group_code()
+                return confirm_view(context, "group", payload, str(uuid4()), fields["reason"],
+                    text(context, "A new group code was generated. Review and confirm the group again.",
+                         "נוצר קוד קבוצה חדש. בדוק ואשר שוב את הקבוצה."), 409)
             if error.code in {"admin_required", "admin_mfa_required", "browser_sign_in_required"}:
                 raise
             if error.code in {"trial_request_already_handled", "trial_request_unavailable"}:

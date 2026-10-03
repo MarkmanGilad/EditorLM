@@ -176,7 +176,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
     handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)
     register_browser_routes(app, handoff, sessions, web_origin, page)
-    register_account_routes(app, sessions, gateway, web_origin, page)
+    register_account_routes(app, sessions, gateway, web_origin, page, plan_changes=trials is not None)
     register_admin_routes(app, sessions, gateway, web_origin, page)
     launch_options = website_options or {}
     launch_legal = launch_options.get("legal") if (trials is not None and getattr(trials, "identity", None)
@@ -192,8 +192,8 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
         trusted = options.pop("trusted_proxies", ())
         client_ip_mode = options.pop("client_ip_mode", "proxy-chain")
         website = WebsiteSignIn(flow.store, flow.provider, sessions, trials, flow.rate_key, clock=flow.clock, **options)
-        register_website_routes(app, website, web_origin, page, trusted_proxies=trusted, client_ip_mode=client_ip_mode)
         desktop = DesktopSignIn(flow.store, flow.provider, sessions, website, web_origin, flow.rate_key, clock=flow.clock)
+        register_website_routes(app, website, web_origin, page, trusted_proxies=trusted, client_ip_mode=client_ip_mode, desktop=desktop)
         register_desktop_routes(app, desktop, web_origin, page,
                                 lambda request: source_address(request, trusted, mode=client_ip_mode))
 

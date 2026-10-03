@@ -234,7 +234,8 @@ class AccountTests(unittest.TestCase):
             state["pending"] = True
             return httpx.Response(200, json=action_ids[-1])
         gateway = self.gateway(handle)
-        app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32), clock=lambda: now), "https://app.editorlm.com", gateway)
+        from test_website_signin import Trials
+        app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32), clock=lambda: now), "https://app.editorlm.com", gateway, trials=Trials())
         with TestClient(app, base_url="https://app.editorlm.com", follow_redirects=False) as client:
             self.assertEqual(client.get("/account").status_code, 401)
             client.cookies.set(SESSION_COOKIE, cookie)
@@ -242,6 +243,8 @@ class AccountTests(unittest.TestCase):
             self.assertEqual(page.status_code, 200)
             self.assertIn('lang="en" dir="ltr"', page.text)
             self.assertIn("1,999,850", page.text)
+            self.assertIn('class="button secondary" href="/account/change-plan"', page.text)
+            self.assertIn("Change plan", page.text)
             self.assertNotIn('<script>alert', page.text)
             self.assertIn('&lt;script&gt;', page.text)
             fields = {key: re.search(f'name="{key}" value="([^"]+)"', page.text)[1] for key in ("csrf", "action_id")}

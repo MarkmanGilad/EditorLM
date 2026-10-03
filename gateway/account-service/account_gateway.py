@@ -93,6 +93,12 @@ class AccountGateway:
                     raise AccountFault("account_rate_limited")
                 values = json.loads(content)
                 if response.status_code != 200:
+                    # Only this exact uniqueness violation is safe to retry with
+                    # a new code; uncertain outcomes keep the original operation.
+                    if (name == "admin_create_editorlm_trial_group" and isinstance(values, dict)
+                            and values.get("code") == "23505"
+                            and values.get("message") == 'duplicate key value violates unique constraint "editorlm_trial_groups_code_hash_key"'):
+                        raise AccountFault("trial_group_code_collision")
                     allowed = {"account_not_found", "account_configuration_invalid", "account_inactive", "action_conflict",
                                "admin_required", "admin_mfa_required", "invalid_admin_action", "invalid_account_lookup", "invalid_account_list",
                                "account_closed", "account_closing", "account_unverified", "insufficient_available_credit",
