@@ -25,7 +25,7 @@ test("pending Copilot uses native setup on explicit action and respects cancella
   assert.deepEqual(calls[1], ["extension.open", "github.copilot-chat"]);
 });
 
-test("Copilot is an optional Windows default, absent on Mac, without changing existing selections", async () => {
+test("Copilot is an optional Windows default, selectable on Mac, without changing existing selections", async () => {
   assert.deepEqual(initialProviderIds("win32"), ["provider.github-copilot"]);
   assert.deepEqual(initialProviderIds("darwin"), []);
   const catalog: any[] = [{ id: "provider.github-copilot", version: "1.0.0", category: "provider", defaultLocale: "en", locales: { en: { title: "GitHub Copilot", description: "Test" } } }];
@@ -33,7 +33,8 @@ test("Copilot is an optional Windows default, absent on Mac, without changing ex
   assert.match(windows, /GitHub Copilot \(Experimental\)/);
   assert.equal(catalog[0].locales.en.title, "GitHub Copilot", "Rendering must not mutate the signed catalog");
   const mac = capabilitySetupHtml(catalog, "", "en", {}, "darwin");
-  assert.doesNotMatch(mac, /value="provider.github-copilot"|id="manage-github-copilot"/);
+  assert.match(mac, /value="provider.github-copilot"/);
+  assert.match(mac, /id="manage-github-copilot"/);
   const root = await mkdtemp(join(tmpdir(), "editorlm-setup-defaults-"));
   try {
     await writeProjectCapabilities(root, { schemaVersion: 1, hosts: ["codex"], enabled: {}, pendingReload: false });

@@ -221,6 +221,6 @@ See [Chapter 2](02_User_Workflow.md) for the end-to-end workflow, [Chapter 3](03
 
 ## Copilot candidate — not released
 
-The local implementation adds optional GitHub Copilot as an experimental third host on Windows. EditorLM does not choose or recommend a model; production availability still depends on native acceptance and service publication.
+The local implementation adds optional GitHub Copilot as an experimental third host on Windows and macOS in the current source. The macOS provider still requires a newly signed compatible capability release and native acceptance. EditorLM does not choose or recommend a model; production availability still depends on native acceptance and service publication.
 
 [Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).

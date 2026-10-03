@@ -19,7 +19,7 @@ const requireScript = createRequire(resolve("package.json"));
 const { buildPackages } = requireScript("./scripts/build-capability-packages.cjs");
 const { signRelease } = requireScript("./scripts/sign-capability-release.cjs");
 
-test("Mac candidate declarations resolve both providers on both architectures without widening optional packages", async () => {
+test("Mac candidate declarations resolve all three providers on both architectures without widening optional packages", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-mac-packages-"));
   try {
     const defaults = buildPackages(process.cwd(), join(root, "windows"), "test-key", "2.2.0") as CapabilityRelease[];
@@ -28,12 +28,17 @@ test("Mac candidate declarations resolve both providers on both architectures wi
     assert.ok(defaults.every(release => release.targets.length === 1 && release.targets[0].os === "win32"));
     const releases = buildPackages(process.cwd(), join(root, "mac"), "test-key", "2.3.0", { includeMacos: true }) as CapabilityRelease[];
     assert.equal(releases.length, 5);
+    const copilot = releases.find(release => release.id === "provider.github-copilot")!;
+    assert.equal(copilot.minimumClientVersion, "2.6.41");
+    for (const arch of ["arm64", "x64"] as const) assert.throws(() => resolveCapabilityReleases(
+      [{ id: copilot.id, version: copilot.version }], releases,
+      { os: "darwin", arch, clientVersion: "2.6.40" }), /capability_client_incompatible/);
     const medical = releases.find(release => release.id === "medical.il-disability")!;
     assert.deepEqual(medical.targets, [{ os: "win32", arch: "x64" }]);
     assert.equal(medical.minimumClientVersion, "2.6.14", "Older Windows clients must not select a release whose exact core is too new");
     for (const arch of ["arm64", "x64"] as const) {
-      const target = { os: "darwin", arch, clientVersion: "2.6.14" } as const;
-      for (const host of ["codex", "claude-code"]) {
+      const target = { os: "darwin", arch, clientVersion: "2.6.41" } as const;
+      for (const host of ["codex", "claude-code", "github-copilot"]) {
         const requested = [{ id: `provider.${host}`, version: "2.3.0" }];
         const plan = resolveCapabilityReleases(requested, releases, target);
         assert.deepEqual(plan.map(release => release.id), ["editorlm.core", `provider.${host}`]);
@@ -44,7 +49,7 @@ test("Mac candidate declarations resolve both providers on both architectures wi
       assert.throws(() => resolveCapabilityReleases([{ id: medical.id, version: medical.version }], releases, target), /capability_platform_incompatible/);
     }
     assert.equal(resolveCapabilityReleases(releases.map(({ id, version }) => ({ id, version })), releases,
-      { os: "win32", arch: "x64", clientVersion: "2.6.14" }).length, 5);
+      { os: "win32", arch: "x64", clientVersion: "2.6.41" }).length, 5);
     // Exercise the real server's newest-compatible selection as well as the
     // client's exact dependency resolver. A widened core must not strand old clients.
     const key = generateKeyPairSync("ed25519");
@@ -82,7 +87,7 @@ test("signed Mac candidates complete isolated setup for each host selection; inc
       envelope: signRelease(Buffer.from(JSON.stringify(release)), key.privateKey.export({ type: "pkcs8", format: "pem" })).envelope as SignedCapabilityRelease }));
     const keys = new Map([["test-key", key.publicKey.export({ type: "spki", format: "pem" }).toString()]]);
     for (const arch of ["arm64", "x64"] as const) {
-      const target = { os: "darwin", arch, clientVersion: "2.6.14" } as const;
+      const target = { os: "darwin", arch, clientVersion: "2.6.41" } as const;
       const gateway = new CapabilityGatewayClient({ serviceUrl: "https://skills.example.invalid", target, trustedKeys: keys,
         sessionProvider: { getActiveAccessToken: async () => "test-token" },
         fetchImplementation: async (url, init) => {
@@ -97,8 +102,8 @@ test("signed Mac candidates complete isolated setup for each host selection; inc
           return Response.json({ schemaVersion: 1, releases: entries.filter(entry => ids.has(entry.id)), totalBytes: 0 });
         },
       });
-      assert.deepEqual((await gateway.catalog()).map(release => release.id), ["editorlm.core", "provider.codex", "provider.claude-code"]);
-      for (const hosts of [["codex"], ["claude-code"], ["codex", "claude-code"]] as AgentHost[][]) {
+      assert.deepEqual((await gateway.catalog()).map(release => release.id), ["editorlm.core", "provider.codex", "provider.claude-code", "provider.github-copilot"]);
+      for (const hosts of [["codex"], ["claude-code"], ["github-copilot"], ["codex", "claude-code"], ["codex", "github-copilot"], ["claude-code", "github-copilot"], ["codex", "claude-code", "github-copilot"]] as AgentHost[][]) {
         const directory = join(root, `${arch}-${hosts.join("-")}`);
         const project = join(directory, "project");
         await fs.mkdir(project, { recursive: true });
