@@ -4,7 +4,7 @@ services:
   - type: web
     name: editorlm-account-service
     runtime: python
-    plan: free
+    plan: 0.5c-512mb
     region: frankfurt
     branch: main
     rootDir: gateway/account-service
