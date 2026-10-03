@@ -6,7 +6,7 @@ import test from "node:test";
 import { initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "../src/ui/copilotDefault.js";
 import { createSetupResume, type SetupResumeResult } from "../src/integrations/setupResume.js";
 import { createOncePerOperation, followSetupInBackground, type FollowedState } from "../src/integrations/setupFollower.js";
-import { agentPanelCommands, openAgentPanels } from "../src/integrations/agentPanels.js";
+import { agentPanelCommands, openAgentPanels, hideUnselectedCopilotChat } from "../src/integrations/agentPanels.js";
 import { waitForExtensionRegistration } from "../src/integrations/extensionRegistration.js";
 import { capabilityMessage } from "../src/ui/capabilityMessages.js";
 
@@ -53,9 +53,10 @@ test("completion opens every ready assistant panel with the verified commands an
   assert.deepEqual(await openAgentPanels([], async () => { throw new Error("unexpected"); }), []);
 });
 
-test("agent completion never disables or hides the native Chat surface", async () => {
+test("agent completion hides only unselected Copilot Chat and keeps AI features enabled", async () => {
   const source = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
-  assert.doesNotMatch(source, /hideChatForInstalledAgents|agentChatHidden|disableAIFeatures", true/);
+  assert.doesNotMatch(source, /disableAIFeatures", true|closeAuxiliaryBar|toggleAuxiliaryBar/);
+  assert.match(source, /hideUnselectedCopilotChat/);
   assert.match(source, /async function showInstalledAgents\(hosts: AgentHost\[\]\)[\s\S]*openAgentPanels\(hosts,/);
 });
 
@@ -235,4 +236,18 @@ test("running setup offers Continue in background instead of an ambiguous Close"
     assert.match(html, /\['downloading','verifying','applying'\]\.includes\(state\);el\('background-note'\)\.hidden=!background;el\('close-page'\)\.textContent=background\?closeLabels\.background:closeLabels\.close/);
     assert.match(html, locale === "he" ? /המשך ברקע/ : /Continue in background/);
   }
+});
+
+test("unselected Chat removal uses only its own view and never toggles the sidebar", async () => {
+  const commands = ["workbench.action.chat.open", "workbench.panel.chat.view.copilot.removeView"];
+  const calls: string[] = [];
+  const execute = async (command: string) => { calls.push(command); };
+  assert.equal(await hideUnselectedCopilotChat(["codex", "claude-code"], commands, execute), true);
+  assert.deepEqual(calls, commands);
+  calls.length = 0;
+  assert.equal(await hideUnselectedCopilotChat(["codex", "github-copilot"], commands, execute), false);
+  assert.equal(await hideUnselectedCopilotChat([], commands, execute), false);
+  assert.equal(await hideUnselectedCopilotChat(["codex"], [], execute), false);
+  assert.deepEqual(calls, []);
+  assert.equal(await hideUnselectedCopilotChat(["codex"], commands, async () => { throw new Error("unavailable"); }), false);
 });

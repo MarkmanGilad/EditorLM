@@ -27,7 +27,7 @@ import { capabilitySetupHtml } from "../ui/capabilitySetup.js";
 import { openProjectAgentExtension } from "./projectAgentExtension.js";
 import { openCopilotSetup } from "./copilotSetup.js";
 import { waitForExtensionRegistration, type ExtensionRegistryView } from "./extensionRegistration.js";
-import { openAgentPanels } from "./agentPanels.js";
+import { openAgentPanels, hideUnselectedCopilotChat } from "./agentPanels.js";
 import { activeSetupStates, createOncePerOperation, followSetupInBackground } from "./setupFollower.js";
 import { chatSettingOwnerKey, enableChatForSelectedCopilot, type ChatSettingOwner } from "../ui/copilotDefault.js";
 import { projectLanguage, setupOcrLanguages, validateOcrLanguages } from "../core/languages.js";
@@ -62,9 +62,12 @@ async function revealEditorLmSidebar(): Promise<void> {
     await vscode.commands.executeCommand("editorlm.home.focus");
   } catch { /* A visibility failure must not change the completed installation result. */ }
 }
-/** Keep the native Chat surface available and open every ready assistant panel. */
+/** Hide only unselected Copilot Chat, then open every ready assistant panel. */
 async function showInstalledAgents(hosts: AgentHost[]): Promise<void> {
   if (!hosts.length) return;
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const selected = root ? await readProjectCapabilities(root) : undefined;
+  if (selected) await hideUnselectedCopilotChat(selected.hosts, await vscode.commands.getCommands(true), (command, ...args) => vscode.commands.executeCommand(command, ...args));
   await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args));
 }
 export function revealCapabilitySetup(): boolean {

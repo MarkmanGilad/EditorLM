@@ -1,3 +1,4 @@
+import { hideUnselectedCopilotChat, openAgentPanels } from "./integrations/agentPanels.js";
 import { registerCodexQueuePatch } from "./integrations/codexQueuePatchIntegration.js";
 import { reprocessMigrationHeldSource } from "./project/projectMigrationRecovery.js";
 import { inspectProjectMigration } from "./project/projectMigrationInspection.js";
@@ -138,6 +139,14 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!root || !await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md"))) return;
     const projectCapabilities = await readProjectCapabilitiesOptional(root.fsPath);
     if (!projectCapabilities) return;
+    if (await isEditorLmOwnedProfile(context.globalStorageUri.fsPath,
+      vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
+      vscode.workspace.getConfiguration().inspect<string>(installationProfileSetting)?.globalValue)) {
+      const execute = (command: string, ...args: unknown[]) => vscode.commands.executeCommand(command, ...args);
+      if (await hideUnselectedCopilotChat(projectCapabilities.hosts, await vscode.commands.getCommands(true), execute)) {
+        await openAgentPanels(projectCapabilities.hosts, execute);
+      }
+    }
     let codexChanged = false;
     if (projectCapabilities.hosts.includes("codex") && vscode.extensions.getExtension(codexExtensionId)) {
       codexChanged = (await applyInstallationMcpRegistration(context, bridge.registryPath)).changed;
