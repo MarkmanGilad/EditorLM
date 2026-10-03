@@ -201,7 +201,7 @@ class BrowserTests(unittest.TestCase):
         localized = self.flow.start("desktop-access", self.state, pkce_challenge(self.verifier), "account", "he")
         ticket = parse_qs(urlsplit(localized).query)["code"][0]
         self.flow.bind(self.state, ticket, cookie)
-        self.assertEqual(self.sessions.read(cookie).locale, "he")
+        self.assertEqual(self.sessions.read(cookie).locale, "en")
         self.assertEqual(self.provider.issued, 0)
 
     def test_other_browser_account_requires_explicit_confirmation(self):

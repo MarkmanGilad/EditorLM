@@ -821,7 +821,7 @@ async function main() {
     assert.deepEqual(activations.map(value => value.status), [303, 303]);
     assert.equal(await sql(`select count(*)||':'||sum(delta_tokens) from public.credit_ledger where account_id='${userId}'`), '1:500000');
     assert.equal(await sql(`select terms_version||':'||privacy_version from public.editorlm_trial_activations where account_id='${userId}'`), 'terms-v1:privacy-v1');
-    assert.ok((await (await page('/register/trial', browserCookie)).text()).includes('הניסיון הופעל'));
+    assert.ok((await (await page('/register/trial', browserCookie)).text()).includes('Your trial is active'));
     assert.equal((await page('/account', browserCookie)).status, 200);
     assert.equal(await sql(`select count(*) from auth.sessions where user_id='${userId}'`), '1');
     const old = await fetch(accountWebBase + '/api/sign-in/start', { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -842,7 +842,7 @@ async function main() {
     const page = () => fetch(accountWebBase + '/register/trial', { headers: { cookie: standaloneBrowserCookie }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
     const response = await page(); assert.equal(response.status, 200);
     const html = await response.text();
-    assert.ok(html.includes('אישור שינוי התוכנית') && html.includes('לא ניתן מענק נוסף') && html.includes('Medical transfer'));
+    assert.ok(html.includes('Approve plan change') && html.includes('no new grant is added') && html.includes('Medical transfer'));
     const fields = { csrf: html.match(/name="csrf" value="([^"]+)"/)[1], review_id: html.match(/name="review_id" value="([^"]+)"/)[1], selection: 'invitation', consent: 'yes' };
     const submit = values => fetch(accountWebBase + '/register/trial', { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
       headers: { origin, cookie: standaloneBrowserCookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(values) });
@@ -855,7 +855,7 @@ async function main() {
     assert.equal(current.id, old.id); assert.equal(current.starts_at, old.starts_at); assert.equal(current.ends_at, old.ends_at);
     assert.equal(await sql(`select allowance_tokens from public.embedding_entitlements where account_id='${standaloneUserId}'`), balance);
     assert.equal(await sql(`select count(*) from editorlm_private.trial_transfers where account_id='${standaloneUserId}'`), '1');
-    assert.ok((await (await page()).text()).includes('התוכנית שונתה'));
+    assert.ok((await (await page()).text()).includes('Your plan changed'));
   });
   await check('browser-approved desktop PKCE redeems once, refreshes independently and survives browser logout', async () => {
     const proof = pkce(), state = randomBytes(32).toString('hex');

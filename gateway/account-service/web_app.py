@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from auth_provider import AuthFault
 from legal_routes import register_legal_routes
+from landing_routes import register_landing_routes
 from account_routes import register_account_routes
 from admin_routes import register_admin_routes
 from plan_admin_routes import register_plan_admin_routes
@@ -29,6 +30,7 @@ from website_routes import register_website_routes, source_address
 from website_signin import WebsiteSignIn
 from desktop_signin import DesktopSignIn
 from desktop_routes import register_desktop_routes
+from brand import logo
 
 COOKIE = "__Secure-editorlm-completion"
 SECURITY_HEADERS = {
@@ -120,8 +122,9 @@ def page(title: str, message: str, *, locale="en", form: str = "", status=200, w
     content = f"""<!doctype html><html lang="{language}" dir="{direction}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)} · EditorLM</title><link rel="stylesheet" href="/assets/account.css"></head>
-<body><main{' class="wide"' if wide else ''}><div class="brand">EditorLM</div><h1>{html.escape(title)}</h1>
-<p>{html.escape(message)}</p>{form}</main></body></html>"""
+<body><header class="site-header">{logo("/")}</header>
+<main{' class="wide"' if wide else ''}><h1>{html.escape(title)}</h1>
+<p class="lead">{html.escape(message)}</p>{form}</main></body></html>"""
     return HTMLResponse(content, status_code=status)
 
 
@@ -158,6 +161,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(SafeRequests, origin=web_origin)
     register_legal_routes(app)
+    register_landing_routes(app)
     sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
     handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)
     register_browser_routes(app, handoff, sessions, web_origin, page)

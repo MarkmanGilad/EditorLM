@@ -28,6 +28,7 @@ class BrowserHandoff:
         if (not re.fullmatch(r"[a-f0-9]{64}", state) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge)
                 or target not in {"account", "admin"} or locale not in {"en", "he"}):
             raise BrowserFault("request_not_allowed")
+        locale = "en"  # The website is English-only; current app versions may still request "he".
         user = self._user(access)
         with self.store.transaction() as tx:
             allowed = tx.allow(record_id("browser:" + user["id"]), 10, 60)

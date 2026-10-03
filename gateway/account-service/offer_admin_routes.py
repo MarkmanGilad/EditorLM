@@ -46,7 +46,7 @@ def register_offer_admin_routes(app, sessions, gateway, page):
         if plans:
             choices = '<label>' + t("Trial plan", "תוכנית ניסיון") + '<select name="plan_id">' + ''.join(
                 '<option value="' + row["id"] + '">' + escaped(row["name"]) + '</option>' for row in plans) + '</select></label>'
-            expiry = field("expires_at", t("Expires at (UTC, ISO date and time)", "תוקף עד (תאריך ושעה ב־UTC)"))
+            expiry = field("expires_at", t("Expires at (UTC)", "תוקף עד (שעון UTC)"), "datetime-local")
             body += form("invitation", t("Create personal invitation", "יצירת הזמנה אישית"), field("email", t("Verified email address", "כתובת הדואר שתאומת"), "email") + choices + expiry)
             body += form("group", t("Create group code", "יצירת קוד קבוצה"), field("name", t("Group name", "שם הקבוצה")) + choices + expiry + field("max_redemptions", t("Maximum redemptions (1–100,000)", "מכסת מימושים (1–100,000)"), "number"))
             body += '<p>' + t("Recipients see and accept the current plan terms when registering. Existing accounts are not reassigned by opening a link. Creation does not send email; copy and share the resulting link yourself.", "הנרשמים רואים ומאשרים את תנאי התוכנית העדכניים. פתיחת קישור אינה מעבירה חשבון קיים לתוכנית אחרת. יצירה אינה שולחת דואר; יש להעתיק ולהפיץ את הקישור בעצמך.") + '</p>'

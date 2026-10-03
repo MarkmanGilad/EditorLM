@@ -150,7 +150,7 @@ class WebsiteTests(unittest.TestCase):
 
     def test_standalone_signup_consent_and_private_credentials(self):
         page = self.form(locale="he")
-        self.assertIn('lang="he" dir="rtl"', page.text)
+        self.assertIn('lang="en" dir="ltr"', page.text)
         self.assertIn("https://challenges.cloudflare.com", page.headers["content-security-policy"])
         finished = self.complete()
         self.assertEqual(finished.status_code, 303)
@@ -172,16 +172,16 @@ class WebsiteTests(unittest.TestCase):
                 "csrf": csrf, "selection": "default", "consent": "yes", "review_id": review}).status_code, 303)
         self.assertEqual(len(self.trials.activations), 1)
         self.assertEqual(self.trials.activations[0]["terms_version"], "v1")
-        self.assertIn("הניסיון הופעל", self.client.get("/register/trial").text)
+        self.assertIn("Your trial is active", self.client.get("/register/trial").text)
 
     def test_transfer_has_explicit_consent_and_retries_the_same_review_without_activation(self):
         self.form(locale="he"); self.complete()
         self.trials.transfer_offer = {**OFFER, "selection": "invitation"}
         page = self.client.get("/register/trial")
-        self.assertIn("אישור שינוי התוכנית", page.text)
-        self.assertIn("לא ניתן מענק נוסף", page.text)
+        self.assertIn("Approve plan change", page.text)
+        self.assertIn("no new grant is added", page.text)
         self.assertIn("Current &lt;trial&gt;", page.text)
-        self.assertIn("שמירת התוכנית הנוכחית", page.text)
+        self.assertIn("Keep my current plan", page.text)
         fields = {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "review_id")}
         fields.update(selection="invitation", consent="yes")
         self.assertEqual(self.trials.transfers, [])
@@ -204,7 +204,7 @@ class WebsiteTests(unittest.TestCase):
         self.assertEqual(self.trials.transfers[1]["current"], CURRENT)
         self.assertEqual(self.trials.transfers[1]["offer"]["revision"], 1)
         self.assertEqual(self.trials.activations, [])
-        self.assertIn("התוכנית שונתה", self.client.get("/register/trial").text)
+        self.assertIn("Your plan changed", self.client.get("/register/trial").text)
 
     def test_definite_transfer_rejection_allows_a_new_explicit_review(self):
         self.form(); self.complete()

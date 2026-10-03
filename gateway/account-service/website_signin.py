@@ -51,6 +51,7 @@ class WebsiteSignIn:
     def open(self, locale="en", group_code=None):
         if locale not in {"he", "en"}:
             raise SignInFault("sign_in_request_invalid")
+        locale = "en"  # The website is English-only; current app versions may still request "he".
         # Preserve a malformed group as a bounded value until the verified-user
         # preview explains it and offers an explicit general-registration choice.
         if group_code is not None and (not isinstance(group_code, str) or len(group_code) > 100):
