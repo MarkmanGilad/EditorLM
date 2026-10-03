@@ -170,10 +170,12 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     if trials is not None:
         options = dict(website_options or {})
         trusted = options.pop("trusted_proxies", ())
+        client_ip_mode = options.pop("client_ip_mode", "proxy-chain")
         website = WebsiteSignIn(flow.store, flow.provider, sessions, trials, flow.rate_key, clock=flow.clock, **options)
-        register_website_routes(app, website, web_origin, page, trusted_proxies=trusted)
+        register_website_routes(app, website, web_origin, page, trusted_proxies=trusted, client_ip_mode=client_ip_mode)
         desktop = DesktopSignIn(flow.store, flow.provider, sessions, website, web_origin, flow.rate_key, clock=flow.clock)
-        register_desktop_routes(app, desktop, web_origin, page, lambda request: source_address(request, trusted))
+        register_desktop_routes(app, desktop, web_origin, page,
+                                lambda request: source_address(request, trusted, mode=client_ip_mode))
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, error):
