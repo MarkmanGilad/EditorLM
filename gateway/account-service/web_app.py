@@ -161,7 +161,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(SafeRequests, origin=web_origin)
     register_legal_routes(app)
-    register_landing_routes(app)
+    register_landing_routes(app, web_origin)
     sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
     handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)
     register_browser_routes(app, handoff, sessions, web_origin, page)

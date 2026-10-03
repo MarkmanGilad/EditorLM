@@ -1,5 +1,6 @@
 """Public English landing page and the stable download link; no account or source access."""
 import os
+import html
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,10 +19,14 @@ def download_url(environ=os.environ) -> str:
     return value
 
 
-def register_landing_routes(app, environ=os.environ):
+def register_landing_routes(app, account_origin, environ=os.environ):
     folder = Path(__file__).with_name("landing")
     target = download_url(environ)
     content = (folder / "index.html").read_text(encoding="utf-8").replace("{{logo}}", logo("/"))
+
+    # The public site can use a separate domain; authentication stays on its canonical origin.
+    for route in ("/sign-in", "/account"):
+        content = content.replace(f'href="{route}"', f'href="{html.escape(account_origin + route, quote=True)}"')
 
     @app.get("/", include_in_schema=False)
     def landing():
