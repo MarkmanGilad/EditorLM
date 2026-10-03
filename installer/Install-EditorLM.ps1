@@ -275,6 +275,23 @@ function Find-EditorLmPdfRenderer {
   return $null
 }
 
+function Install-EditorLmOptionalPdfRenderer {
+  $warningDirectory = Join-Path $env:LOCALAPPDATA 'EditorLM\logs'
+  $warningPath = Join-Path $warningDirectory 'libreoffice-warning.txt'
+  try {
+    Install-EditorLmPdfRenderer
+    if (Test-Path -LiteralPath $warningPath) { Remove-Item -LiteralPath $warningPath -ErrorAction Stop }
+  } catch {
+    $message = 'LibreOffice is unavailable. EditorLM setup will continue, but PDF export through LibreOffice is unavailable. Run EditorLM setup again to retry. See the installation log.'
+    Write-Warning ($message + ' Reason: ' + $_.Exception.Message)
+    try {
+      New-Item -ItemType Directory -Path $warningDirectory -Force | Out-Null
+      [IO.File]::WriteAllText($warningPath, $message, [Text.UTF8Encoding]::new($false))
+    } catch { Write-Warning 'The LibreOffice warning could not be saved. See the installation log.' }
+    Publish-InstallerStatus -Message $message
+  }
+}
+
 function Install-EditorLmPdfRenderer {
   if (Find-EditorLmPdfRenderer) {
     Write-Host "EditorLM PDF renderer verified."
@@ -853,7 +870,7 @@ if ($RuntimeOnly) {
   Set-InstallerStep 4 5 'Preparing PandocRuntime'
   Install-EditorLmPandocRuntime
   Set-InstallerStep 5 5 'Preparing PdfRenderer'
-  Install-EditorLmPdfRenderer
+  Install-EditorLmOptionalPdfRenderer
   Write-Host "EditorLM private runtime installation completed."
   if ($LogPath) {
     Stop-Transcript | Out-Null
@@ -913,7 +930,7 @@ try {
   Set-InstallerStep 5 13 'Preparing Pandoc'
   Install-EditorLmPandocRuntime
   Set-InstallerStep 6 13 'Preparing LibreOffice'
-  Install-EditorLmPdfRenderer
+  Install-EditorLmOptionalPdfRenderer
 
   Prepare-CopilotRtl $codeCommand
   Set-InstallerStep 7 13 'Configuring VS Code profile'

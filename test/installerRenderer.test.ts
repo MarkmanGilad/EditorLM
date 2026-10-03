@@ -4,6 +4,30 @@ import { promises as fs } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 
+test("optional Windows renderer continues after failure, retains warning and clears it on retry", { skip: process.platform !== "win32" }, () => {
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
+    $ErrorActionPreference='Stop'
+    $ast=[System.Management.Automation.Language.Parser]::ParseFile($env:EDITORLM_INSTALLER_SOURCE,[ref]$null,[ref]$null)
+    $definition=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-EditorLmOptionalPdfRenderer'},$true)
+    Invoke-Expression $definition.Extent.Text
+    $env:LOCALAPPDATA=$env:EDITORLM_RENDERER_FIXTURE
+    function Install-EditorLmPdfRenderer { if($script:fail){throw 'fixture HTTP 403'} }
+    function Publish-InstallerStatus { param($Message) $script:status=$Message }
+    $script:fail=$true
+    Install-EditorLmOptionalPdfRenderer
+    $warning=Join-Path $env:LOCALAPPDATA 'EditorLM\\logs\\libreoffice-warning.txt'
+    if(-not (Test-Path -LiteralPath $warning)){throw 'Warning lost'}
+    if((Get-Content -LiteralPath $warning -Raw) -notmatch 'PDF export.*unavailable.*again'){throw 'Limitation or retry missing'}
+    if($status -notmatch 'setup will continue'){throw 'Continuation not reported'}
+    $script:fail=$false
+    Install-EditorLmOptionalPdfRenderer
+    if(Test-Path -LiteralPath $warning){throw 'Stale warning after successful retry'}
+  `], { encoding: "utf8", windowsHide: true, timeout: 30_000,
+    env: { ...process.env, EDITORLM_INSTALLER_SOURCE: resolve("installer/Install-EditorLM.ps1"),
+      EDITORLM_RENDERER_FIXTURE: resolve(".test-runtime/optional-renderer") } });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
 test("Windows PDF renderer uses a pinned official MSI without requiring winget", async () => {
   const source = await fs.readFile("installer/Install-EditorLM.ps1", "utf8");
   assert.match(source, /libreOfficeVersion = "26\.8\.0"/);

@@ -558,6 +558,8 @@ Validation: native Word generation and marker removal passed; an injected failur
 
 ### Optional macOS PDF renderer and approval helper
 
+Windows also treats LibreOffice as optional in both full setup and runtime repair. A failed renderer attempt leaves the remaining installation running, records the reason in the installation log and saves `libreoffice-warning.txt` under `%LOCALAPPDATA%/EditorLM/logs/`. The wizard retains the PDF-export limitation and retry direction on its final page. A successful retry or an existing renderer removes the warning. The pinned Windows MSI retains its official download URL, SHA-256 and Windows signature checks; invalid bytes are never executed. Local renderer/progress regression tests passed; matched 2.6.38 candidates are packaged, while native Hyper-V acceptance remains pending.
+
 Candidate 2.6.35 makes LibreOffice optional during Mac installation: explicit
 skip or a failed attempt allows remaining setup to continue, while the final
 window retains a PDF limitation and a retry direction. Hash/signature checks

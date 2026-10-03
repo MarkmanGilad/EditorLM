@@ -61,6 +61,7 @@ var
   FocusedCodeWindow: Boolean;
   ActionNotice: TPanel;
   ActionInstruction: TNewStaticText;
+  PdfRendererWarning: AnsiString;
 
 function SetForegroundWindow(hWnd: HWND): Boolean;
   external 'SetForegroundWindow@user32.dll stdcall';
@@ -353,6 +354,7 @@ begin
   end;
 
   SetupFailed := False;
+  LoadStringFromFile(ExpandConstant('{localappdata}\EditorLM\logs\libreoffice-warning.txt'), PdfRendererWarning);
   WizardForm.ProgressGauge.Style := npbstNormal;
   WizardForm.ProgressGauge.Position := WizardForm.ProgressGauge.Max;
   WizardForm.StatusLabel.Caption := 'EditorLM installation completed.';
@@ -370,6 +372,8 @@ begin
     WizardForm.FinishedLabel.Caption := 'Close this wizard and run setup again. Completed components can be reused.' + #13#10 + #13#10 +
       'The installation log is:' + #13#10 + AvailableInstallLog();
   end;
+  if (CurPageID = wpFinished) and (not SetupFailed) and (PdfRendererWarning <> '') then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10 + #13#10 + PdfRendererWarning;
 end;
 
 function GetCustomSetupExitCode(): Integer;
