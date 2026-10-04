@@ -151,3 +151,6 @@ Both installer archives were built from VSIX 2.6.43 (SHA-256 `38067601efed424a5e
 
 The matched installer set and standalone signing script were published at https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.6.43. GitHub reports the expected SHA-256 digests for all four assets; direct Mac ZIP and signing-script download checks returned HTTP 200. Superseded local 2.6.42 EXE/ZIP/VSIX files were removed after promotion; published downloads and signed Mac PKG remain available.
 
+
+The existing personal double-click launcher is now tracked at installer/macos/Approve-and-Upload-EditorLM.command and published separately as Approve-and-Upload-EditorLM-macOS.zip (Unix executable mode preserved). It uploads and verifies both the approved PKG and its verification receipt, resumes a missing receipt without replacing the PKG, and refuses conflicting remote bytes. Its portable GitHub CLI directory is exported for the bundled Python approver. Bash syntax and mocked upload/resume/conflict checks passed on Windows; native Finder execution remains to be checked on Mac. This operator-only update does not rebuild or replace the 2.6.43 installers.
+
