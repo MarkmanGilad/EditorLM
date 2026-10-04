@@ -1189,3 +1189,8 @@ Candidates are in release/candidates/. Native Windows/Mac installation, Apple si
 ### 2.6.44 installer publication for Mac signing — 2026-10-05
 
 The owner approved uploading the built pair to GitHub for Mac signing. The standard publish:installers flow passed fresh authenticated verification through the open EditorLM project, catalog 184 and dataset 1.0.1, along with VSIX module/tokenizer execution, EXE version and Mac archive/shared-VSIX validation. The matched EXE, macOS ZIP and VSIX are published at https://github.com/MarkmanGilad/EditorLM-Downloads/releases/tag/v2.6.44; all remote sizes and SHA-256 values match release/verified-2.6.44.json. The corrected executable signing launcher ZIP was added and its remote hash and size verified. No repository visibility or website download target was changed. Superseded local 2.6.43 EXE/ZIP/VSIX files were removed from release after successful publication; remote historical assets remain available. Apple signing/notarization and native 2.6.44 installation acceptance remain pending with the owner.
+
+
+### Windows 2.6.44 website download — 2026-10-05
+
+At the owner's explicit approval, changed only EDITORLM_DOWNLOAD_WINDOWS_URL to the already verified v2.6.44 EXE. Render configuration deployment dep-db1cmlou01pc73dre1k0 reached Live on the existing e14ffe9 commit. Public GET /download?platform=windows returned a no-store 302 to EditorLM-Setup-2.6.44.exe; the destination returned HTTP 200 and 432,119,770 bytes. The Mac website link remains the signed 2.6.43 PKG pending new signing and native acceptance. No source deployment, new build, installer mutation or visibility change was performed.
