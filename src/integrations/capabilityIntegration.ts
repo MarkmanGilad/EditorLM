@@ -4,7 +4,7 @@ import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
-import { copilotAgentHost, initialProviderIds } from "../core/agentHosts.js";
+import { copilotAgentHost, hostAvailableOnPlatform, initialProviderIds } from "../core/agentHosts.js";
 import { applyCopilotMcpRegistration, disableCopilotMcp, verifyCopilotDefinition } from "./copilotMcpProvider.js";
 import { agentHosts, agentHostIds, hostExtensionIds, hostFromProviderId, isAgentHost, unhandledAgentHost } from "../core/agentHosts.js";
 import * as vscode from "vscode";
@@ -213,7 +213,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       await installationStep(`${host}.extension`, async () => {
         if (host === copilotAgentHost) {
             const chat = vscode.workspace.getConfiguration("chat");
-            if (process.platform !== "win32") throw new CapabilityContractError("copilot_unavailable");
+            if (!hostAvailableOnPlatform(copilotAgentHost, process.platform)) throw new CapabilityContractError("copilot_unavailable");
             const enabled = await enableChatForSelectedCopilot({
               globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
               effectiveDisabled: chat.get<boolean>("disableAIFeatures", false),
