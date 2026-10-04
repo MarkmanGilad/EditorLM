@@ -524,6 +524,16 @@ async function openMenu() {
 // ---------------------------------------------------------------------------
 
 function activate(context) {
+  if (process.platform === 'darwin') {
+    // Never touch Apple's signed application bundle, including live settings,
+    // automatic repair, disabling and manual commands.
+    const explain = () => vscode.window.showInformationMessage(
+      'Copilot RTL customization is unavailable on macOS to preserve the VS Code signature. EditorLM document RTL remains available.');
+    for (const command of ['enable', 'disable', 'openMenu', 'cycleDirection']) {
+      context.subscriptions.push(vscode.commands.registerCommand(`copilotRtl.${command}`, explain));
+    }
+    return;
+  }
   createStatusBarItem();
   context.subscriptions.push(statusBarItem);
 
