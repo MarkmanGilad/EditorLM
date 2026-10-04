@@ -2,7 +2,7 @@
   "name": "copilot-rtl",
   "displayName": "EditorLM Copilot RTL",
   "description": "Copilot Chat RTL support, maintained by EditorLM from NabiKAZ 2.3.0.",
-  "version": "2.3.3",
+  "version": "2.3.7",
   "publisher": "editorlm",
   "license": "GPL-3.0-only",
   "engines": {
@@ -82,12 +82,12 @@
             "ltr"
           ],
           "enumDescriptions": [
-            "Detect direction per paragraph/list item/heading from its own text (best for bilingual chats)",
-            "Force right-to-left direction in the chat area",
-            "Force left-to-right direction in the chat area"
+            "Detect direction per paragraph/list item/heading and per prompt line from its own text (best for bilingual chats)",
+            "Force right-to-left direction in the chat area and every prompt line",
+            "Force left-to-right direction in the chat area and every prompt line"
           ],
           "default": "auto",
-          "description": "Text direction used in the Copilot Chat area (applies live, no reload needed). The prompt input box always auto-detects direction per line, regardless of this setting."
+          "description": "Text direction used in the Copilot Chat area and prompt input (applies live, no reload needed)."
         },
         "copilotRtl.fontFamily": {
           "type": "string",

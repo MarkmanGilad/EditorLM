@@ -8,7 +8,8 @@
  *         `direction: 'auto'` resolves direction per rendered block (paragraph, list item,
  *         heading, table cell…) from that block's own text, so a bilingual conversation
  *         reads correctly: Persian answers RTL, English answers LTR.
- * Prompt input and caret layout remain owned by Monaco.
+ * Part 2 (EditorLM): Copilot prompt input -> Monaco's native per-line RTL,
+ *         enabled through a direction hook patch.cjs adds to the editor bundle.
  * Rendered output detection uses the first strong character of the
  * text, so leading digits, bullets, quotes and other neutral markdown characters don't
  * flip an otherwise RTL line to LTR.
@@ -192,6 +193,65 @@
   function renderChatArea(config) {
     chatAreaStyle.textContent = buildChatAreaCss(config);
     setAutoDirectionEnabled(config.direction === 'auto');
+    refreshInputDirection();
+  }
+
+  // -----------------------------------------------------------------------
+  // Part 2 (EditorLM): Copilot prompt input. Monaco owns the caret, selection
+  // and hit testing, so CSS must not move its text. patch.cjs instead adds a
+  // hook to Monaco's own per-line direction resolver, which renders RTL lines
+  // and keeps the caret, arrow keys and mouse consistent. Only Copilot chat
+  // input models answer; every other editor keeps VS Code's direction.
+  // The chat direction setting applies here too: 'auto' follows each line's
+  // first strong character, 'rtl'/'ltr' force every line.
+  // -----------------------------------------------------------------------
+  const INPUT_SCHEMES = new Set(['chatSessionInput', 'sessions-chat']);
+  const seenInputModels = new WeakSet();
+  const inputModels = new Set();
+  let inputDirection = null;
+
+  function inputModelLine(viewModel, viewLine) {
+    try {
+      return viewModel.coordinatesConverter
+        .convertViewPositionToModelPosition({ lineNumber: viewLine, column: 1 }).lineNumber;
+    } catch {
+      return undefined;
+    }
+  }
+
+  globalThis.__editorlmLineDirection = (viewModel, viewLine) => {
+    const model = viewModel && viewModel.model;
+    if (!model || !model.uri || !INPUT_SCHEMES.has(model.uri.scheme)) return undefined;
+    if (!seenInputModels.has(model)) {
+      seenInputModels.add(model);
+      inputModels.add(new WeakRef(model));
+    }
+    if (currentConfig.direction === 'rtl') return 1;
+    if (currentConfig.direction === 'ltr') return 0;
+    const modelLine = inputModelLine(viewModel, viewLine);
+    const text = modelLine ? model.getLineContent(modelLine) : viewModel.getLineContent(viewLine);
+    return detectDirection(text) === 'rtl' ? 1 : 0;
+  };
+
+  /** Re-render open prompt inputs after a direction change. A transient
+   *  decoration makes Monaco re-check every visible line's direction. */
+  function refreshInputDirection() {
+    if (inputDirection === currentConfig.direction) return;
+    inputDirection = currentConfig.direction;
+    for (const ref of inputModels) {
+      const model = ref.deref();
+      if (!model || model.isDisposed()) {
+        inputModels.delete(ref);
+        continue;
+      }
+      try {
+        const range = { startLineNumber: 1, startColumn: 1, endLineNumber: model.getLineCount(), endColumn: 1 };
+        const ids = model.deltaDecorations([], [{ range, options: { description: 'editorlm-rtl-refresh' } }]);
+        model.deltaDecorations(ids, []);
+      } catch (err) {
+        console.warn('[copilot-rtl] could not refresh the prompt input direction', err);
+      }
+    }
   }
 
   // --- 'auto' mode: resolve direction per rendered block ------------------
@@ -336,9 +396,4 @@
   }
   pollConfig();
   setInterval(pollConfig, CONFIG_POLL_INTERVAL_MS);
-
-  // -----------------------------------------------------------------------
-  // Prompt input remains owned by Monaco. Its caret, selections and hit testing
-  // use editor geometry; changing rendered line direction/alignment independently
-  // moves text without updating those coordinates. Apply RTL only to output.
 })();

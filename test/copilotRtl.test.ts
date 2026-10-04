@@ -5,9 +5,9 @@ import { join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
 const requireScript = createRequire(resolve("package.json"));
-const { apply, inspect, checksum, block } = requireScript("./vendor/copilot-rtl/patch.cjs");
+const { apply, inspect, checksum, block, bundleKey, hook } = requireScript("./vendor/copilot-rtl/patch.cjs");
 const source = resolve("vendor/copilot-rtl");
-function fixture(kind = "electron-browser", newline = "\n") {
+function fixture(kind = "electron-browser", newline = "\n", bundle?: string) {
   const root = fs.mkdtempSync(join(tmpdir(), "editorlm-copilot-rtl-"));
   const key = "vs/code/" + kind + "/workbench/workbench.html";
   const file = join(root, "out", key);
@@ -15,7 +15,12 @@ function fixture(kind = "electron-browser", newline = "\n") {
   const original = "<html>" + newline + "\t<head>" + newline + "\t</head>" + newline + "<body></body></html>" + newline;
   fs.writeFileSync(file, original);
   fs.writeFileSync(join(root, "out", "other.js"), "untouched");
-  const product = { commit: "fixture-commit", nameShort: "Code", checksums: { [key]: checksum(Buffer.from(original)), "other.js": checksum(Buffer.from("untouched")) } };
+  const product = { commit: "fixture-commit", nameShort: "Code", checksums: { [key]: checksum(Buffer.from(original)), "other.js": checksum(Buffer.from("untouched")) } } as { commit: string; nameShort: string; checksums: Record<string, string> };
+  if (bundle !== undefined) {
+    fs.mkdirSync(join(root, "out", bundleKey, ".."), { recursive: true });
+    fs.writeFileSync(join(root, "out", bundleKey), bundle);
+    product.checksums[bundleKey] = checksum(Buffer.from(bundle));
+  }
   fs.writeFileSync(join(root, "product.json"), JSON.stringify(product));
   return { root, file, key, original, product, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
@@ -110,8 +115,8 @@ test("Windows and Mac prepare RTL before the first profile window and install th
   assert.ok(windows.indexOf("Prepare-CopilotRtl $codeCommand") < windows.indexOf("Ensure-EditorLmProfile $codeCommand"));
   const mac = fs.readFileSync("installer/macos/Install-EditorLM.command", "utf8").split('echo "Step 6 of 12: VS Code profile"')[1]!;
   assert.ok(mac.indexOf("prepare_copilot_rtl\n") < mac.indexOf('ensure_profile "$VSCODE_APP"'));
-  assert.match(windows, /Assert-ProfileExtensionVersion \$codeCommand 'editorlm.copilot-rtl' '2.3.3'/);
-  assert.match(mac, /verify_profile_extension_version "\$CODE_COMMAND" "editorlm.copilot-rtl" "2.3.3"/);
+  assert.match(windows, /Assert-ProfileExtensionVersion \$codeCommand 'editorlm.copilot-rtl' '2.3.7'/);
+  assert.match(mac, /verify_profile_extension_version "\$CODE_COMMAND" "editorlm.copilot-rtl" "2.3.7"/);
   const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
   assert.ok(manifest.extensionPack.includes("editorlm.copilot-rtl"));
   assert.ok(!manifest.extensionPack.some((id: string) => /NabiKAZ|claude.*rtl/i.test(id)));
@@ -134,5 +139,79 @@ test("an RTL script upgrade requires reopening even when workbench HTML and chec
     verify(f.root);
     assert.equal(inspect(f.root).changed, false);
     assert.equal(apply(f.root, source), false);
+  } finally { f.cleanup(); }
+});
+
+const monacoBundle = "class V{_getTextDirection(e,t){let i=0;for(let n of t)n===1?i++:i--;return i>0?1:0}getLineContent(e){return 'x'}}\nexport{V};\n";
+test("prompt input direction hooks Monaco's line-direction resolver with integrity checks and exact removal", () => {
+  const f = fixture("electron-browser", "\n", monacoBundle);
+  const bundleFile = join(f.root, "out", bundleKey);
+  try {
+    assert.equal(inspect(f.root).inputDirection, true);
+    assert.equal(apply(f.root, source), true);
+    const patched = fs.readFileSync(bundleFile, "utf8");
+    assert.equal(patched, monacoBundle.replace("_getTextDirection(e,t){", "_getTextDirection(e,t){" + hook("e")));
+    verify(f.root);
+    const receipt = JSON.parse(fs.readFileSync(join(f.root, "editorlm-copilot-rtl.json"), "utf8"));
+    assert.deepEqual(Object.keys(receipt.files).sort(), [bundleKey, f.key].sort());
+    assert.equal(apply(f.root, source), false, "an applied hook is stable");
+    assert.equal(apply(f.root, source, false), true);
+    assert.equal(fs.readFileSync(bundleFile, "utf8"), monacoBundle);
+    assert.equal(fs.readFileSync(f.file, "utf8"), f.original);
+    assert.deepEqual(verify(f.root), f.product);
+  } finally { f.cleanup(); }
+});
+test("the injected hook overrides direction only for a valid answer and never breaks Monaco", () => {
+  const patched = monacoBundle.replace("_getTextDirection(e,t){", "_getTextDirection(e,t){" + hook("e")).replace(/\nexport\{V\};\n$/, "");
+  const View = new Function(patched + "; return V;")();
+  const view = new View();
+  const global = globalThis as { __editorlmLineDirection?: unknown };
+  try {
+    for (const [answer, expected] of [[1, 1], [0, 0], [undefined, 1], ["rtl", 1]] as const) {
+      global.__editorlmLineDirection = (model: unknown, line: number) => { assert.equal(model, view); assert.equal(line, 7); return answer; };
+      assert.equal(view._getTextDirection(7, [1]), expected);
+    }
+    global.__editorlmLineDirection = () => { throw new Error("hook failure"); };
+    assert.equal(view._getTextDirection(7, [1]), 1);
+    delete global.__editorlmLineDirection;
+    assert.equal(view._getTextDirection(7, [0]), 0);
+  } finally { delete global.__editorlmLineDirection; }
+});
+test("an unknown Monaco bundle keeps rendered-output RTL and leaves the bundle untouched", () => {
+  for (const bundle of ["class V{other(){}}", monacoBundle + monacoBundle]) {
+    const f = fixture("electron-browser", "\n", bundle);
+    try {
+      assert.equal(inspect(f.root).inputDirection, false);
+      assert.equal(apply(f.root, source), true);
+      assert.equal(fs.readFileSync(join(f.root, "out", bundleKey), "utf8"), bundle);
+      assert.match(fs.readFileSync(f.file, "utf8"), /copilot-rtl-fix.js/);
+      verify(f.root);
+    } finally { f.cleanup(); }
+  }
+});
+test("a 2.3.3 installation upgrades to the input hook without reapplying its owned HTML block", () => {
+  const f = fixture("electron-browser", "\n", monacoBundle);
+  try {
+    const patchedHtml = f.original.replace("</head>", block + "</head>");
+    fs.writeFileSync(f.file, patchedHtml);
+    const product = { ...f.product, checksums: { ...f.product.checksums, [f.key]: checksum(Buffer.from(patchedHtml)) } };
+    fs.writeFileSync(join(f.root, "product.json"), JSON.stringify(product));
+    fs.writeFileSync(join(f.root, "editorlm-copilot-rtl.json"), JSON.stringify({ schemaVersion: 1, commit: f.product.commit, file: f.key,
+      originalChecksum: f.product.checksums[f.key], patchedChecksum: checksum(Buffer.from(patchedHtml)) }));
+    assert.equal(apply(f.root, source), true);
+    assert.equal(fs.readFileSync(f.file, "utf8"), patchedHtml);
+    assert.match(fs.readFileSync(join(f.root, "out", bundleKey), "utf8"), /EDITORLM-RTL-INPUT/);
+    verify(f.root);
+  } finally { f.cleanup(); }
+});
+test("a foreign or duplicated bundle hook is never blessed", () => {
+  const f = fixture("electron-browser", "\n", monacoBundle);
+  try {
+    apply(f.root, source);
+    const bundleFile = join(f.root, "out", bundleKey);
+    fs.writeFileSync(bundleFile, fs.readFileSync(bundleFile, "utf8") + "/*EDITORLM-RTL-INPUT*/");
+    const before = fs.readFileSync(join(f.root, "product.json"));
+    assert.throws(() => apply(f.root, source), /modification/);
+    assert.deepEqual(fs.readFileSync(join(f.root, "product.json")), before);
   } finally { f.cleanup(); }
 });

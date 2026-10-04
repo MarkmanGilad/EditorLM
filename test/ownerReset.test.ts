@@ -13,20 +13,22 @@ test("owner reset defaults to preview and requires a pinned reviewed UUID and ex
     assert.throws(() => reset.options(args), /arguments_invalid/);
   }
   assert.deepEqual(reset.options(["--apply", "--account", target, "--confirm-email", "markman.gilad@gmail.com"]), { mode: "apply", target });
-  assert.throws(() => reset.closureSql("';delete from auth.users;--"), /identity_invalid/);
+  assert.throws(() => reset.deleteSql("';delete from auth.users;--"), /identity_invalid/);
   assert.match(reset.previewSql, /begin read only/);
 });
 
-test("owner reset rehearses rollback, keeps accounting history and refuses non-test accounts", () => {
-  assert.equal(reset.actionId(target), reset.actionId(target));
-  assert.notEqual(reset.actionId(target), reset.actionId("77000000-0000-4000-8000-000000000002"));
-  const sql = reset.closureSql(target, true);
+test("owner reset rehearses rollback, hard-deletes only the pinned identity and refuses administrators", () => {
+  const sql = reset.deleteSql(target, true);
   assert.match(sql, /rollback;$/);
   assert.doesNotMatch(sql, /commit;/);
-  for (const guard of ["ever_paid", "billing_customer_id", "used_tokens", "reserved_tokens", "editorlm_admins", "editorlm_legal_holds",
-    "editorlm_incidents", "editorlm_credit_requests", "editorlm_invites", "signup_free_grant", "auth_user_id is distinct from target"]) assert.ok(sql.includes(guard));
-  assert.match(sql, /post_credit\(target,'adjustment',-2000000/);
-  assert.doesNotMatch(sql + reset.cleanupSql(target), /delete from (auth\.users|public\.(editorlm_accounts|credit_ledger|editorlm_admins|capability_releases))/);
-  assert.match(reset.cleanupSql(target), /auth_deletion_not_verified/);
-  assert.match(reset.cleanupSql(target), /auth_user_id is null/);
+  assert.match(reset.deleteSql(target), /commit;$/);
+  for (const guard of ["auth_user_id is distinct from target", "lower(email)='markman.gilad@gmail.com'", "editorlm_admins where account_id=target"]) {
+    assert.ok(sql.includes(guard));
+  }
+  for (const table of ["embedding_requests", "credit_ledger", "editorlm_accounts", "editorlm_admin_audit"]) {
+    assert.match(sql, new RegExp(`delete from public\.${table} where (account_)?(id|target_id|account_id)=target`));
+  }
+  assert.match(sql, /delete from auth\.users where id=target;/);
+  assert.doesNotMatch(sql, /delete from public\.(editorlm_admins|capability_releases)/);
+  assert.doesNotMatch(sql, /delete from [a-z_.]+;/);
 });

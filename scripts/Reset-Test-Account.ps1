@@ -21,7 +21,7 @@ try {
     $id = [string]$rows[0].account_id
     if ($id -notmatch '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$') { throw 'Invalid account identity.' }
     Write-Host "Account: $id"
-    Write-Host 'This deletes the test login and cancels unused credits. Local project files are kept.'
+    Write-Host 'This permanently deletes the test login and all of its server records. Local project files are kept.'
     if ((Read-Host 'Type RESET to delete this test account') -cne 'RESET') { Write-Host 'Cancelled.'; return }
     & node $tool --rehearse --account $id --confirm-email $email
     if ($LASTEXITCODE -ne 0) { throw 'Safety checks failed. Account was not reset.' }
