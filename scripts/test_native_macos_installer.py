@@ -246,7 +246,7 @@ if [[ -f "$LIBREOFFICE_WARNING_PATH" ]]; then echo WARNING_RETAINED; else echo N
         import subprocess
         repository = Path(__file__).resolve().parent.parent
         source = (repository / "installer/macos/Install-EditorLM.command").read_text(encoding="utf-8")
-        function = source[source.index("ensure_app_management_permission() {"):source.index("prepare_copilot_rtl() {")]
+        function = source[source.index("ensure_app_management_permission() {"):source.index("verify_vscode_signature() {")]
         function = function.replace("/usr/bin/defaults", "fake_defaults").replace("/usr/bin/osascript", "fake_dialog").replace("/usr/bin/open", "fake_settings")
         bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else "/bin/bash"
         for scenario in ("allowed", "retry", "cancel", "other-error", "hebrew-cancel"):

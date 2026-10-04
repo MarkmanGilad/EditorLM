@@ -110,13 +110,14 @@ test("Product write failure rolls back HTML and product metadata", () => {
     assert.equal(fs.existsSync(join(f.root, "editorlm-copilot-rtl.lock")), false);
   } finally { writableFs.renameSync = originalRename; f.cleanup(); }
 });
-test("Windows and Mac prepare RTL before the first profile window and install the maintained VSIX", () => {
+test("Windows prepares RTL while Mac preserves the signed app and removes legacy patch extensions", () => {
   const windows = fs.readFileSync("installer/Install-EditorLM.ps1", "utf8").split("$codeCommand = $null")[1]!;
   assert.ok(windows.indexOf("Prepare-CopilotRtl $codeCommand") < windows.indexOf("Ensure-EditorLmProfile $codeCommand"));
   const mac = fs.readFileSync("installer/macos/Install-EditorLM.command", "utf8").split('echo "Step 6 of 12: VS Code profile"')[1]!;
-  assert.ok(mac.indexOf("prepare_copilot_rtl\n") < mac.indexOf('ensure_profile "$VSCODE_APP"'));
+  assert.ok(mac.indexOf("verify_vscode_signature\n") < mac.indexOf('ensure_profile "$VSCODE_APP"'));
+  assert.doesNotMatch(mac, /--prepare/);
   assert.match(windows, /Assert-ProfileExtensionVersion \$codeCommand 'editorlm.copilot-rtl' '2.3.7'/);
-  assert.match(mac, /verify_profile_extension_version "\$CODE_COMMAND" "editorlm.copilot-rtl" "2.3.7"/);
+  assert.match(mac, /remove_legacy_profile_extension "\$CODE_COMMAND" "editorlm.copilot-rtl"/);
   const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
   assert.ok(manifest.extensionPack.includes("editorlm.copilot-rtl"));
   assert.ok(!manifest.extensionPack.some((id: string) => /NabiKAZ|claude.*rtl/i.test(id)));

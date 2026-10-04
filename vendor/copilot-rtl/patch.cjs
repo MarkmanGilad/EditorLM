@@ -145,6 +145,7 @@ function applyUnlocked(appRoot, source = __dirname, enabled = true, config) {
   return true;
 }
 function apply(appRoot, source = __dirname, enabled = true, config) {
+  if (process.platform === 'darwin') fail('Copilot RTL cannot modify the signed VS Code application on macOS.');
   const lockPath = path.join(fs.realpathSync(appRoot), 'editorlm-copilot-rtl.lock');
   let lock;
   try {

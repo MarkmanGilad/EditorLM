@@ -601,36 +601,14 @@ APP_PERMISSION
   done
 }
 
-prepare_copilot_rtl() {
-  local app_root="$VSCODE_APP/Contents/Resources/app"
-  local node="$APP_SUPPORT_ROOT/runtime/node/node"
-  local helper="$SCRIPT_DIR/copilot-rtl/patch.cjs"
-  local check_exit=0
-  "$node" "$helper" --check "$app_root" || check_exit=$?
-  if [[ $check_exit -ne 0 && $check_exit -ne 3 ]]; then
-    echo "Copilot RTL integrity verification failed. Repair VS Code and retry."
+verify_vscode_signature() {
+  if ! /usr/bin/codesign --verify --deep --strict "$VSCODE_APP"; then
+    echo "VS Code signature verification failed. Replace this app with an official Microsoft copy and retry."
     return 1
   fi
-  if [[ $check_exit -eq 3 ]]; then
-    local deadline=$((SECONDS + 600))
-    local close_notice_shown=0
-    while /bin/ps -ax -o comm= | /usr/bin/grep -Fx "$VSCODE_APP/Contents/MacOS/Electron" >/dev/null; do
-      if [[ $close_notice_shown -eq 0 ]]; then
-        echo "EDITORLM_WAITING:Save your work and quit VS Code (Cmd+Q). Setup will continue automatically."
-        close_notice_shown=1
-      fi
-      if [[ $SECONDS -ge $deadline ]]; then
-        echo "VS Code is still open. Close its windows and run EditorLM Setup again."
-        return 1
-      fi
-      sleep 1
-    done
-  fi
-  echo "EDITORLM_WAITING:"
-  ensure_app_management_permission "$app_root" "$node" || return $?
-  "$node" "$helper" --prepare "$app_root"
 }
-prepare_copilot_rtl
+verify_vscode_signature
+
 
 if "$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions >/dev/null 2>&1; then
   PROFILE_EXISTED=1
@@ -683,8 +661,9 @@ else
   fi
 fi
 "$APP_SUPPORT_ROOT/runtime/node/node" "$SCRIPT_DIR/prepare-print.cjs" --profile "$PRINT_USER_ROOT" "$EDITORLM_PROFILE" "$PRINT_EXTENSIONS_ROOT"
-install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-copilot-rtl-2.3.7.vsix" "EditorLM Copilot RTL" force
-verify_profile_extension_version "$CODE_COMMAND" "editorlm.copilot-rtl" "2.3.7"
+# Internal Copilot RTL patches invalidate the signed macOS app bundle.
+remove_legacy_profile_extension "$CODE_COMMAND" "editorlm.copilot-rtl"
+echo "Copilot RTL customization is unavailable on macOS. EditorLM document RTL remains available."
 remove_legacy_profile_extension "$CODE_COMMAND" "nabikaz.vscode-copilot-rtl"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-email-0.2.7.vsix" "EditorLM Email Reader" force
 remove_legacy_profile_extension "$CODE_COMMAND" "victorchen.email-reader"
@@ -698,8 +677,9 @@ install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-$EDITORLM_VERSIO
 remove_legacy_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer"
 
 echo "Step 11 of 12: Verifying extensions"
+verify_vscode_signature
 installed_extensions="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions)"
-for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.copilot-rtl" "editorlm.email-reader" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
+for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.email-reader" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
   if ! printf '%s\n' "$installed_extensions" | /usr/bin/grep -Fxq "$required_extension"; then
     echo "Required extension '$required_extension' was not verified."
     exit 1
