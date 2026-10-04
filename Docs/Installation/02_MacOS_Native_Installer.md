@@ -134,3 +134,7 @@ python3 approve-macos-installer.py --bundle "$HOME/Downloads/EditorLM-Setup-2.6.
 ```
 
 For a new signing run, omit `--upload-only` and supply `--signer "Name (TEAMID)"`; the existing `editorlm-notary` Keychain profile remains the default. No installation of GitHub CLI or sign-in occurs automatically. Ten native-builder/approval fixture checks passed on Windows on 2026-10-04, including upload resume and rejection of unapproved or changed artifacts. Native Mac execution of the updated uploader remains untested.
+
+## Required-dialog foreground correction — 2026-10-04
+
+The owner reported the usage-consent dialog hidden behind Installing EditorLM in the native Mac installer. Consent runs in a separate osascript process. Its consent and retry-warning windows now explicitly activate their application and use the modal-panel window level, with key/front ordering before the modal loop. The setup window orders itself behind other windows whenever the worker requests user action, including consent and administrator authorization. Consent requirements and cancellation behavior are unchanged. Ten native-builder tests, JavaScript syntax and mocked foreground/accept/cancel/retry checks passed on Windows. AppKit compilation and actual Mac focus/stacking acceptance remain unverified. This source correction requires a new paired installer version and Apple approval; the published 2.6.42 binaries are unchanged.

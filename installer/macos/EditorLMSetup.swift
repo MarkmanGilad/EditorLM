@@ -133,7 +133,13 @@ final class SetupDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let message = String(line.dropFirst("EDITORLM_WAITING:".count)).trimmingCharacters(in: .whitespaces)
                 waiting = !message.isEmpty
                 activity.stringValue = waiting ? message : "Installation is running. Keep this window open."
-                if waiting { NSApp.requestUserAttention(.informationalRequest) }
+                if waiting {
+                    // Required dialogs belong to other processes (consent,
+                    // administrator authorization or VS Code). Yield the setup
+                    // window so it cannot obscure the action being requested.
+                    window.orderBack(nil)
+                    NSApp.requestUserAttention(.informationalRequest)
+                }
             }
         }
         if pending.count > 65536 { pending.removeAll(keepingCapacity: true) }
