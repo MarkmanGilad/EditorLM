@@ -2490,7 +2490,10 @@ test("the welcome command does not call an unsupported VS Code close-welcome com
   assert.doesNotMatch(extensionSource, /workbench\.action\.closeWelcomePage/);
   assert.match(extensionSource, /createWebviewPanel/);
   assert.match(extensionSource, /executeCommand\("editorlm\.home\.focus"\)/);
-  assert.doesNotMatch(extensionSource, /workbench\.view\.explorer|workbench\.action\.openView/);
+  // Explorer may open only in response to the explicit Getting Started button.
+  const explorerAction = 'else if (message?.command === "openExplorer") await vscode.commands.executeCommand("workbench.view.explorer");';
+  assert.ok(extensionSource.includes(explorerAction));
+  assert.doesNotMatch(extensionSource.replace(explorerAction, ""), /workbench\.view\.explorer|workbench\.action\.openView/);
   assert.match(extensionSource, /view\.show\(true\)/);
   assert.match(extensionSource, /refreshWelcomePanel\(accountService, provider\)/);
 });

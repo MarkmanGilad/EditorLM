@@ -450,7 +450,10 @@ export function activate(context: vscode.ExtensionContext): void {
         guide.title = currentLocale === "he" ? "EditorLM · תחילת העבודה" : "EditorLM · Getting Started";
         guide.webview.html = gettingStartedHtml(currentLocale);
       });
-      guide.webview.onDidReceiveMessage(message => { if (message?.command === "close") guide.dispose(); });
+      guide.webview.onDidReceiveMessage(async message => {
+        if (message?.command === "close") guide.dispose();
+        else if (message?.command === "openExplorer") await vscode.commands.executeCommand("workbench.view.explorer");
+      });
       guide.onDidDispose(() => { languageChanges.dispose(); if (activeGettingStartedPanel === guide) activeGettingStartedPanel = undefined; });
       context.subscriptions.push(guide);
     }),
