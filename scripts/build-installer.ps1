@@ -19,6 +19,8 @@ if (-not (Test-Path -LiteralPath $officeVsixPath -PathType Leaf)) { throw "Build
 $emailVsixPath = Join-Path $repositoryRoot "release\email-reader\editorlm-email-0.2.7.vsix"
 if (-not (Test-Path -LiteralPath $emailVsixPath -PathType Leaf)) { throw "Build the bundled email viewer first." }
 $installerDefinition = Join-Path $installerSource "EditorLM.iss"
+& node (Join-Path $PSScriptRoot 'verify-windows-installer-inputs.cjs') $repositoryRoot $Version
+if ($LASTEXITCODE -ne 0) { throw "Windows installer payload does not match setup requirements." }
 $thirdPartyManifest = Get-Content -LiteralPath (Join-Path $installerSource 'third-party-manifest.json') -Raw | ConvertFrom-Json
 foreach ($package in $thirdPartyManifest.packages) {
   if ('windows' -notin $package.platforms) { continue }

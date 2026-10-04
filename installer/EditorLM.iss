@@ -38,7 +38,7 @@ Source: "{#RepositoryRoot}\installer\THIRD_PARTY_INSTALLERS.txt"; DestDir: "{loc
 Source: "{#RepositoryRoot}\installer\prepare-print.cjs"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\prepare-print-vsix.py"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\installer\verify-installed-vsix.py"; DestDir: "{tmp}"; Flags: deleteafterinstall
-Source: "{#RepositoryRoot}\release\copilot-rtl\editorlm-copilot-rtl-2.3.7.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "{#RepositoryRoot}\release\copilot-rtl\editorlm-copilot-rtl-2.3.8.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\vendor\copilot-rtl\*"; DestDir: "{tmp}\copilot-rtl"; Flags: deleteafterinstall recursesubdirs createallsubdirs
 Source: "{#RepositoryRoot}\release\rtf-editor\editorlm-rtf-3.3.8.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall
 Source: "{#RepositoryRoot}\release\office-viewer\editorlm-office-0.86.5.vsix"; DestDir: "{tmp}"; Flags: deleteafterinstall

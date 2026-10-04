@@ -897,6 +897,7 @@ if ($vsixFiles.Count -ne 1) {
 }
 
 $rtfVsix = Join-Path $PSScriptRoot "editorlm-rtf-3.3.8.vsix"
+if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.8.vsix') -PathType Leaf)) { throw "Bundled Copilot RTL extension is missing." }
 if (-not (Test-Path -LiteralPath $rtfVsix -PathType Leaf)) { throw "Bundled RTF editor is missing." }
 $officeVsix = Join-Path $PSScriptRoot "editorlm-office-0.86.5.vsix"
 if (-not (Test-Path -LiteralPath $officeVsix -PathType Leaf)) { throw "Bundled Office viewer is missing." }
