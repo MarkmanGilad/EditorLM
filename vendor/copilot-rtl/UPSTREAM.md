@@ -26,3 +26,11 @@ EditorLM changes (2026-10-01):
 - Upstream chat rendering and font assets are unchanged.
 
 EditorLM correction (2026-10-02): removed upstream prompt-line CSS direction, alignment and transitions. Monaco owns input/caret/selection coordinates; independently moving view-line text caused a left caret with right-aligned Hebrew. Rendered chat and Hebrew notice handling remain intact.
+
+EditorLM 2.3.4–2.3.7 (2026-10-04): restored Copilot prompt-input RTL through Monaco's own per-line
+text direction, which renders RTL lines and keeps caret, arrow keys, selection and mouse hit
+testing consistent. patch.cjs adds one marked hook to the line-direction resolver in
+`vs/workbench/workbench.desktop.main.js`, updates only that integrity entry, records it in a
+schema-2 receipt and removes it byte-exactly on Disable. An unknown bundle shape leaves the
+bundle untouched. Only Copilot chat input models answer the hook; the `copilotRtl.direction`
+setting applies: `auto` uses each line's first strong character, `rtl`/`ltr` force. The status-bar menu is the reliable switch; the upstream Ctrl+Alt+R binding is unchanged but may not reach VS Code on Windows, where Ctrl+Alt acts as AltGr.
