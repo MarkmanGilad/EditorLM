@@ -7,6 +7,7 @@
 
 #define InstallerScript "Install-EditorLM.ps1"
 #define SetupOutputName "EditorLM-Setup-" + Version
+#define SupportReportUrl "https://app.editorlm.com/support/report?channel=installer&os=windows&version=" + Version
 #define SetupInstruction "Follow progress in this installer. VS Code opens in the background while setup prepares EditorLM. When setup asks you to continue in VS Code, review any Restricted Mode / Trust prompt there."
 #define SetupProgressCaption "Installing EditorLM. Follow progress here; setup will tell you when to continue in VS Code."
 
@@ -342,6 +343,7 @@ begin
       if MsgBox('EditorLM installation did not complete (PowerShell exit code ' +
         IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
         'The installation log is:' + #13#10 + LogPath + #13#10 + #13#10 +
+        'To report this problem (no files are sent):' + #13#10 + '{#SupportReportUrl}' + #13#10 + #13#10 +
         'Open the log now?', mbError, MB_YESNO) = IDYES then
         ShellExec('', 'notepad.exe', '"' + LogPath + '"', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
       Exit;
@@ -352,7 +354,8 @@ begin
         IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
         'The diagnostic log could not be read.' + #13#10 +
         'Last reported step: ' + WizardForm.StatusLabel.Caption + #13#10 +
-        'Expected log: ' + LogPath, mbError, MB_OK);
+        'Expected log: ' + LogPath + #13#10 + #13#10 +
+        'To report this problem (no files are sent):' + #13#10 + '{#SupportReportUrl}', mbError, MB_OK);
       Exit;
     end;
   end;
@@ -374,7 +377,8 @@ begin
   begin
     WizardForm.FinishedHeadingLabel.Caption := 'EditorLM installation did not complete';
     WizardForm.FinishedLabel.Caption := 'Close this wizard and run setup again. Completed components can be reused.' + #13#10 + #13#10 +
-      'The installation log is:' + #13#10 + AvailableInstallLog();
+      'The installation log is:' + #13#10 + AvailableInstallLog() + #13#10 + #13#10 +
+      'To report this problem: {#SupportReportUrl}';
   end;
   if (CurPageID = wpFinished) and (not SetupFailed) and (PdfRendererWarning <> '') then
     WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10 + #13#10 + PdfRendererWarning;

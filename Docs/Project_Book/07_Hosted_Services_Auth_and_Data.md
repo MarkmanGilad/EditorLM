@@ -5,6 +5,7 @@
 - [Service map](#service-map)
 - [Identity model](#identity-model)
 - [Account website and registration service](#account-website-and-registration-service)
+- [Problem reports and download counts](#problem-reports-and-download-counts)
 - [Accounts policy](#accounts-policy)
 - [Supabase Auth and PostgreSQL](#supabase-auth-and-postgresql)
 - [Embedding gateway](#embedding-gateway)
@@ -82,6 +83,7 @@ Token refresh is serialized across VS Code windows through the machine-local loc
 | Browser handoff | `POST /api/browser/start`, `/api/browser/inspect`, `/api/browser/confirm`; `GET /auth/browser`, `/auth/browser/view`, `/auth/browser/status`; `POST /auth/browser/finish` |
 | My Account | `GET /account`; `GET /account/usage`; `POST /account/request-credit`; `POST /account/sign-out`; `GET`/`POST /account/close` |
 | Administration | `GET /admin`, `GET /admin/mfa`; `POST /admin/mfa/enroll`, `/admin/mfa/verify`, `/admin/lookup`, `/admin/action` |
+| Problem reports | `GET`/`POST /support/report`, `POST /api/support/reports`; administrator `GET /admin/support`, `POST /admin/support/action` |
 
 - `/account` shows available, reserved and used tokens, a paginated credit history (`get_editorlm_credit_history`, 25 rows per page), one pending credit request and browser sign-out. Reads go through `account_gateway.py`, a fixed publishable-key PostgREST adapter with an RPC allowlist; the overview must satisfy `available = allowance - used - reserved`, and an inconsistent response is an error, not zero.
 - `/account/usage` calls `get_editorlm_usage_history` with a `(completed_at, request_id)` cursor and shows measured/unknown usage, uncharged recovery, anomalies, exact charges and collapsed historical cost details; it never shows input text, fingerprints or project metadata.
@@ -108,8 +110,38 @@ Token refresh is serialized across VS Code windows through the machine-local loc
 | `EDITORLM_ACCOUNT_ACTIVE_KEY`, `EDITORLM_ACCOUNT_ENCRYPTION_KEYS` | Active key id and base64 keyring for encrypted short-lived web records (`secret_records.py`) |
 | `EDITORLM_ACCOUNT_RATE_KEY` | Base64 key for hashed rate-limit identifiers |
 | `EDITORLM_ACCOUNT_OAUTH_CLIENT_ID`, `EDITORLM_ACCOUNT_OAUTH_CLIENT_SECRET` | The confidential OAuth client **EditorLM Account** |
+| `EDITORLM_SUPPORT_GITHUB_REPOSITORY`, `EDITORLM_SUPPORT_GITHUB_TOKEN` | Optional. Private support repository (`owner/name`) and a token limited to its Issues; both are required for delivery to GitHub |
 
 Any configuration fault raises `account_service_configuration_invalid` without detail.
+
+## Problem reports and download counts
+
+Users report EditorLM product failures through the agent or a website form; the team handles them in a private GitHub repository. The feature is text-only: no files, logs, screenshots or project content. Reporting needs no account, plan, token balance or initialized project. Download counting is aggregate and anonymous.
+
+### Report paths
+
+| Path | Flow |
+| --- | --- |
+| Agent | The managed skill `editorlm-report-issue` calls `editorlm_prepare_issue_report` (local, no network), asks the user one approval question naming only the summary, then calls `editorlm_submit_issue_report`. The MCP process posts directly to `POST https://app.editorlm.com/api/support/reports`, independent of the extension bridge, source tools and the index. If the service is unreachable it returns `not_sent` with the form link and the report text. Codex keeps its own approval prompt for the submit tool (it is not in the auto-approved list). |
+| Website form | `GET /support/report` (English or Hebrew, RTL), linked from the landing-page footer, the VS Code panel footer (**Report a problem**, shown before and after initialization and when signed out) and the Windows and macOS installer failure messages. Links prefill only non-personal technical fields (version, OS family/version, architecture, agent host, error code). `POST /support/report` requires the exact account origin, has a honeypot field and shows a support number such as `ELM-ABCD-EFGH`. |
+
+### Intake, storage and GitHub delivery
+
+- `support_reports.py` accepts a closed field set (title, description, failed action, error code, error message, steps, app version, agent host, OS family/version, architecture, optional contact e-mail on the form only). Unknown fields are rejected; technical fields are pattern-checked or `unknown`; free text is redacted for paths, e-mail addresses, bearer tokens, keys and long hex/base64 values on both client and server and length-limited. Redaction is a best effort, which is why no raw tool output or log is ever attached.
+- Each report is an encrypted `editorlm_web.records` row (purpose `support_report`) that expires 90 days after receipt and is removed by the existing retention procedure. The record ID is derived from the client's 64-hex attempt ID: a retry with the same content returns the same support number; a different content under the same ID is rejected (`409 support_report_conflict`). Rate limits: 10 reports per source address per hour and 300 per hour globally. Report bodies up to 64 KiB are accepted on the two support paths only; every other route keeps the 8 KiB limit.
+- Delivery (`GitHubIssues`) runs only when both `EDITORLM_SUPPORT_GITHUB_REPOSITORY` and `EDITORLM_SUPPORT_GITHUB_TOKEN` are set; otherwise reports stay `received` in the administrator list. The issue title carries the support number; the body is a field table plus fenced user text with mentions neutralized; labels are `support`, `channel-*` and `os-*`. The contact e-mail is never copied into the issue. States are `received`, `dispatching`, `delivered`, `delivery_uncertain` and `failed`. A timeout, transport error or 5xx makes the state `delivery_uncertain`; the next attempt searches GitHub for the support number instead of creating another issue. If it is not found, the administrator checks GitHub and records **I checked: no issue exists** before one new attempt. A 4xx is `failed` (not created). A five-minute lease prevents parallel dispatch of one report.
+- `/admin/support` (administrator with MFA, same check as `/admin/users`) lists reports with state, issue number, contact and the redacted text, and offers **Send to GitHub**, **Search GitHub again** and the confirmation above. Report text is shown as untrusted data.
+- The user always receives the EditorLM support number. A GitHub issue is claimed only after GitHub confirmed it; the private issue link is never shown to the user.
+
+### Download requests
+
+`GET /download` increments `editorlm_web.download_counts` (UTC day, platform, installer version parsed from the configured file name) in a background task after the redirect; a counter failure never affects the download. `/admin/users` shows **Download requests** for the last 7 days, 30 days and all time per platform and version, beside the existing registration counters. These are requests to the website link, not completed downloads or installations; direct file links are not counted; no account, address, cookie or device data is stored.
+
+### Activation (operator)
+
+1. Generate the schema handoff with `node scripts/prepare-support-reports.cjs --out <new-directory>`, check it with `--check`, and apply it after the backup and restore rehearsal in `Docs/Billing/03` section 5.1. It extends the record discriminator with `support_report`, adds one index and the `download_counts` table, converts no records and is replay-safe (receipt `support-reports-001`). Until it is applied, report submission returns *unavailable* and download counting silently does nothing.
+2. Create the private repository `MarkmanGilad/EditorLM-Support` and a fine-grained token limited to that repository with Issues read and write. Set `EDITORLM_SUPPORT_GITHUB_REPOSITORY` and `EDITORLM_SUPPORT_GITHUB_TOKEN` on the account service. Invalid values disable delivery without stopping the service.
+3. Publish the skill-service catalog with `editorlm-report-issue` and a signed `editorlm.core` release that declares it; the release requires client 2.6.47, which bundles the envelope and the two tools.
 
 ## Accounts policy
 
@@ -495,6 +527,9 @@ Uncertain embedding settlement is never described with a no-charge promise; its 
 | `admin_routes.py` | Admin context, MFA pages, account lookup, credit/access/cleanup actions. |
 | `closure_routes.py` | User closure review, confirmation and status pages. |
 | `totp_qr.py` | Packs and unpacks the bounded QR SVG for MFA display. |
+| `support_reports.py` | Closed report model, redaction, idempotent intake with rate limits, GitHub adapter and uncertain-delivery reconciliation. |
+| `support_store.py` | Report listing from encrypted web records and the aggregate download-request counter. |
+| `support_routes.py` | Public report form and API, receipt pages, and the administrator support list and actions. |
 | `account.css`, `desktop-handoff.js`, `browser-handoff.js` | Same-origin page styles, explicit VS Code return script, and number-confirmation script. |
 | `live_auth_probe.py` | Operator smoke probe for live Auth identity behaviour without exposing secrets. |
 | `requirements.txt` | Pinned Python dependencies. |
@@ -549,6 +584,7 @@ Uncertain embedding settlement is never described with a no-charge promise; its 
 | `006_manual_retention.sql` | Legal hold, retention preview, closed-free-account purge, expired-record cleanup and identity clearing. |
 | `007_operations.sql` | Spend exposure and limits, recovery thresholds, first-admin bootstrap, operational configuration and provider resume. |
 | `008_direct_alerts.sql` | Alert mail claim/completion and the daily counter for Edge delivery. |
+| `016_support_reports.sql` | Problem-report record purpose and index, and the aggregate `download_counts` table; applied to production through `scripts/prepare-support-reports.cjs`. |
 
 ### Other database material
 

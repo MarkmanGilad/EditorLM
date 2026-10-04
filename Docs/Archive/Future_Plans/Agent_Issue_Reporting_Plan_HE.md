@@ -1,6 +1,8 @@
 # תוכנית דיווח תקלות וספירת הורדות
 
-תאריך: 2026-10-04. מצב: הצעה לאישור; לא מומש ולא אושר לביצוע.
+תאריך: 2026-10-04. מצב: **אושר ומומש בענף `feature/issue-reporting` (לקוח 2.6.47). המסמך הועבר לארכיון; התיאור הנוכחי נמצא בספר הפרויקט, [פרק 7](../../Project_Book/07_Hosted_Services_Auth_and_Data.md#problem-reports-and-download-counts).**
+
+> **Archived 2026-10-04.** Approved by the owner and implemented on branch `feature/issue-reporting` (client 2.6.47). Decisions: private repository `MarkmanGilad/EditorLM-Support`, a fine-grained token limited to its Issues, the owner handles reports, proposed retention approved. The server keeps each report 90 days after receipt; GitHub issue retention is managed in GitHub. The current description is in the Project Book, chapter 7.
 
 ## מטרה וגבולות
 

@@ -12,6 +12,17 @@ from secret_records import RecordCipher
 from web_app import create_app
 from trial_service import TrialService
 from website_configuration import website_configuration
+from support_reports import GitHubIssues, SupportService
+from support_store import DownloadCounter, SupportStore
+
+
+def support_delivery(environ):
+    # Optional: without both settings, reports stay in the administrator list.
+    # Invalid delivery settings must not stop sign-in and account pages.
+    try:
+        return GitHubIssues.from_environment(environ)
+    except ValueError:
+        return None
 
 
 def configured_app():
@@ -29,8 +40,10 @@ def configured_app():
         store = FlowStore(database_url, cipher)
         gateway = AccountGateway(os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1", os.environ["SUPABASE_PUBLISHABLE_KEY"])
         identity, website_options = website_configuration(os.environ)
+        support = SupportService(SupportStore(store), rate_key, github=support_delivery(os.environ))
         return create_app(EmailSignIn(store, provider, rate_key), "https://app.editorlm.com", gateway,
-                          trials=TrialService(store, provider, identity, rate_key=rate_key), website_options=website_options)
+                          trials=TrialService(store, provider, identity, rate_key=rate_key), website_options=website_options,
+                          support=support, downloads=DownloadCounter(store))
     except Exception:
         raise RuntimeError("account_service_configuration_invalid") from None
 

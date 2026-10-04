@@ -178,7 +178,7 @@ final class SetupDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else {
             heading.stringValue = "Installation did not complete"
             detail.stringValue = "Stopped while: \(stage). Your installation log contains the details."
-            activity.stringValue = "You can close this window and share the log for help."
+            activity.stringValue = "Share the log for help, or report the problem at app.editorlm.com/support/report."
         }
     }
 

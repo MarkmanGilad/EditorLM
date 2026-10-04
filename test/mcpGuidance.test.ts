@@ -175,11 +175,13 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
       const measurements: Array<{ name: string; kind: string; tokens: number; transportBudgetTokens: number }> = [];
       try {
         const listed = await call('tools/list', {});
-        assert.equal(listed.result.tools.length, 30);
+        assert.equal(listed.result.tools.length, 32);
         const plan = await readFile(join(process.cwd(), 'Docs/Archive/Corrections/08A_Tool_Description_Revision.md'), 'utf8');
         const openings = new Map([...plan.matchAll(/^\| `([^`]+)` \| ([^|]+) \|$/gm)].map(match => [match[1], match[2]]));
         openings.set('editorlm_quote_embedding', 'Estimate or quote embedding cost; omit sources to include all currently usable canonical sources.');
         openings.set('editorlm_update_source_record', 'Save descriptions, approvals and identity decisions in a source record.');
+        openings.set('editorlm_prepare_issue_report', 'Prepare a problem report to the EditorLM team about an EditorLM failure, without sending it.');
+        openings.set('editorlm_submit_issue_report', 'Send one prepared problem report to the EditorLM team.');
         for (const tool of listed.result.tools) {
           if (!['get_skill', 'get_project_workflow', 'get_skill_reference'].includes(tool.name)) assert.equal(tool.description.match(/^.*?[.!?](?:\s|$)/s)?.[0].trim(), openings.get(tool.name), tool.name);
           assert.ok(tool.description.length <= 1900, `${tool.name}: ${tool.description.length}`);
@@ -197,7 +199,7 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
         assert.doesNotMatch(spanExample, /\[L\d+(?:-L\d+)?\]/);
         assert.doesNotMatch(referenceBodies.get('shared.source-references')!, /\[L\d+(?:-L\d+)?\]/);
         assert.ok(listed.result.tools.some((tool: any) => tool.name === 'search_impairment_schedule'));
-        t.diagnostic(JSON.stringify({ host, measurement: 'all 30 MCP definitions including medical', encoding: 'o200k_base',
+        t.diagnostic(JSON.stringify({ host, measurement: 'all 32 MCP definitions including medical', encoding: 'o200k_base',
           tokens: encoder.encode_ordinary(JSON.stringify(listed.result.tools)).length, baseline: 10159 }));
         for (const [name, core] of cores) {
           const response = await call('tools/call', { name: 'get_skill', arguments: { name } });
@@ -228,7 +230,7 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
           }
           measure('references', refs);
         }
-        assert.equal(cores.size, 12);
+        assert.equal(cores.size, 13);
         assert.equal(referenceBodies.size, 8);
         t.diagnostic(JSON.stringify({ host, measurement: 'complete JSON-RPC response including native host representation', measurements }));
       } finally { encoder.free(); }

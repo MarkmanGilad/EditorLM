@@ -26,6 +26,8 @@ const publicMessages: Record<string, string> = {
   capability_state_repair_required: "The project capability state is damaged or inconsistent. Open setup and run Repair.",
   usage_consent_required: "Complete the EditorLM installation acknowledgements before using this tool.",
   invalid_tool_request: "The EditorLM tool arguments are invalid.",
+  issue_report_not_found: "Unknown or expired report_id. Prepare the report again with editorlm_prepare_issue_report.",
+  issue_report_changed: "content_sha256 does not match the prepared report. Use the values returned by editorlm_prepare_issue_report.",
   editorlm_registration_busy: "Another EditorLM registration change is running. Wait briefly and retry.",
   editorlm_account_refresh_busy: "Another VS Code window is refreshing the EditorLM account. Wait briefly and retry.",
   editorlm_account_refresh_timeout: "EditorLM account refresh timed out. Check the connection and retry.",

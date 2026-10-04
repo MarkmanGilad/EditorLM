@@ -14,6 +14,7 @@ export const managedContentMinimumVersions: Readonly<Record<string, string>> = {
   "editorlm-document-review": "1.0.34",
   "editorlm-source-processing": "1.0.118",
   "editorlm-source-acquisition": "1.0.4",
+  "editorlm-report-issue": "1.0.0",
 };
 
 export function requireCompatibleManagedContent(name: string, version: string): void {

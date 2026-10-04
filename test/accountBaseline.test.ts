@@ -17,6 +17,8 @@ const { writeAdministratorAccess, checkAdministratorAccess } =
   createRequire(resolve("package.json"))("./scripts/prepare-administrator-access.cjs");
 const { writeAdminUserDashboard, checkAdminUserDashboard } =
   createRequire(resolve("package.json"))("./scripts/prepare-admin-user-dashboard.cjs");
+const { writeSupportReports, checkSupportReports } =
+  createRequire(resolve("package.json"))("./scripts/prepare-support-reports.cjs");
 
 async function fixture(action: (root: string) => Promise<void>): Promise<void> {
   // The historical SQL still publishes five packages. The assembler also checks
@@ -77,11 +79,28 @@ test("administrator dashboard handoff refuses overwrite and detects stale or alt
   });
 });
 
+test("support-report handoff refuses overwrite and detects stale or altered deployment files", async () => {
+  await fixture(async root => {
+    const folder = join(root, "support-handoff");
+    const manifest = await writeSupportReports(folder, root);
+    assert.equal(manifest.updateId, "support-reports-001");
+    assert.deepEqual(await checkSupportReports(folder, root), manifest);
+    await assert.rejects(writeSupportReports(folder, root), { code: "EEXIST" });
+    const file = join(folder, "support-reports-001.sql"), original = await fs.readFile(file, "utf8");
+    assert.match(original, /support_purpose_constraint_changed/);
+    await fs.appendFile(file, "-- changed SQL\n");
+    await assert.rejects(checkSupportReports(folder, root), /handoff_stale_or_modified/);
+    await fs.writeFile(file, original);
+    await fs.appendFile(join(root, "gateway/supabase/baseline/016_support_reports.sql"), "\n-- changed source\n");
+    await assert.rejects(checkSupportReports(folder, root), /handoff_stale_or_modified/);
+  });
+});
+
 test("one reproducible deployment contains all modules and the five existing signed packages", async () => {
   await fixture(async root => {
   const first = await prepareBaseline(root), second = await prepareBaseline(root);
   assert.deepEqual(first, second);
-  assert.equal(first.manifest.modules.length, 15);
+  assert.equal(first.manifest.modules.length, 16);
   assert.equal(first.manifest.releases.length, 5);
   assert.equal(first.manifest.sqlSha256, hash(first.sql));
   assert.deepEqual(first.manifest.releases.map((item: { id: string }) => item.id), RELEASES);

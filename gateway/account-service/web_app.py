@@ -22,6 +22,7 @@ from user_admin_routes import register_user_admin_routes
 from offer_admin_routes import register_offer_admin_routes
 from access_request_routes import register_access_request_routes
 from closure_routes import register_closure_routes
+from support_routes import register_support_routes
 from browser_handoff import BrowserHandoff
 from browser_routes import register_browser_routes
 from browser_sessions import BrowserSessions
@@ -33,6 +34,9 @@ from desktop_routes import register_desktop_routes
 from brand import logo
 
 COOKIE = "__Secure-editorlm-completion"
+# Issue reports carry free text (Hebrew is percent-encoded in forms); other routes keep 8 KiB.
+SUPPORT_PATHS = {"/support/report", "/api/support/reports"}
+SUPPORT_BODY_LIMIT = 65536
 SECURITY_HEADERS = {
     # no-referrer makes Chromium navigation-form POSTs send Origin: null,
     # conflicting with our exact-origin + CSRF checks. strict-origin keeps
@@ -87,7 +91,7 @@ class SafeRequests:
                 if message["type"] == "http.disconnect":
                     return
                 body.extend(message.get("body", b""))
-                if len(body) > 8192:
+                if len(body) > (SUPPORT_BODY_LIMIT if scope["path"] in SUPPORT_PATHS else 8192):
                     return await JSONResponse({"error": "request_too_large"}, 413)(scope, receive, safe_send)
                 if not message.get("more_body", False):
                     break
@@ -143,7 +147,8 @@ def expired_page() -> HTMLResponse:
     return page("Open EditorLM to try again", "This sign-in link is no longer available. Request a new email from EditorLM.", status=410)
 
 
-def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None, website_options=None) -> FastAPI:
+def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None, website_options=None,
+               support=None, downloads=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         normal_exit = False
@@ -158,7 +163,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
             normal_exit = True
         finally:
             cleanup_failed = False
-            for client in (flow.provider, gateway):
+            for client in (flow.provider, gateway, getattr(support, "github", None)):
                 if client is not None:
                     try:
                         client.close()
@@ -172,7 +177,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(SafeRequests, origin=web_origin)
     register_legal_routes(app)
-    register_landing_routes(app, web_origin)
+    register_landing_routes(app, web_origin, downloads=downloads)
     sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
     handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)
     register_browser_routes(app, handoff, sessions, web_origin, page)
@@ -184,9 +189,13 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
                                                     and launch_options.get("site_key")) else None
     register_plan_admin_routes(app, sessions, gateway, web_origin, page, launch_legal=launch_legal)
     register_offer_admin_routes(app, sessions, gateway, page)
-    register_user_admin_routes(app, sessions, gateway, page)
+    register_user_admin_routes(app, sessions, gateway, page, downloads=downloads)
     register_access_request_routes(app, sessions, gateway, web_origin, page)
     register_closure_routes(app, sessions, gateway, web_origin, page)
+    address_options = website_options or {}
+    register_support_routes(app, support, web_origin, page, sessions=sessions, gateway=gateway,
+                            address=lambda request: source_address(request, address_options.get("trusted_proxies", ()),
+                                                                   mode=address_options.get("client_ip_mode", "proxy-chain")))
     website = None
     if trials is not None:
         options = dict(website_options or {})

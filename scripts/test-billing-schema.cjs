@@ -7,6 +7,7 @@ const { tmpdir } = require('node:os');
 const { prepareBillingSchema, REQUEST_ADDITIONS, BILLING_MODULES, AUTH_TRIAL_GATE, LEGACY_GRANT_GATE } = require('./prepare-billing-schema.cjs');
 const { prepareAdministratorAccess, MODULE: ADMINISTRATOR_MODULE } = require('./prepare-administrator-access.cjs');
 const { MODULE: DASHBOARD_MODULE } = require('./prepare-admin-user-dashboard.cjs');
+const { MODULE: SUPPORT_MODULE } = require('./prepare-support-reports.cjs');
 
 async function testBillingSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check }) {
   assert.match(database, /^editorlm_billing_test_[a-f0-9]{16}$/);
@@ -20,6 +21,8 @@ async function testBillingSchema({ sql, database, baseline, postgresTool, pgDump
   // update is a separate handoff, stripped from the pre-billing fixture too.
   modules.push(fs.readFileSync(join(root, 'gateway/supabase/baseline', ADMINISTRATOR_MODULE), 'utf8').replace(/\r\n/g, '\n'));
   modules.push(fs.readFileSync(join(root, 'gateway/supabase/baseline', DASHBOARD_MODULE), 'utf8').replace(/\r\n/g, '\n'));
+  // Later separate handoffs re-declare the web-record discriminator; strip them from the pre-billing fixture.
+  modules.push(fs.readFileSync(join(root, 'gateway/supabase/baseline', SUPPORT_MODULE), 'utf8').replace(/\r\n/g, '\n'));
   const previous = [...modules, LEGACY_GRANT_GATE, ...REQUEST_ADDITIONS, AUTH_TRIAL_GATE].reduce((text, addition) => text.replace(addition, ''), baseline.sql)
     .replace(/^insert into editorlm_private\.schema_updates[^\n]*\n/m, '');
   assert.ok(!previous.includes('create table public.editorlm_plans'));
@@ -84,6 +87,7 @@ async function testBillingSchema({ sql, database, baseline, postgresTool, pgDump
       await assert.rejects(sql(changed, restored), /billing_update_content_changed/);
       await sql((await prepareAdministratorAccess(root)).sql, restored);
       await sql((await require('./prepare-admin-user-dashboard.cjs').prepareAdminUserDashboard(root)).sql, restored);
+      await sql((await require('./prepare-support-reports.cjs').prepareSupportReports(root)).sql, restored);
       const schema = rows => rows.filter(row => !['table', 'sequence'].includes(row.kind));
       assert.deepEqual(schema(await inspect(restored)), schema(await inspect(database)));
       assert.equal(await sql(`select count(*) from public.editorlm_plan_assignments`, restored), '0');

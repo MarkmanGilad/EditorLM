@@ -171,6 +171,7 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
     "editorlm_embedding_status", "semantic_search_sources", "editorlm_open_project_file",
     "editorlm_read_source_text", "editorlm_get_source_line_metadata", "editorlm_correct_source_text", "editorlm_update_source_record", "editorlm_get_source_processing_status", "editorlm_submit_source_coverage", "editorlm_extract_source", "editorlm_start_source_ocr", "editorlm_get_source_review_queue", "editorlm_open_source_page", "editorlm_get_rendered_source_page", "editorlm_submit_source_page_review", "editorlm_complete_source_review", "editorlm_update_corpus_map", "editorlm_build_evidence_pdf", "editorlm_check_references", "editorlm_finalize_document", "editorlm_finalize_word",
+    "editorlm_prepare_issue_report", "editorlm_submit_issue_report",
     "get_project_workflow", "get_skill_reference", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");

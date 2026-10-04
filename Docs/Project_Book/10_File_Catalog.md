@@ -217,6 +217,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `ownedFileLock.ts` | PID- and time-bound lock directories (`acquireOwnedFileLock`). |
 | `pdfReview.ts` | PDF page inventory version, appearance decisions and review projection; physical identity verified independently. |
 | `projectPaths.ts` | Existing project paths with case/identity cache and containment checks. |
+| `issueReport.ts` | Problem-report preparation, redaction, local draft and direct submission to the account service; form link with technical fields only. |
 | `publicError.ts` | Curated public recovery messages; redacts exception text. |
 | `sourceCoverage.ts` | Coverage domains, adapters, completeness and current extraction version; coverage is published only by processing/review. |
 | `sourceFormats.ts` | Supported/direct formats; temporary Office file filtering. |
@@ -272,6 +273,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `auth_provider.py`, `email_signin.py`, `flow_store.py`, `secret_records.py` | Pinned Supabase Auth client, one-time e-mail flow, encrypted short-lived record store, token and record encryption. |
 | `browser_sessions.py`, `browser_handoff.py`, `browser_routes.py`, `browser-handoff.js`, `desktop-handoff.js`, `account.css` | Browser sessions, desktop-to-browser linking, same-origin routes, scripts and styles. |
 | `account_gateway.py`, `account_routes.py`, `admin_routes.py`, `closure_routes.py`, `totp_qr.py` | Allowlisted RPC client, My Account pages, administration with MFA, account closure, QR packing. |
+| `support_reports.py`, `support_store.py`, `support_routes.py` | Problem reports (intake, redaction, GitHub delivery, admin list) and aggregate download-request counts. |
 | `live_auth_probe.py` | Operator smoke probe for live Auth behavior. |
 | `test_account_gateway.py`, `test_admin_web.py`, `test_auth.py`, `test_browser.py`, `test_browser_web.py`, `test_lifecycle.py`, `test_serve.py`, `test_web.py` | Service unit tests (`python -m unittest`). |
 

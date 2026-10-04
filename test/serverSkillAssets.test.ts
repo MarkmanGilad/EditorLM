@@ -10,7 +10,7 @@ import { initializeTestProject as initializeProject } from "./projectFixture.js"
 
 test("approved production cores and references have one canonical file and no automatic append catalog", async () => {
   const manifest = JSON.parse(await readFile("gateway/skill-service/manifest.json", "utf8"));
-  assert.equal(Object.keys(manifest.skills).length, 12);
+  assert.equal(Object.keys(manifest.skills).length, 13);
   assert.equal(Object.keys(manifest.references).length, 8);
   assert.equal(manifest.projectToolGuide, undefined);
   const specification = (await readFile("Docs/Archive/Corrections/10A_Exact_Managed_Skill_Changes.md", "utf8")).replace(/\r\n/g, "\n");

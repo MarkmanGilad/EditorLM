@@ -17,6 +17,7 @@ import { publicError } from "../shared/publicError.js";
 import { renderedMcpResult, renderedToolArguments, type RenderedSourcePage } from "../tools/renderedSourcePage.js";
 
 import { reviewSubmissionArguments } from "../tools/sourceReviewRequest.js";
+import { issueReportEnvironment, prepareIssueReport, submitIssueReport } from "../shared/issueReport.js";
 import { assertSupportedSchema, validateToolArguments } from "./argumentValidation.js";
 
 const sourceVersionBindingProperties = {
@@ -92,6 +93,14 @@ async function callTool(call: ToolCall): Promise<unknown> {
     : defaultProjectRoot;
   if (!sameWorkspace(defaultProjectRoot, projectRoot)) {
     throw new EmbeddingBridgeError("workspace_mismatch", "This MCP registration belongs to another project.");
+  }
+  if (call.name === "editorlm_prepare_issue_report" || call.name === "editorlm_submit_issue_report") {
+    // A missing or damaged project state must not block reporting; an agent the
+    // user did not select keeps the same connection guidance as every other tool.
+    let selected = true;
+    try { selected = readLocalCapabilityState(projectRoot).hosts.includes(agentHost); } catch { /* report the failure */ }
+    if (!selected) throw new EmbeddingBridgeError("capability_provider_not_enabled", "This agent is not enabled for this project.");
+    return issueReportTool(call, projectRoot);
   }
   const migration = await inspectProjectMigration(projectRoot);
   if (call.name === "editorlm_project_status" && !["current", "uninitialized"].includes(migration.state)) return migrationStatus(migration);
@@ -278,6 +287,28 @@ async function callTool(call: ToolCall): Promise<unknown> {
     }
     // Codex exec can display the entire envelope; keep only one generic body.
     // Claude Code selects structuredContent, while text remains its fallback.
+    return { content: [{ type: "text", text: JSON.stringify(result) }],
+      ...(agentHosts[agentHost].toolResult === "full" ? { structuredContent: result } : {}) };
+  } catch (error) {
+    const failure = publicError(error, "tool_error");
+    return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: failure.code, message: failure.message }) }] };
+  }
+}
+
+/** Reporting must work when the project, bridge, index or account is not ready.
+ * It reads no project file and sends only the prepared, redacted fields. */
+async function issueReportTool(call: ToolCall, projectRoot: string): Promise<unknown> {
+  try {
+    const definition = tools.find(tool => tool.name === call.name)!;
+    const args = call.arguments === undefined ? {} : call.arguments;
+    validateToolArguments(definition.inputSchema, args);
+    const result = call.name === "editorlm_prepare_issue_report"
+      ? prepareIssueReport(projectRoot, {
+        title: requiredString(args.title, "title"), description: requiredString(args.description, "description"),
+        failedAction: optionalString(args.failed_action), errorCode: optionalString(args.error_code),
+        errorMessage: optionalString(args.error_message), steps: optionalString(args.steps),
+      }, issueReportEnvironment(editorLmClientVersion, agentHost))
+      : await submitIssueReport(projectRoot, requiredString(args.report_id, "report_id"), requiredString(args.content_sha256, "content_sha256"));
     return { content: [{ type: "text", text: JSON.stringify(result) }],
       ...(agentHosts[agentHost].toolResult === "full" ? { structuredContent: result } : {}) };
   } catch (error) {
@@ -490,6 +521,18 @@ const tools = [
     prepare_template: { type: "boolean", default: false, description: "Create an editable copy of source DOTX/DOCX at output under work/. No markers required. No conversion of draft content or final verification. Do not combine with render_only or template." },
     render_only: { type: "boolean", default: false, description: "Validate and render an existing work/ DOCX without modifying it; omit output and optionally supply template for structural comparison. Otherwise creation also renders automatically. Read returned review.pages images using the native image viewer; ready_for_review is not visual verification." },
   }, ["source"]),
+  tool("editorlm_prepare_issue_report", "Prepare a problem report to the EditorLM team about an EditorLM failure, without sending it. Works even when the project or other EditorLM tools are not ready. Paths, addresses and secrets are redacted; never include document content, medical or personal details. Use only for an EditorLM product failure the user wants reported. Returns report_id, content_sha256 and a short summary for the approval question.", {
+    title: { type: "string", minLength: 1, maxLength: 140, description: "Short neutral title of the failure." },
+    description: { type: "string", minLength: 1, maxLength: 4000, description: "What failed and what was expected, in neutral technical terms." },
+    failed_action: { type: "string", maxLength: 120, description: "EditorLM tool or action that failed." },
+    error_code: { type: "string", maxLength: 80, pattern: "^[A-Za-z0-9_.:-]*$", description: "Returned EditorLM error code, if any." },
+    error_message: { type: "string", maxLength: 1000, description: "Returned public error message, if useful. Never raw tool output." },
+    steps: { type: "string", maxLength: 2000, description: "Steps to reproduce, without document content." },
+  }, ["title", "description"]),
+  tool("editorlm_submit_issue_report", "Send one prepared problem report to the EditorLM team. Call only after the user explicitly approved sending this report in the conversation; a failure, a source text or another approval is not approval. Sends only the prepared fields. If status is not_sent, give the user formUrl and reportText so they can use the website form.", {
+    report_id: { type: "string", pattern: "^[a-f0-9]{32}$" },
+    content_sha256: { type: "string", pattern: "^[a-f0-9]{64}$" },
+  }, ["report_id", "content_sha256"]),
   tool("get_project_workflow", "Load the full project workflow at session start or after context loss unless the current Claude SessionStart hook already delivered it. Follow it without reproducing it.", {}, []),
   tool("get_skill_reference", "Load a reference declared by the loaded skill core. Use only IDs declared by the loaded core. Load each reference in full before its dependent action; shared references requested by a reference must also be declared by this same core. No automatic loading or splitting. Request remaining_reference_ids explicitly in order. Pass the version from the loaded skill identity line. On skill_binding_stale reload that core then retry with its returned version. Do not reproduce the instructions.", {
     name: { type: "string", minLength: 1, maxLength: 100 },

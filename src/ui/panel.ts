@@ -6,7 +6,7 @@ import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
-export type PanelAction = "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help";
+export type PanelAction = "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "report-issue";
 
 export interface EditorLmPanelState {
   migration?: { state: string; reasons: string[]; running?: boolean; operationId?: string };
@@ -121,6 +121,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
       <div class="footer-actions">
         <button type="button" data-command="help" title="${t("Help", "עזרה")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 8a3 3 0 0 1 6 0c0 2-3 2-3 5m0 2v2"/></svg>${t("Help", "עזרה")}</button>
         ${state.initialized && usageConsentAccepted && setupAllowed ? `<button data-command="open-setup" title="${t("Settings", "הגדרות")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3 1-2h4l1 2 3 2 2 .5 2 3-1 2v3l1 2-2 3-2 .5-3 2-1 2h-4l-1-2-3-2-2-.5-2-3 1-2v-3l-1-2 2-3 2-.5Z" transform="translate(1 1) scale(.9)"/><circle cx="12" cy="12" r="3.5"/></svg>${t("Settings", "הגדרות")}</button>` : ""}
+        <button type="button" data-command="report-issue" title="${t("Report a problem", "דיווח על תקלה")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>${t("Report a problem", "דיווח על תקלה")}</button>
         ${!["signed-out", "unconfigured"].includes(accountState) ? `<button type="button" data-command="account-menu" title="${t("Account options", "אפשרויות החשבון")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg>${t("Account", "חשבון")}</button>` : ""}
       </div>
     </footer>

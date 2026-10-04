@@ -87,6 +87,7 @@ async function main() {
       await require('./test-billing-schema.cjs').testBillingSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
       await require('./test-administrator-schema.cjs').testAdministratorSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
       await require('./test-admin-user-dashboard-schema.cjs').testAdminUserDashboardSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
+      await require('./test-support-reports-schema.cjs').testSupportReportsSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
       await require('./test-billing-plans.cjs').testBillingPlans({ sql, asRole, check });
       await require('./test-administrator-access.cjs').testAdministratorAccess({ sql, asRole, check });
       await require('./test-admin-user-dashboard.cjs').testAdminUserDashboard({ sql, asRole, check });
@@ -1134,6 +1135,7 @@ async function main() {
     await require('./test-billing-schema.cjs').testBillingSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
     await require('./test-administrator-schema.cjs').testAdministratorSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
     await require('./test-admin-user-dashboard-schema.cjs').testAdminUserDashboardSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
+    await require('./test-support-reports-schema.cjs').testSupportReportsSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
     await require('./test-billing-plans.cjs').testBillingPlans({ sql, asRole, check });
     await require('./test-administrator-access.cjs').testAdministratorAccess({ sql, asRole, check });
     await require('./test-admin-user-dashboard.cjs').testAdminUserDashboard({ sql, asRole, check });

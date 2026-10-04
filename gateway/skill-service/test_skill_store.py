@@ -133,7 +133,7 @@ class SkillStoreTests(unittest.TestCase):
     def test_catalog_exactly_covers_production_cores_and_references(self):
         cores = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")}
         self.assertEqual(cores, {record["directory"] for record in self.store.manifest["skills"].values()})
-        self.assertEqual(len(cores), 12)
+        self.assertEqual(len(cores), 13)
         self.assertEqual(len(self.store.manifest["references"]), 8)
         self.store.validate_catalog()
         self.assertNotIn("projectToolGuide", self.store.manifest)

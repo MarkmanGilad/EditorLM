@@ -31,7 +31,7 @@ PLAN_STATUS = {"active": ("", ""), "expired": ("expired", "פגה"), "revoked": 
 PARAMS = {"filter", "threshold", "days", "track", "q", "deleted", "sort", "page"}
 
 
-def register_user_admin_routes(app, sessions, gateway, page):
+def register_user_admin_routes(app, sessions, gateway, page, *, downloads=None):
     def text(context, en, he):
         return he if context.locale == "he" else en
 
@@ -108,6 +108,28 @@ def register_user_admin_routes(app, sessions, gateway, page):
         content += f'<div><dt>{text(context, "Estimated cost this month", "עלות משוערת החודש")}</dt><dd dir="ltr">{money(summary["month_cost_microusd"])}</dd></div>'
         return content + '</dl><p class="small">' + text(context, "Counts exclude administrators and closed accounts.",
                                                             "המונים אינם כוללים מנהלים וחשבונות סגורים.") + '</p>'
+
+    def download_requests(context, summary):
+        """Aggregate website download requests beside the registration counters."""
+        title = '<h2>' + text(context, "Download requests", "בקשות הורדה") + '</h2>'
+        if summary is None:
+            return title + '<p class="small" role="status">' + text(context, "Download counts are unavailable.", "נתוני ההורדות אינם זמינים.") + '</p>'
+        heads = [("Installer", "קובץ התקנה"), ("Last 7 days", "7 ימים"), ("Last 30 days", "30 יום"), ("All", "הכול")]
+        content = title + '<div class="table-wrap"><table class="users"><thead><tr>'
+        content += "".join(f'<th scope="col">{text(context, en, he)}</th>' for en, he in heads) + '</tr></thead><tbody>'
+        names = {"windows": "Windows", "macos": "macOS"}
+        for platform, values in summary["platforms"].items():
+            content += (f'<tr><td><strong>{names[platform]}</strong></td><td class="num" dir="ltr">{number(values["week"])}</td>'
+                        f'<td class="num" dir="ltr">{number(values["month"])}</td><td class="num" dir="ltr">{number(values["all"])}</td></tr>')
+        for row in summary["versions"]:
+            content += (f'<tr><td dir="ltr">{names[row["platform"]]} {escaped(row["version"])}</td><td class="num" dir="ltr">{number(row["week"])}</td>'
+                        f'<td class="num" dir="ltr">{number(row["month"])}</td><td class="num" dir="ltr">{number(row["all"])}</td></tr>')
+        content += '</tbody></table></div><p class="small">'
+        content += text(context, "Requests to the website download link, not completed downloads or installations. One person may download several times, and direct file links are not counted.",
+                        "בקשות לקישור ההורדה באתר, לא הורדות או התקנות שהושלמו. אדם אחד יכול להוריד כמה פעמים, וקישור ישיר לקובץ אינו נספר.")
+        if summary.get("since"):
+            content += ' ' + text(context, "Counted since", "נספר מאז") + f' <time dir="ltr">{escaped(summary["since"])}</time>.'
+        return content + '</p>'
 
     def filters(context, query, tracks):
         def option(value, label, current):
@@ -192,8 +214,16 @@ def register_user_admin_routes(app, sessions, gateway, page):
             search=query["q"], include_deleted=query["deleted"], sort=query["sort"], offset=offset, limit=PAGE_SIZE))
         body = '<nav class="admin-nav"><a href="/admin">' + text(context, "Account administration", "ניהול חשבונות") + '</a>'
         body += '<a href="/admin/plans">' + text(context, "Plans and trials", "תוכניות וניסיון") + '</a>'
-        body += '<a href="/admin/requests">' + text(context, "Trial access requests", "בקשות גישה לניסיון") + '</a></nav>'
-        body += counters(context, summary) + filters(context, query, tracks) + pager(context, query, result) + table(context, result["rows"])
+        body += '<a href="/admin/requests">' + text(context, "Trial access requests", "בקשות גישה לניסיון") + '</a>'
+        body += '<a href="/admin/support">' + text(context, "Problem reports", "דיווחי תקלות") + '</a></nav>'
+        body += counters(context, summary)
+        if downloads is not None:
+            try:
+                download_summary = await run_in_threadpool(downloads.summary)
+            except Exception:
+                download_summary = None
+            body += download_requests(context, download_summary)
+        body += filters(context, query, tracks) + pager(context, query, result) + table(context, result["rows"])
         body += '<p class="small">' + text(context, "Open a user to add tokens, extend a trial or change the plan. Usage counts embedding tokens; skill use is not recorded. Dates are UTC.",
                                             "פתח משתמש כדי להוסיף טוקנים, להאריך ניסיון או לשנות תוכנית. הניצול מתייחס לטוקני הטמעה; שימוש בכישורים אינו נרשם. התאריכים לפי UTC.") + '</p>'
         return page(text(context, "Users", "משתמשים"), text(context, "All EditorLM accounts, balances and usage.", "כל חשבונות EditorLM, יתרות ושימוש."),

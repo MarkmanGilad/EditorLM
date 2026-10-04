@@ -60,7 +60,7 @@ finish() {
   cleanup
   trap - EXIT
   if [[ $status -ne 0 ]]; then
-    /usr/bin/osascript -e "display alert \"EditorLM installation did not complete\" message \"See the log at: $LOG_PATH\" as critical" >/dev/null 2>&1 || true
+    /usr/bin/osascript -e "display alert \"EditorLM installation did not complete\" message \"See the log at: $LOG_PATH. To report this problem: https://app.editorlm.com/support/report\" as critical" >/dev/null 2>&1 || true
   elif [[ $INSTALL_SUCCEEDED -eq 1 ]]; then
     /usr/bin/osascript -e 'display notification "EditorLM is ready in the EditorLM VS Code profile." with title "EditorLM"' >/dev/null 2>&1 || true
   fi
@@ -170,7 +170,9 @@ set_welcome_failure() {
     '' \
     "$error_message" \
     '' \
-    'You can close this window and run the installer again.' > "$WELCOME_PATH"
+    'You can close this window and run the installer again.' \
+    '' \
+    "To report this problem (no files are sent): https://app.editorlm.com/support/report?channel=installer&os=macos&version=$EDITORLM_VERSION" > "$WELCOME_PATH"
 }
 
 install_python_runtime() {

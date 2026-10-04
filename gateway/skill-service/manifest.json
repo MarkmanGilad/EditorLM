@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "184",
+  "skillCatalogRevision": "185",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.40",
@@ -102,6 +102,13 @@
       "references": {
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before original-link lookup or cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, before creating or changing citations, checking original passages, or looking up an original link; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links."
       }
+    },
+    "editorlm-report-issue": {
+      "capability": "editorlm.core",
+      "directory": "report-issue",
+      "version": "1.0.0",
+      "minimumClientVersion": "2.6.47",
+      "references": []
     },
     "editorlm-source-acquisition": {
       "capability": "editorlm.core",

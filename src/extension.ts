@@ -29,6 +29,8 @@ import { prepareSetupFolder } from "./project/setupFolder.js";
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
 import { isReservedSourceMaterialPath, readProjectLayoutVersion } from "./core/projectLayout.js";
 import { acceptUsageConsent, editorLmApplicationDataRoot, hasUsageConsent } from "./core/usageConsent.js";
+import { clientVersion } from "./core/clientVersion.js";
+import { issueReportEnvironment, issueReportFormLink } from "./shared/issueReport.js";
 import { codexExtensionId, ensureCodexSidebar } from "./integrations/codexSidebar.js";
 import {
   readPendingInstallerActivationRequest,
@@ -1019,6 +1021,14 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       }
       if (message.command === "help") {
         await vscode.commands.executeCommand("editorlm.gettingStarted");
+        return;
+      }
+      if (message.command === "report-issue") {
+        // Opens the website form only; no report is sent and no project data is read.
+        let version = "unknown";
+        try { version = clientVersion(); } catch { /* the form accepts "unknown" */ }
+        const environment = issueReportEnvironment(version, "unknown");
+        await vscode.env.openExternal(vscode.Uri.parse(issueReportFormLink({ ...environment }, "vscode", this.interfaceLocale())));
         return;
       }
       if (message.command === "account-menu") {

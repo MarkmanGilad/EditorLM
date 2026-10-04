@@ -18,6 +18,10 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
+### Problem reports and download counts — branch `feature/issue-reporting`, 2026-10-04
+
+Implements the approved agent issue-reporting plan as client 2.6.47 on a separate branch; nothing is merged, deployed or published. Account-service tests passed 213 (21 new), skill-service 125, real local PostgreSQL 145 groups (three new support-schema rehearsal groups covering backup/restore, rollback, replay, receipts and permissions), and the extension suite had no new failures against `main` (1,045 passed; the same 24 environment-only failures on both, from missing Pandoc, LibreOffice and Python extraction packages in the test container). Not yet done: the production schema handoff, the GitHub repository and token, a signed core release declaring the skill, native installer checks and a live report.
+
 ### Consolidated release verification — 2026-10-04
 
 Release 2.6.42 consolidates Copilot RTL 2.3.7 and guarded owner-test-account reset tooling on main. Mac Copilot, Word templates and account/security fixes already belonged to published 2.6.41; stale branch changes were preserved rather than reapplied. Full checks passed 1,095 tests with five existing skips, plus 19 focused checks. PR 38 and post-merge service CI passed. The packaged Office viewer passed rendering, reload, WASM and document/source-link acceptance in Chrome Headless Shell, with screenshot inspection. Matched Windows EXE, macOS ZIP and VSIX passed archive identity and live signed-catalog promotion checks. Native first-run acceptance and Apple signing remain separate gates. See [the release audit](../Copilot/Release_2.6.42_Verification_HE.md) for scope, hashes and publication status.

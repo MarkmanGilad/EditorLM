@@ -10,8 +10,9 @@ export async function validateCoreSkillDeclaration(names: readonly string[]): Pr
   const bundled = new Set(entries.filter(entry => entry.isDirectory() && !entry.name.startsWith("medical-"))
     .map(entry => `editorlm-${entry.name}`));
   const declared = new Set(names);
-  // This envelope is deliberately prebundled for a separately published service feature.
-  const deferred = new Set(["editorlm-source-acquisition"]);
+  // These envelopes are deliberately prebundled for separately published service features;
+  // each installs only after a signed core release declares it.
+  const deferred = new Set(["editorlm-source-acquisition", "editorlm-report-issue"]);
   if ([...bundled].some(name => !deferred.has(name) && !declared.has(name))
     || [...declared].some(name => !bundled.has(name))) {
     throw new Error("capability_skill_declaration_mismatch");

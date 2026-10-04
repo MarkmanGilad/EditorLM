@@ -126,6 +126,15 @@ Reading tools are `editorlm_read_source_text`, `editorlm_get_source_line_metadat
 | `editorlm_finalize_document` | Create HTML/PDF from `work/<id>.delivery.md`, or validate an existing `work/*.html` / `work/*.pdf`. | `source`; `format`: `html` / `pdf`; `mode`: `create` (default, requires `output`) / `validate` (no `output`, input hash preserved). | Output path; `validation{structure, references, template, visual}` with `not_checked` dimensions; PDF `review` images via PDFium. |
 | `editorlm_finalize_word` | Create a DOCX from `work/<id>.delivery.md`, or validate and render an existing DOCX. | `source` (`work/*.delivery.md`, or `work/*.docx` with `render_only`); `output`; `template` (project-relative DOCX/DOTX); `open_in`: `word` (creation default) / `none` (preparation and render-only default); `render_only`. | Output; `validation` (structure, template, references, directionality, visual); `review.pages[].imagePath` from Word PDF export, or `reason` `word_unavailable` / `word_unavailable_on_platform`. |
 
+### Problem reports
+
+| Tool | Purpose | Key parameters / modes | Returns |
+| --- | --- | --- | --- |
+| `editorlm_prepare_issue_report` | Prepare a redacted problem report without sending it. Runs before the migration, capability and bridge checks, so it works in an uninitialized or damaged project; an agent the user did not select still receives the connection guidance. Reads no project file. | `title`, `description` (required); `failed_action`, `error_code`, `error_message`, `steps`. | `reportId`, `contentSha256`, `summary` for the approval question, `approval` reminder. The draft is saved under `.editorlm/tmp/support/` (or the system temp folder when `.editorlm/` is absent) and expires after seven days. |
+| `editorlm_submit_issue_report` | Send one prepared report after explicit approval in the conversation. Not auto-approved in Codex. Posts directly to the account service, without the extension bridge. | `report_id`, `content_sha256` (must match the prepared draft). | `received` with `supportNumber` and `delivery` (`pending` / `delivered`), or `not_sent` with `reason`, `formUrl` and `reportText`. |
+
+Both tools are implemented in `src/shared/issueReport.ts`; the service side is described in [chapter 7](07_Hosted_Services_Auth_and_Data.md#problem-reports-and-download-counts).
+
 ### Reference, acquisition and evidence-packet details
 
 `fields.acquisition` accepts HTTP(S) source URLs from any site, including required nonsecret query parameters. Credentials and secret-bearing queries are rejected. GitHub repository URL, full commit SHA and repository path form one optional complete group that must match a pinned file URL; omitting the group cannot make an unpinned GitHub URL valid. Colab and other sites require no invented commit. The recorded hash must match the registered source, and an existing acquisition record cannot be overwritten with different provenance. The tool records provenance; it does not download files.

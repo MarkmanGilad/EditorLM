@@ -77,10 +77,13 @@ export const editorLmMcpTools = [
   "editorlm_build_evidence_pdf",
   "editorlm_finalize_document",
   "editorlm_finalize_word",
+  "editorlm_prepare_issue_report",
   "get_project_workflow",
   "get_skill_reference",
   "get_skill",
 ] as const;
+// editorlm_submit_issue_report is deliberately absent: Codex keeps its own
+// approval prompt for the only tool that sends a report off the computer.
 
 export function addEditorLmMcpSection(content: string, command: string, serverPath: string, registryPath: string, medical = false): string {
   const base = removeEditorLmMcpSection(content).trimEnd();
