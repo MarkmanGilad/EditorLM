@@ -7,6 +7,20 @@ function checkbox(title, y) {
   return control;
 }
 
+// osascript is a separate process from the setup window. Give its required
+// dialogs their own foreground application and a level above normal windows.
+function presentModal(alert) {
+  const app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy($.NSApplicationActivationPolicyRegular);
+  const window = alert.window;
+  window.level = $.NSModalPanelWindowLevel;
+  window.center;
+  app.activateIgnoringOtherApps(true);
+  window.makeKeyAndOrderFront(null);
+  window.orderFrontRegardless;
+  return Number(alert.runModal);
+}
+
 function requestConsent() {
   const alert = $.NSAlert.alloc.init;
   alert.messageText = "Before installing EditorLM";
@@ -22,7 +36,7 @@ function requestConsent() {
   alert.accessoryView = view;
 
   while (true) {
-    const response = Number(alert.runModal);
+    const response = presentModal(alert);
     if (response !== 1000) return "cancelled";
     if (Number(localTools.state) === 1 && Number(tokens.state) === 1) return "accepted";
 
@@ -30,7 +44,7 @@ function requestConsent() {
     warning.messageText = "Select both conditions";
     warning.informativeText = "Both acknowledgements are required to install EditorLM.";
     warning.addButtonWithTitle("Return");
-    warning.runModal;
+    presentModal(warning);
   }
 }
 
