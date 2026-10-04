@@ -963,9 +963,9 @@ try {
 
   Set-InstallerStep 8 13 'Installing Print, chat RTL and email viewer'
   Install-PreparedPrint $codeCommand
-  Install-ProfileExtension $codeCommand (Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.7.vsix') 'EditorLM Copilot RTL' -Force
+  Install-ProfileExtension $codeCommand (Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.8.vsix') 'EditorLM Copilot RTL' -Force
   Prepare-ProfilePrint $codeCommand
-  Assert-ProfileExtensionVersion $codeCommand 'editorlm.copilot-rtl' '2.3.7'
+  Assert-ProfileExtensionVersion $codeCommand 'editorlm.copilot-rtl' '2.3.8'
   # The exact existing RTL block is retained; upstream Disable would remove it.
   Remove-LegacyProfileExtension $codeCommand 'nabikaz.vscode-copilot-rtl'
   Install-ProfileExtension $codeCommand $emailVsix "EditorLM Email Reader" -Force
