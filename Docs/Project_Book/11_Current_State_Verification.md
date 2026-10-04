@@ -18,6 +18,10 @@ This chapter records why the book can be used as the current-state entry point: 
 
 ## Verified snapshot
 
+### Consolidated release verification — 2026-10-04
+
+Release 2.6.42 consolidates Copilot RTL 2.3.7 and guarded owner-test-account reset tooling on main. Mac Copilot, Word templates and account/security fixes already belonged to published 2.6.41; stale branch changes were preserved rather than reapplied. Full checks passed 1,095 tests with five existing skips, plus 19 focused checks. PR 38 and post-merge service CI passed. The packaged Office viewer passed rendering, reload, WASM and document/source-link acceptance in Chrome Headless Shell, with screenshot inspection. Matched Windows EXE, macOS ZIP and VSIX passed archive identity and live signed-catalog promotion checks. Native first-run acceptance and Apple signing remain separate gates. See [the release audit](../Copilot/Release_2.6.42_Verification_HE.md) for scope, hashes and publication status.
+
 ### Permanent administrator access — local verification, 2026-10-03
 
 The protected enabled administrator role now supplies managed/professional access independently of a trial, while active verified identity, skill enablement, release revocation, finite funding and MFA administration remain enforced. The new billing-v2 display identifies administrator access without a trial expiry; legacy account and billing response contracts remain valid. No account conversion or token grant is included. A separate immutable function-only handoff preserves the already deployed billing update.
