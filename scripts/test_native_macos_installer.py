@@ -295,6 +295,32 @@ echo STATUS:$status
             with self.assertRaises(ValueError):
                 module.command(args)
 
+    def test_approval_upload_resumes_with_matching_pkg_and_adds_receipt(self):
+        spec = importlib.util.spec_from_file_location("approve", Path(__file__).resolve().parent.parent / "installer/macos/approve-macos-installer.py")
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); package = root / "EditorLM-Setup-9.8.7.pkg"; package.write_bytes(b"approved")
+            receipt = root / "EditorLM-Setup-9.8.7.verification.json"
+            data = {"version":"9.8.7", "signed":True, "notarized":True, "packageSha256":hashlib.sha256(b"approved").hexdigest(), "sharedVsixSha256":"a"*64}
+            receipt.write_text(json.dumps(data), encoding="utf-8")
+            remote = [{"name":"editorlm-9.8.7.vsix","digest":"sha256:"+"a"*64}, {"name":package.name,"digest":"sha256:"+data["packageSha256"],"size":8}]
+            calls = []
+            def fake_run(args, **kwargs):
+                calls.append(args)
+                if args[2] == "upload":
+                    file = Path(args[4]); remote.append({"name":file.name,"digest":"sha256:"+hashlib.sha256(file.read_bytes()).hexdigest(),"size":file.stat().st_size})
+                return argparse.Namespace(stdout=json.dumps({"assets":remote,"isDraft":False}))
+            with patch.object(module.subprocess, "run", side_effect=fake_run): module.upload(root,"9.8.7")
+            uploaded = [args[4] for args in calls if args[2] == "upload"]
+            self.assertEqual(uploaded, [str(receipt)])
+            data["notarized"] = False; receipt.write_text(json.dumps(data))
+            with patch.object(module.subprocess,"run") as run, self.assertRaises(ValueError): module.upload(root,"9.8.7")
+            run.assert_not_called()
+            data["notarized"] = True; receipt.write_text(json.dumps(data)); package.write_bytes(b"changed")
+            with patch.object(module.subprocess,"run") as run, self.assertRaises(ValueError): module.upload(root,"9.8.7")
+            run.assert_not_called()
+
+
 
 if __name__ == "__main__":
     unittest.main()

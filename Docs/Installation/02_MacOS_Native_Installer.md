@@ -121,3 +121,16 @@ permission retry and local bridge require fresh native Mac acceptance.
 Starting with candidate 2.6.40, Mac setup installs the included LibreOffice renderer automatically under installation consent, without the obsolete install-or-skip dialog. Existing installations are reused. Integrity/signature checks and administrator permission remain required. A failed renderer install continues setup with the existing persistent PDF limitation warning; success clears it. The change requires building and notarizing a new native PKG on the signing Mac; the previously uploaded 2.6.39 PKG is unchanged.
 
 Verification for 2.6.40: nine native packaging/worker fixture tests passed; the full client gate passed 1,084 tests with five skips on retry. The first run hit a transient automatic DOCX source-file access failure; all ten isolated automatic-source tests passed before the successful repeat. Windows EXE compilation and macOS archive/shared VSIX verification passed. Native Mac signing/installation and publication remain pending; website PKG remains 2.6.39. Private logs: `.test-runtime/macos-libreoffice-2.6.40-*`.
+
+
+## Signed package and receipt upload
+
+The standalone `approve-macos-installer.py` now uploads both the Apple-approved PKG and its `EditorLM-Setup-<version>.verification.json` to the existing published `v<version>` release in `MarkmanGilad/EditorLM-Downloads`, using the existing authenticated `gh` session. It checks signed/notarized flags, local package hash, shared VSIX identity and remote size/digest. A different remote artifact is never replaced. An interrupted upload can resume with `--upload-only`; this also adds a missing receipt when the matching PKG is already uploaded. Downloading the standalone script alongside the release ZIP is supported: it obtains the native builder from that ZIP without extracting other files.
+
+Example for an already signed release (choose the actual output folder):
+
+```sh
+python3 approve-macos-installer.py --bundle "$HOME/Downloads/EditorLM-Setup-2.6.42-macOS.zip" --output-dir "$HOME/Downloads/EditorLM-2.6.42-signed" --upload-only
+```
+
+For a new signing run, omit `--upload-only` and supply `--signer "Name (TEAMID)"`; the existing `editorlm-notary` Keychain profile remains the default. No installation of GitHub CLI or sign-in occurs automatically. Ten native-builder/approval fixture checks passed on Windows on 2026-10-04, including upload resume and rejection of unapproved or changed artifacts. Native Mac execution of the updated uploader remains untested.
