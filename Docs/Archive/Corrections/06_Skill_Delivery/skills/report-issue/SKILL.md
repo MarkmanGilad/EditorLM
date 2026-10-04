@@ -16,7 +16,7 @@ A report is not a fix. It sends a short, redacted description to the EditorLM te
 ## 2. Prepare
 
 1. Call `editorlm_prepare_issue_report` with a neutral title and description of what failed and what was expected, the failed tool or action and its returned error code.
-2. Write only technical facts. Never include document or source content, medical or personal details, names, file paths, account details, the conversation or raw tool output. Use the returned public error message only if it helps.
+2. Write only technical facts. Never include document or source content, medical or personal details, names, file names or paths, account details, the conversation or raw tool output. Automatic redaction is only a safety net. Use the returned public error message only if it contains none of these.
 3. Preparation sends nothing and reads no project file.
 
 ## 3. Ask and send
@@ -28,6 +28,6 @@ A report is not a fix. It sends a short, redacted description to the EditorLM te
 ## 4. Result
 
 1. `received`: give the support number. If `delivery` is `pending`, say the report was received and is awaiting forwarding; do not claim a GitHub issue exists.
-2. `not_sent`: say the report was not sent. Give the user `formUrl` and the `reportText` so they can submit it on the website.
+2. `not_sent`: say the report was not sent. If `retry` is present, you may repeat the same call once; it never creates a duplicate. Otherwise, or if it fails again, give the user `formUrl` and the `reportText` so they can submit it on the website.
 3. If the reporting tools are unavailable, give the user the form link `https://app.editorlm.com/support/report` and a short report text to paste.
 4. Return to the previous task.

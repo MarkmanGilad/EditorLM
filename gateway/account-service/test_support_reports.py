@@ -13,7 +13,7 @@ import test_admin_web
 from email_signin import EmailSignIn
 from support_reports import (GitHubIssues, GitHubRejected, GitHubUncertain, SupportFault, SupportService, issue_body,
                              issue_title, normalize_report, redact, support_number)
-from support_store import installer_version, summarize
+from support_store import DownloadCounter, installer_version, summarize
 from test_auth import FakeProvider, MemoryStore
 from web_app import create_app
 
@@ -76,7 +76,7 @@ class FakeDownloads:
 
 class RedactionTests(unittest.TestCase):
     def test_redacts_paths_addresses_and_secrets(self):
-        text = redact("Failed at C:\\Users\\Gilad\\Case\\file.pdf and /Users/dana/x.pdf ~/Documents/a.txt "
+        text = redact("Failed at C:\\Users\\Gilad\\Case\\file.pdf and more\n/Users/dana/x.pdf\n~/Documents/a.txt\n"
                       "mail dana@example.com Authorization: Bearer abcdefghijklmnop token=supersecret "
                       "key ghp_" + "a" * 36 + " sha " + "f" * 64 + " \\\\server\\share\\x")
         for secret in ("Gilad", "dana", "supersecret", "ghp_", "f" * 64, "server"):
@@ -84,13 +84,20 @@ class RedactionTests(unittest.TestCase):
         self.assertIn("[path]", text)
         self.assertIn("[email]", text)
 
+    def test_redacts_paths_with_spaces_relative_paths_and_hebrew_prefixes(self):
+        text = redact("open C:\\Users\\Gilad Markman\\Cohen v. State\\report.docx\nsources/Moshe Cohen record.pdf failed\n"
+                      "בC:\\Users\\Dana\\x.pdf\nב/Users/dana/My Case/a.pdf\nהtoken=abc123secret\nwork/תיק כהן.md")
+        for secret in ("Markman", "Cohen", "Moshe", "Dana", "dana", "abc123secret", "כהן"):
+            self.assertNotIn(secret, text)
+        self.assertEqual(text.count("[path]"), 5)
+
     def test_keeps_ordinary_text_and_urls(self):
         self.assertEqual(redact("  שלום, version 2.6.46 at https://editorlm.com/download\r\n  "), "שלום, version 2.6.46 at https://editorlm.com/download")
 
     def test_normalizes_closed_report(self):
         result = normalize_report(report(osFamily="Windows", errorMessage="open C:\\Users\\x\\a.pdf failed"), channel="agent")
         self.assertEqual(result["osFamily"], "windows")
-        self.assertEqual(result["errorMessage"], "open [path] failed")
+        self.assertEqual(result["errorMessage"], "open [path]")  # A path is redacted to the end of its line.
         defaults = normalize_report({"title": "t", "description": "d"}, channel="website")
         self.assertEqual((defaults["appVersion"], defaults["osFamily"], defaults["steps"]), ("unknown", "unknown", ""))
         for invalid in (report(extra="x"), report(title=""), report(osFamily="beos"), report(errorCode="bad code!"),
@@ -131,6 +138,19 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "support_report_conflict")
         with self.assertRaises(SupportFault):
             self.service.submit("not-hex", report(), channel="agent", source="")
+
+    def test_concurrent_retry_of_the_same_attempt_returns_the_stored_report(self):
+        first = self.service.submit(self.attempt, report(), channel="agent", source="")
+        original = self.store.memory.get
+        calls = []
+
+        def stale_once(purpose, identifier):
+            calls.append(identifier)
+            return None if len(calls) == 1 else original(purpose, identifier)
+        self.store.memory.get = stale_once
+        again = self.service.submit(self.attempt, report(), channel="agent", source="")
+        self.assertFalse(again.created)
+        self.assertEqual(again.record["number"], first.record["number"])
 
     def test_rate_limit_per_source(self):
         for _ in range(10):
@@ -311,6 +331,8 @@ class PublicRouteTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/support/reports", json={**body, "report": report(title="x")}).status_code, 409)
         self.assertEqual(self.client.post("/api/support/reports", json={**body, "channel": "website"}).status_code, 400)
         self.assertEqual(self.client.post("/api/support/reports", json={**body, "extra": 1}).status_code, 400)
+        self.assertEqual(self.client.post("/api/support/reports", json={**body, "attemptId": 5}).status_code, 400)
+        self.assertEqual(self.client.post("/api/support/reports", json={**body, "report": "text"}).status_code, 400)
         self.assertEqual(self.client.post("/api/support/reports", content=b"x", headers={"content-type": "text/plain"}).status_code, 400)
         self.assertEqual(self.client.post("/api/support/reports", json=body, headers={"origin": "https://evil.invalid"}).status_code, 403)
 
@@ -333,6 +355,37 @@ class PublicRouteTests(unittest.TestCase):
         self.assertEqual(failing.get("/download").status_code, 302)
         landing = self.client.get("https://editorlm.com/")
         self.assertIn('href="https://app.editorlm.com/support/report"', landing.text)
+
+    def test_download_counter_buffers_requests_and_writes_at_most_once_per_interval(self):
+        executed = []
+
+        class Connection:
+            def execute(self, sql, values):
+                executed.append(values)
+
+        class Store:
+            fail = False
+
+            @contextmanager
+            def transaction(self):
+                if Store.fail:
+                    raise RuntimeError("database down")
+                yield type("Tx", (), {"connection": Connection()})()
+
+        now = [100.0]
+        counter = DownloadCounter(Store(), today=lambda: date(2026, 10, 4), clock=lambda: now[0], flush_seconds=30)
+        for _ in range(50):
+            counter.record("windows", "2.6.37")
+        counter.record("macos", "bad version!")
+        counter.record("linux", "1")
+        self.assertEqual(executed, [(date(2026, 10, 4), "windows", "2.6.37", 1)])
+        now[0] += 31
+        Store.fail = True
+        with self.assertRaises(RuntimeError):
+            counter.record("windows", "2.6.37")
+        Store.fail = False
+        counter.flush()
+        self.assertEqual(sorted(executed[1:]), [(date(2026, 10, 4), "macos", "unknown", 1), (date(2026, 10, 4), "windows", "2.6.37", 50)])
 
     def test_installer_version(self):
         self.assertEqual(installer_version("https://x/releases/download/v2.6.37/EditorLM-Setup-2.6.37.exe"), "2.6.37")

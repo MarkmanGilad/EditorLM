@@ -7,6 +7,8 @@ in `editorlm_web.download_counts`: no user, IP, cookie or device data.
 from __future__ import annotations
 
 import re
+import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 
 from secret_records import RecordFault
@@ -43,23 +45,64 @@ class SupportStore:
 
 
 class DownloadCounter:
-    def __init__(self, flow_store, *, today=None):
+    """Buffers public download requests in memory and writes them at most once per
+    flush interval, so a flood of /download requests never opens a database
+    connection per request. Counts are approximate: a buffer lost on restart is
+    not recovered."""
+
+    def __init__(self, flow_store, *, today=None, clock=time.monotonic, flush_seconds=30.0, max_keys=200):
         self.flow_store = flow_store
         self.today = today or (lambda: datetime.now(timezone.utc).date())
+        self.clock, self.flush_seconds, self.max_keys = clock, flush_seconds, max_keys
+        self.pending: dict[tuple, int] = {}
+        self.lock, self.flushing = threading.Lock(), threading.Lock()
+        self.last_flush = float("-inf")
 
     def record(self, platform: str, version: str) -> None:
         if platform not in PLATFORMS:
             return
         if not re.fullmatch(r"[0-9A-Za-z._-]{1,40}", version or ""):
             version = "unknown"
-        with self.flow_store.transaction() as tx:
-            tx.connection.execute("""insert into editorlm_web.download_counts(day,platform,version,requests)
-              values (%s,%s,%s,1) on conflict(day,platform,version)
-              do update set requests=least(editorlm_web.download_counts.requests+1,2147483647)""",
-                                  (self.today(), platform, version))
+        key = (self.today(), platform, version)
+        with self.lock:
+            if key in self.pending or len(self.pending) < self.max_keys:
+                self.pending[key] = self.pending.get(key, 0) + 1
+            due = self.clock() - self.last_flush >= self.flush_seconds
+        if due:
+            self.flush()
+
+    def flush(self) -> None:
+        # One writer at a time; concurrent requests only add to the buffer.
+        if not self.flushing.acquire(blocking=False):
+            return
+        try:
+            with self.lock:
+                batch, self.pending = self.pending, {}
+                self.last_flush = self.clock()
+            if not batch:
+                return
+            try:
+                with self.flow_store.transaction() as tx:
+                    for (day, platform, version), count in batch.items():
+                        tx.connection.execute("""insert into editorlm_web.download_counts(day,platform,version,requests)
+                          values (%s,%s,%s,%s) on conflict(day,platform,version)
+                          do update set requests=least(editorlm_web.download_counts.requests::bigint+excluded.requests,2147483647)::integer""",
+                                              (day, platform, version, count))
+            except Exception:
+                with self.lock:  # Keep the counts for the next attempt, within the key bound.
+                    for key, count in batch.items():
+                        if key in self.pending or len(self.pending) < self.max_keys:
+                            self.pending[key] = self.pending.get(key, 0) + count
+                raise
+        finally:
+            self.flushing.release()
 
     def summary(self) -> dict:
         """Requests per platform for the last 7 days, 30 days and all time, plus per version."""
+        try:
+            self.flush()
+        except Exception:
+            pass  # Show stored totals; unsaved counts stay buffered.
         today = self.today()
         week, month = today - timedelta(days=6), today - timedelta(days=29)
         with self.flow_store.transaction() as tx:

@@ -19,9 +19,10 @@ async function project(initialized = true): Promise<string> {
 }
 
 test("issue report text redacts paths, addresses and credentials", () => {
-  const text = redactIssueText("open C:\\Users\\Gilad\\Case\\a.pdf /Users/dana/x ~/Documents/y mail dana@example.com "
+  const text = redactIssueText("open C:\\Users\\Gilad Markman\\Cohen v. State\\a.pdf\n/Users/dana/My Case/x\n~/Documents/y\nsources/Moshe Cohen record.pdf failed\nmail dana@example.com "
     + "Bearer abcdefghijklmnopq token=secret-value ghp_" + "a".repeat(36) + " " + "f".repeat(64) + "\u0007 keep https://editorlm.com/download");
-  for (const secret of ["Gilad", "dana", "secret-value", "ghp_", "f".repeat(64), "\u0007"]) assert.ok(!text.includes(secret), secret);
+  for (const secret of ["Gilad", "Markman", "Cohen", "Moshe", "dana", "secret-value", "ghp_", "f".repeat(64), "\u0007"]) assert.ok(!text.includes(secret), secret);
+  assert.equal(text.split("[path]").length - 1, 4);
   assert.match(text, /\[path\]/);
   assert.match(text, /\[email\]/);
   assert.match(text, /https:\/\/editorlm\.com\/download/);
@@ -80,10 +81,13 @@ test("an unreachable or failing service keeps the draft and returns the form fal
     assert.equal(first.status, "not_sent");
     if (first.status !== "not_sent") return;
     assert.equal(first.reason, "service_unreachable");
+    assert.match(String(first.retry), /never creates a duplicate/);
     assert.match(first.formUrl, /^https:\/\/app\.editorlm\.com\/support\/report\?channel=website&version=2\.6\.46&os=windows/);
     assert.match(first.reportText, /Sign-in failed/);
     const busy: IssueFetch = async () => new Response(JSON.stringify({ error: "support_rate_limited" }), { status: 429 });
-    assert.deepEqual((await submitIssueReport(root, prepared.reportId, prepared.contentSha256, busy) as { reason: string }).reason, "rate_limited");
+    const limited = await submitIssueReport(root, prepared.reportId, prepared.contentSha256, busy) as { reason: string; retry?: string };
+    assert.equal(limited.reason, "rate_limited");
+    assert.equal(limited.retry, undefined);
     const down: IssueFetch = async () => new Response("<html>", { status: 503 });
     assert.equal((await submitIssueReport(root, prepared.reportId, prepared.contentSha256, down) as { reason: string }).reason, "service_unavailable");
     const bogus: IssueFetch = async () => new Response(JSON.stringify({ supportNumber: "anything" }), { status: 201 });

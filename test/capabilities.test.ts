@@ -119,7 +119,8 @@ test("package builder keeps optional law and executable code out of core and pro
     assert.equal(core.minimumClientVersion, "2.6.47", "The Report Issue envelope needs the client that bundles it");
     assert.ok(core.components[0].config?.skills?.every(skill => !skill.name.startsWith("editorlm-medical-")));
     const medical = releases.find(release => release.id === "medical.il-disability")!;
-    assert.equal(medical.minimumClientVersion, "2.6.14", "The shared Workflow 15 contract requires automatic embedding in the client");
+    assert.equal(medical.minimumClientVersion, "2.6.47", "Packages that depend on the exact core never advertise a lower client floor than that core");
+    assert.ok(releases.filter(release => release.dependencies.some(dependency => dependency.id === "editorlm.core")).every(release => release.minimumClientVersion === core.minimumClientVersion));
     assert.equal(medical.components[0].config?.skills?.length, 2);
     assert.equal(medical.assets.length, 5);
     for (const name of ["Claim-Template.dotx", "Hebrew-Template.dotx"]) {
@@ -165,8 +166,9 @@ test("Source Acquisition packaging requires its service body and all consumers r
     await fs.writeFile(join(serviceRoot, "manifest.json"), JSON.stringify(manifest));
     const gated = buildPackages(fixture, join(root, "all-floors"), "test-key", "3.0.0") as CapabilityRelease[];
     assert.equal(gated.find(item => item.id === "editorlm.core")!.minimumClientVersion, "7.0.0");
-    assert.equal(gated.find(item => item.id === "medical.il-disability")!.minimumClientVersion, "5.0.0");
-    assert.equal(gated.find(item => item.id === "provider.codex")!.minimumClientVersion, "4.0.0");
+    // Dependents of the exact core inherit its floor, so resolution never selects an unusable pair.
+    assert.equal(gated.find(item => item.id === "medical.il-disability")!.minimumClientVersion, "7.0.0");
+    assert.equal(gated.find(item => item.id === "provider.codex")!.minimumClientVersion, "7.0.0");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 

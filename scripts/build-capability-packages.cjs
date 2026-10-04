@@ -58,8 +58,9 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
     if (release.id === "provider.github-copilot" && compareVersions(release.minimumClientVersion, "2.6.41") < 0) release.minimumClientVersion = "2.6.41";
     if (compareVersions(release.minimumClientVersion, "2.5.4") < 0) release.minimumClientVersion = "2.5.4";
   }
-  if (includeMacos) for (const release of releases) {
-    // Otherwise an older Windows client could select the new medical release
+  for (const release of releases) {
+    // Applies to every build: otherwise an older client could select a new
+    // provider or medical release
     // even though its exact core dependency requires the newer client.
     if (release.dependencies.some(dependency => dependency.id === "editorlm.core")
         && compareVersions(release.minimumClientVersion, releases[0].minimumClientVersion) < 0) {

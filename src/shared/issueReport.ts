@@ -46,11 +46,13 @@ const redactions: [RegExp, string][] = [
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "[secret]"],
   [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,})/g, "[secret]"],
   [/\b(api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|passwd|pwd|authorization|cookie|set-cookie)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;]+)/gi, "$1$2[secret]"],
-  [/\bfile:\/{2,3}[^\s"'<>]+/gi, "[path]"],
-  [/\\\\[^\\\s"'<>]+\\[^\s"'<>]*/g, "[path]"],
-  [/\b[A-Za-z]:[\\/][^\s"'<>|]*/g, "[path]"],
-  [/(?<![\w.])~[\\/][^\s"'<>]*/g, "[path]"],
-  [/(?<![\w:/.])\/(?:Users|home|private|var|tmp|mnt|Volumes|root|opt|etc|sessions)\/[^\s"'<>]*/g, "[path]"],
+  // Paths may contain spaces: redact to the end of the line or a quote.
+  [/(?<![A-Za-z0-9_])file:\/{2,3}[^\n"'<>]+/gi, "[path]"],
+  [/\\\\[^\\\s"'<>]+\\[^\n"'<>]*/g, "[path]"],
+  [/(?<![A-Za-z0-9_])[A-Za-z]:[\\/][^\n"'<>|]*/g, "[path]"],
+  [/(?<![A-Za-z0-9_.])~[\\/][^\n"'<>]*/g, "[path]"],
+  [/(?<![A-Za-z0-9_:/.])\/(?:Users|home|private|var|tmp|mnt|Volumes|root|opt|etc|sessions)\/[^\n"'<>]*/g, "[path]"],
+  [/(?<![A-Za-z0-9_:/.-])(?:\.editorlm|sources|work|law)[\\/][^\n"'<>]*/g, "[path]"],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]"],
   [/\b[a-fA-F0-9]{32,}\b/g, "[hex]"],
   [/(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9+/=_-])/g, "[secret]"],
@@ -193,7 +195,7 @@ function readDraft(directory: string, reportId: string, contentSha256: string, n
 
 export type IssueSubmitResult =
   | { status: "received"; supportNumber: string; delivery: "pending" | "delivered" }
-  | { status: "not_sent"; reason: string; formUrl: string; reportText: string };
+  | { status: "not_sent"; reason: string; formUrl: string; reportText: string; retry?: string };
 
 export type IssueFetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -218,7 +220,9 @@ export async function submitIssueReport(projectRoot: string, reportId: string, c
   send: IssueFetch = (url, init) => fetch(url, init), now = Date.now()): Promise<IssueSubmitResult> {
   const directory = issueDraftDirectory(projectRoot);
   const draft = readDraft(directory, reportId, contentSha256, now);
-  const notSent = (reason: string): IssueSubmitResult => ({ status: "not_sent", reason, formUrl: issueReportFormLink(draft.report), reportText: reportText(draft.report) });
+  const notSent = (reason: string): IssueSubmitResult => ({ status: "not_sent", reason, formUrl: issueReportFormLink(draft.report), reportText: reportText(draft.report),
+    // The server may already hold an unconfirmed attempt; the same report_id never creates a second report.
+    ...(reason === "service_unreachable" || reason === "service_unavailable" ? { retry: "Retrying with the same report_id is safe and never creates a duplicate." } : {}) });
   let response: Response;
   try {
     response = await send(`${issueReportOrigin}/api/support/reports`, {

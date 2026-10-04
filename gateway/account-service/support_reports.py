@@ -60,15 +60,20 @@ _REDACTIONS = [
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), "[secret]"),
     (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,})"), "[secret]"),
     (re.compile(r"(?i)\b(api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|passwd|pwd|authorization|cookie|set-cookie)(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)"), r"\1\2[secret]"),
-    (re.compile(r"(?i)\bfile:/{2,3}[^\s\"'<>]+"), "[path]"),
-    (re.compile(r"\\\\[^\\\s\"'<>]+\\[^\s\"'<>]*"), "[path]"),
-    (re.compile(r"\b[A-Za-z]:[\\/][^\s\"'<>|]*"), "[path]"),
-    (re.compile(r"(?<![\w.])~[\\/][^\s\"'<>]*"), "[path]"),
-    (re.compile(r"(?<![\w:/.])/(?:Users|home|private|var|tmp|mnt|Volumes|root|opt|etc|sessions)/[^\s\"'<>]*"), "[path]"),
+    # Paths may contain spaces: redact to the end of the line or a quote.
+    (re.compile(r"(?i)(?<![A-Za-z0-9_])file:/{2,3}[^\n\"'<>]+"), "[path]"),
+    (re.compile(r"\\\\[^\\\s\"'<>]+\\[^\n\"'<>]*"), "[path]"),
+    (re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/][^\n\"'<>|]*"), "[path]"),
+    (re.compile(r"(?<![A-Za-z0-9_.])~[\\/][^\n\"'<>]*"), "[path]"),
+    (re.compile(r"(?<![A-Za-z0-9_:/.])/(?:Users|home|private|var|tmp|mnt|Volumes|root|opt|etc|sessions)/[^\n\"'<>]*"), "[path]"),
+    (re.compile(r"(?<![A-Za-z0-9_:/.\-])(?:\.editorlm|sources|work|law)[\\/][^\n\"'<>]*"), "[path]"),
     (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[email]"),
     (re.compile(r"\b[a-fA-F0-9]{32,}\b"), "[hex]"),
     (re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9+/=_-])"), "[secret]"),
 ]
+
+# ASCII word boundaries: a Hebrew prefix letter (ב, ל, מ) must not shield a path or key.
+_REDACTIONS = [(re.compile(pattern.pattern, (pattern.flags & ~re.UNICODE) | re.ASCII), replacement) for pattern, replacement in _REDACTIONS]
 
 
 def redact(value: str) -> str:
@@ -121,8 +126,8 @@ def content_hash(report: dict, contact: str = "") -> str:
     return hashlib.sha256(payload.encode("utf8")).hexdigest()
 
 
-def report_record_id(attempt_id: str) -> str:
-    if not re.fullmatch(r"[a-f0-9]{64}", attempt_id or ""):
+def report_record_id(attempt_id) -> str:
+    if not isinstance(attempt_id, str) or not re.fullmatch(r"[a-f0-9]{64}", attempt_id):
         raise SupportFault("support_report_invalid")
     return hashlib.sha256(("support-report:" + attempt_id).encode("ascii")).hexdigest()
 
@@ -274,20 +279,34 @@ class SupportService:
         contact = normalize_contact(contact)
         digest = content_hash(report, contact)
         now = self.clock()
-        with self.store.transaction() as tx:
-            existing = tx.get(PURPOSE, record_id)
-            if existing is not None:
-                if not hmac.compare_digest(existing["contentSha256"], digest):
-                    raise SupportFault("support_report_conflict")
-                return SubmitResult(existing, False)
-            if not (tx.allow(self._rate_id("support-global"), 300, 3600)
-                    and tx.allow(self._rate_id("support-source:" + (source or UNKNOWN)), 10, 3600)):
-                raise SupportFault("support_rate_limited")
-            record = {"schema": 1, "id": record_id, "number": support_number(record_id), "created": now, "updated": now,
-                      "report": report, "contact": contact, "contentSha256": digest, "state": "received",
-                      "issue": None, "deliveryError": "", "dispatchStarted": None}
-            tx.put(PURPOSE, record_id, record, now + RETENTION_SECONDS, replace=False)
-        return SubmitResult(record, True)
+
+        def existing_result(existing):
+            if not hmac.compare_digest(existing["contentSha256"], digest):
+                raise SupportFault("support_report_conflict")
+            return SubmitResult(existing, False)
+
+        try:
+            with self.store.transaction() as tx:
+                existing = tx.get(PURPOSE, record_id)
+                if existing is not None:
+                    return existing_result(existing)
+                if not (tx.allow(self._rate_id("support-global"), 300, 3600)
+                        and tx.allow(self._rate_id("support-source:" + (source or UNKNOWN)), 10, 3600)):
+                    raise SupportFault("support_rate_limited")
+                record = {"schema": 1, "id": record_id, "number": support_number(record_id), "created": now, "updated": now,
+                          "report": report, "contact": contact, "contentSha256": digest, "state": "received",
+                          "issue": None, "deliveryError": "", "dispatchStarted": None}
+                tx.put(PURPOSE, record_id, record, now + RETENTION_SECONDS, replace=False)
+            return SubmitResult(record, True)
+        except SupportFault:
+            raise
+        except Exception:
+            # A concurrent retry of the same attempt may have inserted first.
+            with self.store.transaction() as tx:
+                existing = tx.get(PURPOSE, record_id)
+            if existing is None:
+                raise
+            return existing_result(existing)
 
     def _save(self, tx, record: dict, **changes) -> dict:
         record = {**record, **changes, "updated": self.clock()}
