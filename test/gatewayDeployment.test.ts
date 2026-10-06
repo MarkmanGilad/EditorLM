@@ -50,7 +50,7 @@ test("account hosting is a separate paid native service with operator-supplied s
   assert.match(blueprint, /buildCommand: python -m pip install -r requirements.txt/);
   assert.match(blueprint, /startCommand: python serve.py/);
   assert.match(blueprint, /healthCheckPath: \/healthz/);
-  assert.match(blueprint, /autoDeployTrigger: off/);
+  assert.match(blueprint, /autoDeployTrigger: checksPass/);
   assert.match(blueprint, /- app.editorlm.com/);
   assert.doesNotMatch(blueprint, /service_role|SERVICE_ROLE|dockerfilePath|preDeployCommand|initialDeployHook|generateValue/);
   const required = [...(await readFile("gateway/account-service/main.py", "utf8")).matchAll(/os\.environ\["([A-Z_]+)"\]/g)]
