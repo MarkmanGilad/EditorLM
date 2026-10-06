@@ -225,6 +225,8 @@ class WebsiteSignIn:
             source = str(ipaddress.ip_address(source))
         except ValueError:
             raise SignInFault("sign_in_request_invalid") from None
+        if isinstance(code, str) and re.fullmatch(r"[0-9]{4}-[0-9]{4}", code):
+            code = code.replace("-", "")
         if not isinstance(code, str) or not re.fullmatch(r"[0-9]{8}", code):
             raise SignInFault("sign_in_code_invalid")
         with self.store.transaction() as tx:

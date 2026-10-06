@@ -87,6 +87,20 @@ class CodeSignInTests(unittest.TestCase):
 
     # --- the existing link flow is not harmed -----------------------------
 
+    def test_grouped_code_keeps_leading_zeros_and_sends_only_digits_to_provider(self):
+        self.form(); self.send()
+        page = self.client.get("/auth/website")
+        self.assertIn('placeholder="1234-5678"', page.text)
+        self.assertIn('pattern="[0-9]{4}-?[0-9]{4}"', page.text)
+        self.assertEqual(self.code("0012-3456").status_code, 303)
+        self.assertEqual(self.provider.code_checks, [("owner@example.invalid", CODE)])
+
+    def test_malformed_grouping_is_not_silently_normalized(self):
+        self.form(); self.send()
+        for code in ("00-123456", "0012--3456", "0012 3456", "0012-345x"):
+            self.assertEqual(self.code(code).status_code, 303)
+        self.assertEqual(self.provider.code_checks, [])
+
     def test_link_flow_still_completes_with_code_entry_enabled(self):
         self.form()
         finished = self.complete()

@@ -8,7 +8,7 @@ import ipaddress
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 
 from browser_sessions import BrowserFault
 from browser_routes import SESSION_COOKIE, form_fields, set_session_cookie
@@ -138,8 +138,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         connect_form, connect_proof = connection(request, current["locale"])
         form = ('<form method="post" action="/auth/website/code">' + hidden(current["csrf"]) + connect_form +
                 '<label>' + ("קוד מהמייל" if he else "Code from the email") +
-                '<input name="code" inputmode="numeric" pattern="[0-9]{8}" minlength="8" maxlength="8" '
-                'autocomplete="one-time-code" autocapitalize="off" spellcheck="false" dir="ltr" required></label>' +
+                '<input name="code" inputmode="numeric" pattern="[0-9]{4}-?[0-9]{4}" minlength="8" maxlength="9" placeholder="1234-5678" '
+                'id="email-code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" dir="ltr" required></label>' +
                 '<button type="submit">' + (("כניסה וחיבור EditorLM" if he else "Sign in and connect EditorLM") if connect_proof
                                             else ("כניסה" if he else "Sign in")) + '</button></form>' +
                 '<form method="post" action="/auth/website/resend">' + hidden(current["csrf"]) +
@@ -147,6 +147,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                 '<button type="submit">' + ("שליחת מייל חדש" if he else "Send a new email") + '</button></form>' +
                 '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' +
                 '<p><a href="/sign-in">' + ("התחלה מחדש" if he else "Start again") + '</a></p>')
+        form += '<script src="/assets/email-code.js" defer></script>'
         return clear_connection(page(title, message, locale=current["locale"], form=form), request)
 
     def signed_in_response(request, cookie, connect):
@@ -164,6 +165,22 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         set_session_cookie(response, cookie)
         response.delete_cookie(WEBSITE_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response
+
+    @app.get("/assets/email-code.js")
+    def email_code_script():
+        return Response(r"""(() => {
+  const input = document.getElementById('email-code');
+  if (!input) return;
+  input.addEventListener('input', () => {
+    if (!/^[0-9-]*$/.test(input.value)) return;
+    const digits = input.value.replace(/-/g, '');
+    if (digits.length > 8) return;
+    const before = input.value.slice(0, input.selectionStart).replace(/-/g, '').length;
+    input.value = digits.length > 4 ? digits.slice(0, 4) + '-' + digits.slice(4) : digits;
+    const caret = before + (before > 4 ? 1 : 0);
+    input.setSelectionRange(caret, caret);
+  });
+})();""", media_type="application/javascript")
 
     @app.get("/sign-in")
     def start_page(request: Request):
