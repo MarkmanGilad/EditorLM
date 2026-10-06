@@ -25,10 +25,11 @@ class DesktopSignIn:
         self.store, self.provider, self.sessions, self.website = store, provider, sessions, website
         self.origin, self.rate_key, self.clock = origin, rate_key, clock
 
-    def start(self, state, challenge, callback, locale, source):
+    def start(self, state, challenge, callback, locale, source, *, workspace=False):
         match = re.fullmatch(r"vscode://editorlm\.editorlm/auth-callback\?windowId=([1-9][0-9]{0,9})", callback)
         if (not re.fullmatch(r"[a-f0-9]{64}", state) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge)
-                or not match or int(match[1]) > 2147483647 or locale not in {"en", "he"}):
+                or (not workspace and (not match or int(match[1]) > 2147483647))
+                or (workspace and callback != "") or locale not in {"en", "he"}):
             raise DesktopFault("desktop_sign_in_invalid")
         locale = "en"  # The website is English-only; current app versions may still request "he".
         if not self.website.policy()["web_trial_mode"]:
@@ -41,7 +42,7 @@ class DesktopSignIn:
                 if tx.get("desktop_signin", record_id(state)):
                     raise DesktopFault()
                 tx.put("desktop_signin", record_id(state), {"state": state, "challenge": challenge,
-                    "callback": callback, "locale": locale, "ticket": record_id(ticket),
+                    "callback": callback, "workspace": workspace, "locale": locale, "ticket": record_id(ticket),
                     "phase": "created", "expires": self.clock() + 900}, self.clock() + 900, replace=False)
         if not all(checks):
             raise DesktopFault("desktop_sign_in_rate_limited")
@@ -76,7 +77,8 @@ class DesktopSignIn:
     def view(self, cookie):
         with self.store.transaction() as tx:
             flow = self._locked(tx, cookie)
-        return {"locale": flow["locale"], "window": flow["callback"].split("windowId=")[1]}
+        return {"locale": flow["locale"], "workspace": bool(flow.get("workspace")), "window": (flow["state"][:8].upper()
+                if flow.get("workspace") else flow["callback"].split("windowId=")[1])}
 
     def confirm(self, cookie, session_cookie, csrf):
         context = self.sessions.read(session_cookie)
@@ -93,6 +95,8 @@ class DesktopSignIn:
                         access_token=context.access_token, expires=min(flow["expires"], self.clock() + 300))
             tx.put("desktop_signin", record_id(flow["state"]), flow, flow["expires"], account_id=context.user_id)
             tx.delete("desktop_candidate", record_id(cookie))
+        if flow.get("workspace"):
+            return "/auth/workspace/complete"
         return flow["callback"] + "&" + urlencode({"state": flow["state"], "code": code})
 
     def redeem(self, state, code, verifier):
@@ -101,7 +105,7 @@ class DesktopSignIn:
             raise DesktopFault()
         with self.store.transaction() as tx:
             flow = tx.get("desktop_signin", record_id(state))
-            if (not flow or flow["phase"] != "approved" or not secrets.compare_digest(flow["code"], record_id(code))
+            if (not flow or flow.get("workspace") or flow["phase"] != "approved" or not secrets.compare_digest(flow["code"], record_id(code))
                     or not secrets.compare_digest(flow["challenge"], pkce_challenge(verifier))):
                 raise DesktopFault()
             access = flow.pop("access_token")
@@ -109,8 +113,34 @@ class DesktopSignIn:
             tx.put("desktop_signin", record_id(state), flow, flow["expires"], account_id=flow["user_id"])
         # Never copy the browser refresh token. Mint a separate OAuth session,
         # then let the desktop own its rotation through the narrow server relay.
+        return self._issue(access, flow["user_id"])
+
+    def poll_workspace(self, state, verifier):
+        """Only the initiating workspace can collect a browser-approved session.
+
+        No browser callback, arbitrary redirect, or refresh token is exposed to
+        the browser. Redemption is one-shot, including uncertain provider errors.
+        """
+        if (not re.fullmatch(r"[a-f0-9]{64}", state)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", verifier)):
+            raise DesktopFault()
+        with self.store.transaction() as tx:
+            flow = tx.get("desktop_signin", record_id(state))
+            if (not flow or not flow.get("workspace") or flow["expires"] <= self.clock()
+                    or not secrets.compare_digest(flow["challenge"], pkce_challenge(verifier))):
+                raise DesktopFault()
+            if flow["phase"] in {"created", "waiting"}:
+                return None
+            if flow["phase"] != "approved":
+                raise DesktopFault()
+            access = flow.pop("access_token")
+            flow["phase"] = "redeeming"
+            tx.put("desktop_signin", record_id(state), flow, flow["expires"], account_id=flow["user_id"])
+        return self._issue(access, flow["user_id"])
+
+    def _issue(self, access, user_id):
         session = self.provider.create_browser_session(access)
-        if session.user_id != flow["user_id"]:
+        if session.user_id != user_id:
             raise DesktopFault()
         return session
 

@@ -1,5 +1,7 @@
 # 5. VS Code Extension
 
+Browser-host sign-in uses the Node extension host in the workspace, not a second browser-only extension. When `vscode.env.uiKind` is Web, `EditorLmAccountService` uses `WorkspaceSignIn` to open the pinned account website and poll a PKCE-bound, browser-approved flow. The attempt lasts at most 15 minutes, polls every five seconds, and cancels on disposal, sign-out, or account replacement. A validated independent OAuth session is stored through the existing session lock and SecretStorage; existing panel/setup subscriptions refresh. Closing the host requires a fresh attempt. Desktop callbacks remain unchanged. This browser path requires the matching account-service endpoints and is not yet deployed or accepted in the live cloud experiment.
+
 ## Contents
 
 - [Role of the extension](#role-of-the-extension)

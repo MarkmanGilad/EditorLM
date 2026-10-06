@@ -5,6 +5,7 @@ import { trustedServiceUrl, transportOptions, boundedJson } from "./transportPol
 import { SignInState } from "./signInState.js";
 import { requireDesktopCallback } from "./desktopCallback.js";
 import { BrowserLinkState } from "./browserLinkState.js";
+import { WorkspaceSignIn } from "./workspaceSignIn.js";
 import { accountRefreshResponse } from "./accountRefreshTransport.js";
 import { editorLmApplicationDataRoot } from "../core/usageConsent.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
@@ -14,6 +15,17 @@ export type { EditorLmAccountState, EditorLmAllowanceSnapshot } from "./accountS
 const sessionSecretKey = "editorlm.accountSession";
 const refreshContentionTimeoutMs = 15_000;
 const refreshRequestTimeoutMs = 12_000;
+
+function parseAccountOAuthSession(value: unknown): AccountSession {
+  const result = value as Partial<Record<"accessToken" | "refreshToken" | "expiresIn" | "userId" | "refreshKind", unknown>> | null;
+  if (!result || !validSessionToken(result.accessToken) || !validSessionToken(result.refreshToken)
+    || typeof result.expiresIn !== "number" || !Number.isInteger(result.expiresIn) || result.expiresIn <= 0 || result.expiresIn > 86400
+    || result.refreshKind !== "account-oauth" || !validUserId(result.userId)) {
+    throw Error("EditorLM received an invalid sign-in session.");
+  }
+  return { accessToken: result.accessToken, refreshToken: result.refreshToken, expiresAt: Date.now() + result.expiresIn * 1000,
+    refreshKind: "account-oauth", userId: result.userId };
+}
 
 interface AccountSession {
   accessToken: string;
@@ -27,6 +39,8 @@ export class EditorLmAccountService {
   private lastStatusError: string | undefined;
   private readonly signInState: SignInState;
   private readonly browserLinkState: BrowserLinkState;
+  private workspaceSignIn?: WorkspaceSignIn;
+  private workspaceSignInGeneration = 0;
   private refreshQueue: Promise<unknown> = Promise.resolve();
   private lastSnapshot?: EditorLmAllowanceSnapshot;
   private snapshotOwner?: string;
@@ -40,6 +54,8 @@ export class EditorLmAccountService {
     this.browserLinkState = new BrowserLinkState(secrets);
     this.secretSubscription = secrets.onDidChange?.(event => {
       if (event.key === sessionSecretKey) {
+        this.workspaceSignInGeneration++;
+        this.workspaceSignIn?.cancel();
         this.clearSnapshot(false);
         this.notifyAccountChange();
       }
@@ -47,6 +63,8 @@ export class EditorLmAccountService {
   }
 
   dispose(): void {
+    this.workspaceSignInGeneration++;
+    this.workspaceSignIn?.cancel();
     this.secretSubscription?.dispose();
     this.accountListeners.clear();
     this.clearSnapshot(false);
@@ -121,6 +139,34 @@ export class EditorLmAccountService {
 
   async startWebsiteSignIn(locale = "en"): Promise<void> {
     requireGatewayConfiguration();
+    if (vscode.env.uiKind === 2 /* vscode.UIKind.Web; extension host still runs Node on the server */) {
+      const generation = ++this.workspaceSignInGeneration;
+      await this.waitForAccountWeb(locale);
+      if (generation !== this.workspaceSignInGeneration) throw Error("editorlm_workspace_sign_in_cancelled");
+      this.workspaceSignIn ??= new WorkspaceSignIn({
+        request: (path, body, signal) => {
+          const options = transportOptions(15_000);
+          return fetch(`${trustedServiceUrl("https://app.editorlm.com", "account-web").origin}/api/workspace/${path}`, {
+            ...options, method: "POST", signal: AbortSignal.any([signal, options.signal!]),
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+          });
+        },
+        open: async (value, state) => vscode.env.openExternal(vscode.Uri.parse(requireWebsiteSignInUrl(value, state))),
+        accept: async (value, current) => {
+          const session = parseAccountOAuthSession(value);
+          await this.withSessionMutationLock(async () => {
+            if (!current()) return;
+            await this.secrets.store(sessionSecretKey, JSON.stringify(session));
+            this.clearSnapshot();
+            await this.browserLinkState.clear();
+          });
+          this.notifyAccountChange();
+        },
+        opened: code => { void vscode.window.showInformationMessage(`Confirm browser workspace ${code} on the EditorLM website. Keep this editor open.`); },
+        failed: () => { void vscode.window.showWarningMessage("EditorLM sign-in did not finish. Choose Sign in again in this editor."); },
+      });
+      return this.workspaceSignIn.start(locale);
+    }
     // Preserve query separators supplied by VS Code; the strict validator below
     // still permits only our fixed callback and a single numeric window ID.
     const callbackUri = requireDesktopCallback((await vscode.env.asExternalUri(
@@ -183,15 +229,7 @@ export class EditorLmAccountService {
           method: "POST", ...transportOptions(15_000), headers: { "Content-Type": "application/json" }, body: JSON.stringify(proof),
         });
         if (!response.ok) throw new Error("EditorLM sign-in could not finish. Choose Sign in again in this EditorLM window.");
-        const result = await boundedJson(response, 65536) as { accessToken?: unknown; refreshToken?: unknown; expiresIn?: unknown; userId?: unknown; refreshKind?: unknown };
-        if (typeof result.accessToken !== "string" || !result.accessToken || result.accessToken.length > 16384 || /\s/.test(result.accessToken)
-          || typeof result.refreshToken !== "string" || !result.refreshToken || result.refreshToken.length > 16384 || /\s/.test(result.refreshToken)
-          || typeof result.expiresIn !== "number" || !Number.isInteger(result.expiresIn) || result.expiresIn <= 0 || result.expiresIn > 86400
-          || result.refreshKind !== "account-oauth" || !validUserId(result.userId)) {
-          throw new Error("EditorLM received an invalid sign-in session.");
-        }
-        return { accessToken: result.accessToken, refreshToken: result.refreshToken, expiresAt: Date.now() + result.expiresIn * 1000,
-          refreshKind: "account-oauth", userId: result.userId } satisfies AccountSession;
+        return parseAccountOAuthSession(await boundedJson(response, 65536));
       });
       await this.secrets.store(sessionSecretKey, JSON.stringify(session));
       this.clearSnapshot();
@@ -201,6 +239,8 @@ export class EditorLmAccountService {
   }
 
   async signOut(): Promise<void> {
+    this.workspaceSignInGeneration++;
+    this.workspaceSignIn?.cancel();
     await this.withSessionMutationLock(() => Promise.all([this.secrets.delete(sessionSecretKey), this.signInState.clear(), this.browserLinkState.clear()]));
     this.lastStatusError = undefined;
     this.clearSnapshot();

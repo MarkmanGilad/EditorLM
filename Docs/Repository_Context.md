@@ -2,6 +2,8 @@
 
 This is the navigation index for EditorLM's documentation. Update it in the same change that adds, moves, renames, or retires a document under `Docs/`.
 
+[Cloud editor feasibility (Hebrew)](Installation/Cloud_Editor_Feasibility_HE.md) records the 2026-10-07 developer-only browser experiment: code-server and both official agent panels render, synthetic Hebrew/English edits save, and the unchanged EditorLM 2.6.47 setup UI loads. Codex authenticated through its official CLI, edited the synthetic file from its browser panel, and retained sign-in and chat history after browser reload. EditorLM website sign-in failed; code inspection confirmed a desktop-only callback contract on both client and service, with a separate PKCE polling path now implemented and tested on codex/cloud-transition but not deployed. Device-code reliability, remote OAuth, Claude authentication, and server-restart persistence remain unverified. No cloud deployment, tenant-isolation acceptance, source processing, or product-mode change is claimed; customers' target experience requires only a browser.
+
 ## How `Docs/` is organized
 
 | Folder | Holds | Rule |

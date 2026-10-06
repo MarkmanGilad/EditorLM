@@ -73,6 +73,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             return "", ""
         proof = hashlib.sha256(cookie.encode()).hexdigest()
         message = "חיבור חשבון זה ל־EditorLM בחלון VS Code מספר " if locale == "he" else "Connect this account to EditorLM in VS Code window "
+        if current.get("workspace"):
+            message = "חיבור חשבון זה לסביבת EditorLM בדפדפן: " if locale == "he" else "Connect this account to EditorLM in browser workspace "
         return ('<p>' + message +
                 html.escape(current["window"]) + '.</p><input type="hidden" name="connect" value="' + proof + '">'), proof
 

@@ -1,5 +1,7 @@
 # 10. File Catalog
 
+Browser-host account connection: `src/gateway/workspaceSignIn.ts` owns bounded, cancellable PKCE polling; `test/workspaceSignIn.test.ts` covers proof binding, expiry, cancellation and uncertain responses; `test/accountWorkspaceSignIn.test.ts` covers host routing, validated credential storage and UI notifications; `gateway/account-service/test_workspace_signin.py` covers browser approval, replay/concurrent redemption, cross-flow rejection, policy, CSRF and provider failure. The matching service implementation extends `desktop_signin.py`, `desktop_routes.py` and `website_routes.py` without changing the native callback allowlist. Experiment evidence and live gaps are recorded in `Docs/Installation/Cloud_Editor_Feasibility_HE.md`.
+
 The temporary Codex compatibility module comprises `src/integrations/codexQueuePatch.ts` (26.930-family Windows bundle edits guarded by compatible code structure), `src/integrations/codexQueuePatchIntegration.ts` (trusted-workspace activation/extension-change integration, queued rechecks and reload notice), and `test/codexQueuePatch.test.ts` (family boundaries, structural compatibility, idempotence, preflight refusal and late/overlapping installation events). Its upstream retirement is tracked in `Docs/Future_Plans/Open_Technical_Decisions.md`.
 
 ## Contents
