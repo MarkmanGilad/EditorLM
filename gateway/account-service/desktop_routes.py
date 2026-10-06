@@ -17,6 +17,8 @@ CONNECT_COOKIE = "__Host-editorlm-connect"
 
 
 def desktop_handoff_response(target):
+    if target == "/auth/workspace/complete":
+        return RedirectResponse(target, 303)
     # The one-use proof stays in the fragment, never in HTTP request/access logs.
     return RedirectResponse("/auth/connect/complete#" + quote(target, safe=""), 303)
 
@@ -37,6 +39,19 @@ class DesktopProof(BaseModel):
     verifier: str = Field(pattern=r"^[A-Za-z0-9_-]{43,128}$")
 
 
+class WorkspaceStart(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    state: str = Field(pattern=r"^[a-f0-9]{64}$")
+    challenge: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    locale: str = Field(default="en", pattern=r"^(en|he)$")
+
+
+class WorkspaceProof(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    state: str = Field(pattern=r"^[a-f0-9]{64}$")
+    verifier: str = Field(pattern=r"^[A-Za-z0-9_-]{43,128}$")
+
+
 class DesktopRefresh(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     refresh_token: str = Field(min_length=1, max_length=4096)
@@ -44,6 +59,22 @@ class DesktopRefresh(BaseModel):
 
 
 def register_desktop_routes(app, desktop, origin, page, source):
+    @app.post("/api/workspace/start")
+    def workspace_start(body: WorkspaceStart, request: Request):
+        return {"url": desktop.start(body.state, body.challenge, "", body.locale, source(request), workspace=True)}
+
+    @app.post("/api/workspace/poll")
+    def workspace_poll(body: WorkspaceProof):
+        session = desktop.poll_workspace(body.state, body.verifier)
+        if session is None:
+            return JSONResponse({"status": "pending"}, 202, headers={"Retry-After": "5"})
+        return JSONResponse({"accessToken": session.access_token, "refreshToken": session.refresh_token,
+            "expiresIn": session.expires_in, "userId": session.user_id, "refreshKind": "account-oauth"})
+
+    @app.get("/auth/workspace/complete")
+    def workspace_complete():
+        return page("Return to EditorLM", "Account approval is complete. Return to the EditorLM browser tab and keep it open until it connects.")
+
     @app.exception_handler(DesktopFault)
     async def failure(request, error):
         if error.code == "desktop_trial_required":
@@ -111,8 +142,9 @@ def register_desktop_routes(app, desktop, origin, page, source):
                 return RedirectResponse("/register/trial", 303)
             raise DesktopFault("desktop_sign_in_unavailable") from None
         he = current["locale"] == "he"
-        form = '<p><bdi>' + html.escape(context.email) + '</bdi></p><p>' + (
-            "חלון EditorLM: " if he else "EditorLM window: ") + current["window"] + '</p>'
+        label = ("סביבת דפדפן: " if he else "Browser workspace: ") if current.get("workspace") else (
+            "חלון EditorLM: " if he else "EditorLM window: ")
+        form = '<p><bdi>' + html.escape(context.email) + '</bdi></p><p>' + label + html.escape(current["window"]) + '</p>'
         form += '<form method="post" action="/auth/connect/confirm"><input type="hidden" name="csrf" value="' + html.escape(context.csrf, quote=True) + '"><button>' + (
             "חיבור החשבון לאפליקציה" if he else "Connect this account to the app") + '</button></form>'
         form += '<p><a href="/sign-in?' + urlencode({"locale": current["locale"]}) + '">' + (
