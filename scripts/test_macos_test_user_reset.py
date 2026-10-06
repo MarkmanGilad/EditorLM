@@ -43,9 +43,11 @@ class ResetTests(unittest.TestCase):
 
     @unittest.skipIf(sys.platform == "darwin", "Never invoke main on a real Mac")
     def test_apply_refuses_wrong_platform_without_writing(self):
-        result = subprocess.run([BASH, shell_path(SCRIPT), "--apply"], capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("only on macOS", result.stderr)
+        for args in [[], ["--apply"], ["--preview"]]:
+            with self.subTest(args=args):
+                result = subprocess.run([BASH, shell_path(SCRIPT), *args], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("only on macOS", result.stderr)
 
     def test_preview_plan_never_mutates_and_never_includes_project_or_signing_data(self):
         state = self.home / "Library/Application Support/EditorLM/state"

@@ -158,9 +158,9 @@ remove_target() {
 }
 
 main() {
-  local mode="${1:---preview}" expected_home current_user confirmation index receipt app python_alt
-  [[ $# -le 1 ]] || die 'Use --preview (default) or --apply.'
-  case "$mode" in --preview|--apply) ;; *) die 'Use --preview (default) or --apply.' ;; esac
+  local mode="${1:---apply}" expected_home current_user confirmation index receipt app python_alt
+  [[ $# -le 1 ]] || die 'Use --apply (default, asks for confirmation) or --preview.'
+  case "$mode" in --preview|--apply) ;; *) die 'Use --apply (default, asks for confirmation) or --preview.' ;; esac
   [[ "$(/usr/bin/uname -s)" == Darwin ]] || die 'This script runs only on macOS.'
   [[ "$EUID" -ne 0 ]] || die 'Sign in as gilad and run without sudo. Only shared removals request sudo.'
   current_user="$(/usr/bin/id -un)"
@@ -179,7 +179,7 @@ main() {
   check_bundle "$TARGET_HOME/Applications/EditorLM Setup.app" "com.editorlm.setup"
   build_shared_plan
   printf '\nEditorLM clean-install reset for %s\n\n' "$TARGET_HOME"
-  printf 'PERMANENTLY removes the following existing paths, including all VS Code\nprofiles/extensions and Codex/Claude histories and settings for gilad:\n'
+  printf 'After confirmation, PERMANENTLY removes the following existing paths,\nincluding all VS Code profiles/extensions and Codex/Claude histories\nand settings for gilad. Nothing has been removed yet:\n'
   for ((index=0; index<${#TARGETS[@]}; index++)); do
     assert_planned_target "${TARGETS[$index]}" "${KINDS[$index]}"
     if exists "${TARGETS[$index]}"; then printf '  [%s] %s\n' "${KINDS[$index]}" "${TARGETS[$index]}"; fi
