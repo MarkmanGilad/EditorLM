@@ -36,6 +36,8 @@ Implementation evidence for the approved skill delivery/content replacement is t
 | [11 — Verification and History](Project_Book/11_Current_State_Verification.md) | Verified snapshot, requirement matrix, code-to-book reconciliation, verification commands, delivered-stages register and release history. |
 | [12 — Glossary](Project_Book/12_Glossary.md) | Product, source, agent and account vocabulary. |
 
+Mac test-user cleanup: chapter 8 documents the separately operated `installer/macos/Reset-EditorLM-Test-User.command` for the owner-approved `gilad` account, with preview, shared-component boundaries and fixture verification. It is not an automatic installer action.
+
 ## Hebrew project book
 
 | Chapter | Purpose |
