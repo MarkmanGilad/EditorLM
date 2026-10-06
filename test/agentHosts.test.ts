@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentHosts, agentHostIds, isAgentHost, parseAgentHost, hostExtensionIds, hostFromProviderId, isAgentHostList, agentHostFromArguments } from "../src/core/agentHosts.js";
+import { agentHosts, agentHostIds, isAgentHost, parseAgentHost, hostExtensionIds, hostExtensionIdsForPlatform, hostFromProviderId, isAgentHostList, agentHostFromArguments } from "../src/core/agentHosts.js";
 
 test("registry rejects unknown, non-string and inherited identities", () => {
   for (const host of agentHostIds) { assert.equal(parseAgentHost(host, "fixture"), host); assert.equal(hostFromProviderId(agentHosts[host].providerId, "fixture"), host); }
@@ -28,4 +28,14 @@ test("only an absent host flag defaults; malformed and repeated flags fail", () 
   assert.equal(agentHostFromArguments(["--bridge", "fixture"]), "codex");
   for (const host of agentHostIds) assert.equal(agentHostFromArguments(["--agent-host", host]), host);
   for (const args of [["--agent-host"], ["--agent-host", ""], ["--agent-host", "unknown"], ["--agent-host", "--project-root", "fixture"], ["--agent-host", "codex", "--agent-host", "codex"]]) assert.throws(() => agentHostFromArguments(args), /invalid_agent_host/);
+});
+
+test("Linux checks the installed host manifest without imposing desktop-only dependencies", () => {
+  assert.deepEqual(hostExtensionIdsForPlatform("codex", "linux", {}), ["openai.chatgpt"]);
+  assert.deepEqual(hostExtensionIdsForPlatform("codex", "linux"), ["openai.chatgpt"]);
+  const manifest = { extensionDependencies: ["openai.codex-audio"] };
+  assert.deepEqual(hostExtensionIdsForPlatform("codex", "linux", manifest), ["openai.codex-audio", "openai.chatgpt"]);
+  for (const platform of ["win32", "darwin"]) assert.deepEqual(hostExtensionIdsForPlatform("codex", platform, {}), hostExtensionIds("codex"));
+  assert.deepEqual(hostExtensionIdsForPlatform("claude-code", "linux", {}), ["anthropic.claude-code"]);
+  assert.throws(() => hostExtensionIdsForPlatform("codex", "linux", { extensionDependencies: "broken" }), /invalid_host_extension_dependencies/);
 });

@@ -28,6 +28,18 @@ export const agentHostIds: readonly AgentHost[] = Object.freeze(Object.keys(agen
 export function hostExtensionIds(host: AgentHost): readonly string[] {
   return [...agentHosts[host].extensionDependencies, agentHosts[host].extensionId];
 }
+/** Linux marketplaces can supply a different host version from desktop installers.
+ * VS Code installs a new host's declared dependencies; subsequent checks use its
+ * registered manifest rather than imposing a dependency from another version. */
+export function hostExtensionIdsForPlatform(host: AgentHost, platform: string,
+  manifest?: { extensionDependencies?: unknown }): readonly string[] {
+  if (platform !== "linux") return hostExtensionIds(host);
+  const dependencies = manifest?.extensionDependencies ?? [];
+  if (!Array.isArray(dependencies) || dependencies.some(id => typeof id !== "string" || !/^[a-z0-9-]+\.[a-z0-9-]+$/i.test(id))) {
+    throw new Error("invalid_host_extension_dependencies");
+  }
+  return [...new Set([...dependencies, agentHosts[host].extensionId])];
+}
 /** Existing Codex registrations deliberately omit --agent-host. */
 export const defaultAgentHost: AgentHost = "codex";
 export function isAgentHost(value: unknown): value is AgentHost {

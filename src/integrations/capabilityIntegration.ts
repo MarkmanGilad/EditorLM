@@ -6,7 +6,7 @@ import { refreshManagedProjectAssets } from "../project/projectAssets.js";
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
 import { copilotAgentHost, hostAvailableOnPlatform, initialProviderIds } from "../core/agentHosts.js";
 import { applyCopilotMcpRegistration, disableCopilotMcp, verifyCopilotDefinition } from "./copilotMcpProvider.js";
-import { agentHosts, agentHostIds, hostExtensionIds, hostFromProviderId, isAgentHost, unhandledAgentHost } from "../core/agentHosts.js";
+import { agentHosts, agentHostIds, hostExtensionIdsForPlatform, hostFromProviderId, isAgentHost, unhandledAgentHost } from "../core/agentHosts.js";
 import * as vscode from "vscode";
 import { registerMedicalSource } from "../capabilities/medicalSource.js";
 import * as fs from "node:fs/promises";
@@ -184,7 +184,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       return choice === label && current === subject;
     },
     isHostConfigured: async host => {
-      for (const extensionId of hostExtensionIds(host)) {
+      for (const extensionId of hostExtensionIdsForPlatform(host, process.platform, vscode.extensions.getExtension(agentHosts[host].extensionId)?.packageJSON)) {
         if (!await waitForExtensionRegistration(extensionId, vscodeExtensionRegistry, 10_000)) throw Error(`setup_check:${host}:extension`);
       }
       const command = await findSqliteCapableNodeRuntime({ includeCodexRuntime: host === "codex" }).catch(() => { throw Error(`setup_check:${host}:runtime`); });
@@ -230,7 +230,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
           }
           // Install declared dependencies first. VS Code can leave an extension's
           // files on disk without registering its dependency in this profile.
-          for (const requiredExtensionId of hostExtensionIds(host)) {
+          for (const requiredExtensionId of hostExtensionIdsForPlatform(host, process.platform, vscode.extensions.getExtension(agentHosts[host].extensionId)?.packageJSON)) {
             if (!vscode.extensions.getExtension(requiredExtensionId)) {
               try { await vscode.commands.executeCommand("workbench.extensions.installExtension", requiredExtensionId); }
               catch (error) { throw new CapabilityContractError("provider_installation_pending", { cause: error }); }
