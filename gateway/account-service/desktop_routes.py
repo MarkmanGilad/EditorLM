@@ -1,10 +1,10 @@
 """Narrow native callback; only the initiating desktop can redeem its proof."""
 import html
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from auth_provider import AuthFault
@@ -14,6 +14,12 @@ from desktop_signin import DesktopFault
 from trial_identity import TrialFault
 
 CONNECT_COOKIE = "__Host-editorlm-connect"
+
+
+def desktop_handoff_response(target):
+    # The one-use proof stays in the fragment, never in HTTP request/access logs.
+    return RedirectResponse("/auth/connect/complete#" + quote(target, safe=""), 303)
+
 
 
 class DesktopStart(BaseModel):
@@ -47,6 +53,31 @@ def register_desktop_routes(app, desktop, origin, page, source):
         if request.url.path.startswith("/api/"):
             return JSONResponse({"error": error.code}, status)
         return page("Connect EditorLM again", "This connection expired or belongs to another browser. Choose Sign in in the EditorLM window you want to connect.", status=status)
+
+    @app.get("/auth/connect/complete")
+    def complete():
+        return page("Continue in VS Code", "Close this tab — go to VS Code and continue there.",
+                    form='<p lang="he" dir="rtl"><strong>סגור לשונית זו — עבור ל־VS Code והמשך שם.</strong></p>'
+                         '<p>If asked, choose Open in your browser and then in VS Code.</p>'
+                         '<p><a id="open-vscode" hidden>Open VS Code again</a></p>'
+                         '<p id="handoff-error" hidden>This connection is unavailable. Choose Sign in again in VS Code.</p>'
+                         '<script src="/assets/desktop-handoff.js" defer></script>')
+
+    @app.get("/assets/desktop-handoff.js")
+    def handoff_script():
+        return Response(r"""(() => {
+  const retry = document.getElementById('open-vscode');
+  const error = document.getElementById('handoff-error');
+  let target;
+  try {
+    target = decodeURIComponent(location.hash.slice(1));
+    history.replaceState(null, '', location.pathname);
+    if (!/^vscode:\/\/editorlm\.editorlm\/auth-callback\?windowId=[1-9][0-9]{0,9}&state=[a-f0-9]{64}&code=[A-Za-z0-9_-]{43}$/.test(target)) throw Error();
+    retry.href = target;
+    retry.hidden = false;
+    location.href = target;
+  } catch { error.hidden = false; }
+})();""", media_type="application/javascript")
 
     @app.post("/api/desktop/start")
     def start(body: DesktopStart, request: Request):
@@ -94,7 +125,7 @@ def register_desktop_routes(app, desktop, origin, page, source):
         values = await form_fields(request, origin, {"csrf"})
         url = await run_in_threadpool(desktop.confirm, request.cookies.get(CONNECT_COOKIE, ""),
                                      request.cookies.get(SESSION_COOKIE, ""), values["csrf"])
-        response = RedirectResponse(url, 303)
+        response = desktop_handoff_response(url)
         response.delete_cookie(CONNECT_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response
 

@@ -2,7 +2,7 @@ import re
 import secrets
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlsplit, unquote
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -67,7 +67,7 @@ class DesktopTests(unittest.TestCase):
         csrf = re.search('name="csrf" value="([^"]+)"', page.text)[1]
         response = self.client.post("/auth/connect/confirm", headers={"origin": self.origin}, data={"csrf": csrf})
         self.assertEqual(response.status_code, 303)
-        url = urlsplit(response.headers["location"])
+        url = urlsplit(unquote(urlsplit(response.headers["location"]).fragment))
         self.assertEqual(url.scheme + "://" + url.netloc + url.path, "vscode://editorlm.editorlm/auth-callback")
         params = parse_qs(url.query)
         self.assertEqual(params["windowId"], ["7"])
@@ -114,9 +114,30 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/desktop/redeem", json=proof).status_code, 410)
         self.assertEqual(self.provider.issued, 1)
         self.state = secrets.token_hex(32)
-        self.bind(); proof = self.approve(); self.now += 61
+        self.bind(); proof = self.approve(); self.now += 301
         self.assertEqual(self.client.post("/api/desktop/redeem", json=proof).status_code, 410)
         self.assertEqual(self.provider.issued, 1)
+
+    def test_handoff_page_is_clear_and_keeps_proof_out_of_requests(self):
+        self.signed_browser(); self.bind(); self.approve()
+        response = self.client.get("/auth/connect/complete")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Close this tab — go to VS Code and continue there.", response.text)
+        self.assertIn("סגור לשונית זו — עבור ל־VS Code והמשך שם.", response.text)
+        self.assertIn('id="open-vscode" hidden', response.text)
+        self.assertNotIn(self.state, response.text)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertIn("script-src 'self'", response.headers["content-security-policy"])
+        script = self.client.get("/assets/desktop-handoff.js")
+        self.assertEqual(script.status_code, 200)
+        self.assertIn("history.replaceState", script.text)
+        self.assertIn("location.href = target", script.text)
+
+    def test_browser_approval_delay_has_five_minutes_but_proof_is_still_single_use(self):
+        self.signed_browser(); self.bind(); proof = self.approve()
+        self.now += 240
+        self.assertEqual(self.client.post("/api/desktop/redeem", json=proof).status_code, 200)
+        self.assertEqual(self.client.post("/api/desktop/redeem", json=proof).status_code, 410)
 
     def test_login_and_trial_must_complete_before_the_app_confirmation(self):
         response = self.bind()
@@ -152,8 +173,8 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.provider.issued, 0)
         response = self.client.post("/auth/website/finish", headers={"origin": self.origin}, data=fields)
         self.assertEqual(response.status_code, 303)
-        self.assertTrue(response.headers["location"].startswith("vscode://"))
-        proof = parse_qs(urlsplit(response.headers["location"]).query)
+        self.assertTrue(response.headers["location"].startswith("/auth/connect/complete#vscode%3A"))
+        proof = parse_qs(urlsplit(unquote(urlsplit(response.headers["location"]).fragment)).query)
         response = self.client.post("/api/desktop/redeem", json={"state": self.state, "code": proof["code"][0], "verifier": self.verifier})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.provider.issued, 2)
@@ -186,7 +207,7 @@ class DesktopTests(unittest.TestCase):
             return result
         with patch.object(self.trials, "activate", side_effect=activated):
             response = self.client.post("/register/trial", headers={"origin": self.origin}, data=fields)
-        self.assertTrue(response.headers["location"].startswith("vscode://"))
+        self.assertTrue(response.headers["location"].startswith("/auth/connect/complete#vscode%3A"))
         self.assertEqual(len(self.trials.activations), 1)
         self.assertEqual(self.provider.issued, 1)
 

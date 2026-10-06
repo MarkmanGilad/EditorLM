@@ -15,7 +15,7 @@ from browser_routes import SESSION_COOKIE, form_fields, set_session_cookie
 from auth_provider import AuthFault
 from email_signin import SignInFault
 from trial_identity import TrialFault
-from desktop_routes import CONNECT_COOKIE
+from desktop_routes import CONNECT_COOKIE, desktop_handoff_response
 from desktop_signin import DesktopFault
 
 WEBSITE_COOKIE = "__Host-editorlm-signin"
@@ -93,7 +93,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         except (DesktopFault, AuthFault, BrowserFault, TrialFault):
             target = "/register/trial"  # Keep successful browser sign-in or trial activation.
         request.state.discard_connection = True
-        return clear_connection(RedirectResponse(target, 303), request)
+        return clear_connection(desktop_handoff_response(target) if target.startswith("vscode://") else RedirectResponse(target, 303), request)
 
     def hidden(csrf):
         return f'<input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">'

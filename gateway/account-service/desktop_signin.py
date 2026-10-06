@@ -90,7 +90,7 @@ class DesktopSignIn:
         with self.store.transaction() as tx:
             flow = self._locked(tx, cookie)
             flow.update(phase="approved", code=record_id(code), user_id=context.user_id,
-                        access_token=context.access_token, expires=min(flow["expires"], self.clock() + 60))
+                        access_token=context.access_token, expires=min(flow["expires"], self.clock() + 300))
             tx.put("desktop_signin", record_id(flow["state"]), flow, flow["expires"], account_id=context.user_id)
             tx.delete("desktop_candidate", record_id(cookie))
         return flow["callback"] + "&" + urlencode({"state": flow["state"], "code": code})

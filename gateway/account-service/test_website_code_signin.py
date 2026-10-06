@@ -20,7 +20,7 @@ import test_desktop_signin
 import test_website_signin
 from test_website_signin import LEGAL, Trials, WebsiteProvider
 from browser_sessions import BrowserSessions
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlsplit, unquote
 from website_configuration import website_configuration
 from website_routes import WEBSITE_COOKIE
 from website_signin import WebsiteSignIn
@@ -540,8 +540,8 @@ class DesktopConnectionWithCodeEntryTests(test_desktop_signin.DesktopTests):
     def test_code_sign_in_connects_the_waiting_app_window(self):
         fields = self.code_waiting()
         response = self.client.post("/auth/website/code", headers={"origin": self.origin}, data={**fields, "code": CODE})
-        self.assertTrue(response.headers["location"].startswith("vscode://"))
-        proof = parse_qs(urlsplit(response.headers["location"]).query)
+        self.assertTrue(response.headers["location"].startswith("/auth/connect/complete#vscode%3A"))
+        proof = parse_qs(urlsplit(unquote(urlsplit(response.headers["location"]).fragment)).query)
         response = self.client.post("/api/desktop/redeem", json={"state": self.state, "code": proof["code"][0], "verifier": self.verifier})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.provider.exchanges, 0)
