@@ -1,5 +1,6 @@
 """Test the reset script only in disposable fixtures; never run it on a Mac user."""
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -105,6 +106,22 @@ test -L "$TARGET_HOME/redirect" || exit 77
             self.assertEqual((self.root / "outside/evidence").read_text(), "preserved")
             (self.home / "redirect").unlink()
 
+    def test_python_version_accepts_exact_version_and_reported_official_plist(self):
+        for version in ["3.12.10", "3.12.10, (c) 2001-2023 Python Software Foundation."]:
+            with self.subTest(version=version):
+                result = self.run_shell('assert_shared_python_version ' + shlex.quote(version))
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_python_version_rejects_other_versions_and_unrecognized_suffixes(self):
+        for version in ["", "3.12", "3.12.9", "3.12.100", "3.12.10rc1", "3.12.10 custom",
+                        "3.12.11, (c) 2001-2023 Python Software Foundation.",
+                        "3.12.10, (c) 2001-2023 Python Software Foundation. modified",
+                        "3.12.10\n"]:
+            with self.subTest(version=version):
+                result = self.run_shell('assert_shared_python_version ' + shlex.quote(version))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("requires separate inspection", result.stderr)
+
     def test_execution_requires_interactive_identity_and_two_confirmations(self):
         source = SCRIPT.read_text()
         self.assertIn('TARGET_USER="gilad"', source)
@@ -113,7 +130,8 @@ test -L "$TARGET_HOME/redirect" || exit 77
         self.assertIn('[[ -t 0 ]]', source)
         self.assertLess(source.index("RESET gilad"), source.index("/usr/bin/sudo -v"))
         self.assertLess(source.index("REMOVE SHARED"), source.index("/usr/bin/sudo -v"))
-        self.assertIn('[[ "$version" == 3.12.10 ]]', source)
+        self.assertIn('assert_shared_python_version "$version"', source)
+        self.assertLess(source.index('assert_shared_python_version "$version"'), source.index('REMOVE_PYTHON=1'))
         self.assertIn("Codex worktrees may contain project files", source)
         self.assertNotIn("delete-keychain", source)
 

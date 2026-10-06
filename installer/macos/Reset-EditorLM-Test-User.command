@@ -89,6 +89,14 @@ check_bundle() {
   [[ "$actual" == "$expected" ]] || die "Unexpected application identity at $app: $actual"
 }
 
+assert_shared_python_version() {
+  local version="$1"
+  # The official framework plist includes PSF copyright text in this field.
+  # Accept only that known suffix, never arbitrary text or a version prefix.
+  local copyright_pattern='^3\.12\.10, \(c\) [0-9]{4}-[0-9]{4} Python Software Foundation\.$'
+  [[ "$version" == 3.12.10 || "$version" =~ $copyright_pattern ]] || die "Shared Python is $version, not EditorLM's 3.12.10. It requires separate inspection."
+}
+
 build_shared_plan() {
   local candidate target version receipt
   check_bundle "/Applications/Visual Studio Code.app" "com.microsoft.VSCode"
@@ -106,7 +114,7 @@ build_shared_plan() {
   if exists "$SHARED_PYTHON"; then
     assert_no_symlink "$SHARED_PYTHON"
     version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$SHARED_PYTHON/Resources/Info.plist" 2>/dev/null)" || die 'Cannot identify shared Python 3.12'
-    [[ "$version" == 3.12.10 ]] || die "Shared Python is $version, not EditorLM's 3.12.10. It requires separate inspection."
+    assert_shared_python_version "$version"
     REMOVE_PYTHON=1
     # Links are removed BEFORE their targets, and only if bound to this version.
     for candidate in /usr/local/bin/*; do
