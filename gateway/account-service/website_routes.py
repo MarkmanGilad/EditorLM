@@ -131,7 +131,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         message = ("אם ניתן לשלוח לכתובת הזו, יישלח אליה מייל עם קישור כניסה וקוד בן 8 ספרות. "
                    "אפשר לקרוא אותו בכל מכשיר: הזן כאן את הקוד, או פתח את הקישור בדפדפן זה."
                    if he else
-                   "If an email can be sent to this address, you will receive a sign-in link and an 8-digit code. "
+                   "If an email can be sent to this address, you will receive a sign-in link and an 8-digit code, displayed in two groups of four (1234-5678). "
                    "You can read it on any device: enter the code here, or open the link in this same browser.")
         if notice in notices:
             message = notices[notice][0 if he else 1] + " " + message
