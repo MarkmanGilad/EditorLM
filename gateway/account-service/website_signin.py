@@ -32,9 +32,11 @@ PROVIDER_SAFE_LIMIT = 15
 VERIFY_GLOBAL = (12, 300)
 VERIFY_SOURCE = (10, 300)
 VERIFY_EMAIL = (10, 300)
-# Sends (/otp) are shared with every website sign-in. A resend never spends
-# more than RESEND_GLOBAL, and never when recent sends already used
-# RESEND_RESERVE of the window, so sign-ins keep most of the provider bucket.
+# Website sends (/otp) share one provider bucket. With code entry enabled,
+# first sends and resends together stay within SEND_GLOBAL. A resend also
+# stays within RESEND_GLOBAL and never runs once RESEND_RESERVE sends were
+# used in the window, so first sign-ins keep the rest of the budget.
+SEND_GLOBAL = (15, 300)
 RESEND_GLOBAL = (5, 300)
 RESEND_RESERVE = (10, 300)
 # An in-progress resend fences the link and code entry for at most this long;
@@ -142,8 +144,8 @@ class WebsiteSignIn:
                       tx.allow(self._rate_id("human", captcha_token), 1, 600)]
             allowed = all(checks)
             if allowed and self.code_entry:
-                # Counted so resends can yield to sign-ins; never limits this send.
-                tx.allow(record_id("website-sends"), RESEND_RESERVE[0], RESEND_RESERVE[1])
+                # After the request's own limits: the service-wide provider budget.
+                allowed = tx.allow(record_id("website-sends"), *SEND_GLOBAL)
             if allowed:
                 value.update(phase="sent", email=email, verifier=verifier,
                              group=group_code or value.get("group"))
@@ -232,7 +234,9 @@ class WebsiteSignIn:
             if self._phase(value) != "sent":
                 # Completed by the link, already verifying, or resending.
                 raise SignInFault("sign_in_code_unavailable")
-            if value.get("code_attempts", 0) >= CODE_ATTEMPTS or value.get("code_closed"):
+            if value.get("code_closed"):
+                raise SignInFault("sign_in_code_uncertain")
+            if value.get("code_attempts", 0) >= CODE_ATTEMPTS:
                 raise SignInFault("sign_in_code_locked")
             # Commit increments, including rejections, across replicas. Only a
             # request that passed its own source and email limits spends the
@@ -300,7 +304,7 @@ class WebsiteSignIn:
                 busy = busy if remaining > 0 else 0
                 allowed = (busy < RESEND_RESERVE[0]
                            and tx.allow(record_id("website-resends"), *RESEND_GLOBAL)
-                           and tx.allow(record_id("website-sends"), *RESEND_RESERVE))
+                           and tx.allow(record_id("website-sends"), *SEND_GLOBAL))
             if allowed:
                 # Fence the link callback and code entry while the new email is sent.
                 sending = secrets.token_hex(16)
@@ -327,6 +331,9 @@ class WebsiteSignIn:
                 current["phase"] = "sent"
                 if failure is None:
                     current["expires"] = self.clock() + FLOW_SECONDS
+                    # The new email replaces the uncertain code at Auth; code
+                    # entry may resume. Guess counts are never reset.
+                    current.pop("code_closed", None)
                 tx.put("website_signin", record_id(cookie), current, current["expires"])
         if failure:
             raise SignInFault(failure)

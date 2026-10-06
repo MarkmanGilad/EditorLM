@@ -124,8 +124,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                        "If an email can be sent to this address, a new one is on its way. Use only the latest email."),
             "rate_limited": ("יותר מדי ניסיונות כרגע. המתן כמה דקות, או פתח את הקישור שבמייל בדפדפן זה.",
                              "Too many attempts right now. Wait a few minutes, or open the link in the email in this browser."),
-            "code_uncertain": ("לא ניתן היה לאמת את הקוד כרגע. פתח את הקישור שבמייל בדפדפן זה, או התחל מחדש.",
-                               "The code could not be checked right now. Open the link in the email in this browser, or start again."),
+            "code_uncertain": ("לא ניתן היה לאמת את הקוד כרגע. פתח את הקישור שבמייל בדפדפן זה, או בקש מייל חדש והזן את הקוד החדש.",
+                               "The code could not be checked right now. Open the link in the email in this browser, or send a new email and enter its new code."),
         }
         notice = request.query_params.get("notice", "")
         message = ("אם ניתן לשלוח לכתובת הזו, יישלח אליה מייל עם קישור כניסה וקוד בן 8 ספרות. "

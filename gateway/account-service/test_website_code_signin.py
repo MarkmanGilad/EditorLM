@@ -16,7 +16,11 @@ from email_signin import EmailSignIn
 from secret_records import record_id
 from test_auth import MemoryStore
 from test_browser import USER
-from test_website_signin import LEGAL, Trials, WebsiteProvider, WebsiteTests
+import test_desktop_signin
+import test_website_signin
+from test_website_signin import LEGAL, Trials, WebsiteProvider
+from browser_sessions import BrowserSessions
+from urllib.parse import parse_qs, urlsplit
 from website_configuration import website_configuration
 from website_routes import WEBSITE_COOKIE
 from website_signin import WebsiteSignIn
@@ -42,7 +46,8 @@ class CodeProvider(WebsiteProvider):
 
 
 class CodeSignInTests(unittest.TestCase):
-    form, send, complete = WebsiteTests.form, WebsiteTests.send, WebsiteTests.complete
+    form, send, complete = (test_website_signin.WebsiteTests.form, test_website_signin.WebsiteTests.send,
+                             test_website_signin.WebsiteTests.complete)
 
     def setUp(self, code_entry=True, **options):
         self.now = 100000.0
@@ -197,11 +202,55 @@ class CodeSignInTests(unittest.TestCase):
         self.assertIn("could not be checked right now", self.client.get(response.headers["location"]).text)
         self.assertEqual(self.client.cookies.get(SESSION_COOKIE), "old-browser-cookie")
         self.provider.code_failure = None
-        self.assertEqual(self.code().headers["location"], "/auth/website?notice=code_locked")
+        self.assertEqual(self.code().headers["location"], "/auth/website?notice=code_uncertain")
         self.assertEqual(len(self.provider.code_checks), 1)  # The code is never resubmitted.
         self.assertEqual(self.callback().status_code, 303)  # Auth alone judges the link.
         self.assertEqual(self.post("/auth/website/finish", {"csrf": self.csrf}).status_code, 303)
         self.assertEqual(self.provider.exchanges, 1)
+
+    def test_new_email_after_uncertain_check_restores_code_entry_without_resetting_guesses(self):
+        self.form()
+        self.send()
+        for _ in range(3):
+            self.code("99999999")
+        self.provider.code_failure = "authentication_unavailable"
+        self.assertEqual(self.code().headers["location"], "/auth/website?notice=code_uncertain")
+        self.provider.code_failure = None
+        self.now += 61
+        self.provider.send_failure = "authentication_unavailable"
+        self.assertEqual(self.resend().status_code, 503)  # A failed send keeps code entry closed.
+        self.assertEqual(self.code().headers["location"], "/auth/website?notice=code_uncertain")
+        self.provider.send_failure = False
+        self.now += 61
+        self.assertEqual(self.resend().status_code, 303)
+        self.assertEqual(self.signin_record()["code_attempts"], 4)
+        self.assertEqual(self.code("99999999").headers["location"], "/auth/website?notice=code_invalid")
+        self.assertEqual(self.code().headers["location"], "/auth/website?notice=code_locked")  # Five guesses in all.
+        self.assertEqual(len(self.provider.code_checks), 5)
+
+    def test_new_email_after_uncertain_check_accepts_the_new_code(self):
+        self.form()
+        self.send()
+        self.provider.code_failure = "authentication_unavailable"
+        self.code()
+        self.provider.code_failure = None
+        self.now += 61
+        self.assertEqual(self.resend().status_code, 303)
+        self.assertEqual(self.code().status_code, 303)
+        self.assertEqual(self.client.cookies.get(WEBSITE_COOKIE), None)
+
+    def test_first_sends_and_resends_share_one_provider_budget(self):
+        flows = self.open_flows(15, "first")
+        self.form()
+        self.assertEqual(self.send(email="sixteenth@example.invalid").status_code, 429)
+        self.assertEqual(len(self.provider.sent), 15)
+        self.now += 61
+        self.assertEqual(self.resend_flow(flows[0]), 429)
+        self.now += 300
+        self.form()
+        self.assertEqual(self.send(email="next-window@example.invalid").status_code, 303)
+        for client, _ in flows:
+            client.__exit__(None, None, None)
 
     def test_provider_rate_limit_does_not_consume_a_guess(self):
         self.form()
@@ -447,10 +496,62 @@ class CodeEntryDisabledTests(CodeSignInTests):
         self.assertEqual(self.callback().status_code, 410)
 
 
+def _disabled_sends_unlimited(self):
+    for index in range(18):
+        self.form()
+        self.assertEqual(self.send(email=f"many{index}@example.invalid").status_code, 303)
+    self.assertEqual(len(self.provider.sent), 18)  # Same limits as before the change.
+
+
+CodeEntryDisabledTests.test_disabled_first_sends_keep_existing_limits = _disabled_sends_unlimited
+
+
 # Only the disabled-mode test and the link regression run in the disabled class.
 for _name in [name for name in vars(CodeSignInTests) if name.startswith("test_")]:
     if _name != "test_link_flow_still_completes_with_code_entry_enabled":
         setattr(CodeEntryDisabledTests, _name, None)
+
+
+class DesktopConnectionWithCodeEntryTests(test_desktop_signin.DesktopTests):
+    """Installed app versions connect through the website. Every existing desktop
+    test runs again here with code entry enabled; the code path connects too."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.__exit__(None, None, None)
+        self.provider = CodeProvider()
+        self.sessions = BrowserSessions(self.store, self.provider, clock=lambda: self.now)
+        self.app = create_app(EmailSignIn(self.store, self.provider, secrets.token_bytes(32), clock=lambda: self.now), self.origin,
+                             trials=self.trials, website_options={"site_key": "0xValidSiteKey", "legal": LEGAL, "code_entry": True})
+        self.client = TestClient(self.app, base_url=self.origin, follow_redirects=False, client=("203.0.113.7", 4000))
+        self.client.__enter__()
+
+    def code_waiting(self):
+        self.bind()
+        self.client.get("/sign-in")
+        csrf = re.search('name="csrf" value="([^"]+)"', self.client.get("/auth/website").text)[1]
+        self.client.post("/auth/website/send", headers={"origin": self.origin}, data={
+            "csrf": csrf, "email": "owner@example.invalid", "group": "", "cf-turnstile-response": secrets.token_urlsafe(64)})
+        page = self.client.get("/auth/website")
+        self.assertIn("Sign in and connect EditorLM", page.text)
+        self.assertIn("VS Code window 7", page.text)
+        return {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "connect")}
+
+    def test_code_sign_in_connects_the_waiting_app_window(self):
+        fields = self.code_waiting()
+        response = self.client.post("/auth/website/code", headers={"origin": self.origin}, data={**fields, "code": CODE})
+        self.assertTrue(response.headers["location"].startswith("vscode://"))
+        proof = parse_qs(urlsplit(response.headers["location"]).query)
+        response = self.client.post("/api/desktop/redeem", json={"state": self.state, "code": proof["code"][0], "verifier": self.verifier})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.provider.exchanges, 0)
+        self.assertEqual(len(self.provider.code_checks), 1)
+
+    def test_code_with_changed_connection_target_is_rejected_before_auth(self):
+        fields = self.code_waiting()
+        response = self.client.post("/auth/website/code", headers={"origin": self.origin}, data={**fields, "connect": "wrong", "code": CODE})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.provider.code_checks, [])
 
 
 class ProviderBudgetTests(unittest.TestCase):
@@ -484,8 +585,8 @@ class ProviderBudgetTests(unittest.TestCase):
         return rejected
 
     def test_service_budgets_stay_inside_the_provider_bucket(self):
-        from website_signin import PROVIDER_SAFE_LIMIT, RESEND_GLOBAL, RESEND_RESERVE, VERIFY_GLOBAL
-        for limit, window in (VERIFY_GLOBAL, RESEND_GLOBAL, RESEND_RESERVE):
+        from website_signin import PROVIDER_SAFE_LIMIT, RESEND_GLOBAL, RESEND_RESERVE, SEND_GLOBAL, VERIFY_GLOBAL
+        for limit, window in (VERIFY_GLOBAL, SEND_GLOBAL, RESEND_GLOBAL, RESEND_RESERVE):
             self.assertLessEqual(limit, PROVIDER_SAFE_LIMIT)
             self.assertGreaterEqual(window, 300)
             self.assertEqual(self.worst_case(limit, window), 0)
