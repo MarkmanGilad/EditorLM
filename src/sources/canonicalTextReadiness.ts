@@ -1,3 +1,4 @@
+import { validPdfPageInventory } from "../shared/pdfReview.js";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
 import { validateLinkedImageEvidence, validateRetainedVisualEvidence } from "./retainedVisualEvidence.js";
 import * as fs from "node:fs/promises";
@@ -37,6 +38,7 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
   let entries: Array<{sourceLocation: string; parsedTextLineStart: number; parsedTextLineEnd: number; [key: string]: any}> = [];
   let officeOccurrences: any[] | undefined;
   let pendingPdfImages: number | undefined;
+  let pdfInventoryComplete = false;
   if (processed?.locationMapPath) {
     const mapBytes = await fs.readFile(await safeProjectFile(root, processed.locationMapPath));
     let map;
@@ -46,9 +48,10 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
       || map.canonicalTextSha256 !== version.canonicalTextSha256 || map.sourceSha256 !== version.sourceSha256
       || !validPageBounds(map)) throw new SourceTextError("Location map does not match canonical text version.");
     entries = map.entries;
-    if (record.format === "pdf" && map.pdfInventory?.inventoryVersion === 3 && Array.isArray(map.pdfInventory.pages)) {
+    if (record.format === "pdf" && validPdfPageInventory(map.pdfInventory, version.sourceSha256)) {
+      pdfInventoryComplete = map.pdfInventory.scanComplete;
       pendingPdfImages = map.pdfInventory.pages.filter((page: any) => page.appearanceRequired
-        && !["reviewed", "not_material"].includes(map.pdfAppearanceReviews?.[page.elementId]?.status)).length;
+        && (page.reviewNeedsRefresh || !["reviewed", "not_material"].includes(map.pdfAppearanceReviews?.[page.elementId]?.status))).length;
     }
     if (record.format === "docx" || processed.sourceContainer === "xlsx") officeOccurrences = map.visualAssets?.flatMap((asset: any) => asset.occurrences);
     if (entries.some(e => typeof e.sourceLocation !== "string" || !Number.isInteger(e.parsedTextLineStart)
@@ -83,8 +86,9 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
     ocrReviewStatus: processed?.ocrReviewStatus ?? record.ocrPending?.reviewStatus ?? null,
     pendingOcrPages: processed?.ocrReviewPendingCount ?? 0,
     unresolvedOcrPages: processed?.ocrUnresolvedCount ?? 0,
-    pendingVisualItems: officeOccurrences ? unverifiedVisualItems.length : linkedImages ? pendingLinkedImages.length : pendingPdfImages
+    pendingVisualItems: record.format === "pdf" && !pdfInventoryComplete ? null : officeOccurrences ? unverifiedVisualItems.length : linkedImages ? pendingLinkedImages.length : pendingPdfImages
       ?? (processed?.visualCoverage ? (processed.visualCoverage.pendingCount ?? 0) + (processed.visualCoverage.unresolvedCount ?? 0) : null),
+    ...(record.format === "pdf" ? { knownPendingVisualItems: pendingPdfImages ?? 0, inventoryScanComplete: pdfInventoryComplete } : {}),
     ...(officeOccurrences ? { unverifiedVisualItems } : {}),
     pendingDomains: [...new Set([...(processed?.coverage?.domains ?? []).filter((domain: any) => !coverageDomainComplete(domain, record.format))
       .map((domain: any) => domain.id), ...pendingLinkedImages, ...unverifiedVisualItems.map(item => item.elementId)])],

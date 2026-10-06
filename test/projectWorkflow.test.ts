@@ -52,6 +52,11 @@ const execFileAsync = promisify(execFile);
 const managedPythonAssets = [
   "html_source.py",
   "pdf_source.py",
+  "pdf_inventory.py",
+  "pdf_inventory_contract.py",
+  "pdf-inventory-job.py",
+  "image_rendering.py",
+  "image_ocr.py",
   "docx_source.py",
   "xlsx_source.py",
   "xlsx_inventory_contract.py",
@@ -358,16 +363,28 @@ else:
 from PIL import Image
 
 class Bitmap:
+    def close(self):
+        pass
     def to_pil(self):
         return Image.new("RGB", (400, 600), "white")
 
 class Page:
+    def close(self):
+        pass
     def render(self, **kwargs):
         return Bitmap()
 
 class PdfDocument:
     def __init__(self, path):
+        from pypdf import PdfReader
         self.path = path
+        self.count = len(PdfReader(path).pages)
+    def __len__(self):
+        return self.count
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        self.close()
     def __getitem__(self, index):
         return Page()
     def close(self):

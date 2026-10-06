@@ -43,7 +43,7 @@ class MultilayerScanTests(unittest.TestCase):
         for count, form, inline in ((111, False, False), (1, True, False), (1, False, True)):
             with self.subTest(count=count, form=form, inline=inline), tempfile.TemporaryDirectory() as root:
                 value = inventory_pdf(multilayer_fixture(root, count=count, form=form, inline=inline))
-                self.assertEqual(value['inventoryVersion'], 3)
+                self.assertEqual(value['inventoryVersion'], 4)
                 for page in value['pages']:
                     self.assertTrue(page['scanPage'])
                     self.assertFalse(page['appearanceRequired'])

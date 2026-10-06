@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const object = (value: any): value is Record<string, any> => Boolean(value && typeof value === "object" && !Array.isArray(value));
-export const pdfInventoryVersion = 3;
+export const pdfInventoryVersion = 4;
+export function pdfInventoryNeedsContinuation(inventory: any): boolean {
+  return !inventory.scanComplete || inventory.gaps.some((gap: any) => gap.reason === "attachment_scan_time_limit");
+}
 const ocrReasons = new Set(["empty-output", "character-noise", "low-confidence-rate"]);
 
 type Point = [number, number];
@@ -19,13 +22,15 @@ function contains(boundary: Point[], points: Point[]): boolean {
   });
 }
 function validScanEvidence(page: any, images: any[]): boolean {
-  if (!page.scanPage) return page.scanEvidence === undefined;
-  const proof = page.scanEvidence;
+  const candidate = page.scanCandidateEvidence !== undefined;
+  if (candidate && (page.scanStatus === "complete" || page.scanPage || page.scanEvidence !== undefined)) return false;
+  if (!page.scanPage && !candidate) return page.scanEvidence === undefined;
+  const proof = candidate ? page.scanCandidateEvidence : page.scanEvidence;
   if (!object(proof) || !Array.isArray(proof.maskElementIds) || typeof proof.baseElementId !== "string"
     || proof.maskElementIds.some((id: any) => typeof id !== "string")) return false;
   const ids = [proof.baseElementId, ...proof.maskElementIds];
   if (ids.length !== images.length || new Set(ids).size !== ids.length || images.some(image => !ids.includes(image.elementId)
-    || image.regionStatus !== "known" || image.role !== "page_scan" || !polygon(image.visiblePolygon))) return false;
+    || image.regionStatus !== "known" || image.role !== (candidate ? "page_scan_candidate" : "page_scan") || !polygon(image.visiblePolygon))) return false;
   const base = images.find(image => image.elementId === proof.baseElementId);
   if (!base || !["absent", "false"].includes(base.imageMaskStatus)) return false;
   const p: Point[] = base.visiblePolygon, crop = page.cropBox;
@@ -41,11 +46,17 @@ function validScanEvidence(page: any, images: any[]): boolean {
 
 /** Physical identity is verified independently of any claimed visual decision. */
 export function validPdfPageInventory(value: any, sourceSha256: string): boolean {
-  if (!/^[a-f0-9]{64}$/.test(sourceSha256) || !object(value) || value.inventoryVersion !== pdfInventoryVersion
-    || value.sourceSha256 !== sourceSha256 || value.scanComplete !== true
+  if (!/^[a-f0-9]{64}$/.test(sourceSha256) || !object(value) || ![3, pdfInventoryVersion].includes(value.inventoryVersion)
+    || value.sourceSha256 !== sourceSha256 || value.inventoryVersion === 3 && value.scanComplete !== true
     || !Number.isSafeInteger(value.pageCount) || value.pageCount < 1 || value.pageCount > 10000
     || !Array.isArray(value.pages) || value.pages.length !== value.pageCount
     || !Array.isArray(value.images) || !Array.isArray(value.gaps)) return false;
+  const v4 = value.inventoryVersion === 4;
+  if (v4) {
+    const complete = value.pages.every((p: any) => p?.scanStatus === "complete");
+    const status = complete ? "complete" : value.pages.some((p: any) => p?.scanStatus !== "not_started") ? "partial" : "not_started";
+    if (typeof value.scanComplete !== "boolean" || value.scanComplete !== complete || value.scanStatus !== status) return false;
+  }
   const imageIds = new Set<string>();
   if (value.images.some((image: any) => {
     if (!object(image) || !Number.isSafeInteger(image.pageNumber) || image.pageNumber < 1 || image.pageNumber > value.pageCount
@@ -59,16 +70,24 @@ export function validPdfPageInventory(value: any, sourceSha256: string): boolean
   return value.pages.every((page: any, index: number) => {
     const location = `page[${index + 1}]`;
     const images = value.images.filter((image: any) => image.pageNumber === index + 1 && image.regionStatus !== "outside_crop");
+    const full = !v4 || page?.scanStatus === "complete";
+    if (full && page?.scanCandidateEvidence !== undefined) return false;
+    if (v4 && (!object(page) || !["complete", "partial", "not_started"].includes(page.scanStatus)
+      || !Number.isSafeInteger(page.operationsSeen) || page.operationsSeen < 0
+      || page.vectorPresence !== (page.vectorPaintOperations ? "present" : full ? "absent" : "unknown")
+      || !full && page.scanPage
+      || page.scanStatus === "not_started" && (images.length || page.operationsSeen || page.vectorPaintOperations || page.textShowingOperations))) return false;
     return object(page) && page.pageNumber === index + 1 && page.sourceLocation === location
       && page.elementId === `pdf-page-${hash(`${sourceSha256}:${location}`)}`
       && page.reviewScope === "whole_physical_page" && page.componentCoverage === "unknown"
       && typeof page.appearanceRequired === "boolean" && typeof page.scanPage === "boolean"
       && Number.isSafeInteger(page.imageCount) && page.imageCount >= 0
+      && (!v4 || Number.isSafeInteger(page.textShowingOperations) && page.textShowingOperations >= 0)
       && Number.isSafeInteger(page.vectorPaintOperations) && page.vectorPaintOperations >= 0
       && page.vectorReviewSuggested === (page.vectorPaintOperations > 0)
       && page.appearanceStatus === (page.appearanceRequired ? "pending" : "not_required")
-      && page.appearanceBasis === (page.scanPage ? "page_scan_ocr_route" : page.imageCount ? "independent_raster_images" : "no_visual_components_detected")
-      && page.appearanceRequired === (page.imageCount > 0 && !page.scanPage)
+      && page.appearanceBasis === (!full ? "inventory_incomplete" : page.scanPage ? "page_scan_ocr_route" : page.imageCount ? "independent_raster_images" : "no_visual_components_detected")
+      && page.appearanceRequired === (page.imageCount > 0 && !page.scanPage && page.scanCandidateEvidence === undefined)
       && page.imageCount === images.length && validScanEvidence(page, images)
       && [page.mediaBox, page.cropBox].every(box => Array.isArray(box) && box.length === 4
         && box.every(n => typeof n === "number" && Number.isFinite(n)) && box[0] < box[2] && box[1] < box[3])
@@ -93,7 +112,7 @@ export function validPdfAppearanceDecision(value: any, page: any, sourceSha256: 
   if (!object(value) || Object.keys(value).some(k => !["sourceSha256", "elementId", "pageNumber", "status", "note", "basis", "reviewScope", "text", "textOrigin"].includes(k))
     || value.sourceSha256 !== sourceSha256 || value.elementId !== page.elementId || value.pageNumber !== page.pageNumber
     || !["reviewed", "not_material", "unresolved", "deferred"].includes(value.status) || !text(value.note, 4000)) return false;
-  if (value.status === "deferred" && (page.appearanceRequired || !page.vectorReviewSuggested)) return false;
+  if (value.status === "deferred" && !page.reviewNeedsRefresh && (page.appearanceRequired || !page.vectorReviewSuggested)) return false;
   if (["unresolved", "deferred"].includes(value.status)) return value.basis === undefined && value.reviewScope === undefined && value.text === undefined && value.textOrigin === undefined;
   if (!text(value.basis, 4000) || value.reviewScope !== "whole_physical_page") return false;
   return value.status === "not_material" ? value.text === undefined && value.textOrigin === undefined
@@ -148,13 +167,13 @@ export function projectPdfReview(inventory: any, canonicalPages: ReadonlySet<num
     else if (mode === "agent-vision") fail();
     const decision = appearance[page.elementId];
     if (decision && !validPdfAppearanceDecision(decision, page, inventory.sourceSha256)) fail();
-    const visual = decision?.status ?? (page.appearanceRequired ? "pending" : "not_required");
+    const visual = page.reviewNeedsRefresh ? "pending" : decision?.status ?? (page.appearanceRequired ? "pending" : "not_required");
     const suggested = !decision && page.vectorReviewSuggested && !page.appearanceRequired;
     const statuses = [transcription, visual];
     const status = statuses.some(s => s === "pending" || s === "requires_processing") ? "pending"
       : statuses.includes("unresolved") ? "unresolved" : visual === "deferred" ? "deferred" : suggested ? "suggested" : "resolved";
     return { itemId, page: page.pageNumber, sourceLocation: page.sourceLocation, elementId: page.elementId,
-      sourceSha256: inventory.sourceSha256, ...(mode ? { mode } : {}), status,
+      sourceSha256: inventory.sourceSha256, inventoryStatus: page.scanStatus ?? "complete", ...(mode ? { mode } : {}), status,
       ...(correction?.agentInitiated ? { agentInitiated: true, decisionHash: correction.decisionHash } : {}),
       ...((transcription === "unresolved" || visual === "unresolved") ? {
         note: [transcription === "unresolved" ? correction?.note : undefined, visual === "unresolved" ? decision?.note : undefined].filter(Boolean).join("; "),
@@ -169,4 +188,15 @@ export function projectPdfReview(inventory: any, canonicalPages: ReadonlySet<num
           note: `Page ${page.pageNumber}: vector drawing, ${decision && ["reviewed", "not_material"].includes(decision.status) ? "reviewed" : "not reviewed"}` } } : {}),
         ...(decision ? { decision } : {}) } };
   });
+}
+
+/** Registry summaries carry binding and counts; full maps are validated by readers. */
+export function validPdfInventoryBinding(record: any): boolean {
+  const p = record?.lastProcessed, c = p?.visualCoverage;
+  return record?.format === "pdf" && [3, 4].includes(p?.pdfInventoryVersion) && object(c)
+    && c.sourceSha256 === record.sourceSha256 && c.canonicalTextSha256 === p.canonicalTextSha256
+    && c.locationMapSha256 === p.locationMapSha256 && /^[a-f0-9]{64}$/.test(c.locationMapSha256 ?? "")
+    && [c.occurrenceCount, c.resolvedCount, c.pendingCount, c.unresolvedCount].every(n => Number.isSafeInteger(n) && n >= 0)
+    && c.resolvedCount + c.pendingCount + c.unresolvedCount === c.occurrenceCount
+    && (p.pdfInventoryVersion === 3 || typeof c.inventoryScanComplete === "boolean");
 }

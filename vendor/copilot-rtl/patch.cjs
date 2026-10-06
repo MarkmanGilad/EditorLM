@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const candidates = [
   'out/vs/code/electron-sandbox/workbench/workbench.html',
   'out/vs/code/electron-sandbox/workbench/workbench.esm.html',
@@ -52,11 +53,31 @@ function ownedBy(receipt, product, key, originalChecksum, currentChecksum) {
     : receipt.schemaVersion === 1 && receipt.file === key ? receipt : undefined;
   return entry?.originalChecksum === originalChecksum && entry?.patchedChecksum === currentChecksum;
 }
+function backedUpHtmlChecksum(appRoot, key, product) {
+  // Upstream 2.3.0 removes the HTML checksum and keeps both original files.
+  // Recover only that exact, reversible modification of this same VS Code build.
+  const productBytes = readOptional(path.join(appRoot, 'product.json.copilot-rtl-bak'));
+  const htmlBytes = readOptional(path.join(appRoot, 'out', key + '.copilot-rtl-bak'));
+  const currentBytes = readOptional(path.join(appRoot, 'out', key));
+  if (!productBytes || !htmlBytes || !currentBytes || !product.commit ||
+      Object.hasOwn(product.checksums || {}, key)) return undefined;
+  let backup;
+  try { backup = JSON.parse(productBytes); } catch { return undefined; }
+  const digest = backup?.checksums?.[key];
+  if (typeof digest !== 'string' || checksum(htmlBytes) !== digest) return undefined;
+  const text = currentBytes.toString('utf8');
+  if (!text.includes(block) || htmlTarget.foreign(htmlTarget.strip(text)) ||
+      !Buffer.from(htmlTarget.strip(text)).equals(htmlBytes)) return undefined;
+  const restored = { ...product, checksums: { ...product.checksums, [key]: digest } };
+  // Reject backups from a different build or with any other metadata/checksum change.
+  if (!isDeepStrictEqual(restored, backup)) return undefined;
+  return digest;
+}
 function plan(appRoot, key, target, product, receipt, enabled, required) {
   const file = path.join(appRoot, 'out', key);
-  const expected = product.checksums?.[key];
+  const expected = product.checksums?.[key] ?? (required ? backedUpHtmlChecksum(appRoot, key, product) : undefined);
   if (typeof expected !== 'string') {
-    if (required) fail('the original HTML integrity entry is missing; reinstall VS Code.');
+    if (required) fail('the original HTML integrity entry is missing and no matching verified RTL backup is available; repair VS Code and retry.');
     return undefined;
   }
   const bytes = readOptional(file);

@@ -412,13 +412,12 @@ def extract_xls(path):
     return "\n".join(lines) + "\n", entries
 
 
-def extract_pdf(path, metadata=None):
+def extract_pdf(path, metadata=None, previous_inventory=None):
     from pypdf import PdfReader
-    from pdf_source import inventory_pdf
+    from pdf_inventory import bounded_inventory_pdf
     reader = PdfReader(path, strict=False)
     if metadata is not None:
         metadata["pageCount"] = len(reader.pages)
-        metadata["pdfInventory"] = inventory_pdf(path)
     lines, entries = [], []
     for page_number, page in enumerate(reader.pages, start=1):
         # /Contents is optional on a physical page. Some pypdf layout readers
@@ -431,6 +430,8 @@ def extract_pdf(path, metadata=None):
         plain_text = page.extract_text() or ""
         text = plain_text if len(clean(plain_text)) > len(clean(layout_text)) else layout_text
         append_block(lines, entries, f"page[{page_number}]", "pdf-page", clean(text))
+    if metadata is not None:
+        metadata['pdfInventory'] = bounded_inventory_pdf(path, previous=previous_inventory)
     if not lines:
         raise ValueError("No selectable text was extracted from this PDF. It may require the later OCR or image-vision workflow.")
     return "\n".join(lines) + "\n", entries
@@ -531,6 +532,21 @@ def main():
         raise SystemExit('Source is not registered at this content version; wait for local registration before extraction.')
     original_record = deepcopy(registry['sources'][relative_path])
     try:
+        # Native re-extraction must not replace same-version corrected OCR text.
+        # A valid OCR publication can be retained; the managed caller may still
+        # continue an incomplete inventory without touching that transcription.
+        prior = original_record.get('lastProcessed') or {}
+        if format_name == 'pdf' and prior.get('sourceSha256') == input_sha256 and prior.get('ocrManifestPath'):
+            from pdf_inventory_contract import valid_pdf_inventory
+            old_map_path = existing_project_path(project_root, prior['locationMapPath'])
+            old_text_path = existing_project_path(project_root, prior['parsedTextPath'])
+            old_map = json.loads(old_map_path.read_text(encoding='utf-8'))
+            if (file_fingerprint(old_map_path) != prior.get('locationMapSha256') or file_fingerprint(old_text_path) != prior.get('canonicalTextSha256')
+                or old_map.get('sourcePath') != relative_path or old_map.get('canonicalTextSha256') != prior['canonicalTextSha256']
+                or not valid_pdf_inventory(old_map.get('pdfInventory'), input_sha256) or file_fingerprint(original) != input_sha256):
+                raise ValueError('Retained OCR publication is unavailable; recover it through OCR without replacing approved transcription with native extraction.')
+            print(f'Current OCR transcription and decisions retained for {console_safe(relative_path)}')
+            return
         prior_visual_map = None
         if format_name in ("notebook", "pptx"):
             from visual_source_contract import valid_visual_map
@@ -564,6 +580,10 @@ def main():
                         return
                 except (OSError, KeyError, ValueError):
                     pass  # Missing or changed publications must be extracted again.
+        previous_pdf_inventory = None
+        if format_name == 'pdf':
+            from pdf_inventory import cached_inventory
+            previous_pdf_inventory = cached_inventory(project_root, relative_path, original, registry)
         metadata = {}
         asset_files = {}
         if format_name == "notebook":
@@ -585,12 +605,18 @@ def main():
                     from html_source import extract_html
                     text, entries, metadata = extract_html(original)
                 else:
-                    text, entries = (extract_pdf(original, metadata) if format_name == "pdf" else
+                    text, entries = (extract_pdf(original, metadata, previous_pdf_inventory) if format_name == "pdf" else
                                      extract_docx(original, metadata, asset_files) if format_name == "docx" else
                                      extract_xlsx(original, metadata, asset_files) if original.suffix.lower() == ".xlsx" else
                                      extract_rtf(original, metadata) if format_name == "rtf" else extract(original, format_name))
             if captured:
                 metadata["extractionWarnings"] = [str(w.message)[:1000] for w in captured]
+        if format_name == 'pdf':
+            from pdf_source import retain_registered_pdf_text
+            lines = text.removesuffix('\n').split('\n')
+            metadata['pdfAppearanceReviews'] = retain_registered_pdf_text(project_root, relative_path,
+                registry['sources'][relative_path], metadata['pdfInventory'], lines, entries)
+            text = '\n'.join(lines) + '\n'
         if prior_visual_map:
             metadata["priorVisualMap"] = prior_visual_map
         for entry in entries:
@@ -657,6 +683,7 @@ def main():
             "relativePath": relative_path,
             "outcome": "processed",
             "sourceSizeBytes": stats.st_size,
+            "expectedMapSha256": (original_record.get("lastProcessed") or {}).get("locationMapSha256"),
         })
         print(f"Extracted {console_safe(relative_path)} to {parsed_relative}")
     except Exception as error:

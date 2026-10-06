@@ -1,3 +1,4 @@
+from pdf_inventory_contract import valid_pdf_inventory
 from source_coverage import source_coverage_complete, extraction_coverage, valid_coverage
 from project_layout import existing_project_path
 from visual_source_contract import valid_visual_map, visual_coverage_complete, valid_docx_inventory
@@ -279,7 +280,7 @@ def pending_completion_note(root, source, record):
             if file_fingerprint(target) != processed.get('locationMapSha256'): raise ValueError('Changed map')
             mapping = json.loads(target.read_text(encoding='utf-8'))
         domains = (processed.get('coverage') or {}).get('domains', [])
-        if record.get('format') == 'pdf' and (mapping.get('pdfInventory') or {}).get('inventoryVersion') == 3:
+        if record.get('format') == 'pdf' and valid_pdf_inventory(mapping.get('pdfInventory'), record['sourceSha256']) and mapping['pdfInventory']['scanComplete']:
             reviews = mapping.get('pdfAppearanceReviews') or {}
             visual = sum(1 for page in mapping['pdfInventory']['pages'] if page.get('appearanceRequired')
                          and reviews.get(page['elementId'], {}).get('status') not in ('reviewed', 'not_material'))
@@ -424,15 +425,24 @@ def save_registry_state(root, supplied, entry):
         actual_source = file_fingerprint(existing_project_path(root, source))
         if actual_source != current_record['sourceSha256']:
             raise ValueError('Source changed during processing; wait for local registration before processing its new version.')
-        publishes_canonical = entry.get("outcome") == "processed" or entry.get("operation") == "ocr-canonical-publication"
+        publishes_canonical = entry.get("outcome") == "processed" or entry.get("operation") in ("ocr-canonical-publication", "pdf-inventory-publication")
+        if publishes_canonical and 'expectedMapSha256' in entry and (current_record.get('lastProcessed') or {}).get('locationMapSha256') != entry['expectedMapSha256']:
+            raise ValueError('Canonical map changed during processing; preserve the latest decisions and retry.')
         # Processor-owned fields only. Identity, history, approvals, navigation
         # and other owners' data come from the current locked record.
         record = deepcopy(current_record)
         for key in ('format', 'lastProcessed', 'lastAttempt', 'ocrPending'):
             if key in incoming:
                 record[key] = deepcopy(incoming[key])
-        if entry.get("outcome") == "processed":
+        if entry.get("outcome") == "processed" and entry.get("operation") != "pdf-inventory-publication":
             record.pop("ocrPending", None)
+        if entry.get('operation') == 'pdf-inventory-publication':
+            old = current_record.get('lastProcessed') or {}
+            if old.get('locationMapSha256') != entry.get('expectedMapSha256'):
+                raise ValueError('PDF publication changed while mapping; retain the current publication')
+            for key in ('parsedTextPath', 'canonicalTextSha256', 'ocrManifestPath'):
+                if (record.get('lastProcessed') or {}).get(key) != old.get(key):
+                    raise ValueError('Inventory continuation cannot replace canonical text or OCR')
         record["sourceSha256"] = actual_source
         expected = (incoming.get("lastProcessed") or {}).get("sourceSha256") if publishes_canonical else (incoming.get("ocrPending") or {}).get("sourceFingerprint")
         if entry.get("outcome") != "failed" and expected and expected != record["sourceSha256"]:
@@ -450,15 +460,18 @@ def save_registry_state(root, supplied, entry):
                 location_map["canonicalTextSha256"] = processed["canonicalTextSha256"]
                 atomic_json(map_path, location_map)
                 processed["locationMapSha256"] = file_fingerprint(map_path)
-                if record.get('format') == 'pdf' and location_map.get('pdfInventory', {}).get('inventoryVersion') == 3:
-                    processed['pdfInventoryVersion'] = 3
+                if record.get('format') == 'pdf' and not valid_pdf_inventory(location_map.get('pdfInventory'), record['sourceSha256']):
+                    raise ValueError('Current valid PDF inventory required before publication.')
+                if record.get('format') == 'pdf' and valid_pdf_inventory(location_map.get('pdfInventory'), record['sourceSha256']):
+                    processed['pdfInventoryVersion'] = location_map['pdfInventory']['inventoryVersion']
                     pages = [page for page in location_map['pdfInventory']['pages'] if page['appearanceRequired']]
                     reviews = location_map.get('pdfAppearanceReviews') or {}
-                    states = [reviews.get(page['elementId'], {}).get('status', 'pending') for page in pages]
+                    states = ['pending' if page.get('reviewNeedsRefresh') else reviews.get(page['elementId'], {}).get('status', 'pending') for page in pages]
                     processed['visualCoverage'] = dict(sourceSha256=record['sourceSha256'],
                         canonicalTextSha256=processed['canonicalTextSha256'], locationMapSha256=processed['locationMapSha256'],
                         occurrenceCount=len(pages), resolvedCount=sum(s in ('reviewed', 'not_material') for s in states),
-                        pendingCount=states.count('pending'), unresolvedCount=states.count('unresolved'))
+                        pendingCount=states.count('pending'), unresolvedCount=states.count('unresolved'),
+                        inventoryScanComplete=location_map['pdfInventory']['scanComplete'])
                 if processed.get('sourceContainer') == 'xlsx':
                     if not valid_xlsx_extraction_map(location_map):
                         raise ValueError('Current XLSX inventory and occurrence map required before publication.')
@@ -489,6 +502,19 @@ def save_registry_state(root, supplied, entry):
                         }
 
             processed["coverage"] = extraction_coverage(existing_project_path(root, source), record, location_map if processed.get("locationMapPath") else {})
+
+            if record.get('format') == 'pdf':
+                prior = current_record.get('lastProcessed') or {}
+                if entry.get('operation') == 'pdf-inventory-publication' and prior.get('canonicalTextSha256') != processed['canonicalTextSha256']:
+                    raise ValueError('Canonical text changed during inventory publication')
+                if prior.get('sourceSha256') == record['sourceSha256']:
+                    for key in ('coverageSubmissions', 'derivatives'):
+                        if key in prior: processed[key] = deepcopy(prior[key])
+                prior_domains = {d['id']: d for d in (prior.get('coverage') or {}).get('domains', [])}
+                for index, domain in enumerate(processed['coverage']['domains']):
+                    old_domain = prior_domains.get(domain['id'])
+                    if old_domain and domain['domain'] == 'text' and prior.get('canonicalTextSha256') == processed['canonicalTextSha256']:
+                        processed['coverage']['domains'][index] = deepcopy(old_domain)
 
             navigation = record.get("navigation")
             expected_version = dict(source_revision(record), canonicalTextSha256=processed["canonicalTextSha256"])

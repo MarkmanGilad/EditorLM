@@ -1,3 +1,4 @@
+import { renderPython } from './renderFixtures.js';
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -13,6 +14,11 @@ import { loadPdfReviewState, publishPdfAppearance } from '../src/sources/pdfRevi
 import { createHash } from 'node:crypto';
 import { ManagedToolService } from '../src/tools/managedToolService.js';
 
+test('PDF resource budgets retain text, attachment findings and indexing state', async () => {
+  const result = await promisify(execFile)(renderPython, ['-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'pdf_inventory_budget_test.py'], { timeout: 90_000 });
+  assert.match(result.stderr, /OK/);
+});
+
 test('PDF physical inventory keeps raster occurrences, vectors and scanned pages distinct', async () => {
   const result = await promisify(execFile)('python', ['-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'pdf_source_inventory_test.py']);
   assert.match(result.stderr, /Ran [1-9][0-9]* tests?/);
@@ -21,6 +27,11 @@ test('PDF physical inventory keeps raster occurrences, vectors and scanned pages
 
 test('PDF multilayer scan masks satisfy the current contract', async () => {
   const result = await promisify(execFile)('python', ['-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'pdf_multilayer_scan_test.py']);
+  assert.match(result.stderr, /OK/);
+});
+
+test('shared raster and OCR cores preserve pixels, orientation and retained recognition', async () => {
+  const result = await promisify(execFile)(renderPython, ['-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'image_processing_core_test.py']);
   assert.match(result.stderr, /OK/);
 });
 

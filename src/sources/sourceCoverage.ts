@@ -84,7 +84,15 @@ export async function submitSourceCoverage(root: string, source: string, request
     }
     if (record.format === "pdf") {
       if (!validPdfPageInventory(map.pdfInventory, actual.sourceSha256)) reject("Refresh PDF inventory through current extraction or OCR completion before submitting coverage.");
-      if (map.pdfInventory.gaps.some((gap: any) => !["appearance_requires_visual_review", "attachment_not_processed", "attachment_scan_node_limit", "attachment_scan_depth_limit"].includes(gap.reason))
+      if (!map.pdfInventory.scanComplete || map.pdfInventory.gaps.some((g: any) => ["inventory_resource_limit", "inventory_worker_error", "attachment_scan_time_limit"].includes(g.reason))) {
+        const technical = request.domains.find((d: any) => d.id === "pdf-inventory-incomplete");
+        if (!technical || technical.domain !== "appearance" || technical.status !== "pending" || technical.scanned !== false || technical.presence !== "unknown")
+          reject("Keep the technical PDF inventory gap pending; agent review does not complete a structural scan.");
+        const appearance = request.domains.find((d: any) => d.id === "appearance");
+        if (!map.pdfInventory.scanComplete && appearance && (["reviewed", "not_material"].includes(appearance.status) || appearance.scanned || appearance.presence === "absent"))
+          reject("Incomplete PDF inventory cannot certify aggregate appearance coverage.");
+      }
+      if (map.pdfInventory.gaps.some((gap: any) => !["appearance_requires_visual_review", "attachment_not_processed", "attachment_scan_node_limit", "attachment_scan_depth_limit", "inventory_resource_limit", "inventory_worker_error", "attachment_scan_time_limit"].includes(gap.reason))
         && !request.domains.some((domain: any) => domain.id === "pdf-uninterpreted-content" && domain.domain === "appearance")) {
         reject("Keep the pdf-uninterpreted-content coverage gap independently of physical-page appearance review.");
       }
@@ -240,7 +248,7 @@ export async function submitSourceCoverage(root: string, source: string, request
       coverage: c, coverageSubmissions: { ...p.coverageSubmissions },
       ...(derivative ? { derivatives: [...(p.derivatives ?? []), derivative] } : {}),
       characterCount: canonical.length, lineCount: canonical ? canonical.replace(/\n$/, "").split("\n").length : 0, estimatedTokenCount: Math.ceil(canonical.length / 4) };
-    if (([5, 6, 7].includes(map.schemaVersion) || p.pdfInventoryVersion === 3) && p.visualCoverage) record.lastProcessed.visualCoverage = {
+    if (([5, 6, 7].includes(map.schemaVersion) || validPdfPageInventory(map.pdfInventory, actual.sourceSha256)) && p.visualCoverage) record.lastProcessed.visualCoverage = {
       ...p.visualCoverage, canonicalTextSha256: c.canonicalTextSha256, locationMapSha256: c.locationMapSha256,
     };
     if (p.sourceContainer === "xlsx") record.lastProcessed.xlsxInventoryBinding = {

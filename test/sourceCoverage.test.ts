@@ -15,7 +15,39 @@ import { loadEmbeddableSources, readCorpusProcessingStatus } from "../src/embedd
 import { applyManagedSourceDescription } from "../src/sources/regulationsDescription.js";
 import { readSourceText } from "../src/sources/sourceText.js";
 import { submitVisualReview } from "../src/sources/visualReview.js";
+import { inspectCanonicalTextReadiness } from "../src/sources/canonicalTextReadiness.js";
 const exec = promisify(execFile);
+
+test("partial PDF text is readable with unknown totals and technical coverage cannot be waived", async () => {
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-pdf-partial-")), source = "sources/targeted.pdf";
+  try {
+    await initializeTestProject(root);
+    await exec("python", ["-B", "-c", "import sys;sys.path.insert(0,'test');from pdf_targeted_review_test import fixture;fixture(sys.argv[1],b'BT /F1 12 Tf 40 100 Td (Current readable evidence) Tj ET')", path.join(root, "sources")]);
+    await processBasicTextSource(root, source);
+    for (const budget of ["import pdf_source;pdf_source.MAX_OPERATIONS=2", "import pdf_inventory;pdf_inventory.INITIAL_SECONDS=0"]) {
+      await exec("python", ["-B", "-c", `import sys,runpy;from pathlib import Path
+root=Path(sys.argv[1]);sys.path.insert(0,str(root/'.editorlm/tools'))
+${budget}
+sys.argv=['extract-source.py','--project-root',str(root),'--source','${source}']
+runpy.run_path(str(root/'.editorlm/tools/extract-source.py'),run_name='__main__')`, root]);
+      const ready = await inspectCanonicalTextReadiness(root, source);
+      assert.equal(ready.usableText, true);
+      assert.equal(ready.reviewState.pendingVisualItems, null);
+      assert.equal(ready.reviewState.knownPendingVisualItems, 0);
+      assert.equal(ready.reviewState.inventoryScanComplete, false);
+      assert.equal(sourceCoverageComplete(ready.record, source), false);
+      const submission = await request(root, source);
+      submission.domains = structuredClone(ready.record.lastProcessed.coverage.domains);
+      const gap = submission.domains.find((d: any) => d.id === "pdf-inventory-incomplete");
+      assert.ok(gap);
+      Object.assign(gap, { status: "not_material", presence: "absent", scanned: true, basis: "Agent inspected the page" });
+      await assert.rejects(submitSourceCoverage(root, source, submission), /technical PDF inventory gap/);
+      const queue = await new ManagedToolService(root, async () => undefined).getSourceReviewQueue(source, "all", { item_type: "all" });
+      assert.equal(queue.items.length, 0, "a resource limit alone adds no agent review");
+      assert.equal(queue.inventory.scanComplete, false);
+    }
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 
 test("PDF attachment scan-limit uncertainty is nonblocking only for zero findings in both coverage implementations", async () => {
   const limited = { id: "attachments", domain: "attachments", status: "pending", presence: "unknown",

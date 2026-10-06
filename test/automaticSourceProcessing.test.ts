@@ -11,6 +11,94 @@ import { waitForSourceProcessing } from "./sourceProcessingFixtures.js";
 
 const runtime = process.platform === "win32" ? path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe") : "";
 
+test("synchronous publication returns while inventory continues in the existing queue", async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) { t.skip("Installed managed Python runtime is required."); return; }
+  const { initializeTestProject } = await import("./projectFixture.js");
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-tool-pdf-inventory-"));
+  const source = "sources/targeted.pdf";
+  const release = path.join(root, ".editorlm/tmp/inventory-release");
+  let publication: Promise<any> | undefined;
+  try {
+    await initializeTestProject(root);
+    await fs.mkdir(path.dirname(release), { recursive: true });
+    await promisify(execFile)(runtime, ["-B", "-c", "import sys;sys.path.insert(0,'test');from pdf_targeted_review_test import fixture;fixture(sys.argv[1],b'BT /F1 12 Tf 40 100 Td (Readable native evidence retained during inventory continuation.) Tj ET')", path.join(root, "sources")]);
+    const scanner = path.join(root, ".editorlm/tools/pdf_source.py");
+    await fs.writeFile(scanner, (await fs.readFile(scanner, "utf8")).replace("MAX_OPERATIONS = 200000", "MAX_OPERATIONS = 2"));
+    const continuation = path.join(root, ".editorlm/tools/pdf-inventory-job.py");
+    await fs.writeFile(continuation, (await fs.readFile(continuation, "utf8")).replace("    # Heavy parsing is over.",
+      '    (root / ".editorlm/tmp/inventory-ready").write_text("ready")\n    import time\n    while not (root / ".editorlm/tmp/inventory-release").exists(): time.sleep(.05)\n    # Heavy parsing is over.'));
+    await processExistingBasicTextSources(root);
+    const service = new ManagedToolService(root, async () => undefined);
+    publication = (service as any).run("extract-source.py", ["--source", source]);
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Error("Tool waited for inventory continuation")), 10_000); });
+    try { await Promise.race([publication, timeout]); } finally { clearTimeout(timer!); }
+    const deadline = Date.now() + 10_000;
+    while (!await fs.access(path.join(root, ".editorlm/tmp/inventory-ready")).then(() => true, () => false)) {
+      assert.ok(Date.now() < deadline); await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    const partial = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(partial.extractionRequest.processor, "pdf_inventory");
+    assert.ok(partial.activeOperations?.extraction);
+    assert.equal(partial.versions[partial.currentVersion].domains.extraction.status, "finished");
+    await fs.writeFile(release, "continue");
+    const complete = await waitForSourceProcessing(root, source);
+    assert.equal(complete.lastProcessed.visualCoverage.inventoryScanComplete, true);
+    assert.equal(complete.lastProcessed.canonicalTextSha256, partial.lastProcessed.canonicalTextSha256);
+  } finally {
+    await fs.writeFile(release, "continue").catch(() => undefined);
+    await publication?.catch(() => undefined);
+    await waitForSourceProcessing(root, source).catch(() => undefined);
+    disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("automatic PDF mapping continuation keeps a single canonical text publication", async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) { t.skip("Installed managed Python runtime is required."); return; }
+  const { initializeTestProject } = await import("./projectFixture.js");
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const { inspectCanonicalTextReadiness } = await import("../src/sources/canonicalTextReadiness.js");
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-auto-pdf-inventory-"));
+  const source = "sources/targeted.pdf";
+  try {
+    await initializeTestProject(root);
+    await fs.mkdir(path.join(root, ".editorlm/tmp"), { recursive: true });
+    await promisify(execFile)(runtime, ["-B", "-c", "import sys;sys.path.insert(0,'test');from pdf_targeted_review_test import fixture;fixture(sys.argv[1],b'BT /F1 12 Tf 40 100 Td (This source contains enough useful selectable evidence to preserve its ordinary native text route without recognition.) Tj ET')", path.join(root, "sources")]);
+    // Fault injection belongs only to the dedicated test project's copies.
+    const scanner = path.join(root, ".editorlm/tools/pdf_source.py");
+    await fs.writeFile(scanner, (await fs.readFile(scanner, "utf8")).replace("MAX_OPERATIONS = 200000", "MAX_OPERATIONS = 2"));
+    const continuation = path.join(root, ".editorlm/tools/pdf-inventory-job.py");
+    await fs.writeFile(continuation, (await fs.readFile(continuation, "utf8")).replace("    # Heavy parsing is over.",
+      '    (root / ".editorlm/tmp/inventory-ready").write_text("ready")\n    import time\n    time.sleep(2)\n    # Heavy parsing is over.'));
+    await processExistingBasicTextSources(root);
+    const service = new ManagedToolService(root, async () => undefined);
+    await service.resumeSourceProcessing();
+    const deadline = Date.now() + 25_000;
+    while (!await fs.access(path.join(root, ".editorlm/tmp/inventory-ready")).then(() => true, () => false)) {
+      assert.ok(Date.now() < deadline, "The queue did not start the bounded continuation");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    const partial = await inspectCanonicalTextReadiness(root, source);
+    assert.equal(partial.usableText, true);
+    assert.equal(partial.reviewState.inventoryScanComplete, false);
+    assert.equal(partial.reviewState.pendingVisualItems, null);
+    assert.equal(partial.reviewState.pendingOcrPages, 0);
+    const record = await waitForSourceProcessing(root, source);
+    const full = await inspectCanonicalTextReadiness(root, source);
+    assert.equal(full.reviewState.inventoryScanComplete, true);
+    assert.equal(full.text, partial.text);
+    assert.equal(full.canonicalTextPath, partial.canonicalTextPath);
+    assert.equal(full.version.canonicalRevision, partial.version.canonicalRevision);
+    assert.equal(record.versions[record.currentVersion].domains.extraction.status, "finished");
+    const log = (await fs.readFile(path.join(root, ".editorlm/state/processing-log.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
+    assert.equal(log.filter(entry => entry.operation === "pdf-inventory-publication").length, 1);
+    assert.equal(log.filter(entry => ["ocr-canonical-publication", "pdf-extraction"].includes(entry.operation)).length, 1);
+  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("interrupting the real converter after text write preserves committed artifacts and resumes only the pending revision", async t => {
   if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
     t.skip("Installed managed Python runtime is required."); return;

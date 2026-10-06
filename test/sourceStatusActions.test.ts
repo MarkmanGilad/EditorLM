@@ -16,6 +16,8 @@ test("unregistered, unsupported and misplaced sources return a bounded next acti
     await writeFile(join(root, "sources/pending.txt"), "Awaiting watcher registration");
     await writeFile(join(root, "sources/unsupported.customformat"), "Unsupported input");
     await writeFile(join(root, "misplaced.pdf"), "%PDF-1.4");
+    await writeFile(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { editorlm: { command: "test-only" } } }));
+    await writeFile(join(root, "sources/.mcp.json"), "{}");
     const service = new ManagedToolService(root, async () => { throw Error("Read-only status must not launch work"); });
     const result = await service.sourceProcessingStatus();
     const byPath = new Map(result.sources.map(source => [source.path, source]));
@@ -24,6 +26,8 @@ test("unregistered, unsupported and misplaced sources return a bounded next acti
     assert.match(byPath.get("sources/pending.txt")!.nextAction!, /check status once more.*do not poll repeatedly/);
     assert.equal(byPath.get("sources/unsupported.customformat")?.state, "unsupported");
     assert.match(byPath.get("sources/unsupported.customformat")!.nextAction!, /approved scope.*verified coverage.*focused input/);
+    assert.equal(byPath.has(".mcp.json"), false, "Root Claude configuration is not evidence.");
+    assert.ok(byPath.has("sources/.mcp.json"), "The exemption is limited to root configuration.");
     assert.equal(byPath.get("misplaced.pdf")?.state, "incorrectly_placed");
     assert.match(byPath.get("misplaced.pdf")!.nextAction!, /regular evidence folder under sources/);
     await processBasicTextSource(root, "sources/pending.txt");

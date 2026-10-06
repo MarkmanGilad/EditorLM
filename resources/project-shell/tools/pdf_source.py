@@ -5,14 +5,17 @@ review reasons; vector drawing is an optional, visible suggestion, not a gate.
 """
 import hashlib
 import math
+import time
+from copy import deepcopy
 from io import BytesIO
 from pypdf import PdfReader
 from pypdf.generic import ContentStream, BooleanObject
 
-MAX_OPERATIONS = 200000
+MAX_OPERATIONS = 200000  # Per physical page, including expanded Form occurrences.
+MAX_TOTAL_OPERATIONS = 2000000
 MAX_FORM_DEPTH = 16
 MAX_ATTACHMENT_NODES = 10000
-PDF_INVENTORY_VERSION = 3
+PDF_INVENTORY_VERSION = 4
 SCAN_PAGE_COVERAGE = .95
 GEOMETRY_EPSILON = 1e-7  # PDF user-space units, for boundary round-off only.
 
@@ -133,7 +136,8 @@ def retain_pdf_appearance(inventory, previous_map, previous_text, lines, entries
             or decision.get('status') not in ('reviewed', 'not_material', 'unresolved', 'deferred') or not text(decision.get('note'), 4000)):
             raise ValueError('Invalid retained PDF appearance identity')
         status = decision['status']
-        if status == 'deferred' and (page['appearanceRequired'] or not page['vectorReviewSuggested']):
+        prior_page = next((p for p in (previous_map.get('pdfInventory') or {}).get('pages', []) if p.get('elementId') == element_id), page)
+        if status == 'deferred' and (prior_page['appearanceRequired'] or not prior_page['vectorReviewSuggested']):
             raise ValueError('Only optional vector proposals may be deferred')
         if status in ('unresolved', 'deferred'):
             if any(key in decision for key in ('basis', 'reviewScope', 'text', 'textOrigin')):
@@ -171,7 +175,7 @@ def retain_pdf_appearance(inventory, previous_map, previous_text, lines, entries
     return decisions
 
 
-def attachment_inventory(reader, identity):
+def attachment_inventory(reader, identity, checkpoint=None, seconds=1):
     """Scan catalog-reachable structural holders, never embedded payload bytes.
 
     Includes name trees, page annotations, structure elements and /AF on any
@@ -181,12 +185,17 @@ def attachment_inventory(reader, identity):
     """
     items, gaps, seen = [], [], set()
     nodes = 0
+    attachment_started = time.monotonic()
     holder_seen = set()
     exhausted = False
 
     def budget(location, depth):
         nonlocal nodes, exhausted
         if exhausted:
+            return False
+        if time.monotonic() - attachment_started > seconds:
+            exhausted = True
+            gaps.append({'reason': 'attachment_scan_time_limit', 'structuralPath': location})
             return False
         nodes += 1
         if nodes > MAX_ATTACHMENT_NODES:
@@ -210,6 +219,7 @@ def attachment_inventory(reader, identity):
                       'name': str(name if name is not None else spec.get('/UF', spec.get('/F', ''))),
                       'embedded': bool(spec.get('/EF')), 'status': 'unreviewed'})
         gaps.append({'reason': 'attachment_not_processed', 'structuralPath': location})
+        if checkpoint: checkpoint(dict(items=items, gaps=gaps, scanComplete=False, status='unknown', coverage='reachable_structural_holders'))
 
     def walk(value, location, depth=0):
         if not budget(location, depth): return
@@ -290,7 +300,32 @@ def attachment_inventory(reader, identity):
             'nodeLimit': MAX_ATTACHMENT_NODES, 'depthLimit': 32}
 
 
-def inventory_pdf(source):
+class InventoryBudgetExhausted(Exception):
+    pass
+
+
+def classify_page_inventory(info, images):
+    """An incomplete scan candidate is uncertainty, not an independent image."""
+    full = info['scanStatus'] == 'complete'
+    evidence = _scan_evidence(images)
+    info.pop('scanEvidence', None)
+    info.pop('scanCandidateEvidence', None)
+    info.update(imageCount=len(images), scanPage=full and evidence is not None,
+                appearanceRequired=bool(images) and evidence is None,
+                vectorReviewSuggested=info['vectorPaintOperations'] > 0,
+                vectorPresence='present' if info['vectorPaintOperations'] else 'absent' if full else 'unknown')
+    info['appearanceStatus'] = 'pending' if info['appearanceRequired'] else 'not_required'
+    info['appearanceBasis'] = 'inventory_incomplete' if not full else 'page_scan_ocr_route' if evidence else 'independent_raster_images' if images else 'no_visual_components_detected'
+    if evidence:
+        info['scanEvidence' if full else 'scanCandidateEvidence'] = evidence
+    for image in images:
+        image['role'] = ('page_scan' if full else 'page_scan_candidate') if evidence else 'independent_image'
+
+
+def inventory_pdf(source, *, checkpoint=None, seconds=12, page_seconds=3, previous=None,
+                  operation_limit=None, total_limit=MAX_TOTAL_OPERATIONS, skip_pages=(), attachment_seconds=1):
+    started = time.monotonic()
+    operation_limit = MAX_OPERATIONS if operation_limit is None else operation_limit
     original = source.read_bytes()
     if len(original) > 128000000: raise ValueError('PDF inventory input exceeds its byte limit')
     source_sha = hashlib.sha256(original).hexdigest()
@@ -298,11 +333,13 @@ def inventory_pdf(source):
     if reader.is_encrypted: raise ValueError('Encrypted PDF inventory requires a supported unlocked source')
     if not 1 <= len(reader.pages) <= 10000: raise ValueError('PDF inventory page limit exceeded')
     result = {'inventoryVersion': PDF_INVENTORY_VERSION, 'sourceSha256': source_sha, 'pageCount': len(reader.pages),
-              'pages': [], 'images': [], 'gaps': [], 'scanComplete': False}
+              'pages': [], 'images': [], 'gaps': [], 'scanComplete': False, 'scanStatus': 'not_started',
+              'operationsSeen': 0, 'operationCountScope': 'current_scan_attempt', 'operationLimitPerPage': operation_limit, 'totalOperationLimit': total_limit}
     operations_seen = 0
     paint = {b'S', b's', b'f', b'F', b'f*', b'B', b'B*', b'b', b'b*', b'sh'}
     def identity(value): return hashlib.sha256((source_sha + ':' + value).encode()).hexdigest()
     def gap(page, reason, location): result['gaps'].append({'pageNumber': page, 'reason': reason, 'structuralPath': location})
+    # Establish all physical identities before parsing any content streams.
     for number, page in enumerate(reader.pages, 1):
         location = f'page[{number}]'
         info = {'pageNumber': number, 'sourceLocation': location, 'elementId': 'pdf-page-' + identity(location),
@@ -312,6 +349,64 @@ def inventory_pdf(source):
                 'appearanceBasis': 'no_visual_components_detected',
                 'componentCoverage': 'unknown', 'reviewScope': 'whole_physical_page'}
         result['pages'].append(info)
+        info.update(scanStatus='not_started', operationsSeen=0, vectorPresence='unknown', imageCount=0,
+                    scanPage=False, vectorReviewSuggested=False, appearanceBasis='inventory_incomplete')
+    result['attachments'] = dict(items=[], gaps=[], scanComplete=False, status='unknown', coverage='reachable_structural_holders')
+    result['attachmentsStatus'] = 'unknown'
+    if checkpoint: checkpoint(result, dict(phase='attachment_scan', structuralPath='catalog'))
+    def attachment_checkpoint(value):
+        result['attachments'] = value
+        result['gaps'] = list(value['gaps'])
+        if checkpoint: checkpoint(result, dict(phase='attachment_scan', structuralPath='catalog'))
+    attachments = attachment_inventory(reader, identity, attachment_checkpoint, seconds=attachment_seconds)
+    result['gaps'] = []
+
+    result['attachments'] = attachments
+    result['attachmentsStatus'] = attachments['status']
+    result['gaps'].extend(attachments['gaps'])
+    if previous:
+        from pdf_inventory_contract import valid_pdf_inventory
+        if not valid_pdf_inventory(previous, source_sha) or previous['pageCount'] != result['pageCount']:
+            raise ValueError('Invalid previous PDF inventory')
+        for index, info in enumerate(result['pages']):
+            old = previous['pages'][index]
+            if (old['mediaBox'], old['cropBox'], old['rotation']) != (info['mediaBox'], info['cropBox'], info['rotation']):
+                raise ValueError('PDF geometry changed during inventory')
+            if previous['inventoryVersion'] == 3 or old['scanStatus'] == 'complete' or index + 1 in skip_pages:
+                result['pages'][index] = deepcopy(old)
+                if previous['inventoryVersion'] == 3:
+                    result['pages'][index].update(scanStatus='complete', vectorPresence='present' if old['vectorPaintOperations'] else 'absent')
+                result['pages'][index].setdefault('operationsSeen', 0)
+                result['images'].extend(deepcopy([i for i in previous['images'] if i['pageNumber'] == index + 1]))
+                result['gaps'].extend(deepcopy([g for g in previous['gaps'] if g.get('pageNumber') == index + 1]))
+    def publish(active=None):
+        result['operationsSeen'] = operations_seen
+        result['elapsedSeconds'] = time.monotonic() - started
+        complete = all(p['scanStatus'] == 'complete' for p in result['pages'])
+        result['scanComplete'] = complete
+        result['scanStatus'] = 'complete' if complete else 'partial' if any(p['scanStatus'] != 'not_started' for p in result['pages']) else 'not_started'
+        if checkpoint:
+            snapshot = deepcopy(result)
+            for pending in snapshot['pages']:
+                if pending['scanStatus'] == 'complete': continue
+                found = [i for i in snapshot['images'] if i['pageNumber'] == pending['pageNumber'] and i['regionStatus'] != 'outside_crop']
+                classify_page_inventory(pending, found)
+            checkpoint(snapshot, active)
+    publish()
+    for number, page in enumerate(reader.pages, 1):
+        info = result['pages'][number - 1]
+        if info['scanStatus'] == 'complete' or number in skip_pages: continue
+        location = info['sourceLocation']
+        if operations_seen >= total_limit or time.monotonic() - started >= seconds:
+            gap(number, 'inventory_resource_limit', location)
+            result['gaps'][-1].update(limitKind='total_operations' if operations_seen >= total_limit else 'time',
+                                     operationsSeen=operations_seen, pageOperationsSeen=0, phase='before_page',
+                                     totalOperationLimit=total_limit, operationLimit=operation_limit, timeLimitSeconds=seconds)
+            break
+        page_started = time.monotonic()
+        info['scanStatus'] = 'partial'
+        active = dict(pageNumber=number, structuralPath=location, phase='content_decode', pageStarted=page_started)
+        publish(active)
         crop = info['cropBox']
         if len(crop) != 4 or not all(math.isfinite(v) for v in crop) or crop[0] >= crop[2] or crop[1] >= crop[3]:
             raise ValueError('Invalid PDF CropBox')
@@ -322,11 +417,22 @@ def inventory_pdf(source):
             resources = resources.get_object() if hasattr(resources, 'get_object') else resources
             if len(ancestors) > MAX_FORM_DEPTH:
                 gap(number, 'form_depth_limit', trail); return
+            active.update(structuralPath=trail, phase='content_decode')
+            publish(active)
             parsed = ContentStream(stream, reader)
             for index, (operands, operator) in enumerate(parsed.operations, 1):
                 operations_seen += 1
-                if operations_seen > MAX_OPERATIONS: raise ValueError('PDF inventory operation limit exceeded')
+                info['operationsSeen'] += 1
                 current = f'{trail}/op[{index}]'
+                if info['operationsSeen'] > operation_limit or operations_seen > total_limit or time.monotonic() - started >= seconds or time.monotonic() - page_started >= page_seconds:
+                    gap(number, 'inventory_resource_limit', current)
+                    result['gaps'][-1].update(limitKind='page_operations' if info['operationsSeen'] > operation_limit else 'total_operations' if operations_seen > total_limit else 'time',
+                        operationsSeen=operations_seen, pageOperationsSeen=info['operationsSeen'], operationLimit=operation_limit,
+                        totalOperationLimit=total_limit, phase='content_walk')
+                    raise InventoryBudgetExhausted()
+
+                if info['operationsSeen'] % 512 == 0:
+                    active.update(structuralPath=current, phase='content_walk'); publish(active)
                 if operator == b'q': stack.append((matrix, clip, known))
                 elif operator == b'Q':
                     if stack: matrix, clip, known = stack.pop()
@@ -349,6 +455,8 @@ def inventory_pdf(source):
                         'sourceLocation': location, 'structuralPath': current, 'kind': 'inline', 'resourceIdentity': None,
                         'imageMaskStatus': _image_mask_status(operands['settings'], inline=True),
                         **_image_geometry(matrix, clip, crop, known)})
+                if operator == b'INLINE IMAGE':
+                    active.update(structuralPath=current, phase='content_walk'); publish(active)
                 if operator != b'Do': continue
                 name = str(operands[0]) if operands else ''
                 xobjects = resources.get('/XObject') or {}
@@ -365,6 +473,7 @@ def inventory_pdf(source):
                         'resourceIdentity': identity('object:' + key), 'width': int(obj.get('/Width', 0)),
                         'imageMaskStatus': _image_mask_status(obj),
                         'height': int(obj.get('/Height', 0)), **_image_geometry(matrix, clip, crop, known)})
+                    active.update(structuralPath=current, phase='content_walk'); publish(active)
                 elif obj.get('/Subtype') == '/Form':
                     if key in ancestors: gap(number, 'cyclic_form', current)
                     else:
@@ -374,31 +483,49 @@ def inventory_pdf(source):
                         walk(obj, obj.get('/Resources', resources), current + '/form', (*ancestors, key),
                              form_matrix, form_clip, known and bbox is not None)
                 else: gap(number, 'unsupported_xobject', current)
-        contents = page.get_contents()
-        if contents is not None: walk(contents, page.get('/Resources') or {}, location)
+        try:
+            contents = page.get_contents()
+            if contents is not None: walk(contents, page.get('/Resources') or {}, location)
+            info['scanStatus'] = 'complete'
+        except InventoryBudgetExhausted:
+            pass
+
         if page.get('/Annots'): gap(number, 'annotations_not_interpreted', location)
         images = [image for image in result['images'] if image['pageNumber'] == number and image['regionStatus'] != 'outside_crop']
         if any(image['regionStatus'] == 'unknown' for image in images):
             info['geometryLimit'] = 'Image clipping could not be classified; detected images retain targeted review obligations.'
-        evidence = _scan_evidence(images)
-        scan = evidence is not None
-        info['imageCount'] = len(images)
-        info['scanPage'] = scan
-        info['appearanceRequired'] = bool(images) and not scan
-        info['appearanceBasis'] = 'page_scan_ocr_route' if scan else 'independent_raster_images' if images else 'no_visual_components_detected'
-        info['appearanceStatus'] = 'pending' if info['appearanceRequired'] else 'not_required'
-        info['vectorReviewSuggested'] = info['vectorPaintOperations'] > 0
+        classify_page_inventory(info, images)
+        scan = info['scanPage']
         if scan:
-            info['scanEvidence'] = evidence
-            for image in images: image['role'] = 'page_scan'
             info['scanDetectionLimit'] = 'Visual content within a page scan is detected only through available OCR review reasons; embedded selectable text is not visual verification.'
-        else:
-            for image in images: image['role'] = 'independent_image'
         if info['appearanceRequired']: gap(number, 'appearance_requires_visual_review', location)
-    attachments = attachment_inventory(reader, identity)
-    result['attachments'] = attachments
-    result['attachmentsStatus'] = attachments['status']
-    result['gaps'].extend(attachments['gaps'])
-    result['scanComplete'] = True
+        publish()
+    publish()
     if source.read_bytes() != original: raise ValueError('PDF changed during inventory')
     return result
+
+
+def retain_registered_pdf_text(root, relative, record, inventory, lines, entries):
+    """Retain approved content by physical identity, even with an incomplete scan."""
+    import json
+    from project_layout import existing_project_path
+    from pdf_inventory_contract import valid_pdf_inventory
+    previous = record.get('lastProcessed') or {}
+    if previous.get('sourceSha256') != inventory['sourceSha256'] or not previous.get('pdfInventoryVersion'): return {}
+    try:
+        old_map_path = existing_project_path(root, previous['locationMapPath'])
+        old_text_path = existing_project_path(root, previous['parsedTextPath'])
+        raw_map, raw_text = old_map_path.read_bytes(), old_text_path.read_bytes()
+        if hashlib.sha256(raw_map).hexdigest() != previous.get('locationMapSha256') or hashlib.sha256(raw_text).hexdigest() != previous.get('canonicalTextSha256'):
+            raise ValueError('Retained PDF review artifacts changed')
+        old_map = json.loads(raw_map)
+        if (old_map.get('sourcePath') != relative or old_map.get('canonicalTextSha256') != previous['canonicalTextSha256']
+            or not valid_pdf_inventory(old_map.get('pdfInventory'), inventory['sourceSha256'])):
+            raise ValueError('Retained PDF review identity changed')
+    except (OSError, KeyError, ValueError):
+        if (not inventory['scanComplete'] or any(p['appearanceRequired'] or p['vectorReviewSuggested'] for p in inventory['pages'])
+            or record.get('coverageSubmissions') or previous.get('coverageSubmissions')
+            or (previous.get('visualCoverage') or {}).get('resolvedCount', 0)):
+            raise ValueError('Retained PDF visual evidence is unavailable; preserve existing artifacts and restore that evidence before completing OCR')
+        return {}
+    return retain_pdf_appearance(inventory, old_map, raw_text.decode('utf-8'), lines, entries)

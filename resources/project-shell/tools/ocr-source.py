@@ -4,16 +4,16 @@
 from registry_state import save_registry_state, registry_lock, read_registry_file
 from source_state import source_content_binding
 import argparse
+import image_ocr
+import image_rendering
+from image_rendering import render_pdf_page, ImageRenderError
 import hashlib
-import io
 import json
 import os
 import platform
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -184,111 +184,29 @@ def language_data_provenance(tessdata, languages):
 
 
 def _invoke_tesseract(command, tessdata, arguments, cwd=None):
-    result = subprocess.run(
-        command + arguments,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env={**os.environ, "TESSDATA_PREFIX": str(tessdata)},
-        cwd=str(cwd) if cwd else None,
-    )
-    if result.returncode != 0:
-        detail = clean(result.stderr or result.stdout)[:500]
-        raise RuntimeError(f"Tesseract OCR failed: {detail or 'unknown error'}")
-    return result
+    return image_ocr._invoke_tesseract(command, tessdata, arguments, cwd)
 
 
 def run_tesseract(command, tessdata, arguments, cwd=None):
-    # Tesseract's Windows file APIs do not reliably support long paths, even
-    # when Python can create the artifact directories. Keep final paths intact;
-    # stage only this invocation's input/output in the project's temporary area.
-    image_path = Path(cwd or Path.cwd()) / arguments[0]
-    output_base = None if arguments[1] == "stdout" else Path(cwd or Path.cwd()) / arguments[1]
-    paths = [image_path, *([output_base] if output_base else [])]
-    if sys.platform != "win32" or all(len(str(value.resolve())) < 240 for value in paths):
-        return _invoke_tesseract(command, tessdata, arguments, cwd)
-    temporary_root = Path(cwd or Path.cwd()) / ".editorlm" / "tmp"
-    temporary_root.mkdir(parents=True, exist_ok=True)
-    # Windows may briefly retain a handle after Tesseract exits. Cleanup must
-    # not replace the engine's result/error; orientation failures are recoverable.
-    with tempfile.TemporaryDirectory(prefix="ocr-", dir=temporary_root, ignore_cleanup_errors=True) as temporary:
-        stage = Path(temporary)
-        if len(str(stage / "input.png")) >= 240:
-            raise RuntimeError("The project path is too long for the installed Windows OCR engine. Use a shorter project path.")
-        shutil.copyfile(image_path, stage / "input.png")
-        staged_arguments = ["input.png", "stdout" if output_base is None else "output", *arguments[2:]]
-        result = _invoke_tesseract(command, tessdata, staged_arguments, stage)
-        if output_base is not None:
-            for suffix in (".txt", ".tsv"):
-                generated = stage / ("output" + suffix)
-                if generated.is_file():
-                    shutil.copyfile(generated, output_base.with_suffix(suffix))
-        return result
-
-
-def relative_tesseract_path(project_root, path):
     try:
-        return str(path.relative_to(project_root))
-    except ValueError:
-        return str(path)
+        return image_ocr.run_tesseract(command, tessdata, arguments, cwd, invoke=_invoke_tesseract)
+    except image_ocr.ImageOcrError as error:
+        raise RuntimeError(str(error)) from error
+
+
+relative_tesseract_path = image_ocr.relative_tesseract_path
+parse_tsv = image_ocr.parse_tsv
 
 
 def orient_image(project_root, image, image_path, command, tessdata):
-    try:
-        result = run_tesseract(command, tessdata, [
-            relative_tesseract_path(project_root, image_path), "stdout", "--tessdata-dir", str(tessdata),
-            "-l", "osd", "--psm", "0",
-        ], project_root)
-        match = re.search(r"Rotate:\s*(0|90|180|270)", result.stdout + "\n" + result.stderr)
-        rotation = int(match.group(1)) if match else 0
-        if rotation:
-            image = image.rotate(-rotation, expand=True)
-            image.save(image_path, format="PNG")
-        return image, rotation
-    except RuntimeError:
-        return image, 0
-
-
-def parse_tsv(path):
-    words = []
-    if not path.is_file():
-        return words
-    with path.open("r", encoding="utf-8-sig", errors="replace") as handle:
-        next(handle, None)
-        for line in handle:
-            fields = line.rstrip("\r\n").split("\t", 11)
-            if len(fields) != 12 or fields[0] != "5":
-                continue
-            text = clean(fields[11])
-            if not text:
-                continue
-            try:
-                confidence = float(fields[10])
-                left, top, width, height = map(int, fields[6:10])
-            except ValueError:
-                continue
-            if confidence < 0:
-                continue
-            words.append({
-                "text": text,
-                "confidence": confidence,
-                "bbox": {"left": left, "top": top, "width": width, "height": height},
-            })
-    return words
+    return image_ocr.orient_image(project_root, image, image_path, command, tessdata, run=run_tesseract)
 
 
 def ocr_image(project_root, image_path, raw_base, command, tessdata, languages=DEFAULT_LANGUAGES):
-    raw_base.parent.mkdir(parents=True, exist_ok=True)
-    run_tesseract(command, tessdata, [
-        relative_tesseract_path(project_root, image_path), relative_tesseract_path(project_root, raw_base), "--tessdata-dir", str(tessdata),
-        "-l", languages, "--oem", "1", "--psm", "3", "txt", "tsv",
-    ], project_root)
-    text_path = raw_base.with_suffix(".txt")
-    tsv_path = raw_base.with_suffix(".tsv")
-    if not text_path.is_file() or not tsv_path.is_file():
-        raise RuntimeError("Tesseract did not create the required text and TSV artifacts.")
-    return text_path.read_text(encoding="utf-8", errors="replace"), parse_tsv(tsv_path)
+    try:
+        return image_ocr.ocr_image(project_root, image_path, raw_base, command, tessdata, languages, run=run_tesseract)
+    except image_ocr.ImageOcrError as error:
+        raise RuntimeError(str(error)) from error
 
 
 def is_content_token(value):
@@ -335,31 +253,19 @@ def selectable_is_usable(text):
 
 def save_pdf_page(pdf_path, page_index, output_path):
     try:
-        import pypdfium2 as pdfium
-    except ImportError as error:
-        raise RuntimeError("EditorLM's private runtime is missing the pinned PDF renderer.") from error
-    document = pdfium.PdfDocument(str(pdf_path))
-    try:
-        page = document[page_index]
-        bitmap = page.render(scale=OCR_DPI / 72, draw_annots=True)
-        image = bitmap.to_pil().convert("RGB")
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        image.save(output_path, format="PNG")
-        return image
-    finally:
-        document.close()
+        image = render_pdf_page(pdf_path, page_index, OCR_DPI)
+    except ImageRenderError as error:
+        raise RuntimeError(str(error)) from error
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(output_path, format="PNG")
+    return image
 
 
 def image_frames(path):
-    from PIL import Image, ImageOps, ImageSequence
-    image = Image.open(path)
     try:
-        frames = []
-        for frame in ImageSequence.Iterator(image):
-            frames.append(ImageOps.exif_transpose(frame.copy()).convert("RGB"))
-        return frames
-    finally:
-        image.close()
+        return image_rendering.image_frames(path)
+    except ImageRenderError as error:
+        raise RuntimeError(str(error)) from error
 
 
 def page_paths(project_root, ocr_root, page_number):
@@ -634,7 +540,7 @@ def preflight_review_routes(project_root, relative_path, record, page_inputs, vi
     return native_baselines
 
 
-def process_ocr(project_root, relative_path, original, registry, agent_vision=False, agent_vision_pages=None, selected_languages=DEFAULT_LANGUAGES):
+def process_ocr(project_root, relative_path, original, registry, agent_vision=False, agent_vision_pages=None, selected_languages=DEFAULT_LANGUAGES, prepared_inventory=None):
     if registry['sources'].get(relative_path, {}).get('sourceSha256') != file_fingerprint(original):
         raise SourceRegistrationPending('Source is not registered at this content version; wait for local registration before OCR.')
     suffix = original.suffix.lower()
@@ -897,7 +803,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     })
     # Commit usable text independently of mandatory review. The same publisher
     # is used again after review; neither publication waives an open queue item.
-    complete_review(project_root, relative_path, original, registry, publish_pending=True)
+    complete_review(project_root, relative_path, original, registry, publish_pending=True, prepared_inventory=prepared_inventory)
     label = "mixed OCR/agent-vision review" if recognition_mode == "mixed" else ("agent-vision transcription" if recognition_mode == "agent-vision" else "OCR review")
     print(f"Created {label} artifacts for {console_safe(relative_path)} ({len(queue)} review item(s)).")
 
@@ -975,7 +881,7 @@ class OcrReviewIncomplete(ValueError):
     code = 'ocr_review_incomplete'
 
 
-def complete_review(project_root, relative_path, original, registry, publish_pending=False):
+def complete_review(project_root, relative_path, original, registry, publish_pending=False, prepared_inventory=None):
     if registry['sources'].get(relative_path, {}).get('sourceSha256') != file_fingerprint(original):
         raise SourceRegistrationPending('Source is not registered at this content version; wait for local registration before review publication.')
     identifier = artifact_id(relative_path)
@@ -1086,32 +992,17 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
 
     pdf_metadata = {}
     if original.suffix.lower() == '.pdf':
-        from pdf_source import inventory_pdf, retain_pdf_appearance
-        inventory = inventory_pdf(original)
+        from pdf_inventory import prepare_inventory, cached_inventory
+        from pdf_source import retain_registered_pdf_text
+        inventory = prepared_inventory if prepared_inventory is not None else prepare_inventory(project_root, relative_path, original, registry)
+        latest_inventory = cached_inventory(project_root, relative_path, original, registry)
+        if latest_inventory and latest_inventory['scanComplete']:
+            inventory = latest_inventory
         if inventory['sourceSha256'] != manifest['sourceFingerprint']:
             raise ValueError('Source changed during OCR review publication')
         pdf_metadata['pdfInventory'] = inventory
-        previous = (registry['sources'].get(relative_path) or {}).get('lastProcessed') or {}
-        if previous.get('pdfInventoryVersion') == 3 and previous.get('sourceSha256') == inventory['sourceSha256']:
-            try:
-                old_map_path = existing_project_path(project_root, previous['locationMapPath'])
-                old_text_path = existing_project_path(project_root, previous['parsedTextPath'])
-                if file_fingerprint(old_map_path) != previous.get('locationMapSha256') or file_fingerprint(old_text_path) != previous.get('canonicalTextSha256'):
-                    raise ValueError('Retained PDF review artifacts changed')
-                old_map = json.loads(old_map_path.read_text(encoding='utf-8'))
-                if old_map.get('sourcePath') != relative_path or old_map.get('canonicalTextSha256') != previous['canonicalTextSha256']:
-                    raise ValueError('Retained PDF review identity changed')
-            except (FileNotFoundError, ValueError):
-                # A scan-only PDF has no separate visual decisions to recover.
-                # Reconstruct its text/map from the bound OCR page decisions.
-                # Never silently discard independent-image/vector or submitted
-                # alternative evidence when its supporting artifacts are gone.
-                if (any(page['appearanceRequired'] or page['vectorReviewSuggested'] for page in inventory['pages'])
-                        or registry['sources'][relative_path].get('coverageSubmissions')):
-                    raise ValueError('Retained PDF visual evidence is unavailable; preserve existing artifacts and restore that evidence before completing OCR')
-            else:
-                pdf_metadata['pdfAppearanceReviews'] = retain_pdf_appearance(inventory, old_map,
-                    old_text_path.read_text(encoding='utf-8'), lines, entries)
+        pdf_metadata['pdfAppearanceReviews'] = retain_registered_pdf_text(project_root, relative_path,
+            registry['sources'][relative_path], inventory, lines, entries)
     canonical_text = "\n".join(lines) + "\n"
     generation_root = artifact_root / "generations" / uuid.uuid4().hex
     generation_root.mkdir(parents=True, exist_ok=True)
@@ -1194,6 +1085,7 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
     save_state(project_root, publication_registry, {
         "at": now, "operation": "ocr-canonical-publication" if publish_pending else "ocr-review-completion", "relativePath": relative_path,
         "outcome": outcome, "unresolvedCount": unresolved,
+        "expectedMapSha256": (registry["sources"][relative_path].get("lastProcessed") or {}).get("locationMapSha256"),
     })
     # The caller's failure handler must see only the last committed generation,
     # never a candidate that the registry rejected.
@@ -1227,15 +1119,27 @@ def main():
     if not original.is_file():
         raise SystemExit(f"Source does not exist: {relative_path}")
     lock_root = project_root / ".editorlm" / "ocr-review-locks" / hashlib.sha256(relative_path.encode("utf-8")).hexdigest()
+    # All eager inventory parsing finishes before taking the source review lock.
+    prepared_inventory = None
+    inventory_error = None
+    if original.suffix.lower() == '.pdf':
+        from pdf_inventory import prepare_inventory
+        snapshot = read_registry(project_root / '.editorlm' / 'state' / 'source-registry.json')
+        if snapshot['sources'].get(relative_path, {}).get('sourceSha256') == file_fingerprint(original):
+            try:
+                prepared_inventory = prepare_inventory(project_root, relative_path, original, snapshot)
+            except Exception as error:
+                inventory_error = error
     with registry_lock(lock_root):
         registry = read_registry(project_root / ".editorlm" / "state" / "source-registry.json")
         try:
+            if inventory_error is not None: raise inventory_error
             if args.complete_review:
-                complete_review(project_root, relative_path, original, registry)
+                complete_review(project_root, relative_path, original, registry, prepared_inventory=prepared_inventory)
             else:
                 if args.agent_vision and args.agent_vision_pages:
                     raise ValueError("Use either --agent-vision or --agent-vision-pages, not both.")
-                process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages), "+".join(sorted(codes)))
+                process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages), "+".join(sorted(codes)), prepared_inventory=prepared_inventory)
         except (SourceRegistrationPending, OcrReviewIncomplete) as error:
             # No operation started: preserve the registered version and prior
             # attempts. In particular, do not create an identity-less record.

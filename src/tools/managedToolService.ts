@@ -14,7 +14,7 @@ import { notebookOutputLimits, visualCoverageComplete } from "../shared/visualSo
 import { getVisualReview, submitVisualReview, getOptionalReview, submitOptionalReview } from "../sources/visualReview.js";
 import { getLinkedImageReview } from "../sources/linkedImageReview.js";
 import { loadPdfReviewState, publishPdfAppearance } from "../sources/pdfReview.js";
-import { projectPdfReview } from "../shared/pdfReview.js";
+import { projectPdfReview, validPdfInventoryBinding, pdfInventoryNeedsContinuation } from "../shared/pdfReview.js";
 import { reviewSubmissionArguments } from "./sourceReviewRequest.js";
 import { samePublicationVersion, sourceVersionMismatch, readSourceRegistry, refreshCorpus, withRegistryLock, updateSourceNavigation, currentSourceVersion, type SourceVersion, fileSha256, type RegistryRecord } from "../sources/sourceRegistry.js";
 import { resolveSourceIdentity, sourceIdentityInquiry } from "../sources/sourceIdentity.js";
@@ -208,7 +208,11 @@ export class ManagedToolService {
         } else if (outdatedHtml && item.state !== "processing") {
           item.state = "partial";
           item.nextAction = "Re-extract this HTML source with editorlm_extract_source to rebuild its current compact coverage inventory; do not resubmit the obsolete coverage rows.";
-        } else if ((["pptx", "notebook", "docx"].includes(record.format) || record.lastProcessed?.pdfInventoryVersion === 3 || record.lastProcessed?.sourceContainer === 'xlsx') && record.lastProcessed?.canonicalTextSha256
+        } else if (record.format === "pdf" && validPdfInventoryBinding(record)
+          && record.lastProcessed?.visualCoverage?.inventoryScanComplete === false && item.state !== "processing") {
+          item.state = "partial";
+          item.nextAction = "Usable text is available. PDF structural mapping remains incomplete after its bounded processing; inspect the technical inventory gap separately from any known review items.";
+        } else if ((["pptx", "notebook", "docx"].includes(record.format) || validPdfInventoryBinding(record) || record.lastProcessed?.sourceContainer === 'xlsx') && record.lastProcessed?.canonicalTextSha256
           && !visualCoverageComplete(record, item.path) && item.state !== "processing") {
           item.state = record.format === "pptx" ? "partial" : "awaiting_visual_review";
           item.nextAction = record.lastProcessed.visualCoverage ? "editorlm_get_source_review_queue" : "editorlm_extract_source";
@@ -419,7 +423,7 @@ export class ManagedToolService {
     // Only a routing hint: the PDF loader validates the full committed state.
     // Legacy OCR supports its old registry pointers without a new-schema read.
     const record = (await readJson<{ sources?: Record<string, RegistryRecord> }>(path.join(this.projectRoot, ".editorlm/state/source-registry.json"), {})).sources?.[sourcePath];
-    if (record?.format === "pdf" && record.lastProcessed?.pdfInventoryVersion === 3) {
+    if (record?.format === "pdf" && record.lastProcessed?.pdfInventoryVersion !== undefined) {
       const project = async (ocrState?: any) => {
         const state = await loadPdfReviewState(this.projectRoot, sourcePath);
         const rows = projectPdfReview(state.map.pdfInventory, state.canonicalPages, state.map.pdfAppearanceReviews ?? {}, ocrState ? {
@@ -458,6 +462,8 @@ export class ManagedToolService {
           && !["reviewed", "not_material"].includes(row.appearance.status));
         return { source: sourcePath, version: { ...state.version, ...(ocrState ? { reviewRevision: ocrState.version.reviewRevision } : {}) }, locationMapSha256: state.p.locationMapSha256,
           itemType, status, view, items, nextCursor: next < selected.length ? `${revision}:${next}` : null,
+          inventory: { scanStatus: state.map.pdfInventory.scanStatus ?? "complete", scanComplete: state.map.pdfInventory.scanComplete,
+            unknownPageCount: state.map.pdfInventory.pages.filter((p: any) => p.scanStatus && p.scanStatus !== "complete").length },
           optionalSuggestions: { kind: "vector_drawing", unreviewedPageCount: vectorProposals.length,
             offeredPageCount: vectorProposals.filter(row => !row.appearance.suggestion!.deferred).length,
             deferredPageCount: vectorProposals.filter(row => row.appearance.suggestion!.deferred).length } };
@@ -813,9 +819,11 @@ export class ManagedToolService {
         windowsHide: true,
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : script === "finalize-word.py" ? 240_000 : 120_000,
         maxBuffer: maxOutputBytes,
-        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion },
+        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion,
+          EDITORLM_PROCESS_DEADLINE: String((Date.now() + (script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000)) / 1000) },
       });
       const source = changesRegistry ? args[args.indexOf("--source") + 1] : undefined;
+      if (source) await this.schedulePdfInventory(source);
       const record = source ? (await readSourceRegistry(this.projectRoot)).sources[source] : undefined;
       const version = source && record ? await currentSourceVersion(this.projectRoot, source, record) : undefined;
       const refresh = changesRegistry ? await withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot)) : undefined;
@@ -852,6 +860,10 @@ export class ManagedToolService {
   }
 
   private async runQueuedSource(source: string, request: SourceProcessingRequest, operation: SourceOperation, signal: AbortSignal): Promise<void> {
+    if (request.processor === "pdf_inventory") {
+      await this.continuePdfInventory(source, operation, signal);
+      return;
+    }
     const python = privatePythonPath();
     const script = request.processor === "extract" ? "extract-source.py" : "ocr-source.py";
     const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
@@ -866,7 +878,8 @@ export class ManagedToolService {
         cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000, killSignal: "SIGKILL", signal,
         env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion,
-          EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1" },
+          EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1",
+          EDITORLM_PROCESS_DEADLINE: String((Date.now() + (script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000)) / 1000) },
       });
       let stderrTail = "";
       let launchError: NodeJS.ErrnoException | undefined;
@@ -881,6 +894,41 @@ export class ManagedToolService {
         }
       });
     });
+    if (!signal.aborted) await this.continuePdfInventory(source, operation, signal);
+  }
+
+  private async schedulePdfInventory(source: string): Promise<void> {
+    if (!source.toLowerCase().endsWith(".pdf")) return;
+    try {
+      const record = (await readSourceRegistry(this.projectRoot)).sources[source];
+      if (!record || !validPdfInventoryBinding(record)) return;
+      const state = await loadPdfReviewState(this.projectRoot, source);
+      if (!pdfInventoryNeedsContinuation(state.map.pdfInventory) || state.map.pdfInventory.continuationAttempted) return;
+      await this.processingQueue().submit(source, { processor: "pdf_inventory", mode: "ocr", languages: [] });
+    } catch (error) {
+      await writeLocalError(this.projectRoot, { operation: "pdf-inventory-job.py", phase: "inventory_schedule" }, error);
+    }
+  }
+
+  private async continuePdfInventory(source: string, operation?: SourceOperation, signal?: AbortSignal): Promise<void> {
+    if (!source.toLowerCase().endsWith(".pdf")) return;
+    try {
+      const record = (await readSourceRegistry(this.projectRoot)).sources[source];
+      if (!record || !validPdfInventoryBinding(record)) return;
+      const state = await loadPdfReviewState(this.projectRoot, source);
+      if (!pdfInventoryNeedsContinuation(state.map.pdfInventory) || state.map.pdfInventory.continuationAttempted) return;
+      const python = privatePythonPath();
+      await execFileAsync(python, ["-B", path.join(this.projectRoot, ".editorlm/tools/pdf-inventory-job.py"),
+        "--project-root", this.projectRoot, "--source", source], {
+        cwd: this.projectRoot, windowsHide: true, timeout: 90_000, maxBuffer: maxOutputBytes, signal,
+        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion,
+          EDITORLM_PROCESS_DEADLINE: String((Date.now() + 90_000) / 1000),
+          ...(operation ? { EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }) } : {}) },
+      });
+    } catch (error) {
+      // Text was already committed. A failed continuation cannot mark it failed.
+      await writeLocalError(this.projectRoot, { operation: "pdf-inventory-job.py", phase: "inventory_continuation" }, error);
+    }
   }
 
   private async ocrJob(source: string): Promise<{ status?: string; pid?: number; refreshError?: string; errorCode?: string; error?: string } | undefined> {

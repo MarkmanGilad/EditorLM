@@ -10,6 +10,12 @@ accepts only pristine HTML or the exact upstream patch, and updates only the HTM
 checksum. It does not remove checksums or suppress the corruption notification.
 The modified file is an intentional local customization, not an original Microsoft file.
 
+When upstream 2.3.0 removed the HTML checksum, preparation can recover that single
+entry from its original product/HTML backups. The backup must belong to the exact
+same VS Code build, differ from current product metadata only by that missing
+entry, and match the current HTML after removing exactly one recognized RTL block.
+All other file checks still run before preparation writes anything.
+
 Manual Enable/Disable and reapplication after a VS Code update require closing
 **all** VS Code windows and reopening VS Code; reloading one window is insufficient.
 Before uninstalling, run **Copilot RTL: Disable**, close VS Code and reopen it.

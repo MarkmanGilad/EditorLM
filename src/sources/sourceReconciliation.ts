@@ -5,6 +5,7 @@ import * as vscode from "vscode";
 
 import { processWatchedSourceChanges } from "./basicProcessing.js";
 import type { SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
+import { capabilityMessage } from "../ui/capabilityMessages.js";
 
 export interface SourceReconciliationState {
   timer?: ReturnType<typeof setTimeout>;
@@ -87,6 +88,10 @@ export function disposeSourceReconciliation(state: SourceReconciliationState): v
 
 export function reportSourceReconciliationError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
+  if (message.startsWith("medical_source_")) {
+    void vscode.window.showErrorMessage(capabilityMessage(error, "en"));
+    return;
+  }
   void vscode.window.showErrorMessage(`EditorLM could not update the local source registry: ${message}`);
 }
 

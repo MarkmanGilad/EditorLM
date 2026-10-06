@@ -125,7 +125,7 @@ class PdfInventoryTests(unittest.TestCase):
             self.assertFalse(any(i['pageNumber'] == 1 for i in result['images']))
             self.assertEqual(sum(g['reason'] == 'missing_xobject' for g in result['gaps']), 2)
 
-    def test_cyclic_form_is_an_explicit_gap_and_limits_fail_without_source_changes(self):
+    def test_cyclic_form_is_an_explicit_gap_and_limits_return_partial_without_source_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             source = build_fixture(directory)
             writer = PdfWriter(clone_from=source)
@@ -144,8 +144,10 @@ class PdfInventoryTests(unittest.TestCase):
             self.assertEqual(result['pages'][0]['appearanceStatus'], 'not_required')
             self.assertIn('cyclic_form', [g['reason'] for g in result['gaps']])
             with patch('pdf_source.MAX_OPERATIONS', 1):
-                with self.assertRaisesRegex(ValueError, 'operation limit'):
-                    inventory_pdf(source)
+                limited = inventory_pdf(source)
+                self.assertFalse(limited['scanComplete'])
+                self.assertEqual(limited['pages'][0]['appearanceBasis'], 'inventory_incomplete')
+                self.assertIn('inventory_resource_limit', [g['reason'] for g in limited['gaps']])
             with patch('pdf_source.MAX_ATTACHMENT_NODES', 0):
                 limited = inventory_pdf(source)
                 self.assertEqual(limited['attachmentsStatus'], 'unknown')

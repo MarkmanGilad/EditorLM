@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { projectPdfReview, validPdfPageInventory, validPdfAppearanceDecision, type PdfAppearanceDecision } from "../src/shared/pdfReview.js";
+import { projectPdfReview, validPdfPageInventory, validPdfAppearanceDecision, pdfInventoryNeedsContinuation, type PdfAppearanceDecision } from "../src/shared/pdfReview.js";
 
 async function inventory() {
   const result = await promisify(execFile)("python", ["-B", "-c", `import sys,tempfile,json
@@ -13,6 +13,32 @@ with tempfile.TemporaryDirectory() as directory:
  print(json.dumps(inventory_pdf(build_fixture(directory))))`]);
   return JSON.parse(result.stdout);
 }
+
+test("partial scan candidates retain unknown coverage without adding image review or waiving OCR", async () => {
+  const output = await promisify(execFile)("python", ["-B", "-c", `import sys,tempfile,json
+sys.path[:0]=['test','resources/project-shell/tools']
+from pdf_targeted_review_test import fixture
+from pdf_source import inventory_pdf
+with tempfile.TemporaryDirectory() as directory:
+ print(json.dumps(inventory_pdf(fixture(directory,b'q 560 0 0 730 20 30 cm /I Do Q '+b'0 0 m '*20),operation_limit=8)))`]);
+  const value = JSON.parse(output.stdout);
+  assert.equal(validPdfPageInventory(value, value.sourceSha256), true);
+  const row = projectPdfReview(value, new Set([1]), {})[0]!;
+  assert.equal(row.hasReviewItem, false);
+  assert.equal(row.inventoryStatus, "partial");
+  const ocr = { sourceSha256: value.sourceSha256, pages: [{ page: 1, mode: "ocr", ocrReviewReasons: ["low-confidence-rate"] }],
+    queued: new Set(["page-0001"]), corrections: new Map<string, any>() };
+  assert.equal(projectPdfReview(value, new Set([1]), {}, ocr)[0]!.status, "pending");
+  for (const mutate of [
+    (v: any) => v.pages[0].scanPage = true,
+    (v: any) => v.pages[0].scanCandidateEvidence.baseElementId = "foreign",
+    (v: any) => v.images[0].visiblePolygon = [[20, 30], [30, 30], [30, 40], [20, 40]],
+    (v: any) => v.images[0].regionStatus = "unknown",
+  ]) {
+    const invalid = structuredClone(value); mutate(invalid);
+    assert.equal(validPdfPageInventory(invalid, invalid.sourceSha256), false);
+  }
+});
 
 test("PDF scan evidence binds a unique base and all stencil occurrences to the physical page", async () => {
   const result = await promisify(execFile)("python", ["-B", "-c", `import sys,tempfile,json
@@ -99,4 +125,32 @@ test("PDF projection rejects missing, duplicated, foreign or mismatched physical
   assert.throws(() => projectPdfReview(value, new Set(), {}, { ...ocr, sourceSha256: "a".repeat(64) }), /Invalid PDF/);
   assert.throws(() => projectPdfReview(value, new Set(), {}, { ...ocr, queued: new Set(["page-0001", "page-0002"]) }), /Invalid PDF/);
   assert.throws(() => projectPdfReview(value, new Set(), {}, { ...ocr, corrections: new Map([["page-0004", { status: "confirmed" }]]) }), /Invalid PDF/);
+});
+
+test("complete v3 remains readable while v4 unknown pages never certify absence or add agent work", async () => {
+  const value = await inventory();
+  assert.equal(pdfInventoryNeedsContinuation(value), false);
+  assert.equal(pdfInventoryNeedsContinuation({ ...value, gaps: [{ reason: "attachment_scan_time_limit" }] }), true);
+  const legacy = structuredClone(value);
+  legacy.inventoryVersion = 3;
+  delete legacy.scanStatus;
+  for (const page of legacy.pages) { delete page.scanStatus; delete page.operationsSeen; delete page.vectorPresence; }
+  assert.equal(validPdfPageInventory(legacy, legacy.sourceSha256), true);
+  assert.equal(validPdfPageInventory({ ...legacy, scanComplete: false }, legacy.sourceSha256), false);
+  const unknown = structuredClone(value);
+  unknown.scanStatus = "not_started"; unknown.scanComplete = false; unknown.images = [];
+  for (const page of unknown.pages) Object.assign(page, { scanStatus: "not_started", operationsSeen: 0,
+    vectorPaintOperations: 0, textShowingOperations: 0, imageCount: 0, vectorPresence: "unknown",
+    vectorReviewSuggested: false, appearanceRequired: false, appearanceStatus: "not_required", appearanceBasis: "inventory_incomplete" });
+  assert.equal(validPdfPageInventory(unknown, unknown.sourceSha256), true);
+  assert.ok(projectPdfReview(unknown, new Set([1, 2, 3]), {}).every(row => !row.hasReviewItem && row.inventoryStatus === "not_started"));
+  for (const mutate of [
+    (v: any) => v.scanComplete = true,
+    (v: any) => v.pages[0].appearanceBasis = "no_visual_components_detected",
+    (v: any) => v.pages[0].vectorPresence = "absent",
+    (v: any) => v.pages[0].operationsSeen = 1,
+  ]) {
+    const invalid = structuredClone(unknown); mutate(invalid);
+    assert.equal(validPdfPageInventory(invalid, invalid.sourceSha256), false);
+  }
 });

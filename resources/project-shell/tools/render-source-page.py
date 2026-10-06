@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only source viewing. Only the disposable render cache may be changed."""
 import argparse
+import image_rendering
 import contextlib
 import hashlib
 import io
@@ -336,79 +337,13 @@ class Source:
 
 
 def render_region(source, page_number, crop, rotation, edge):
-    from PIL import Image, ImageOps, ImageSequence
-    if source.pdf:
-        import pypdfium2 as pdfium
-        with pdfium.PdfDocument(str(source.path)) as doc:
-            if page_number > len(doc):
-                fail('invalid_page', 'Page is outside this PDF.')
-            with contextlib.closing(doc[page_number - 1]) as page:
-                width, height = page.get_size()
-                if rotation in (90, 270):
-                    width, height = height, width
-                scale = edge / max(width * (crop['right'] - crop['left']), height * (crop['bottom'] - crop['top']))
-                full_w, full_h = math.ceil(width * scale), math.ceil(height * scale)
-                x0, y0 = math.floor(crop['left'] * full_w), math.floor(crop['top'] * full_h)
-                x1, y1 = math.ceil(crop['right'] * full_w), math.ceil(crop['bottom'] * full_h)
-                if (x1 - x0) * (y1 - y0) > BITMAP_PIXELS:
-                    fail('render_bitmap_limit', 'Crop exceeds the working bitmap limit. Request a smaller output.')
-                # render() ceils each crop margin * scale. A quarter-pixel
-                # inward bias prevents floating point overshoot at integers.
-                margins = tuple(max(0, n - 0.25) / scale for n in (x0, full_h-y1, full_w-x1, y0))
-                with contextlib.closing(page.render(scale=scale, rotation=rotation, crop=margins, draw_annots=True)) as bitmap:
-                    image = bitmap.to_pil().convert('RGB')
-                base_w, base_h = width, height
-                unit = 'pdf_canvas_unit'
-                limited = False
-                # Outward rounding is not a meaningful loss of detail and must
-                # not trigger the agent's request for a narrower crop.
-                reduced = max(image.size) > edge + 2
-                if reduced:
-                    factor = edge / max(image.size)
-                    resized = image.resize((max(1, round(image.width*factor)), max(1, round(image.height*factor))), Image.Resampling.LANCZOS)
-                    scale *= factor
-                    image.close()
-                    image = resized
-    else:
-        with Image.open(source.path) as raw:
-            target = 1 if source.image_path else page_number
-            image = None
-            for index, frame in enumerate(ImageSequence.Iterator(raw), 1):
-                if index == target:
-                    # Pillow's decompression-bomb protection bounds decoding;
-                    # the render budget applies to the requested output below.
-                    image = ImageOps.exif_transpose(frame.copy()).convert('RGB')
-                    break
-            if image is None:
-                fail('invalid_page', 'Frame is outside this image.')
-        oriented = image.rotate(-(rotation-source.rotation), expand=True)
-        image.close()
-        image = oriented
-        base_w, base_h = full_w, full_h = image.size
-        x0, y0 = math.floor(crop['left']*full_w), math.floor(crop['top']*full_h)
-        x1, y1 = math.ceil(crop['right']*full_w), math.ceil(crop['bottom']*full_h)
-        crop_w, crop_h = x1-x0, y1-y0
-        scale = min(1, edge / max(crop_w, crop_h))
-        output_size = (max(1, round(crop_w*scale)), max(1, round(crop_h*scale)))
-        if output_size[0] * output_size[1] > BITMAP_PIXELS:
-            image.close()
-            fail('render_bitmap_limit', 'Crop output exceeds the working bitmap limit. Request a smaller output.')
-        region = image.crop((x0, y0, x1, y1))
-        image.close()
-        image = region
-        limited = edge > max(image.size)
-        reduced = scale < 1
-        if reduced:
-            resized = image.resize(output_size, Image.Resampling.LANCZOS)
-            image.close()
-            image = resized
-        unit = 'base_image_pixel'
-    meta = dict(page=page_number, rotation=rotation, crop=crop,
-                effectiveCrop=dict(left=x0/full_w, top=y0/full_h, right=x1/full_w, bottom=y1/full_h),
-                pixelBox=[x0, y0, x1, y1], baseWidth=base_w, baseHeight=base_h,
-                width=image.width, height=image.height, scale=scale, scaleUnit=unit,
-                requestedLongEdgePx=edge, reduced=reduced, reductionReasons=['target_size'] if reduced else [],
-                detailLimited=limited)
+    try:
+        image, meta = image_rendering.render_region(source, page_number, crop, rotation, edge, BITMAP_PIXELS)
+    except image_rendering.ImageRenderError as error:
+        fail({'bitmap_limit': 'render_bitmap_limit', 'decode_failed': 'render_failed',
+              'renderer_missing': 'render_failed'}.get(error.code, error.code),
+             'Source viewing failed: invalid, missing or unsupported local input. Check the source and managed runtime.'
+             if error.code == 'decode_failed' else str(error))
     if getattr(source, 'pptx', False):
         meta.update(unitKind='slide', unitIndex=page_number)
     if (getattr(source, 'docx', False) or getattr(source, 'xlsx', False)) and not source.asset and (not getattr(source, 'retained_review', None) or source.pdf):

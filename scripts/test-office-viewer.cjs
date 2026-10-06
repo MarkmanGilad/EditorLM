@@ -53,7 +53,7 @@ const rel = 'http://schemas.openxmlformats.org/package/2006/relationships';
     res.statusCode = 404; res.end();
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const browser = await puppeteer.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true,
+  const browser = await puppeteer.launch({ executablePath: process.env.EDITORLM_TEST_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true,
     userDataDir: fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'editorlm-office-qa-')),
     args: ['--disable-background-networking', '--no-first-run'] });
   try {

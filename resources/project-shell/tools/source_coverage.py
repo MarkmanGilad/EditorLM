@@ -1,3 +1,4 @@
+from pdf_inventory_contract import valid_pdf_inventory
 from visual_source_contract import DOCX_INVENTORY_VERSION
 """Versioned capability inventory. Pending means unknown, unsupported or failed, never absent."""
 import re
@@ -18,6 +19,7 @@ def coverage_adapter(fmt):
 
 
 def coverage_domain_complete(domain, fmt):
+    if fmt == 'pdf' and domain.get('id') == 'pdf-inventory-incomplete': return False
     if domain.get('status') in ('reviewed', 'not_material'): return True
     return (fmt == 'pdf' and domain.get('id') == 'attachments' and domain.get('domain') == 'attachments'
             and domain.get('status') == 'pending' and domain.get('presence') == 'unknown'
@@ -168,10 +170,10 @@ def extraction_coverage(original, record, location_map):
         appearance = next(d for d in rows if d['id'] == 'appearance')
         appearance['note'] = 'Review detected independent raster images. Page scans use the OCR review reasons; vector drawings are optional visible suggestions.'
         inventory = location_map.get('pdfInventory') or {}
-        if inventory.get('inventoryVersion') == 3 and inventory.get('sourceSha256') == record['sourceSha256']:
+        if valid_pdf_inventory(inventory, record['sourceSha256']):
             required_pages = [page for page in inventory['pages'] if page['appearanceRequired']]
-            appearance.update(presence='present' if required_pages else 'absent', capabilities=['detect'],
-                scanned=True, inventoryLocation='pdfInventory.pages', occurrenceCount=len(required_pages))
+            appearance.update(presence='present' if required_pages else 'absent' if inventory['scanComplete'] else 'unknown', capabilities=['detect'],
+                scanned=inventory['scanComplete'], inventoryLocation='pdfInventory.pages', occurrenceCount=len(required_pages))
             attachments = inventory.get('attachments') or {}
             attachment_scan_complete = attachments.get('coverage') == 'reachable_structural_holders' and attachments.get('scanComplete') is True
             next(d for d in rows if d['id'] == 'attachments').update(
@@ -199,20 +201,26 @@ def extraction_coverage(original, record, location_map):
             if scan_detection_limits:
                 appearance['scanDetectionLimits'] = scan_detection_limits
             reviews = location_map.get('pdfAppearanceReviews') or {}
-            if not required_pages:
+            if not required_pages and inventory['scanComplete']:
                 resolved('appearance', 'No independent raster image review obligations; page-scan classification is not visual verification.', 'absent')
                 appearance['status'] = 'not_material'
-            elif all(reviews.get(page['elementId'], {}).get('status') in ('reviewed', 'not_material') for page in required_pages):
+            elif inventory['scanComplete'] and all(not page.get('reviewNeedsRefresh') and reviews.get(page['elementId'], {}).get('status') in ('reviewed', 'not_material') for page in required_pages):
                 resolved('appearance', 'Explicit same-source whole-page decisions cover the required independent images.')
             suggestions = [{'pageNumber': page['pageNumber'], 'sourceLocation': page['sourceLocation'],
                             'deferred': reviews.get(page['elementId'], {}).get('status') == 'deferred',
                             'note': f"Page {page['pageNumber']}: vector drawing, not reviewed"}
                            for page in inventory['pages'] if page['vectorReviewSuggested']
                            and reviews.get(page['elementId'], {}).get('status') not in ('reviewed', 'not_material')]
-            if suggestions: appearance['reviewSuggestions'] = suggestions
+            if suggestions:
+                appearance.update(reviewSuggestions=suggestions[:20], reviewSuggestionCount=len(suggestions), reviewSuggestionsTruncated=len(suggestions) > 20)
+            technical_reasons = {'inventory_resource_limit', 'inventory_worker_error', 'attachment_scan_time_limit'}
+            if not inventory['scanComplete'] or any(g.get('reason') in technical_reasons for g in inventory['gaps']):
+                rows.append(dict(id='pdf-inventory-incomplete', domain='appearance', status='pending', presence='unknown',
+                    scanned=False, capabilities=['detect'], inventoryLocation='pdfInventory',
+                    note='Technical PDF mapping is incomplete. Usable text remains available; an agent review cannot certify the missing structural scan.'))
             unsupported = [gap for gap in inventory.get('gaps', [])
                            if gap.get('reason') not in ('appearance_requires_visual_review', 'attachment_not_processed')
-                           and gap.get('reason') not in attachment_limits]
+                           and gap.get('reason') not in attachment_limits | technical_reasons]
             if unsupported:
                 rows.append(dict(id='pdf-uninterpreted-content', domain='appearance', status='pending', presence='unknown',
                     scanned=False, capabilities=['detect'], occurrenceCount=len(unsupported), inventoryLocation='pdfInventory.gaps',

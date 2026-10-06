@@ -1,3 +1,4 @@
+import { validPdfInventoryBinding } from "./pdfReview.js";
 /** Shared schema for slide/cell text locations and deduplicated visual bytes. */
 import { validXlsxExtractionMap } from "./xlsxInventory.js";
 const extensions: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/svg+xml": "svg" };
@@ -174,8 +175,8 @@ export function notebookOutputLimits(value?: unknown): typeof defaultNotebookOut
 }
 
 export function visualCoverageComplete(record: Record<string, any>, source = ""): boolean {
-  if (record.format === "pdf" && record.lastProcessed?.pdfInventoryVersion !== 3) return false;
-  if (!["pptx", "notebook", "docx"].includes(record.format) && record.lastProcessed?.pdfInventoryVersion !== 3 && record.lastProcessed?.sourceContainer !== "xlsx" && !source.toLowerCase().endsWith('.xlsx')) return true;
+  if (record.format === "pdf" && (!validPdfInventoryBinding(record) || record.lastProcessed?.visualCoverage?.inventoryScanComplete === false)) return false;
+  if (!["pptx", "notebook", "docx"].includes(record.format) && record.format !== "pdf" && record.lastProcessed?.sourceContainer !== "xlsx" && !source.toLowerCase().endsWith('.xlsx')) return true;
   const p = record.lastProcessed, c = p?.visualCoverage;
   return Boolean(c && c.sourceSha256 === record.sourceSha256 && c.canonicalTextSha256 === p.canonicalTextSha256
     && c.locationMapSha256 === p.locationMapSha256 && /^[0-9a-f]{64}$/.test(c.locationMapSha256 ?? "")

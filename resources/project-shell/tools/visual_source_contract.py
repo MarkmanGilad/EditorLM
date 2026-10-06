@@ -239,9 +239,9 @@ class VisualAssets:
 
 
 def visual_coverage_complete(record, source=''):
-    if record.get('format') == 'pdf' and (type((record.get('lastProcessed') or {}).get('pdfInventoryVersion')) is not int or (record.get('lastProcessed') or {}).get('pdfInventoryVersion') != 3):
+    if record.get('format') == 'pdf' and not valid_pdf_inventory_binding(record):
         return False
-    if record.get("format") not in ("pptx", "notebook", "docx") and (record.get('lastProcessed') or {}).get('pdfInventoryVersion') != 3 and (record.get('lastProcessed') or {}).get('sourceContainer') != 'xlsx' and not source.lower().endswith('.xlsx'):
+    if record.get("format") not in ("pptx", "notebook", "docx") and record.get('format') != 'pdf' and (record.get('lastProcessed') or {}).get('sourceContainer') != 'xlsx' and not source.lower().endswith('.xlsx'):
         return True
     p = record.get("lastProcessed") or {}
     c = p.get("visualCoverage") or {}
@@ -253,3 +253,15 @@ def visual_coverage_complete(record, source=''):
                 and type(c.get("resolvedCount")) is int and c["resolvedCount"] == c["occurrenceCount"]
                 and type(c.get("pendingCount")) is int and c["pendingCount"] == 0
                 and type(c.get("unresolvedCount")) is int and c["unresolvedCount"] == 0)
+
+
+def valid_pdf_inventory_binding(record):
+    p = record.get('lastProcessed') or {}
+    c = p.get('visualCoverage') or {}
+    return (type(p.get('pdfInventoryVersion')) is int and p['pdfInventoryVersion'] in (3, 4)
+        and c.get('sourceSha256') == record.get('sourceSha256')
+        and c.get('canonicalTextSha256') == p.get('canonicalTextSha256')
+        and c.get('locationMapSha256') == p.get('locationMapSha256')
+        and all(type(c.get(k)) is int and c[k] >= 0 for k in ('occurrenceCount', 'resolvedCount', 'pendingCount', 'unresolvedCount'))
+        and c['resolvedCount'] + c['pendingCount'] + c['unresolvedCount'] == c['occurrenceCount']
+        and (p['pdfInventoryVersion'] == 3 or c.get('inventoryScanComplete') is True))

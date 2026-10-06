@@ -28,7 +28,9 @@ export async function acquireRegisteredSourceOperation(root: string, source: str
     const operation = claimSourceOperation(lifecycle(record), expected, domain, owner);
     if (!operation) return undefined;
     if (requestId !== undefined) request!.operationId = operation.operationId;
-    publishDomainState(lifecycle(record), expected, domain, { status: "processing", note: "Local processing is running." });
+    if (domain !== "extraction" || request?.processor !== "pdf_inventory") {
+      publishDomainState(lifecycle(record), expected, domain, { status: "processing", note: "Local processing is running." });
+    }
     await saveSourceRegistry(root, registry, { reconcileProcessing: false });
     return operation;
   });

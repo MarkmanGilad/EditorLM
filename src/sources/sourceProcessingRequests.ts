@@ -10,7 +10,7 @@ export interface SourceProcessingRequest {
   versionId: string;
   sourceSha256: string;
   requestedAt: string;
-  processor?: "ocr" | "extract";
+  processor?: "ocr" | "extract" | "pdf_inventory";
   mode: "ocr" | "agent_vision" | "agent_vision_pages";
   languages: string[];
   pages?: string;
@@ -21,8 +21,8 @@ export type SourceProcessingRequestInput = Pick<SourceProcessingRequest, "proces
 const fields = new Set(["processor", "id", "sourceId", "versionId", "sourceSha256", "requestedAt", "mode", "languages", "pages", "operationId", "notebookLimits"]);
 
 function normalize(input: SourceProcessingRequestInput): SourceProcessingRequestInput {
-  if (input.processor !== undefined && !["ocr", "extract"].includes(input.processor)) throw new Error("Invalid local processor.");
-  if (input.processor === "extract" && (input.mode !== "ocr" || input.pages !== undefined)) throw new Error("Extraction does not accept vision selections.");
+  if (input.processor !== undefined && !["ocr", "extract", "pdf_inventory"].includes(input.processor)) throw new Error("Invalid local processor.");
+  if (["extract", "pdf_inventory"].includes(input.processor ?? "") && (input.mode !== "ocr" || input.pages !== undefined)) throw new Error("Extraction does not accept vision selections.");
   if (input.notebookLimits !== undefined && input.processor !== "extract") throw new Error("Notebook limits require extraction.");
   if (!["ocr", "agent_vision", "agent_vision_pages"].includes(input.mode)) throw new Error("Invalid OCR mode.");
   if (input.mode === "agent_vision_pages") {
@@ -32,7 +32,7 @@ function normalize(input: SourceProcessingRequestInput): SourceProcessingRequest
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end! < start!) throw new Error("Invalid OCR page range.");
     }
   } else if (input.pages !== undefined) throw new Error("A page selection requires agent_vision_pages mode.");
-  return { processor: input.processor ?? "ocr", mode: input.mode, languages: input.processor === "extract" && Array.isArray(input.languages) && input.languages.length === 0 ? [] : validateOcrLanguages(input.languages).sort(), ...(input.pages === undefined ? {} : { pages: input.pages }),
+  return { processor: input.processor ?? "ocr", mode: input.mode, languages: ["extract", "pdf_inventory"].includes(input.processor ?? "") && Array.isArray(input.languages) && input.languages.length === 0 ? [] : validateOcrLanguages(input.languages).sort(), ...(input.pages === undefined ? {} : { pages: input.pages }),
     ...(input.notebookLimits === undefined ? {} : { notebookLimits: notebookOutputLimits(input.notebookLimits) }) };
 }
 
@@ -53,7 +53,7 @@ export function registeredProcessingRequest(record: RegistryRecord): SourceProce
 export function sourceOcrLanguages(record: RegistryRecord | undefined, defaults: unknown): string[] {
   if (record?.ocrLanguageSelection !== undefined) return validateOcrLanguages(record.ocrLanguageSelection);
   const request = record && registeredProcessingRequest(record);
-  if (request && request.sourceId === record!.sourceId && request.processor !== "extract" && request.mode !== "agent_vision") {
+  if (request && request.sourceId === record!.sourceId && !["extract", "pdf_inventory"].includes(request.processor ?? "") && request.mode !== "agent_vision") {
     return validateOcrLanguages(request.languages);
   }
   const prior = record?.lastProcessed?.ocrLanguages ?? record?.ocrPending?.languages;
@@ -76,6 +76,9 @@ export async function enqueueSourceProcessingRequest(root: string, source: strin
     const revision = sourceRevision(record);
     if (await fileSha256(await safeProjectFile(root, source)) !== revision.sourceSha256) throw Object.assign(new Error("Source changed; wait for current registration before extraction."), { code: "source_registration_pending" });
     const previous = registeredProcessingRequest(record);
+    // Inventory maintenance must never replace an explicit extraction/OCR request.
+    if (normalized.processor === "pdf_inventory" && previous) return structuredClone(previous);
+    if (normalized.processor === "pdf_inventory" && record.format !== "pdf") throw new Error("PDF inventory requires a PDF source.");
     if (previous && previous.sourceId === revision.sourceId && previous.versionId === revision.versionId && previous.sourceSha256 === revision.sourceSha256
       && JSON.stringify(normalize(previous)) === JSON.stringify(normalized)) return structuredClone(previous);
     const { canonicalRevision: _, ...binding } = revision;
@@ -84,7 +87,7 @@ export async function enqueueSourceProcessingRequest(root: string, source: strin
       record.ocrLanguageSelection = [...normalized.languages];
     }
     record.extractionRequest = request;
-    if (!record.activeOperations?.extraction) publishDomainState(record, revision, "extraction", { status: "pending", note: "Extraction is queued for local processing." });
+    if (!record.activeOperations?.extraction && normalized.processor !== "pdf_inventory") publishDomainState(record, revision, "extraction", { status: "pending", note: "Extraction is queued for local processing." });
     await saveSourceRegistry(root, registry, { reconcileProcessing: false });
     return structuredClone(request);
   });
@@ -100,7 +103,7 @@ export async function failQueuedProcessingRequest(root: string, source: string, 
     const request = registeredProcessingRequest(record);
     if (request?.id !== expected.id || record.sourceId !== expected.sourceId || record.currentVersion !== expected.versionId) return;
     delete record.extractionRequest;
-    publishDomainState(record, sourceRevision(record), "extraction", { status: "failed", note: note.slice(0, 4000) });
+    if (request.processor !== "pdf_inventory") publishDomainState(record, sourceRevision(record), "extraction", { status: "failed", note: note.slice(0, 4000) });
     await saveSourceRegistry(root, registry, { reconcileProcessing: false });
   });
 }

@@ -24,7 +24,7 @@ const ignoredTopLevelFolders = new Set([
 ]);
 
 const generatedKnowledgeExtensions = new Set([".md", ".markdown"]);
-const reservedRootFiles = new Set(["AGENTS.md", "PROJECT_MAP.md"]);
+const reservedRootFiles = new Set(["AGENTS.md", "PROJECT_MAP.md", ".mcp.json"]);
 
 export function collectSourceInventory(relativePaths: readonly string[], layoutVersion: ProjectLayoutVersion = currentProjectLayoutVersion): SourceInventory {
   const inventory: SourceInventory = {

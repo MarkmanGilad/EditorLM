@@ -9,6 +9,7 @@ export const coverageDomains: Record<string, string[]> = {
 };
 export const coverageAdapter = (format: string) => `${format}:${format === "docx" ? 7 : format === "pdf" ? 5 : ["html", "rtf"].includes(format) ? 4 : format === "csv" ? 2 : 1}`;
 export function coverageDomainComplete(domain: any, format: string): boolean {
+  if (format === "pdf" && domain?.id === "pdf-inventory-incomplete") return false;
   return ["reviewed", "not_material"].includes(domain.status) || format === "pdf" && domain.id === "attachments"
     && domain.domain === "attachments" && domain.status === "pending" && domain.presence === "unknown"
     && domain.occurrenceCount === 0 && domain.completionRequired === false && ["catalog_scan_no_findings", "attachment_scan_limit_no_findings"].includes(domain.inventoryBasis);

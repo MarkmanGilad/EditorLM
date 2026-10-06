@@ -24,6 +24,29 @@ async function fixture() {
   return { root, registry };
 }
 
+test("inventory queue work preserves published extraction on failure and never replaces an OCR request", async () => {
+  const { enqueueSourceProcessingRequest } = await import("../src/sources/sourceProcessingRequests.js");
+  const { root, registry } = await fixture();
+  const source = "sources/a.txt";
+  try {
+    const record = registry.sources[source]!;
+    record.format = "pdf";
+    record.versions[record.currentVersion].domains.extraction = { status: "finished", note: "Published text" };
+    await saveSourceRegistry(root, registry, { reconcileProcessing: false });
+    const queued = await enqueueSourceProcessingRequest(root, source, { processor: "pdf_inventory", mode: "ocr", languages: [] });
+    const operation = await acquireRegisteredSourceOperation(root, source, sourceRevision(asLifecycle(record)), "extraction", owner, queued.id);
+    assert.ok(operation);
+    await finishRegisteredSourceOperation(root, "extraction", operation, "Inventory child failed");
+    const after = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(after.versions[after.currentVersion].domains.extraction.status, "finished");
+    assert.equal(after.extractionRequest, undefined);
+    const explicit = await enqueueSourceProcessingRequest(root, source, { processor: "ocr", mode: "ocr", languages: ["eng"] });
+    const maintenance = await enqueueSourceProcessingRequest(root, source, { processor: "pdf_inventory", mode: "ocr", languages: [] });
+    assert.equal(maintenance.id, explicit.id);
+    assert.deepEqual(maintenance.languages, ["eng"]);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("concurrent windows share the three-operation project limit and the fourth acquisition leaves no owner", async () => {
   const { root, registry } = await fixture();
   try {
