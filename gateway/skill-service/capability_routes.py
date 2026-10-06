@@ -36,7 +36,7 @@ class RequestedRelease(ReleaseReference):
 class ResolveRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     releases: list[RequestedRelease] = Field(min_length=1, max_length=100)
-    os: Literal["win32", "darwin"]
+    os: Literal["win32", "darwin", "linux"]
     arch: Literal["x64", "arm64"]
 
 
@@ -85,7 +85,7 @@ async def validate(authorization: str | None, client_version: str | None, reques
 @router.get("/catalog")
 async def catalog(response: Response,
                   category: Literal["core", "provider", "expertise", "ocr-language"] | None = None,
-                  os: Literal["win32", "darwin"] | None = None,
+                  os: Literal["win32", "darwin", "linux"] | None = None,
                   arch: Literal["x64", "arm64"] | None = None,
                   locale: str | None = Query(default=None, max_length=64, pattern=r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$"),
                   authorization: str | None = Header(default=None),
@@ -139,7 +139,7 @@ async def download_asset(identity: str, release_version: str, asset_name: str,
         raise HTTPException(403, "capability_asset_not_authorized")
     rows = await rpc(token, "list_capability_releases", {})
     try:
-        entries = catalog_response(rows)["entries"]
+        entries = catalog_response(rows, include_linux=True)["entries"]
         entry = next(item for item in entries if item["id"] == identity and item["version"] == release_version)
         payload = json.loads(base64.b64decode(entry["envelope"]["payloadBase64"]))
         asset = next(item for item in payload["assets"] if item["path"] == asset_name)

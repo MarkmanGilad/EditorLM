@@ -17,7 +17,8 @@ CATEGORIES = {"core", "provider", "expertise", "ocr-language"}
 
 
 def catalog_response(rows: object, *, category: str | None = None,
-                     os: str | None = None, arch: str | None = None) -> dict:
+                     os: str | None = None, arch: str | None = None,
+                     include_linux: bool = False) -> dict:
     """Fail the whole response on corrupt data; never disguise an outage as no packages."""
     try:
         if not isinstance(rows, list) or len(rows) > 1000:
@@ -62,8 +63,15 @@ def catalog_response(rows: object, *, category: str | None = None,
             if not isinstance(targets, list) or not targets or len(targets) > 4:
                 raise ValueError()
             for target in targets:
-                if not isinstance(target, dict) or target.get("os") not in {"win32", "darwin"} or target.get("arch") not in {"x64", "arm64"}:
+                if not isinstance(target, dict) or target.get("os") not in {"win32", "darwin", "linux"} or target.get("arch") not in {"x64", "arm64"}:
                     raise ValueError()
+            linux = any(target["os"] == "linux" for target in targets)
+            if linux and not all(target["os"] == "linux" for target in targets):
+                raise ValueError()
+            # Validate first, then protect legacy clients that verify every
+            # envelope and do not understand Linux, even for other platforms.
+            if linux and os != "linux" and not include_linux:
+                continue
             if category is not None and category != row["category"]:
                 continue
             if not any((os is None or target["os"] == os) and (arch is None or target["arch"] == arch) for target in targets):

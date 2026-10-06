@@ -27,7 +27,7 @@ def asset_path(value: str) -> str:
 
 
 def resolve_releases(rows: object, requested: list[dict], client_version: str, os: str, arch: str) -> dict:
-    entries = catalog_response(rows)["entries"]
+    entries = catalog_response(rows, include_linux=os == "linux")["entries"]
     catalog = {(entry["id"], entry["version"]): entry for entry in entries}
     decoded = {key: json.loads(base64.b64decode(entry["envelope"]["payloadBase64"])) for key, entry in catalog.items()}
     selected, visiting, complete, result = {}, set(), set(), []
