@@ -879,7 +879,15 @@ async function main() {
     const csrf = html.match(/name="csrf" value="([^"]+)"/)[1];
     const confirmed = await form('/auth/connect/confirm', both, { csrf });
     assert.equal(confirmed.status, 303);
-    const native = new URL(confirmed.headers.get('location'));
+    const handoff = new URL(confirmed.headers.get('location'), origin);
+    assert.equal(handoff.pathname, '/auth/connect/complete');
+    const handoffPage = await page(handoff.pathname, both);
+    assert.equal(handoffPage.status, 200);
+    assert.ok((await handoffPage.text()).includes('Close this tab'));
+    const native = new URL(decodeURIComponent(handoff.hash.slice(1)));
+    assert.equal(native.protocol, 'vscode:');
+    assert.equal(native.hostname, 'editorlm.editorlm');
+    assert.equal(native.pathname, '/auth-callback');
     assert.equal(native.searchParams.get('windowId'), '7');
     const exchangeBody = { state, code: native.searchParams.get('code'), verifier: proof.verifier };
     assert.equal((await post('/api/desktop/redeem', { ...exchangeBody, verifier: pkce().verifier })).status, 410);
