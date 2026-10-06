@@ -1497,6 +1497,133 @@ test("source approval changes do not gate automatic index publication", async ()
 });
 
 
+class MaintenanceTestClock {
+  private time = 0;
+  private readonly timers = new Map<() => void, number>();
+  now(): number { return this.time; }
+  schedule(callback: () => void, delayMs: number): () => void {
+    this.timers.set(callback, this.time + delayMs);
+    return () => { this.timers.delete(callback); };
+  }
+  tick(ms: number): void {
+    this.time += ms;
+    for (const [callback, due] of this.timers) {
+      if (due <= this.time) { this.timers.delete(callback); callback(); }
+    }
+  }
+}
+
+test("rate-limited maintenance resumes automatically, pauses other sources and reuses paid batches and request IDs", async () => {
+  const root = await createProject(), source = "sources/alpha.md";
+  const bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  const clock = new MaintenanceTestClock();
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+    (selected, enabled) => service.maintainSourceEmbedding(selected, enabled), undefined, clock);
+  try {
+    await updateRegisteredSource(root, source, Array.from({ length: 45 }, (_, i) =>
+      `Alpha paragraph ${i}: ${"local evidence ".repeat(100)}`).join("\n\n"));
+    const normal = bridge.embed.bind(bridge);
+    let attempts = 0, rejected: Parameters<EmbeddingBridge["embed"]>[1] | undefined;
+    bridge.embed = async (root, request) => {
+      if (++attempts === 2) {
+        rejected = request;
+        throw new EmbeddingBridgeError("rate_limit_exceeded", "Rate limit");
+      }
+      return normal(root, request);
+    };
+    await coordinator.wake();
+    assert.equal(attempts, 2);
+    assert.equal(bridge.calls.length, 1);
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.versions[record.currentVersion].domains.embedding.status, "pending");
+    assert.match(record.versions[record.currentVersion].domains.embedding.note, /rate_limit_exceeded/);
+    assert.equal(record.activeOperations, undefined, "No operation lock is held during the cooldown");
+    await Promise.all([coordinator.wake(), coordinator.wake(true), coordinator.wake()]);
+    clock.tick(64_999);
+    await coordinator.wake();
+    assert.equal(attempts, 2, "Publication/account events must not bypass the account cooldown");
+    clock.tick(1);
+    await coordinator.wake(); // Drain the timer-triggered run, too.
+    assert.equal((await service.embeddingStatus()).indexedSources, 2);
+    assert.equal(bridge.calls[1]!.requestId, rejected!.requestId);
+    assert.deepEqual(bridge.calls[1]!.chunks, rejected!.chunks);
+    assert.equal(bridge.calls.filter(call => call.requestId === bridge.calls[0]!.requestId).length, 1);
+    const inputs = bridge.calls.flatMap(call => call.chunks);
+    assert.equal(inputs.length, new Set(inputs).size, "Previously paid inputs must not be sent again");
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("repeated rate rejections back off and shutdown cancels the scheduled retry", async () => {
+  const root = await createProject(), bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  const clock = new MaintenanceTestClock();
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+    (source, enabled) => service.maintainSourceEmbedding(source, enabled), undefined, clock);
+  try {
+    let attempts = 0;
+    bridge.embed = async () => { attempts++; throw new EmbeddingBridgeError("rate_limit_exceeded", "Rate limit"); };
+    await coordinator.wake();
+    assert.equal(attempts, 1);
+    for (const delay of [65_000, 130_000, 260_000, 300_000]) {
+      const before: number = attempts;
+      clock.tick(delay - 1); await coordinator.wake();
+      assert.equal(attempts, before);
+      clock.tick(1); await coordinator.wake();
+      assert.equal(attempts, before + 1);
+    }
+    coordinator.dispose();
+    clock.tick(300_000); await coordinator.wake(true);
+    assert.equal(attempts, 5);
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("cooldown resumes against the current source and current consent", async () => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  let enabled = true, attempts = 0;
+  const clock = new MaintenanceTestClock();
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => enabled,
+    (source, allowed) => service.maintainSourceEmbedding(source, allowed), undefined, clock);
+  try {
+    const normal = bridge.embed.bind(bridge);
+    bridge.embed = async (root, request) => {
+      if (++attempts === 1) throw new EmbeddingBridgeError("rate_limit_exceeded", "Rate limit");
+      return normal(root, request);
+    };
+    await coordinator.wake();
+    await updateRegisteredSource(root, source, "Alpha corrected evidence after the cooldown started.");
+    enabled = false;
+    clock.tick(65_000); await coordinator.wake();
+    assert.equal(attempts, 1);
+    enabled = true;
+    await coordinator.wake(true);
+    assert.equal((await service.embeddingStatus()).indexedSources, 2);
+    assert.deepEqual(bridge.calls[0]!.chunks, ["Alpha corrected evidence after the cooldown started."]);
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("other gateway failures retain their code without automatic retries or raw private error text", async () => {
+  const root = await createProject(), bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  const clock = new MaintenanceTestClock();
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+    (source, enabled) => service.maintainSourceEmbedding(source, enabled), undefined, clock);
+  try {
+    let attempts = 0;
+    bridge.embed = async () => { attempts++; throw new EmbeddingBridgeError("embedding_unavailable", "private document content"); };
+    await coordinator.wake();
+    assert.equal(attempts, 2);
+    clock.tick(300_000); await coordinator.wake(true);
+    assert.equal(attempts, 2);
+    for (const record of Object.values((await readSourceRegistry(root)).sources)) {
+      const domain = record.versions[record.currentVersion].domains.embedding;
+      assert.equal(domain.status, "failed");
+      assert.match(domain.note, /embedding_unavailable/);
+      assert.doesNotMatch(domain.note, /private document/);
+    }
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("publication events coalesce maintenance attempts and account changes resume a budget wait", async () => {
   const { SourceEmbeddingMaintenance } = await import("../src/embedding/sourceEmbeddingMaintenance.js");
   const root = await createProject(), source = "sources/alpha.md";

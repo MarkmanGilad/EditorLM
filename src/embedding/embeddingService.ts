@@ -41,12 +41,20 @@ export class EmbeddingBridgeError extends Error {
 
 function embeddingFailureState(error: unknown): { status: "pending" | "failed"; note: string } {
   const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
-  const note = code === "allowance_exhausted" ? "Waiting for budget."
+  const diagnostic = /^[a-z][a-z0-9_]{0,79}$/.test(code) ? ` (${code})` : "";
+  const note = code === "rate_limit_exceeded" ? "Waiting for the embedding request rate limit; automatic maintenance will retry (rate_limit_exceeded)."
+    : code === "allowance_exhausted" ? "Waiting for budget."
     : code === "entitlement_required" ? "Waiting for an active EditorLM plan. Open My Account to request an extension."
     : ["account_snapshot_required", "account_inactive", "usage_consent_required", "authentication_required"].includes(code) ? "Waiting for a valid signed-in account and usage consent."
     : ["quote_expired", "requote_required", "maintenance_paused", "scope_mapping_required"].includes(code) ? "Waiting for current source reconciliation."
-    : "Embedding failed; inspect the existing request before retrying.";
+    : `Embedding failed${diagnostic}; inspect the existing request before retrying.`;
   return { status: note.startsWith("Waiting") ? "pending" : "failed", note };
+}
+
+export interface EmbeddingMaintenanceResult {
+  status: "skipped" | "pending" | "finished" | "failed";
+  reason?: string;
+  retryAfterMs?: number;
 }
 
 export interface EmbeddingEstimate {
@@ -338,7 +346,7 @@ export class EditorLmEmbeddingService {
   }
 
   /** Automatic whole-source maintenance, gated by installation consent in the caller. */
-  async maintainSourceEmbedding(source: string, canContinue: () => Promise<boolean> = async () => true): Promise<{ status: "skipped" | "pending" | "finished" | "failed"; reason?: string }> {
+  async maintainSourceEmbedding(source: string, canContinue: () => Promise<boolean> = async () => true): Promise<EmbeddingMaintenanceResult> {
     await assertSourceMigrationReady(this.projectRoot, source);
     if (!await canContinue()) return { status: "skipped" };
     const registry = await readSourceRegistry(this.projectRoot), record = registry.sources[source] as SourceLifecycle | undefined;
@@ -372,7 +380,10 @@ export class EditorLmEmbeddingService {
         publishDomainState(current, revision, "embedding", { status, note: reason });
         await saveSourceRegistry(this.projectRoot, latest, { reconcileProcessing: false });
       });
-      return { status, reason };
+      // Only this explicit gateway rejection is safe to schedule automatically.
+      // Uncertain provider/transport failures retain their existing recovery path.
+      const rateLimited = error instanceof EmbeddingBridgeError && error.code === "rate_limit_exceeded";
+      return { status, reason, ...(rateLimited ? { retryAfterMs: 65_000 } : {}) };
     } finally {
       await finishRegisteredSourceOperation(this.projectRoot, "embedding", operation);
     }

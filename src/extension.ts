@@ -248,7 +248,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const service = new EditorLmEmbeddingService(root, localEmbeddingBridge(context, accountService));
       coordinator = new SourceEmbeddingMaintenance(root, async () => Boolean(vscode.workspace.isTrusted
         && getWorkspaceRoot()?.fsPath === root && await hasUsageConsent() && await readProjectCapabilitiesOptional(root)),
-        (source, enabled) => service.maintainSourceEmbedding(source, enabled));
+        (source, enabled) => service.maintainSourceEmbedding(source, enabled), reportSourceReconciliationError);
       embeddingMaintenance.set(root, coordinator);
     }
     void coordinator.wake(accountChanged).catch(reportSourceReconciliationError);
