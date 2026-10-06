@@ -190,7 +190,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         if current["phase"] == "sent" and website.code_entry:
             return code_page(request, current, title)
         if current["phase"] in {"sending", "verifying"}:
-            return page(title, "הבקשה בטיפול. רענן את הדף בעוד רגע." if he else "Your request is being processed. Reload this page in a moment.",
+            return page(title, "נשלח מייל חדש או שהקוד נבדק. רענן את הדף בעוד רגע והשתמש רק במייל האחרון."
+                        if he else "A new email is being sent or your code is being checked. Reload this page in a moment and use only the latest email.",
                         locale=current["locale"], form='<p><a href="/auth/website">' + ("רענון" if he else "Reload") + '</a> · <a href="/sign-in">' + ("התחלה מחדש" if he else "Start again") + '</a></p>')
         if current["phase"] == "sent":
             return page(title, "אם ניתן לשלוח קישור לכתובת הזו, יישלח אליה דואר. פתח את הקישור באותו דפדפן."
@@ -286,6 +287,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                 raise SignInFault()
             website.callback(request.cookies.get(WEBSITE_COOKIE, ""), query["state"], query["code"])
         except SignInFault as error:
+            if error.code == "sign_in_busy":
+                return RedirectResponse("/auth/website", 303)  # A new email is being sent; use it.
             return website_error(error.code)
         return RedirectResponse("/auth/website", 303)
 

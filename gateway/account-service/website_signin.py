@@ -22,11 +22,24 @@ from trial_identity import TrialFault, normalized_email
 # Email-code entry. One flow allows a few guesses; resend never resets them.
 CODE_ATTEMPTS = 5
 FLOW_SECONDS = 900
-# Auth limits /verify per IP and these calls leave from the service address,
-# so the whole service must stay below the provider's verification quota.
-VERIFY_GLOBAL = (20, 300)
+# Auth limits each endpoint per IP with a token bucket: burst 30, refilled at
+# the configured rate per 5 minutes (supabase/auth apilimiter). Code checks and
+# resends leave from the service address, so they share one bucket per
+# endpoint for all users. A fixed local window admits up to twice its limit
+# around a boundary, so a limit of at most 15 per 300 seconds can never exceed
+# a 30 burst. Keep these at or below that bound.
+PROVIDER_SAFE_LIMIT = 15
+VERIFY_GLOBAL = (12, 300)
 VERIFY_SOURCE = (10, 300)
 VERIFY_EMAIL = (10, 300)
+# Sends (/otp) are shared with every website sign-in. A resend never spends
+# more than RESEND_GLOBAL, and never when recent sends already used
+# RESEND_RESERVE of the window, so sign-ins keep most of the provider bucket.
+RESEND_GLOBAL = (5, 300)
+RESEND_RESERVE = (10, 300)
+# An in-progress resend fences the link and code entry for at most this long;
+# afterwards a resend whose final write was lost counts as finished.
+SENDING_SECONDS = 120
 
 
 class WebsiteSignIn:
@@ -89,12 +102,18 @@ class WebsiteSignIn:
             raise SignInFault()
         return value
 
+    def _phase(self, value):
+        """A resend that outlived its fence finished without its final write."""
+        if value["phase"] == "sending" and self.clock() >= value.get("sending_until", 0):
+            return "sent"
+        return value["phase"]
+
     def view(self, cookie):
         with self.store.transaction() as tx:
             value = self._locked(tx, cookie)
         if value["phase"] == "form":
             self.privacy_document()
-        return {**{key: value[key] for key in ("csrf", "locale", "phase")}, "email": value.get("email", "")}
+        return {"csrf": value["csrf"], "locale": value["locale"], "phase": self._phase(value), "email": value.get("email", "")}
 
     def start(self, cookie, csrf, email, group_code, captcha_token, source):
         self.privacy_document()
@@ -122,6 +141,9 @@ class WebsiteSignIn:
                       tx.allow(self._rate_id("source", source), 20, 60),
                       tx.allow(self._rate_id("human", captcha_token), 1, 600)]
             allowed = all(checks)
+            if allowed and self.code_entry:
+                # Counted so resends can yield to sign-ins; never limits this send.
+                tx.allow(record_id("website-sends"), RESEND_RESERVE[0], RESEND_RESERVE[1])
             if allowed:
                 value.update(phase="sent", email=email, verifier=verifier,
                              group=group_code or value.get("group"))
@@ -149,9 +171,10 @@ class WebsiteSignIn:
             raise SignInFault()
         with self.store.transaction() as tx:
             value = self._locked(tx, cookie)
-            # "sending" exists only with code entry: a resent email's link must
-            # work even if the resend's last write did not land.
-            if value["phase"] not in {"sent", "sending"} or not secrets.compare_digest(value["state"], state):
+            if value["phase"] == "sending" and self._phase(value) == "sending":
+                # A resend is in progress (code entry only); its email is not out yet.
+                raise SignInFault("sign_in_busy")
+            if self._phase(value) != "sent" or not secrets.compare_digest(value["state"], state):
                 raise SignInFault()
             # A scanner or another browser cannot consume the initiating flow.
             value.update(phase="confirm", auth_code=auth_code)
@@ -206,7 +229,7 @@ class WebsiteSignIn:
             value = self._locked(tx, cookie)
             if not valid_cookie(csrf) or not secrets.compare_digest(value["csrf"], csrf):
                 raise SignInFault()
-            if value["phase"] != "sent":
+            if self._phase(value) != "sent":
                 # Completed by the link, already verifying, or resending.
                 raise SignInFault("sign_in_code_unavailable")
             if value.get("code_attempts", 0) >= CODE_ATTEMPTS or value.get("code_closed"):
@@ -258,23 +281,30 @@ class WebsiteSignIn:
         self._human(csrf, captcha_token)
         with self.store.transaction() as tx:
             value = self._locked(tx, cookie)
-        if value["phase"] != "sent" or not secrets.compare_digest(value["csrf"], csrf):
+        if self._phase(value) != "sent" or not secrets.compare_digest(value["csrf"], csrf):
             raise SignInFault()
         policy = self.policy(value["email"])
         if not policy["web_trial_mode"] or not self.site_key:
             raise SignInFault("sign_in_unavailable")
         with self.store.transaction() as tx:
             value = self._locked(tx, cookie)
-            if value["phase"] != "sent" or not secrets.compare_digest(value["csrf"], csrf):
+            if self._phase(value) != "sent" or not secrets.compare_digest(value["csrf"], csrf):
                 raise SignInFault()
-            checks = [tx.allow(record_id("email-global"), 100, 60),
-                      tx.allow(self._rate_id("email", value["email"]), 1, 60),
-                      tx.allow(self._rate_id("source", source), 20, 60),
-                      tx.allow(self._rate_id("human", captcha_token), 1, 600)]
-            allowed = all(checks)
+            # Per-flow limits first; only then spend the shared provider budget.
+            allowed = all([tx.allow(self._rate_id("email", value["email"]), 1, 60),
+                           tx.allow(self._rate_id("source", source), 20, 60),
+                           tx.allow(self._rate_id("human", captcha_token), 1, 600)])
+            if allowed:
+                # An expired window still holds its last count in PostgreSQL.
+                busy, remaining = tx.rate_read(record_id("website-sends"), lock=True)
+                busy = busy if remaining > 0 else 0
+                allowed = (busy < RESEND_RESERVE[0]
+                           and tx.allow(record_id("website-resends"), *RESEND_GLOBAL)
+                           and tx.allow(record_id("website-sends"), *RESEND_RESERVE))
             if allowed:
                 # Fence the link callback and code entry while the new email is sent.
-                value["phase"] = "sending"
+                sending = secrets.token_hex(16)
+                value.update(phase="sending", sending=sending, sending_until=self.clock() + SENDING_SECONDS)
                 tx.put("website_signin", record_id(cookie), value, value["expires"])
         if not allowed:
             raise SignInFault("sign_in_rate_limited")
@@ -292,7 +322,8 @@ class WebsiteSignIn:
                 failure = codes.get(error.code, "sign_in_unavailable")
         with self.store.transaction() as tx:
             current = tx.get("website_signin", record_id(cookie))
-            if current and current["phase"] == "sending":
+            # Only this resend's own fence; a link opened after the fence expired wins.
+            if current and current["phase"] == "sending" and current.get("sending") == sending:
                 current["phase"] = "sent"
                 if failure is None:
                     current["expires"] = self.clock() + FLOW_SECONDS

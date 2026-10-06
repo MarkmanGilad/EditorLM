@@ -282,17 +282,88 @@ class CodeSignInTests(unittest.TestCase):
         self.client = self.new_client()
         self.client.__enter__()
 
-    def test_link_from_a_resend_works_even_if_the_final_write_was_lost(self):
-        self.form()
-        self.send()
+    def fence(self, *, stale):
         record = self.signin_record()
-        record["phase"] = "sending"
+        record.update(phase="sending", sending="lost-resend", sending_until=self.now + (0 if stale else 120))
         with self.store.transaction() as tx:
             tx.put("website_signin", record_id(self.client.cookies.get(WEBSITE_COOKIE)), record, record["expires"])
-        self.assertIn("being processed", self.client.get("/auth/website").text)
+
+    def test_in_progress_resend_fences_link_and_code(self):
+        self.form()
+        self.send()
+        self.fence(stale=False)
+        self.assertIn("A new email is being sent", self.client.get("/auth/website").text)
+        response = self.callback()
+        self.assertEqual((response.status_code, response.headers["location"]), (303, "/auth/website"))
         self.assertEqual(self.code().headers["location"], "/auth/website")
+        self.assertEqual(self.signin_record()["phase"], "sending")
+        self.assertEqual(self.provider.code_checks, [])
+        self.now += 121  # The resend's final write never landed.
         self.assertEqual(self.callback().status_code, 303)
         self.assertEqual(self.post("/auth/website/finish", {"csrf": self.csrf}).status_code, 303)
+
+    def test_lost_resend_write_does_not_strand_the_code(self):
+        self.form()
+        self.send()
+        self.fence(stale=True)
+        self.assertIn('action="/auth/website/code"', self.client.get("/auth/website").text)
+        self.assertEqual(self.code().status_code, 303)
+
+    def test_old_link_opened_during_resend_cannot_strand_the_new_email(self):
+        self.form()
+        self.send()
+        old_state = self.provider.sent[-1][1]
+        self.now += 61
+        opened = []
+        send = self.provider.send_website_email
+
+        def sending(*args, **kwargs):
+            # The user opens the previous email's link while the new one is sent.
+            opened.append(self.client.get("/auth/website-complete", params={
+                "state": old_state, "code": "verified-website-code"}))
+            return send(*args, **kwargs)
+        self.provider.send_website_email = sending
+        self.assertEqual(self.resend().status_code, 303)
+        self.assertEqual(opened[0].headers["location"], "/auth/website")  # Fenced, not consumed.
+        self.assertEqual(self.signin_record()["phase"], "sent")
+        self.assertEqual(self.callback().status_code, 303)  # The new email's link completes.
+        self.assertEqual(self.post("/auth/website/finish", {"csrf": self.csrf}).status_code, 303)
+
+    def open_flows(self, count, prefix):
+        flows = []
+        for index in range(count):
+            client = self.new_client()
+            client.__enter__()
+            self.assertEqual(client.get("/sign-in").status_code, 303)
+            csrf = re.search('name="csrf" value="([^"]+)"', client.get("/auth/website").text)[1]
+            self.assertEqual(self.post("/auth/website/send", {"csrf": csrf, "email": f"{prefix}{index}@example.invalid", "group": "",
+                                       "cf-turnstile-response": secrets.token_urlsafe(64)}, client).status_code, 303)
+            flows.append((client, csrf))
+        return flows
+
+    def resend_flow(self, flow):
+        client, csrf = flow
+        return self.post("/auth/website/resend", {"csrf": csrf, "cf-turnstile-response": secrets.token_urlsafe(64)}, client).status_code
+
+    def test_resend_has_its_own_small_service_budget(self):
+        with patch("website_signin.RESEND_RESERVE", (100, 300)):
+            flows = self.open_flows(6, "resend")
+            self.now += 61
+            self.assertEqual([self.resend_flow(flow) for flow in flows], [303] * 5 + [429])
+        for client, _ in flows:
+            client.__exit__(None, None, None)
+
+    def test_resends_yield_when_link_sign_ins_are_busy(self):
+        flows = self.open_flows(10, "busy")  # Ten link sign-ins in one window; none limited.
+        self.now += 61
+        self.assertEqual(self.resend_flow(flows[0]), 429)
+        flows += self.open_flows(1, "eleventh")  # Sign-ins are never limited by the reserve.
+        self.now += 300
+        quiet = self.open_flows(1, "quiet")
+        self.now += 61
+        self.assertEqual(self.resend_flow(quiet[0]), 303)
+        for client, _ in flows + quiet:
+            client.__exit__(None, None, None)
 
     def test_flow_lasts_fifteen_minutes_from_the_send(self):
         self.form()
@@ -380,6 +451,46 @@ class CodeEntryDisabledTests(CodeSignInTests):
 for _name in [name for name in vars(CodeSignInTests) if name.startswith("test_")]:
     if _name != "test_link_flow_still_completes_with_code_entry_enabled":
         setattr(CodeEntryDisabledTests, _name, None)
+
+
+class ProviderBudgetTests(unittest.TestCase):
+    """Local fixed windows must never exceed Auth's token bucket (burst 30, 30 per 300 s)."""
+
+    def worst_case(self, limit, window):
+        clock = [0.0]
+        store = MemoryStore(lambda: clock[0])
+        tokens, last, rejected = 30.0, 0.0, 0
+
+        def burst(at, count):
+            nonlocal tokens, last, rejected
+            clock[0] = at
+            for _ in range(count):
+                if not store.allow("budget", limit, window):
+                    return
+                tokens = min(30.0, tokens + (at - last) * 30 / 300)
+                last = at
+                if tokens < 1:
+                    rejected += 1
+                else:
+                    tokens -= 1
+        # Adversary: open a window, wait to its last moment, spend the rest,
+        # then spend the whole next window immediately after the boundary.
+        start = 0.0
+        while start < 7200:
+            burst(start, 1)
+            burst(start + window - 0.5, limit)
+            burst(start + window, limit)
+            start += 2 * window
+        return rejected
+
+    def test_service_budgets_stay_inside_the_provider_bucket(self):
+        from website_signin import PROVIDER_SAFE_LIMIT, RESEND_GLOBAL, RESEND_RESERVE, VERIFY_GLOBAL
+        for limit, window in (VERIFY_GLOBAL, RESEND_GLOBAL, RESEND_RESERVE):
+            self.assertLessEqual(limit, PROVIDER_SAFE_LIMIT)
+            self.assertGreaterEqual(window, 300)
+            self.assertEqual(self.worst_case(limit, window), 0)
+        self.assertEqual(self.worst_case(PROVIDER_SAFE_LIMIT, 300), 0)
+        self.assertGreater(self.worst_case(20, 300), 0)  # The previous value could burst past Auth.
 
 
 class ConfigurationTests(unittest.TestCase):
