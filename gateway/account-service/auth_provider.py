@@ -222,6 +222,31 @@ class AuthProvider:
         result = self._request("POST", "/token?grant_type=pkce", body={"auth_code": code, "code_verifier": verifier})
         return self._session(result, expected_email=email)
 
+    def verify_email_code(self, email: str, code: str) -> AuthSession:
+        """Verify the numeric code from the flow's own email; Auth returns a session.
+
+        Auth accepts this code for an email requested with PKCE and checks both
+        signup confirmation and sign-in tokens for type=email.
+        """
+        if not isinstance(email, str) or not 3 <= len(email) <= 254 or not isinstance(code, str) or not re.fullmatch(r"[0-9]{8}", code):
+            raise AuthFault("authentication_code_rejected")
+        try:
+            result = self._request("POST", "/verify", body={"type": "email", "email": email, "token": code})
+        except AuthFault as error:
+            # Only the provider's definite rejection is a wrong or expired code.
+            if error.code == "authentication_rejected":
+                raise AuthFault("authentication_code_rejected") from None
+            raise
+        try:
+            return self._session(result, expected_email=email)
+        except AuthFault:
+            # Do not leave an unused Auth session behind when its check fails.
+            try:
+                self.logout_local(result.get("access_token"))
+            except AuthFault:
+                pass
+            raise
+
     def create_browser_session(self, desktop_access: str) -> AuthSession:
         """Call only after the browser-bound handoff has confirmed the desktop.
 

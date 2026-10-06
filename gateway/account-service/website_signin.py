@@ -19,14 +19,29 @@ from secret_records import opaque_token, record_id
 from trial_identity import TrialFault, normalized_email
 
 
+# Email-code entry. One flow allows a few guesses; resend never resets them.
+CODE_ATTEMPTS = 5
+FLOW_SECONDS = 900
+# Auth limits /verify per IP and these calls leave from the service address,
+# so the whole service must stay below the provider's verification quota.
+VERIFY_GLOBAL = (20, 300)
+VERIFY_SOURCE = (10, 300)
+VERIFY_EMAIL = (10, 300)
+
+
 class WebsiteSignIn:
-    def __init__(self, store, provider, sessions, trials, rate_key, *, site_key=None, legal=None, clock=time.time):
+    def __init__(self, store, provider, sessions, trials, rate_key, *, site_key=None, legal=None, clock=time.time,
+                 code_entry=False, verify_global=VERIFY_GLOBAL):
         if len(rate_key) < 32:
             raise ValueError("sign_in_rate_key_invalid")
         if site_key is not None and not re.fullmatch(r"[A-Za-z0-9_-]{10,100}", site_key):
             raise ValueError("sign_in_human_configuration_invalid")
+        if type(code_entry) is not bool:
+            raise ValueError("sign_in_code_configuration_invalid")
         self.store, self.provider, self.sessions, self.trials = store, provider, sessions, trials
         self.rate_key, self.site_key, self.legal, self.clock = rate_key, site_key, legal or {}, clock
+        # Off until the email templates show a code. The link flow is unchanged either way.
+        self.code_entry, self.verify_global = code_entry, verify_global
 
     def policy(self, email=None):
         try:
@@ -110,6 +125,9 @@ class WebsiteSignIn:
             if allowed:
                 value.update(phase="sent", email=email, verifier=verifier,
                              group=group_code or value.get("group"))
+                if self.code_entry:
+                    # Time spent on the form must not shorten time to use the email.
+                    value["expires"] = self.clock() + FLOW_SECONDS
                 tx.put("website_signin", record_id(cookie), value, value["expires"])
         if not allowed:
             raise SignInFault("sign_in_rate_limited")
@@ -131,7 +149,9 @@ class WebsiteSignIn:
             raise SignInFault()
         with self.store.transaction() as tx:
             value = self._locked(tx, cookie)
-            if value["phase"] != "sent" or not secrets.compare_digest(value["state"], state):
+            # "sending" exists only with code entry: a resent email's link must
+            # work even if the resend's last write did not land.
+            if value["phase"] not in {"sent", "sending"} or not secrets.compare_digest(value["state"], state):
                 raise SignInFault()
             # A scanner or another browser cannot consume the initiating flow.
             value.update(phase="confirm", auth_code=auth_code)
@@ -147,6 +167,10 @@ class WebsiteSignIn:
             tx.put("website_signin", record_id(cookie), value, value["expires"])
         # Consume before network I/O. Never retry an uncertain rotating exchange.
         bootstrap = self.provider.exchange_desktop(code, verifier, value["email"])
+        return self._complete(cookie, value, bootstrap)
+
+    def _complete(self, cookie, value, bootstrap):
+        """Shared by the email link and the email code once Auth returned a session."""
         try:
             browser = self.provider.create_browser_session(bootstrap.access_token)
             if browser.user_id != bootstrap.user_id:
@@ -162,6 +186,119 @@ class WebsiteSignIn:
                    "general": False, "result": None}, self.clock() + 900, account_id=browser.user_id)
             tx.delete("website_signin", record_id(cookie))
         return session_cookie
+
+    def _human(self, csrf, captcha_token):
+        if (not valid_cookie(csrf) or not isinstance(captcha_token, str) or not 1 <= len(captcha_token) <= 2048
+                or re.search(r"[\s\x00-\x1f]", captcha_token)):
+            raise SignInFault("sign_in_human_required")
+
+    def verify_code(self, cookie, csrf, code, source):
+        """Complete the waiting flow with the code from its email, in this same browser."""
+        if not self.code_entry:
+            raise SignInFault("sign_in_unavailable")
+        try:
+            source = str(ipaddress.ip_address(source))
+        except ValueError:
+            raise SignInFault("sign_in_request_invalid") from None
+        if not isinstance(code, str) or not re.fullmatch(r"[0-9]{8}", code):
+            raise SignInFault("sign_in_code_invalid")
+        with self.store.transaction() as tx:
+            value = self._locked(tx, cookie)
+            if not valid_cookie(csrf) or not secrets.compare_digest(value["csrf"], csrf):
+                raise SignInFault()
+            if value["phase"] != "sent":
+                # Completed by the link, already verifying, or resending.
+                raise SignInFault("sign_in_code_unavailable")
+            if value.get("code_attempts", 0) >= CODE_ATTEMPTS or value.get("code_closed"):
+                raise SignInFault("sign_in_code_locked")
+            # Commit increments, including rejections, across replicas. Only a
+            # request that passed its own source and email limits spends the
+            # shared service budget, so one client cannot exhaust it for all.
+            allowed = (tx.allow(self._rate_id("verify-source", source), *VERIFY_SOURCE)
+                       and tx.allow(self._rate_id("verify-email", value["email"]), *VERIFY_EMAIL)
+                       and tx.allow(record_id("verify-global"), *self.verify_global))
+            if allowed:
+                # Count the guess and lock the flow before network I/O.
+                value.update(phase="verifying", code_attempts=value.get("code_attempts", 0) + 1)
+                tx.put("website_signin", record_id(cookie), value, value["expires"])
+        if not allowed:
+            raise SignInFault("sign_in_rate_limited")
+        try:
+            bootstrap = self.provider.verify_email_code(value["email"], code)
+        except AuthFault as error:
+            uncertain = error.code not in {"authentication_code_rejected", "authentication_rate_limited"}
+            limited = error.code == "authentication_rate_limited"
+            with self.store.transaction() as tx:
+                current = tx.get("website_signin", record_id(cookie))
+                if current and current["phase"] == "verifying":
+                    current["phase"] = "sent"
+                    if uncertain:
+                        # Unknown outcome: never resubmit a code in this flow. The
+                        # email link stays usable; Auth alone decides whether it
+                        # is still valid, so a lost success cannot complete twice.
+                        current["code_closed"] = True
+                    elif limited:
+                        current["code_attempts"] = max(0, current["code_attempts"] - 1)
+                    tx.put("website_signin", record_id(cookie), current, current["expires"])
+            if uncertain:
+                raise SignInFault("sign_in_code_uncertain") from None
+            raise SignInFault("sign_in_rate_limited" if limited else "sign_in_code_invalid") from None
+        value.pop("verifier", None)
+        return self._complete(cookie, value, bootstrap)
+
+    def resend(self, cookie, csrf, captcha_token, source):
+        """Send the waiting flow's email again: new human check, same limits, same flow."""
+        if not self.code_entry:
+            raise SignInFault("sign_in_unavailable")
+        self.privacy_document()
+        try:
+            source = str(ipaddress.ip_address(source))
+        except ValueError:
+            raise SignInFault("sign_in_request_invalid") from None
+        self._human(csrf, captcha_token)
+        with self.store.transaction() as tx:
+            value = self._locked(tx, cookie)
+        if value["phase"] != "sent" or not secrets.compare_digest(value["csrf"], csrf):
+            raise SignInFault()
+        policy = self.policy(value["email"])
+        if not policy["web_trial_mode"] or not self.site_key:
+            raise SignInFault("sign_in_unavailable")
+        with self.store.transaction() as tx:
+            value = self._locked(tx, cookie)
+            if value["phase"] != "sent" or not secrets.compare_digest(value["csrf"], csrf):
+                raise SignInFault()
+            checks = [tx.allow(record_id("email-global"), 100, 60),
+                      tx.allow(self._rate_id("email", value["email"]), 1, 60),
+                      tx.allow(self._rate_id("source", source), 20, 60),
+                      tx.allow(self._rate_id("human", captcha_token), 1, 600)]
+            allowed = all(checks)
+            if allowed:
+                # Fence the link callback and code entry while the new email is sent.
+                value["phase"] = "sending"
+                tx.put("website_signin", record_id(cookie), value, value["expires"])
+        if not allowed:
+            raise SignInFault("sign_in_rate_limited")
+        # Same state and PKCE challenge: the new link completes this flow, and
+        # Auth replaces the previous email's token when it sends a new one.
+        failure = None
+        try:
+            self.provider.send_website_email(value["email"], value["state"], pkce_challenge(value["verifier"]),
+                                             captcha_token, create_user=policy["create_user"], send_allowed=policy["send_allowed"])
+        except AuthFault as error:
+            codes = {"authentication_human_required": "sign_in_human_required",
+                     "authentication_human_unavailable": "sign_in_unavailable",
+                     "authentication_rate_limited": "sign_in_rate_limited"}
+            if error.code != "authentication_rejected":
+                failure = codes.get(error.code, "sign_in_unavailable")
+        with self.store.transaction() as tx:
+            current = tx.get("website_signin", record_id(cookie))
+            if current and current["phase"] == "sending":
+                current["phase"] = "sent"
+                if failure is None:
+                    current["expires"] = self.clock() + FLOW_SECONDS
+                tx.put("website_signin", record_id(cookie), current, current["expires"])
+        if failure:
+            raise SignInFault(failure)
 
     def start_plan_change(self, session_cookie, csrf, group_code):
         context = self.sessions.read(session_cookie)

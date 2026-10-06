@@ -1,0 +1,454 @@
+"""Email-code sign-in beside the unchanged email link."""
+import re
+import secrets
+import threading
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+from auth_provider import AuthFault, AuthProvider, AuthSession
+from browser_routes import SESSION_COOKIE
+from email_signin import EmailSignIn
+from secret_records import record_id
+from test_auth import MemoryStore
+from test_browser import USER
+from test_website_signin import LEGAL, Trials, WebsiteProvider, WebsiteTests
+from website_configuration import website_configuration
+from website_routes import WEBSITE_COOKIE
+from website_signin import WebsiteSignIn
+from web_app import create_app
+
+CODE = "00123456"  # Leading zeros must survive as a string.
+
+
+class CodeProvider(WebsiteProvider):
+    def __init__(self):
+        super().__init__()
+        self.code_checks, self.code_failure, self.code_delay = [], None, 0
+
+    def verify_email_code(self, email, code):
+        self.code_checks.append((email, code))
+        if self.code_delay:
+            time.sleep(self.code_delay)
+        if self.code_failure:
+            raise AuthFault(self.code_failure)
+        if code != CODE:
+            raise AuthFault("authentication_code_rejected")
+        return AuthSession("bootstrap-access", "bootstrap-refresh", 3600, USER)
+
+
+class CodeSignInTests(unittest.TestCase):
+    form, send, complete = WebsiteTests.form, WebsiteTests.send, WebsiteTests.complete
+
+    def setUp(self, code_entry=True, **options):
+        self.now = 100000.0
+        self.origin = "https://app.editorlm.com"
+        self.store, self.provider, self.trials = MemoryStore(lambda: self.now), CodeProvider(), Trials()
+        self.policy = {"web_trial_mode": True, "send_allowed": True, "create_user": True, "registration_open": True}
+        self.patch = patch.object(WebsiteSignIn, "policy", side_effect=lambda email=None: self.policy)
+        self.patch.start()
+        self.flow = EmailSignIn(self.store, self.provider, secrets.token_bytes(32), clock=lambda: self.now)
+        self.options = {"site_key": "0xValidSiteKey", "legal": LEGAL, "code_entry": code_entry, **options}
+        self.client = self.new_client()
+        self.client.__enter__()
+
+    def new_client(self, ip="203.0.113.9"):
+        return TestClient(create_app(self.flow, self.origin, trials=self.trials, website_options=dict(self.options)),
+                          base_url=self.origin, follow_redirects=False, client=(ip, 34567))
+
+    def tearDown(self):
+        self.client.__exit__(None, None, None)
+        self.patch.stop()
+
+    def post(self, path, data, client=None):
+        return (client or self.client).post(path, headers={"origin": self.origin}, data=data)
+
+    def code(self, value=CODE, client=None, csrf=None):
+        return self.post("/auth/website/code", {"csrf": csrf or self.csrf, "code": value}, client)
+
+    def resend(self, token=None):
+        return self.post("/auth/website/resend", {"csrf": self.csrf, "cf-turnstile-response": token or secrets.token_urlsafe(64)})
+
+    def signin_record(self):
+        return self.store.get("website_signin", record_id(self.client.cookies.get(WEBSITE_COOKIE)))
+
+    def callback(self, client=None):
+        return (client or self.client).get("/auth/website-complete", params={
+            "state": self.provider.sent[-1][1], "code": "verified-website-code"})
+
+    # --- the existing link flow is not harmed -----------------------------
+
+    def test_link_flow_still_completes_with_code_entry_enabled(self):
+        self.form()
+        finished = self.complete()
+        self.assertEqual(finished.status_code, 303)
+        self.assertEqual(finished.headers["location"], "/register/trial")
+        self.assertEqual(self.provider.exchanges, 1)
+        self.assertEqual(self.provider.code_checks, [])
+        self.assertEqual(self.provider.logouts, ["bootstrap-access"])
+        self.assertTrue(self.client.cookies.get(SESSION_COOKIE))
+
+    def test_waiting_page_offers_code_and_link_and_keeps_secrets_out(self):
+        self.form()
+        self.assertEqual(self.send().status_code, 303)
+        page = self.client.get("/auth/website")
+        self.assertIn('action="/auth/website/code"', page.text)
+        self.assertIn('inputmode="numeric"', page.text)
+        self.assertIn('autocomplete="one-time-code"', page.text)
+        self.assertIn('action="/auth/website/resend"', page.text)
+        self.assertIn("open the link in this same browser", page.text)
+        self.assertIn("https://challenges.cloudflare.com", page.headers["content-security-policy"])
+        self.assertNotIn(self.provider.sent[-1][1], page.text)  # The link state never appears.
+
+    def test_waiting_page_does_not_reveal_whether_an_email_was_sent(self):
+        mask = lambda text: re.sub('name="csrf" value="[^"]+"', "", text)
+        self.form()
+        self.policy["send_allowed"] = False
+        self.assertEqual(self.send().status_code, 303)
+        self.assertEqual(self.provider.sent, [])
+        denied = mask(self.client.get("/auth/website").text)
+        self.now += 61
+        self.policy.update(send_allowed=True)
+        self.form()
+        self.send()
+        self.assertEqual(mask(self.client.get("/auth/website").text), denied)
+
+    # --- code entry --------------------------------------------------------
+
+    def test_code_completes_existing_session_path_and_consumes_the_link(self):
+        self.client.cookies.set(SESSION_COOKIE, "old-browser-cookie", domain="app.editorlm.com", path="/")
+        self.form()
+        self.assertEqual(self.send().status_code, 303)
+        response = self.code()
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/register/trial")
+        self.assertEqual(self.provider.code_checks, [("owner@example.invalid", CODE)])
+        self.assertEqual(self.provider.exchanges, 0)
+        self.assertEqual(self.provider.logouts, ["bootstrap-access"])
+        self.assertNotEqual(self.client.cookies.get(SESSION_COOKIE), "old-browser-cookie")
+        self.assertIsNone(self.client.cookies.get(WEBSITE_COOKIE))
+        self.assertIn("500,000", self.client.get("/register/trial").text)
+        for secret in ("bootstrap-access", "browser-access", "browser-refresh", CODE):
+            self.assertNotIn(secret, response.text + str(response.headers))
+        self.assertEqual(self.callback().status_code, 410)
+        self.assertEqual(self.code().status_code, 410)
+        self.assertEqual(len(self.provider.code_checks), 1)
+
+    def test_link_first_then_code_shows_link_confirmation_without_verifying(self):
+        self.form()
+        self.send()
+        self.assertEqual(self.callback().status_code, 303)
+        response = self.code()
+        self.assertEqual((response.status_code, response.headers["location"]), (303, "/auth/website"))
+        self.assertIn("Confirm sign-in to: owner@example.invalid", self.client.get("/auth/website").text)
+        self.assertEqual(self.provider.code_checks, [])
+        self.assertEqual(self.post("/auth/website/finish", {"csrf": self.csrf}).status_code, 303)
+        self.assertEqual(self.provider.exchanges, 1)
+
+    def test_malformed_codes_never_reach_auth(self):
+        self.form()
+        self.send()
+        for value in ("1234567", "123456789", "12a45678", "１２３４５６７８", ""):
+            response = self.code(value)
+            self.assertEqual(response.headers["location"], "/auth/website?notice=code_invalid", value)
+        self.assertEqual(self.provider.code_checks, [])
+        self.assertEqual(self.code(" " + CODE + " ").status_code, 303)  # Pasted spaces are trimmed.
+
+    def test_five_wrong_codes_lock_the_flow_and_resend_does_not_reset(self):
+        self.form()
+        self.send()
+        for _ in range(5):
+            response = self.code("99999999")
+            self.assertEqual(response.headers["location"], "/auth/website?notice=code_invalid")
+        self.assertIn("The code is incorrect", self.client.get(response.headers["location"]).text)
+        response = self.code()
+        self.assertEqual(response.headers["location"], "/auth/website?notice=code_locked")
+        self.assertIn("Too many incorrect codes", self.client.get(response.headers["location"]).text)
+        self.assertEqual(len(self.provider.code_checks), 5)
+        self.now += 61
+        self.assertEqual(self.resend().status_code, 303)
+        self.assertEqual(self.code().headers["location"], "/auth/website?notice=code_locked")
+        self.assertEqual(len(self.provider.code_checks), 5)
+        # The link in the email still works after locked code entry.
+        self.assertEqual(self.callback().status_code, 303)
+        self.assertEqual(self.post("/auth/website/finish", {"csrf": self.csrf}).status_code, 303)
+
+    def test_other_browser_and_wrong_csrf_cannot_use_the_code(self):
+        self.form()
+        self.send()
+        with self.new_client() as other:
+            self.assertEqual(self.code(client=other).status_code, 410)
+        self.assertEqual(self.code(csrf=secrets.token_urlsafe(32)).status_code, 410)
+        self.assertEqual(self.client.post("/auth/website/code", data={"csrf": self.csrf, "code": CODE}).status_code, 403)
+        self.assertEqual(self.provider.code_checks, [])
+        self.assertEqual(self.code().status_code, 303)
+
+    def test_uncertain_verification_closes_code_entry_but_keeps_the_link(self):
+        self.client.cookies.set(SESSION_COOKIE, "old-browser-cookie", domain="app.editorlm.com", path="/")
+        self.form()
+        self.send()
+        self.provider.code_failure = "authentication_unavailable"
+        response = self.code()
+        self.assertEqual(response.headers["location"], "/auth/website?notice=code_uncertain")
+        self.assertIn("could not be checked right now", self.client.get(response.headers["location"]).text)
+        self.assertEqual(self.client.cookies.get(SESSION_COOKIE), "old-browser-cookie")
+        self.provider.code_failure = None
+        self.assertEqual(self.code().headers["location"], "/auth/website?notice=code_locked")
+        self.assertEqual(len(self.provider.code_checks), 1)  # The code is never resubmitted.
+        self.assertEqual(self.callback().status_code, 303)  # Auth alone judges the link.
+        self.assertEqual(self.post("/auth/website/finish", {"csrf": self.csrf}).status_code, 303)
+        self.assertEqual(self.provider.exchanges, 1)
+
+    def test_provider_rate_limit_does_not_consume_a_guess(self):
+        self.form()
+        self.send()
+        self.provider.code_failure = "authentication_rate_limited"
+        response = self.code("99999999")
+        self.assertEqual(response.headers["location"], "/auth/website?notice=rate_limited")
+        self.assertIn("open the link in the email", self.client.get(response.headers["location"]).text)
+        self.assertEqual(self.signin_record()["code_attempts"], 0)
+        self.assertEqual(self.signin_record()["phase"], "sent")
+        self.provider.code_failure = None
+        self.assertEqual(self.code().status_code, 303)
+
+    def test_parallel_submissions_verify_once(self):
+        self.form()
+        self.send()
+        self.provider.code_delay = 0.2
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda _: self.code().status_code, range(2)))
+        self.assertEqual(len(self.provider.code_checks), 1)
+        self.assertEqual(sorted(results), [303, 303])
+        self.assertEqual(self.provider.issued, 1)
+
+    def test_service_wide_verify_budget_protects_the_shared_provider_quota(self):
+        self.tearDown()
+        self.setUp(verify_global=(3, 300))
+        for index in range(4):
+            self.form()
+            self.send(email=f"person{index}@example.invalid")
+            expected = "code_invalid" if index < 3 else "rate_limited"
+            self.assertEqual(self.code("99999999").headers["location"], "/auth/website?notice=" + expected)
+        self.assertEqual(len(self.provider.code_checks), 3)
+        self.assertEqual(self.signin_record().get("code_attempts", 0), 0)  # A local wait is not a guess.
+        self.now += 301
+        self.assertEqual(self.code().status_code, 303)
+
+    def test_per_email_limit_spans_new_flows(self):
+        for _ in range(2):
+            self.form()
+            self.send()
+            for _ in range(5):
+                self.assertEqual(self.code("99999999").status_code, 303)
+            self.now += 61  # One email per minute per address.
+        self.form()
+        self.send()
+        self.assertEqual(self.code().headers["location"], "/auth/website?notice=rate_limited")  # A new flow cannot reset guessing.
+        self.assertEqual(len(self.provider.code_checks), 10)
+
+    def test_per_source_limit_spans_addresses(self):
+        for index in range(3):
+            self.form()
+            self.send(email=f"person{index}@example.invalid")
+            for _ in range(4 if index < 2 else 2):
+                self.code("99999999")
+        self.assertEqual(len(self.provider.code_checks), 10)
+        self.assertEqual(self.code().headers["location"], "/auth/website?notice=rate_limited")
+
+    def test_requests_rejected_by_own_limits_do_not_spend_the_service_budget(self):
+        self.tearDown()
+        self.setUp(verify_global=(12, 300))
+        for _ in range(2):
+            self.form()
+            self.send()
+            for _ in range(5):
+                self.code("99999999")
+            self.now += 61
+        self.form()
+        self.send()
+        for _ in range(20):  # Rejected by the per-email limit; never locks, never spends.
+            self.assertEqual(self.code().headers["location"], "/auth/website?notice=rate_limited")
+        with self.new_client(ip="198.51.100.7") as other:
+            self.client.__exit__(None, None, None)
+            self.client = other
+            self.form()
+            self.send(email="someone-else@example.invalid")
+            self.assertEqual(self.code().status_code, 303)
+            self.assertEqual(self.client.cookies.get(WEBSITE_COOKIE), None)
+        self.client = self.new_client()
+        self.client.__enter__()
+
+    def test_link_from_a_resend_works_even_if_the_final_write_was_lost(self):
+        self.form()
+        self.send()
+        record = self.signin_record()
+        record["phase"] = "sending"
+        with self.store.transaction() as tx:
+            tx.put("website_signin", record_id(self.client.cookies.get(WEBSITE_COOKIE)), record, record["expires"])
+        self.assertIn("being processed", self.client.get("/auth/website").text)
+        self.assertEqual(self.code().headers["location"], "/auth/website")
+        self.assertEqual(self.callback().status_code, 303)
+        self.assertEqual(self.post("/auth/website/finish", {"csrf": self.csrf}).status_code, 303)
+
+    def test_flow_lasts_fifteen_minutes_from_the_send(self):
+        self.form()
+        self.now += 800
+        self.send()
+        self.assertEqual(self.client.cookies.get(WEBSITE_COOKIE) is not None, True)
+        self.now += 800
+        self.assertEqual(self.code().status_code, 303)
+        self.form()
+        self.now += 61
+        self.send(email="late@example.invalid")
+        self.now += 901
+        self.assertEqual(self.code().status_code, 410)
+        self.assertEqual(len(self.provider.code_checks), 1)
+
+    # --- resend --------------------------------------------------------------
+
+    def test_resend_keeps_the_flow_and_needs_a_fresh_human_check_and_limits(self):
+        self.form()
+        token = secrets.token_urlsafe(64)
+        self.send(token=token)
+        first = self.provider.sent[-1]
+        self.assertEqual(self.resend().status_code, 429)  # One email per minute.
+        self.now += 61
+        self.assertEqual(self.resend(token=token).status_code, 429)  # A used human check.
+        self.now += 61
+        response = self.resend()
+        self.assertEqual(response.headers["location"], "/auth/website?notice=resent")
+        self.assertIn("Use only the latest email", self.client.get(response.headers["location"]).text)
+        second = self.provider.sent[-1]
+        self.assertEqual(len(self.provider.sent), 2)
+        self.assertEqual((second[0], second[1], second[2]), (first[0], first[1], first[2]))
+        self.assertEqual(self.signin_record()["phase"], "sent")
+        self.assertEqual(self.callback().status_code, 303)  # The new link completes this flow.
+        self.assertEqual(self.post("/auth/website/finish", {"csrf": self.csrf}).status_code, 303)
+
+    def test_failed_resend_returns_to_waiting_without_extending(self):
+        self.form()
+        self.send()
+        expires = self.signin_record()["expires"]
+        self.now += 61
+        self.provider.send_failure = "authentication_unavailable"
+        self.assertEqual(self.resend().status_code, 503)
+        self.assertEqual(self.signin_record()["phase"], "sent")
+        self.assertEqual(self.signin_record()["expires"], expires)
+        self.provider.send_failure = False
+        self.assertEqual(self.code().status_code, 303)
+
+    def test_resend_rejects_other_browser_and_completed_flows(self):
+        self.form()
+        self.send()
+        self.now += 61
+        with self.new_client() as other:
+            self.assertEqual(other.post("/auth/website/resend", headers={"origin": self.origin}, data={
+                "csrf": self.csrf, "cf-turnstile-response": secrets.token_urlsafe(64)}).status_code, 400)
+        self.callback()
+        self.assertEqual(self.resend().status_code, 400)
+        self.assertEqual(len(self.provider.sent), 1)
+
+
+class CodeEntryDisabledTests(CodeSignInTests):
+    """Deploying the code is a no-op for the current link flow until enabled."""
+
+    def setUp(self, code_entry=False, **options):
+        super().setUp(code_entry=code_entry, **options)
+
+    def test_disabled_routes_do_nothing_and_page_is_unchanged(self):
+        self.form()
+        self.now += 600
+        response = self.send()
+        self.assertNotIn("set-cookie", response.headers)
+        page = self.client.get("/auth/website")
+        self.assertIn("If a sign-in link can be sent to this address, you will receive an email. Open it in this same browser.", page.text)
+        self.assertNotIn("/auth/website/code", page.text)
+        self.assertNotIn("/auth/website/resend", page.text)
+        self.assertEqual(self.code().status_code, 404)
+        self.assertEqual(self.resend().status_code, 404)
+        self.assertEqual(self.provider.code_checks, [])
+        self.assertEqual(len(self.provider.sent), 1)
+        self.now += 301  # Flow still expires 900 seconds after the form opened.
+        self.assertEqual(self.callback().status_code, 410)
+
+
+# Only the disabled-mode test and the link regression run in the disabled class.
+for _name in [name for name in vars(CodeSignInTests) if name.startswith("test_")]:
+    if _name != "test_link_flow_still_completes_with_code_entry_enabled":
+        setattr(CodeEntryDisabledTests, _name, None)
+
+
+class ConfigurationTests(unittest.TestCase):
+    def test_flag_defaults_off_and_invalid_values_never_stop_the_service(self):
+        self.assertFalse(website_configuration({})[1]["code_entry"])
+        self.assertTrue(website_configuration({"EDITORLM_SIGNIN_EMAIL_CODE": "enabled"})[1]["code_entry"])
+        with self.assertLogs(level="ERROR"):
+            self.assertFalse(website_configuration({"EDITORLM_SIGNIN_EMAIL_CODE": "yes"})[1]["code_entry"])
+
+
+class ProviderVerifyTests(unittest.TestCase):
+    def provider(self, handler):
+        return AuthProvider("https://kggaqypblwbpttlovtns.supabase.co/auth/v1", "sb_publishable_fixture", "https://app.editorlm.com",
+                            "77000000-0000-4000-8000-000000000001", "client-secret-fixture", transport=httpx.MockTransport(handler))
+
+    def test_posts_type_email_and_binds_the_session_to_the_flow_email(self):
+        import base64, json
+        claims = base64.urlsafe_b64encode(json.dumps({"sub": USER}).encode()).decode().rstrip("=")
+        access = "h." + claims + ".s"
+        seen = []
+
+        def handler(request):
+            seen.append((request.method, request.url.path, request.content))
+            if request.url.path.endswith("/verify"):
+                return httpx.Response(200, json={"access_token": access, "refresh_token": "r", "expires_in": 3600})
+            return httpx.Response(200, json={"id": USER, "email": "Owner@Example.invalid", "email_confirmed_at": "2026-10-06T00:00:00Z"})
+
+        session = self.provider(handler).verify_email_code("owner@example.invalid", CODE)
+        self.assertEqual(session.user_id, USER)
+        method, path, body = seen[0]
+        self.assertEqual((method, path), ("POST", "/auth/v1/verify"))
+        self.assertEqual(json.loads(body), {"type": "email", "email": "owner@example.invalid", "token": CODE})
+
+    def test_failed_identity_check_logs_out_the_new_session(self):
+        seen = []
+
+        def handler(request):
+            seen.append(request.url.path)
+            if request.url.path.endswith("/verify"):
+                return httpx.Response(200, json={"access_token": "a.b.c", "refresh_token": "r", "expires_in": 3600})
+            if request.url.path.endswith("/user"):
+                return httpx.Response(200, json={"id": USER, "email": "other@example.invalid", "email_confirmed_at": "2026-10-06T00:00:00Z"})
+            return httpx.Response(204)
+        with self.assertRaises(AuthFault):
+            self.provider(handler).verify_email_code("owner@example.invalid", CODE)
+        self.assertEqual(seen, ["/auth/v1/verify", "/auth/v1/user", "/auth/v1/logout"])
+
+    def test_rejection_rate_limit_and_wrong_email(self):
+        for status, expected in ((403, "authentication_code_rejected"), (400, "authentication_code_rejected"),
+                                 (429, "authentication_rate_limited"), (500, "authentication_unavailable")):
+            provider = self.provider(lambda request: httpx.Response(status, json={"error_code": "otp_expired"}))
+            with self.assertRaises(AuthFault) as error:
+                provider.verify_email_code("owner@example.invalid", CODE)
+            self.assertEqual(error.exception.code, expected)
+        calls = []
+        provider = self.provider(lambda request: calls.append(request) or httpx.Response(500))
+        for bad in ("1234567", "12a45678", 12345678):
+            with self.assertRaises(AuthFault):
+                provider.verify_email_code("owner@example.invalid", bad)
+        self.assertEqual(calls, [])
+
+        def other_user(request):
+            if request.url.path.endswith("/verify"):
+                return httpx.Response(200, json={"access_token": "a.b.c", "refresh_token": "r", "expires_in": 3600})
+            return httpx.Response(200, json={"id": USER, "email": "other@example.invalid", "email_confirmed_at": "2026-10-06T00:00:00Z"})
+        with self.assertRaises(AuthFault) as error:
+            self.provider(other_user).verify_email_code("owner@example.invalid", CODE)
+        self.assertEqual(error.exception.code, "authentication_rejected")
+
+
+if __name__ == "__main__":
+    unittest.main()
