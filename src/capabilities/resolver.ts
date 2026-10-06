@@ -2,7 +2,7 @@ import { compareVersions, requireContract, validateRelease, type CapabilityRelea
 
 export interface CapabilityTarget {
   clientVersion: string;
-  os: "win32" | "darwin";
+  os: "win32" | "darwin" | "linux";
   arch: "x64" | "arm64";
 }
 

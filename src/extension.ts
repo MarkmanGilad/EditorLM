@@ -356,7 +356,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!vscode.workspace.isTrusted || !await hasUsageConsent()) throw new Error("Complete setup consent and trust this folder before upgrading.");
       const gateway = new CapabilityGatewayClient({
         serviceUrl: vscode.workspace.getConfiguration("editorlm").get<string>("skillServiceUrl", ""), sessionProvider: accountService,
-        target: { clientVersion: context.extension.packageJSON.version, os: process.platform as "win32" | "darwin", arch: process.arch as "x64" | "arm64" },
+        target: { clientVersion: context.extension.packageJSON.version, os: process.platform as "win32" | "darwin" | "linux", arch: process.arch as "x64" | "arm64" },
         trustedKeys: await readBuildTrust(context.extensionPath),
       });
       await sourceReconciliation.run;

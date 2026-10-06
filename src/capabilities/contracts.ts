@@ -11,7 +11,7 @@ export interface CapabilityRelease {
   minimumClientVersion: string;
   defaultLocale: string;
   locales: Record<string, { title: string; description: string }>;
-  targets: { os: "win32" | "darwin"; arch: "x64" | "arm64" }[];
+  targets: { os: "win32" | "darwin" | "linux"; arch: "x64" | "arm64" }[];
   dependencies: { id: string; version: string }[];
   components: { type: "managed-skills" | "managed-data" | "project-assets" | "provider" | "node-handler" | "ocr-language"; handlerVersion: 1;
     config?: { host?: AgentHost; locale?: string; language?: string; asset?: string; destination?: string;
@@ -99,11 +99,15 @@ export function validateRelease(value: unknown): CapabilityRelease {
   const targets = new Set<string>();
   for (const target of value.targets) {
     record(target);
-    requireContract(["win32", "darwin"].includes(String(target.os)) && ["x64", "arm64"].includes(String(target.arch)));
+    requireContract(["win32", "darwin", "linux"].includes(String(target.os)) && ["x64", "arm64"].includes(String(target.arch)));
     const identity = `${target.os}/${target.arch}`;
     requireContract(!targets.has(identity));
     targets.add(identity);
   }
+  // Existing desktop clients reject unknown operating systems before filtering.
+  // Keep Linux releases separate so their signed payload never reaches them.
+  requireContract(!value.targets.some(target => target.os === "linux")
+    || value.targets.every(target => target.os === "linux"), "capability_platform_mixed");
   requireContract(Array.isArray(value.dependencies) && value.dependencies.length <= 100);
   const dependencies = new Set<string>();
   for (const dependency of value.dependencies) {

@@ -1131,6 +1131,7 @@ function privatePythonPath(): string {
     return path.join(localAppData, "EditorLM", "runtime", `python-${pythonVersion}`, "Scripts", "python.exe");
   }
   if (process.platform === "darwin") return path.join(process.env.HOME ?? "", "Library", "Application Support", "EditorLM", "runtime", `python-${pythonVersion}`, "bin", "python3");
+  if (process.platform === "linux") return path.join(process.env.XDG_DATA_HOME || path.join(process.env.HOME ?? "", ".local", "share"), "EditorLM", "runtime", `python-${pythonVersion}`, "bin", "python3");
   throw new ManagedToolError("private_runtime_missing", "EditorLM managed tools are not available on this platform.");
 }
 

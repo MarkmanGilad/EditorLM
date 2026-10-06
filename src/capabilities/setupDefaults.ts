@@ -76,7 +76,7 @@ export async function loadCapabilitySetupModel(
   defaults.ids = [...new Set([...defaults.ids, ...catalog.filter(release => release.category === "ocr-language"
     && release.components.some(component => defaults.ocrLanguages?.includes(component.config?.language ?? ""))).map(release => release.id)])];
   if (!catalog.some(release => release.category === "provider")) {
-    throw new CapabilityContractError("capability_catalog_unavailable");
+    throw new CapabilityContractError(process.platform === "linux" ? "capability_platform_unavailable" : "capability_catalog_unavailable");
   }
   return { defaults, catalog };
 }

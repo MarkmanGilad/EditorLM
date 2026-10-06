@@ -87,7 +87,7 @@ async function capabilityGateway(context: vscode.ExtensionContext, account: Edit
         return current;
       },
     }, trustedKeys: keys,
-    target: { os: process.platform as "win32" | "darwin", arch: process.arch as "x64" | "arm64", clientVersion: String(context.extension.packageJSON.version) },
+    target: { os: process.platform as "win32" | "darwin" | "linux", arch: process.arch as "x64" | "arm64", clientVersion: String(context.extension.packageJSON.version) },
   });
 }
 
@@ -373,7 +373,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       panel.title = locale === "he" ? "EditorLM · הגדרה" : "EditorLM · Setup";
       if (!project) {
         if (reloadCatalog) catalog = await (await capabilityGateway(context, account, subject)).catalog();
-        if (!catalog.some(release => release.category === "provider")) throw new CapabilityContractError("capability_catalog_unavailable");
+        if (!catalog.some(release => release.category === "provider")) throw new CapabilityContractError(process.platform === "linux" ? "capability_platform_unavailable" : "capability_catalog_unavailable");
         defaults = { ids: draft?.ids ?? initialProviderIds(), conversation: draft?.conversation, artifact: draft?.artifact,
           maintenance: false, revision: createHash("sha256").update(`pre-project:${subject}`).digest("hex"), preProject: true };
       } else {
