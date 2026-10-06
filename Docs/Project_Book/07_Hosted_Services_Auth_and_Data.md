@@ -441,7 +441,7 @@ Rules: never force a blocked purge; purge rechecks eligibility under a lock shar
 ## Deployment model and rules
 
 - **Managed service**: deploys automatically through Render's native **After CI Checks Pass** integration linked to `main` (`render.yaml`: `branch: main`, `autoDeployTrigger: checksPass`) after `.github/workflows/skill-service.yml` passes. Verify the exact deployed commit and Live state; never issue a parallel manual deploy.
-- **Account service**: manual exact-commit deployment from the Render dashboard (deploy the exact commit, verify Live and `/healthz`; no plan, environment, Blueprint or trigger change).
+- **Account service**: deploys automatically from `main` after GitHub CI checks pass (Render **After CI Checks Pass**, `render-accounts.yaml`: `autoDeployTrigger: checksPass`). Verify the exact deployed commit, Live and `/healthz`; do not trigger a duplicate manual deployment. Email-code activation and mail-template changes are separate owner-approved actions.
 - Blueprint Auto Sync stays off on both services; the Blueprint's historical `free` plan value must never be synced over the live `0.5c-512mb` managed-service plan.
 - **Server before client**: a server change accepting new fields ships first and stays compatible; wire changes are coordinated with the minimum distributed client version.
 - **Gated by a person**: database migrations, entitlement decisions, secret placement or rotation, hosting-plan and DNS changes, capability publication.
