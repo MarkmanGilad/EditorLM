@@ -227,6 +227,28 @@ class ProviderTests(unittest.TestCase):
         finally:
             provider.close()
 
+    def test_workspace_preferences_update_only_the_authenticated_users_preference_key(self):
+        from cloud_preferences import KEY
+        user_id = "77000000-0000-4000-8000-000000000001"
+        values = {"version": 1, "language": "Hebrew", "agents": [], "medical": True}
+        calls = []
+        def handle(request):
+            calls.append(request.method)
+            self.assertEqual(request.url.path, '/auth/v1/user')
+            self.assertEqual(request.headers['authorization'], 'Bearer owner-access')
+            if request.method == 'PUT':
+                self.assertEqual(json.loads(request.content), {'data': {KEY: values}})
+            return httpx.Response(200, json={'id': user_id, 'email': 'owner@example.invalid',
+                'email_confirmed_at': '2026-09-05', 'user_metadata': {'unrelated': 'preserved', KEY: values}})
+        provider = self.provider(handle)
+        self.addCleanup(provider.close)
+        provider.save_workspace_preferences('owner-access', user_id, values)
+        self.assertEqual(calls, ['GET', 'PUT'])
+        calls.clear()
+        with self.assertRaises(AuthFault):
+            provider.save_workspace_preferences('owner-access', '77000000-0000-4000-8000-000000000002', values)
+        self.assertEqual(calls, ['GET'])
+
     def test_oauth_uses_default_basic_auth_and_form_only_on_token_endpoint(self):
         user_id = "77000000-0000-4000-8000-000000000001"
         claims = base64.urlsafe_b64encode(json.dumps({"sub": user_id, "role": "authenticated", "aud": "authenticated"}).encode()).decode().rstrip("=")

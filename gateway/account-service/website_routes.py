@@ -17,6 +17,7 @@ from email_signin import SignInFault
 from trial_identity import TrialFault
 from desktop_routes import CONNECT_COOKIE, desktop_handoff_response
 from desktop_signin import DesktopFault
+from cloud_access import cloud_return_response
 
 WEBSITE_COOKIE = "__Host-editorlm-signin"
 
@@ -61,7 +62,7 @@ def source_address(request, trusted_proxies=(), *, mode="proxy-chain"):
         raise SignInFault("sign_in_request_invalid") from None
 
 
-def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None):
+def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None, cloud_users=frozenset()):
     def connection(request, locale="en"):
         cookie = request.cookies.get(CONNECT_COOKIE, "")
         if not cookie or desktop is None:
@@ -366,10 +367,14 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     def trial_view(request, context, result, *, plan_change=False):
         he = context.locale == "he"
         if result["state"] == "existing_account":
-            return RedirectResponse("/auth/connect/view" if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False) else "/account", 303)
+            if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False):
+                return RedirectResponse("/auth/connect/view", 303)
+            return cloud_return_response(request, context.user_id, cloud_users)
         if result["state"] not in {"trial_available", "trial_transfer_available"}:
             transferred = result["state"] == "trial_transferred"
             success = result["state"] in {"trial_activated", "trial_transferred"}
+            if success and not plan_change and context.user_id in cloud_users and not request.cookies.get(CONNECT_COOKIE):
+                return cloud_return_response(request, context.user_id, cloud_users)
             message = (("הניסיון הופעל. אפשר להתחבר מהאפליקציה כשתהיה מוכנה." if he else "Your trial is active. You can sign in from the app when it is ready.") if success else
                        ("החשבון נוצר ללא ניסיון פעיל, משום שהניסיון כבר נוצל או אינו זמין לכתובת זו. אפשר לפנות לבקשת גישה." if he else
                         "Your account is ready without an active trial because a trial was already used or is unavailable for this address. Contact support to request access."))

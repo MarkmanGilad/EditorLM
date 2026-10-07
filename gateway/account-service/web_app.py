@@ -31,6 +31,7 @@ from website_signin import WebsiteSignIn
 from desktop_signin import DesktopSignIn
 from desktop_routes import register_desktop_routes
 from brand import logo
+from cloud_access import register_cloud_routes
 
 COOKIE = "__Secure-editorlm-completion"
 SECURITY_HEADERS = {
@@ -143,7 +144,7 @@ def expired_page() -> HTMLResponse:
     return page("Open EditorLM to try again", "This sign-in link is no longer available. Request a new email from EditorLM.", status=410)
 
 
-def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None, website_options=None) -> FastAPI:
+def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None, website_options=None, cloud_options=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         normal_exit = False
@@ -174,6 +175,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     register_legal_routes(app)
     register_landing_routes(app, web_origin)
     sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
+    register_cloud_routes(app, sessions, flow.provider, gateway, web_origin, page, cloud_options)
     handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)
     register_browser_routes(app, handoff, sessions, web_origin, page)
     register_account_routes(app, sessions, gateway, web_origin, page, plan_changes=trials is not None)
@@ -194,7 +196,8 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
         client_ip_mode = options.pop("client_ip_mode", "proxy-chain")
         website = WebsiteSignIn(flow.store, flow.provider, sessions, trials, flow.rate_key, clock=flow.clock, **options)
         desktop = DesktopSignIn(flow.store, flow.provider, sessions, website, web_origin, flow.rate_key, clock=flow.clock)
-        register_website_routes(app, website, web_origin, page, trusted_proxies=trusted, client_ip_mode=client_ip_mode, desktop=desktop)
+        register_website_routes(app, website, web_origin, page, trusted_proxies=trusted, client_ip_mode=client_ip_mode, desktop=desktop,
+                               cloud_users=cloud_options.users if cloud_options else frozenset())
         register_desktop_routes(app, desktop, web_origin, page,
                                 lambda request: source_address(request, trusted, mode=client_ip_mode))
 
