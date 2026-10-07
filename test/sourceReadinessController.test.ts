@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile, mkdir, mkdtemp, rm, writeFile, stat, readdir } from "node:fs/promises";
+import * as path from "node:path";
+import * as os from "node:os";
+import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
+import { createSourceLifecycle, publishCanonicalRevision, publishDomainState, sourceRevision } from "../src/shared/sourceState.js";
+import { directTextCoverage } from "../src/shared/sourceCoverage.js";
+import { emptySourceRegistry, type RegistryRecord } from "../src/sources/sourceRegistry.js";
+import { EmbeddingIndexStore } from "../src/embedding/indexStore.js";
+import { DatabaseSync } from "node:sqlite";
+
+const a = "a".repeat(64), b = "b".repeat(64);
+async function harness() {
+  const root = await mkdtemp(path.join(os.tmpdir(), "editorlm-feedback-"));
+  await mkdir(path.join(root, "sources")); await mkdir(path.join(root, ".editorlm/state"), { recursive: true });
+  await writeFile(path.join(root, ".editorlm/PROJECT_MAP.md"), "Dedicated feedback test project");
+  const registry = emptySourceRegistry();
+  const timers = new Map<number, { delay: number; callback: () => void }>();
+  const observations = { scans: 0, stats: 0, renders: 0, locale: "he", now: 1000, timerId: 0, root, disposed: false };
+  const item = { text: "", tooltip: "", name: "", visible: false, show() { this.visible = true; }, hide() { this.visible = false; }, dispose() { observations.disposed = true; } };
+  class EventEmitter { event = () => ({ dispose() {} }); fire() {} dispose() {} }
+  class FileDecoration { constructor(public badge: string, public tooltip: string, public color: any) {} }
+  class ThemeColor { constructor(public id: string) {} }
+  const uri = (source = "") => ({ scheme: "file", fsPath: path.join(root, source) });
+  const localRequire = createRequire(path.resolve("out/src/ui/sourceReadinessFeedback.js"));
+  const compiled = await readFile("out/src/ui/sourceReadinessFeedback.js", "utf8");
+  const exports: any = {};
+  runInNewContext(compiled, { exports, require: (name: string) => {
+    if (name === "vscode") return { EventEmitter, FileDecoration, ThemeColor, StatusBarAlignment: { Left: 1 },
+      RelativePattern: class { constructor(public root: any, public pattern: any) {} },
+      window: { registerFileDecorationProvider: () => ({ dispose() {} }), createStatusBarItem: () => item },
+      workspace: { findFiles: async () => { observations.scans++; return (await readdir(path.join(root, "sources"))).filter(name => name.endsWith(".txt")).map(name => uri(`sources/${name}`)); } } };
+    if (name === "node:fs/promises") return { access: async (...args: any[]) => (await import("node:fs/promises")).access(args[0]),
+      stat: async (file: string) => { if (file.startsWith(path.join(root, "sources"))) observations.stats++; return stat(file); } };
+    if (name === "../project/projectMigrationGate.js") return { projectMigrationReady: async () => true };
+    if (name === "../core/projectLayout.js") return { readProjectLayoutVersion: async () => 2 };
+    return localRequire(name);
+  }, setTimeout: (callback: () => void, delay: number) => { timers.set(++observations.timerId, { callback, delay }); return observations.timerId; },
+    clearTimeout: (id: number) => timers.delete(id), Date: class extends Date { static now() { return observations.now; } } });
+  const controller = new exports.SourceReadinessFeedback(() => ({ scheme: "file", fsPath: observations.root }),
+    () => observations.locale, () => observations.renders++);
+  const save = async () => {
+    const store = new EmbeddingIndexStore(root);
+    try {
+      for (const [source, record] of Object.entries(registry.sources)) if (record.versions.v1.domains.embedding.status === "finished") {
+        store.replaceSourceVectors(source, a, [{ id: record.sourceId + "-chunk", sourcePath: source, sourceFingerprint: a,
+          ordinal: 0, text: "test", textFingerprint: b, lineStart: 1, lineEnd: 1, sourceLocations: ["line[1]"], inputTokens: 1 }],
+          [[1, 0]], sourceRevision(record as any), { kind: "whole_source" });
+      }
+    } finally { store.close(); }
+    controller.changed(uri(".editorlm/index.sqlite"), "change");
+    await writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify(registry));
+  };
+  const add = async (name: string, embedded = false) => {
+    await writeFile(path.join(root, "sources", name), "test");
+    const stats = await stat(path.join(root, "sources", name));
+    const record: RegistryRecord = { ...createSourceLifecycle(a), sourceSha256: a, format: "text",
+      lastProcessed: { sourceSha256: a, canonicalTextSha256: b, sourceModifiedAtMs: stats.mtimeMs, sourceSizeBytes: stats.size,
+        characterCount: 4, coverage: directTextCoverage("text", a, b, null) } };
+    publishCanonicalRevision(record as any, sourceRevision(record as any), { canonicalTextSha256: b, locationMapSha256: null,
+      locationsSha256: null, parsedTextPath: `sources/${name}` }, { status: "not_required", note: "" });
+    if (embedded) publishDomainState(record as any, sourceRevision(record as any), "embedding", { status: "finished", note: "" });
+    registry.sources[`sources/${name}`] = record;
+    return record;
+  };
+  const load = async () => { controller.refresh(); await controller.load(); };
+  return { root, controller, item, timers, registry, observations, uri, save, add, load,
+    close: async () => { controller.dispose(); await rm(root, { recursive: true, force: true }); } };
+}
+
+test("native controller preserves icons, refreshes on registry publication, reuses stats and honors locale", async () => {
+  const h = await harness();
+  try {
+    await h.add("ready.txt", true); await h.save(); h.controller.register(); await h.load();
+    let decoration = h.controller.provideFileDecoration(h.uri("sources/ready.txt"));
+    assert.equal(decoration.badge, "●"); assert.equal(decoration.color.id, "editorlm.source.green");
+    assert.match(decoration.tooltip, /הטמעה: מעודכנת/);
+    const scanned = h.observations.scans, stats = h.observations.stats;
+    h.registry.sources["sources/ready.txt"].versions.v1.domains.embedding.status = "pending";
+    await h.save(); h.controller.changed(h.uri(".editorlm/state/source-registry.json"), "change"); await h.load();
+    decoration = h.controller.provideFileDecoration(h.uri("sources/ready.txt"));
+    assert.equal(decoration.color.id, "editorlm.source.blue");
+    assert.equal(h.observations.scans, scanned); assert.equal(h.observations.stats, stats);
+    h.observations.locale = "en"; h.controller.localeChanged();
+    assert.match(h.controller.provideFileDecoration(h.uri("sources/ready.txt")).tooltip, /Embedding: Waiting/);
+    assert.equal(h.controller.provideFileDecoration(h.uri("work/draft.md")), undefined);
+    assert.equal(h.controller.provideFileDecoration(h.uri("sources/templates/test.txt")), undefined);
+    assert.equal(h.controller.batch.size, 0, "Startup must not replay historical notifications");
+  } finally { await h.close(); }
+  assert.equal(h.observations.disposed, true); assert.equal(h.timers.size, 0);
+});
+
+test("50 added documents produce one start and one honest completion summary without rescanning", async () => {
+  const h = await harness();
+  try {
+    await h.save(); h.controller.register(); await h.load();
+    const baseline = h.observations.scans;
+    for (let n = 0; n < 50; n++) {
+      await h.add(`source-${n}.txt`);
+      h.controller.changed(h.uri(`sources/source-${n}.txt`), "create");
+    }
+    await h.save(); await h.load();
+    assert.equal(h.controller.batch.size, 50);
+    assert.equal(h.observations.scans, baseline);
+    const callback = h.timers.get(h.controller.batchTimer)!.callback;
+    callback(); assert.equal(h.controller.notice.finished, false); assert.equal(h.controller.notice.count, 50);
+    for (const record of Object.values(h.registry.sources)) record.versions.v1.domains.embedding.status = "finished";
+    h.registry.sources["sources/source-49.txt"].versions.v1.domains.embedding.status = "failed";
+    await h.save(); h.controller.changed(h.uri(".editorlm/state/source-registry.json"), "change"); await h.load();
+    assert.equal(h.controller.notice.finished, true); assert.equal(h.controller.notice.count, 50);
+    assert.equal(h.controller.summary.failed, 1);
+    assert.match(h.item.text, /1 תקלות/);
+    assert.equal(h.controller.batch.size, 0);
+    const notice = h.controller.notice;
+    await h.load(); assert.equal(h.controller.notice, notice, "Same completed state does not create another notice");
+    h.timers.get(h.controller.noticeTimer)!.callback(); assert.equal(h.controller.notice, undefined);
+  } finally { await h.close(); }
+});
+
+test("unreadable registry preserves counts, changes every dot to unknown and recovers", async () => {
+  const h = await harness();
+  try {
+    await h.add("ready.txt", true); await h.save(); h.controller.register(); await h.load();
+    await writeFile(path.join(h.root, ".editorlm/state/source-registry.json"), "{broken");
+    await h.load();
+    assert.equal(h.controller.summary.total, 1); assert.equal(h.controller.summary.unavailable, true);
+    assert.equal(h.controller.provideFileDecoration(h.uri("sources/ready.txt")).color.id, "editorlm.source.gray");
+    assert.match(h.item.text, /לא ניתן לקרוא/);
+    assert.equal(await readFile(path.join(h.root, ".editorlm/state/source-registry.json"), "utf8"), "{broken", "No repair or reset during display");
+    await h.save(); await h.load(); assert.equal(h.controller.summary.unavailable, undefined);
+    assert.equal(h.controller.provideFileDecoration(h.uri("sources/ready.txt")).color.id, "editorlm.source.green");
+  } finally { await h.close(); }
+});
+
+test("deleted index removes current embedding without rewriting registry or recreating index", async () => {
+  const h = await harness();
+  try {
+    await h.add("ready.txt", true); await h.save(); h.controller.register(); await h.load();
+    const before = await readFile(path.join(h.root, ".editorlm/state/source-registry.json"), "utf8");
+    await rm(path.join(h.root, ".editorlm/index.sqlite"));
+    h.controller.changed(h.uri(".editorlm/index.sqlite"), "delete"); await h.load();
+    assert.equal(h.controller.summary.embedded, 0);
+    assert.equal(h.controller.provideFileDecoration(h.uri("sources/ready.txt")).color.id, "editorlm.source.blue");
+    assert.equal(await readFile(path.join(h.root, ".editorlm/state/source-registry.json"), "utf8"), before);
+    await assert.rejects(stat(path.join(h.root, ".editorlm/index.sqlite")), { code: "ENOENT" });
+  } finally { await h.close(); }
+});
+
+test("editing an original clears a green dot immediately and removes its stale text and embedding counts", async () => {
+  const h = await harness();
+  try {
+    await h.add("ready.txt", true); await h.save(); h.controller.register(); await h.load();
+    await writeFile(path.join(h.root, "sources/ready.txt"), "changed original bytes");
+    h.controller.changed(h.uri("sources/ready.txt"), "change");
+    assert.equal(h.controller.provideFileDecoration(h.uri("sources/ready.txt")).color.id, "editorlm.source.gray");
+    await h.load();
+    assert.equal(h.controller.summary.textAvailable, 0); assert.equal(h.controller.summary.embedded, 0);
+    assert.equal(h.controller.provideFileDecoration(h.uri("sources/ready.txt")).color.id, "editorlm.source.gray");
+  } finally { await h.close(); }
+});
+
+test("read-only index metadata reports partial scope and missing vectors while preserving accepted existing chunkers", async () => {
+  const h = await harness();
+  try {
+    const record = await h.add("ready.txt", true); await h.save();
+    const target = path.join(h.root, ".editorlm/index.sqlite");
+    const database = new DatabaseSync(target);
+    database.prepare("UPDATE metadata SET value='large-passages-v0' WHERE key=?").run(`chunker_version:${record.sourceId}`);
+    database.close();
+    const before = await readFile(target);
+    let store = new EmbeddingIndexStore(h.root, true);
+    try { assert.equal(store.sourceReadinessMetadata()[0].complete, true); }
+    finally { store.close(); }
+    assert.deepEqual(await readFile(target), before, "Display metadata reads must not change the database");
+    const partial = new DatabaseSync(target);
+    partial.prepare("UPDATE sources SET embedding_scope_json=?").run(JSON.stringify({ kind: "source_locations", versionId: "v1", locations: ["line[1]"] }));
+    partial.close();
+    store = new EmbeddingIndexStore(h.root, true);
+    try { assert.equal(store.sourceReadinessMetadata()[0].complete, false); }
+    finally { store.close(); }
+    const missing = new DatabaseSync(target);
+    missing.prepare("UPDATE sources SET embedding_scope_json=NULL").run();
+    missing.prepare("DELETE FROM vectors").run(); missing.close();
+    store = new EmbeddingIndexStore(h.root, true);
+    try { assert.equal(store.sourceReadinessMetadata()[0].complete, false); }
+    finally { store.close(); }
+  } finally { await h.close(); }
+});

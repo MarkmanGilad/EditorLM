@@ -109,6 +109,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `sourceReconciliation.ts` | Coalesces watcher events, serializes registration work, handles deletes, surfaces safe failures. |
 | `sourceRegistry.ts` | Validates and atomically publishes the schema-2 registry; cross-language lock; readiness inspection versus refresh; navigation updates and approvals; corpus map rendering. |
 | `sourceStatePublication.ts` | Projects the three domains and their states under the writer lock; completion notes; scan detection notes. |
+| `sources/sourceReadinessFeedback.ts` | Read-only projection of text availability, current whole-source embedding, required reviews and overlapping user-source counts. |
 | `sourceText.ts` | Bounded canonical reads and searches with exact locations and continuations; approved direct-text correction. |
 | `regulationsDescription.ts` | Source description derived from the signed managed regulations identity. |
 | `visualReview.ts` | Unified visual review queue, submissions, optional proposals with `proposalDecision`. |
@@ -246,6 +247,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `ui/interfaceLocale.ts` | Window-scoped locale state. |
 | `ui/microsoftWelcome.ts` | Closes only VS Code's built-in Welcome tabs. |
 | `ui/panel.ts` | Stable panel data: pre/post-initialization views, account state, registration counts and balance. |
+| `ui/sourceReadinessFeedback.ts` | Native five-color Explorer dots and hover details; cached shared source/index metadata, window-local batched status-bar messages and panel summary. |
 | `ui/signInForm.ts` | Inline e-mail form, retry, focus and draft preservation. |
 | `ui/signOut.ts` | Serialized sign-out/account switch. |
 | `ui/welcome.ts` | First-run setup/welcome behind consent, account and project gates. |
@@ -506,6 +508,8 @@ All 172 files under `test/` (164 tracked and the eight untracked automatic-parsi
 | `sourceProcessingContract.test.ts` | Required description in both renderers, three-domain tools, ordinary work references, retrieval exclusion and source-change isolation. |
 | `sourceRegistry.test.ts` | Schema-2 registry publication, versions, approvals, readiness inspection versus refresh, paths, hashes, corpus map, scale, concurrency. |
 | `sourceRegistryState.test.ts` | Registry state projection and Python/TypeScript publication parity (identity, version, deleted sources). |
+| `test/sourceReadinessController.test.ts` | Native API integration with real temporary registry/SQLite files; 50-file notifications, cache reuse, corruption, missing index, partial scope and edited originals. |
+| `test/sourceReadinessFeedback.test.ts` | Color precedence, OCR obligations versus optional/unknown coverage, stale revisions, exclusions and live panel counters. |
 | `sourceState.test.ts` | Domain and state contract, lifecycle validation, content binding, revisions. |
 | `sourceCompletionNotes.test.ts` | Completion notes from state publication: pending OCR page and visual item counts, scan detection notes. |
 | `sourceOperations.test.ts` † | Claim, assert, heartbeat and release of active source operations; revision matching. |

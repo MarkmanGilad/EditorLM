@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const documentsTrust = require('./cloud-documents-trust.cjs');
+const projectTitlebar = require('./cloud-project-titlebar.cjs');
+const sourceHover = require('./cloud-source-hover.cjs');
 const marker = /\/\*EDITORLM-FOLDERS\*\/[\s\S]*?\/\*EDITORLM-FOLDERS-END\*\//g;
 function configure(options) {
   const rootPath = '/srv/editorlm/user/Documents';
@@ -40,8 +42,8 @@ function configure(options) {
       return active() ? result.filter(item => inside(item.uri)) : result;
     };
     this.validate = async (uri, ...args) => {
-      if (active() && !inside(uri)) {
-        this.filePickBox.validationMessage = 'Choose a folder inside Documents.';
+      if (active() && (!inside(uri) || normalize(uri.path)?.slice(rootPath.length + 1).split('/').filter(Boolean).length !== 1)) {
+        this.filePickBox.validationMessage = 'Choose a project folder inside Documents, not Documents itself.';
         return false;
       }
       return validate(uri, ...args);
@@ -54,13 +56,13 @@ function configure(options) {
   }
   return options;
 }
-function strip(text) { return documentsTrust.strip(text.replace(marker, '')); }
+function strip(text) { return sourceHover.strip(projectTitlebar.strip(documentsTrust.strip(text.replace(marker, '')))); }
 function patch(text) {
   text = strip(text);
   const anchor = 'this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);';
   if (text.split(anchor).length !== 2) throw Error('Unknown pinned native folder dialog; no files changed');
   const injection = '/*EDITORLM-FOLDERS*/e=(' + configure.toString() + ').call(this,e);/*EDITORLM-FOLDERS-END*/';
-  return documentsTrust.patch(text.replace(anchor, anchor.replace(';let ', ';' + injection + 'let ')));
+  return sourceHover.patch(projectTitlebar.patch(documentsTrust.patch(text.replace(anchor, anchor.replace(';let ', ';' + injection + 'let ')))));
 }
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 function prepare(appRoot) {

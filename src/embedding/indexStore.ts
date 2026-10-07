@@ -35,6 +35,12 @@ export interface StoredReadiness {
   ready: boolean;
 }
 
+export interface SourceIndexReadiness {
+  sourcePath: string;
+  sourceRevision: SourceRevision;
+  complete: boolean;
+}
+
 export class EmbeddingIndexStore {
   private readonly database: DatabaseSync;
 
@@ -199,6 +205,17 @@ export class EmbeddingIndexStore {
   indexedSources(): Array<{ sourcePath: string; sourceFingerprint: string; sourceRevision: SourceRevision }> {
     return (this.database.prepare("SELECT source_path, source_fingerprint, source_revision_json FROM sources ORDER BY source_path, source_id").all() as Record<string, unknown>[])
       .map((row) => ({ sourcePath: String(row.source_path), sourceFingerprint: String(row.source_fingerprint), sourceRevision: parseJson<SourceRevision>(row.source_revision_json) }));
+  }
+
+  /** Read-only display metadata; never load text/vector blobs or publish readiness. */
+  sourceReadinessMetadata(): SourceIndexReadiness[] {
+    const incomplete = this.incompleteSourceIds();
+    const rows = this.database.prepare(`SELECT source_id, source_path, source_revision_json, model, embedding_scope_json,
+      (SELECT COUNT(*) FROM chunks c WHERE c.source_id=s.source_id) chunk_count FROM sources s`).all() as Record<string, unknown>[];
+    return rows.map(row => ({ sourcePath: String(row.source_path), sourceRevision: parseJson<SourceRevision>(row.source_revision_json),
+      complete: row.model === embeddingModel && Number(row.chunk_count) > 0
+        && !incomplete.has(String(row.source_id)) && (row.embedding_scope_json === null
+          || checkedEmbeddingScope(parseJson(row.embedding_scope_json)).kind === "whole_source") }));
   }
 
   /** Caller holds the registry lock and has verified the current canonical artifacts. */

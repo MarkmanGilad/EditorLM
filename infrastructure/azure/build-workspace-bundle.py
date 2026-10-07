@@ -119,6 +119,8 @@ def build(repo, tested_assets, output):
         content(archive, 'extensions-manifest.json', json.dumps([{'id': i, 'version': v, 'directory': f'{i}-{v}'} for i, v, _ in extensions], indent=2).encode())
         content(archive, 'DEVELOPMENT-BUILD.txt', b'EditorLM cloud branch 2.6.48; unpacked development image, not a published installer.\n')
         content(archive, 'provision/cloud-folder-picker.cjs', (repo/'infrastructure/azure/cloud-folder-picker.cjs').read_bytes())
+        content(archive, 'provision/cloud-project-titlebar.cjs', (repo/'infrastructure/azure/cloud-project-titlebar.cjs').read_bytes())
+        content(archive, 'provision/cloud-source-hover.cjs', (repo/'infrastructure/azure/cloud-source-hover.cjs').read_bytes())
         content(archive, 'provision/cloud-documents-trust.cjs', (repo/'infrastructure/azure/cloud-documents-trust.cjs').read_bytes())
         content(archive, 'provision/cloud-codex-login.cjs', (repo/'infrastructure/azure/cloud-codex-login.cjs').read_bytes())
         content(archive, 'provision/cloud-claude-login.cjs', (repo/'infrastructure/azure/cloud-claude-login.cjs').read_bytes())

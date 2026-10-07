@@ -25,7 +25,7 @@ EditorLM owns only the differentiated layer:
 - Automatic local indexing and semantic retrieval under installation consent.
 - Curated managed workflow skills loaded whole from the authenticated EditorLM service through native Codex activation envelopes, plus editable local user skills.
 
-The EditorLM panel and welcome surface own only account registration, folder initialization, local file-registration status, and the initialized project's Explorer visibility selector. After initialization, they must not inspect workflow artifacts, choose a project stage, explain the Codex workflow, or display named workflow prompts. The initialized panel shows a prominent **Ask the agent how to continue** direction plus concise account and file counts; Codex determines and explains the next step from the managed skills and canonical project artifacts.
+The EditorLM panel and welcome surface own only account registration, folder initialization, local file-registration status, the initialized project's Explorer visibility selector, and concise local source-readiness counts. Native Explorer dots and hover details show text availability, current embedding and required visual reviews from existing local records; they do not initiate agent work or choose a workflow stage. After initialization, the surfaces must not inspect workflow artifacts, choose a project stage, explain the Codex workflow, or display named workflow prompts. The initialized panel shows a prominent **Ask the agent how to continue** direction plus concise account, file and readiness counts; Codex determines and explains the next step from the managed skills and canonical project artifacts.
 
 ## Required user-project behavior
 

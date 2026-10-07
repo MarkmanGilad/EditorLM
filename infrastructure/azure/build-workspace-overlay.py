@@ -13,6 +13,8 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
                        ('workspace-editor.sh', 'editor.sh'), ('workspace-editor.service', 'editor.service'),
                        ('workspace-agent.service', 'agent.service'), ('cloud-folder-picker.cjs', 'cloud-folder-picker.cjs'),
                        ('cloud-documents-trust.cjs', 'cloud-documents-trust.cjs'),
+                       ('cloud-project-titlebar.cjs', 'cloud-project-titlebar.cjs'),
+                       ('cloud-source-hover.cjs', 'cloud-source-hover.cjs'),
                        ('cloud-codex-login.cjs', 'cloud-codex-login.cjs'),
                        ('cloud-claude-login.cjs', 'cloud-claude-login.cjs'),
                        ('install-cloud-codex-update.py', 'install-cloud-codex-update.py'),

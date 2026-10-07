@@ -18,9 +18,9 @@ test('native folder picker starts in Documents, removes the parent and rejects t
  assert.equal(picker.trueHome.path,options.defaultUri.path);
  assert.deepEqual((await picker.createItems()).map(item=>item.label),['Project']);
  assert.equal(await picker.validate(uri('/srv/editorlm/user/Documents/Project')),true);
- for(const target of ['/etc','/srv/editorlm/user/Documents/../.codex','/srv/editorlm/user/Documents-other','/']){
+ for(const target of ['/srv/editorlm/user/Documents','/srv/editorlm/user/Documents/Project/sources','/etc','/srv/editorlm/user/Documents/../.codex','/srv/editorlm/user/Documents-other','/']){
   assert.equal(await picker.validate(uri(target)),false);
-  await picker.updateItems(uri(target));
+  if (!target.startsWith('/srv/editorlm/user/Documents/Project/')) await picker.updateItems(uri(target));
  }
  assert.ok(picker.reads.every(path=>path==='/srv/editorlm/user/Documents'));
  assert.equal(picker.root(uri('/')).path,'/srv/editorlm/user/Documents');
@@ -37,7 +37,7 @@ test('file/save dialogs and non-cloud homes retain their native behavior',async(
  assert.equal(await picker.validate(uri('/tmp')),true);
 });
 test('pinned bundle injection is reversible and refuses an unknown dialog shape',()=>{
- const original='async showOpenDialog(e={}){this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);return t}async showModalOnStart(){}';
+ const original='async showOpenDialog(e={}){this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);return t}async showModalOnStart(){};Ee.appendMenuItem(O.TitleBar,{submenu:O.ChatTitleBarMenu,title:0});function visibility(e){this.headerContainer.classList.toggle("actions-always-visible",e);}function hover(l,c){if(c.appendChild(l),this._hover.contentsDomNode.appendChild(c),false){}}';
  const changed=patch(original);
  assert.equal(strip(changed),original);
  assert.equal(patch(changed),changed);
@@ -51,7 +51,7 @@ test('browser assets remain readable under the protected installer umask',()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'editorlm-picker-modes-'));
  const folder=path.join(root,'out/vs/code/browser/workbench');
  const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
- const js='class Dialog {async showOpenDialog(e={}){this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);return t}async showModalOnStart(){}}';
+ const js='class Dialog {async showOpenDialog(e={}){this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);return t}async showModalOnStart(){}};Ee.appendMenuItem(O.TitleBar,{submenu:O.ChatTitleBarMenu,title:0});function visibility(e){this.headerContainer.classList.toggle("actions-always-visible",e);}function hover(l,c){if(c.appendChild(l),this._hover.contentsDomNode.appendChild(c),false){}}';
  const html='<script src="workbench.js?editorlmRtl='+digest(js)+'"></script>';
  const originalMask=process.umask();
  try{

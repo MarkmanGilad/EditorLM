@@ -13,7 +13,7 @@ test("signing back into an initialized project replaces welcome with the guide o
     const actions: string[] = [];
     let state = "signed-out";
     const panel = { dispose: () => actions.push("close welcome"), webview: { html: "" } };
-    const context = { activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
+    const context = { process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
       getWorkspaceRoot: () => ({ fsPath: "existing-project" }),
       getInitializationSnapshot: async () => ({ initialized: true }),
       usageConsent_js_1: { hasUsageConsent: async () => true },
@@ -21,7 +21,7 @@ test("signing back into an initialized project replaces welcome with the guide o
       vscode: { workspace: { isTrusted: true }, commands: { executeCommand: async (id: string) => { actions.push(id); } } } };
     const refresh = runInNewContext(`${source.slice(start, end)}; refreshWelcomePanel`, context);
     const account = { state: async () => state };
-    const provider = { locale, signInFormState: {}, signInFormRevision: 0 };
+    const provider = { hasSavedSetup: async () => false, locale, signInFormState: {}, signInFormRevision: 0 };
     await refresh(account, provider);
     assert.deepEqual(actions, []);
     assert.match(panel.webview.html, /signed-out/);
@@ -43,7 +43,7 @@ test("welcome does not bypass consent, account problems, or uninitialized folder
     [true, true, "unavailable", true], [true, true, "suspended", true],
   ] as const) {
     const panel = { webview: { html: "" }, dispose: () => assert.fail("Must keep welcome") };
-    const context = { activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
+    const context = { process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
       getWorkspaceRoot: () => workspace ? { fsPath: "test-project" } : undefined,
       getInitializationSnapshot: async () => ({ initialized }),
       partialSetup_js_1: { readPartialSetup: async () => undefined },
@@ -51,7 +51,7 @@ test("welcome does not bypass consent, account problems, or uninitialized folder
       welcome_js_1: { getWelcomeHtml: JSON.stringify },
       vscode: { workspace: { isTrusted: true }, commands: { executeCommand: async () => assert.fail("Must not open guide") } } };
     const refresh = runInNewContext(`${source.slice(start, end)}; refreshWelcomePanel`, context);
-    await refresh({ state: async () => state }, { locale: "en", signInFormState: {}, signInFormRevision: 0 });
+    await refresh({ state: async () => state }, { hasSavedSetup: async () => false, locale: "en", signInFormState: {}, signInFormRevision: 0 });
     assert.ok(panel.webview.html.length > 0);
   }
 });
@@ -64,9 +64,9 @@ test("background welcome refresh preserves sign-in button focus, but feedback an
   let renders = 0, focused = false, html = "";
   const panel = { webview: { set html(value: string) { renders++; focused = false; html = value; } } };
   const form = new SignInFormController(async () => {}, () => {});
-  const provider = { locale: "en", get signInFormState() { return form.state; }, get signInFormRevision() { return form.renderRevision; } };
+  const provider = { hasSavedSetup: async () => false, locale: "en", get signInFormState() { return form.state; }, get signInFormRevision() { return form.renderRevision; } };
   const account = { state: async () => "signed-out" };
-  const context = { activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
+  const context = { process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
     getWorkspaceRoot: () => undefined, getInitializationSnapshot: async () => ({ initialized: false }),
     usageConsent_js_1: { hasUsageConsent: async () => true }, welcome_js_1: { getWelcomeHtml: JSON.stringify },
     vscode: { workspace: { isTrusted: true } } };
@@ -98,14 +98,14 @@ test("native Trust changes the welcome render state and enables its next action"
   let renders = 0, state: { workspaceTrusted?: boolean; incompleteSetup?: boolean } = {};
   let partial = false;
   const workspace = { isTrusted: false };
-  const context = { activeWelcomePanel: { webview: { set html(value: string) { renders++; state = JSON.parse(value); } } },
+  const context = { process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: { webview: { set html(value: string) { renders++; state = JSON.parse(value); } } },
     welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
     getWorkspaceRoot: () => ({ fsPath: "test-project" }), getInitializationSnapshot: async () => ({ initialized: false }),
     partialSetup_js_1: { readPartialSetup: async () => partial ? {} : undefined },
     usageConsent_js_1: { hasUsageConsent: async () => true }, welcome_js_1: { getWelcomeHtml: JSON.stringify },
     vscode: { workspace } };
   const refresh = runInNewContext(`${source.slice(start, end)}; refreshWelcomePanel`, context);
-  const account = { state: async () => "active" }, provider = { locale: "en", signInFormState: {}, signInFormRevision: 0 };
+  const account = { state: async () => "active" }, provider = { hasSavedSetup: async () => false, locale: "en", signInFormState: {}, signInFormRevision: 0 };
   await refresh(account, provider);
   assert.equal(state.workspaceTrusted, false);
   workspace.isTrusted = true;

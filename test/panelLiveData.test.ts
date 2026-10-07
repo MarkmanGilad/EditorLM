@@ -81,7 +81,8 @@ test("provider posts live data without assigning html and recovers latest data o
   assert.ok(start > 0 && end > start);
   const state = fixture();
   const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
-    projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state: "current" }) },
+    process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
+      projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state: "current" }) },
     projectMigrationGate_js_1: { isMigrationRunning: () => false },
     panel_js_1: panel, getInitializationSnapshot: async () => ({ initialized: state.initialized }),
     usageConsent_js_1: { hasUsageConsent: async () => true }, getWorkspaceRoot: () => ({ fsPath: "fixture" }),
@@ -139,6 +140,7 @@ test("source read failures leave the panel usable without fabricated counts and 
     let failing = true, html = "", writes = 0;
     const error = new Error("Unsupported source registry schema: PRIVATE_SOURCE_PATH");
     const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
+      process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
       projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state: "current" }) },
     projectMigrationGate_js_1: { isMigrationRunning: () => false },
     panel_js_1: panel, getInitializationSnapshot: async () => ({ initialized: true }),

@@ -203,7 +203,7 @@ The product description above is reflected in these current files; later chapter
 | --- | --- |
 | `package.json` | Declares the EditorLM extension, Activity Bar panel, commands, configuration, supported VS Code version, build commands, and the product version. |
 | `src/extension.ts` | Composes the extension's account, project, source, capability, usage, bridge, and UI services and wakes automatic source work on project open and after registration. |
-| `src/ui/panel.ts` | Renders the deliberately narrow account/registration-count panel and hands workflow decisions to the agent. |
+| `src/ui/panel.ts` | Renders account, registration and local source-readiness counts and hands workflow decisions to the agent. |
 | `src/sources/sourceDiscovery.ts`, `src/sources/sourceReconciliation.ts` | Discover local evidence, exclude reserved trees, batch watcher events and reconcile the settled inventory. |
 | `src/sources/sourceRegistry.ts`, `src/sources/sourceIdentity.ts` | Maintain the schema-2 registry with stable source identities, content versions, four work domains and recorded approvals; generate the corpus map. |
 | `src/sources/automaticSourceExtraction.ts`, `src/sources/sourceProcessingQueue.ts` | Queue and run local extraction and OCR automatically for every registered source that lacks canonical text. |

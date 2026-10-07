@@ -1,3 +1,4 @@
+import { registerCloudProjectManagement } from "./ui/cloudProjectManagement.js";
 import { syncCopilotChatVisibility, chatVisibilitySelectionKey, openAgentPanels } from "./integrations/agentPanels.js";
 import { registerCodexQueuePatch } from "./integrations/codexQueuePatchIntegration.js";
 import { reprocessMigrationHeldSource } from "./project/projectMigrationRecovery.js";
@@ -59,6 +60,8 @@ import {
   type SourceReconciliationState,
 } from "./sources/sourceReconciliation.js";
 import { getEditorLmPanelHtml, getPanelLayoutKey, getPanelData, type PanelAction } from "./ui/panel.js";
+import { SourceReadinessFeedback } from "./ui/sourceReadinessFeedback.js";
+import type { SourceFeedbackSummary } from "./sources/sourceReadinessFeedback.js";
 import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { gettingStartedHtml } from "./ui/gettingStarted.js";
@@ -90,25 +93,7 @@ let welcomeRenderRevision = 0;
 const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, string>();
 
 export function activate(context: vscode.ExtensionContext): void {
-  const managementDocuments = cloudDocumentsRoot(process.platform, true, homedir());
-  void vscode.commands.executeCommand("setContext", "editorlm.cloudProjectFolders", Boolean(managementDocuments));
-  context.subscriptions.push(vscode.commands.registerCommand("editorlm.manageProjectFolders", async () => {
-      const documents = cloudDocumentsRoot(process.platform, true, homedir());
-      if (!documents) return;
-      try {
-        // Open the native Explorer at its parent folder; do not initialize a
-        // project, alter account/agent settings, or rename/delete anything.
-        const root = await prepareSetupFolder(documents, [], homedir(), true, documents);
-        const request = getEditorLmOpenFolderCommand(vscode.Uri.file(root), true);
-        await vscode.commands.executeCommand(request.command, request.folder, request.options);
-      } catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
-    }));
-  if (managementDocuments && getWorkspaceRoot()?.fsPath === managementDocuments) {
-    // Documents is the project-management directory, not a project to initialize.
-    // Keep all account, agent-registration and processing startup outside it.
-    void vscode.commands.executeCommand("workbench.view.explorer");
-    return;
-  }
+  if (registerCloudProjectManagement(context)) return;
   registerCodexQueuePatch(context);
   context.subscriptions.push(startUsageBackground(getUsageWorkspaceRoot));
   const refreshHostAvailability = () => Promise.all([
@@ -191,10 +176,14 @@ export function activate(context: vscode.ExtensionContext): void {
   // Only this workspace's explicit choice may survive reload, never a global
   // preference from an unrelated project. New windows begin in English.
   setInterfaceLocale(getWorkspaceRoot() ? context.workspaceState.get(interfaceLocaleKey) : "en");
-  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider), getInterfaceLocale, context);
+  const sourceFeedback = new SourceReadinessFeedback(getWorkspaceRoot, getInterfaceLocale, () => provider.refresh());
+  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider), getInterfaceLocale, context, () => sourceFeedback.summary);
+  sourceFeedback.register();
+  context.subscriptions.push(sourceFeedback);
   context.subscriptions.push(onInterfaceLocaleChanged(() => {
     if (getWorkspaceRoot()) void context.workspaceState.update(interfaceLocaleKey, getInterfaceLocale());
     provider.refresh();
+    sourceFeedback.localeChanged();
   }));
   context.subscriptions.push(accountService, accountService.onDidChangeAccount(() => provider.refresh()));
   const installerActivationPromise = handlePendingInstallerActivation(accountService, provider, mcpRegistrationPromise, context);
@@ -312,6 +301,7 @@ export function activate(context: vscode.ExtensionContext): void {
     void refreshWelcomePanel(accountService, provider);
   }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      sourceFeedback.workspaceChanged();
       disposeSourceProcessingQueues();
       for (const coordinator of embeddingMaintenance.values()) coordinator.dispose();
       embeddingMaintenance.clear();
@@ -421,6 +411,7 @@ export function activate(context: vscode.ExtensionContext): void {
     sourceWatcher,
     sourceWatcher.onDidCreate((uri) => {
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
+      sourceFeedback.changed(uri, "create");
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
       wakePublishedSourceWork(uri);
@@ -428,6 +419,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     sourceWatcher.onDidChange((uri) => {
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
+      sourceFeedback.changed(uri, "change");
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
       wakePublishedSourceWork(uri);
@@ -435,6 +427,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     sourceWatcher.onDidDelete((uri) => {
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
+      sourceFeedback.changed(uri, "delete");
       provider.refresh();
       scheduleUserSkillSynchronization(uri);
       wakePublishedSourceWork(uri);
@@ -447,8 +440,8 @@ export function activate(context: vscode.ExtensionContext): void {
       try { await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder); }
       catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
     }),
-    vscode.commands.registerCommand("editorlm.openProjectFolder", async () => {
-      try { await openFolderWithSavedSetup(context, accountService, openEditorLmProjectFolder); }
+    vscode.commands.registerCommand("editorlm.openProjectFolder", async (selectedPath?: string) => {
+      try { await openFolderWithSavedSetup(context, accountService, beforeOpen => openEditorLmProjectFolder(beforeOpen, selectedPath)); }
       catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
     }),
     vscode.commands.registerCommand("editorlm.manageCapabilities", async (reusePanel?: vscode.WebviewPanel) => {
@@ -868,7 +861,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
 
 async function handleEditorGuideCommand(command: unknown): Promise<boolean> {
   if (command === "guide-open-folder") {
-    await vscode.commands.executeCommand(vscode.env?.uiKind === 2 && process.platform === "linux" && homedir() === "/srv/editorlm/user" ? "editorlm.openProjectFolder" : "workbench.action.files.openFolder");
+    await vscode.commands.executeCommand(cloudDocumentsRoot(process.platform, true, homedir()) ? "editorlm.openProjectFolder" : "workbench.action.files.openFolder");
     return true;
   }
   if (command === "guide-editor-settings") {
@@ -941,6 +934,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     private readonly onStateChanged: () => void = () => {},
     private readonly interfaceLocale: () => string = () => "en",
     private readonly context?: vscode.ExtensionContext,
+    private readonly sourceFeedback?: () => SourceFeedbackSummary | undefined,
   ) {
     this.signInForm = new SignInFormController(async () => {
       if (!await hasUsageConsent() || await this.accountService.state() !== "signed-out") {
@@ -1153,6 +1147,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       primaryAction: root ? (primaryAction ? "open-setup" : undefined) : "open-setup",
       sourceInventory,
       basicProcessing,
+      sourceFeedback: migration?.state === "current" ? this.sourceFeedback?.() : undefined,
       sourceRegistrationUnavailable,
       migration: migration && !["current", "uninitialized"].includes(migration.state) ? { ...migration, running: root ? isMigrationRunning(root.fsPath) : false } : undefined,
     };
@@ -1171,10 +1166,11 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 }
 
-async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promise<void>): Promise<boolean> {
+async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promise<void>, selectedPath?: string): Promise<boolean> {
   const he = getInterfaceLocale() === "he";
-  const cloudDocuments = cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir());
-  const selected = await vscode.window.showOpenDialog({
+  const cloudDocuments = cloudDocumentsRoot(process.platform, true, homedir());
+  if (selectedPath !== undefined && typeof selectedPath !== "string") throw Error("project_folder_invalid");
+  const selected = selectedPath !== undefined ? [vscode.Uri.file(selectedPath)] : await vscode.window.showOpenDialog({
     ...(cloudDocuments ? { defaultUri: vscode.Uri.file(cloudDocuments) } : {}),
     canSelectFiles: false, canSelectFolders: true, canSelectMany: false,
     title: he ? "בחר תיקיית פרויקט קיימת או צור תיקייה חדשה" : "Choose an existing project folder or create a new folder",
