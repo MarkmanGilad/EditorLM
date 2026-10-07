@@ -417,16 +417,17 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
     try {
       const subject = accessTokenSubject(await account.getActiveAccessToken());
       const personal = await savedUserSetup(context, account);
+      if (personal) defaults = { ...defaults, ids: personal.ids, conversation: personal.conversation, artifact: personal.artifact };
       const storedDraft = readPendingCapabilitySetup(context.globalState.get(pendingSetupKey), subject);
       const draft = storedDraft && pendingSetupMatchesProject(storedDraft, project) ? storedDraft : undefined;
       if (firstRefresh && (draft || personal)) { locale = (draft || personal)!.locale; setInterfaceLocale(locale); }
       firstRefresh = false;
       panel.title = locale === "he" ? "EditorLM · הגדרה" : "EditorLM · Setup";
       if (!project) {
-        if (reloadCatalog) catalog = await (await capabilityGateway(context, account, subject)).catalog();
-        if (!catalog.some(release => release.category === "provider")) throw new CapabilityContractError(process.platform === "linux" ? "capability_platform_unavailable" : "capability_catalog_unavailable");
         defaults = { ids: draft?.ids ?? personal?.ids ?? initialProviderIds(), conversation: draft?.conversation ?? personal?.conversation, artifact: draft?.artifact ?? personal?.artifact,
           maintenance: false, revision: preProjectSetupRevision(subject), preProject: true };
+        if (reloadCatalog) catalog = await (await capabilityGateway(context, account, subject)).catalog();
+        if (!catalog.some(release => release.category === "provider")) throw new CapabilityContractError(process.platform === "linux" ? "capability_platform_unavailable" : "capability_catalog_unavailable");
       } else {
         const service = await capabilityService(context, account, project, registry);
         if (operationId && (!operationInspected || !reviewAttempted)) {
@@ -443,7 +444,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         }
         const model = await loadCapabilitySetupModel(project, subject, async () => reloadCatalog
           ? await service.dispatch({ action: "catalog" }) as CapabilityRelease[]
-          : catalog);
+          : catalog, localDefaults => {
+            defaults = localDefaults;
+            if (localDefaults.firstRun && personal) defaults = { ...defaults, ids: personal.ids, conversation: personal.conversation, artifact: personal.artifact };
+            if (localDefaults.firstRun && draft) defaults = { ...defaults, ids: draft.ids, conversation: draft.conversation, artifact: draft.artifact };
+          });
         defaults = model.defaults;
         if (model.defaults.firstRun && personal) defaults = { ...defaults, ids: personal.ids, conversation: personal.conversation, artifact: personal.artifact };
         firstRun = model.defaults.firstRun;

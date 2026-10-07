@@ -35,6 +35,9 @@ for entry in json.loads((root/'asset-manifest.json').read_text()):
 print('Verified every packaged asset against its content manifest.')
 PY
 /opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-folder-picker.cjs /opt/editorlm/code-server/lib/vscode /opt/editorlm
+python3 /opt/editorlm/provision/install-cloud-codex-update.py
+/opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-codex-login.cjs /opt/editorlm
+/opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-claude-login.cjs /opt/editorlm
 # Directory modes from the image must permit all isolated workspace users to read assets.
 find /opt/editorlm -type d -exec chmod 0755 {} +
 chown -R root:root /opt/editorlm

@@ -70,8 +70,10 @@ export async function loadCapabilitySetupModel(
   project: string,
   accountSubject: string,
   loadCatalog: () => Promise<CapabilityRelease[]>,
+  onLocalDefaults?: (defaults: CapabilitySetupDefaults) => void,
 ): Promise<{ defaults: CapabilitySetupDefaults; catalog: CapabilityRelease[] }> {
   const defaults = await readCapabilitySetupDefaults(project, accountSubject);
+  onLocalDefaults?.(defaults);
   const catalog = await loadCatalog();
   defaults.ids = [...new Set([...defaults.ids, ...catalog.filter(release => release.category === "ocr-language"
     && release.components.some(component => defaults.ocrLanguages?.includes(component.config?.language ?? ""))).map(release => release.id)])];

@@ -30,7 +30,7 @@ def build(repo, tested_assets, output):
     ]
     extensions = [
         ('editorlm.editorlm', '2.6.48', assets / 'development-extension-cfbe4109'),
-        ('openai.chatgpt', '26.5908.31748', assets / 'extensions/openai.chatgpt-26.5908.31748'),
+        ('openai.chatgpt', '26.1002.51308', repo / '.test-runtime/cloud-editor-poc-20261007/codex-linux-26.1002.51308/extension'),
         ('anthropic.claude-code', '2.1.292', assets / 'extensions/anthropic.claude-code-2.1.292'),
         ('editorlm.email-reader', '0.2.7', ext / 'editorlm.email-reader-0.2.7'),
         ('editorlm.office-open-xml-viewer', '0.86.5', assets / 'extensions/editorlm.office-open-xml-viewer-0.86.5'),
@@ -120,6 +120,10 @@ def build(repo, tested_assets, output):
         content(archive, 'DEVELOPMENT-BUILD.txt', b'EditorLM cloud branch 2.6.48; unpacked development image, not a published installer.\n')
         content(archive, 'provision/cloud-folder-picker.cjs', (repo/'infrastructure/azure/cloud-folder-picker.cjs').read_bytes())
         content(archive, 'provision/cloud-documents-trust.cjs', (repo/'infrastructure/azure/cloud-documents-trust.cjs').read_bytes())
+        content(archive, 'provision/cloud-codex-login.cjs', (repo/'infrastructure/azure/cloud-codex-login.cjs').read_bytes())
+        content(archive, 'provision/cloud-claude-login.cjs', (repo/'infrastructure/azure/cloud-claude-login.cjs').read_bytes())
+        content(archive, 'provision/install-cloud-codex-update.py', (repo/'infrastructure/azure/install-cloud-codex-update.py').read_bytes())
+        content(archive, 'provision/codex-cloud-release.json', (repo/'infrastructure/azure/codex-cloud-release.json').read_bytes())
         content(archive, 'asset-manifest.json', json.dumps(metadata, separators=(',', ':')).encode())
     with output.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()

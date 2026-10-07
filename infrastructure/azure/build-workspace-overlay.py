@@ -12,7 +12,11 @@ sources = [(root/'out/src', core+'/out/src'), (root/'package.json', core+'/packa
 for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py', 'profile.py'),
                        ('workspace-editor.sh', 'editor.sh'), ('workspace-editor.service', 'editor.service'),
                        ('workspace-agent.service', 'agent.service'), ('cloud-folder-picker.cjs', 'cloud-folder-picker.cjs'),
-                       ('cloud-documents-trust.cjs', 'cloud-documents-trust.cjs')]:
+                       ('cloud-documents-trust.cjs', 'cloud-documents-trust.cjs'),
+                       ('cloud-codex-login.cjs', 'cloud-codex-login.cjs'),
+                       ('cloud-claude-login.cjs', 'cloud-claude-login.cjs'),
+                       ('install-cloud-codex-update.py', 'install-cloud-codex-update.py'),
+                       ('codex-cloud-release.json', 'codex-cloud-release.json')]:
     sources.append((root/'infrastructure/azure'/source, 'provision/'+target))
 manifest = []
 with tarfile.open(destination, 'w:gz') as archive:

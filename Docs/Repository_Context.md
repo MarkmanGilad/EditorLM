@@ -208,3 +208,5 @@ Hebrew work-document naming is described in Project Book chapter 2 (both edition
 - [2.6.42 consolidation verification (Hebrew)](Copilot/Release_2.6.42_Verification_HE.md): audit against the actual 2.6.41 VSIX and Mac archive, preserved changes, and release verification/publication status.
 
 [Email code sign-in plan (Hebrew)](Future_Plans/Email_Code_Sign_In_Plan_HE.md) proposes minimal website email OTP, preserving current CAPTCHA, registration and desktop connection, with eight-digit numeric codes, shared-IP verification budgets, legacy-route compatibility, resend/expiry semantics, multi-project acceptance and future SMS/TOTP boundaries. Plan only; implementation and external changes are not authorized.
+
+Cloud Codex is now pinned to the verified stable Linux release 26.1002.51308 with device-code-only sign-in and a preserving updater. Chapter 11 records live Sol 6.1 picker visibility, retained Hebrew/agent choices, the focused checks, daily official-release monitoring and controller-bootstrap asset promotion deferred by the active-provisioning guard.

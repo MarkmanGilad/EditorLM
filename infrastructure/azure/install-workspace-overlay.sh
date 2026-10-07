@@ -30,6 +30,9 @@ base.update({item['path']: item for item in entries})
 print('Updated compiled extension and verified all overlay files.')
 PY
 /opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-folder-picker.cjs /opt/editorlm/code-server/lib/vscode /opt/editorlm
+python3 /opt/editorlm/provision/install-cloud-codex-update.py
+/opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-codex-login.cjs /opt/editorlm
+/opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-claude-login.cjs /opt/editorlm
 chmod 0755 /opt/editorlm/provision
 install -m 0644 /opt/editorlm/provision/editor.service /etc/systemd/system/editorlm-editor.service
 install -m 0644 /opt/editorlm/provision/agent.service /etc/systemd/system/editorlm-agent.service

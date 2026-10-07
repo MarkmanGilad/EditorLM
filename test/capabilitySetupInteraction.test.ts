@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../src/capabilities/setupDefaults.js";
+import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 import { readSetupProgress } from "../src/capabilities/setupProgress.js";
 import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
@@ -578,4 +579,25 @@ test("cloud settings in an open folder save personal defaults before any apply a
   assert.equal(saved.revision, "project-hash");
   assert.deepEqual(JSON.parse(JSON.stringify(saved.hosts)), ["provider.codex"]);
   assert.ok(!page.messages.some(message => message.action === "install"));
+});
+
+
+test("catalog failures retain saved Hebrew choices and leave settings and host registration unchanged", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-saved-settings-failure-"));
+  try {
+    await writeProjectCapabilities(root, { schemaVersion: 1, hosts: ["codex", "claude-code", "github-copilot"], enabled: {}, pendingReload: false });
+    const settings = buildProjectSettingsMarkdown({ conversation: "Hebrew", artifact: "Hebrew", layoutVersion: 2 });
+    await writeFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), settings);
+    const capabilities = await readFile(join(root, ".editorlm", "state", "capabilities.json"), "utf8");
+    let known: Parameters<typeof capabilitySetupHtml>[3] | undefined;
+    await assert.rejects(loadCapabilitySetupModel(root, "owner", async () => { throw Error("catalog unavailable"); }, local => { known = local; }), /catalog unavailable/);
+    assert.equal(known?.conversation, "Hebrew"); assert.equal(known?.artifact, "Hebrew");
+    const page = render(known, undefined, "he", "catalog unavailable");
+    assert.equal(page.elements.get("conversation")!.value, "Hebrew");
+    assert.equal(page.elements.get("artifact")!.value, "Hebrew");
+    assert.equal(page.elements.get("install")!.disabled, true);
+    assert.deepEqual(page.inputs.map(input => input.checked), [true, true, true]);
+    assert.equal(await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8"), settings);
+    assert.equal(await readFile(join(root, ".editorlm", "state", "capabilities.json"), "utf8"), capabilities);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

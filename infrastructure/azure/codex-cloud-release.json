@@ -1,0 +1,11 @@
+{
+  "version": "26.1002.51308",
+  "targetPlatform": "linux-x64",
+  "prerelease": false,
+  "sha256": "4877330e3314b0f8d1467fd29113d1758e5f40656b31ade07f612156d7036ade",
+  "bytes": 366932990,
+  "source": "https://openai.gallerycdn.vsassets.io/extensions/openai/chatgpt/26.1002.51308/1791326652683/Microsoft.VisualStudio.Services.VSIXPackage",
+  "engines": {
+    "vscode": "^1.96.2"
+  }
+}

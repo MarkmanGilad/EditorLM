@@ -26,18 +26,18 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
     installSetup: async () => { created++; return scheduleConfirmation(); },
     dispatch: async (request: any) => { if (request.action === "resume") { resumed++; return scheduleConfirmation(); } return operation; } };
   const state = (map: Map<string, any>) => ({ get: (key: string) => map.get(key), update: async (key: string, value: any) => { map.set(key, value); } });
-  const vscode = { ViewColumn: { Active: 1 }, workspace: { isTrusted: true, workspaceFolders: options.preProject ? [] : [{ uri: { scheme: "file", fsPath: project } }] },
+  const vscode = { env: { uiKind: 1 }, UIKind: { Web: 2 }, ViewColumn: { Active: 1 }, workspace: { isTrusted: true, workspaceFolders: options.preProject ? [] : [{ uri: { scheme: "file", fsPath: project } }] },
     window: { createWebviewPanel: () => ({ title: "", webview: { html: "", postMessage: async (message: any) => { messages.push(message); }, onDidReceiveMessage: (fn: any) => { receive = fn; } }, onDidDispose() {} }) } };
-  const pureModules = ["core/agentHosts", "core/languages", "capabilities/setupDraft", "capabilities/contracts", "gateway/accountIdentity"];
+  const pureModules = ["core/agentHosts", "core/languages", "capabilities/setupDraft", "capabilities/userSetup", "capabilities/contracts", "gateway/accountIdentity"];
   const env: Record<string, any> = { vscode, Buffer, process, console, Error, Set, activeCapabilityPanel: undefined, pendingSetupKey: "editorlm.pendingCapabilitySetup", existingProjectHandoffKey: "editorlm.existingProjectHandoff", capabilityGateway: async () => ({ catalog: async () => catalog }), capabilityService: async () => service,
-    revealCapabilitySetup: () => false, setInterval: () => 1, clearInterval() {}, activeSetupStates: [],
-    node_crypto_1: require("node:crypto"), partialSetup_js_1: { readPartialSetup: async () => undefined }, projectMigrationGate_js_1: { assertProjectMigrationReady: async () => {} },
+    savedUserSetup: async () => undefined, revealCapabilitySetup: () => false, setInterval: () => 1, clearInterval() {}, activeSetupStates: [],
+    node_crypto_1: require("node:crypto"), node_os_1: require("node:os"), partialSetup_js_1: { readPartialSetup: async () => undefined }, projectMigrationGate_js_1: { assertProjectMigrationReady: async () => {} },
     interfaceLocale_js_1: { getInterfaceLocale: () => "he", setInterfaceLocale() {} },
     usageConsent_js_1: { hasUsageConsent: async () => true, missingHostConsent: async () => [], acceptHostConsent: async () => {} },
     setupDefaults_js_1: { loadCapabilitySetupModel: async () => ({ defaults: { ids: [], firstRun: options.firstRun !== false, maintenance: options.firstRun === false, revision: "current" }, catalog }) },
     capabilitySetup_js_1: { capabilitySetupHtml: (_catalog: any, error: any, _locale: any, input: any) => { defaults = input; return error; } },
     capabilityMessages_js_1: { capabilityMessage: (error: any) => error.code || error.message, setupConfirmationText: () => ({ summary: "resolved" }) },
-    setupFolder_js_1: { hasExistingEditorLmProject: async () => Boolean(options.existingTarget) },
+    setupFolder_js_1: { cloudDocumentsRoot: () => undefined, hasExistingEditorLmProject: async () => Boolean(options.existingTarget) },
     projectSettings_js_1: { readProjectSettings: async () => undefined },
     setupProgress_js_1: { readSetupProgress: async () => ({ state: "awaiting_confirmation", hosts: [] }) },
   };
@@ -121,7 +121,7 @@ test("existing handoffs are consumed once, keep account/folder boundaries and cl
       vscode: { workspace: { workspaceFolders: [{ uri: { scheme: "file", fsPath: project } }] } },
       pendingSetupKey: "draft", existingProjectHandoffKey: "notice", node_path_1: require("node:path"),
       setupDraft_js_1: require("../capabilities/setupDraft.js"), accountIdentity_js_1: require("../gateway/accountIdentity.js"),
-      setupFolder_js_1: { hasExistingEditorLmProject: async () => true }, interfaceLocale_js_1: { setInterfaceLocale() {} },
+      setupFolder_js_1: { cloudDocumentsRoot: () => undefined, hasExistingEditorLmProject: async () => true }, interfaceLocale_js_1: { setInterfaceLocale() {} },
       partialSetup_js_1: { readPartialSetup: async () => kind === "partial-draft" ? {} : undefined },
     });
     const context = { globalState: { get: (key: string) => values.get(key), update: async (key: string, value: any) => { values.set(key, value); } } };
