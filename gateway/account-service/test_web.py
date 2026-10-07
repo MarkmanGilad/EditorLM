@@ -143,7 +143,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual((response.status_code, response.headers["content-type"]), (200, "image/webp"))
             self.assertEqual(response.content[8:12], b"WEBP")
         self.assertIn('<a class="btn btn-ghost" href="https://app.editorlm.com/cloud">Connect to the cloud</a>', landing.text)
-        self.assertIn("Cloud access for registered users only.", landing.text)
+        self.assertIn("Free trial in your browser. Registered users only.", landing.text)
         self.assertNotIn("stays in your folder", landing.text)
         for platform, target in DEFAULT_DOWNLOAD_URLS.items():
             download = self.client.get("/download", params={"platform": platform})
