@@ -14,6 +14,7 @@ from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, JSONResponse, Response
 from cloud_account_bridge import CloudAccountBridge
+from cloud_workspace_client import prepare_workspace
 
 from account_gateway import AccountFault
 from auth_provider import AuthFault
@@ -51,6 +52,7 @@ class CloudConfiguration:
     editors: dict[str, str] = field(default_factory=dict)
 
     bridge_keys: dict[str, str] = field(default_factory=dict)
+    automatic_workspaces: bool = False
 
     @property
     def callback(self):
@@ -98,7 +100,10 @@ def cloud_configuration(environment):
             or any(user not in editors or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
                    for user, digest in keys.items()) or len(set(keys.values())) != len(keys)):
         raise ValueError("cloud_bridge_keys_invalid")
-    return CloudConfiguration(origin, client, users, template, normalized_emails, editors, keys)
+    automatic = environment.get("EDITORLM_CLOUD_AUTOMATIC_WORKSPACES", "false")
+    if automatic not in {"true", "false"} or automatic == "true" and origin != "https://cloud.editorlm.com":
+        raise ValueError("cloud_configuration_invalid")
+    return CloudConfiguration(origin, client, users, template, normalized_emails, editors, keys, automatic == "true")
 
 
 
@@ -219,6 +224,12 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         try:
             context = context_for(request)
             url = configuration.editors.get(context.user_id)
+            if configuration.automatic_workspaces:
+                workspace = prepare_workspace(context.access_token, context.user_id)
+                configuration.bridge_keys[context.user_id] = workspace["bridgeKeyHash"]
+                url = workspace.get("url") if workspace["status"] == "ready" else None
+                if url:
+                    configuration.editors[context.user_id] = url
             if url:
                 bridge.prepare(context, request.cookies.get(SESSION_COOKIE, ""))
                 # Re-establish Coder identity through the verified EditorLM session.
@@ -228,7 +239,8 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             # Provisioning is operator-managed for now. Never claim a machine
             # exists or expose another account's editor while it is being prepared.
             he = getattr(context, "locale", "en") == "he"
-            response = page("EditorLM עדיין אינו מוכן" if he else "EditorLM is not ready yet",
+            title = ("מכינים את העורך שלך" if he else "Preparing your editor") if configuration.automatic_workspaces else ("EditorLM עדיין אינו מוכן" if he else "EditorLM is not ready yet")
+            response = page(title,
                             "העורך ייפתח אוטומטית לאחר השלמת ההכנה." if he else
                             "Your editor will open automatically once setup is complete.", locale="he" if he else "en",
                             form='<p><bdi>' + html.escape(context.email) + '</bdi></p><p><a href="/sign-in">' +

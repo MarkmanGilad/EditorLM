@@ -1,0 +1,27 @@
+[Unit]
+Description=EditorLM account-bound workspace preparation
+After=network-online.target coder.service
+Wants=network-online.target
+RequiresMountsFor=/srv/editorlm
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/editorlm-control
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=CODER_CONFIG_DIR=/srv/editorlm/control-workspaces/cli
+ExecStart=/usr/bin/python3 /opt/editorlm-control/workspace_control.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/srv/editorlm/control-workspaces
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
