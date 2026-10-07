@@ -453,6 +453,8 @@ export function activate(context: vscode.ExtensionContext): void {
       guide.webview.onDidReceiveMessage(async message => {
         if (message?.command === "close") guide.dispose();
         else if (message?.command === "openExplorer") await vscode.commands.executeCommand("workbench.view.explorer");
+        else if (message?.command === "open-setup") await provider.startSetup();
+        else await handleEditorGuideCommand(message?.command);
       });
       guide.onDidDispose(() => { languageChanges.dispose(); if (activeGettingStartedPanel === guide) activeGettingStartedPanel = undefined; });
       context.subscriptions.push(guide);
@@ -806,6 +808,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
 
   panel.webview.onDidReceiveMessage(async (message: { command?: string; localToolsAccepted?: boolean; editorLmTokenCostsAccepted?: boolean }) => {
     if (activeWelcomePanel !== panel) return; // This tab may now belong to capability setup.
+    if (await handleEditorGuideCommand(message.command)) return;
     switch (message.command) {
       case "accept-usage-consent":
         if (message.localToolsAccepted && message.editorLmTokenCostsAccepted) {
@@ -838,6 +841,25 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
         break;
     }
   });
+}
+
+async function handleEditorGuideCommand(command: unknown): Promise<boolean> {
+  if (command === "guide-open-folder") {
+    await vscode.commands.executeCommand("workbench.action.files.openFolder");
+    return true;
+  }
+  if (command === "guide-editor-settings") {
+    await vscode.commands.executeCommand("workbench.action.openSettings");
+    return true;
+  }
+  const host = command === "guide-codex" ? "codex" : command === "guide-claude" ? "claude-code"
+    : command === "guide-copilot" ? "github-copilot" : undefined;
+  if (!host) return false;
+  const opened = await openAgentPanels([host], (name, ...args) => vscode.commands.executeCommand(name, ...args));
+  if (!opened.length) void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
+    ? "לא ניתן לפתוח את הסוכן. בדוק את ההתקנה שלו בהגדרות EditorLM."
+    : "This assistant could not be opened. Check its installation in EditorLM Settings.");
+  return true;
 }
 
 async function refreshWelcomePanel(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {

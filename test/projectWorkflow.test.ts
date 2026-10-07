@@ -2360,7 +2360,9 @@ test("the welcome page handles setup without explaining the later workflow", () 
   const noFolder = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active" });
   assert.match(noFolder, /Let’s set up your project/);
   assert.match(noFolder, /data-command="open-setup">Continue setup/);
-  assert.match(noFolder, /then a folder for your documents/);
+  assert.match(noFolder, /Open an existing folder/);
+  assert.match(noFolder, /data-command="guide-open-folder"/);
+  assert.match(noFolder, /Ask the agent how to continue/);
   assert.doesNotMatch(noFolder, /Set Up EditorLM Project/);
 
   const needsSetup = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active" });

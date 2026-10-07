@@ -120,6 +120,7 @@ test("restricted project welcome explains the disabled action and offers native 
     assert.match(blocked, /role="alert" aria-labelledby="trust-heading"/);
     assert.match(blocked, /data-command="manage-trust"/);
     assert.match(blocked, /data-command="open-setup" disabled aria-describedby="trust-heading"/);
+    assert.doesNotMatch(blocked, /data-command="open-setup">/);
     assert.match(blocked, locale === "he" ? /מושבת עד לאישור אמון/ : /disabled until you approve trust/);
     for (const ready of [{ ...state, workspaceTrusted: true }, { ...state, workspaceOpen: false }]) {
       const html = getWelcomeHtml(ready);

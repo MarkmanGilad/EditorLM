@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { editorGuideHtml, editorGuideStyles } from "./editorGuide.js";
 
 import type { EditorLmAccountState } from "../gateway/accountService.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
@@ -58,8 +59,8 @@ export function getWelcomeHtml(state: WelcomeState): string {
         ? `<h2>${t("We couldn’t connect to EditorLM", "לא הצלחנו להתחבר ל־EditorLM")}</h2><p>${t("Check your internet connection. If this continues, contact EditorLM support.", "בדוק את החיבור לאינטרנט. אם התקלה נמשכת, פנה לתמיכת EditorLM.")}</p><div class="buttons">${accountAction}</div>`
         : `<h2>${t("Sign in to get started", "התחבר כדי להתחיל")}</h2><p>${t("Sign in or register on the EditorLM website. Keep this window open.", "היכנס או הירשם באתר EditorLM. השאר חלון זה פתוח.")}</p>${accountAction}`
     : !state.workspaceOpen
-      ? `<h2>${t("Let’s set up your project", "נגדיר את הפרויקט שלך")}</h2><p>${t("Choose your languages and AI assistant, then a folder for your documents.", "בחר שפות וסוכן AI, ולאחר מכן תיקייה למסמכים שלך.")}</p>
-        <div class="buttons"><button class="primary" data-command="open-setup">${t("Continue setup", "המשך הגדרה")}</button></div>`
+      ? `<h2>${t("Let’s set up your project", "נגדיר את הפרויקט שלך")}</h2><p>${t("Open an existing folder, or continue setup to create a project folder for your documents.", "פתח תיקייה קיימת, או המשך בהגדרה כדי ליצור תיקיית פרויקט למסמכים שלך.")}</p>
+        <div class="buttons"><button class="primary" data-command="open-setup">${t("Continue setup", "המשך הגדרה")}</button><button data-command="guide-open-folder">${t("Open existing folder", "פתיחת תיקייה קיימת")}</button></div>`
       : !state.initialized
         ? `${trustRequired ? trustNotice : state.incompleteSetup ? `<section class="trust-required" role="alert"><h2>${t("This folder's setup is incomplete", "ההגדרה של התיקייה הזו לא הושלמה")}</h2><p>${t("Saved settings were found, but project setup has not finished. Complete setup to review your choices and install the missing components. Existing files are preserved.", "נמצאו הגדרות שמורות, אך הגדרת הפרויקט לא הושלמה. לחץ על ״השלמת ההגדרה״ כדי לבדוק את הבחירות ולהתקין את הרכיבים החסרים. הקבצים הקיימים נשמרים.")}</p></section>` : `<h2>${t("Set up this folder", "הגדרת התיקייה הזו")}</h2><p>${t("Choose your languages and AI assistant for this project.", "בחר שפות וסוכן AI לפרויקט הזה.")}</p>`}
           <div class="buttons"><button class="primary" data-command="open-setup"${trustRequired ? ' disabled aria-describedby="trust-heading"' : ""}>${state.incompleteSetup ? t("Complete setup", "השלמת ההגדרה") : t("Continue setup", "המשך הגדרה")}</button></div>`
@@ -97,6 +98,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
     button.primary:hover { background: var(--vscode-button-hoverBackground); }
     button:disabled { cursor: default; opacity: .55; }
     ${signInFormStyles}
+    ${editorGuideStyles}
   </style>
 </head>
 <body>
@@ -104,6 +106,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
     <h1>${t("Welcome to EditorLM", "ברוכים הבאים ל־EditorLM")}</h1>
     <p class="lead">${t("Write with confidence, using your own documents.", "כתוב בביטחון, על בסיס המסמכים שלך.")}</p>
     ${currentStep}
+    ${!state.initialized ? editorGuideHtml(state.interfaceLocale, usageConsentAccepted && accountReady && !trustRequired) : ""}
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
