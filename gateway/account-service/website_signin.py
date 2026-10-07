@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import ipaddress
 import logging
+import math
 import re
 import secrets
 import time
@@ -116,9 +117,33 @@ class WebsiteSignIn:
     def view(self, cookie):
         with self.store.transaction() as tx:
             value = self._locked(tx, cookie)
+            resend_after = 0
+            if self.code_entry and value.get("email"):
+                for identifier, limit in [(self._rate_id("email", value["email"]), 1),
+                                          (record_id("website-sends"), RESEND_RESERVE[0]),
+                                          (record_id("website-resends"), RESEND_GLOBAL[0])]:
+                    count, remaining = tx.rate_read(identifier)
+                    if count >= limit:
+                        resend_after = max(resend_after, remaining)
         if value["phase"] == "form":
             self.privacy_document()
-        return {"csrf": value["csrf"], "locale": value["locale"], "phase": self._phase(value), "email": value.get("email", ""), "registration": value.get("registration", False)}
+        return {"csrf": value["csrf"], "locale": value["locale"], "phase": self._phase(value),
+                "email": value.get("email", value.get("form_email", "")), "registration": value.get("registration", False),
+                "send_after": max(0, math.ceil(value.get("send_retry_until", 0) - self.clock())),
+                "send_retry_email": value.get("send_retry_email", ""), "resend_after": resend_after}
+
+    def _send_limits(self, tx, email, source, captcha_token, *, initial):
+        buckets = [("email", self._rate_id("email", email), 1, 60),
+                   ("source", self._rate_id("source", source), 20, 60),
+                   ("human", self._rate_id("human", captcha_token), 1, 600)]
+        if initial:
+            buckets.insert(0, ("global", record_id("email-global"), 100, 60))
+        rejected = [(kind, identifier) for kind, identifier, limit, seconds in buckets
+                    if not tx.allow(identifier, limit, seconds)]
+        # A fresh human check can replace a used token immediately. Do not tell
+        # the user to wait its ten-minute replay-protection lifetime.
+        waits = [tx.rate_read(identifier)[1] for kind, identifier in rejected if kind != "human"]
+        return not rejected, max(waits, default=60), any(kind not in {"email", "human"} for kind, _ in rejected)
 
     def start(self, cookie, csrf, email, group_code, captcha_token, source):
         self.privacy_document()
@@ -141,14 +166,16 @@ class WebsiteSignIn:
                 raise SignInFault()
             # Evaluate every limiter and commit increments on rejection, shared
             # across replicas. A network is a rate bucket, never a person ID.
-            checks = [tx.allow(record_id("email-global"), 100, 60),
-                      tx.allow(self._rate_id("email", email), 1, 60),
-                      tx.allow(self._rate_id("source", source), 20, 60),
-                      tx.allow(self._rate_id("human", captcha_token), 1, 600)]
-            allowed = all(checks)
+            allowed, retry_after, shared = self._send_limits(tx, email, source, captcha_token, initial=True)
             if allowed and self.code_entry:
                 # After the request's own limits: the service-wide provider budget.
                 allowed = tx.allow(record_id("website-sends"), *SEND_GLOBAL)
+                if not allowed:
+                    retry_after, shared = tx.rate_read(record_id("website-sends"))[1], True
+            if not allowed:
+                value.update(form_email=email, send_retry_until=self.clock() + retry_after,
+                             send_retry_email="" if shared else email)
+                tx.put("website_signin", record_id(cookie), value, value["expires"])
             if allowed:
                 value.update(phase="sent", email=email, verifier=verifier,
                              group=group_code or value.get("group"))
@@ -157,7 +184,7 @@ class WebsiteSignIn:
                     value["expires"] = self.clock() + FLOW_SECONDS
                 tx.put("website_signin", record_id(cookie), value, value["expires"])
         if not allowed:
-            raise SignInFault("sign_in_rate_limited")
+            raise SignInFault("sign_in_rate_limited", retry_after=retry_after)
         # Same outward response for unavailable signup, a blocked new domain,
         # and an email accepted by Auth. Known accounts can still sign in.
         try:
@@ -301,9 +328,7 @@ class WebsiteSignIn:
             if self._phase(value) != "sent" or not secrets.compare_digest(value["csrf"], csrf):
                 raise SignInFault()
             # Per-flow limits first; only then spend the shared provider budget.
-            allowed = all([tx.allow(self._rate_id("email", value["email"]), 1, 60),
-                           tx.allow(self._rate_id("source", source), 20, 60),
-                           tx.allow(self._rate_id("human", captcha_token), 1, 600)])
+            allowed, retry_after, _ = self._send_limits(tx, value["email"], source, captcha_token, initial=False)
             if allowed:
                 # An expired window still holds its last count in PostgreSQL.
                 busy, remaining = tx.rate_read(record_id("website-sends"), lock=True)
@@ -311,13 +336,16 @@ class WebsiteSignIn:
                 allowed = (busy < RESEND_RESERVE[0]
                            and tx.allow(record_id("website-resends"), *RESEND_GLOBAL)
                            and tx.allow(record_id("website-sends"), *SEND_GLOBAL))
+                if not allowed:
+                    retry_after = max(tx.rate_read(record_id("website-sends"))[1],
+                                      tx.rate_read(record_id("website-resends"))[1], 1)
             if allowed:
                 # Fence the link callback and code entry while the new email is sent.
                 sending = secrets.token_hex(16)
                 value.update(phase="sending", sending=sending, sending_until=self.clock() + SENDING_SECONDS)
                 tx.put("website_signin", record_id(cookie), value, value["expires"])
         if not allowed:
-            raise SignInFault("sign_in_rate_limited")
+            raise SignInFault("sign_in_rate_limited", retry_after=retry_after)
         # Same state and PKCE challenge: the new link completes this flow, and
         # Auth replaces the previous email's token when it sends a new one.
         failure = None

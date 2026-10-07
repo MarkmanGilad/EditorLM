@@ -103,7 +103,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     def hidden(csrf):
         return f'<input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">'
 
-    def website_error(code, locale="en", status=410):
+    def website_error(code, locale="en", status=410, *, retry_after=None):
         he = locale == "he"
         reasons = {
             "sign_in_rate_limited": ("בוצעו יותר מדי בקשות. המתן דקה ונסה שוב.", "Too many requests. Wait a minute and try again."),
@@ -115,10 +115,16 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             "We could not finish signing you in after checking the code. Start again to request a new code.")
         message = reasons.get(code, ("הקישור פג או נפתח בדפדפן אחר. התחל כניסה מחדש בדפדפן זה.",
                                      "This link expired or was opened in another browser. Start sign-in again in this browser."))[0 if he else 1]
-        response = page("כניסה לחשבון" if he else "Account sign-in", message, locale=locale, status=status,
-                        form='<p><a href="/sign-in">' + ("כניסה מחדש" if he else "Start again") + '</a></p>')
+        wait = max(1, min(3600, int(retry_after or 60)))
+        if code == "sign_in_rate_limited":
+            message = "בקשת מייל נוספת עדיין אינה זמינה. אפשר לחזור למסך הכניסה ולהשתמש בקוד שכבר התקבל." if he else "Another sign-in email is not available yet. Return to sign-in to use a code you already received, or wait before requesting another email."
+            template = "אפשר לבקש מייל נוסף בעוד {seconds} שניות." if he else "You can request another email in {seconds} seconds."
+            form = '<p data-signin-countdown="' + str(wait) + '" data-countdown-template="' + html.escape(template, quote=True) + '">' + html.escape(template.replace("{seconds}", str(wait))) + '</p><p><a class="button" href="/auth/website">' + ("חזרה לכניסה" if he else "Return to sign-in") + '</a></p><p><a href="/sign-in">' + ("חשבון אחר" if he else "Use another account") + '</a></p><script src="/assets/email-code.js" defer></script>'
+        else:
+            form = '<p><a href="/sign-in">' + ("כניסה מחדש" if he else "Start again") + '</a></p>'
+        response = page("כניסה לחשבון" if he else "Account sign-in", message, locale=locale, status=status, form=form)
         if status in {429, 503}:
-            response.headers["Retry-After"] = "60"
+            response.headers["Retry-After"] = str(wait)
         return response
 
     def code_page(request, current, title):
@@ -151,7 +157,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                 'id="email-code" autofocus autocomplete="one-time-code" autocapitalize="off" spellcheck="false" dir="ltr" required></label>' +
                 '<button type="submit">' + (("כניסה וחיבור EditorLM" if he else "Sign in and connect EditorLM") if connect_proof
                                             else ("כניסה" if he else "Sign in")) + '</button></form>' +
-                '<form method="post" action="/auth/website/resend">' + hidden(current["csrf"]) +
+                '<form method="post" action="/auth/website/resend" data-email-request data-email-cooldown="' + str(current.get("resend_after", 0)) + '">' + hidden(current["csrf"]) +
                 f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key or "", quote=True)}" data-size="compact" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
                 '<button type="submit">' + ("שליחת מייל חדש" if he else "Send a new email") + '</button></form>' +
                 '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' +
@@ -236,14 +242,17 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             '<a href="mailto:gilad@markman.co.il">gilad@markman.co.il</a>. ' +
             '<a href="' + html.escape(privacy["url"], quote=True) + '" target="_blank" rel="noopener noreferrer">' +
             ("מדיניות הפרטיות" if he else "Privacy Policy") + '</a></p>')
-        form = notice + ('<form method="post" action="/auth/website/send">' + hidden(current["csrf"]) +
-            '<label>' + ("כתובת דואר" if he else "Email address") + '<input type="email" name="email" autocomplete="email" maxlength="254" required></label>' +
+        send_wait = current.get("send_after", 0)
+        send_attributes = ' data-email-request data-email-cooldown="' + str(send_wait) + '" data-cooldown-email="' + html.escape(current.get("send_retry_email", ""), quote=True) + '"'
+        form = notice + ('<form method="post" action="/auth/website/send"' + send_attributes + '>' + hidden(current["csrf"]) +
+            '<label>' + ("כתובת דואר" if he else "Email address") + '<input type="email" name="email" autocomplete="email" maxlength="254" required value="' + html.escape(current["email"], quote=True) + '"></label>' +
             '<details><summary>' + ("יש לך קוד קבוצה?" if he else "Have a group code?") + '</summary><label>' + ("קוד קבוצה (לא חובה)" if he else "Group code (optional)") + '<input name="group" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AB2JK9" dir="ltr"></label></details>' +
             f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key, quote=True)}" data-size="compact" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
             '<button type="submit">' + ("שליחת קישור כניסה" if he else "Email a sign-in link") + '</button></form>' +
             '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>')
         form += ('<p><a href="/sign-in">Already registered? Log in</a></p>' if registration else
                  '<p><a href="/register">New to EditorLM? Register</a></p>')
+        form += '<script src="/assets/email-code.js" defer></script>'
         return page(title, "הזן את כתובת הדואר שלך. נשלח אליה קוד כניסה."
                     if he else "Enter your email address. We will send you a sign-in code.", locale=current["locale"], form=form)
 
@@ -255,7 +264,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                                    fields["group"], fields["cf-turnstile-response"],
                                    source_address(request, trusted_proxies, mode=client_ip_mode))
         except SignInFault as error:
-            return website_error(error.code, status=429 if error.code == "sign_in_rate_limited" else 503 if error.code == "sign_in_unavailable" else 400)
+            return website_error(error.code, status=429 if error.code == "sign_in_rate_limited" else 503 if error.code == "sign_in_unavailable" else 400,
+                                 retry_after=error.retry_after)
         response = RedirectResponse("/auth/website", 303)
         if website.code_entry:
             # The flow now lasts from the send; keep the browser cookie as long.
@@ -295,7 +305,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             await run_in_threadpool(website.resend, request.cookies.get(WEBSITE_COOKIE, ""), fields["csrf"],
                                    fields["cf-turnstile-response"], source_address(request, trusted_proxies, mode=client_ip_mode))
         except SignInFault as error:
-            return website_error(error.code, status=429 if error.code == "sign_in_rate_limited" else 503 if error.code == "sign_in_unavailable" else 400)
+            return website_error(error.code, status=429 if error.code == "sign_in_rate_limited" else 503 if error.code == "sign_in_unavailable" else 400,
+                                 retry_after=error.retry_after)
         response = RedirectResponse("/auth/website?notice=resent", 303)
         response.set_cookie(WEBSITE_COOKIE, request.cookies.get(WEBSITE_COOKIE, ""), max_age=900,
                             secure=True, httponly=True, samesite="lax", path="/")

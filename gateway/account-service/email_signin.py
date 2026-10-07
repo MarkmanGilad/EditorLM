@@ -13,9 +13,10 @@ from secret_records import opaque_token, record_id
 
 
 class SignInFault(Exception):
-    def __init__(self, code: str = "sign_in_expired"):
+    def __init__(self, code: str = "sign_in_expired", *, retry_after=None):
         super().__init__(code)
         self.code = code
+        self.retry_after = retry_after
 
 
 def _matches(value: str, pattern: str) -> bool:

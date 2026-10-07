@@ -85,6 +85,44 @@ class CodeSignInTests(unittest.TestCase):
         return (client or self.client).get("/auth/website-complete", params={
             "state": self.provider.sent[-1][1], "code": "verified-website-code"})
 
+    def test_email_cooldown_is_exact_preserves_form_and_does_not_send_again(self):
+        self.form(); self.send()
+        self.now += 40
+        self.form()
+        blocked = self.send()
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(blocked.headers['Retry-After'], '20')
+        self.assertIn('data-signin-countdown="20"', blocked.text)
+        self.assertIn('href="/auth/website"', blocked.text)
+        self.assertEqual(len(self.provider.sent), 1)
+        form = self.client.get('/auth/website')
+        self.assertIn('data-email-cooldown="20"', form.text)
+        self.assertIn('value="owner@example.invalid"', form.text)
+        self.now += 21
+        self.assertEqual(self.send().status_code, 303)
+        self.assertEqual(len(self.provider.sent), 2)
+
+    def test_code_entry_stays_available_while_resend_is_cooling_down(self):
+        self.form(); self.send()
+        form = self.client.get('/auth/website')
+        self.assertIn('data-email-cooldown="60"', form.text)
+        self.assertIn('action="/auth/website/code"', form.text)
+        self.assertEqual(self.code().status_code, 303)
+        self.assertEqual(len(self.provider.sent), 1)
+
+    def test_shared_email_quota_reports_its_remaining_window(self):
+        flows = self.open_flows(15, 'cooldown')
+        self.now += 40
+        self.form()
+        blocked = self.send(email='new@example.invalid')
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(blocked.headers['Retry-After'], '260')
+        form = self.client.get('/auth/website')
+        self.assertIn('data-email-cooldown="260"', form.text)
+        self.assertIn('data-cooldown-email=""', form.text)
+        self.assertEqual(len(self.provider.sent), 15)
+        for client, _ in flows: client.__exit__(None,None,None)
+
     # --- the existing link flow is not harmed -----------------------------
 
     def test_valid_code_completion_failure_is_not_reported_as_expired(self):

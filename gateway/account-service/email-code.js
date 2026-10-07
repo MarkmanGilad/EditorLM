@@ -1,5 +1,54 @@
 (() => {
   'use strict';
+  const he = document.documentElement?.lang === 'he';
+  for (const counter of document.querySelectorAll?.('[data-signin-countdown]') || []) {
+    const deadline = Date.now() + Number(counter.dataset.signinCountdown) * 1000;
+    const update = () => {
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      counter.textContent = counter.dataset.countdownTemplate.replace('{seconds}', String(left));
+      if (!left) clearInterval(timer);
+    };
+    const timer = setInterval(update, 1000);
+    update();
+  }
+  for (const mailForm of document.querySelectorAll?.('[data-email-request]') || []) {
+    const mailButton = mailForm.querySelector('button[type="submit"]');
+    if (!mailButton) continue;
+    const email = mailForm.querySelector('input[name="email"]');
+    const label = mailButton.textContent;
+    let deadline = Date.now() + Number(mailForm.dataset.emailCooldown || 0) * 1000;
+    let limitedEmail = (mailForm.dataset.cooldownEmail || '').toLowerCase();
+    let sending = false;
+    const remaining = () => email && limitedEmail && email.value.trim().toLowerCase() !== limitedEmail
+      ? 0 : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const update = () => {
+      const left = remaining();
+      mailButton.disabled = sending || left > 0;
+      mailButton.textContent = sending ? (he ? 'שולח…' : 'Sending…') : label + (left ? ` (${left}s)` : '');
+    };
+    let timer;
+    const countdown = () => {
+      clearInterval(timer);
+      if (deadline > Date.now()) timer = setInterval(() => { update(); if (deadline <= Date.now()) clearInterval(timer); }, 1000);
+      update();
+    };
+    mailForm.addEventListener('submit', event => {
+      if (sending || remaining()) { event.preventDefault(); return; }
+      sending = true;
+      limitedEmail = email?.value.trim().toLowerCase() || '';
+      deadline = Date.now() + 60000;
+      mailForm.setAttribute('aria-busy', 'true');
+      countdown();
+    });
+    email?.addEventListener('input', update);
+    if (typeof window !== 'undefined') window.addEventListener('pageshow', event => {
+      if (!event.persisted) return;
+      sending = false;
+      mailForm.removeAttribute('aria-busy');
+      countdown();
+    });
+    countdown();
+  }
   const input = document.getElementById('email-code');
   if (!input || !input.form) return;
   const form = input.form;

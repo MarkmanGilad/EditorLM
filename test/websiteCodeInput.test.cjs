@@ -30,3 +30,25 @@ test('the input mask permits editing and deleting at the separator',()=>{
  const p=page();p.type('0012-3456');p.input.setSelectionRange(5,5);p.event('beforeinput',{inputType:'deleteContentBackward'});assert.equal(p.input.value,'0013-456');assert.equal(p.input.selectionStart,3);
  p.type('0012-3456');p.input.setSelectionRange(4,4);p.event('beforeinput',{inputType:'deleteContentForward'});assert.equal(p.input.value,'0012-456');
 });
+
+function mailPage(cooldown=0,scope='same@example.invalid'){
+ let now=0;const formEvents={},emailEvents={},windowEvents={},timers=new Map();let next=0;
+ const button={disabled:false,textContent:'Email a sign-in link'},email={value:'same@example.invalid',addEventListener:(n,f)=>emailEvents[n]=f};
+ const form={dataset:{emailCooldown:String(cooldown),cooldownEmail:scope},querySelector:s=>s.startsWith('button')?button:email,
+  addEventListener:(n,f)=>formEvents[n]=f,setAttribute(){},removeAttribute(){}};
+ vm.runInNewContext(fs.readFileSync('gateway/account-service/email-code.js','utf8'),{
+  document:{documentElement:{lang:'en'},getElementById:()=>null,querySelectorAll:s=>s==='[data-email-request]'?[form]:[]},
+  window:{addEventListener:(n,f)=>windowEvents[n]=f},Date:{now:()=>now},setInterval:f=>{timers.set(++next,f);return next;},clearInterval:i=>timers.delete(i)});
+ const submit=()=>{let blocked=false;formEvents.submit({preventDefault(){blocked=true;}});return !blocked;};
+ return {button,email,submit,advance(ms){now+=ms;for(const f of [...timers.values()])f();},change(value){email.value=value;emailEvents.input();},restore(){windowEvents.pageshow({persisted:true});}};
+}
+test('requesting an email blocks double submission and browser-back cannot repeat it during the cooldown',()=>{
+ const p=mailPage();assert.equal(p.submit(),true);assert.equal(p.button.disabled,true);assert.equal(p.submit(),false);
+ p.restore();assert.equal(p.submit(),false);p.advance(61000);assert.equal(p.button.disabled,false);assert.equal(p.submit(),true);
+});
+test('the actual email cooldown blocks Enter, counts down and still permits a different address',()=>{
+ const p=mailPage(45);assert.equal(p.button.disabled,true);assert.match(p.button.textContent,/45s/);assert.equal(p.submit(),false);
+ p.advance(30000);assert.match(p.button.textContent,/15s/);p.change('other@example.invalid');assert.equal(p.button.disabled,false);
+ p.change('same@example.invalid');assert.equal(p.button.disabled,true);p.advance(16000);assert.equal(p.submit(),true);
+ const shared=mailPage(90,'');shared.change('other@example.invalid');assert.equal(shared.button.disabled,true);assert.equal(shared.submit(),false);
+});

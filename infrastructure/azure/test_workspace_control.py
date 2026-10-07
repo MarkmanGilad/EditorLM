@@ -54,6 +54,27 @@ class AuthTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 checked_configuration({**configuration(), **change})
 
+    def test_each_identity_check_discards_stale_sessions_and_closes_owned_connections(self):
+        sessions = []
+        for _ in range(2):
+            session = MagicMock()
+            responses = []
+            for value in [{'id': USER, 'email': EMAIL, 'email_confirmed_at': 'yes'}, {'overview': {'status': 'active'}}]:
+                response = MagicMock(); response.__enter__.return_value = response
+                response.status_code = 200; response.headers = {}
+                response.iter_content.return_value = [json.dumps(value).encode()]
+                responses.append(response)
+            # Reusing this connection after the two healthy checks simulates a
+            # pooled connection lost while the workspace was idle.
+            session.request.side_effect = [*responses, requests.ReadTimeout()]
+            sessions.append(session)
+        with patch('workspace_control.requests.Session', side_effect=sessions) as factory:
+            verifier = Verify(configuration())
+            self.assertEqual(verifier.identity(TOKEN), (USER, EMAIL))
+            self.assertEqual(verifier.identity(TOKEN), (USER, EMAIL))
+        self.assertEqual(factory.call_count, 2)
+        for session in sessions: session.close.assert_called_once()
+
     def test_provider_outage_is_temporary_but_access_denial_is_not(self):
         verified = {'id': USER, 'email': EMAIL, 'email_confirmed_at': 'yes'}
         for responses, code, status in [

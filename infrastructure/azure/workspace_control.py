@@ -91,29 +91,36 @@ class Verify:
     def __init__(self, configuration, http=None):
         self.key = configuration['publishableKey']
         self.emails = frozenset(email.casefold() for email in configuration['allowedEmails'])
-        # Two sequential checks fit within the 35-second account/proxy read
-        # budget. Azure background operations retain their longer timeouts.
-        self.http = http or Http(timeout=(3, 12))
+        # Isolate concurrent checks and discard connections that may have
+        # become stale while the workspace was idle. Only this identity check
+        # owns the short-lived session; background Azure clients are unchanged.
+        self.http = http
 
     def identity(self, token):
         if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{30,8192}', token):
             raise Fault('authentication_required', 401)
-        headers = {'apikey': self.key, 'Authorization': 'Bearer ' + token}
-        status, _, user = self.http.call('GET', AUTH, headers=headers)
-        if status in (408, 429) or status >= 500:
-            raise Fault('provider_unavailable')
-        if status != 200 or not isinstance(user, dict) or not user.get('email_confirmed_at'):
-            raise Fault('authentication_required', 401)
-        identity = checked_uuid(user.get('id'))
-        email = user.get('email')
-        if not isinstance(email, str) or email.casefold() not in self.emails:
-            raise Fault('cloud_access_unavailable', 403)
-        status, _, billing = self.http.call('POST', BILLING, headers=headers, body={})
-        if status in (408, 429) or status >= 500:
-            raise Fault('provider_unavailable')
-        if status != 200 or not isinstance(billing, dict) or billing.get('overview', {}).get('status') != 'active':
-            raise Fault('cloud_access_unavailable', 403)
-        return identity, email.casefold()
+        http = self.http or Http(timeout=(3, 12))
+        try:
+            headers = {'apikey': self.key, 'Authorization': 'Bearer ' + token}
+            status, _, user = http.call('GET', AUTH, headers=headers)
+            if status in (408, 429) or status >= 500:
+                raise Fault('provider_unavailable')
+            if status != 200 or not isinstance(user, dict) or not user.get('email_confirmed_at'):
+                raise Fault('authentication_required', 401)
+            identity = checked_uuid(user.get('id'))
+            email = user.get('email')
+            if not isinstance(email, str) or email.casefold() not in self.emails:
+                raise Fault('cloud_access_unavailable', 403)
+            status, _, billing = http.call('POST', BILLING, headers=headers, body={})
+            if status in (408, 429) or status >= 500:
+                raise Fault('provider_unavailable')
+            if status != 200 or not isinstance(billing, dict) or billing.get('overview', {}).get('status') != 'active':
+                raise Fault('cloud_access_unavailable', 403)
+            return identity, email.casefold()
+        finally:
+            if self.http is None:
+                http.session.close()
+
 
 
 class Azure:
