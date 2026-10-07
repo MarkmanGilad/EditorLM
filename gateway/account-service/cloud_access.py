@@ -12,7 +12,8 @@ from uuid import UUID
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, JSONResponse, Response
+from cloud_account_bridge import CloudAccountBridge
 
 from account_gateway import AccountFault
 from auth_provider import AuthFault
@@ -48,6 +49,8 @@ class CloudConfiguration:
     template: str = "editorlm"
     emails: frozenset[str] = frozenset()
     editors: dict[str, str] = field(default_factory=dict)
+
+    bridge_keys: dict[str, str] = field(default_factory=dict)
 
     @property
     def callback(self):
@@ -90,7 +93,12 @@ def cloud_configuration(environment):
                 or parsed_editor.query or parsed_editor.fragment
                 or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\.workspaces\.editorlm\.com", parsed_editor.hostname or "")):
             raise ValueError("cloud_editors_invalid")
-    return CloudConfiguration(origin, client, users, template, normalized_emails, editors)
+    keys = json.loads(environment.get("EDITORLM_CLOUD_BRIDGE_KEY_HASHES", "{}"))
+    if (not isinstance(keys, dict) or len(keys) > 20
+            or any(user not in editors or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                   for user, digest in keys.items()) or len(set(keys.values())) != len(keys)):
+        raise ValueError("cloud_bridge_keys_invalid")
+    return CloudConfiguration(origin, client, users, template, normalized_emails, editors, keys)
 
 
 
@@ -132,13 +140,33 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
     if configuration is None:
         return
 
-    def context_for(request):
-        context = sessions.read(request.cookies.get(SESSION_COOKIE, ""))
+    def context_for_cookie(cookie):
+        context = sessions.read(cookie)
         if not cloud_user_allowed(context.user_id, getattr(context, "email", ""), configuration.users, configuration.emails):
             raise BrowserFault("request_not_allowed")
         if gateway is None or gateway.billing(context.access_token)["overview"]["status"] != "active":
             raise BrowserFault("request_not_allowed")
         return context
+
+    def context_for(request):
+        return context_for_cookie(request.cookies.get(SESSION_COOKIE, ""))
+
+    bridge = CloudAccountBridge(sessions, provider, context_for_cookie, configuration.bridge_keys)
+
+    @app.post("/api/cloud/account/redeem")
+    def redeem_cloud_account(request: Request):
+        try:
+            # This endpoint is for the extension host, never browser JavaScript.
+            authorization = request.headers.get("authorization", "")
+            if request.headers.get("origin") is not None or not authorization.startswith("Bearer "):
+                raise BrowserFault("request_not_allowed")
+            session = bridge.redeem(authorization[7:])
+            if session is None:
+                return JSONResponse({"status": "pending"}, 202)
+            return JSONResponse({"accessToken": session.access_token, "refreshToken": session.refresh_token,
+                "expiresIn": session.expires_in, "userId": session.user_id, "refreshKind": "account-oauth"})
+        except (BrowserFault, AuthFault, AccountFault):
+            return JSONResponse({"error": "cloud_account_connection_unavailable"}, 403)
 
     def unavailable(error):
         if isinstance(error, BrowserFault) and error.code == "browser_sign_in_required":
@@ -148,6 +176,18 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             return page("Cloud access unavailable", "Cloud access is not enabled for this account.",
                         form='<a class="button" href="/sign-in">Use another account</a>', status=403)
         return page("Cloud connection unavailable", "Open EditorLM Cloud again to retry.", status=503)
+
+    def navigate(target):
+        # End a form's redirect chain at a same-origin document. Chromium applies
+        # form-action to redirects too; a new top-level GET is not a form submit.
+        return page("Opening EditorLM", "Your editor is opening. If it does not open automatically, choose Continue.",
+                    form='<p><a class="button" id="cloud-continue" href="' + html.escape(target, quote=True)
+                         + '">Continue</a></p><script src="/assets/cloud-navigation.js" defer></script>')
+
+    @app.get("/assets/cloud-navigation.js")
+    def navigation_script():
+        return Response("const target = document.getElementById('cloud-continue'); if (target) location.replace(target.href);",
+                        media_type="application/javascript")
 
     @app.get("/cloud")
     def entry(request: Request):
@@ -180,10 +220,11 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             context = context_for(request)
             url = configuration.editors.get(context.user_id)
             if url:
+                bridge.prepare(context, request.cookies.get(SESSION_COOKIE, ""))
                 # Re-establish Coder identity through the verified EditorLM session.
                 # A stale Coder/app cookie may belong to a different account.
                 destination = "/api/v2/applications/auth-redirect?" + urlencode({"redirect_uri": url})
-                return RedirectResponse(configuration.callback + "?" + urlencode({"redirect": destination}), 303)
+                return navigate(configuration.callback + "?" + urlencode({"redirect": destination}))
             # Provisioning is operator-managed for now. Never claim a machine
             # exists or expose another account's editor while it is being prepared.
             he = getattr(context, "locale", "en") == "he"
@@ -246,7 +287,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             details = provider.oauth_authorization_details(context.access_token, identity)
             redirect = checked_details(details, configuration, context.user_id)
             if redirect:
-                return RedirectResponse(redirect, 303)
+                return navigate(redirect)
             form = ('<form method="post" action="/oauth/consent">'
                     f'<input type="hidden" name="csrf" value="{html.escape(context.csrf, quote=True)}">'
                     f'<input type="hidden" name="authorization_id" value="{identity}">'
@@ -270,9 +311,9 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             if redirect:
                 if fields["decision"] == "deny":
                     return page("Connection cancelled", "No new authorization was approved.")
-                return RedirectResponse(redirect, 303)
+                return navigate(redirect)
             result = await run_in_threadpool(provider.oauth_authorization_decision,
                                             context.access_token, identity, fields["decision"])
-            return RedirectResponse(checked_redirect(result.get("redirect_url"), configuration), 303)
+            return navigate(checked_redirect(result.get("redirect_url"), configuration))
         except (BrowserFault, AuthFault, AccountFault) as error:
             return unavailable(error)

@@ -1,3 +1,5 @@
+import html
+import re
 import copy
 import json
 from types import SimpleNamespace
@@ -42,8 +44,15 @@ class CloudAccessTests(unittest.TestCase):
         register_cloud_routes(self.app, sessions, provider, gateway, ORIGIN, page, configuration)
         self.client = TestClient(self.app, base_url=ORIGIN, follow_redirects=False)
 
+    def navigation_target(self, response):
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('location', response.headers)
+        self.assertIn('src="/assets/cloud-navigation.js"', response.text)
+        self.assertIn("form-action 'self' vscode:", response.headers['content-security-policy'])
+        return html.unescape(re.search(r'id="cloud-continue" href="([^"]+)"', response.text)[1])
+
     def assert_editor_handoff(self, response):
-        callback = urlsplit(response.headers['location'])
+        callback = urlsplit(self.navigation_target(response))
         self.assertEqual(callback.scheme + '://' + callback.netloc + callback.path, CONFIG.callback)
         fields = parse_qs(callback.query)
         self.assertEqual(set(fields), {'redirect'})
@@ -51,11 +60,39 @@ class CloudAccessTests(unittest.TestCase):
         self.assertEqual(application.netloc, '')
         self.assertEqual(application.path, '/api/v2/applications/auth-redirect')
         self.assertEqual(parse_qs(application.query), {'redirect_uri': [CONFIG.editors[USER]]})
-        self.assertNotIn('private-token', response.headers['location'])
+        self.assertNotIn('private-token', response.text)
 
     def save_preferences(self, token, user_id, preferences):
         self.saves.append((token, user_id))
         self.metadata[KEY] = copy.deepcopy(preferences)
+
+    def test_cloud_bridge_endpoint_requires_workspace_key_and_recent_owner_entry(self):
+        from dataclasses import replace
+        from auth_provider import AuthSession
+        from secret_records import record_id
+        from test_auth import MemoryStore
+        import time
+        config = replace(CONFIG, bridge_keys={USER: record_id("k" * 43)})
+        self.setUp(config)
+        # Register a complete fixture with the same production route checks.
+        sessions = SimpleNamespace(read=self.read_session, csrf_matches=lambda c, v: c.csrf == v,
+                                   store=MemoryStore(time.time), clock=time.time)
+        provider = SimpleNamespace(create_browser_session=lambda token: AuthSession("new-access", "new-refresh", 3600, USER))
+        app = FastAPI(); app.add_middleware(SafeRequests, origin=ORIGIN)
+        register_cloud_routes(app, sessions, provider, SimpleNamespace(billing=lambda _: {"overview": {"status": self.status}}), ORIGIN, page, config)
+        client = TestClient(app, base_url=ORIGIN, follow_redirects=False)
+        endpoint = '/api/cloud/account/redeem'
+        headers = {'Authorization': 'Bearer ' + 'k' * 43}
+        self.assertEqual(client.post(endpoint).status_code, 403)
+        self.assertEqual(client.post(endpoint, headers=headers).status_code, 202)
+        client.get('/cloud/open')
+        self.assertEqual(client.post(endpoint, headers={**headers, 'Origin': ORIGIN}).status_code, 403)
+        result = client.post(endpoint, headers=headers)
+        self.assertEqual(result.json()['userId'], USER)
+        self.assertIn('no-store', result.headers['cache-control'])
+        self.assertEqual(client.post(endpoint, headers=headers).status_code, 202)
+        client.get('/cloud/open'); self.status = 'suspended'
+        self.assertEqual(client.post(endpoint, headers=headers).status_code, 403)
 
     def test_fixed_email_list_allows_only_the_verified_address(self):
         allowed = frozenset({'approved@example.invalid'})
@@ -136,7 +173,7 @@ class CloudAccessTests(unittest.TestCase):
     def test_ready_account_opens_its_editor_without_workspace_choices(self):
         for path in ['/cloud/workspaces', '/cloud/open', '/cloud/new']:
             response = self.client.get(path)
-            self.assertEqual(response.status_code, 303)
+            self.assertEqual(response.status_code, 200)
             self.assert_editor_handoff(response)
             self.assertNotIn('private-token', response.text)
         self.assertEqual(self.saves, [])
@@ -152,7 +189,7 @@ class CloudAccessTests(unittest.TestCase):
         self.assertEqual(response.status_code, 303)
         self.assertEqual(self.saves, [("private-token", USER)])
         response = self.client.get('/cloud/new')
-        parsed = urlsplit(response.headers['location'])
+        parsed = urlsplit(self.navigation_target(response))
         self.assert_editor_handoff(response)
         self.assertNotIn('language', parse_qs(parsed.query))
         self.assert_editor_handoff(self.client.get('/cloud/open'))
@@ -191,8 +228,7 @@ class CloudAccessTests(unittest.TestCase):
         self.assertNotIn("private-token", response.text)
         self.assertEqual(self.decisions, [])
         result = self.post()
-        self.assertEqual(result.status_code, 303)
-        self.assertEqual(result.headers["location"], self.redirect)
+        self.assertEqual(self.navigation_target(result), self.redirect)
         self.assertEqual(self.decisions, [("private-token", AUTHORIZATION, "approve")])
 
     def test_cross_account_client_callback_and_scope_mismatch_never_approve(self):
@@ -247,13 +283,13 @@ class CloudAccessTests(unittest.TestCase):
 
     def test_existing_consent_and_cancel_do_not_create_new_grants(self):
         self.details = {"redirect_url": self.redirect}
-        self.assertEqual(self.get().headers["location"], self.redirect)
+        self.assertEqual(self.navigation_target(self.get()), self.redirect)
         self.assertEqual(self.post(decision="deny").status_code, 200)
         self.assertEqual(self.decisions, [])
 
     def test_provider_deny_and_invalid_identifiers(self):
         self.redirect = CONFIG.callback + "?error=access_denied&state=opaque-state"
-        self.assertEqual(self.post(decision="deny").status_code, 303)
+        self.assertEqual(self.navigation_target(self.post(decision="deny")), self.redirect)
         self.assertEqual(self.decisions[-1][2], "deny")
         self.decisions.clear()
         self.assertEqual(self.post(authorization_id="../../token").status_code, 503)
