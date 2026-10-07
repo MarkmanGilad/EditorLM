@@ -1,3 +1,5 @@
+import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
+import { readCloudAccountBinding } from "./gateway/cloudAccountConnection.js";
 import { syncCopilotChatVisibility, chatVisibilitySelectionKey, openAgentPanels } from "./integrations/agentPanels.js";
 import { registerCodexQueuePatch } from "./integrations/codexQueuePatchIntegration.js";
 import { reprocessMigrationHeldSource } from "./project/projectMigrationRecovery.js";
@@ -323,6 +325,55 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   context.subscriptions.push(new vscode.Disposable(() => { if (userSkillTimer) clearTimeout(userSkillTimer); }));
   context.subscriptions.push(vscode.window.registerWebviewViewProvider("editorlm.home", provider));
+  // The account panel may be closed while an agent is using the cloud session.
+  // Check independently of panel visibility and keep a visible recovery action.
+  let connectionNoticeDisposed = false;
+  context.subscriptions.push(new vscode.Disposable(() => { connectionNoticeDisposed = true; }));
+  void readCloudAccountBinding().then(binding => {
+    if (!binding || connectionNoticeDisposed) return;
+    const status = vscode.window.createStatusBarItem("editorlm.accountConnection", vscode.StatusBarAlignment.Left, 100);
+    status.name = "EditorLM connection";
+    status.command = "editorlm.reconnectAccount";
+    const notice = new AccountConnectionNotice({
+      readState: () => accountService.state(),
+      render: problem => {
+        if (!problem) { status.hide(); return; }
+        const he = getInterfaceLocale() === "he";
+        status.text = problem === "signed-out"
+          ? (he ? "$(error) EditorLM: לא מחובר — התחבר מחדש" : "$(error) EditorLM: Signed out — Reconnect")
+          : (he ? "$(warning) EditorLM: החיבור אינו זמין" : "$(warning) EditorLM: Connection unavailable");
+        status.tooltip = he ? "פתיחת פאנל EditorLM לחידוש החיבור" : "Open the EditorLM panel to restore the connection";
+        status.backgroundColor = new vscode.ThemeColor(problem === "signed-out" ? "statusBarItem.errorBackground" : "statusBarItem.warningBackground");
+        status.show();
+      },
+      openPanel: async () => { provider.refresh(); await vscode.commands.executeCommand("editorlm.home.focus"); },
+      announce: async problem => {
+        const he = getInterfaceLocale() === "he";
+        const action = problem === "signed-out" ? (he ? "התחבר מחדש" : "Reconnect") : (he ? "נסה שוב" : "Retry connection");
+        const message = problem === "signed-out"
+          ? (he ? "EditorLM אינו מחובר לחשבון. התחבר מחדש בפאנל שנפתח כדי להמשיך להשתמש בשירותי EditorLM."
+            : "EditorLM is signed out. Reconnect in the opened panel to continue using EditorLM services.")
+          : (he ? "לא ניתן לאמת כרגע את החיבור ל־EditorLM. בדוק את החיבור בפאנל שנפתח; ייתכן שזו תקלה זמנית."
+            : "EditorLM cannot verify the connection right now. Check the opened panel; this may be a temporary service problem.");
+        const choice = problem === "signed-out" ? await vscode.window.showErrorMessage(message, action)
+          : await vscode.window.showWarningMessage(message, action);
+        return choice === action;
+      },
+      signIn: () => provider.startSignIn(),
+    });
+    const check = () => { void notice.check().catch(() => {}); };
+    const timer = setInterval(check, 60_000);
+    context.subscriptions.push(status, notice,
+      accountService.onDidChangeAccount(check),
+      vscode.window.onDidChangeWindowState(state => { if (state.focused) check(); }),
+      onInterfaceLocaleChanged(() => notice.refreshLabel()),
+      vscode.commands.registerCommand("editorlm.reconnectAccount", () => notice.reconnect()),
+      new vscode.Disposable(() => clearInterval(timer)));
+    check();
+  }).catch(() => { /* Ordinary desktop installations have no cloud binding. */ });
+
+
+
   // Account/setup visibility must not wait for a remote account/catalog response.
   if (!getWorkspaceRoot()) void vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar")
     .then(() => vscode.commands.executeCommand("editorlm.home.focus"))
