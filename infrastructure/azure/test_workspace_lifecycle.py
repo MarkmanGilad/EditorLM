@@ -164,6 +164,10 @@ class GuestGuardTests(unittest.TestCase):
             with patch.object(idle_guard,'workload_state',return_value=state),patch.object(idle_guard,'freeze') as freeze,patch.object(idle_guard,'callback') as callback:
                 idle_guard._hold(self.fake_path())
                 freeze.assert_not_called();callback.assert_called_once_with(TOKEN,state)
+    def test_separate_user_scheduler_is_not_assumed_inactive(self):
+        with patch.object(idle_guard,'trusted',return_value=True):
+            self.assertEqual(idle_guard.role('/usr/lib/systemd/systemd',['systemd','--user'],1,2,3),'work')
+
     def test_partial_freeze_failure_releases_both_units(self):
         with patch.object(idle_guard.subprocess,'run',side_effect=[None,RuntimeError('freeze failed')]),patch.object(idle_guard,'thaw') as thaw:
             with self.assertRaises(RuntimeError):idle_guard.freeze()

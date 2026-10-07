@@ -61,8 +61,8 @@ def role(exe, args, editor_main, agent_main, pid):
             return 'native'
     if exe == RUNTIME and trusted(exe):
         return 'native-child'
-    if exe == '/usr/lib/systemd/systemd' and '--user' in args and trusted(exe):
-        return 'base'
+    # A separate user manager may own scheduled jobs outside the frozen units.
+    # Its presence is unverified work, even while its CPU is quiet.
     return 'work'
 
 
