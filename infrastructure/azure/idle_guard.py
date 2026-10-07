@@ -26,7 +26,6 @@ import time
 import urllib.request
 
 HOME = Path('/srv/editorlm/user')
-SOCKET = HOME / '.cache/editorlm/idle-agent-host.sock'
 ROOT = Path('/run/editorlm-idle')
 UNITS = ('editorlm-editor', 'editorlm-agent')
 CALLBACK = 'https://cloud.editorlm.com/api/editorlm/workspace/idle-ready'
@@ -77,19 +76,30 @@ def editor_connected():
 
 
 def native_idle(pid):
-    if SOCKET.is_symlink() or not stat.S_ISSOCK(SOCKET.stat().st_mode):
+    # VS Code provides its own authenticated socket in the agent host's private
+    # mount namespace. Do not create a second listener or weaken its token check.
+    values = dict(v.split(b'=', 1) for v in (Path('/proc') / str(pid) / 'environ').read_bytes().split(b'\0') if b'=' in v)
+    endpoint = values.get(b'VSCODE_AGENT_HOST_SOCKET_PATH', b'').decode()
+    token = values.get(b'VSCODE_AGENT_HOST_CONNECTION_TOKEN', b'').decode()
+    if (not endpoint.startswith(('/tmp/', str(HOME) + '/')) or '..' in Path(endpoint).parts
+            or not token or len(token) > 8192):
+        return False
+    path = Path('/proc') / str(pid) / 'root' / endpoint.lstrip('/')
+    if not stat.S_ISSOCK(path.lstat().st_mode):
         return False
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.settimeout(2)
     try:
-        sock.connect(str(SOCKET))
+        sock.connect(str(path))
         peer, uid, _ = struct.unpack('3i', sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
         if peer != pid or uid != pwd.getpwnam('editorlm').pw_uid:
             return False
     finally:
         sock.close()
-    result = subprocess.run([NODE, PROBE], capture_output=True, text=True, timeout=6)
+    result = subprocess.run([NODE, PROBE], capture_output=True, text=True, timeout=6,
+        env={'PATH': os.defpath, 'EDITORLM_IDLE_SOCKET': str(path), 'EDITORLM_IDLE_TOKEN': token})
     return result.returncode == 0 and json.loads(result.stdout) == {'schemaVersion': 1, 'state': 'idle'}
+
 
 
 def workload_state(*, check_native=True):
@@ -131,10 +141,15 @@ def workload_state(*, check_native=True):
 def freeze():
     # The entire editor and access-agent trees are frozen, preventing a new
     # shell/assistant from starting between the final check and power-off.
-    for name in UNITS:
-        subprocess.run(['systemctl', 'freeze', name], check=True, capture_output=True, timeout=5)
-    if any(unit(name)['FreezerState'] != 'frozen' for name in UNITS):
-        raise RuntimeError('freeze_not_confirmed')
+    try:
+        for name in UNITS:
+            subprocess.run(['systemctl', 'freeze', name], check=True, capture_output=True, timeout=5)
+        if any(unit(name)['FreezerState'] != 'frozen' for name in UNITS):
+            raise RuntimeError('freeze_not_confirmed')
+    except Exception:
+        thaw()
+        raise
+
 
 
 def thaw():
@@ -230,39 +245,9 @@ def _hold(path):
             path.unlink(missing_ok=True)
 
 
-def cleanup_socket():
-    uid = pwd.getpwnam('editorlm').pw_uid
-    if os.getuid() not in (0, uid):
-        raise RuntimeError('socket_cleanup_not_allowed')
-    for parent in (SOCKET.parent.parent, SOCKET.parent):
-        if parent.is_symlink():
-            raise RuntimeError('socket_directory_invalid')
-    SOCKET.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if os.getuid() == 0:
-        os.chown(SOCKET.parent, uid, pwd.getpwnam('editorlm').pw_gid)
-    SOCKET.parent.chmod(0o700)
-    if not SOCKET.exists():
-        return
-    if SOCKET.is_symlink() or not stat.S_ISSOCK(SOCKET.lstat().st_mode):
-        raise RuntimeError('socket_path_invalid')
-    s = socket.socket(socket.AF_UNIX); s.settimeout(1)
-    try:
-        s.connect(str(SOCKET))
-    except OSError as e:
-        if e.errno not in (errno.ECONNREFUSED, errno.ENOENT):
-            raise
-        SOCKET.unlink(missing_ok=True)
-    else:
-        raise RuntimeError('native_socket_still_live')
-    finally:
-        s.close()
-
-
 if __name__ == '__main__':
     os.umask(0o077)
-    if sys.argv[1:] == ['socket-cleanup']:
-        cleanup_socket()
-    elif os.getuid() != 0:
+    if os.getuid() != 0:
         raise SystemExit('Root idle operator required')
     elif sys.argv[1:] == ['probe']:
         print(json.dumps({'schemaVersion': 1, 'state': workload_state()}))

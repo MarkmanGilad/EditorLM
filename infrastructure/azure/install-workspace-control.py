@@ -29,7 +29,7 @@ def install():
     assert len(templates) == 1
     azure = Azure()
     records = settings['existingBindings']
-    assert isinstance(records, list) and 1 <= len(records) <= 20
+    assert isinstance(records, list) and 1 <= len(records) <= 50
     status, _, vm = azure.vm(records[0]['vmName'])
     assert status == 200
     config = {'allowedEmails': settings['allowedEmails'],

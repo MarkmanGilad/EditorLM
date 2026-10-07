@@ -1,4 +1,4 @@
-"""Render one isolated, image-backed workspace; operator provisioning until RBAC is granted."""
+"""Render one isolated D4 workspace with retained document storage."""
 import json
 from pathlib import Path
 import sys

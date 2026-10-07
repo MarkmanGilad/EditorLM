@@ -37,12 +37,17 @@ class LifecycleTests(unittest.TestCase):
         self.c=Control(configuration(),self.tmp.name,verifier=self.verify,azure=self.azure,coder=self.coder)
         self.c.executor.shutdown();self.c.executor=Mock()
         self.c.lifecycle_manager.executor.shutdown();self.c.lifecycle_manager.executor=Mock()
+        self.c.lifecycle_manager.executor.submit.return_value.done.return_value=False
         self.c.save(record())
     def tearDown(self):self.tmp.cleanup()
     def grant(self):
         self.assertTrue(self.c.lifecycle_manager.request(self.c.read(USER)))
         args=self.c.lifecycle_manager.executor.submit.call_args.args
-        return args[2]
+        ticket=args[2]
+        r=self.c.read(USER);path=self.c.lifecycle_manager.folder/(r['idleTicket']+'.json')
+        grant=json.loads(path.read_text());grant['launchReady']=True
+        self.c.lifecycle_manager.save_ticket(r['idleTicket'],grant)
+        return ticket
 
     def test_busy_and_unknown_guests_never_stop_and_do_not_destroy_records(self):
         for state in ('busy','unknown'):
@@ -68,6 +73,32 @@ class LifecycleTests(unittest.TestCase):
         pending=self.c.prepare(TOKEN)
         self.assertEqual(pending['status'],'pending');self.assertNotIn('url',pending)
         self.assertTrue(self.c.read(USER)['wakeRequested'])
+
+    def test_power_waits_for_azure_launch_acknowledgement(self):
+        ticket=self.grant();r=self.c.read(USER)
+        path=self.c.lifecycle_manager.folder/(r['idleTicket']+'.json')
+        grant=json.loads(path.read_text());grant['launchReady']=False
+        self.c.lifecycle_manager.save_ticket(r['idleTicket'],grant)
+        with self.assertRaises(Fault):self.c.lifecycle_manager.confirm(ticket,'held')
+        self.assertEqual(self.c.read(USER)['lifecycle'],'holding')
+        self.azure.deallocate.assert_not_called()
+
+    def test_replayed_committed_callback_cannot_fence_or_stop_a_woken_guest(self):
+        ticket=self.grant();self.c.lifecycle_manager.confirm(ticket,'held')
+        r=self.c.read(USER);r.update(lifecycle='starting');self.c.save(r)
+        submits=self.c.lifecycle_manager.executor.submit.call_count
+        self.assertEqual(self.c.lifecycle_manager.confirm(ticket,'held'),{'decision':'cancel'})
+        self.assertEqual(self.c.lifecycle_manager.executor.submit.call_count,submits)
+        self.assertEqual(self.c.read(USER)['lifecycle'],'starting')
+
+    def test_committed_ticket_survives_crash_before_record_update(self):
+        ticket=self.grant();r=self.c.read(USER)
+        grant_path=self.c.lifecycle_manager.folder/(r['idleTicket']+'.json')
+        grant=json.loads(grant_path.read_text());grant['state']='committed'
+        self.c.lifecycle_manager.save_ticket(r['idleTicket'],grant)
+        self.assertEqual(self.c.lifecycle_manager.confirm(ticket,'held'),{'decision':'commit'})
+        self.assertEqual(self.c.read(USER)['lifecycle'],'stopping')
+        self.c.lifecycle_manager.executor.submit.assert_called()
 
     def test_confirmed_deallocation_releases_compute_but_retains_binding(self):
         ticket=self.grant();self.c.lifecycle_manager.confirm(ticket,'held')
@@ -133,6 +164,11 @@ class GuestGuardTests(unittest.TestCase):
             with patch.object(idle_guard,'workload_state',return_value=state),patch.object(idle_guard,'freeze') as freeze,patch.object(idle_guard,'callback') as callback:
                 idle_guard._hold(self.fake_path())
                 freeze.assert_not_called();callback.assert_called_once_with(TOKEN,state)
+    def test_partial_freeze_failure_releases_both_units(self):
+        with patch.object(idle_guard.subprocess,'run',side_effect=[None,RuntimeError('freeze failed')]),patch.object(idle_guard,'thaw') as thaw:
+            with self.assertRaises(RuntimeError):idle_guard.freeze()
+        thaw.assert_called_once()
+
     def test_job_racing_the_barrier_is_thawed_before_a_network_callback(self):
         order=[]
         with patch.object(idle_guard,'workload_state',side_effect=['idle','busy']),patch.object(idle_guard,'freeze'),patch.object(idle_guard,'thaw',side_effect=lambda:order.append('thaw')),patch.object(idle_guard,'callback',side_effect=lambda *_:order.append('callback')):

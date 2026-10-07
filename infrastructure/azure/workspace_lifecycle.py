@@ -33,11 +33,14 @@ def install_guard_script():
         parts += ["test ! -L '" + target + "'", "printf '%s' '" + encoded + "' | base64 -d > '" + target + ".next'",
                   "test \"$(sha256sum '" + target + ".next' | cut -d' ' -f1)\" = '" + digest + "'",
                   "chmod 0644 '" + target + ".next'", "mv '" + target + ".next' '" + target + "'"]
-    parts += ['install -d -m 0755 /etc/systemd/system/editorlm-editor.service.d',
-              "cat > /etc/systemd/system/editorlm-editor.service.d/idle.conf <<'IDLE'",
-              '[Service]', 'Environment=VSCODE_AGENT_HOST_SOCKET_PATH=/srv/editorlm/user/.cache/editorlm/idle-agent-host.sock',
-              'ExecStartPre=/usr/bin/python3 /opt/editorlm/provision/idle_guard.py socket-cleanup', 'IDLE',
-              'chmod 0644 /etc/systemd/system/editorlm-editor.service.d/idle.conf', 'systemctl daemon-reload']
+    # Remove only our exact unneeded listener setting. Native VS Code already
+    # owns an authenticated private endpoint, accessed through its namespace.
+    parts += ["python3 - <<'NATIVE'", 'from pathlib import Path',
+              "p=Path('/etc/systemd/system/editorlm-editor.service.d/idle.conf')",
+              "if p.exists():",
+              " s=p.read_text()",
+              " assert not p.is_symlink() and 'Environment=VSCODE_AGENT_HOST_SOCKET_PATH=/srv/editorlm/user/.cache/editorlm/idle-agent-host.sock' in s and 'idle_guard.py socket-cleanup' in s",
+              " p.unlink()", 'NATIVE', 'systemctl daemon-reload']
     return '\n'.join(parts) + '\n'
 
 
@@ -125,7 +128,8 @@ class Lifecycle:
                     if not re.fullmatch(r'[a-f0-9]{64}', digest):
                         continue
                     output = self.c.azure.command(snapshot['vmName'], '/usr/bin/python3 /opt/editorlm/provision/idle_guard.py status ' + digest)
-                    if '"committed": true' in output and '"frozen": true' in output:
+                    proof = [json.loads(line) for line in output.splitlines() if line.startswith('{') and line.endswith('}')]
+                    if proof == [{'schemaVersion': 1, 'committed': True, 'frozen': True}]:
                         self.jobs[uid] = self.executor.submit(self.stop, uid)
                     continue
                 if snapshot.get('lifecycle') == 'holding':
@@ -133,7 +137,12 @@ class Lifecycle:
                         record = self.c.read(uid)
                         path = self.folder / (record['idleTicket'] + '.json')
                         grant = json.loads(path.read_text())
-                        if grant['expiresAt'] <= time.time():
+                        if grant['state'] == 'committed':
+                            # Recover a crash between durable grant commit and
+                            # durable record update; never cancel a committed guest.
+                            record.update(lifecycle='stopping', status='pending')
+                            self.c.save(record)
+                        elif grant['expiresAt'] <= time.time():
                             self.cancel(record, record['idleTicket'], grant)
                     continue
                 if snapshot.get('lifecycle') == 'sleeping':
@@ -162,7 +171,7 @@ class Lifecycle:
             ticket = secrets.token_urlsafe(32)
             digest = hashlib.sha256(ticket.encode()).hexdigest()
             grant = {'userId': uid, 'workspaceId': record['workspaceId'], 'expiresAt': time.time() + 300,
-                     'state': 'holding', 'maintenance': maintenance}
+                     'state': 'holding', 'maintenance': maintenance, 'launchReady': False}
             self.save_ticket(digest, grant)
             record.update(lifecycle='holding', status='pending', idleTicket=digest, idleTicketCancelled=False)
             self.c.save(record)
@@ -172,7 +181,16 @@ class Lifecycle:
     def launch_guard(self, uid, ticket, expires):
         try:
             record = self.c.read(uid)
-            self.c.azure.command(record['vmName'], hold_script(ticket, expires))
+            output = self.c.azure.command(record['vmName'], hold_script(ticket, expires))
+            if 'EDITORLM_IDLE_GUARD_STARTED' not in output:
+                raise self.fault('idle_guard_launch_unknown')
+            digest = hashlib.sha256(ticket.encode()).hexdigest()
+            with self.c.lock:
+                path = self.folder / (digest + '.json')
+                grant = json.loads(path.read_text())
+                if grant['state'] == 'holding':
+                    grant['launchReady'] = True
+                    self.save_ticket(digest, grant)
         except Exception:
             # The VM may already be stopped by its callback before RunCommand's
             # final response. Never undo a committed stop on an uncertain reply.
@@ -199,11 +217,23 @@ class Lifecycle:
             if not record or record.get('workspaceId') != grant['workspaceId']:
                 raise self.fault('workspace_owner_mismatch', 403)
             if grant['state'] == 'committed':
+                # An old RunCommand callback must never fence a restarted guest.
+                if record.get('idleTicket') != digest or record.get('lifecycle') not in {'holding', 'stopping'}:
+                    return {'decision': 'cancel'}
+                if record.get('lifecycle') == 'holding' and record.get('idleTicket') == digest:
+                    record.update(lifecycle='stopping', status='pending')
+                    self.c.save(record)
+                if record.get('lifecycle') == 'stopping' and (not self.jobs.get(record['userId']) or self.jobs[record['userId']].done()):
+                    self.jobs[record['userId']] = self.executor.submit(self.stop, record['userId'])
                 return {'decision': 'commit'}
             if (state != 'held' or grant['state'] != 'holding' or grant['expiresAt'] <= time.time()
                     or record.get('lifecycle') != 'holding' or record.get('idleTicket') != digest
                     or record.get('idleTicketCancelled')):
                 return self.cancel(record, digest, grant)
+            if grant.get('launchReady') is not True:
+                # Azure must acknowledge the launch command before deallocation;
+                # otherwise its extension may replay the launch on the next boot.
+                raise self.fault('idle_guard_launch_pending')
             # The held guest has fenced new commands. Recheck owner activity
             # and any website wake that raced the original idle observation.
             if not grant['maintenance'] and time.time() - self.activity(record) < IDLE_SECONDS:
