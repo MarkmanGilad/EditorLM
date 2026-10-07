@@ -2,6 +2,7 @@ import copy
 import json
 from types import SimpleNamespace
 import unittest
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -40,6 +41,17 @@ class CloudAccessTests(unittest.TestCase):
         self.app.add_middleware(SafeRequests, origin=ORIGIN)
         register_cloud_routes(self.app, sessions, provider, gateway, ORIGIN, page, configuration)
         self.client = TestClient(self.app, base_url=ORIGIN, follow_redirects=False)
+
+    def assert_editor_handoff(self, response):
+        callback = urlsplit(response.headers['location'])
+        self.assertEqual(callback.scheme + '://' + callback.netloc + callback.path, CONFIG.callback)
+        fields = parse_qs(callback.query)
+        self.assertEqual(set(fields), {'redirect'})
+        application = urlsplit(fields['redirect'][0])
+        self.assertEqual(application.netloc, '')
+        self.assertEqual(application.path, '/api/v2/applications/auth-redirect')
+        self.assertEqual(parse_qs(application.query), {'redirect_uri': [CONFIG.editors[USER]]})
+        self.assertNotIn('private-token', response.headers['location'])
 
     def save_preferences(self, token, user_id, preferences):
         self.saves.append((token, user_id))
@@ -88,7 +100,7 @@ class CloudAccessTests(unittest.TestCase):
     def test_editor_destination_is_bound_to_the_verified_account(self):
         self.metadata['editor_url'] = 'https://evil.invalid'
         result = self.client.get('/cloud/open?user_id=' + OTHER)
-        self.assertEqual(result.headers['location'], CONFIG.editors[USER])
+        self.assert_editor_handoff(result)
         self.context.user_id = OTHER
         self.assertEqual(self.client.get('/cloud/open').status_code, 403)
         environment = {'EDITORLM_CLOUD_ENABLED': 'true', 'EDITORLM_CLOUD_CODER_ORIGIN': CONFIG.origin,
@@ -125,7 +137,7 @@ class CloudAccessTests(unittest.TestCase):
         for path in ['/cloud/workspaces', '/cloud/open', '/cloud/new']:
             response = self.client.get(path)
             self.assertEqual(response.status_code, 303)
-            self.assertEqual(response.headers['location'], CONFIG.editors[USER])
+            self.assert_editor_handoff(response)
             self.assertNotIn('private-token', response.text)
         self.assertEqual(self.saves, [])
 
@@ -141,9 +153,9 @@ class CloudAccessTests(unittest.TestCase):
         self.assertEqual(self.saves, [("private-token", USER)])
         response = self.client.get('/cloud/new')
         parsed = urlsplit(response.headers['location'])
-        self.assertEqual(response.headers['location'], CONFIG.editors[USER])
-        self.assertEqual(parse_qs(parsed.query), {})
-        self.assertEqual(self.client.get('/cloud/open').headers['location'], CONFIG.editors[USER])
+        self.assert_editor_handoff(response)
+        self.assertNotIn('language', parse_qs(parsed.query))
+        self.assert_editor_handoff(self.client.get('/cloud/open'))
         self.assertIn('name="medical" value="on" checked', self.client.get('/cloud/preferences').text)
 
     def test_preferences_reject_cross_account_and_invalid_input(self):

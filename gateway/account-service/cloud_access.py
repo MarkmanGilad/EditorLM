@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import html
 import json
 import re
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, urlencode
 from uuid import UUID
 
 from fastapi import Request
@@ -180,7 +180,10 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             context = context_for(request)
             url = configuration.editors.get(context.user_id)
             if url:
-                return RedirectResponse(url, 303)
+                # Re-establish Coder identity through the verified EditorLM session.
+                # A stale Coder/app cookie may belong to a different account.
+                destination = "/api/v2/applications/auth-redirect?" + urlencode({"redirect_uri": url})
+                return RedirectResponse(configuration.callback + "?" + urlencode({"redirect": destination}), 303)
             # Provisioning is operator-managed for now. Never claim a machine
             # exists or expose another account's editor while it is being prepared.
             he = getattr(context, "locale", "en") == "he"
