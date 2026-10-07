@@ -15,6 +15,7 @@ from fastapi.responses import RedirectResponse
 from account_gateway import AccountFault
 from browser_routes import SESSION_COOKIE, form_fields, set_session_cookie
 from browser_sessions import BrowserFault
+from site_layout import account_shell
 
 
 def register_account_routes(app, sessions, gateway, origin, page, *, plan_changes=False):
@@ -30,7 +31,7 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             form += credit_form(context, action_id)
         return page("החשבון אינו זמין כרגע" if he else "Account temporarily unavailable",
                     "רענן כדי לבדוק את המצב. היתרה אינה מוצגת כאפס." if he else "Refresh to check the latest balance and request status.",
-                    locale=context.locale, form=form, status=503)
+                    locale=context.locale, form=form, status=503, nav=account_shell(context, None))
 
     def credit_form(context, action_id):
         label = "בקשת תוספת" if context.locale == "he" else "Request more tokens"
@@ -69,7 +70,7 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             "closing": text("Account closure is in progress.", "סגירת החשבון בתהליך."),
             "deleted": text("This account is closed.", "החשבון נסגר."),
         }
-        content = f'<p><bdi>{html.escape(context.email)}</bdi></p>'
+        content = ''
         assignment = billing["plan"]["assignment"]
         if billing["plan"]["administrator_access"]:
             content += '<section class="account-plan"><h2>' + text("Administrator account", "חשבון מנהל") + '</h2></section>'
@@ -123,10 +124,9 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
         if overview["status"] in {"active", "closing", "deleted"}:
             content += '<a href="/account/close">' + text("Close account" if overview["status"] == "active" else "Closure status",
                         "סגירת חשבון" if overview["status"] == "active" else "מצב הסגירה") + '</a>'
-        content += (f'<form method="post" action="/account/sign-out"><input type="hidden" name="csrf" value="{context.csrf}">'
-                    '<button class="secondary">' + text("Sign out of this browser", "יציאה מהחשבון בדפדפן") + '</button></form></nav>')
+        content += '</nav>'
         response = page(text("My Account", "החשבון שלי"), text("Your EditorLM balance and activity.", "היתרה והפעילות שלך ב־EditorLM."),
-                        locale=context.locale, form=content)
+                        locale=context.locale, form=content, nav=account_shell(context, "/account", administrator=overview["admin_available"]))
         set_session_cookie(response, cookie)
         return response
 
@@ -155,7 +155,8 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
         if invalid_cursor:
             return page(text("History page unavailable", "עמוד הפעילות אינו זמין"),
                         text("Open usage details again from My Account.", "פתח שוב את פירוט השימוש מתוך החשבון שלי."),
-                        locale=context.locale, form='<a href="/account">' + text("My Account", "החשבון שלי") + '</a>', status=400)
+                        locale=context.locale, form='<a class="button" href="/account">' + text("My Account", "החשבון שלי") + '</a>', status=400,
+                        nav=account_shell(context, None))
         try:
             if gateway is None:
                 raise AccountFault()
@@ -197,7 +198,7 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
         content += '<nav><a href="/account">' + text("My Account", "החשבון שלי") + '</a></nav>'
         response = page(text("Embedding usage", "שימוש בהטמעה"), text(
             "Usage includes work covered by EditorLM at no charge to you.", "הפירוט כולל גם שימוש ש־EditorLM מממנת ללא חיוב שלך."),
-            locale=context.locale, form=content)
+            locale=context.locale, form=content, nav=account_shell(context, "/account/usage"))
         set_session_cookie(response, cookie)
         return response
 

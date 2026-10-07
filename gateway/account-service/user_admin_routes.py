@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from urllib.parse import urlencode
+from datetime import datetime, timezone
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
@@ -11,6 +12,7 @@ from account_gateway import AccountFault, USER_FILTERS, USER_SORTS, identifier
 from admin_routes import escaped
 from browser_routes import SESSION_COOKIE
 from browser_sessions import BrowserFault
+from site_layout import admin_shell, card, pill
 
 PAGE_SIZE = 50
 DEFAULT_THRESHOLD = 200000
@@ -27,6 +29,7 @@ SORT_LABELS = {
 }
 STATUS_LABELS = {"active": ("Active", "פעיל"), "invited": ("Awaiting activation", "ממתין להפעלה"), "suspended": ("Suspended", "מושעה"),
                  "closing": ("Closing", "בסגירה"), "deleted": ("Closed", "סגור")}
+STATUS_TONES = {"active": "ok", "invited": "info", "suspended": "warn", "closing": "warn", "deleted": "off"}
 PLAN_STATUS = {"active": ("", ""), "expired": ("expired", "פגה"), "revoked": ("revoked", "בוטלה"), "scheduled": ("scheduled", "מתוזמנת")}
 PARAMS = {"filter", "threshold", "days", "track", "q", "deleted", "sort", "page"}
 
@@ -134,6 +137,12 @@ def register_user_admin_routes(app, sessions, gateway, page):
                     + text(context, "Include closed accounts", "כולל חשבונות סגורים") + '</label></div>')
         return content + '<div><button>' + text(context, "Apply", "הצגה") + '</button></div></form>'
 
+    def last_used(value):
+        if not value:
+            return "—"
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+        return f'<time datetime="{escaped(value)}" dir="ltr">{stamp:%Y-%m-%d %H:%M:%S} UTC</time>'
+
     def table(context, rows):
         if not rows:
             return '<p role="status">' + text(context, "No users match this view.", "אין משתמשים שמתאימים לתצוגה זו.") + '</p>'
@@ -156,12 +165,12 @@ def register_user_admin_routes(app, sessions, gateway, page):
             else:
                 plan_cell = "—"
             content += ('<tr><td><a href="/admin/plans?account=' + escaped(row["id"]) + '"><bdi>' + name + '</bdi></a>' + flags + '</td>'
-                        + '<td>' + text(context, *STATUS_LABELS[row["status"]]) + '</td><td>' + plan_cell + '</td>'
+                        + '<td>' + pill(text(context, *STATUS_LABELS[row["status"]]), STATUS_TONES[row["status"]]) + '</td><td>' + plan_cell + '</td>'
                         + '<td>' + day(plan["ends_at"] if plan else None) + '</td>'
                         + f'<td class="num" dir="ltr">{number(row["available_tokens"])}</td>'
                         + f'<td class="num" dir="ltr">{number(row["used_7d"])}</td><td class="num" dir="ltr">{number(row["used_tokens"])}</td>'
                         + f'<td class="num" dir="ltr">{money(row["cost_microusd"])}</td>'
-                        + '<td>' + day(row["created_at"]) + '</td><td>' + day(row["last_used_at"]) + '</td></tr>')
+                        + '<td>' + day(row["created_at"]) + '</td><td>' + last_used(row["last_used_at"]) + '</td></tr>')
         return content + '</tbody></table></div>'
 
     def pager(context, query, result):
@@ -171,10 +180,10 @@ def register_user_admin_routes(app, sessions, gateway, page):
                                                        if result["rows"] else text(context, f"Total: {total}", f"סך הכל: {total}")) + '</p>'
         links = []
         if query["page"] > 1:
-            links.append('<a href="' + escaped(link(query, page=query["page"] - 1)) + '">' + text(context, "Previous page", "עמוד קודם") + '</a>')
+            links.append((escaped(link(query, page=query["page"] - 1)), text(context, "Previous page", "עמוד קודם")))
         if end < total:
-            links.append('<a href="' + escaped(link(query, page=query["page"] + 1)) + '">' + text(context, "Next page", "עמוד הבא") + '</a>')
-        return content + ('<nav>' + "".join(links) + '</nav>' if links else "")
+            links.append((escaped(link(query, page=query["page"] + 1)), text(context, "Next page", "עמוד הבא")))
+        return content + ('<nav class="pager">' + "".join(f'<a href="{href}" class="button secondary small">{label}</a>' for href, label in links) + '</nav>' if links else "")
 
     @app.get("/admin/users")
     async def users(request: Request):
@@ -190,11 +199,11 @@ def register_user_admin_routes(app, sessions, gateway, page):
         result = await run_in_threadpool(lambda: gateway.admin_users(
             context.access_token, filter=query["filter"], threshold=query["threshold"], days=query["days"], track_id=query["track"],
             search=query["q"], include_deleted=query["deleted"], sort=query["sort"], offset=offset, limit=PAGE_SIZE))
-        body = '<nav class="admin-nav"><a href="/admin">' + text(context, "Account administration", "ניהול חשבונות") + '</a>'
-        body += '<a href="/admin/plans">' + text(context, "Plans and trials", "תוכניות וניסיון") + '</a>'
-        body += '<a href="/admin/requests">' + text(context, "Trial access requests", "בקשות גישה לניסיון") + '</a></nav>'
-        body += counters(context, summary) + filters(context, query, tracks) + pager(context, query, result) + table(context, result["rows"])
-        body += '<p class="small">' + text(context, "Open a user to add tokens, extend a trial or change the plan. Usage counts embedding tokens; skill use is not recorded. Dates are UTC.",
-                                            "פתח משתמש כדי להוסיף טוקנים, להאריך ניסיון או לשנות תוכנית. הניצול מתייחס לטוקני הטמעה; שימוש בכישורים אינו נרשם. התאריכים לפי UTC.") + '</p>'
+        body = card(counters(context, summary), title=text(context, "This month at a glance", "החודש במבט אחד"))
+        body += card(filters(context, query, tracks), title=text(context, "Filter and sort", "סינון ומיון"))
+        note = '<p class="small">' + text(context, "Open a user to add tokens, extend a trial or change the plan. Usage counts embedding tokens. Last used includes authenticated account, skill and capability requests. Dates are UTC.",
+                                           "פתח משתמש כדי להוסיף טוקנים, להאריך ניסיון או לשנות תוכנית. הניצול מתייחס לטוקני הטמעה. שימוש אחרון כולל פניות מאומתות לחשבון, לכישורים וליכולות. התאריכים לפי UTC.") + '</p>'
+        body += card(table(context, result["rows"]) + pager(context, query, result) + note,
+                     title=text(context, *FILTER_LABELS[query["filter"]]), actions=pill(text(context, f"{result['total']:,} accounts", f"{result['total']:,} חשבונות"), "off"))
         return page(text(context, "Users", "משתמשים"), text(context, "All EditorLM accounts, balances and usage.", "כל חשבונות EditorLM, יתרות ושימוש."),
-                    locale=context.locale, form=body, wide=True)
+                    locale=context.locale, form=body, wide=True, nav=admin_shell(context, "/admin/users"), eyebrow=text(context, "Administration", "ניהול"))

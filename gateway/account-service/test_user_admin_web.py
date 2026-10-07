@@ -87,6 +87,9 @@ class UserAdminTests(unittest.TestCase):
         self.assertIn("Lawyers / Medical trial", page.text)
         self.assertIn('class="tag warn">request', page.text)
         self.assertIn('class="tag">admin', page.text)
+        self.assertIn("2026-10-03 07:00:00 UTC", page.text)
+        self.assertIn("Last used includes authenticated", page.text)
+        self.assertNotIn("skill use is not recorded", page.text)
         self.assertIn("Showing 1–2 of 2", page.text)
         self.assertNotIn("Next page", page.text)
         self.assertEqual(self.listed()[-1], {"p_filter": "all", "p_threshold": None, "p_days": None, "p_track_id": None, "p_search": None,
