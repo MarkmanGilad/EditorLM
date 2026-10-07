@@ -113,6 +113,12 @@
       {
         "command": "editorlm.reprocessHeldSource",
         "title": "EditorLM: Reprocess Held Source"
+      },
+      {
+        "command": "editorlm.manageProjectFolders",
+        "title": "EditorLM: Manage Project Folders",
+        "icon": "$(folder-opened)",
+        "enablement": "editorlm.cloudProjectFolders"
       }
     ],
     "menus": {
@@ -132,6 +138,17 @@
         {
           "command": "editorlm.disableClaudeTools",
           "when": "editorlm.claudeAvailable"
+        },
+        {
+          "command": "editorlm.manageProjectFolders",
+          "when": "editorlm.cloudProjectFolders"
+        }
+      ],
+      "explorer/title": [
+        {
+          "command": "editorlm.manageProjectFolders",
+          "when": "editorlm.cloudProjectFolders",
+          "group": "navigation@6"
         }
       ]
     },

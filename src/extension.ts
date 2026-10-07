@@ -96,6 +96,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.executeCommand("setContext", "editorlm.codexAvailable", Boolean(vscode.extensions.getExtension(codexExtensionId))),
     vscode.commands.executeCommand("setContext", "editorlm.claudeAvailable", Boolean(vscode.extensions.getExtension(agentHosts["claude-code"].extensionId))),
   ]);
+  void vscode.commands.executeCommand("setContext", "editorlm.cloudProjectFolders",
+    Boolean(cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir())));
   void refreshHostAvailability();
   context.subscriptions.push(vscode.extensions.onDidChange(() => void refreshHostAvailability()));
   const pdfViewerProvider = new EditorLmPdfViewerProvider(context);
@@ -431,6 +433,17 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("editorlm.openProjectFolder", async () => {
       try { await openFolderWithSavedSetup(context, accountService, openEditorLmProjectFolder); }
       catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
+    }),
+    vscode.commands.registerCommand("editorlm.manageProjectFolders", async () => {
+      const documents = cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir());
+      if (!documents) return;
+      try {
+        // Open the native Explorer at its parent folder; do not initialize a
+        // project, alter account/agent settings, or rename/delete anything.
+        const root = await prepareSetupFolder(documents, [], homedir(), true, documents);
+        const request = getEditorLmOpenFolderCommand(vscode.Uri.file(root), true);
+        await vscode.commands.executeCommand(request.command, request.folder, request.options);
+      } catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
     }),
     vscode.commands.registerCommand("editorlm.manageCapabilities", async (reusePanel?: vscode.WebviewPanel) => {
       try { await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder, reusePanel); }
