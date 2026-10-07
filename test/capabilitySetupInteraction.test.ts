@@ -555,3 +555,14 @@ test("first-run choices are sent for durable storage on edit, without installing
   reopened.change("artifact");
   assert.equal(reopened.messages.at(-1).hosts.length, 0);
 });
+
+
+test("preinstalled cloud agents are described as setup rather than new installation", () => {
+  const page = render({ preinstalledAgents: true });
+  assert.match(page.html, /Apply setup/);
+  assert.ok(!page.html.includes("Ready to install?"));
+  page.receive({ state: "applying" });
+  assert.equal(page.elements.get("status")!.textContent, "Applying settings and connecting selected assistants…");
+  page.receive({ state: "completed", hosts: [] });
+  assert.equal(page.elements.get("status")!.textContent, "Setup complete. Local tools and MCP settings verified.");
+});

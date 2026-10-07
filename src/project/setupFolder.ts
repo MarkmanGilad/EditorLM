@@ -11,7 +11,7 @@ export async function hasExistingEditorLmProject(root: string): Promise<boolean>
 }
 
 /** Validate a deliberate folder selection; never change existing contents. */
-export async function prepareSetupFolder(value: unknown, protectedPaths: string[], home: string, existingSelection = false): Promise<string> {
+export async function prepareSetupFolder(value: unknown, protectedPaths: string[], home: string, existingSelection = false, allowedRoot?: string): Promise<string> {
   if (typeof value !== "string" || !value.trim() || value.length > 1024 || /[\x00-\x1f]/.test(value)) throw Error("project_folder_invalid");
   const target = path.resolve(value.trim());
   if (!path.isAbsolute(value.trim()) || /^[\\/]{2}/.test(value.trim())) throw Error("project_folder_invalid");
@@ -19,8 +19,15 @@ export async function prepareSetupFolder(value: unknown, protectedPaths: string[
     const relative = path.relative(base, candidate);
     return relative === "" || !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
   };
+  let allowed: string | undefined;
+  if (allowedRoot) {
+    if (!(await fs.lstat(allowedRoot)).isDirectory()) throw Error("project_folder_protected");
+    allowed = await fs.realpath(allowedRoot);
+    if (!inside(path.resolve(allowedRoot), target)) throw Error("project_folder_protected");
+  }
   const forbidden = (candidate: string) => candidate === path.parse(candidate).root
     || inside(candidate, path.resolve(home))
+    || Boolean(allowed && !inside(allowed, candidate))
     || protectedPaths.some(base => inside(path.resolve(base), candidate) || inside(candidate, path.resolve(base)));
   if (forbidden(target)) throw Error("project_folder_protected");
   let ancestor = target;
@@ -47,4 +54,9 @@ export async function prepareSetupFolder(value: unknown, protectedPaths: string[
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   await fs.mkdir(target, { recursive: true });
   return target;
+}
+
+
+export function cloudDocumentsRoot(platform: string, browser: boolean, home: string): string | undefined {
+  return platform === "linux" && browser && home === "/srv/editorlm/user" ? path.join(home, "Documents") : undefined;
 }

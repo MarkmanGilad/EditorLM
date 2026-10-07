@@ -29,10 +29,12 @@ test("installation and disable dispatch invoke only the selected native adapter"
     applyClaudeMcpRegistration: async () => { calls.push("install:claude-code"); },
     usageConsent_js_1: { missingHostConsent: async () => [] },
     installationDiagnostics_js_1: { installationStep: async (_step: string, run: () => Promise<unknown>) => run() },
-    vscode: { extensions: { getExtension: () => ({}) }, workspace: { getConfiguration: () => ({ inspect: () => ({}), get: () => false }) } },
+    setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
+    node_os_1: { homedir: () => "/desktop-user" },
+    vscode: { env: { uiKind: 1 }, UIKind: { Web: 2 }, extensions: { getExtension: () => ({}) }, workspace: { getConfiguration: () => ({ inspect: () => ({}), get: () => false }) } },
     copilotDefault_js_1: { enableChatForSelectedCopilot: async () => true },
     chatSettingOwnerKey: "owner",
-    extensionRegistration_js_1: { waitForExtensionRegistration: async () => true },
+    extensionRegistration_js_1: { waitForExtensionRegistration: async () => true, ensureExtensionRegistration: async () => true },
     vscodeExtensionRegistry: {},
   };
   for (const action of ["disable", "install"]) {

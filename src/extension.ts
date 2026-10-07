@@ -25,7 +25,7 @@ import { readSourceRegistry } from "./sources/sourceRegistry.js";
 
 import { getEditorLmOpenFolderCommand } from "./core/editorLmProfile.js";
 import { getInterfaceLocale, setInterfaceLocale, onInterfaceLocaleChanged, interfaceLocaleKey } from "./ui/interfaceLocale.js";
-import { prepareSetupFolder } from "./project/setupFolder.js";
+import { prepareSetupFolder, cloudDocumentsRoot } from "./project/setupFolder.js";
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
 import { isReservedSourceMaterialPath, readProjectLayoutVersion } from "./core/projectLayout.js";
 import { acceptUsageConsent, editorLmApplicationDataRoot, hasUsageConsent } from "./core/usageConsent.js";
@@ -1146,7 +1146,9 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
 
 async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promise<void>): Promise<boolean> {
   const he = getInterfaceLocale() === "he";
+  const cloudDocuments = cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir());
   const selected = await vscode.window.showOpenDialog({
+    ...(cloudDocuments ? { defaultUri: vscode.Uri.file(cloudDocuments) } : {}),
     canSelectFiles: false, canSelectFolders: true, canSelectMany: false,
     title: he ? "בחר תיקיית פרויקט קיימת או צור תיקייה חדשה" : "Choose an existing project folder or create a new folder",
     openLabel: he ? "פתח תיקיית פרויקט" : "Open project folder",
@@ -1157,7 +1159,7 @@ async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promis
   const protectedPaths = [path.join(editorLmApplicationDataRoot(), "EditorLM"),
     path.resolve(__dirname, "../.."), path.join(homedir(), ".vscode"),
     ...[process.env.SystemRoot, process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter((value): value is string => Boolean(value))];
-  const folder = vscode.Uri.file(await prepareSetupFolder(folderPath, protectedPaths, homedir(), true));
+  const folder = vscode.Uri.file(await prepareSetupFolder(folderPath, protectedPaths, homedir(), true, cloudDocuments));
   const request = getEditorLmOpenFolderCommand(folder);
   await beforeOpen(folder.fsPath);
   await vscode.commands.executeCommand(request.command, request.folder, request.options);

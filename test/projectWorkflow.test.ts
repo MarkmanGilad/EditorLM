@@ -2598,7 +2598,7 @@ test("folder opening explicitly pins the selected folder to the EditorLM profile
   assert.match(openFolderHelper, /showOpenDialog/);
   assert.match(openFolderHelper, /canSelectFiles: false, canSelectFolders: true, canSelectMany: false/);
   assert.match(openFolderHelper, /if \(!selected\?\.length\) return false/);
-  assert.match(openFolderHelper, /prepareSetupFolder\(folderPath, protectedPaths, homedir\(\), true\)/);
+  assert.match(openFolderHelper, /prepareSetupFolder\(folderPath, protectedPaths, homedir\(\), true, cloudDocuments\)/);
   assert.match(openFolderHelper, /getEditorLmOpenFolderCommand\(folder\)/);
   assert.match(openFolderHelper, /executeCommand\(request\.command, request\.folder, request\.options\)/);
   assert.doesNotMatch(extensionSource, /executeCommand\("vscode\.openFolder", undefined, false\)/);

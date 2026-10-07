@@ -1,5 +1,5 @@
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
-import { hasExistingEditorLmProject } from "../project/setupFolder.js";
+import { hasExistingEditorLmProject, cloudDocumentsRoot } from "../project/setupFolder.js";
 import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
@@ -26,7 +26,7 @@ import { enableEditorLmMcp, disableEditorLmMcp, applyInstallationMcpRegistration
 import { capabilitySetupHtml } from "../ui/capabilitySetup.js";
 import { openProjectAgentExtension } from "./projectAgentExtension.js";
 import { openCopilotSetup } from "./copilotSetup.js";
-import { waitForExtensionRegistration, type ExtensionRegistryView } from "./extensionRegistration.js";
+import { waitForExtensionRegistration, ensureExtensionRegistration, type ExtensionRegistryView } from "./extensionRegistration.js";
 import { openAgentPanels, syncCopilotChatVisibility, chatVisibilitySelectionKey } from "./agentPanels.js";
 import { activeSetupStates, createOncePerOperation, followSetupInBackground } from "./setupFollower.js";
 import { chatSettingOwnerKey, enableChatForSelectedCopilot, type ChatSettingOwner } from "../ui/copilotDefault.js";
@@ -228,15 +228,18 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
             if (!await waitForExtensionRegistration(extensionId, vscodeExtensionRegistry)) throw new CapabilityContractError("copilot_unavailable");
             return;
           }
-          // Install declared dependencies first. VS Code can leave an extension's
-          // files on disk without registering its dependency in this profile.
+          const preinstalledOnly = Boolean(cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir()));
+          if (preinstalledOnly && !await ensureExtensionRegistration(extensionId, vscodeExtensionRegistry)) {
+            throw new CapabilityContractError("provider_installation_pending");
+          }
+          // Cloud images already contain agents; only registration may be pending.
+          // Desktop setup can still install a missing extension with consent.
           for (const requiredExtensionId of hostExtensionIdsForPlatform(host, process.platform, vscode.extensions.getExtension(agentHosts[host].extensionId)?.packageJSON)) {
-            if (!vscode.extensions.getExtension(requiredExtensionId)) {
-              try { await vscode.commands.executeCommand("workbench.extensions.installExtension", requiredExtensionId); }
-              catch (error) { throw new CapabilityContractError("provider_installation_pending", { cause: error }); }
-            }
-            // Registration in this extension host follows the install command asynchronously.
-            if (!await waitForExtensionRegistration(requiredExtensionId, vscodeExtensionRegistry)) throw new CapabilityContractError("provider_installation_pending");
+            try {
+              const registered = await ensureExtensionRegistration(requiredExtensionId, vscodeExtensionRegistry,
+                preinstalledOnly ? undefined : async id => { await vscode.commands.executeCommand("workbench.extensions.installExtension", id); });
+              if (!registered) throw new CapabilityContractError("provider_installation_pending");
+            } catch (error) { throw new CapabilityContractError("provider_installation_pending", { cause: error }); }
           }
       });
       switch (host) {
@@ -364,7 +367,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   async function refresh(nextLocale = locale, reloadCatalog = true) {
     locale = nextLocale;
     reviewToken = undefined; reviewDraft = undefined; reviewOperation = undefined;
-    let defaults: Parameters<typeof capabilitySetupHtml>[3] = { preProject: !project };
+    const preinstalledAgents = Boolean(cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir()));
+    let defaults: Parameters<typeof capabilitySetupHtml>[3] = { preProject: !project, preinstalledAgents };
     try {
       const subject = accessTokenSubject(await account.getActiveAccessToken());
       const storedDraft = readPendingCapabilitySetup(context.globalState.get(pendingSetupKey), subject);
@@ -408,6 +412,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         }
         if (reviewToken) defaults = { ...defaults, reviewToken };
       }
+      defaults.preinstalledAgents = preinstalledAgents;
       if (process.platform === "linux") {
         const runtime = join(editorLmApplicationDataRoot(), "EditorLM", "runtime", "ocr", "tesseract-5.5.3");
         defaults.includedOcrAvailable = await Promise.all(["eng", "heb"].map(language =>
