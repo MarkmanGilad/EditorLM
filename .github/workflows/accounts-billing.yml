@@ -188,7 +188,7 @@ jobs:
           node scripts/prepare-accounts-beta-reset.cjs "$RUNNER_TEMP/editorlm-beta-reset"
           node scripts/prepare-accounts-beta-reset.cjs --check "$RUNNER_TEMP/editorlm-beta-reset"
       - name: Client accounting and local persistence
-        run: node --test out/test/embedding*.test.js out/test/gatewayDeployment.test.js out/test/gatewaySecurity.test.js out/test/account*.test.js out/test/managedServiceOutage.test.js out/test/publicError.test.js out/test/capabilityService.test.js out/test/installerPublication.test.js out/test/mcpBridgeRegistry.test.js
+        run: node --test out/test/embedding*.test.js out/test/gatewayDeployment.test.js out/test/gatewaySecurity.test.js out/test/account*.test.js out/test/managedServiceOutage.test.js out/test/publicError.test.js out/test/capabilityService.test.js out/test/installerPublication.test.js out/test/mcpBridgeRegistry.test.js test/websiteCodeInput.test.cjs
       - name: Offline Edge runtime and failure paths
         run: deno test --no-config --no-npm --no-remote gateway/supabase/functions/embedding-gateway/handler_test.ts
       - name: Real PostgreSQL, without Docker or external credentials

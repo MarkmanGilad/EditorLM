@@ -6,6 +6,7 @@ import secrets
 import html
 import ipaddress
 import logging
+from pathlib import Path
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
@@ -147,7 +148,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         form = ('<form method="post" action="/auth/website/code">' + hidden(current["csrf"]) + connect_form +
                 '<label>' + ("קוד מהמייל" if he else "Code from the email") +
                 '<input name="code" inputmode="numeric" pattern="[0-9]{4}-?[0-9]{4}" minlength="8" maxlength="9" placeholder="1234-5678" '
-                'id="email-code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" dir="ltr" required></label>' +
+                'id="email-code" autofocus autocomplete="one-time-code" autocapitalize="off" spellcheck="false" dir="ltr" required></label>' +
                 '<button type="submit">' + (("כניסה וחיבור EditorLM" if he else "Sign in and connect EditorLM") if connect_proof
                                             else ("כניסה" if he else "Sign in")) + '</button></form>' +
                 '<form method="post" action="/auth/website/resend">' + hidden(current["csrf"]) +
@@ -176,19 +177,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
 
     @app.get("/assets/email-code.js")
     def email_code_script():
-        return Response(r"""(() => {
-  const input = document.getElementById('email-code');
-  if (!input) return;
-  input.addEventListener('input', () => {
-    if (!/^[0-9-]*$/.test(input.value)) return;
-    const digits = input.value.replace(/-/g, '');
-    if (digits.length > 8) return;
-    const before = input.value.slice(0, input.selectionStart).replace(/-/g, '').length;
-    input.value = digits.length > 4 ? digits.slice(0, 4) + '-' + digits.slice(4) : digits;
-    const caret = before + (before > 4 ? 1 : 0);
-    input.setSelectionRange(caret, caret);
-  });
-})();""", media_type="application/javascript")
+        return Response(Path(__file__).with_name("email-code.js").read_text(encoding="utf-8"),
+                        media_type="application/javascript")
 
     @app.get("/sign-in")
     @app.get("/register")
