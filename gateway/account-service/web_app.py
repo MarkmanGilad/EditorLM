@@ -40,7 +40,7 @@ SECURITY_HEADERS = {
     # the origin available without disclosing any callback path/query/code.
     "Cache-Control": "no-store", "Pragma": "no-cache", "Referrer-Policy": "strict-origin",
     "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src data:; form-action 'self' vscode:; base-uri 'none'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'self' vscode:; base-uri 'none'; frame-ancestors 'none'",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
 
