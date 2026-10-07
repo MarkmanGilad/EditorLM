@@ -785,3 +785,6 @@ New implementation files: src/integrations/copilotMcpProvider.ts and src/project
 ### Populated trial recovery verification
 
 `scripts/test-trial-recovery.cjs` is invoked by the trial fixture in both account database runners. It restores populated plan, allocation, consent, offer and identity records, verifies unchanged activation receipts and permissions, and exercises repeat-trial prevention using separately supplied synthetic keys. It creates and removes only disposable localhost recovery data.
+
+
+Cloud connection and account-page components: `src/ui/accountConnectionNotice.ts` owns notice deduplication and reconnect state checks; `src/gateway/cloudAccountConnection.ts` validates the operator-owned workspace binding and owner-bound session redemption; `src/gateway/workspaceSignIn.ts` manages cancellable browser-workspace sign-in. Their tests cover notification races, account ownership, explicit sign-out and delayed session replies. `gateway/account-service/site_layout.py` supplies shared escaped page-navigation and card fragments for the account and administrator routes.

@@ -612,3 +612,8 @@ After one hour without owner activity, the controller may deallocate a closed ed
 ### Website entry and sign-in feedback (2026-10-08)
 
 Website sign-in and successful trial activation continue into the account-owned cloud editor using the existing authenticated session. A ready page retains an explicit Enter EditorLM action; approved desktop connection handoffs remain separate and unchanged. Wrong, expired or unavailable-account codes show a prominent focused error with a registration link, without disclosing account existence separately. CAPTCHA, rate limits, billing eligibility and consent remain enforced.
+
+
+### Account website layout
+
+Account and administration pages share the `site_layout.py` navigation, signed-in identity and sign-out control. Administration uses cards for account lookup, balances, plan assignments, trial settings, invitations, groups and access requests. Existing preview/confirmation forms, CSRF checks and authorization remain in the route handlers. Hebrew pages retain RTL layout. Successful website sign-in and account registration keep the cloud-editor continuation for all eligible active accounts.
