@@ -75,6 +75,12 @@ def ordered_child(parent, name, order, value=None):
 
 
 def directional_runs(root):
+    for table in root.iter(qn("w:tbl")):
+        if HEBREW.search("".join(n.text or "" for n in table.iter(qn("w:t")))):
+            ordered_child(properties(table, "w:tblPr"), "bidiVisual", [
+                "tblStyle", "tblpPr", "tblOverlap", "bidiVisual", "tblStyleRowBandSize", "tblStyleColBandSize",
+                "tblW", "jc", "tblCellSpacing", "tblInd", "tblBorders", "shd", "tblLayout", "tblCellMar", "tblLook",
+                "tblCaption", "tblDescription", "tblPrChange"], "1")
     for paragraph in root.iter(qn("w:p")):
         # Use only visible Word text; XML indentation must never become content.
         text = "".join(n.text or "" for n in paragraph.iter(qn("w:t")))

@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path, PurePosixPath
 from project_layout import existing_project_path
@@ -62,6 +63,9 @@ def pandoc():
         str(Path.home() / "AppData" / "Local" / "EditorLM" / "runtime" / f"pandoc-{PANDOC_VERSION}" / "pandoc.exe"),
         str(Path.home() / "Library" / "Application Support" / "EditorLM" / "runtime" / f"pandoc-{PANDOC_VERSION}" / "bin" / "pandoc"),
     ]
+    if sys.platform == "linux":
+        candidates.append(str(Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") /
+                              "EditorLM/runtime" / f"pandoc-{PANDOC_VERSION}" / "bin/pandoc"))
     executable = next((candidate for candidate in candidates if candidate and Path(candidate).is_file()), None)
     if not executable:
         raise RuntimeError("Pandoc is required for HTML and PDF finalization. Repair or update the EditorLM installation.")

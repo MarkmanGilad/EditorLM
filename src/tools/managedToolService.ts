@@ -726,7 +726,7 @@ export class ManagedToolService {
 
   async finalizeWord(source: string, output?: string, template?: string, openIn?: unknown, renderOnly: unknown = false, prepareTemplate: unknown = false): Promise<unknown> {
     await assertProjectMigrationReady(this.projectRoot);
-    openIn = openIn === undefined ? (renderOnly || prepareTemplate ? "none" : "word") : openIn;
+    openIn = openIn === undefined ? (renderOnly || prepareTemplate || process.platform === "linux" ? "none" : "word") : openIn;
     if (openIn !== "word" && openIn !== "none") {
       throw new ManagedToolError("invalid_open_in", "open_in must be word or none.");
     }

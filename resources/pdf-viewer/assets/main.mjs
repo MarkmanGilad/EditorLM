@@ -27,6 +27,18 @@ function loadConfig() {
 const config = loadConfig();
 const vscode = acquireVsCodeApi();
 
+// Browser-hosted webviews cannot open print dialogs. Open the bound PDF in
+// the browser's own viewer through the host, without changing its sandbox.
+if (config.browserPrint) {
+  for (const id of ["printButton", "secondaryPrint"]) {
+    document.getElementById(id)?.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      vscode.postMessage({ printPdf: true });
+    }, true);
+  }
+}
+
 PDFViewerApplicationOptions.set("defaultUrl", "");
 PDFViewerApplicationOptions.set("disablePreferences", true);
 PDFViewerApplicationOptions.set(
@@ -45,6 +57,7 @@ document.addEventListener(
     if ((e.ctrlKey || e.metaKey) && e.key === "p") {
       e.preventDefault();
       e.stopImmediatePropagation();
+      if (config.browserPrint) vscode.postMessage({ printPdf: true });
     }
   },
   true

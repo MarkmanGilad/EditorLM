@@ -17,11 +17,12 @@ test("separate PDF citation views keep their own pages when resolved out of orde
   }
   const api = {
     Uri,
+    env: { uiKind: 1 }, UIKind: { Desktop: 1, Web: 2 },
     window: { createOutputChannel: () => ({ appendLine() {}, dispose() {} }) },
     workspace: { getConfiguration: () => ({ get: (_: string, fallback: unknown) => fallback }) },
   };
   const loaded = { exports: {} as any };
-  const localRequire = createRequire(__filename);
+  const localRequire = createRequire(path.resolve("out/src/integrations/pdfViewer.js"));
   runInNewContext(await readFile("out/src/integrations/pdfViewer.js", "utf8"), {
     module: loaded, exports: loaded.exports, URLSearchParams, process,
     setTimeout: () => 0,

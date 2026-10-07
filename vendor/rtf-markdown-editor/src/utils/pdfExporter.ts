@@ -61,6 +61,15 @@ function getChromePaths(): string[] {
 }
 
 function findChrome(): string {
+  // Cloud images may provision a private browser instead of a system package.
+  // An explicit invalid path must fail clearly, not silently select another browser.
+  const configured = process.env.EDITORLM_CHROMIUM;
+  if (configured) {
+    if (!path.isAbsolute(configured) || !fs.statSync(configured, { throwIfNoEntry: false })?.isFile()) {
+      throw new Error('The configured EditorLM PDF browser executable is missing or invalid.');
+    }
+    return configured;
+  }
   for (const p of getChromePaths()) {
     if (fs.existsSync(p)) { return p; }
   }
