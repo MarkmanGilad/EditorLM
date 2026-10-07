@@ -22,8 +22,10 @@ test("actual latest signed Windows packages resolve together, including optional
   for (const entry of await fs.readdir(releaseRoot, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const versions = (await fs.readdir(join(releaseRoot, entry.name))).filter(version => /^\d+\.\d+\.\d+$/.test(version)).sort(compareVersions);
-    const version = versions.at(-1)!;
-    releases.push(verifyCapabilityRelease(JSON.parse(await fs.readFile(join(releaseRoot, entry.name, version, "envelope.json"), "utf8")), keys));
+    const signed = await Promise.all(versions.map(async version => verifyCapabilityRelease(
+      JSON.parse(await fs.readFile(join(releaseRoot, entry.name, version, "envelope.json"), "utf8")), keys)));
+    const release = signed.filter(release => release.targets.some(target => target.os === "win32" && target.arch === "x64")).at(-1);
+    if (release) releases.push(release);
   }
   const clientVersion = JSON.parse(await fs.readFile("package.json", "utf8")).version;
   const requested = releases.map(({id, version}) => ({id, version}));
