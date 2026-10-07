@@ -101,5 +101,7 @@
     form.setAttribute('aria-busy', 'true');
     if (button) button.disabled = true;
   });
-  input.focus({ preventScroll: true });
+  const feedback = document.getElementById('signin-feedback');
+  if (feedback) feedback.focus();
+  else input.focus({ preventScroll: true });
 })();

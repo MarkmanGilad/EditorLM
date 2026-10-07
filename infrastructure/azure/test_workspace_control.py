@@ -35,13 +35,19 @@ class AuthTests(unittest.TestCase):
         self.assertEqual([call.args[1] for call in http.call.call_args_list], [AUTH, BILLING])
         self.assertEqual(http.call.call_args_list[1].kwargs['body'], {})
 
-    def test_unverified_or_unapproved_user_cannot_reach_billing_or_create_resources(self):
-        for user in [{'id': USER, 'email': EMAIL}, {'id': USER, 'email': 'another@example.com', 'email_confirmed_at': 'yes'}]:
+    def test_unverified_or_malformed_user_cannot_reach_billing_or_create_resources(self):
+        for user in [{'id': USER, 'email': EMAIL}, {'id': USER, 'email': 'not-an-email', 'email_confirmed_at': 'yes'}]:
             with self.subTest(user=user):
                 verifier, http = self.verifier(user)
                 with self.assertRaises(Fault):
                     verifier.identity(TOKEN)
                 self.assertEqual(http.call.call_count, 1)
+
+    def test_verified_new_account_passes_both_checks_without_pilot_membership(self):
+        verifier, http = self.verifier({'id': OTHER, 'email': 'New@example.com', 'email_confirmed_at': 'yes'})
+        self.assertEqual(verifier.identity(TOKEN), (OTHER, 'new@example.com'))
+        self.assertEqual(http.call.call_count, 2)
+        self.assertEqual(checked_configuration({**configuration(), 'allowedEmails': []})['allowedEmails'], [])
 
     def test_inactive_account_is_rejected(self):
         verifier, _ = self.verifier(status='suspended')

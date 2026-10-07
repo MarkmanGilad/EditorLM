@@ -1,17 +1,18 @@
 
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-function page(){
+function page(withError=false){
  const listeners={},formEvents={},button={disabled:false},input={value:'',selectionStart:0,selectionEnd:0,focusCount:0,
   addEventListener:(name,callback)=>listeners[name]=callback,setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},focus(){this.focusCount++;}};
  const form={submits:0,querySelector:()=>button,addEventListener:(name,callback)=>formEvents[name]=callback,setAttribute(){},
   requestSubmit(selected){assert.equal(selected,button);if(!/^[0-9]{4}-?[0-9]{4}$/.test(input.value))return;
    let cancelled=false;formEvents.submit({preventDefault(){cancelled=true;}});if(!cancelled)this.submits++;}};
  input.form=form;
- vm.runInNewContext(fs.readFileSync('gateway/account-service/email-code.js','utf8'),{document:{getElementById:()=>input}});
+ const feedback={focusCount:0,focus(){this.focusCount++;}};
+ vm.runInNewContext(fs.readFileSync('gateway/account-service/email-code.js','utf8'),{document:{getElementById:id=>id==='email-code'?input:withError?feedback:null}});
  const event=(name,values={})=>{let prevented=false;listeners[name]({preventDefault(){prevented=true;},...values});return prevented;};
  const type=value=>{input.value=value;input.selectionStart=input.selectionEnd=value.length;event('input',{inputType:'insertText'});};
- return {input,form,button,event,type};
+ return {input,form,button,event,type,feedback};
 }
 test('email code receives focus, preserves leading zeros and inserts the fourth-digit separator',()=>{
  const p=page();assert.equal(p.input.focusCount,1);p.type('0012');assert.equal(p.input.value,'0012-');assert.equal(p.input.selectionStart,5);
@@ -51,4 +52,8 @@ test('the actual email cooldown blocks Enter, counts down and still permits a di
  p.advance(30000);assert.match(p.button.textContent,/15s/);p.change('other@example.invalid');assert.equal(p.button.disabled,false);
  p.change('same@example.invalid');assert.equal(p.button.disabled,true);p.advance(16000);assert.equal(p.submit(),true);
  const shared=mailPage(90,'');shared.change('other@example.invalid');assert.equal(shared.button.disabled,true);assert.equal(shared.submit(),false);
+});
+
+test('a returned sign-in error receives focus instead of silently focusing the cleared code field',()=>{
+ const p=page(true);assert.equal(p.feedback.focusCount,1);assert.equal(p.input.focusCount,0);
 });

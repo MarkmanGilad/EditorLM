@@ -1,4 +1,4 @@
-"""Opt-in pilot access to Coder through the existing Supabase OIDC server.
+"""Cloud access for authenticated active accounts through the existing Supabase OIDC server.
 
 No workspace credentials, provisioning API key, or project files enter this service.
 This gates new OIDC authorizations; existing Coder sessions need separate revocation.
@@ -26,14 +26,9 @@ from cloud_preferences import AGENTS, read_preferences, validate_preferences, pr
 CLOUD_RETURN_COOKIE = "__Host-editorlm-cloud-return"
 
 
-def cloud_user_allowed(user_id, email, allowed_users, allowed_emails=frozenset()):
-    # Email comes only from BrowserSessions' provider-verified identity, never a form or metadata.
-    return user_id in allowed_users or isinstance(email, str) and email.casefold() in allowed_emails
-
-
-def cloud_return_response(request, user_id, allowed_users, *, email="", allowed_emails=frozenset()):
+def cloud_return_response(request, *, cloud_enabled=False):
     target = "/account"
-    if cloud_user_allowed(user_id, email, allowed_users, allowed_emails):
+    if cloud_enabled:
         target = "/cloud/workspaces"
         identity = request.cookies.get(CLOUD_RETURN_COOKIE, "")
         if re.fullmatch(r"[A-Za-z0-9_-]{16,256}", identity):
@@ -71,7 +66,7 @@ def cloud_configuration(environment):
     client = str(UUID(environment["EDITORLM_CLOUD_OAUTH_CLIENT_ID"]))
     values = json.loads(environment.get("EDITORLM_CLOUD_PILOT_USER_IDS", "[]"))
     emails = json.loads(environment.get("EDITORLM_CLOUD_ALLOWED_EMAILS", "[]"))
-    if not isinstance(values, list) or not isinstance(emails, list) or not 1 <= len(values) + len(emails) <= 50:
+    if not isinstance(values, list) or not isinstance(emails, list) or not 0 <= len(values) + len(emails) <= 50:
         raise ValueError("cloud_pilot_users_invalid")
     if any(not isinstance(value, str) or len(value) > 254 or not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", value) for value in emails):
         raise ValueError("cloud_allowed_emails_invalid")
@@ -148,8 +143,8 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
 
     def context_for_cookie(cookie):
         context = sessions.read(cookie)
-        if not cloud_user_allowed(context.user_id, getattr(context, "email", ""), configuration.users, configuration.emails):
-            raise BrowserFault("request_not_allowed")
+        # Every provider-verified active account can enter its own workspace.
+        # Historical pilot lists are configuration metadata, not access gates.
         if gateway is None or gateway.billing(context.access_token)["overview"]["status"] != "active":
             raise BrowserFault("request_not_allowed")
         return context

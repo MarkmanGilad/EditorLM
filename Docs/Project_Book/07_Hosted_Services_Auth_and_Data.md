@@ -604,6 +604,11 @@ The existing restricted account-web rate table and PostgreSQL transaction adviso
 
 ## Private cloud compute lifecycle
 
-Verified, approved accounts receive one environment; multiple document folders share it. New environments use Standard_D4as_v5 (4 vCPUs/16 GiB RAM) with a retained 16-GiB document disk. The controller permits 50 saved environments and reserves at most 20 active/start slots before Azure operations. Allowlist size and Azure vCPU quotas remain independent; changing these structural bounds does not authorize new accounts.
+Every provider-verified active account receives one environment; multiple document folders share it. New environments use Standard_D4as_v5 (4 vCPUs/16 GiB RAM) with a retained 16-GiB document disk. The controller permits 50 saved environments and reserves at most 20 active/start slots before Azure operations. Cloud access no longer requires historical pilot-list membership in either the account website or workspace controller. Account identity, active status and workspace ownership remain mandatory; Azure vCPU quotas and the existing capacity limits still apply.
 
 After one hour without owner activity, the controller may deallocate a closed editor only after its guest verifies no ordinary/background/OCR work, no editor connection and known inactive native agent metadata. It fences admission before committing, waits for Azure acknowledgement of the guard launch, confirms deallocation before releasing the slot and never deletes document disks. Unknown activity, scheduling or operation state retains compute. A lost committed operation is reconciled from durable private state. The same environment wakes through current verified account access and power/editor-health checks. A root-only Nginx gate redirects a sleeping bookmark to its bound account; editor authorization remains native Coder. An open editor connection prevents automatic shutdown even without typing.
+
+
+### Website entry and sign-in feedback (2026-10-08)
+
+Website sign-in and successful trial activation continue into the account-owned cloud editor using the existing authenticated session. A ready page retains an explicit Enter EditorLM action; approved desktop connection handoffs remain separate and unchanged. Wrong, expired or unavailable-account codes show a prominent focused error with a registration link, without disclosing account existence separately. CAPTCHA, rate limits, billing eligibility and consent remain enforced.

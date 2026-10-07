@@ -19,7 +19,7 @@ from email_signin import SignInFault
 from trial_identity import TrialFault
 from desktop_routes import CONNECT_COOKIE, desktop_handoff_response
 from desktop_signin import DesktopFault
-from cloud_access import cloud_return_response, cloud_user_allowed
+from cloud_access import cloud_return_response
 
 WEBSITE_COOKIE = "__Host-editorlm-signin"
 
@@ -64,7 +64,7 @@ def source_address(request, trusted_proxies=(), *, mode="proxy-chain"):
         raise SignInFault("sign_in_request_invalid") from None
 
 
-def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None, cloud_users=frozenset(), cloud_emails=frozenset()):
+def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None, cloud_enabled=False):
     def connection(request, locale="en"):
         cookie = request.cookies.get(CONNECT_COOKIE, "")
         if not cookie or desktop is None:
@@ -130,8 +130,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     def code_page(request, current, title):
         he = current["locale"] == "he"
         notices = {
-            "code_invalid": ("הקוד שגוי או שפג תוקפו. בדוק את המייל האחרון ונסה שוב.",
-                             "The code is incorrect or expired. Check the latest email and try again."),
+            "code_invalid": ("לא הצלחנו להיכנס. הקוד שגוי או שפג תוקפו, או שכתובת המייל אינה רשומה. בדוק את המייל האחרון. אם עדיין אין לך חשבון, יש להירשם תחילה.",
+                             "We could not sign you in. The code is incorrect or expired, or this email address is not registered. Check the latest email. If you do not have an account yet, register first."),
             "code_locked": ("יותר מדי קודים שגויים. השתמש בקישור שבמייל או התחל מחדש.",
                             "Too many incorrect codes. Use the link in the email or start again."),
             "resent": ("אם ניתן לשלוח לכתובת הזו, נשלח מייל חדש. השתמש רק במייל האחרון.",
@@ -147,20 +147,26 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                    if he else
                    "If an email can be sent to this address, you will receive a sign-in link and an 8-digit code, displayed in two groups of four (1234-5678). "
                    "You can read it on any device: enter the code here, or open the link in this same browser.")
+        feedback = ""
         if notice in notices:
-            message = notices[notice][0 if he else 1] + " " + message
+            is_error = notice != "resent"
+            feedback = ('<div class="signin-feedback' + (' signin-error' if is_error else '') + '" role="' +
+                        ('alert' if is_error else 'status') + '" id="signin-feedback" tabindex="-1">' +
+                        html.escape(notices[notice][0 if he else 1]) + '</div>')
         message = (("כניסה עם: " if he else "Signing in as: ") + current["email"] + ". " + message)
         connect_form, connect_proof = connection(request, current["locale"])
-        form = ('<form method="post" action="/auth/website/code">' + hidden(current["csrf"]) + connect_form +
+        form = (feedback + '<form method="post" action="/auth/website/code">' + hidden(current["csrf"]) + connect_form +
                 '<label>' + ("קוד מהמייל" if he else "Code from the email") +
                 '<input name="code" inputmode="numeric" pattern="[0-9]{4}-?[0-9]{4}" minlength="8" maxlength="9" placeholder="1234-5678" '
-                'id="email-code" autofocus autocomplete="one-time-code" autocapitalize="off" spellcheck="false" dir="ltr" required></label>' +
+                'id="email-code"' + (' aria-describedby="signin-feedback" aria-invalid="true"' if notice in notices and notice != "resent" else ' autofocus') +
+                ' autocomplete="one-time-code" autocapitalize="off" spellcheck="false" dir="ltr" required></label>' +
                 '<button type="submit">' + (("כניסה וחיבור EditorLM" if he else "Sign in and connect EditorLM") if connect_proof
                                             else ("כניסה" if he else "Sign in")) + '</button></form>' +
                 '<form method="post" action="/auth/website/resend" data-email-request data-email-cooldown="' + str(current.get("resend_after", 0)) + '">' + hidden(current["csrf"]) +
                 f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key or "", quote=True)}" data-size="compact" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
                 '<button type="submit">' + ("שליחת מייל חדש" if he else "Send a new email") + '</button></form>' +
                 '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' +
+                '<p><a href="/register">' + ("אין לך חשבון? הרשמה ל־EditorLM" if he else "No account yet? Register with EditorLM") + '</a></p>' +
                 '<p><a href="/sign-in">' + ("התחלה מחדש" if he else "Start again") + '</a></p>')
         form += '<script src="/assets/email-code.js" defer></script>'
         return clear_connection(page(title, message, locale=current["locale"], form=form), request)
@@ -382,13 +388,13 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         if result["state"] == "existing_account":
             if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False):
                 return RedirectResponse("/auth/connect/view", 303)
-            return cloud_return_response(request, context.user_id, cloud_users, email=context.email, allowed_emails=cloud_emails)
+            return cloud_return_response(request, cloud_enabled=cloud_enabled)
         if result["state"] not in {"trial_available", "trial_transfer_available"}:
             transferred = result["state"] == "trial_transferred"
             success = result["state"] in {"trial_activated", "trial_transferred"}
-            if success and not plan_change and cloud_user_allowed(context.user_id, context.email, cloud_users, cloud_emails) and not request.cookies.get(CONNECT_COOKIE):
-                return cloud_return_response(request, context.user_id, cloud_users, email=context.email, allowed_emails=cloud_emails)
-            message = (("הניסיון הופעל. אפשר להתחבר מהאפליקציה כשתהיה מוכנה." if he else "Your trial is active. You can sign in from the app when it is ready.") if success else
+            if success and not plan_change and cloud_enabled and not request.cookies.get(CONNECT_COOKIE):
+                return cloud_return_response(request, cloud_enabled=cloud_enabled)
+            message = (("הניסיון הופעל. החשבון כבר מחובר; אפשר להמשיך ל־EditorLM מכאן." if he else "Your trial is active. You are already signed in; continue to EditorLM below.") if success else
                        ("החשבון נוצר ללא ניסיון פעיל, משום שהניסיון כבר נוצל או אינו זמין לכתובת זו. אפשר לפנות לבקשת גישה." if he else
                         "Your account is ready without an active trial because a trial was already used or is unavailable for this address. Contact support to request access."))
             if transferred:
@@ -403,6 +409,11 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                     detail += '<p>' + ("סיום הניסיון (UTC): " if he else "Trial ends (UTC): ") + '<bdi>' + html.escape(result["ends_at"]) + '</bdi></p>'
             if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False):
                 detail += '<p><a class="button" href="/auth/connect/view">' + ("המשך לחיבור האפליקציה" if he else "Continue connecting the app") + '</a></p>'
+            else:
+                # Reuse the authenticated browser session. The cloud entry still
+                # checks access; registration does not bypass the active-account requirement.
+                target = "/cloud/workspaces" if cloud_enabled else "/account"
+                detail += '<p><a class="button" href="' + target + '">' + ("היכנס ל־EditorLM" if he else "Enter EditorLM") + '</a></p>'
             return page("החשבון מוכן" if he else "Your account is ready", message, locale=context.locale,
                         form=detail + '<p><a href="/account">' + ("פרטי החשבון" if he else "Account details") + '</a></p>')
         transfer = result["state"] == "trial_transfer_available"

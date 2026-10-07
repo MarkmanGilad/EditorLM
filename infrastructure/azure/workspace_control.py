@@ -48,7 +48,7 @@ def checked_uuid(value):
 
 def checked_configuration(value):
     if (not isinstance(value, dict) or not isinstance(value.get('allowedEmails'), list)
-            or not 1 <= len(value['allowedEmails']) <= 50
+            or not 0 <= len(value['allowedEmails']) <= 50
             or not all(isinstance(email, str) and re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+', email) for email in value['allowedEmails'])):
         raise ValueError('workspace_configuration_invalid')
     if not re.fullmatch(r'sb_publishable_[A-Za-z0-9_-]+', value.get('publishableKey', '')):
@@ -92,7 +92,6 @@ class Http:
 class Verify:
     def __init__(self, configuration, http=None):
         self.key = configuration['publishableKey']
-        self.emails = frozenset(email.casefold() for email in configuration['allowedEmails'])
         # Isolate concurrent checks and discard connections that may have
         # become stale while the workspace was idle. Only this identity check
         # owns the short-lived session; background Azure clients are unchanged.
@@ -111,7 +110,7 @@ class Verify:
                 raise Fault('authentication_required', 401)
             identity = checked_uuid(user.get('id'))
             email = user.get('email')
-            if not isinstance(email, str) or email.casefold() not in self.emails:
+            if not isinstance(email, str) or not re.fullmatch(r'[^\s@]+@[^\s@]+', email):
                 raise Fault('cloud_access_unavailable', 403)
             status, _, billing = http.call('POST', BILLING, headers=headers, body={})
             if status in (408, 429) or status >= 500:

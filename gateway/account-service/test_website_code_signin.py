@@ -270,6 +270,22 @@ class CodeSignInTests(unittest.TestCase):
         self.assertEqual(self.provider.code_checks, [])
         self.assertEqual(self.code(" " + CODE + " ").status_code, 303)  # Pasted spaces are trimmed.
 
+    def test_code_failure_is_an_accessible_alert_with_registration_recovery(self):
+        self.form()
+        self.send()
+        response = self.code("99999999")
+        page = self.client.get(response.headers["location"])
+        self.assertIn('role="alert" id="signin-feedback" tabindex="-1"', page.text)
+        self.assertIn('aria-describedby="signin-feedback" aria-invalid="true"', page.text)
+        self.assertIn("The code is incorrect or expired", page.text)
+        self.assertIn("this email address is not registered", page.text)
+        self.assertIn("If you do not have an account yet, register first", page.text)
+        self.assertIn('href="/register"', page.text)
+        self.assertNotIn("99999999", page.text)
+        resent = self.client.get("/auth/website?notice=resent")
+        self.assertIn('role="status"', resent.text)
+        self.assertNotIn('aria-invalid="true"', resent.text)
+
     def test_five_wrong_codes_lock_the_flow_and_resend_does_not_reset(self):
         self.form()
         self.send()

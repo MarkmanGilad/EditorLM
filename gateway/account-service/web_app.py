@@ -197,8 +197,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
         website = WebsiteSignIn(flow.store, flow.provider, sessions, trials, flow.rate_key, clock=flow.clock, **options)
         desktop = DesktopSignIn(flow.store, flow.provider, sessions, website, web_origin, flow.rate_key, clock=flow.clock)
         register_website_routes(app, website, web_origin, page, trusted_proxies=trusted, client_ip_mode=client_ip_mode, desktop=desktop,
-                               cloud_users=cloud_options.users if cloud_options else frozenset(),
-                               cloud_emails=cloud_options.emails if cloud_options else frozenset())
+                               cloud_enabled=cloud_options is not None)
         register_desktop_routes(app, desktop, web_origin, page,
                                 lambda request: source_address(request, trusted, mode=client_ip_mode))
 
