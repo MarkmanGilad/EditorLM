@@ -4,10 +4,10 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock, patch
 
 import requests
-from workspace_control import AUTH, BILLING, SCOPE, Coder, Control, Fault, Server, Verify, checked_configuration
+from workspace_control import AUTH, BILLING, SCOPE, Handler, Coder, Control, Fault, Server, Verify, checked_configuration
 from workspace_bootstrap import finish_script
 
 USER = '77000000-0000-4000-8000-000000000001'
@@ -53,6 +53,39 @@ class AuthTests(unittest.TestCase):
                        {'allowedEmails': [EMAIL, EMAIL.upper()]}]:
             with self.assertRaises(ValueError):
                 checked_configuration({**configuration(), **change})
+
+    def test_provider_outage_is_temporary_but_access_denial_is_not(self):
+        verified = {'id': USER, 'email': EMAIL, 'email_confirmed_at': 'yes'}
+        for responses, code, status in [
+            ([(503, {}, {})], 'provider_unavailable', 503),
+            ([(429, {}, {})], 'provider_unavailable', 503),
+            ([(401, {}, {})], 'authentication_required', 401),
+            ([(200, {}, verified), (503, {}, {})], 'provider_unavailable', 503),
+            ([(200, {}, verified), (200, {}, {'overview': {'status': 'suspended'}})], 'cloud_access_unavailable', 403),
+        ]:
+            http = Mock(); http.call.side_effect = responses
+            with self.subTest(responses=responses), self.assertRaises(Fault) as error:
+                Verify(configuration(), http).identity(TOKEN)
+            self.assertEqual((error.exception.code, error.exception.status), (code, status))
+            self.assertEqual(http.call.call_count, len(responses))
+
+    def test_both_provider_checks_fit_the_callers_read_budget(self):
+        responses = []
+        for value in [{'id': USER, 'email': EMAIL, 'email_confirmed_at': 'yes'}, {'overview': {'status': 'active'}}]:
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.status_code = 200
+            response.headers = {}
+            response.iter_content.return_value = [json.dumps(value).encode()]
+            responses.append(response)
+        with patch('workspace_control.requests.Session') as session:
+            session.return_value.request.side_effect = responses
+            verifier = Verify(configuration())
+            self.assertEqual(verifier.identity(TOKEN), (USER, EMAIL))
+            calls = session.return_value.request.call_args_list
+            self.assertEqual(len(calls), 2)
+            self.assertLess(sum(sum(call.kwargs['timeout']) for call in calls), 35)
+
 
 
 class StateTests(unittest.TestCase):
@@ -122,6 +155,22 @@ class StateTests(unittest.TestCase):
 
 
 class HttpBoundaryTests(unittest.TestCase):
+    def test_disconnected_caller_does_not_raise_or_log_provider_credentials(self):
+        import io
+        from contextlib import redirect_stdout
+        handler = object.__new__(Handler)
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = Mock()
+        handler.wfile.write.side_effect = BrokenPipeError()
+        output = io.StringIO()
+        with redirect_stdout(output):
+            handler.reply(503, {'error': 'provider_unavailable'})
+        self.assertTrue(handler.close_connection)
+        self.assertIn('disconnected', output.getvalue())
+        self.assertNotIn(TOKEN, output.getvalue())
+
     def test_rejects_browser_origin_owner_override_and_missing_auth_before_side_effects(self):
         control = Mock()
         control.prepare.return_value = {'schemaVersion': 1, 'userId': USER, 'status': 'pending', 'bridgeKeyHash': 'a' * 64}

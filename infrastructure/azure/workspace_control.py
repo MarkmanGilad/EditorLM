@@ -65,14 +65,15 @@ def checked_configuration(value):
 
 
 class Http:
-    def __init__(self):
+    def __init__(self, *, timeout=(5, 25)):
+        self.timeout = timeout
         self.session = requests.Session()
         self.session.trust_env = False
 
     def call(self, method, url, *, headers=None, body=None, data=None):
         try:
             with self.session.request(method, url, headers=headers, json=body, data=data,
-                    timeout=(5, 25), allow_redirects=False, stream=True) as response:
+                    timeout=self.timeout, allow_redirects=False, stream=True) as response:
                 chunks, size = [], 0
                 for chunk in response.iter_content(65536):
                     size += len(chunk)
@@ -90,13 +91,17 @@ class Verify:
     def __init__(self, configuration, http=None):
         self.key = configuration['publishableKey']
         self.emails = frozenset(email.casefold() for email in configuration['allowedEmails'])
-        self.http = http or Http()
+        # Two sequential checks fit within the 35-second account/proxy read
+        # budget. Azure background operations retain their longer timeouts.
+        self.http = http or Http(timeout=(3, 12))
 
     def identity(self, token):
         if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{30,8192}', token):
             raise Fault('authentication_required', 401)
         headers = {'apikey': self.key, 'Authorization': 'Bearer ' + token}
         status, _, user = self.http.call('GET', AUTH, headers=headers)
+        if status in (408, 429) or status >= 500:
+            raise Fault('provider_unavailable')
         if status != 200 or not isinstance(user, dict) or not user.get('email_confirmed_at'):
             raise Fault('authentication_required', 401)
         identity = checked_uuid(user.get('id'))
@@ -104,6 +109,8 @@ class Verify:
         if not isinstance(email, str) or email.casefold() not in self.emails:
             raise Fault('cloud_access_unavailable', 403)
         status, _, billing = self.http.call('POST', BILLING, headers=headers, body={})
+        if status in (408, 429) or status >= 500:
+            raise Fault('provider_unavailable')
         if status != 200 or not isinstance(billing, dict) or billing.get('overview', {}).get('status') != 'active':
             raise Fault('cloud_access_unavailable', 403)
         return identity, email.casefold()
@@ -433,10 +440,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store, private')
         self.send_header('Connection', 'close')
-        self.end_headers(); self.wfile.write(body)
-        self.close_connection = True
+        try:
+            self.end_headers(); self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            print('Workspace caller disconnected before response.', flush=True)
+        finally:
+            self.close_connection = True
+            print('Workspace response: status=' + str(status) + ', elapsed=' +
+                  str(round(time.monotonic() - getattr(self, 'began', time.monotonic()), 2)), flush=True)
 
     def do_POST(self):
+        self.began = time.monotonic()
         try:
             if self.path != '/api/editorlm/workspace' or self.headers.get('Origin') is not None or self.headers.get('Transfer-Encoding') is not None:
                 raise Fault('request_not_allowed', 403)
@@ -449,6 +463,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Fault('request_invalid', 400)
             self.reply(200, self.server.control.prepare(authorization[7:]))
         except Fault as error:
+            print('Workspace request rejected: ' + error.code, flush=True)
             self.reply(error.status, {'error': error.code})
         except (ValueError, TimeoutError):
             self.reply(400, {'error': 'request_invalid'})

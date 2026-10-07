@@ -1,6 +1,6 @@
 import copy
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import httpx
 
 from account_gateway import AccountFault
@@ -33,6 +33,27 @@ class WorkspaceClientTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(AccountFault):
                 checked_workspace({**ready(), **change}, USER)
 
+    def test_verified_response_after_twenty_seconds_is_not_cut_off_at_fifteen(self):
+        def slow_verification(request):
+            # Model a 20-second identity/billing check without sleeping in tests.
+            if request.extensions['timeout']['read'] < 20:
+                raise httpx.ReadTimeout('fixture timeout', request=request)
+            return httpx.Response(200, json=ready())
+        self.assertEqual(prepare_workspace('private-token', USER,
+                         transport=httpx.MockTransport(slow_verification)), ready())
+
+    def test_access_denial_and_invalid_response_are_not_treated_as_temporary(self):
+        for status, code in [(401, 'request_not_allowed'), (403, 'request_not_allowed'),
+                             (302, 'account_response_invalid'), (503, 'account_service_unavailable')]:
+            with self.subTest(status=status), self.assertRaises(AccountFault) as error:
+                prepare_workspace('private-token', USER,
+                    transport=httpx.MockTransport(lambda _: httpx.Response(status, json={'error': 'private-provider-body'})))
+            self.assertEqual(error.exception.code, code)
+        with self.assertRaises(AccountFault) as error:
+            prepare_workspace('private-token', USER,
+                transport=httpx.MockTransport(lambda _: httpx.Response(200, content=b'{bad json', headers={'content-type': 'application/json'})))
+        self.assertEqual(error.exception.code, 'account_response_invalid')
+
 
 class AutomaticWorkspaceTests(unittest.TestCase):
     def setUp(self):
@@ -46,7 +67,8 @@ class AutomaticWorkspaceTests(unittest.TestCase):
         object.__setattr__(configuration, 'automatic_workspaces', True)
         self.status = 'active'
         context = SimpleNamespace(user_id=USER, email='owner@example.invalid', access_token='private-token', locale='en', csrf='csrf')
-        sessions = SimpleNamespace(read=lambda _: context, store=MemoryStore(time.time), clock=time.time)
+        sessions = SimpleNamespace(read=Mock(return_value=context), store=MemoryStore(time.time), clock=time.time)
+        self.sessions = sessions
         app = FastAPI()
         app.add_middleware(SafeRequests, origin='https://app.editorlm.com')
         register_cloud_routes(app, sessions, SimpleNamespace(), SimpleNamespace(billing=lambda _: {'overview': {'status': self.status}}),
@@ -74,3 +96,55 @@ class AutomaticWorkspaceTests(unittest.TestCase):
             response = self.client.get('/cloud/open')
         self.assertEqual(response.status_code, 403)
         prepare.assert_not_called()
+
+
+    def test_timeout_retries_automatically_then_uses_only_verified_editor(self):
+        with patch('cloud_access.prepare_workspace', side_effect=[AccountFault(), ready()]):
+            waiting = self.client.get('/cloud/workspaces')
+            self.assertEqual(waiting.status_code, 200)
+            self.assertEqual(waiting.headers['Refresh'], '5; url=/cloud/workspaces?connection_retry=1')
+            self.assertIn('Connecting to EditorLM', waiting.text)
+            self.assertNotIn('private-token', waiting.text)
+            self.assertNotIn('editorlm--', waiting.text)
+            completed = self.client.get('/cloud/workspaces?connection_retry=1')
+            self.assertEqual(completed.status_code, 200)
+            self.assertNotIn('Refresh', completed.headers)
+            self.assertIn('editorlm--my-workspace--owner.workspaces.editorlm.com', completed.text)
+
+    def test_outage_retries_stop_and_manual_retry_remains(self):
+        with patch('cloud_access.prepare_workspace', side_effect=AccountFault()):
+            for attempt in (0, 1, 2):
+                response = self.client.get('/cloud/workspaces?connection_retry=' + str(attempt))
+                self.assertEqual(response.headers['Refresh'], '5; url=/cloud/workspaces?connection_retry=' + str(attempt + 1))
+            for query in ('3', '-1', '999', 'x', '1&connection_retry=1'):
+                response = self.client.get('/cloud/workspaces?connection_retry=' + query)
+                self.assertEqual(response.status_code, 503)
+                self.assertNotIn('Refresh', response.headers)
+                self.assertIn('Try again', response.text)
+
+    def test_access_is_rechecked_and_suspension_blocks_next_attempt(self):
+        with patch('cloud_access.prepare_workspace', side_effect=AccountFault()) as prepare:
+            self.assertIn('Refresh', self.client.get('/cloud/workspaces').headers)
+            self.status = 'suspended'
+            denied = self.client.get('/cloud/workspaces?connection_retry=1')
+            self.assertEqual(denied.status_code, 403)
+            self.assertNotIn('Refresh', denied.headers)
+            self.assertEqual(prepare.call_count, 1)
+
+    def test_denied_or_malformed_control_response_never_uses_saved_editor(self):
+        for code, status in [('request_not_allowed', 403), ('account_response_invalid', 503)]:
+            with patch('cloud_access.prepare_workspace', side_effect=AccountFault(code)):
+                response = self.client.get('/cloud/workspaces')
+            self.assertEqual(response.status_code, status)
+            self.assertNotIn('Refresh', response.headers)
+            self.assertNotIn('editorlm--', response.text)
+
+    def test_entry_retry_preserves_account_choice_and_never_auto_signs_in(self):
+        from browser_sessions import BrowserFault
+        self.sessions.read.side_effect = BrowserFault('account_service_unavailable')
+        response = self.client.get('/cloud')
+        self.assertEqual(response.headers['Refresh'], '5; url=/cloud?connection_retry=1')
+        self.sessions.read.side_effect = BrowserFault('browser_sign_in_required')
+        response = self.client.get('/cloud/workspaces?connection_retry=1')
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn('Refresh', response.headers)

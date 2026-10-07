@@ -32,7 +32,7 @@ def checked_workspace(value, user_id):
 def prepare_workspace(access_token, user_id, *, transport=None):
     try:
         with httpx.Client(transport=transport, trust_env=False, follow_redirects=False,
-                          timeout=httpx.Timeout(15, connect=5)) as client:
+                          timeout=httpx.Timeout(35, connect=5)) as client:
             with client.stream('POST', ENDPOINT, json={}, headers={'Authorization': 'Bearer ' + access_token,
                     'Content-Type': 'application/json', 'Cache-Control': 'no-store'}) as response:
                 data = bytearray()
@@ -40,9 +40,16 @@ def prepare_workspace(access_token, user_id, *, transport=None):
                     data.extend(chunk)
                     if len(data) > 8192:
                         raise AccountFault('account_response_invalid')
-                if response.status_code != 200 or not response.headers.get('content-type', '').startswith('application/json'):
+                if response.status_code in (401, 403):
+                    raise AccountFault('request_not_allowed')
+                if response.status_code in (408, 429) or response.status_code >= 500:
                     raise AccountFault('account_service_unavailable')
+                if response.status_code != 200 or not response.headers.get('content-type', '').startswith('application/json'):
+                    raise AccountFault('account_response_invalid')
                 import json
-                return checked_workspace(json.loads(data), user_id)
-    except (httpx.HTTPError, ValueError):
+                try:
+                    return checked_workspace(json.loads(data), user_id)
+                except ValueError:
+                    raise AccountFault('account_response_invalid') from None
+    except httpx.HTTPError:
         raise AccountFault('account_service_unavailable') from None

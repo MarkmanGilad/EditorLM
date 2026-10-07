@@ -6,6 +6,7 @@ This gates new OIDC authorizations; existing Coder sessions need separate revoca
 from dataclasses import dataclass, field
 import html
 import json
+import logging
 import re
 from urllib.parse import urlsplit, parse_qs, urlencode
 from uuid import UUID
@@ -173,14 +174,31 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         except (BrowserFault, AuthFault, AccountFault):
             return JSONResponse({"error": "cloud_account_connection_unavailable"}, 403)
 
-    def unavailable(error):
+    def unavailable(error, request=None):
+        # Retry only temporary provider/network failures. Each GET rechecks the
+        # verified account and active access; no cached editor bypass is allowed.
+        transient = (isinstance(error, (BrowserFault, AccountFault)) and error.code in
+                     {"account_service_unavailable", "account_rate_limited"}
+                     or isinstance(error, AuthFault) and error.code in
+                     {"authentication_unavailable", "authentication_rate_limited"})
+        if request is not None and transient:
+            logging.getLogger(__name__).warning("Cloud connection temporarily unavailable: %s", error.code)
+            values = request.query_params.getlist("connection_retry")
+            attempt = int(values[0]) if len(values) == 1 and values[0] in {"0", "1", "2", "3"} else (0 if not values else 3)
+            target = "/cloud" if request.url.path == "/cloud" else "/cloud/workspaces"
+            if attempt < 3:
+                response = page("Connecting to EditorLM", "The connection is taking longer than expected. We will retry automatically.",
+                    form='<p><a class="button" href="' + target + '">Retry now</a></p><p><a href="/sign-in">Use another account</a></p>')
+                response.headers["Refresh"] = "5; url=" + target + "?connection_retry=" + str(attempt + 1)
+                return response
+        if isinstance(error, (BrowserFault, AccountFault)) and error.code == "request_not_allowed":
+            return page("Cloud access unavailable", "Cloud access is not enabled for this account.",
+                        form='<a class="button" href="/sign-in">Use another account</a>', status=403)
         if isinstance(error, BrowserFault) and error.code == "browser_sign_in_required":
             return page("Sign in to EditorLM", "Sign in, then return to this connection page.",
                         form='<a class="button" href="/sign-in">Sign in</a>', status=401)
-        if isinstance(error, BrowserFault) and error.code == "request_not_allowed":
-            return page("Cloud access unavailable", "Cloud access is not enabled for this account.",
-                        form='<a class="button" href="/sign-in">Use another account</a>', status=403)
-        return page("Cloud connection unavailable", "Open EditorLM Cloud again to retry.", status=503)
+        return page("Cloud connection unavailable", "The connection could not be completed. Please try again.",
+                    form='<p><a class="button" href="/cloud/workspaces">Try again</a></p><p><a href="/sign-in">Use another account</a></p>', status=503)
 
     def navigate(target):
         # End a form's redirect chain at a same-origin document. Chromium applies
@@ -201,12 +219,12 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             context = sessions.read(request.cookies.get(SESSION_COOKIE, ""))
         except BrowserFault as error:
             if error.code != "browser_sign_in_required":
-                return unavailable(error)
+                return unavailable(error, request)
             return page("Log in to EditorLM", "Choose how to continue.",
                         form='<nav class="cloud-actions"><a class="button" href="/sign-in">Log in</a>'
                              '<a class="button secondary" href="/register">Register</a></nav>')
         except AuthFault as error:
-            return unavailable(error)
+            return unavailable(error, request)
         he = getattr(context, "locale", "en") == "he"
         email = html.escape(context.email)
         form = ('<div class="remembered-account"><span class="account-avatar" aria-hidden="true">' + html.escape(context.email[:1].upper()) + '</span><div><span class="account-caption">' + ("חשבון שמור" if he else "Remembered account") + '</span><bdi>' + email + '</bdi></div></div>'
@@ -248,7 +266,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             response.headers["Refresh"] = "15"
             return response
         except (BrowserFault, AuthFault, AccountFault) as error:
-            return unavailable(error)
+            return unavailable(error, request)
 
     @app.get("/cloud/new")
     def legacy_new_workspace(request: Request):
