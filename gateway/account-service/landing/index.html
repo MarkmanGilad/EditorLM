@@ -12,29 +12,32 @@
   <div class="wrap topbar-inner">
     {{logo}}
     <nav class="topnav" aria-label="Main">
+      <a href="#home">Home</a>
+      <a href="#workspace">Your workspace</a>
       <a href="#app">Inside EditorLM</a>
       <a href="#features">Why EditorLM</a>
       <a href="#how">How it works</a>
       <a href="#medical">Medical files</a>
       <a href="#download">Download</a>
+      <a href="/cloud">Cloud</a>
     </nav>
     <a class="btn btn-ghost btn-small" href="/sign-in">Sign in</a>
   </div>
 </header>
 
 <main>
-<section class="hero">
+<section class="hero" id="home" aria-labelledby="home-title">
   <div class="wrap hero-grid">
     <div class="hero-copy">
       <p class="eyebrow">Your sources. Your choice of AI.</p>
-      <h1>Plan together.<span class="gold">Write a winning document.</span></h1>
+      <h1 id="home-title">Plan together.<span class="gold">Write a winning document.</span></h1>
       <p class="lead">Turn your sources into clear, convincing documents. Work with the AI you prefer. Keep the final say.</p>
       <div class="agent-choice" aria-label="Choose your AI assistant"><span class="agent-chip agent-codex">Codex</span><span class="agent-chip agent-claude">Claude Code</span><span class="agent-chip agent-copilot">GitHub Copilot</span></div>
       <p class="agent-note">More model choices, including Gemini through Copilot.</p>
       <div class="hero-actions">
         <div class="hero-action">
           <a class="btn btn-gold" href="#download">Download for free</a>
-          <p class="fineprint">Install first. Register from the app. No credit card.</p>
+          <p class="fineprint">Install first. Register from the app.<span class="no-credit-card">No credit card.</span></p>
         </div>
         <div class="hero-action">
           <a class="btn btn-ghost" href="/cloud">Connect to the cloud</a>
@@ -87,10 +90,10 @@
   </div>
 </section>
 
-<section class="section workspace-section" id="workspace">
+<section class="section workspace-section" id="workspace" aria-labelledby="workspace-title">
   <div class="wrap">
-    <p class="kicker">Room for every idea</p>
-    <h2 class="section-title">Write it your way.</h2>
+    <h2 class="section-title" id="workspace-title">Your workspace</h2>
+    <p class="section-tagline">Write it your way.</p>
     <div class="workspace-grid">
       <article class="workspace-card tone-blue">
         <div class="workspace-art"><svg viewBox="0 0 240 145" role="img" aria-labelledby="art-versions"><title id="art-versions">Documents, chapters &amp; versions</title><rect x="28" y="32" width="88" height="98" rx="10" fill="#b9d2ff" transform="rotate(-10 72 81)"/><rect x="74" y="18" width="88" height="110" rx="10" fill="#fff" stroke="#2a5bd7" stroke-width="2"/><path d="M92 42h45M92 55h38M92 68h45M92 81h28" stroke="#a9c4fa" stroke-width="5" stroke-linecap="round"/><rect x="139" y="68" width="76" height="53" rx="12" fill="#2a5bd7"/><text x="177" y="101" text-anchor="middle" font-size="23" font-weight="700" fill="#fff">v2</text><circle cx="192" cy="31" r="17" fill="#f3b94e"/><path d="M185 31h14M192 24v14" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg></div>
@@ -112,10 +115,10 @@
   </div>
 </section>
 
-<section class="section showcase" id="app">
+<section class="section showcase" id="app" aria-labelledby="app-title">
   <div class="wrap">
-    <p class="kicker">Inside EditorLM</p>
-    <h2 class="section-title">Sources, document and AI. Side by side.</h2>
+    <h2 class="section-title" id="app-title">Inside EditorLM</h2>
+    <p class="section-tagline">Sources, document and AI. Side by side.</p>
     <p class="section-lead">Browse your material on the left, write in the middle, and ask your AI on the right.</p>
     <figure class="app-shot">
       <img src="/assets/app-screenshot.webp" srcset="/assets/app-screenshot-small.webp 1576w, /assets/app-screenshot.webp 3152w" sizes="(max-width: 1200px) 100vw, 1160px" width="1576" height="774" loading="lazy" alt="EditorLM with project sources in the Explorer, a grant proposal open in the editor, and a request to the AI agent to create an executive summary">
@@ -124,10 +127,10 @@
   </div>
 </section>
 
-<section class="section section-tint" id="features">
+<section class="section section-tint" id="features" aria-labelledby="features-title">
   <div class="wrap">
-    <p class="kicker">Why EditorLM</p>
-    <h2 class="section-title">Writing you can stand behind</h2>
+    <h2 class="section-title" id="features-title">Why EditorLM</h2>
+    <p class="section-tagline">Writing you can stand behind</p>
     <div class="features">
       <article class="feature">
         <span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12l2 2 4-4M12 3l7 3v6c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
@@ -153,10 +156,10 @@
   </div>
 </section>
 
-<section class="section" id="how">
+<section class="section" id="how" aria-labelledby="how-title">
   <div class="wrap">
-    <p class="kicker">How it works</p>
-    <h2 class="section-title">From a folder of material to a finished document</h2>
+    <h2 class="section-title" id="how-title">How it works</h2>
+    <p class="section-tagline">From a folder of material to a finished document</p>
     <ol class="steps">
       <li><span class="num">1</span><h3>Set up a project</h3><p>Choose the cloud or the desktop app, register, and start a project.</p></li>
       <li><span class="num">2</span><h3>Add your material</h3><p>Add documents, notes and scans. EditorLM makes them ready to search.</p></li>
@@ -169,11 +172,11 @@
   </div>
 </section>
 
-<section class="section medical" id="medical">
+<section class="section medical" id="medical" aria-labelledby="medical-title">
   <div class="wrap medical-grid">
     <div>
-      <p class="kicker kicker-gold">For medical files</p>
-      <h2 class="section-title">Medical documents.<span class="gold">Smart preparation for committees.</span></h2>
+      <h2 class="section-title" id="medical-title">Medical files</h2>
+      <p class="section-tagline">Medical documents.<span class="gold">Smart preparation for committees.</span></p>
       <p class="lead">Turn a stack of medical records into a clear, referenced case file — with your chosen AI.</p>
     </div>
     <ul class="medical-list">
@@ -186,10 +189,10 @@
   </div>
 </section>
 
-<section class="section" id="download">
+<section class="section" id="download" aria-labelledby="download-title">
   <div class="wrap">
-    <p class="kicker">Download</p>
-    <h2 class="section-title">Get started in minutes</h2>
+    <h2 class="section-title" id="download-title">Download</h2>
+    <p class="section-tagline">Get started in minutes</p>
     <p class="section-lead">Download. Install. Open the app to start your free trial.</p>
     <div class="downloads">
       <article class="download-card">
