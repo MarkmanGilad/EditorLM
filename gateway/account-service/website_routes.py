@@ -5,6 +5,7 @@ import hashlib
 import secrets
 import html
 import ipaddress
+import logging
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
@@ -108,6 +109,9 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             "sign_in_human_required": ("בדיקת האדם לא הושלמה או פגה. התחל שוב.", "Human verification failed or expired. Start again."),
             "sign_in_unavailable": ("הכניסה לאתר אינה זמינה כרגע. נסה שוב מאוחר יותר.", "Website sign-in is temporarily unavailable. Try again later."),
         }
+        reasons["sign_in_completion_failed"] = (
+            "לא הצלחנו להשלים את הכניסה לאחר בדיקת הקוד. התחל כניסה מחדש כדי לקבל קוד חדש.",
+            "We could not finish signing you in after checking the code. Start again to request a new code.")
         message = reasons.get(code, ("הקישור פג או נפתח בדפדפן אחר. התחל כניסה מחדש בדפדפן זה.",
                                      "This link expired or was opened in another browser. Start sign-in again in this browser."))[0 if he else 1]
         response = page("כניסה לחשבון" if he else "Account sign-in", message, locale=locale, status=status,
@@ -285,8 +289,11 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             if error.code == "sign_in_code_unavailable":
                 return RedirectResponse("/auth/website", 303)  # Shows a link-completed flow, or why it ended.
             return website_error("sign_in_expired")
-        except AuthFault:
-            return website_error("sign_in_expired")
+        except AuthFault as error:
+            # Fixed diagnostic codes only: never record email, cookies, OTPs or tokens.
+            reason = error.code if error.code in {"authentication_unavailable", "authentication_rejected", "authentication_response_invalid", "authentication_session_rejected", "authentication_rate_limited"} else "authentication_failed"
+            logging.getLogger(__name__).warning("website_code_completion_failed:%s", reason)
+            return website_error("sign_in_completion_failed", status=503)
         return signed_in_response(request, cookie, connect)
 
     @app.post("/auth/website/resend")

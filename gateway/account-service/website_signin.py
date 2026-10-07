@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import ipaddress
+import logging
 import re
 import secrets
 import time
@@ -98,9 +99,11 @@ class WebsiteSignIn:
 
     def _locked(self, tx, cookie):
         if not valid_cookie(cookie):
+            logging.getLogger(__name__).warning("website_signin_cookie_missing")
             raise SignInFault()
         value = tx.get("website_signin", record_id(cookie))
         if not value:
+            logging.getLogger(__name__).warning("website_signin_record_missing_or_expired")
             raise SignInFault()
         return value
 
@@ -232,6 +235,7 @@ class WebsiteSignIn:
         with self.store.transaction() as tx:
             value = self._locked(tx, cookie)
             if not valid_cookie(csrf) or not secrets.compare_digest(value["csrf"], csrf):
+                logging.getLogger(__name__).warning("website_signin_form_replaced")
                 raise SignInFault()
             if self._phase(value) != "sent":
                 # Completed by the link, already verifying, or resending.

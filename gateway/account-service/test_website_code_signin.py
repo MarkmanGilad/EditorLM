@@ -87,6 +87,27 @@ class CodeSignInTests(unittest.TestCase):
 
     # --- the existing link flow is not harmed -----------------------------
 
+    def test_valid_code_completion_failure_is_not_reported_as_expired(self):
+        self.form(); self.send()
+        with patch.object(self.provider, "create_browser_session", side_effect=AuthFault("authentication_unavailable")):
+            with self.assertLogs("website_routes", level="WARNING") as logged:
+                response = self.code()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("could not finish signing you in", response.text)
+        self.assertNotIn("link expired", response.text)
+        self.assertFalse(self.client.cookies.get(SESSION_COOKIE))
+        self.assertEqual(self.provider.logouts, ["bootstrap-access"])
+        self.assertNotIn(CODE, str(logged.output))
+        self.assertNotIn("owner@example.invalid", str(logged.output))
+
+    def test_pending_code_survives_recreating_application_with_the_same_store(self):
+        self.form(); self.send()
+        with self.new_client() as restarted:
+            restarted.cookies.update(self.client.cookies)
+            self.now += 40
+            self.assertEqual(self.code(client=restarted).status_code, 303)
+            self.assertTrue(restarted.cookies.get(SESSION_COOKIE))
+
     def test_grouped_code_keeps_leading_zeros_and_sends_only_digits_to_provider(self):
         self.form(); self.send()
         page = self.client.get("/auth/website")
