@@ -192,6 +192,17 @@ class AuthProvider:
             raise AuthFault("authentication_rejected") from None
         return user
 
+    def save_workspace_preferences(self, access_token: str, user_id: str, preferences: dict) -> None:
+        from cloud_preferences import KEY, validate_preferences
+        values = validate_preferences(preferences)
+        if self.verified_user(access_token)["id"] != user_id:
+            raise AuthFault("authentication_response_invalid")
+        # Supabase merges these metadata keys; do not send unrelated metadata,
+        # identity fields, roles, account status or subscription entitlements.
+        user = self._request("PUT", "/user", token=access_token, body={"data": {KEY: values}})
+        if user.get("id") != user_id or not isinstance(user.get("user_metadata"), dict) or user["user_metadata"].get(KEY) != values:
+            raise AuthFault("authentication_response_invalid")
+
     def _session(self, values: dict, *, expected_user: str | None = None,
                  expected_email: str | None = None, verify_user: bool = True) -> AuthSession:
         access = _token(values.get("access_token"))
@@ -246,6 +257,17 @@ class AuthProvider:
             except AuthFault:
                 pass
             raise
+
+    def oauth_authorization_details(self, access: str, authorization_id: str) -> dict:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,256}", authorization_id):
+            raise AuthFault("authentication_response_invalid")
+        return self._request("GET", f"/oauth/authorizations/{authorization_id}", token=access)
+
+    def oauth_authorization_decision(self, access: str, authorization_id: str, action: str) -> dict:
+        if action not in {"approve", "deny"} or not re.fullmatch(r"[A-Za-z0-9_-]{16,256}", authorization_id):
+            raise AuthFault("authentication_response_invalid")
+        return self._request("POST", f"/oauth/authorizations/{authorization_id}/consent", token=access,
+                             body={"action": action})
 
     def create_browser_session(self, desktop_access: str) -> AuthSession:
         """Call only after the browser-bound handoff has confirmed the desktop.

@@ -1,0 +1,189 @@
+import copy
+import json
+from types import SimpleNamespace
+import unittest
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from browser_sessions import BrowserFault
+from cloud_access import CLOUD_RETURN_COOKIE, CloudConfiguration, cloud_configuration, register_cloud_routes, cloud_return_response
+from cloud_preferences import KEY
+from web_app import SafeRequests, page
+
+USER = "77000000-0000-4000-8000-000000000001"
+OTHER = "77000000-0000-4000-8000-000000000002"
+CLIENT = "77000000-0000-4000-8000-000000000003"
+ORIGIN = "https://app.editorlm.com"
+CONFIG = CloudConfiguration("https://cloud.example.invalid", CLIENT, frozenset({USER}))
+AUTHORIZATION = "a" * 32
+
+
+class CloudAccessTests(unittest.TestCase):
+    def setUp(self):
+        self.context = SimpleNamespace(user_id=USER, access_token="private-token", csrf="csrf-fixture", locale="he")
+        self.metadata = {}
+        self.saves = []
+        self.signed_in = True
+        self.status = "active"
+        self.decisions = []
+        self.details = {"client": {"id": CLIENT}, "user": {"id": USER},
+                        "redirect_uri": CONFIG.callback, "scope": "openid profile email"}
+        self.redirect = CONFIG.callback + "?code=opaque-code&state=opaque-state"
+        sessions = SimpleNamespace(read=self.read_session, csrf_matches=lambda c, v: c.csrf == v)
+        provider = SimpleNamespace(oauth_authorization_details=lambda *_: copy.deepcopy(self.details),
+                                   oauth_authorization_decision=self.decision,
+                                   verified_user=lambda _: {"id": self.context.user_id, "user_metadata": copy.deepcopy(self.metadata)},
+                                   save_workspace_preferences=self.save_preferences)
+        gateway = SimpleNamespace(billing=lambda _: {"overview": {"status": self.status}})
+        self.app = FastAPI()
+        self.app.add_middleware(SafeRequests, origin=ORIGIN)
+        register_cloud_routes(self.app, sessions, provider, gateway, ORIGIN, page, CONFIG)
+        self.client = TestClient(self.app, base_url=ORIGIN, follow_redirects=False)
+
+    def save_preferences(self, token, user_id, preferences):
+        self.saves.append((token, user_id))
+        self.metadata[KEY] = copy.deepcopy(preferences)
+
+    def test_cloud_entry_is_simple_and_never_creates_a_workspace(self):
+        response = self.client.get("/cloud")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('dir="rtl"', response.text)
+        self.assertIn('href="/cloud/new"', response.text)
+        self.assertIn(CONFIG.origin + '/workspaces', response.text)
+        self.assertNotIn('type="checkbox"', response.text)
+        self.assertNotIn('private-token', response.text)
+        self.assertEqual(self.saves, [])
+
+    def test_preferences_are_optional_saved_and_passed_only_to_new_workspaces(self):
+        from urllib.parse import parse_qs, urlsplit
+        response = self.client.get('/cloud/preferences')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(' checked', response.text)
+        self.assertIn('תקנות הנכות', response.text)
+        fields = {"csrf": self.context.csrf, "language": "Hebrew", "github-copilot": "on", "medical": "on"}
+        response = self.client.post('/cloud/preferences', data=fields, headers={"Origin": ORIGIN})
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self.saves, [("private-token", USER)])
+        response = self.client.get('/cloud/new')
+        parsed = urlsplit(response.headers['location'])
+        self.assertEqual(parsed.path, '/templates/editorlm/workspace')
+        self.assertEqual(parse_qs(parsed.query), {"param.editorlm_language": ["Hebrew"], "param.editorlm_agents": ["github-copilot"], "param.editorlm_medical": ["true"]})
+        self.assertIn('name="medical" value="on" checked', self.client.get('/cloud/preferences').text)
+
+    def test_preferences_reject_cross_account_and_invalid_input(self):
+        valid = {"csrf": self.context.csrf, "language": "English"}
+        for patch in [{"csrf": "bad"}, {"medical": "true"}, {"language": "<script>"}, {"role": "admin"}]:
+            response = self.client.post('/cloud/preferences', data={**valid, **patch}, headers={"Origin": ORIGIN})
+            self.assertGreaterEqual(response.status_code, 400)
+        self.context.user_id = OTHER
+        self.assertEqual(self.client.post('/cloud/preferences', data=valid, headers={"Origin": ORIGIN}).status_code, 403)
+        self.assertEqual(self.client.get('/cloud/new').status_code, 403)
+        self.assertEqual(self.saves, [])
+
+    def read_session(self, _):
+        if not self.signed_in:
+            raise BrowserFault("browser_sign_in_required")
+        return self.context
+
+    def decision(self, access, identity, action):
+        self.decisions.append((access, identity, action))
+        return {"redirect_url": self.redirect}
+
+    def get(self):
+        return self.client.get("/oauth/consent", params={"authorization_id": AUTHORIZATION})
+
+    def post(self, **changes):
+        fields = {"authorization_id": AUTHORIZATION, "decision": "approve", "csrf": self.context.csrf}
+        fields.update(changes)
+        return self.client.post("/oauth/consent", data=fields, headers={"Origin": ORIGIN})
+
+    def test_explicit_consent_issues_only_provider_redirect_and_no_credentials_in_html(self):
+        response = self.get()
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("private-token", response.text)
+        self.assertEqual(self.decisions, [])
+        result = self.post()
+        self.assertEqual(result.status_code, 303)
+        self.assertEqual(result.headers["location"], self.redirect)
+        self.assertEqual(self.decisions, [("private-token", AUTHORIZATION, "approve")])
+
+    def test_cross_account_client_callback_and_scope_mismatch_never_approve(self):
+        valid = copy.deepcopy(self.details)
+        for patch in [{"user": {"id": OTHER}}, {"client": {"id": OTHER}},
+                      {"client": None}, {"scope": "openid email profile admin"},
+                      {"scope": "openid email profile profile"}, {"redirect_uri": "https://evil.invalid/callback"}]:
+            self.details = dict(valid, **patch)
+            self.assertEqual(self.post().status_code, 503)
+        self.assertEqual(self.decisions, [])
+
+    def test_pilot_membership_and_current_account_status_checked_on_every_request(self):
+        self.assertEqual(self.get().status_code, 200)
+        self.status = "suspended"
+        self.assertEqual(self.post().status_code, 403)
+        self.status = "active"
+        self.context.user_id = OTHER
+        self.assertEqual(self.client.get("/cloud").status_code, 403)
+        self.assertEqual(self.post().status_code, 403)
+        self.assertEqual(self.decisions, [])
+
+    def test_no_sign_in_csrf_or_origin_bypass(self):
+        self.signed_in = False
+        response = self.get()
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers['location'], '/sign-in')
+        self.assertIn(CLOUD_RETURN_COOKIE, response.headers['set-cookie'])
+        self.assertIn('HttpOnly', response.headers['set-cookie'])
+        self.assertIn('Secure', response.headers['set-cookie'])
+        self.signed_in = True
+        self.assertEqual(self.post(csrf="wrong").status_code, 403)
+        self.assertEqual(self.client.post("/oauth/consent", headers={"Origin": "https://evil.invalid"}).status_code, 403)
+        self.assertEqual(self.decisions, [])
+
+    def test_login_return_is_local_allowlisted_and_revalidated_at_consent(self):
+        request = SimpleNamespace(cookies={CLOUD_RETURN_COOKIE: AUTHORIZATION})
+        response = cloud_return_response(request, USER, CONFIG.users)
+        self.assertEqual(response.headers['location'], '/oauth/consent?authorization_id=' + AUTHORIZATION)
+        self.assertIn('Max-Age=0', response.headers['set-cookie'])
+        self.assertEqual(cloud_return_response(request, OTHER, CONFIG.users).headers['location'], '/account')
+        request.cookies[CLOUD_RETURN_COOKIE] = 'https://evil.invalid'
+        self.assertEqual(cloud_return_response(request, USER, CONFIG.users).headers['location'], '/cloud')
+        self.signed_in = False
+        self.assertEqual(self.client.get('/oauth/consent?authorization_id=bad').status_code, 503)
+
+    def test_redirect_validation_rejects_credentials_other_origins_and_repeated_state(self):
+        for value in ["https://evil.invalid/?code=x&state=y", CONFIG.callback + "?code=x&state=a&state=b",
+                      CONFIG.callback + "?code=x&state=y#fragment", CONFIG.callback + "?access_token=private-token&state=y"]:
+            self.details = {"redirect_url": value}
+            self.assertEqual(self.get().status_code, 503)
+        self.assertEqual(self.decisions, [])
+
+    def test_existing_consent_and_cancel_do_not_create_new_grants(self):
+        self.details = {"redirect_url": self.redirect}
+        self.assertEqual(self.get().headers["location"], self.redirect)
+        self.assertEqual(self.post(decision="deny").status_code, 200)
+        self.assertEqual(self.decisions, [])
+
+    def test_provider_deny_and_invalid_identifiers(self):
+        self.redirect = CONFIG.callback + "?error=access_denied&state=opaque-state"
+        self.assertEqual(self.post(decision="deny").status_code, 303)
+        self.assertEqual(self.decisions[-1][2], "deny")
+        self.decisions.clear()
+        self.assertEqual(self.post(authorization_id="../../token").status_code, 503)
+        self.assertEqual(self.decisions, [])
+
+    def test_disabled_feature_registers_no_routes_and_config_caps_pilot_at_twenty(self):
+        self.assertIsNone(cloud_configuration({}))
+        app = FastAPI()
+        register_cloud_routes(app, None, None, None, ORIGIN, page, None)
+        self.assertEqual(TestClient(app).get("/cloud").status_code, 404)
+        environment = {"EDITORLM_CLOUD_ENABLED": "true", "EDITORLM_CLOUD_CODER_ORIGIN": CONFIG.origin,
+                       "EDITORLM_CLOUD_OAUTH_CLIENT_ID": CLIENT, "EDITORLM_CLOUD_PILOT_USER_IDS": json.dumps([USER])}
+        self.assertEqual(cloud_configuration(environment), CONFIG)
+        for values in [[], [USER, USER], [str(__import__('uuid').uuid4()) for _ in range(21)]]:
+            with self.assertRaises(ValueError):
+                cloud_configuration(dict(environment, EDITORLM_CLOUD_PILOT_USER_IDS=json.dumps(values)))
+
+
+if __name__ == "__main__":
+    unittest.main()
