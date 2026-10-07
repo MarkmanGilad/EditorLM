@@ -139,7 +139,7 @@ class WebTests(unittest.TestCase):
         self.assertIn("img-src 'self' data:", landing.headers["content-security-policy"])
         for image in ("app-screenshot.webp", "app-screenshot-small.webp"):
             self.assertIn(f'/assets/{image}', landing.text)
-            response = self.client.get("/assets/" + image)
+            response = self.client.get("https://editorlm.com/assets/" + image)
             self.assertEqual((response.status_code, response.headers["content-type"]), (200, "image/webp"))
             self.assertEqual(response.content[8:12], b"WEBP")
         self.assertIn('<a class="btn btn-gold" href="https://app.editorlm.com/cloud">Connect to the cloud</a>', landing.text)
