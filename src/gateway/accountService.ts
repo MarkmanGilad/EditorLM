@@ -12,6 +12,8 @@ import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 import { parseBillingSnapshot, type EditorLmAccountState, type EditorLmAllowanceSnapshot, type EditorLmAccountDisplay } from "./accountSnapshot.js";
 export type { EditorLmAccountState, EditorLmAllowanceSnapshot } from "./accountSnapshot.js";
 
+import { readCloudAccountBinding, redeemCloudAccount } from "./cloudAccountConnection.js";
+
 const sessionSecretKey = "editorlm.accountSession";
 const refreshContentionTimeoutMs = 15_000;
 const refreshRequestTimeoutMs = 12_000;
@@ -36,6 +38,7 @@ interface AccountSession {
 }
 
 export class EditorLmAccountService {
+  private cloudConnection?: Promise<void>;
   private lastStatusError: string | undefined;
   private readonly signInState: SignInState;
   private readonly browserLinkState: BrowserLinkState;
@@ -88,6 +91,7 @@ export class EditorLmAccountService {
     try {
       if (!getGatewayConfiguration()) { this.clearSnapshot(); return "unconfigured"; }
     } catch { this.clearSnapshot(); return "unconfigured"; }
+    await this.connectCloudAccount();
     let session = await this.readSession();
     if (!session) { this.clearSnapshot(); return "signed-out"; }
     try {
@@ -110,6 +114,25 @@ export class EditorLmAccountService {
       }
       return this.failedState(error);
     }
+  }
+
+  private async connectCloudAccount(): Promise<void> {
+    if (vscode.env?.uiKind !== 2) return;
+    this.cloudConnection ??= (async () => {
+      const generation = this.workspaceSignInGeneration;
+      const binding = await readCloudAccountBinding();
+      if (!binding || await this.secrets.get("editorlm.cloudAutoSignInDisabled")) return;
+      await this.withSessionMutationLock(async () => {
+        if (generation !== this.workspaceSignInGeneration || await this.readSession()) return;
+        const value = await redeemCloudAccount(binding);
+        if (!value || generation !== this.workspaceSignInGeneration) return;
+        const session = parseAccountOAuthSession(value);
+        await this.secrets.store(sessionSecretKey, JSON.stringify(session));
+        this.clearSnapshot();
+        await this.browserLinkState.clear();
+      });
+    })().catch(() => { /* Keep ordinary sign-in available; never expose credentials in errors. */ });
+    await this.cloudConnection;
   }
 
   private async failedState(error: unknown): Promise<EditorLmAccountState> {
@@ -139,6 +162,17 @@ export class EditorLmAccountService {
 
   async startWebsiteSignIn(locale = "en"): Promise<void> {
     requireGatewayConfiguration();
+    if (vscode.env.uiKind === 2 && await readCloudAccountBinding()) {
+      await this.secrets.delete("editorlm.cloudAutoSignInDisabled");
+      this.cloudConnection = undefined;
+      await this.connectCloudAccount();
+      if (await this.readSession()) { this.notifyAccountChange(); return; }
+      // Re-enter the fixed website route; its verified identity selects the workspace.
+      if (!await vscode.env.openExternal(vscode.Uri.parse("https://app.editorlm.com/cloud"))) {
+        throw Error("EditorLM could not open the sign-in website. Try again.");
+      }
+      return;
+    }
     if (vscode.env.uiKind === 2 /* vscode.UIKind.Web; extension host still runs Node on the server */) {
       const generation = ++this.workspaceSignInGeneration;
       await this.waitForAccountWeb(locale);
@@ -240,6 +274,7 @@ export class EditorLmAccountService {
 
   async signOut(): Promise<void> {
     this.workspaceSignInGeneration++;
+    if (vscode.env?.uiKind === 2) await this.secrets.store("editorlm.cloudAutoSignInDisabled", "true");
     this.workspaceSignIn?.cancel();
     await this.withSessionMutationLock(() => Promise.all([this.secrets.delete(sessionSecretKey), this.signInState.clear(), this.browserLinkState.clear()]));
     this.lastStatusError = undefined;
@@ -467,6 +502,8 @@ export class EditorLmAccountService {
     if (!raw) return undefined;
     try {
       const session = JSON.parse(raw) as AccountSession;
+      const binding = vscode.env?.uiKind === 2 ? await readCloudAccountBinding() : undefined;
+      if (binding && session?.userId !== binding.userId) return undefined;
       return session && validSessionToken(session.accessToken) && validSessionToken(session.refreshToken)
         && Number.isFinite(session.expiresAt) && session.expiresAt > 0
         && (session.refreshKind === undefined && session.userId === undefined
