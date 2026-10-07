@@ -144,10 +144,10 @@
           "when": "editorlm.cloudProjectFolders"
         }
       ],
-      "explorer/title": [
+      "view/title": [
         {
           "command": "editorlm.manageProjectFolders",
-          "when": "editorlm.cloudProjectFolders",
+          "when": "view == workbench.explorer.fileView && editorlm.cloudProjectFolders",
           "group": "navigation@6"
         }
       ]

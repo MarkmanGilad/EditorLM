@@ -142,6 +142,7 @@ test("existing-folder startup suppresses setup; an upgrade keeps only its existi
     let startup!: Promise<void>;
     runInNewContext(source.slice(start, end), {
       installerActivationPromise: Promise.resolve(), context: {}, accountService: {}, provider: { refresh() {} },
+      setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, process: { platform: "win32" }, node_os_1: { homedir: () => "/desktop-user" },
       capabilityIntegration_js_1: { consumeExistingProjectHandoff: async () => { consumed++; return true; } },
       showProjectUpgradeIfNeeded: async () => { assert.equal(consumed, 1, "Clear choices before the upgrade gate"); return upgrade; },
       setupResume: { start: async () => { setup++; return "none"; } }, openWelcomeIfNeeded: async () => { setup++; },
