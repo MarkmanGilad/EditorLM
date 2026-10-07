@@ -1,5 +1,5 @@
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
-import { hasExistingEditorLmProject, cloudDocumentsRoot } from "../project/setupFolder.js";
+import { hasExistingEditorLmProject, cloudDocumentsRoot, prepareSetupFolder } from "../project/setupFolder.js";
 import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
@@ -33,6 +33,7 @@ import { chatSettingOwnerKey, enableChatForSelectedCopilot, type ChatSettingOwne
 import { projectLanguage, setupOcrLanguages, validateOcrLanguages } from "../core/languages.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "../capabilities/projectState.js";
+import { readUserSetup, saveUserSetup, approveUserSetup, canReuseUserSetupApproval, userSetupKey, type UserSetup } from "../capabilities/userSetup.js";
 import { createHash, randomUUID } from "node:crypto";
 import { CapabilityContractError, type CapabilityRelease } from "../capabilities/contracts.js";
 import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText } from "../ui/capabilityMessages.js";
@@ -91,13 +92,57 @@ async function capabilityGateway(context: vscode.ExtensionContext, account: Edit
   });
 }
 
+export async function savedUserSetup(context: vscode.ExtensionContext, account: EditorLmAccountService): Promise<UserSetup | undefined> {
+  if (!cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir())) return undefined;
+  if (await account.state() !== "active") return undefined;
+  const subject = accessTokenSubject(await account.getActiveAccessToken());
+  const saved = readUserSetup(context.globalState.get(userSetupKey(subject)), subject);
+  if (saved) { setInterfaceLocale(saved.locale); return saved; }
+  // Reuse current valid choices; never scan or rewrite other projects.
+  const pending = readPendingCapabilitySetup(context.globalState.get(pendingSetupKey), subject);
+  if (pending) return saveUserSetup(context.globalState, pending);
+  const current = vscode.workspace.workspaceFolders?.[0]?.uri;
+  if (current?.scheme !== "file") return undefined;
+  try {
+    const model = await readCapabilitySetupDefaults(current.fsPath, subject);
+    if (model.maintenance && model.conversation && model.artifact) {
+      const hosts = agentHostIds.filter(host => model.ids.includes(agentHosts[host].providerId));
+      return saveUserSetup(context.globalState, { accountSubject: subject, locale: getInterfaceLocale(), ids: model.ids,
+        hosts, conversation: model.conversation, artifact: model.artifact });
+    }
+  } catch { /* An invalid project does not establish personal defaults. */ }
+  return undefined;
+}
+
+export async function openFolderWithSavedSetup(context: vscode.ExtensionContext, account: EditorLmAccountService,
+  chooseProject: (beforeOpen: (project: string) => Promise<void>) => Promise<boolean>): Promise<boolean> {
+  const saved = await savedUserSetup(context, account);
+  return chooseProject(async targetProject => {
+    if (!saved) return;
+    const subject = accessTokenSubject(await account.getActiveAccessToken());
+    if (subject !== saved.accountSubject) throw Error("capability_account_changed");
+    const existing = await hasExistingEditorLmProject(targetProject) && !await readPartialSetup(targetProject);
+    await context.globalState.update(pendingSetupKey, existing ? undefined : createPendingCapabilitySetup({ ...saved, targetProject }));
+    await context.globalState.update(existingProjectHandoffKey, existing ? { accountSubject: subject, targetProject, createdAt: Date.now(), locale: saved.locale } : undefined);
+  });
+}
+
 export async function hasPendingCapabilitySetup(context: vscode.ExtensionContext, account: EditorLmAccountService): Promise<boolean> {
   if (await account.state() !== "active") return false;
   const subject = accessTokenSubject(await account.getActiveAccessToken());
   const stored = context.globalState.get(pendingSetupKey);
   const draft = readPendingCapabilitySetup(stored, subject);
   if (stored !== undefined && !draft) await context.globalState.update(pendingSetupKey, undefined);
-  return Boolean(draft && pendingSetupMatchesProject(draft, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath));
+  if (draft?.targetProject && pendingSetupMatchesProject(draft, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath)) return true;
+  const project = vscode.workspace.workspaceFolders?.[0]?.uri;
+  const root = cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir());
+  const saved = readUserSetup(context.globalState.get(userSetupKey(subject)), subject);
+  if (!saved?.approval || !root || project?.scheme !== "file") return false;
+  await prepareSetupFolder(project.fsPath, [], homedir(), true, root);
+  const model = await readCapabilitySetupDefaults(project.fsPath, subject);
+  if (!model.firstRun || model.incompleteSetup) return false;
+  await context.globalState.update(pendingSetupKey, createPendingCapabilitySetup({ ...saved, targetProject: project.fsPath }));
+  return true;
 }
 
 /** Consume only a deliberate, account-bound folder handoff; ordinary opens stay unchanged. */
@@ -371,15 +416,16 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
     let defaults: Parameters<typeof capabilitySetupHtml>[3] = { preProject: !project, preinstalledAgents };
     try {
       const subject = accessTokenSubject(await account.getActiveAccessToken());
+      const personal = await savedUserSetup(context, account);
       const storedDraft = readPendingCapabilitySetup(context.globalState.get(pendingSetupKey), subject);
       const draft = storedDraft && pendingSetupMatchesProject(storedDraft, project) ? storedDraft : undefined;
-      if (firstRefresh && draft) { locale = draft.locale; setInterfaceLocale(locale); }
+      if (firstRefresh && (draft || personal)) { locale = (draft || personal)!.locale; setInterfaceLocale(locale); }
       firstRefresh = false;
       panel.title = locale === "he" ? "EditorLM · הגדרה" : "EditorLM · Setup";
       if (!project) {
         if (reloadCatalog) catalog = await (await capabilityGateway(context, account, subject)).catalog();
         if (!catalog.some(release => release.category === "provider")) throw new CapabilityContractError(process.platform === "linux" ? "capability_platform_unavailable" : "capability_catalog_unavailable");
-        defaults = { ids: draft?.ids ?? initialProviderIds(), conversation: draft?.conversation, artifact: draft?.artifact,
+        defaults = { ids: draft?.ids ?? personal?.ids ?? initialProviderIds(), conversation: draft?.conversation ?? personal?.conversation, artifact: draft?.artifact ?? personal?.artifact,
           maintenance: false, revision: preProjectSetupRevision(subject), preProject: true };
       } else {
         const service = await capabilityService(context, account, project, registry);
@@ -399,6 +445,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           ? await service.dispatch({ action: "catalog" }) as CapabilityRelease[]
           : catalog);
         defaults = model.defaults;
+        if (model.defaults.firstRun && personal) defaults = { ...defaults, ids: personal.ids, conversation: personal.conversation, artifact: personal.artifact };
         firstRun = model.defaults.firstRun;
         if (model.defaults.firstRun && draft) defaults = { ...defaults, ids: draft.ids, conversation: draft.conversation, artifact: draft.artifact };
         else if (draft) await context.globalState.update(pendingSetupKey, undefined);
@@ -413,6 +460,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if (reviewToken) defaults = { ...defaults, reviewToken };
       }
       defaults.preinstalledAgents = preinstalledAgents;
+      defaults.saveUserDefaults = preinstalledAgents;
+      defaults.userDefaultsRevision = preProjectSetupRevision(subject);
       if (process.platform === "linux") {
         const runtime = join(editorLmApplicationDataRoot(), "EditorLM", "runtime", "ocr", "tesseract-5.5.3");
         defaults.includedOcrAvailable = await Promise.all(["eng", "heb"].map(language =>
@@ -454,7 +503,12 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       service.setSetupConfirmation(async (plan, setup) => {
         if (disposed) return false;
         const missing = await missingHostConsent(hosts);
-        const accepted = await new Promise<boolean>(resolve => {
+        const managed = Boolean(cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir()));
+        const chosen = { accountSubject: approvedSubject, locale, ids: [...new Set(["editorlm.core", ...selection.ids])], hosts,
+          conversation: selection.conversation, artifact: selection.artifact };
+        const saved = readUserSetup(context.globalState.get(userSetupKey(approvedSubject)), approvedSubject);
+        const reuse = managed && firstRun && !settingsRevision && missing.length === 0 && canReuseUserSetupApproval(saved, chosen, plan.releases);
+        const accepted = reuse || await new Promise<boolean>(resolve => {
           confirmation?.resolve(false);
           confirmation = { id: randomUUID(), resolve };
           void panel.webview.postMessage({ confirmationId: confirmation.id, ...setupConfirmationText(plan, project, missing, locale, setup, catalog) });
@@ -462,6 +516,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if (!accepted || await accountSubject() !== approvedSubject) return false;
         if (!vscode.workspace.isTrusted) return false;
         if (missing.length) await acceptHostConsent(missing);
+        if (managed) await approveUserSetup(context.globalState, chosen, plan.releases);
         const currentDraft = readPendingCapabilitySetup(context.globalState.get(pendingSetupKey), approvedSubject);
         if (currentDraft && pendingSetupMatchesProject(currentDraft, project)) await context.globalState.update(pendingSetupKey, undefined);
         return true;
@@ -508,11 +563,12 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   panel.webview.onDidReceiveMessage(async message => {
     try {
       if (message.action === "saveDraft") {
-        if (project || busy || confirmation) return;
+        if (busy || confirmation || project && !cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir())) return;
         const write = draftWrites.then(async () => {
           const subject = accessTokenSubject(await account.getActiveAccessToken());
-          const draft = preProjectDraftFromSelection(message, subject, catalog);
-          await context.globalState.update(pendingSetupKey, draft);
+          const draft = preProjectDraftFromSelection({ ...message, revision: message.userDefaultsRevision ?? message.revision }, subject, catalog);
+          if (cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir())) await saveUserSetup(context.globalState, draft);
+          if (!project) await context.globalState.update(pendingSetupKey, draft);
           if (!disposed && locale !== draft.locale) {
             setInterfaceLocale(draft.locale);
             await refresh(draft.locale, false);
@@ -603,6 +659,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         const hosts: AgentHost[] = [...new Set<string>(message.hosts)].map(id => hostFromProviderId(id, "capability_provider_required"));
         const draft: PendingCapabilitySetup = createPendingCapabilitySetup({ accountSubject: subject, locale,
           ids: [...new Set<string>(["editorlm.core", ...message.ids])], hosts, conversation: message.conversation, artifact: message.artifact });
+        if (cloudDocumentsRoot(process.platform, vscode.env.uiKind === vscode.UIKind.Web, homedir())) await saveUserSetup(context.globalState, draft);
         if (disposed) return;
         if (!await chooseProject(async targetProject => {
           if (disposed || accessTokenSubject(await account.getActiveAccessToken()) !== subject) throw Error("capability_account_changed");

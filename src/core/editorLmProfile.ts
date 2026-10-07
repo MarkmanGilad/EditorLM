@@ -1,11 +1,11 @@
 export const editorLmProfileName = "EditorLM";
 
-export function getEditorLmOpenFolderCommand<T>(folder: T): {
+export function getEditorLmOpenFolderCommand<T>(folder: T, preserveProfile = false): {
   command: "vscode.openFolder";
   folder: T;
   options: {
     forceReuseWindow: true;
-    forceProfile: typeof editorLmProfileName;
+    forceProfile?: typeof editorLmProfileName;
   };
 } {
   return {
@@ -13,7 +13,7 @@ export function getEditorLmOpenFolderCommand<T>(folder: T): {
     folder,
     options: {
       forceReuseWindow: true,
-      forceProfile: editorLmProfileName,
+      ...(preserveProfile ? {} : { forceProfile: editorLmProfileName }),
     },
   };
 }

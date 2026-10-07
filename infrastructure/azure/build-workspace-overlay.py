@@ -11,7 +11,8 @@ core = 'extensions/editorlm.editorlm-2.6.48'
 sources = [(root/'out/src', core+'/out/src'), (root/'package.json', core+'/package.json')]
 for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py', 'profile.py'),
                        ('workspace-editor.sh', 'editor.sh'), ('workspace-editor.service', 'editor.service'),
-                       ('workspace-agent.service', 'agent.service'), ('cloud-folder-picker.cjs', 'cloud-folder-picker.cjs')]:
+                       ('workspace-agent.service', 'agent.service'), ('cloud-folder-picker.cjs', 'cloud-folder-picker.cjs'),
+                       ('cloud-documents-trust.cjs', 'cloud-documents-trust.cjs')]:
     sources.append((root/'infrastructure/azure'/source, 'provision/'+target))
 manifest = []
 with tarfile.open(destination, 'w:gz') as archive:

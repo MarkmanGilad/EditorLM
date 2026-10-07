@@ -37,7 +37,7 @@ test('file/save dialogs and non-cloud homes retain their native behavior',async(
  assert.equal(await picker.validate(uri('/tmp')),true);
 });
 test('pinned bundle injection is reversible and refuses an unknown dialog shape',()=>{
- const original='async showOpenDialog(e={}){this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);return t}';
+ const original='async showOpenDialog(e={}){this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);return t}async showModalOnStart(){}';
  const changed=patch(original);
  assert.equal(strip(changed),original);
  assert.equal(patch(changed),changed);
@@ -51,7 +51,7 @@ test('browser assets remain readable under the protected installer umask',()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'editorlm-picker-modes-'));
  const folder=path.join(root,'out/vs/code/browser/workbench');
  const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
- const js='class Dialog {async showOpenDialog(e={}){this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);return t}}';
+ const js='class Dialog {async showOpenDialog(e={}){this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);return t}async showModalOnStart(){}}';
  const html='<script src="workbench.js?editorlmRtl='+digest(js)+'"></script>';
  const originalMask=process.umask();
  try{

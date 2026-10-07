@@ -72,7 +72,7 @@ import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient
 import { localEmbeddingBridge, startEditorLmBridge } from "./integrations/editorLmBridge.js";
 import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
 import { waitForInstallerTrust } from "./ui/installerTrust.js";
-import { openCapabilitySetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup, hasIncompleteCapabilitySetup, consumeExistingProjectHandoff } from "./integrations/capabilityIntegration.js";
+import { openCapabilitySetup, savedUserSetup, openFolderWithSavedSetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup, hasIncompleteCapabilitySetup, consumeExistingProjectHandoff } from "./integrations/capabilityIntegration.js";
 import { readPartialSetup } from "./capabilities/partialSetup.js";
 import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js";
 import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
@@ -172,7 +172,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // Only this workspace's explicit choice may survive reload, never a global
   // preference from an unrelated project. New windows begin in English.
   setInterfaceLocale(getWorkspaceRoot() ? context.workspaceState.get(interfaceLocaleKey) : "en");
-  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider), getInterfaceLocale);
+  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider), getInterfaceLocale, context);
   context.subscriptions.push(onInterfaceLocaleChanged(() => {
     if (getWorkspaceRoot()) void context.workspaceState.update(interfaceLocaleKey, getInterfaceLocale());
     provider.refresh();
@@ -426,6 +426,10 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand("editorlm.initializeProject", async () => {
       try { await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder); }
+      catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
+    }),
+    vscode.commands.registerCommand("editorlm.openProjectFolder", async () => {
+      try { await openFolderWithSavedSetup(context, accountService, openEditorLmProjectFolder); }
       catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
     }),
     vscode.commands.registerCommand("editorlm.manageCapabilities", async (reusePanel?: vscode.WebviewPanel) => {
@@ -845,7 +849,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
 
 async function handleEditorGuideCommand(command: unknown): Promise<boolean> {
   if (command === "guide-open-folder") {
-    await vscode.commands.executeCommand("workbench.action.files.openFolder");
+    await vscode.commands.executeCommand(vscode.env?.uiKind === 2 && process.platform === "linux" && homedir() === "/srv/editorlm/user" ? "editorlm.openProjectFolder" : "workbench.action.files.openFolder");
     return true;
   }
   if (command === "guide-editor-settings") {
@@ -884,6 +888,7 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
   }
   const state: Parameters<typeof getWelcomeHtml>[0] = {
     workspaceOpen: Boolean(root),
+    savedSetup: await provider.hasSavedSetup(),
     workspaceTrusted: vscode.workspace.isTrusted,
     initialized,
     accountState,
@@ -892,6 +897,7 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
     signInForm: provider.signInFormState,
     interfaceLocale: provider.locale,
   };
+  if (activeWelcomePanel !== panel || revision !== welcomeRenderRevision) return;
   // Preserve button focus during background refreshes. Submission, feedback
   // and reset advance the controller's render revision.
   const signature = JSON.stringify({ ...state, signInForm: undefined,
@@ -915,6 +921,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     private readonly accountService: EditorLmAccountService,
     private readonly onStateChanged: () => void = () => {},
     private readonly interfaceLocale: () => string = () => "en",
+    private readonly context?: vscode.ExtensionContext,
   ) {
     this.signInForm = new SignInFormController(async () => {
       if (!await hasUsageConsent() || await this.accountService.state() !== "signed-out") {
@@ -927,6 +934,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   get signInFormState() { return this.signInForm.state; }
   get signInFormRevision() { return this.signInForm.renderRevision; }
   get locale(): string { return this.interfaceLocale(); }
+  async hasSavedSetup(): Promise<boolean> { return Boolean(this.context && await savedUserSetup(this.context, this.accountService)); }
   clearSignInForm(): void { this.signInForm.reset(); }
 
   async startSetup(): Promise<void> {
@@ -1160,7 +1168,7 @@ async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promis
     path.resolve(__dirname, "../.."), path.join(homedir(), ".vscode"),
     ...[process.env.SystemRoot, process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter((value): value is string => Boolean(value))];
   const folder = vscode.Uri.file(await prepareSetupFolder(folderPath, protectedPaths, homedir(), true, cloudDocuments));
-  const request = getEditorLmOpenFolderCommand(folder);
+  const request = getEditorLmOpenFolderCommand(folder, Boolean(cloudDocuments));
   await beforeOpen(folder.fsPath);
   await vscode.commands.executeCommand(request.command, request.folder, request.options);
   return true;

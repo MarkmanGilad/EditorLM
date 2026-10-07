@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const documentsTrust = require('./cloud-documents-trust.cjs');
 const marker = /\/\*EDITORLM-FOLDERS\*\/[\s\S]*?\/\*EDITORLM-FOLDERS-END\*\//g;
 function configure(options) {
   const rootPath = '/srv/editorlm/user/Documents';
@@ -53,13 +54,13 @@ function configure(options) {
   }
   return options;
 }
-function strip(text) { return text.replace(marker, ''); }
+function strip(text) { return documentsTrust.strip(text.replace(marker, '')); }
 function patch(text) {
   text = strip(text);
   const anchor = 'this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);';
   if (text.split(anchor).length !== 2) throw Error('Unknown pinned native folder dialog; no files changed');
   const injection = '/*EDITORLM-FOLDERS*/e=(' + configure.toString() + ').call(this,e);/*EDITORLM-FOLDERS-END*/';
-  return text.replace(anchor, anchor.replace(';let ', ';' + injection + 'let '));
+  return documentsTrust.patch(text.replace(anchor, anchor.replace(';let ', ';' + injection + 'let ')));
 }
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 function prepare(appRoot) {
@@ -86,6 +87,7 @@ function prepare(appRoot) {
   receipt.files['workbench.js'].patched = hash(js);
   receipt.files['workbench.html'].patched = hash(html);
   receipt.folderPickerRoot = '/srv/editorlm/user/Documents';
+  receipt.documentsTrust = 'native-user-approval';
   const writes = [[path.join(folder, 'workbench.js'), js], [path.join(folder, 'workbench.html'), html], [receiptFile, JSON.stringify(receipt, null, 2)]];
   const before = new Map([[writes[0][0], originals['workbench.js']], [writes[1][0], originals['workbench.html']], [receiptFile, priorReceipt]]);
   const written = [];

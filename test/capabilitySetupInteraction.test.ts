@@ -566,3 +566,16 @@ test("preinstalled cloud agents are described as setup rather than new installat
   page.receive({ state: "completed", hosts: [] });
   assert.equal(page.elements.get("status")!.textContent, "Setup complete. Local tools and MCP settings verified.");
 });
+
+
+test("cloud settings in an open folder save personal defaults before any apply action", () => {
+  const page = render({ preinstalledAgents: true, saveUserDefaults: true, userDefaultsRevision: "account-hash", revision: "project-hash" });
+  page.inputs[0].checked = true;
+  page.change("conversation");
+  const saved = page.messages.at(-1);
+  assert.equal(saved.action, "saveDraft");
+  assert.equal(saved.userDefaultsRevision, "account-hash");
+  assert.equal(saved.revision, "project-hash");
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.hosts)), ["provider.codex"]);
+  assert.ok(!page.messages.some(message => message.action === "install"));
+});

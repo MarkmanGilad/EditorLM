@@ -11,7 +11,7 @@ export function editorGuideHtml(locale = "en", settingsEnabled = true): string {
       <p>${t("Your personal sign-in is saved in this environment until it expires or you sign out. Select the assistants you want to use in EditorLM Settings as well.", "ההתחברות האישית נשמרת בסביבה הזו עד שפג תוקפה או עד שתתנתק. בחר גם בהגדרות EditorLM את הסוכנים שבהם תרצה להשתמש.")}</p>
     </details>
     <p>${t("You can change languages, selected assistants and optional packages in EditorLM Settings at any time.", "אפשר לשנות שפות, סוכנים נבחרים וחבילות נוספות בהגדרות EditorLM בכל עת.")}</p>
-    <div class="buttons"><button data-command="open-setup"${settingsEnabled ? "" : " disabled"}>${t("EditorLM Settings", "הגדרות EditorLM")}</button><button data-command="guide-editor-settings">${t("Editor settings", "הגדרות העורך")}</button></div>
+    <div class="buttons"><button data-command="guide-open-folder">${t("Open a folder", "פתיחת תיקייה")}</button><button data-command="open-setup"${settingsEnabled ? "" : " disabled"}>${t("EditorLM Settings", "הגדרות EditorLM")}</button><button data-command="guide-editor-settings">${t("Editor settings", "הגדרות העורך")}</button></div>
   </section>`;
 }
 
