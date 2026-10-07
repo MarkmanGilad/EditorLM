@@ -213,3 +213,21 @@ Deno.test('bounded Resend response and a failed claim never expose raw exception
   await notify({}, () => { throw new Error('private database details'); });
   ok(!JSON.stringify(logs).includes('private database details'));
 });
+
+
+Deno.test("failure responses retain only the safe stage and provider HTTP status", async () => {
+  for (const status of [401, 429, 503]) {
+    const f = fixture({ providerStatus: status, provider: { error: { message: "private source and provider secret" } } });
+    const result = await f.run();
+    equal(result.status, 502);
+    equal(result.data, { error: "embedding_unavailable", diagnostic: { stage: "provider_request", providerStatus: status } });
+    ok(!JSON.stringify(result.data).includes("private"));
+    ok(!JSON.stringify(f.logs).includes("private"));
+  }
+  const beforeDispatch = await fixture({ reservationError: "rate_limited" }).run();
+  equal(beforeDispatch.data, { error: "rate_limit_exceeded", diagnostic: { stage: "reservation" } });
+  const uncertain = fixture({ providerThrow: true });
+  const lost = await uncertain.run();
+  equal(lost.data, { error: "embedding_unavailable", diagnostic: { stage: "provider_request" } });
+  equal(uncertain.state().state, "reconciliation_pending");
+});

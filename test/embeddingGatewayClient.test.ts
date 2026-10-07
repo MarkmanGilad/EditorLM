@@ -108,3 +108,20 @@ test("Stage 7 client refreshes and retries exactly once after an unauthorized ga
   assert.deepEqual(refreshRequests, [undefined, true]);
   assert.deepEqual(authorizationHeaders, ["Bearer initial-token", "Bearer refreshed-token"]);
 });
+
+
+test("gateway retains structured safe diagnostics and excludes raw fields and unsafe diagnostic strings", async () => {
+  const client = new EditorLmEmbeddingGatewayClient({ gatewayUrl: "https://editorlm.example", publishableKey: "public-key",
+    sessionProvider: { getActiveAccessToken: async () => "token" }, fetchImplementation: async () => new Response(JSON.stringify({
+      error: "embedding_unavailable", diagnostic: { stage: "provider_request", providerStatus: 503,
+        providerCode: "server_error", providerType: "https://private.example/token", settlementCode: "pending",
+        message: "private source", body: "private body", chunks: ["private text"] },
+    }), { status: 502 }) });
+  await assert.rejects(() => client.embed(validRequest), (error: unknown) => {
+    const e = error as import("../src/gateway/embeddingGatewayClient.js").EditorLmEmbeddingGatewayHttpError;
+    assert.equal(e.status, 502);
+    assert.deepEqual(e.diagnostic, { stage: "provider_request", providerStatus: 503, providerCode: "server_error", settlementCode: "pending" });
+    assert.doesNotMatch(JSON.stringify(e.diagnostic) + e.message, /private|https:/);
+    return true;
+  });
+});

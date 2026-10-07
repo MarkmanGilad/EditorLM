@@ -1,3 +1,4 @@
+import { readEmbeddingFailure } from "../src/embedding/embeddingFailure.js";
 import { SourceEmbeddingMaintenance } from "../src/embedding/sourceEmbeddingMaintenance.js";
 import { applyManagedSourceDescription } from "../src/sources/regulationsDescription.js";
 import { publishFixtureCoverage } from "./coverageFixture.js";
@@ -694,7 +695,11 @@ for (const [failureCode, expectedNote] of [
     await assert.rejects(service.embedSources(quote.quoteId), (error: any) => error.code === failureCode);
     for (const record of Object.values((await readSourceRegistry(root)).sources)) {
       assert.equal(record.activeOperations, undefined);
-      assert.deepEqual(record.versions[record.currentVersion].domains.embedding, { status: "pending", note: expectedNote });
+      const domain = record.versions[record.currentVersion].domains.embedding;
+      assert.equal(domain.status, "pending");
+      assert.ok(domain.note.startsWith(expectedNote + "\n"));
+      assert.equal(readEmbeddingFailure(domain.note)!.code, failureCode);
+      assert.equal(readEmbeddingFailure(domain.note)!.stage, "gateway_request");
     }
     bridge.embed = actual;
     await service.embedSources(quote.quoteId);
@@ -1501,6 +1506,7 @@ class MaintenanceTestClock {
   private time = 0;
   private readonly timers = new Map<() => void, number>();
   now(): number { return this.time; }
+  pendingTimers(): number { return this.timers.size; }
   schedule(callback: () => void, delayMs: number): () => void {
     this.timers.set(callback, this.time + delayMs);
     return () => { this.timers.delete(callback); };
@@ -1927,4 +1933,247 @@ test("held source is excluded before ranking without removing stored vectors", a
     const held = await readSourceRegistry(root); delete held.sources[source]!.migrationHold; await saveSourceRegistry(root, held);
     assert.ok((await service.semanticSearch("Alpha", [source])).results.length); assert.equal(count(), before);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("snapshot transport failure retains preparation diagnostics without a request and retries only that source", async () => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge), clock = new MaintenanceTestClock();
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+    (selected, allowed) => service.maintainSourceEmbedding(selected, allowed), undefined, clock);
+  try {
+    let snapshots = 0;
+    bridge.accountSnapshot = async () => {
+      if (++snapshots === 1) throw new TypeError("private URL and account token", { cause: { code: "ECONNRESET" } });
+      return bridge.snapshot;
+    };
+    await coordinator.wake();
+    let record = (await readSourceRegistry(root)).sources[source]!;
+    const note = record.versions[record.currentVersion].domains.embedding.note;
+    const diagnostic = readEmbeddingFailure(note)!;
+    assert.equal(diagnostic.stage, "account_snapshot");
+    assert.equal(diagnostic.code, "ECONNRESET");
+    assert.equal(diagnostic.requestId, undefined);
+    assert.equal(diagnostic.automaticRetry, true);
+    assert.doesNotMatch(note, /private|token|inspect the existing request/);
+    const store = new EmbeddingIndexStore(root);
+    try { assert.equal(store.unsettledInputs().length, 0, "Failed preparation must not invent a provider request"); } finally { store.close(); }
+    assert.equal((await service.embeddingStatus()).indexedSources, 1, "Healthy sources proceed during another source's cooldown");
+    await coordinator.wake(true);
+    clock.tick(29_999); await coordinator.wake();
+    assert.equal(snapshots, 2, "Account and registry events cannot bypass the source cooldown");
+    clock.tick(1); await coordinator.wake();
+    assert.equal((await service.embeddingStatus()).indexedSources, 2);
+    record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.activeOperations, undefined);
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("automatic transport recovery retains the paid request and funds its lost-response recovery once", async () => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge), clock = new MaintenanceTestClock();
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+    (selected, allowed) => service.maintainSourceEmbedding(selected, allowed), undefined, clock);
+  try {
+    const normal = bridge.embed.bind(bridge);
+    let paidRequest: string | undefined, charges = 0;
+    bridge.embed = async (root, request) => {
+      if (!paidRequest && request.chunks[0]!.includes("Alpha")) {
+        paidRequest = request.requestId;
+        const response = await normal(root, request); charges += response.usage.chargedTokens;
+        throw new TypeError("lost response with private document text", { cause: { code: "ECONNRESET" } });
+      }
+      if (request.requestId === paidRequest) {
+        bridge.calls.push(request);
+        throw new EmbeddingBridgeError("request_already_completed", "Already paid.");
+      }
+      const response = await normal(root, request); charges += response.usage.chargedTokens; return response;
+    };
+    await coordinator.wake();
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    const diagnostic = readEmbeddingFailure(record.versions[record.currentVersion].domains.embedding.note)!;
+    assert.equal(diagnostic.stage, "gateway_request");
+    assert.equal(diagnostic.requestId, paidRequest);
+    assert.equal(record.activeOperations, undefined);
+    clock.tick(30_000); await coordinator.wake();
+    assert.equal((await service.embeddingStatus()).indexedSources, 2);
+    assert.equal(bridge.calls.filter(call => call.requestId === paidRequest).length, 2);
+    const recovery = bridge.calls.filter(call => call.recoveryOfRequestId === paidRequest);
+    assert.equal(recovery.length, 1);
+    assert.equal(charges, 20, "Only the original two source inputs are charged");
+    await coordinator.wake(true);
+    assert.equal(bridge.calls.filter(call => call.recoveryOfRequestId === paidRequest).length, 1);
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("transient retry budget survives maintenance restart and exhaustion preserves a failed request", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), source = "sources/alpha.md";
+  const service = new EditorLmEmbeddingService(root, bridge);
+  let coordinator: SourceEmbeddingMaintenance | undefined;
+  try {
+    const normal = bridge.embed.bind(bridge);
+    let attempts = 0;
+    bridge.embed = async (root, request) => {
+      if (!request.chunks[0]!.includes("Alpha")) return normal(root, request);
+      bridge.calls.push(request); attempts++;
+      throw new EmbeddingBridgeError("embedding_unavailable", "private provider error", true, 502,
+        { stage: "provider_request", providerStatus: 503, providerCode: "server_error" });
+    };
+    for (let turn = 1; turn <= 5; turn++) {
+      coordinator?.dispose();
+      coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+        (selected, allowed) => service.maintainSourceEmbedding(selected, allowed), undefined, new MaintenanceTestClock());
+      await coordinator.wake();
+      const record = (await readSourceRegistry(root)).sources[source]!;
+      const d = readEmbeddingFailure(record.versions[record.currentVersion].domains.embedding.note)!;
+      assert.equal(d.attempt, Math.min(turn, 4));
+      assert.equal(d.automaticRetry, turn < 4);
+      assert.equal(d.gateway?.providerStatus, 503);
+    }
+    assert.equal(attempts, 4, "Three retries follow the initial attempt, even across restarts");
+    assert.equal(new Set(bridge.calls.filter(call => call.chunks[0]!.includes("Alpha")).map(call => call.requestId)).size, 1);
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.versions[record.currentVersion].domains.embedding.status, "failed");
+    assert.match(record.versions[record.currentVersion].domains.embedding.note, /saved request/);
+    assert.doesNotMatch(record.versions[record.currentVersion].domains.embedding.note, /private provider/);
+    const calls = bridge.calls.length;
+    await coordinator!.wake(true); assert.equal(bridge.calls.length, calls);
+    bridge.embed = normal;
+    await service.projectStatus();
+    await service.embedSources((await service.quoteEmbedding([source])).quoteId);
+    assert.equal((await service.embeddingStatus()).indexedSources, 2, "Explicit retry remains available after the automatic budget is exhausted");
+    assert.equal(bridge.calls.at(-1)!.requestId, bridge.calls[0]!.requestId);
+  } finally { coordinator?.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("request checkpoint failure records local preparation and sends no untracked provider input", async t => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    const original = EmbeddingIndexStore.prototype.saveJobBatch;
+    let failed = false;
+    t.mock.method(EmbeddingIndexStore.prototype, "saveJobBatch", function(this: EmbeddingIndexStore, batch: Parameters<typeof original>[0]) {
+      if (!failed) { failed = true; throw Object.assign(new Error("private database path"), { code: "ERR_SQLITE_ERROR", errcode: 5 }); }
+      return original.call(this, batch);
+    });
+    const result = await service.maintainSourceEmbedding(source);
+    assert.equal(result.status, "failed"); assert.equal(result.retryAfterMs, 30_000);
+    assert.equal(bridge.calls.length, 0);
+    const d = readEmbeddingFailure(result.reason!)!;
+    assert.equal(d.stage, "request_checkpoint"); assert.equal(d.code, "SQLITE_BUSY"); assert.equal(d.requestId, undefined);
+    assert.doesNotMatch(result.reason!, /private database|existing request/);
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
+    assert.equal(bridge.calls.length, 1);
+  } finally { t.mock.restoreAll(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("publication retry reuses committed vectors after a local busy error", async t => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    const original = EmbeddingIndexStore.prototype.replaceSourceVectors;
+    let failed = false;
+    t.mock.method(EmbeddingIndexStore.prototype, "replaceSourceVectors", function(this: EmbeddingIndexStore, ...args: Parameters<typeof original>) {
+      if (!failed) { failed = true; throw Object.assign(new Error("private path"), { code: "SQLITE_BUSY" }); }
+      return original.apply(this, args);
+    });
+    const result = await service.maintainSourceEmbedding(source);
+    assert.equal(result.status, "failed"); assert.equal(readEmbeddingFailure(result.reason!)!.stage, "publication");
+    assert.equal(readEmbeddingFailure(result.reason!)!.requestId, bridge.calls[0]!.requestId);
+    assert.equal((await service.maintainSourceEmbedding(source)).status, "finished");
+    assert.equal(bridge.calls.length, 1, "A local publication retry must not call or charge the provider again");
+    assert.equal((await service.embeddingStatus()).indexedSources, 1);
+  } finally { t.mock.restoreAll(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("permanent provider rejection and unknown preparation failure keep safe actionable diagnostics without timed retries", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    bridge.embed = async () => { throw new EmbeddingBridgeError("embedding_unavailable", "secret provider body", true, 502,
+      { stage: "provider_request", providerStatus: 401, providerCode: "invalid_api_key", providerType: "invalid_request_error" }); };
+    const permanent = await service.maintainSourceEmbedding("sources/alpha.md");
+    assert.equal(permanent.retryAfterMs, undefined);
+    assert.equal(readEmbeddingFailure(permanent.reason!)!.gateway?.providerCode, "invalid_api_key");
+    assert.match(permanent.reason!, /saved request/); assert.doesNotMatch(permanent.reason!, /secret/);
+    bridge.accountSnapshot = async () => { throw new Error("private account endpoint and token"); };
+    const preparation = await service.maintainSourceEmbedding("sources/beta.md");
+    assert.equal(preparation.retryAfterMs, undefined);
+    assert.equal(readEmbeddingFailure(preparation.reason!)!.stage, "account_snapshot");
+    assert.match(preparation.reason!, /No embedding request was created/);
+    assert.doesNotMatch(preparation.reason!, /private|endpoint|token|existing request/);
+    assert.equal((await service.maintainSourceEmbedding("sources/beta.md")).status, "skipped");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("transient cooldowns back off, honor consent and cancel on shutdown", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), clock = new MaintenanceTestClock();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  let enabled = true, attempts = 0;
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => enabled,
+    (selected, allowed) => service.maintainSourceEmbedding(selected, allowed), undefined, clock);
+  try {
+    const normal = bridge.embed.bind(bridge);
+    bridge.embed = async (root, request) => {
+      if (!request.chunks[0]!.includes("Alpha")) return normal(root, request);
+      attempts++; throw new TypeError("private transport failure", { cause: { code: "ETIMEDOUT" } });
+    };
+    await coordinator.wake(); assert.equal(attempts, 1);
+    for (const delay of [30_000, 60_000, 120_000]) {
+      const before: number = attempts;
+      await coordinator.wake(true);
+      clock.tick(delay - 1); await coordinator.wake(); assert.equal(attempts, before);
+      clock.tick(1); await coordinator.wake(); assert.equal(attempts, before + 1);
+    }
+    assert.equal(clock.pendingTimers(), 0, "Exhaustion stops timed retries");
+    await updateRegisteredSource(root, "sources/alpha.md", "Alpha current publication after exhausted attempts.");
+    await coordinator.wake(); assert.equal(attempts, 5);
+    enabled = false;
+    clock.tick(30_000); await coordinator.wake(); assert.equal(attempts, 5);
+    enabled = true;
+    await coordinator.wake(true); assert.equal(attempts, 6);
+    assert.equal(clock.pendingTimers(), 1);
+    coordinator.dispose(); assert.equal(clock.pendingTimers(), 0);
+    clock.tick(120_000); await coordinator.wake(true); assert.equal(attempts, 6);
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+for (const change of ["finished", "active_owner"] as const) test(`transient timer stops when a source becomes ${change}`, async () => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge(), clock = new MaintenanceTestClock();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+    (selected, allowed) => service.maintainSourceEmbedding(selected, allowed), undefined, clock);
+  let operation: import("../src/shared/sourceOperations.js").SourceOperation | undefined;
+  const operations = await import("../src/sources/sourceOperationRegistry.js");
+  try {
+    let attempts = 0;
+    const normal = bridge.embed.bind(bridge);
+    bridge.embed = async (root, request) => {
+      if (request.chunks[0]!.includes("Alpha") && ++attempts === 1) throw new TypeError("lost transport", { cause: { code: "ECONNRESET" } });
+      return normal(root, request);
+    };
+    await coordinator.wake();
+    assert.equal(clock.pendingTimers(), 1);
+    if (change === "finished") {
+      await service.projectStatus();
+      await service.embedSources((await service.quoteEmbedding([source])).quoteId);
+    } else {
+      const record = (await readSourceRegistry(root)).sources[source]!;
+      operation = await operations.acquireRegisteredSourceOperation(root, source, sourceRevision(record as SourceLifecycle), "embedding",
+        { ownerId: "competing-embedding-worker", ownerPid: process.pid });
+      assert.ok(operation);
+    }
+    const before = attempts;
+    clock.tick(30_000); await coordinator.wake();
+    assert.equal(attempts, before);
+    assert.equal(clock.pendingTimers(), 0, "Ineligible work must not spin an already-due timer");
+    if (operation) {
+      await operations.finishRegisteredSourceOperation(root, "embedding", operation); operation = undefined;
+      await coordinator.wake();
+      assert.equal((await service.embeddingStatus()).indexedSources, 2, "Owner release resumes the current source");
+    }
+  } finally {
+    if (operation) await operations.finishRegisteredSourceOperation(root, "embedding", operation);
+    coordinator.dispose(); await rm(root, { recursive: true, force: true });
+  }
 });

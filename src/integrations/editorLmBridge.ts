@@ -414,7 +414,7 @@ export function localEmbeddingBridge(context: vscode.ExtensionContext, accountSe
     if (!vscode.workspace.isTrusted || !getLocalWorkspaceMatch(root)) throw new EmbeddingBridgeError("maintenance_paused", "The project is no longer trusted or active.");
     try { return await handleWorkspaceBridgeRequest({ method, params }, root, accountService, context); }
     catch (error) {
-      if (error instanceof EditorLmEmbeddingGatewayHttpError) throw new EmbeddingBridgeError(error.code, error.message);
+      if (error instanceof EditorLmEmbeddingGatewayHttpError) throw new EmbeddingBridgeError(error.code, error.message, true, error.status, error.diagnostic);
       if (error instanceof Error && ["Sign in to EditorLM to continue.", "editorlm_account_unauthorized", "editorlm_account_changed"].includes(error.message)) {
         throw new EmbeddingBridgeError("authentication_required", "Sign in to EditorLM before resuming maintenance.");
       }

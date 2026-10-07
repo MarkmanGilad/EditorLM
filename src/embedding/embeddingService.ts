@@ -1,4 +1,5 @@
 import { assertProjectMigrationReady, assertSourceMigrationReady } from "../project/projectMigrationGate.js";
+import { embeddingFailureState, embeddingMaintenanceEligible, rememberEmbeddingFailure, type EmbeddingFailureContext, type EmbeddingGatewayDiagnostic } from "./embeddingFailure.js";
 import { responseFitsBudget } from "../shared/responseBudget.js";
 import { EmbeddingScopeMappingError, chunkApprovedScope, checkedEmbeddingScope } from "./scopedChunks.js";
 import type { EmbeddableSource, EmbeddingScope } from "./models.js";
@@ -33,22 +34,10 @@ export interface EmbeddingBridge {
 }
 
 export class EmbeddingBridgeError extends Error {
-  constructor(readonly code: string, message: string, readonly publicMessage = true) {
+  constructor(readonly code: string, message: string, readonly publicMessage = true, readonly httpStatus?: number, readonly diagnostic?: EmbeddingGatewayDiagnostic) {
     super(message);
     this.name = "EmbeddingBridgeError";
   }
-}
-
-function embeddingFailureState(error: unknown): { status: "pending" | "failed"; note: string } {
-  const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
-  const diagnostic = /^[a-z][a-z0-9_]{0,79}$/.test(code) ? ` (${code})` : "";
-  const note = code === "rate_limit_exceeded" ? "Waiting for the embedding request rate limit; automatic maintenance will retry (rate_limit_exceeded)."
-    : code === "allowance_exhausted" ? "Waiting for budget."
-    : code === "entitlement_required" ? "Waiting for an active EditorLM plan. Open My Account to request an extension."
-    : ["account_snapshot_required", "account_inactive", "usage_consent_required", "authentication_required"].includes(code) ? "Waiting for a valid signed-in account and usage consent."
-    : ["quote_expired", "requote_required", "maintenance_paused", "scope_mapping_required"].includes(code) ? "Waiting for current source reconciliation."
-    : `Embedding failed${diagnostic}; inspect the existing request before retrying.`;
-  return { status: note.startsWith("Waiting") ? "pending" : "failed", note };
 }
 
 export interface EmbeddingMaintenanceResult {
@@ -174,6 +163,7 @@ export class EditorLmEmbeddingService {
     await assertProjectMigrationReady(this.projectRoot);
     const store = new EmbeddingIndexStore(this.projectRoot);
     const owned: SourceOperation[] = [];
+    const failureContext: EmbeddingFailureContext = { stage: "validation" };
     try {
       await assertAuthorization?.();
       const saved = store.loadQuote(quoteId);
@@ -229,6 +219,8 @@ export class EditorLmEmbeddingService {
           if (index < 0) continue priorRequests;
           available.splice(index, 1);
         }
+        failureContext.requestId = prior.job.requestId;
+        failureContext.recoveryRequestId = prior.job.recoveryRequestId;
         const usage = await this.executeBatch(store, prior.job, prior.chunks, assertAuthorization);
         recoveredChunks += currentChunks.filter(chunk => missing.some(old => old.text === chunk.text)).length;
         recoveredCharges += usage.chargedTokens;
@@ -255,11 +247,16 @@ export class EditorLmEmbeddingService {
             chargedTokens: job?.chargedTokens ?? 0,
             status: job?.status ?? "pending",
           };
+          failureContext.stage = "request_checkpoint";
           store.saveJobBatch(job);
+          failureContext.stage = "validation";
         }
+        failureContext.requestId = job.requestId;
+        failureContext.recoveryRequestId = job.recoveryRequestId;
         await this.executeBatch(store, job, requestChunks, assertAuthorization);
       }
 
+      failureContext.stage = "publication";
       // A provider call may outlive a source edit. Never report completion or
       // replace the committed source index with an outdated set of locations.
       await withRegistryLock(this.projectRoot, async () => {
@@ -295,6 +292,8 @@ export class EditorLmEmbeddingService {
       const completed = store.completedJobSummary(quoteId);
       return { quoteId, embeddedChunks: completed.chunks + recoveredChunks, reusedChunks: currentChunks.length - completed.chunks - recoveredChunks, totalTokens: completed.actualTokens === null || recoveredTokens === null ? null : completed.actualTokens + recoveredTokens, chargedTokens: completed.chargedTokens + recoveredCharges };
     } catch (error) {
+      rememberEmbeddingFailure(error, failureContext);
+      const failure = embeddingFailureState(error, failureContext);
       if (owned.length) await withRegistryLock(this.projectRoot, async () => {
         const registry = await readSourceRegistry(this.projectRoot);
         let changed = false;
@@ -303,7 +302,7 @@ export class EditorLmEmbeddingService {
           if (!record || !operationMatchesCurrentRevision(record, operation)
             || record.activeOperations?.embedding?.operationId !== operation.operationId
             || record.versions[record.currentVersion]!.domains.embedding.status !== "processing") continue;
-          publishDomainState(record, sourceRevision(record), "embedding", embeddingFailureState(error));
+          publishDomainState(record, sourceRevision(record), "embedding", { status: failure.status, note: failure.note });
           changed = true;
         }
         if (changed) await saveSourceRegistry(this.projectRoot, registry, { reconcileProcessing: false });
@@ -321,28 +320,39 @@ export class EditorLmEmbeddingService {
   }
 
   private async executeBatch(store: EmbeddingIndexStore, job: StoredJobBatch, requestChunks: EmbeddingChunk[], assertAuthorization?: () => Promise<void>): Promise<EmbeddingUsage> {
-    let result;
+    const context: EmbeddingFailureContext = { stage: "gateway_request", requestId: job.requestId,
+      ...(job.recoveryRequestId ? { recoveryRequestId: job.recoveryRequestId } : {}) };
     try {
-      await assertAuthorization?.();
-      result = await this.bridge.embed(this.projectRoot, { requestId: job.requestId, chunks: requestChunks.map((chunk) => chunk.text) });
-    } catch (error) {
-      if (!(error instanceof EmbeddingBridgeError) || error.code !== "request_already_completed") {
-        store.saveJobBatch({ ...job, status: "failed" });
-        throw error;
+      let result;
+      try {
+        await assertAuthorization?.();
+        result = await this.bridge.embed(this.projectRoot, { requestId: job.requestId, chunks: requestChunks.map((chunk) => chunk.text) });
+      } catch (error) {
+        if (!(error instanceof EmbeddingBridgeError) || error.code !== "request_already_completed") {
+          // Preserve the original error if recording the failed batch also fails.
+          try { store.saveJobBatch({ ...job, status: "failed" }); } catch { /* The pending checkpoint is already durable. */ }
+          throw error;
+        }
+        const recoveryRequestId = job.recoveryRequestId ?? randomUUID();
+        job = { ...job, recoveryRequestId, status: "recovery-required" };
+        context.recoveryRequestId = recoveryRequestId;
+        context.stage = "request_checkpoint";
+        store.saveJobBatch(job);
+        context.stage = "gateway_request";
+        await assertAuthorization?.();
+        result = await this.bridge.embed(this.projectRoot, {
+          requestId: recoveryRequestId, recoveryOfRequestId: job.requestId,
+          chunks: requestChunks.map((chunk) => chunk.text),
+        });
       }
-      const recoveryRequestId = job.recoveryRequestId ?? randomUUID();
-      job = { ...job, recoveryRequestId, status: "recovery-required" };
-      store.saveJobBatch(job);
-      await assertAuthorization?.();
-      result = await this.bridge.embed(this.projectRoot, {
-        requestId: recoveryRequestId,
-        recoveryOfRequestId: job.requestId,
-        chunks: requestChunks.map((chunk) => chunk.text),
-      });
+      context.stage = "vector_checkpoint";
+      if (result.embeddings.length !== requestChunks.length) throw new EmbeddingBridgeError("invalid_vector_count", "Gateway vector count did not match the approved batch.");
+      store.persistBatchVectors(job, requestChunks, result.embeddings, result.usage);
+      return result.usage;
+    } catch (error) {
+      rememberEmbeddingFailure(error, context);
+      throw error;
     }
-    if (result.embeddings.length !== requestChunks.length) throw new Error("Gateway vector count did not match the approved batch.");
-    store.persistBatchVectors(job, requestChunks, result.embeddings, result.usage);
-    return result.usage;
   }
 
   /** Automatic whole-source maintenance, gated by installation consent in the caller. */
@@ -350,9 +360,11 @@ export class EditorLmEmbeddingService {
     await assertSourceMigrationReady(this.projectRoot, source);
     if (!await canContinue()) return { status: "skipped" };
     const registry = await readSourceRegistry(this.projectRoot), record = registry.sources[source] as SourceLifecycle | undefined;
-    if (!record || registry.unresolvedIdentities[source] || record.versions[record.currentVersion]!.domains.embedding.status !== "pending") return { status: "skipped" };
+    if (!record || registry.unresolvedIdentities[source] || !embeddingMaintenanceEligible(record.versions[record.currentVersion]!.domains.embedding)) return { status: "skipped" };
     if (!(await loadSearchSources(this.projectRoot, [source])).sources.length) return { status: "skipped", reason: "Canonical text is not usable yet." };
     const revision = sourceRevision(record);
+    const previousNote = record.versions[record.currentVersion]!.domains.embedding.note;
+    const failureContext: EmbeddingFailureContext = { stage: "account_snapshot" };
     const operation = await acquireRegisteredSourceOperation(this.projectRoot, source, revision, "embedding", { ownerId: randomUUID(), ownerPid: process.pid });
     if (!operation) return { status: "skipped" };
     const assertAuthorization = async () => {
@@ -366,13 +378,16 @@ export class EditorLmEmbeddingService {
     try {
       await assertAuthorization();
       const snapshot = await this.bridge.accountSnapshot(this.projectRoot);
+      failureContext.stage = "snapshot_write";
       await writeAccountSnapshot(this.projectRoot, snapshot);
       await assertAuthorization();
+      failureContext.stage = "quote";
       const quote = await this.quoteEmbedding([source]);
+      failureContext.stage = "validation";
       await this.executeEmbeddingQuote(quote.quoteId, assertAuthorization, operation);
       return { status: "finished" };
     } catch (error) {
-      const { status, note: reason } = embeddingFailureState(error);
+      const { status, note: reason, retryAfterMs } = embeddingFailureState(error, failureContext, previousNote);
       await withRegistryLock(this.projectRoot, async () => {
         const latest = await readSourceRegistry(this.projectRoot), current = latest.sources[source] as SourceLifecycle | undefined;
         if (!current || !operationMatchesCurrentRevision(current, operation)) return;
@@ -380,10 +395,7 @@ export class EditorLmEmbeddingService {
         publishDomainState(current, revision, "embedding", { status, note: reason });
         await saveSourceRegistry(this.projectRoot, latest, { reconcileProcessing: false });
       });
-      // Only this explicit gateway rejection is safe to schedule automatically.
-      // Uncertain provider/transport failures retain their existing recovery path.
-      const rateLimited = error instanceof EmbeddingBridgeError && error.code === "rate_limit_exceeded";
-      return { status, reason, ...(rateLimited ? { retryAfterMs: 65_000 } : {}) };
+      return { status, reason, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) };
     } finally {
       await finishRegisteredSourceOperation(this.projectRoot, "embedding", operation);
     }

@@ -2,6 +2,7 @@ import { projectMigrationReady, recordMigrationHold } from "../project/projectMi
 import { loadSearchSources } from "./projectCorpus.js";
 import { readSourceRegistry } from "../sources/sourceRegistry.js";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
+import { embeddingMaintenanceEligible } from "./embeddingFailure.js";
 import type { EmbeddingMaintenanceResult } from "./embeddingService.js";
 
 interface RetryClock {
@@ -17,13 +18,15 @@ const retryClock: RetryClock = {
   },
 };
 
-/** Coalesces publication/account events, with a one-shot cooldown after a rate rejection. */
+/** Coalesces events; account rate limits pause all sources, transient failures only their source. */
 export class SourceEmbeddingMaintenance {
   private serial: Promise<void> = Promise.resolve();
   private stopped = false;
   private accountEpoch = 0;
   private readonly attempted = new Map<string, string>();
   private cancelRetry?: () => void;
+  private cancelTransientRetry?: () => void;
+  private readonly transientRetries = new Map<string, { revision: string; due: number }>();
   private retryNotBefore = 0;
   private rateLimitDelayMs = 65_000;
   constructor(private readonly root: string, private readonly enabled: () => Promise<boolean>,
@@ -35,6 +38,9 @@ export class SourceEmbeddingMaintenance {
     this.stopped = true;
     this.cancelRetry?.();
     this.cancelRetry = undefined;
+    this.cancelTransientRetry?.();
+    this.cancelTransientRetry = undefined;
+    this.transientRetries.clear();
   }
   private canRun = async () => !this.stopped && await projectMigrationReady(this.root) && await this.enabled();
 
@@ -52,6 +58,23 @@ export class SourceEmbeddingMaintenance {
     }, delay);
   }
 
+  private forgetTransientRetry(sourceId: string): void {
+    if (this.transientRetries.delete(sourceId)) this.attempted.delete(sourceId);
+  }
+
+  private scheduleTransientWake(): void {
+    this.cancelTransientRetry?.();
+    this.cancelTransientRetry = undefined;
+    if (this.stopped || !this.transientRetries.size) return;
+    const due = Math.min(...[...this.transientRetries.values()].map(retry => retry.due));
+    // A source retry cannot spin a zero-delay timer during an account cooldown.
+    const delay = Math.max(0, due - this.clock.now(), this.retryNotBefore - this.clock.now());
+    this.cancelTransientRetry = this.clock.schedule(() => {
+      this.cancelTransientRetry = undefined;
+      void this.wake().catch(this.onError);
+    }, delay);
+  }
+
   wake(accountChanged = false): Promise<void> {
     if (accountChanged) this.accountEpoch++;
     const result = this.serial.then(async () => {
@@ -61,13 +84,25 @@ export class SourceEmbeddingMaintenance {
       const registry = await readSourceRegistry(this.root);
       const alive = new Set(Object.values(registry.sources).map(record => record.sourceId));
       for (const id of this.attempted.keys()) if (!alive.has(id)) this.attempted.delete(id);
+      for (const id of this.transientRetries.keys()) if (!alive.has(id)) this.transientRetries.delete(id);
       let failure: unknown;
       for (const [source, record] of Object.entries(registry.sources)) {
         const lifecycle = record as SourceLifecycle, version = lifecycle.versions[lifecycle.currentVersion]!;
-        if (recordMigrationHold(record)) continue;
-        if (registry.unresolvedIdentities[source] || version.domains.embedding.status !== "pending" || !version.canonicalTextSha256
-          || lifecycle.activeOperations?.embedding) continue;
-        if (!(await loadSearchSources(this.root, [source])).sources.length) continue;
+        if (recordMigrationHold(record) || registry.unresolvedIdentities[source]
+          || !embeddingMaintenanceEligible(version.domains.embedding) || !version.canonicalTextSha256
+          || lifecycle.activeOperations?.embedding || !(await loadSearchSources(this.root, [source])).sources.length) {
+          // Wait for a new publication/owner-release event instead of spinning
+          // an already-due timer for work that is no longer eligible.
+          this.forgetTransientRetry(lifecycle.sourceId);
+          continue;
+        }
+        const revision = JSON.stringify(sourceRevision(lifecycle));
+        const deferred = this.transientRetries.get(lifecycle.sourceId);
+        if (deferred?.revision === revision && this.clock.now() < deferred.due) continue;
+        if (deferred) {
+          this.transientRetries.delete(lifecycle.sourceId);
+          this.attempted.delete(lifecycle.sourceId);
+        }
         const key = JSON.stringify([sourceRevision(lifecycle), this.accountEpoch]);
         if (this.attempted.get(lifecycle.sourceId) === key) continue;
         if (!await this.canRun()) break;
@@ -80,10 +115,15 @@ export class SourceEmbeddingMaintenance {
             // send the next source or let registry/account events bypass it.
             break;
           }
+          if (result.status === "failed" && result.retryAfterMs !== undefined) {
+            this.transientRetries.set(lifecycle.sourceId, { revision, due: this.clock.now() + result.retryAfterMs });
+          }
+          if (result.status === "skipped") this.attempted.delete(lifecycle.sourceId);
           if (result.status === "finished") this.rateLimitDelayMs = 65_000;
         }
         catch (error) { failure ??= error; }
       }
+      this.scheduleTransientWake();
       if (failure) throw failure;
     });
     this.serial = result.catch(() => undefined);

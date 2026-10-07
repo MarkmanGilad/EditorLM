@@ -1,3 +1,4 @@
+import { safeEmbeddingGatewayDiagnostic, type EmbeddingGatewayDiagnostic } from "../embedding/embeddingFailure.js";
 import { trustedServiceUrl, transportOptions, boundedJson } from "./transportPolicy.js";
 import { editorLmEmbeddingModel, parseEmbeddingRequest } from "./embeddingContract.js";
 import type { EmbeddingUsage } from "./embeddingInput.js";
@@ -20,7 +21,7 @@ export interface EditorLmEmbeddingGatewayResult {
 }
 
 export class EditorLmEmbeddingGatewayHttpError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) {
+  constructor(readonly status: number, readonly code: string, message: string, readonly diagnostic: EmbeddingGatewayDiagnostic = {}) {
     super(message);
     this.name = "EditorLmEmbeddingGatewayHttpError";
   }
@@ -52,11 +53,13 @@ export class EditorLmEmbeddingGatewayClient {
     const payload = await boundedJson(response, 16 * 1024 * 1024).catch(error => { if (response.ok) throw error; return {}; }) as unknown;
     if (!response.ok) {
       const code = errorCode(payload);
-      const diagnostic = errorDiagnostic(payload);
+      const diagnostic = safeEmbeddingGatewayDiagnostic(isRecord(payload) ? payload.diagnostic : undefined);
+      const details = errorDiagnostic(diagnostic);
       throw new EditorLmEmbeddingGatewayHttpError(
         response.status,
         code,
-        `EditorLM embedding request failed (${response.status}: ${errorMessage(payload)}${diagnostic ? `; ${diagnostic}` : ""}).`,
+        `EditorLM embedding request failed (${response.status}: ${code}${details ? `; ${details}` : ""}).`,
+        diagnostic,
       );
     }
     if (!contentType.toLowerCase().startsWith("application/json")) throw new Error("EditorLM received an invalid embedding response type.");
@@ -105,19 +108,15 @@ function parseEmbeddingResponse(value: unknown, expectedCount: number): EditorLm
   };
 }
 
-function errorMessage(value: unknown): string {
-  return isRecord(value) && typeof value.error === "string" ? value.error : "unknown error";
-}
-
 function errorCode(value: unknown): string {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "gateway_error";
   const error = (value as Record<string, unknown>).error;
-  return typeof error === "string" && error ? error : "gateway_error";
+  return typeof error === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(error) ? error : "gateway_error";
 }
 
 function errorDiagnostic(value: unknown): string | undefined {
-  if (!isRecord(value) || !isRecord(value.diagnostic) || typeof value.diagnostic.stage !== "string") return undefined;
-  const diagnostic = value.diagnostic;
+  if (!isRecord(value) || typeof value.stage !== "string") return undefined;
+  const diagnostic = value;
   const details = [
     `stage=${diagnostic.stage}`,
     typeof diagnostic.providerStatus === "number" ? `provider_status=${diagnostic.providerStatus}` : undefined,
