@@ -3,7 +3,7 @@
 No workspace credentials, provisioning API key, or project files enter this service.
 This gates new OIDC authorizations; existing Coder sessions need separate revocation.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import html
 import json
 import re
@@ -18,7 +18,7 @@ from account_gateway import AccountFault
 from auth_provider import AuthFault
 from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
-from cloud_preferences import AGENTS, read_preferences, validate_preferences, preferences_form, workspace_link
+from cloud_preferences import AGENTS, read_preferences, validate_preferences, preferences_form
 
 CLOUD_RETURN_COOKIE = "__Host-editorlm-cloud-return"
 
@@ -47,7 +47,7 @@ class CloudConfiguration:
     users: frozenset[str]
     template: str = "editorlm"
     emails: frozenset[str] = frozenset()
-    self_service: bool = False
+    editors: dict[str, str] = field(default_factory=dict)
 
     @property
     def callback(self):
@@ -78,10 +78,20 @@ def cloud_configuration(environment):
     template = environment.get("EDITORLM_CLOUD_TEMPLATE", "editorlm")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", template):
         raise ValueError("cloud_configuration_invalid")
-    self_service = environment.get("EDITORLM_CLOUD_SELF_SERVICE_ENABLED", "false")
-    if self_service not in {"true", "false"}:
-        raise ValueError("cloud_configuration_invalid")
-    return CloudConfiguration(origin, client, users, template, normalized_emails, self_service == "true")
+    editors = json.loads(environment.get("EDITORLM_CLOUD_USER_EDITORS", "{}"))
+    if not isinstance(editors, dict) or len(editors) > 20:
+        raise ValueError("cloud_editors_invalid")
+    for user, url in editors.items():
+        if str(UUID(user)) != user or not isinstance(url, str):
+            raise ValueError("cloud_editors_invalid")
+        parsed_editor = urlsplit(url)
+        if (parsed_editor.scheme != "https" or parsed_editor.username or parsed_editor.password
+                or parsed_editor.port not in (None, 443) or parsed_editor.path not in ("", "/")
+                or parsed_editor.query or parsed_editor.fragment
+                or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\.workspaces\.editorlm\.com", parsed_editor.hostname or "")):
+            raise ValueError("cloud_editors_invalid")
+    return CloudConfiguration(origin, client, users, template, normalized_emails, editors)
+
 
 
 def authorization_id(value):
@@ -164,42 +174,38 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
                     locale="he" if he else "en", form=form)
 
     @app.get("/cloud/workspaces")
-    def cloud(request: Request):
+    @app.get("/cloud/open")
+    def open_editor(request: Request):
         try:
             context = context_for(request)
+            url = configuration.editors.get(context.user_id)
+            if url:
+                return RedirectResponse(url, 303)
+            # Provisioning is operator-managed for now. Never claim a machine
+            # exists or expose another account's editor while it is being prepared.
+            he = getattr(context, "locale", "en") == "he"
+            response = page("EditorLM עדיין אינו מוכן" if he else "EditorLM is not ready yet",
+                            "העורך ייפתח אוטומטית לאחר השלמת ההכנה." if he else
+                            "Your editor will open automatically once setup is complete.", locale="he" if he else "en",
+                            form='<p><bdi>' + html.escape(context.email) + '</bdi></p><p><a href="/sign-in">' +
+                            ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
+            response.headers["Refresh"] = "15"
+            return response
         except (BrowserFault, AuthFault, AccountFault) as error:
             return unavailable(error)
-        he = getattr(context, "locale", "en") == "he"
-        text = lambda en, hebrew: hebrew if he else en
-        create_action = ('<a class="button" href="/cloud/new">' + text("New workspace", "סביבה חדשה") + '</a>') if configuration.self_service else (
-            '<span class="button secondary" aria-disabled="true">' + text("New workspace — coming soon", "סביבה חדשה — בקרוב") + '</span>')
-        form = ('<p><bdi>' + html.escape(context.email) + '</bdi> · <a href="/sign-in">' + text("Use another account", "כניסה עם חשבון אחר") + '</a></p>'
-                '<nav class="cloud-actions" aria-label="' + text("Workspaces", "סביבות עבודה") + '">'
-                 + create_action + '<a class="button secondary" href="' + html.escape(configuration.origin + '/workspaces', quote=True) + '">' + text("My workspaces", "הסביבות שלי") + '</a></nav>'
-                '<p><a href="/cloud/preferences">' + text("Workspace preferences", "העדפות לסביבות חדשות") + '</a> · '
-                '<a href="/account">' + text("My account", "החשבון שלי") + '</a></p>')
-        return page(text("Your workspace", "סביבת העבודה שלך"),
-                    text("Open a workspace with your saved preferences." if configuration.self_service else "New workspace creation is not available yet. Existing workspaces are listed below.", "פתיחת סביבה עם ההעדפות השמורות שלך." if configuration.self_service else "יצירת סביבה חדשה עדיין אינה זמינה. הסביבות הקיימות מופיעות בהמשך."),
-                    locale="he" if he else "en", form=form)
 
     @app.get("/cloud/new")
-    def new_workspace(request: Request):
-        try:
-            context = context_for(request)
-            if not configuration.self_service:
-                return page("Workspace creation is not available yet", "Your administrator is completing workspace setup.",
-                            form='<a class="button" href="/cloud/workspaces">Back to EditorLM</a>', status=503)
-            return RedirectResponse(workspace_link(configuration, read_preferences(provider, context)), 303)
-        except (BrowserFault, AuthFault, AccountFault) as error:
-            return unavailable(error)
+    def legacy_new_workspace(request: Request):
+        # Each account has one environment. Old bookmarks never provision another.
+        return open_editor(request)
 
     @app.get("/cloud/preferences")
     def preferences(request: Request):
         try:
             context = context_for(request)
             locale = getattr(context, "locale", "en")
-            return page("העדפות לסביבות חדשות" if locale == "he" else "Workspace preferences",
-                        "אפשר לשנות בהמשך. סביבות קיימות שומרות על ההגדרות שלהן." if locale == "he" else "You can change these later. Existing workspaces keep their settings.",
+            return page("העדפות לסביבות חדשות" if locale == "he" else "Preferences",
+                        "אפשר לשנות בהמשך. סביבות קיימות שומרות על ההגדרות שלהן." if locale == "he" else "Choose your preferences. Changes will be used when your environment is prepared.",
                         locale=locale, form=preferences_form(read_preferences(provider, context), context.csrf, locale))
         except (BrowserFault, AuthFault, AccountFault) as error:
             return unavailable(error)

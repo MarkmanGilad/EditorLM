@@ -15,7 +15,7 @@ USER = "77000000-0000-4000-8000-000000000001"
 OTHER = "77000000-0000-4000-8000-000000000002"
 CLIENT = "77000000-0000-4000-8000-000000000003"
 ORIGIN = "https://app.editorlm.com"
-CONFIG = CloudConfiguration("https://cloud.example.invalid", CLIENT, frozenset({USER}), self_service=True)
+CONFIG = CloudConfiguration("https://cloud.example.invalid", CLIENT, frozenset({USER}), editors={USER: "https://editorlm--personal--owner.workspaces.editorlm.com"})
 AUTHORIZATION = "a" * 32
 
 
@@ -74,15 +74,28 @@ class CloudAccessTests(unittest.TestCase):
         self.assertEqual(self.client.get('/cloud/workspaces?email=approved@example.invalid').status_code, 403)
         self.assertEqual(self.client.get('/cloud/new').status_code, 403)
 
-    def test_unprepared_workspace_creation_never_redirects_to_a_missing_template(self):
+    def test_unprepared_environment_waits_without_a_second_open_button(self):
         self.setUp(CloudConfiguration(CONFIG.origin, CLIENT, frozenset({USER})))
-        response = self.client.get('/cloud/new')
-        self.assertEqual(response.status_code, 503)
-        self.assertNotIn('location', response.headers)
-        self.assertIn('Back to EditorLM', response.text)
-        response = self.client.get('/cloud/workspaces')
-        self.assertNotIn('href="/cloud/new"', response.text)
-        self.assertIn('aria-disabled="true"', response.text)
+        for path in ['/cloud/workspaces', '/cloud/open', '/cloud/new']:
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn('location', response.headers)
+            self.assertEqual(response.headers['refresh'], '15')
+            self.assertIn('owner@example.invalid', response.text)
+            self.assertNotIn('href="/cloud/open"', response.text)
+            self.assertNotIn('href="/cloud/new"', response.text)
+
+    def test_editor_destination_is_bound_to_the_verified_account(self):
+        self.metadata['editor_url'] = 'https://evil.invalid'
+        result = self.client.get('/cloud/open?user_id=' + OTHER)
+        self.assertEqual(result.headers['location'], CONFIG.editors[USER])
+        self.context.user_id = OTHER
+        self.assertEqual(self.client.get('/cloud/open').status_code, 403)
+        environment = {'EDITORLM_CLOUD_ENABLED': 'true', 'EDITORLM_CLOUD_CODER_ORIGIN': CONFIG.origin,
+                       'EDITORLM_CLOUD_OAUTH_CLIENT_ID': CLIENT, 'EDITORLM_CLOUD_PILOT_USER_IDS': json.dumps([USER])}
+        for url in ['https://evil.invalid', 'https://a.workspaces.editorlm.com.evil.invalid', 'https://a.workspaces.editorlm.com/?token=x', 'https://user:pass@a.workspaces.editorlm.com']:
+            with self.assertRaises(ValueError):
+                cloud_configuration(dict(environment, EDITORLM_CLOUD_USER_EDITORS=json.dumps({USER: url})))
 
     def test_entry_requires_account_choice_even_with_a_remembered_session(self):
         response = self.client.get('/cloud')
@@ -105,20 +118,18 @@ class CloudAccessTests(unittest.TestCase):
         self.assertIn('href="/register"', response.text)
         self.assertNotIn('owner@example.invalid', response.text)
         self.assertNotIn('/cloud/new', response.text)
-        for path in ['/cloud/workspaces', '/cloud/new', '/cloud/preferences']:
+        for path in ['/cloud/workspaces', '/cloud/new', '/cloud/open', '/cloud/preferences']:
             self.assertEqual(self.client.get(path).status_code, 401)
 
-    def test_cloud_entry_is_simple_and_never_creates_a_workspace(self):
-        response = self.client.get("/cloud/workspaces")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('dir="rtl"', response.text)
-        self.assertIn('href="/cloud/new"', response.text)
-        self.assertIn(CONFIG.origin + '/workspaces', response.text)
-        self.assertNotIn('type="checkbox"', response.text)
-        self.assertNotIn('private-token', response.text)
+    def test_ready_account_opens_its_editor_without_workspace_choices(self):
+        for path in ['/cloud/workspaces', '/cloud/open', '/cloud/new']:
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 303)
+            self.assertEqual(response.headers['location'], CONFIG.editors[USER])
+            self.assertNotIn('private-token', response.text)
         self.assertEqual(self.saves, [])
 
-    def test_preferences_are_optional_saved_and_passed_only_to_new_workspaces(self):
+    def test_preferences_are_saved_without_creating_another_environment(self):
         from urllib.parse import parse_qs, urlsplit
         response = self.client.get('/cloud/preferences')
         self.assertEqual(response.status_code, 200)
@@ -130,8 +141,9 @@ class CloudAccessTests(unittest.TestCase):
         self.assertEqual(self.saves, [("private-token", USER)])
         response = self.client.get('/cloud/new')
         parsed = urlsplit(response.headers['location'])
-        self.assertEqual(parsed.path, '/templates/editorlm/workspace')
-        self.assertEqual(parse_qs(parsed.query), {"param.editorlm_language": ["Hebrew"], "param.editorlm_agents": ["github-copilot"], "param.editorlm_medical": ["true"]})
+        self.assertEqual(response.headers['location'], CONFIG.editors[USER])
+        self.assertEqual(parse_qs(parsed.query), {})
+        self.assertEqual(self.client.get('/cloud/open').headers['location'], CONFIG.editors[USER])
         self.assertIn('name="medical" value="on" checked', self.client.get('/cloud/preferences').text)
 
     def test_preferences_reject_cross_account_and_invalid_input(self):
@@ -241,7 +253,7 @@ class CloudAccessTests(unittest.TestCase):
         register_cloud_routes(app, None, None, None, ORIGIN, page, None)
         self.assertEqual(TestClient(app).get("/cloud").status_code, 404)
         environment = {"EDITORLM_CLOUD_ENABLED": "true", "EDITORLM_CLOUD_CODER_ORIGIN": CONFIG.origin,
-                       "EDITORLM_CLOUD_OAUTH_CLIENT_ID": CLIENT, "EDITORLM_CLOUD_PILOT_USER_IDS": json.dumps([USER]), "EDITORLM_CLOUD_SELF_SERVICE_ENABLED": "true"}
+                       "EDITORLM_CLOUD_OAUTH_CLIENT_ID": CLIENT, "EDITORLM_CLOUD_PILOT_USER_IDS": json.dumps([USER]), "EDITORLM_CLOUD_USER_EDITORS": json.dumps(CONFIG.editors)}
         self.assertEqual(cloud_configuration(environment), CONFIG)
         for values in [[], [USER, USER], [str(__import__('uuid').uuid4()) for _ in range(21)]]:
             with self.assertRaises(ValueError):

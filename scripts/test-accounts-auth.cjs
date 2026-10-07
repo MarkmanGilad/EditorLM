@@ -590,7 +590,9 @@ async function main() {
       assert.equal(await sql(`select auth_cleanup_pending from public.editorlm_account_closures where account_id='${closing.user.id}'`), 'f');
       assert.equal(await sql(`select count(*) from public.editorlm_admin_audit where operation_key='auth-cleanup:${cleanup.action_id}'`), '1');
       assert.equal(await sql(`select count(*) from editorlm_web.records where account_id='${closing.user.id}'`), '0');
-      assert.equal((await page('/account', cookie)).status, 401);
+      const signedOutPage = await page('/account', cookie);
+      assert.equal(signedOutPage.status, 303);
+      assert.equal(signedOutPage.headers.get('location'), '/sign-in');
       expect(await request('/user', { token: desktop.access_token }), 200);
     });
     await check('offer administration creates random group codes once, lists usage and revokes with real MFA and SQL', async () => {
@@ -902,7 +904,9 @@ async function main() {
     assert.equal(renewed.status, 200);
     const tokens = await renewed.json();
     assert.equal((await page('/account', standaloneBrowserCookie)).status, 200);
-    assert.equal((await form('/account/sign-out', standaloneBrowserCookie, { csrf })).status, 401);
+    const signedOut = await form('/account/sign-out', standaloneBrowserCookie, { csrf });
+    assert.equal(signedOut.status, 303);
+    assert.equal(signedOut.headers.get('location'), '/sign-in');
     const afterLogout = await post('/api/desktop/refresh', { refresh_token: tokens.refresh_token, user_id: session.userId });
     assert.equal(afterLogout.status, 200);
     const final = await afterLogout.json();
