@@ -19,6 +19,8 @@ from browser_sessions import BrowserFault
 
 def register_account_routes(app, sessions, gateway, origin, page, *, plan_changes=False):
     def sign_in_page():
+        if plan_changes:
+            return RedirectResponse("/sign-in", 303)
         return page("Open your account from EditorLM", "Choose My Account in EditorLM to connect this browser.", status=401)
 
     def error_page(context, action_id=None):

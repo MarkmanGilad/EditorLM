@@ -78,7 +78,7 @@ class WebsiteSignIn:
             raise SignInFault("sign_in_unavailable")
         return document
 
-    def open(self, locale="en", group_code=None):
+    def open(self, locale="en", group_code=None, *, registration=False):
         if locale not in {"he", "en"}:
             raise SignInFault("sign_in_request_invalid")
         locale = "en"  # The website is English-only; current app versions may still request "he".
@@ -91,7 +91,7 @@ class WebsiteSignIn:
             raise SignInFault("sign_in_unavailable")
         cookie, state, csrf = opaque_token(), secrets.token_hex(32), opaque_token()
         value = {"state": state, "csrf": csrf, "locale": locale, "group": group_code,
-                 "phase": "form", "expires": self.clock() + 900}
+                 "phase": "form", "registration": registration, "expires": self.clock() + 900}
         with self.store.transaction() as tx:
             tx.put("website_signin", record_id(cookie), value, value["expires"], replace=False)
         return cookie
@@ -115,7 +115,7 @@ class WebsiteSignIn:
             value = self._locked(tx, cookie)
         if value["phase"] == "form":
             self.privacy_document()
-        return {"csrf": value["csrf"], "locale": value["locale"], "phase": self._phase(value), "email": value.get("email", "")}
+        return {"csrf": value["csrf"], "locale": value["locale"], "phase": self._phase(value), "email": value.get("email", ""), "registration": value.get("registration", False)}
 
     def start(self, cookie, csrf, email, group_code, captcha_token, source):
         self.privacy_document()

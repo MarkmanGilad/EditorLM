@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from browser_sessions import BrowserFault
-from cloud_access import CLOUD_RETURN_COOKIE, CloudConfiguration, cloud_configuration, register_cloud_routes, cloud_return_response
+from cloud_access import CLOUD_RETURN_COOKIE, CloudConfiguration, cloud_configuration, register_cloud_routes, cloud_return_response, cloud_user_allowed
 from cloud_preferences import KEY
 from web_app import SafeRequests, page
 
@@ -15,13 +15,13 @@ USER = "77000000-0000-4000-8000-000000000001"
 OTHER = "77000000-0000-4000-8000-000000000002"
 CLIENT = "77000000-0000-4000-8000-000000000003"
 ORIGIN = "https://app.editorlm.com"
-CONFIG = CloudConfiguration("https://cloud.example.invalid", CLIENT, frozenset({USER}))
+CONFIG = CloudConfiguration("https://cloud.example.invalid", CLIENT, frozenset({USER}), self_service=True)
 AUTHORIZATION = "a" * 32
 
 
 class CloudAccessTests(unittest.TestCase):
-    def setUp(self):
-        self.context = SimpleNamespace(user_id=USER, access_token="private-token", csrf="csrf-fixture", locale="he")
+    def setUp(self, configuration=CONFIG):
+        self.context = SimpleNamespace(user_id=USER, access_token="private-token", csrf="csrf-fixture", locale="he", email="owner@example.invalid")
         self.metadata = {}
         self.saves = []
         self.signed_in = True
@@ -38,15 +38,78 @@ class CloudAccessTests(unittest.TestCase):
         gateway = SimpleNamespace(billing=lambda _: {"overview": {"status": self.status}})
         self.app = FastAPI()
         self.app.add_middleware(SafeRequests, origin=ORIGIN)
-        register_cloud_routes(self.app, sessions, provider, gateway, ORIGIN, page, CONFIG)
+        register_cloud_routes(self.app, sessions, provider, gateway, ORIGIN, page, configuration)
         self.client = TestClient(self.app, base_url=ORIGIN, follow_redirects=False)
 
     def save_preferences(self, token, user_id, preferences):
         self.saves.append((token, user_id))
         self.metadata[KEY] = copy.deepcopy(preferences)
 
+    def test_fixed_email_list_allows_only_the_verified_address(self):
+        allowed = frozenset({'approved@example.invalid'})
+        self.assertTrue(cloud_user_allowed(OTHER, 'Approved@example.invalid', frozenset(), allowed))
+        self.assertFalse(cloud_user_allowed(USER, 'new@example.invalid', frozenset(), allowed))
+        self.assertFalse(cloud_user_allowed(USER, 'approved@example.invalid.attacker.test', frozenset(), allowed))
+        request = SimpleNamespace(cookies={})
+        self.assertEqual(cloud_return_response(request, OTHER, frozenset(), email='approved@example.invalid', allowed_emails=allowed).headers['location'], '/cloud/workspaces')
+        self.assertEqual(cloud_return_response(request, OTHER, frozenset(), email='new@example.invalid', allowed_emails=allowed).headers['location'], '/account')
+
+    def test_email_allowlist_configuration_is_bounded_and_not_a_domain_wildcard(self):
+        environment = {'EDITORLM_CLOUD_ENABLED': 'true', 'EDITORLM_CLOUD_CODER_ORIGIN': CONFIG.origin,
+                       'EDITORLM_CLOUD_OAUTH_CLIENT_ID': CLIENT, 'EDITORLM_CLOUD_ALLOWED_EMAILS': '["approved@example.invalid"]'}
+        self.assertEqual(cloud_configuration(environment).emails, frozenset({'approved@example.invalid'}))
+        for values in [[], ['@example.invalid'], ['approved@example.invalid', 'APPROVED@example.invalid'], [' bad@example.invalid'], [str(i)+'@example.invalid' for i in range(21)]]:
+            with self.assertRaises(ValueError):
+                cloud_configuration(dict(environment, EDITORLM_CLOUD_ALLOWED_EMAILS=json.dumps(values)))
+
+    def test_email_access_is_checked_from_session_not_query_or_profile(self):
+        self.setUp(CloudConfiguration(CONFIG.origin, CLIENT, frozenset(), emails=frozenset({'approved@example.invalid'})))
+        self.context.email = 'approved@example.invalid'
+        self.assertEqual(self.client.get('/cloud/workspaces').status_code, 200)
+        self.status = 'suspended'
+        self.assertEqual(self.client.get('/cloud/workspaces').status_code, 403)
+        self.status = 'active'
+        self.context.email = 'unapproved@example.invalid'
+        self.metadata['email'] = 'approved@example.invalid'
+        self.assertEqual(self.client.get('/cloud/workspaces?email=approved@example.invalid').status_code, 403)
+        self.assertEqual(self.client.get('/cloud/new').status_code, 403)
+
+    def test_unprepared_workspace_creation_never_redirects_to_a_missing_template(self):
+        self.setUp(CloudConfiguration(CONFIG.origin, CLIENT, frozenset({USER})))
+        response = self.client.get('/cloud/new')
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn('location', response.headers)
+        self.assertIn('Back to EditorLM', response.text)
+        response = self.client.get('/cloud/workspaces')
+        self.assertNotIn('href="/cloud/new"', response.text)
+        self.assertIn('aria-disabled="true"', response.text)
+
+    def test_entry_requires_account_choice_even_with_a_remembered_session(self):
+        response = self.client.get('/cloud')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('owner@example.invalid', response.text)
+        self.assertIn('href="/cloud/workspaces"', response.text)
+        self.assertIn('href="/sign-in"', response.text)
+        self.assertNotIn('href="/cloud/new"', response.text)
+        self.assertNotIn(CONFIG.origin + '/workspaces', response.text)
+        self.assertEqual(self.decisions, [])
+        self.assertEqual(self.saves, [])
+        self.context.email = '<script>@example.invalid'
+        self.assertNotIn('<script>', self.client.get('/cloud').text)
+
+    def test_guest_entry_offers_sign_in_but_workspace_routes_still_require_authentication(self):
+        self.signed_in = False
+        response = self.client.get('/cloud')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Log in to EditorLM', response.text)
+        self.assertIn('href="/register"', response.text)
+        self.assertNotIn('owner@example.invalid', response.text)
+        self.assertNotIn('/cloud/new', response.text)
+        for path in ['/cloud/workspaces', '/cloud/new', '/cloud/preferences']:
+            self.assertEqual(self.client.get(path).status_code, 401)
+
     def test_cloud_entry_is_simple_and_never_creates_a_workspace(self):
-        response = self.client.get("/cloud")
+        response = self.client.get("/cloud/workspaces")
         self.assertEqual(response.status_code, 200)
         self.assertIn('dir="rtl"', response.text)
         self.assertIn('href="/cloud/new"', response.text)
@@ -123,7 +186,7 @@ class CloudAccessTests(unittest.TestCase):
         self.assertEqual(self.post().status_code, 403)
         self.status = "active"
         self.context.user_id = OTHER
-        self.assertEqual(self.client.get("/cloud").status_code, 403)
+        self.assertEqual(self.client.get("/cloud/workspaces").status_code, 403)
         self.assertEqual(self.post().status_code, 403)
         self.assertEqual(self.decisions, [])
 
@@ -147,7 +210,7 @@ class CloudAccessTests(unittest.TestCase):
         self.assertIn('Max-Age=0', response.headers['set-cookie'])
         self.assertEqual(cloud_return_response(request, OTHER, CONFIG.users).headers['location'], '/account')
         request.cookies[CLOUD_RETURN_COOKIE] = 'https://evil.invalid'
-        self.assertEqual(cloud_return_response(request, USER, CONFIG.users).headers['location'], '/cloud')
+        self.assertEqual(cloud_return_response(request, USER, CONFIG.users).headers['location'], '/cloud/workspaces')
         self.signed_in = False
         self.assertEqual(self.client.get('/oauth/consent?authorization_id=bad').status_code, 503)
 
@@ -178,7 +241,7 @@ class CloudAccessTests(unittest.TestCase):
         register_cloud_routes(app, None, None, None, ORIGIN, page, None)
         self.assertEqual(TestClient(app).get("/cloud").status_code, 404)
         environment = {"EDITORLM_CLOUD_ENABLED": "true", "EDITORLM_CLOUD_CODER_ORIGIN": CONFIG.origin,
-                       "EDITORLM_CLOUD_OAUTH_CLIENT_ID": CLIENT, "EDITORLM_CLOUD_PILOT_USER_IDS": json.dumps([USER])}
+                       "EDITORLM_CLOUD_OAUTH_CLIENT_ID": CLIENT, "EDITORLM_CLOUD_PILOT_USER_IDS": json.dumps([USER]), "EDITORLM_CLOUD_SELF_SERVICE_ENABLED": "true"}
         self.assertEqual(cloud_configuration(environment), CONFIG)
         for values in [[], [USER, USER], [str(__import__('uuid').uuid4()) for _ in range(21)]]:
             with self.assertRaises(ValueError):

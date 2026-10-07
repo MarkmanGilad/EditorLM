@@ -237,7 +237,9 @@ class AccountTests(unittest.TestCase):
         from test_website_signin import Trials
         app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32), clock=lambda: now), "https://app.editorlm.com", gateway, trials=Trials())
         with TestClient(app, base_url="https://app.editorlm.com", follow_redirects=False) as client:
-            self.assertEqual(client.get("/account").status_code, 401)
+            response = client.get("/account")
+            self.assertEqual(response.status_code, 303)
+            self.assertEqual(response.headers["location"], "/sign-in")
             client.cookies.set(SESSION_COOKIE, cookie)
             page = client.get("/account")
             self.assertEqual(page.status_code, 200)
@@ -260,9 +262,12 @@ class AccountTests(unittest.TestCase):
             self.assertNotIn('class="balances"', failed.text)
             self.assertEqual(client.get("/account?before=2&before=3").status_code, 400)
             out = client.post("/account/sign-out", data={"csrf": fields["csrf"]}, headers={"origin": "https://app.editorlm.com"})
-            self.assertEqual(out.status_code, 401)
+            self.assertEqual(out.status_code, 303)
+            self.assertEqual(out.headers["location"], "/sign-in")
             self.assertEqual(provider.logouts, ["browser-access"])
-            self.assertEqual(client.get("/account").status_code, 401)
+            response = client.get("/account")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/sign-in")
 
 
 if __name__ == "__main__":

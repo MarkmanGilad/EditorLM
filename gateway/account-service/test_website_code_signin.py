@@ -157,6 +157,34 @@ class CodeSignInTests(unittest.TestCase):
         self.assertEqual(self.code().status_code, 410)
         self.assertEqual(len(self.provider.code_checks), 1)
 
+    def test_login_and_registration_have_clear_separate_entries(self):
+        page = self.form()
+        self.assertIn("Log in to EditorLM", page.text)
+        self.assertIn('href="/register"', page.text)
+        self.assertEqual(self.client.get('/register').status_code, 303)
+        page = self.client.get('/auth/website')
+        self.assertIn("Register with EditorLM", page.text)
+        self.assertIn("Already registered? Log in", page.text)
+        self.assertEqual(self.provider.sent, [])
+
+    def test_entered_email_replaces_a_different_valid_remembered_account(self):
+        from test_browser import OTHER
+        sessions = BrowserSessions(self.store, self.provider, clock=lambda: self.now)
+        with self.store.transaction() as tx:
+            old_cookie = sessions.issue(tx, AuthSession("old-access", "old-refresh", 3600, USER), "en")
+        self.client.cookies.set(SESSION_COOKIE, old_cookie, domain="app.editorlm.com", path="/")
+        self.form()
+        self.assertEqual(self.send(email="other@example.invalid").status_code, 303)
+        self.assertIn("Signing in as: other@example.invalid", self.client.get('/auth/website').text)
+        with patch.object(self.provider, "verify_email_code", return_value=AuthSession("new-bootstrap", "new-refresh", 3600, OTHER)) as verify:
+            with patch.object(self.provider, "create_browser_session", return_value=AuthSession("new-browser", "new-browser-refresh", 3600, OTHER)):
+                self.assertEqual(self.code().status_code, 303)
+        verify.assert_called_once_with("other@example.invalid", CODE)
+        cookie = self.client.cookies.get(SESSION_COOKIE)
+        self.assertNotEqual(cookie, old_cookie)
+        record = self.store.get("browser_session", record_id(cookie))
+        self.assertEqual(record['user_id'], OTHER)
+
     def test_link_first_then_code_shows_link_confirmation_without_verifying(self):
         self.form()
         self.send()
