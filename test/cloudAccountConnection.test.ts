@@ -80,3 +80,13 @@ test("late automatic response cannot sign back in after sign-out or disposal", a
     assert.equal(f.secrets.has("editorlm.accountSession"), false);
   }
 });
+
+
+test("a session from another account cannot be used inside an owner-bound workspace", async () => {
+  const f = await fixture(async () => undefined, JSON.stringify({ ...session, userId: "22222222-2222-4222-8222-222222222222", expiresAt: Date.now() + 3600000 }));
+  assert.equal(await f.service.readSession(), undefined);
+  await f.service.connectCloudAccount();
+  assert.equal(f.redeemed, 1);
+  assert.equal(await f.service.readSession(), undefined);
+  f.service.dispose();
+});
