@@ -68,7 +68,8 @@ def encrypted_credentials(public_output, user_id, agent_token, bridge_key):
 def finish_script(cipher):
     if not re.fullmatch(r'[A-Za-z0-9+/]{512}', cipher):
         raise ValueError('workspace_cipher_invalid')
-    return '''set -eu
+    from workspace_lifecycle import install_guard_script
+    return install_guard_script() + '''set -eu
 umask 077
 python3 - <<'PY'
 import base64,hashlib,json,os,pwd,re,subprocess

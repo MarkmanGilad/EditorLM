@@ -71,7 +71,7 @@ def cloud_configuration(environment):
     client = str(UUID(environment["EDITORLM_CLOUD_OAUTH_CLIENT_ID"]))
     values = json.loads(environment.get("EDITORLM_CLOUD_PILOT_USER_IDS", "[]"))
     emails = json.loads(environment.get("EDITORLM_CLOUD_ALLOWED_EMAILS", "[]"))
-    if not isinstance(values, list) or not isinstance(emails, list) or not 1 <= len(values) + len(emails) <= 20:
+    if not isinstance(values, list) or not isinstance(emails, list) or not 1 <= len(values) + len(emails) <= 50:
         raise ValueError("cloud_pilot_users_invalid")
     if any(not isinstance(value, str) or len(value) > 254 or not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", value) for value in emails):
         raise ValueError("cloud_allowed_emails_invalid")
@@ -85,7 +85,7 @@ def cloud_configuration(environment):
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", template):
         raise ValueError("cloud_configuration_invalid")
     editors = json.loads(environment.get("EDITORLM_CLOUD_USER_EDITORS", "{}"))
-    if not isinstance(editors, dict) or len(editors) > 20:
+    if not isinstance(editors, dict) or len(editors) > 50:
         raise ValueError("cloud_editors_invalid")
     for user, url in editors.items():
         if str(UUID(user)) != user or not isinstance(url, str):
@@ -97,7 +97,7 @@ def cloud_configuration(environment):
                 or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\.workspaces\.editorlm\.com", parsed_editor.hostname or "")):
             raise ValueError("cloud_editors_invalid")
     keys = json.loads(environment.get("EDITORLM_CLOUD_BRIDGE_KEY_HASHES", "{}"))
-    if (not isinstance(keys, dict) or len(keys) > 20
+    if (not isinstance(keys, dict) or len(keys) > 50
             or any(user not in editors or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
                    for user, digest in keys.items()) or len(set(keys.values())) != len(keys)):
         raise ValueError("cloud_bridge_keys_invalid")
@@ -186,10 +186,13 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             values = request.query_params.getlist("connection_retry")
             attempt = int(values[0]) if len(values) == 1 and values[0] in {"0", "1", "2", "3"} else (0 if not values else 3)
             target = "/cloud" if request.url.path == "/cloud" else "/cloud/workspaces"
+            owner_values = request.query_params.getlist('owner')
+            retry_query = [('connection_retry', str(attempt + 1)), *[('owner', v) for v in owner_values]]
+            manual_target = target + ('?' + urlencode([('owner', v) for v in owner_values]) if owner_values else '')
             if attempt < 3:
                 response = page("Connecting to EditorLM", "The connection is taking longer than expected. We will retry automatically.",
-                    form='<p><a class="button" href="' + target + '">Retry now</a></p><p><a href="/sign-in">Use another account</a></p>')
-                response.headers["Refresh"] = "5; url=" + target + "?connection_retry=" + str(attempt + 1)
+                    form='<p><a class="button" href="' + html.escape(manual_target, quote=True) + '">Retry now</a></p><p><a href="/sign-in">Use another account</a></p>')
+                response.headers["Refresh"] = "5; url=" + target + "?" + urlencode(retry_query)
                 return response
         if isinstance(error, (BrowserFault, AccountFault)) and error.code == "request_not_allowed":
             return page("Cloud access unavailable", "Cloud access is not enabled for this account.",
@@ -241,11 +244,17 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
     def open_editor(request: Request):
         try:
             context = context_for(request)
+            owners = request.query_params.getlist('owner')
+            if owners and (len(owners) != 1 or owners[0] != context.user_id):
+                return page("Choose the account for this editor", "This editor belongs to a different account. Sign in with its account to continue.",
+                            form='<a class="button" href="/sign-in">Use another account</a>', status=403)
             url = configuration.editors.get(context.user_id)
+            waiting_for_capacity = False
             if configuration.automatic_workspaces:
                 workspace = prepare_workspace(context.access_token, context.user_id)
                 configuration.bridge_keys[context.user_id] = workspace["bridgeKeyHash"]
                 url = workspace.get("url") if workspace["status"] == "ready" else None
+                waiting_for_capacity = workspace.get('reason') == 'capacity'
                 if url:
                     configuration.editors[context.user_id] = url
             if url:
@@ -258,9 +267,11 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             # exists or expose another account's editor while it is being prepared.
             he = getattr(context, "locale", "en") == "he"
             title = ("מכינים את העורך שלך" if he else "Preparing your editor") if configuration.automatic_workspaces else ("EditorLM עדיין אינו מוכן" if he else "EditorLM is not ready yet")
-            response = page(title,
-                            "העורך ייפתח אוטומטית לאחר השלמת ההכנה." if he else
-                            "Your editor will open automatically once setup is complete.", locale="he" if he else "en",
+            message = ("כל הסביבות הפעילות בשימוש כרגע. העורך שלך ייפתח אוטומטית כשיתפנה מקום." if he else
+                       "All active environments are currently in use. Your editor will open automatically when capacity becomes available.") if waiting_for_capacity else (
+                       "העורך ייפתח אוטומטית לאחר השלמת ההכנה." if he else
+                       "Your editor will open automatically once setup is complete.")
+            response = page(title, message, locale="he" if he else "en",
                             form='<p><bdi>' + html.escape(context.email) + '</bdi></p><p><a href="/sign-in">' +
                             ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
             response.headers["Refresh"] = "15"

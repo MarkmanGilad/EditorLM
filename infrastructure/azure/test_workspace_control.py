@@ -113,9 +113,15 @@ class StateTests(unittest.TestCase):
     def test_ready_record_is_bound_to_verified_subject_and_never_exposes_raw_key(self):
         with tempfile.TemporaryDirectory() as directory:
             verifier = Mock(); verifier.identity.return_value = (USER, EMAIL)
-            control = Control(configuration(), directory, verifier=verifier, azure=Mock(), coder=Mock())
+            azure, coder = Mock(), Mock()
+            azure.power.return_value = 'running'
+            coder.call.side_effect = [{'id': OTHER, 'name': 'my-workspace', 'owner_id': OTHER, 'latest_build': {'id': OTHER}},
+                {'id': OTHER, 'email': EMAIL, 'status': 'active', 'login_type': 'oidc'},
+                [{'agents': [{'status': 'connected', 'apps': [{'slug': 'editorlm', 'health': 'healthy'}]}]}]]
+            control = Control(configuration(), directory, verifier=verifier, azure=azure, coder=coder)
             control.save({'userId': USER, 'email': EMAIL, 'status': 'ready', 'key': TOKEN,
-                          'bridgeKeyHash': 'a' * 64, 'checkedAt': 10**12,
+                          'bridgeKeyHash': 'a' * 64, 'checkedAt': 10**12, 'workspaceId': OTHER,
+                          'vmName': 'editorlm-ws-77000000', 'computeOwnerId': USER,
                           'url': 'https://editorlm--my-workspace--owner.workspaces.editorlm.com/'})
             response = control.prepare(TOKEN)
             self.assertNotIn('key', response)
@@ -191,6 +197,38 @@ class HttpBoundaryTests(unittest.TestCase):
         self.assertTrue(handler.close_connection)
         self.assertIn('disconnected', output.getvalue())
         self.assertNotIn(TOKEN, output.getvalue())
+
+    def test_idle_callback_is_nonce_only_and_cannot_choose_a_vm(self):
+        control=Mock();control.lifecycle_manager.confirm.return_value={'decision':'cancel'}
+        server=Server(('127.0.0.1',0),control)
+        worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
+        client=requests.Session();client.trust_env=False
+        url='http://127.0.0.1:'+str(server.server_port)+'/api/editorlm/workspace/idle-ready'
+        try:
+            for headers,body in [({'Origin':'https://app.editorlm.com'},{'state':'held'}),({}, {'state':'held','vm':'another'}),({}, {'state':[]} )]:
+                response=client.post(url,headers={'Authorization':'Bearer '+TOKEN,**headers},json=body,timeout=5)
+                self.assertIn(response.status_code,(400,403))
+            control.lifecycle_manager.confirm.assert_not_called()
+            r=client.post(url,headers={'Authorization':'Bearer '+TOKEN},json={'state':'busy'},timeout=5)
+            self.assertEqual(r.json(),{'decision':'cancel'})
+            control.lifecycle_manager.confirm.assert_called_once_with(TOKEN,'busy')
+            control.prepare.assert_not_called()
+        finally:server.shutdown();server.server_close();client.close();worker.join()
+
+    def test_root_wake_gate_is_read_only_and_never_returns_credentials(self):
+        control=Mock();control.records.return_value=[{'userId':USER,'status':'pending','url':'https://owner.workspaces.editorlm.com/'}]
+        server=Server(('127.0.0.1',0),control)
+        worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
+        client=requests.Session();client.trust_env=False
+        url='http://127.0.0.1:'+str(server.server_port)+'/internal/editor-state'
+        try:
+            r=client.get(url,headers={'X-EditorLM-Host':'owner.workspaces.editorlm.com'},timeout=5)
+            self.assertEqual(r.status_code,401);self.assertEqual(r.headers['X-EditorLM-Owner'],USER)
+            self.assertEqual(r.content,b'');control.prepare.assert_not_called()
+            control.records.return_value[0]['status']='ready';control.ready.return_value=True
+            self.assertEqual(client.get(url,headers={'X-EditorLM-Host':'owner.workspaces.editorlm.com'},timeout=5).status_code,200)
+            self.assertEqual(client.get(url,headers={'Origin':'https://app.editorlm.com'},timeout=5).status_code,403)
+        finally:server.shutdown();server.server_close();client.close();worker.join()
 
     def test_rejects_browser_origin_owner_override_and_missing_auth_before_side_effects(self):
         control = Mock()

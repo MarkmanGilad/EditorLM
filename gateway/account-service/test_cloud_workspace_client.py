@@ -33,6 +33,13 @@ class WorkspaceClientTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(AccountFault):
                 checked_workspace({**ready(), **change}, USER)
 
+    def test_capacity_response_is_bounded_and_never_contains_a_url(self):
+        pending = {key: value for key, value in ready().items() if key != 'url'}
+        pending.update(status='pending', reason='capacity')
+        self.assertEqual(checked_workspace(pending, USER), pending)
+        for change in [{'url': ready()['url']}, {'reason': 'anything'}, {'status': 'ready'}]:
+            with self.assertRaises(AccountFault): checked_workspace({**pending, **change}, USER)
+
     def test_verified_response_after_twenty_seconds_is_not_cut_off_at_fifteen(self):
         def slow_verification(request):
             # Model a 20-second identity/billing check without sleeping in tests.
@@ -89,6 +96,35 @@ class AutomaticWorkspaceTests(unittest.TestCase):
         self.assertIn('src="/assets/cloud-navigation.js"', response.text)
         self.assertIn('editorlm--my-workspace--owner.workspaces.editorlm.com', response.text)
         self.assertNotIn('private-token', response.text)
+
+    def test_bookmarked_editor_requires_its_account_before_any_wake(self):
+        with patch('cloud_access.prepare_workspace', return_value=ready()) as prepare:
+            response = self.client.get('/cloud/open?owner=another-account')
+            self.assertEqual(response.status_code, 403)
+            prepare.assert_not_called()
+            response = self.client.get('/cloud/open?owner=' + USER + '&owner=' + USER)
+            self.assertEqual(response.status_code, 403)
+            prepare.assert_not_called()
+            self.assertEqual(self.client.get('/cloud/open?owner=' + USER).status_code, 200)
+            prepare.assert_called_once()
+
+    def test_temporary_retry_retains_the_bookmarked_owner_restriction(self):
+        with patch('cloud_access.prepare_workspace', side_effect=AccountFault()):
+            response=self.client.get('/cloud/open?owner='+USER)
+        self.assertIn('owner='+USER,response.headers['Refresh'])
+        with patch('cloud_access.prepare_workspace') as prepare:
+            response=self.client.get('/cloud/workspaces?connection_retry=1&owner=another-account')
+        self.assertEqual(response.status_code,403);prepare.assert_not_called()
+
+    def test_capacity_wait_keeps_polling_without_an_editor_redirect(self):
+        pending = {key: value for key, value in ready().items() if key != 'url'}
+        pending.update(status='pending', reason='capacity')
+        with patch('cloud_access.prepare_workspace', return_value=pending):
+            response = self.client.get('/cloud/open')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers['Refresh'], '15')
+        self.assertIn('capacity becomes available', response.text)
+        self.assertNotIn('editorlm--', response.text)
 
     def test_unauthorized_account_never_calls_provisioner(self):
         self.status = 'suspended'

@@ -32,7 +32,7 @@ def template():
                 }}],
             }),
             resource('Compute/virtualMachines', name, {
-                'hardwareProfile': {'vmSize': 'Standard_D2as_v5'},
+                'hardwareProfile': {'vmSize': 'Standard_D4as_v5'},
                 'storageProfile': {
                     'imageReference': {'id': "[parameters('imageVersionId')]"},
                     'osDisk': {'name': "[concat(parameters('workspaceName'), '-os')]", 'createOption': 'FromImage',

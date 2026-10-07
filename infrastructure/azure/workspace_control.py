@@ -48,7 +48,7 @@ def checked_uuid(value):
 
 def checked_configuration(value):
     if (not isinstance(value, dict) or not isinstance(value.get('allowedEmails'), list)
-            or not 1 <= len(value['allowedEmails']) <= 20
+            or not 1 <= len(value['allowedEmails']) <= 50
             or not all(isinstance(email, str) and re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+', email) for email in value['allowedEmails'])):
         raise ValueError('workspace_configuration_invalid')
     if not re.fullmatch(r'sb_publishable_[A-Za-z0-9_-]+', value.get('publishableKey', '')):
@@ -56,6 +56,8 @@ def checked_configuration(value):
     image = SCOPE + '/providers/Microsoft.Compute/galleries/editorlmGallery/images/editorlmWorkspace/versions/'
     if not isinstance(value.get('imageVersionId'), str) or not value['imageVersionId'].startswith(image) or not re.fullmatch(r'\d+\.\d+\.\d+', value['imageVersionId'][len(image):]):
         raise ValueError('workspace_image_invalid')
+    if 'idleEnabled' in value and type(value['idleEnabled']) is not bool:
+        raise ValueError('workspace_configuration_invalid')
     if not value.get('sshPublicKey', '').startswith('ssh-') or not re.fullmatch(r'[a-f0-9]{64}', value.get('overlayHash', '')):
         raise ValueError('workspace_configuration_invalid')
     if len(set(email.casefold() for email in value['allowedEmails'])) != len(value['allowedEmails']):
@@ -168,10 +170,51 @@ class Azure:
             time.sleep(10)
         raise Fault('azure_deployment_pending')
 
-    def start(self, record):
+    def owned_vm(self, record):
         status, _, vm = self.vm(record['vmName'])
-        if status != 200 or vm.get('tags', {}).get('workspaceId') != record['workspaceId']:
+        if (status != 200 or vm.get('tags', {}).get('workspaceId') != record['workspaceId']
+                or vm.get('tags', {}).get('ownerId') != record.get('computeOwnerId', record['userId']) or vm.get('identity')):
             raise Fault('workspace_owner_mismatch')
+        return vm
+
+    def power(self, record):
+        vm = self.owned_vm(record)
+        states = [item.get('code') for item in vm.get('properties', {}).get('instanceView', {}).get('statuses', [])
+                  if str(item.get('code', '')).startswith('PowerState/')]
+        if len(states) != 1:
+            raise Fault('workspace_power_unavailable')
+        return states[0].split('/')[1]
+
+    def deallocate(self, record):
+        # This is a power operation, never a disk/VM deletion or Coder build stop.
+        self.owned_vm(record)
+        path = SCOPE + '/providers/Microsoft.Compute/virtualMachines/' + record['vmName'] + '/deallocate?api-version=2024-03-01'
+        if self.call('POST', path)[0] not in (200, 202):
+            raise Fault('workspace_stop_failed')
+        for _ in range(90):
+            if self.power(record) == 'deallocated':
+                return
+            time.sleep(5)
+        raise Fault('workspace_stop_pending')
+
+    def resize_sleeping(self, record):
+        if self.power(record) != 'deallocated':
+            raise Fault('workspace_resize_requires_sleep')
+        vm = self.owned_vm(record)
+        if vm['properties']['hardwareProfile']['vmSize'] == 'Standard_D4as_v5':
+            return
+        path = SCOPE + '/providers/Microsoft.Compute/virtualMachines/' + record['vmName'] + '?api-version=2024-03-01'
+        if self.call('PATCH', path, {'properties': {'hardwareProfile': {'vmSize': 'Standard_D4as_v5'}}})[0] not in (200, 202):
+            raise Fault('workspace_resize_failed')
+        for _ in range(60):
+            vm = self.owned_vm(record)
+            if vm['properties']['hardwareProfile']['vmSize'] == 'Standard_D4as_v5' and vm['properties'].get('provisioningState') == 'Succeeded':
+                return
+            time.sleep(5)
+        raise Fault('workspace_resize_pending')
+
+    def start(self, record):
+        vm = self.owned_vm(record)
         powers = [item.get('code', '') for item in vm.get('properties', {}).get('instanceView', {}).get('statuses', [])]
         if 'PowerState/running' in powers:
             return
@@ -303,6 +346,9 @@ class Control:
         self.download_root = self.root / 'downloads'
         self.download_root.mkdir(mode=0o700, exist_ok=True)
         self.executor = ThreadPoolExecutor(max_workers=2)
+        self.active_limit = 20
+        from workspace_lifecycle import Lifecycle
+        self.lifecycle_manager = Lifecycle(self, Fault)
 
     def read(self, user_id):
         path = self.root / (checked_uuid(user_id) + '.json')
@@ -329,19 +375,103 @@ class Control:
             if record is not None and (record.get('userId') != user_id or record.get('email') != email):
                 raise Fault('workspace_owner_mismatch', 403)
             if record is None:
-                if len(list(self.root.glob('*.json'))) >= 20:
+                if len(list(self.root.glob('*.json'))) >= 50:
                     raise Fault('workspace_capacity_reached', 409)
                 record = {'userId': user_id, 'email': email, 'status': 'pending', 'key': secrets.token_urlsafe(32)}
                 record['bridgeKeyHash'] = hashlib.sha256(record['key'].encode('ascii')).hexdigest()
                 self.save(record)
-            if not self.jobs.get(user_id) or self.jobs[user_id].done():
+            record['requestedAt'] = time.time()
+            if record.get('lifecycle') == 'holding':
+                record.update(lifecycle='active', idleTicketCancelled=True, status='pending')
+            if record.get('lifecycle') == 'stopping':
+                record['wakeRequested'] = True
+                record['status'] = 'pending'
+            elif record.get('status') == 'ready':
+                # Never redirect to a stale URL while the machine is asleep or
+                # its editor is still starting. All ownership checks remain live.
+                if not self.ready(record):
+                    record['status'] = 'pending'
+            self.save(record)
+            if record.get('lifecycle') != 'stopping' and (not self.jobs.get(user_id) or self.jobs[user_id].done()):
                 if record.get('status') != 'ready' or time.time() - record.get('checkedAt', 0) > 60:
-                    self.jobs[user_id] = self.executor.submit(self.provision, user_id, email, token)
+                    if self.reserve(record):
+                        record.pop('capacityWaiting', None)
+                        self.save(record)
+                        self.jobs[user_id] = self.executor.submit(self.provision, user_id, email, token)
+                    else:
+                        record['capacityWaiting'] = True
+                        self.save(record)
             # A ready environment is still owner-bound; health is checked each minute.
             result = {'schemaVersion': 1, 'userId': user_id, 'status': record['status'], 'bridgeKeyHash': record['bridgeKeyHash']}
             if record['status'] == 'ready':
                 result['url'] = record['url']
+            elif record.get('capacityWaiting'):
+                result['reason'] = 'capacity'
             return result
+
+    def records(self):
+        result = []
+        for path in self.root.glob('*.json'):
+            value = self.read(path.stem)
+            if not value or value.get('userId') != path.stem:
+                raise Fault('workspace_storage_invalid')
+            result.append(value)
+        return result
+
+    def reserve(self, record):
+        # Hold a slot before any background start/create; unknown old machine
+        # state counts as reserved until positively confirmed deallocated.
+        reserved = record.get('computeReserved', bool(record.get('vmName')))
+        if not reserved:
+            occupied = sum(bool(item.get('computeReserved', bool(item.get('vmName')))) for item in self.records())
+            if occupied >= self.active_limit:
+                return False
+            record['computeReserved'] = True
+            self.save(record)
+        record['lifecycle'] = 'starting'
+        self.save(record)
+        return True
+
+    def verified_workspace(self, record):
+        current = self.coder.call('GET', '/workspaces/' + checked_uuid(record['workspaceId']))
+        if current.get('id') != record['workspaceId'] or current.get('name') != 'my-workspace':
+            raise Fault('workspace_owner_mismatch', 403)
+        owner_id = checked_uuid(current['owner_id'])
+        owner = self.coder.call('GET', '/users/' + owner_id)
+        if (owner.get('id') != owner_id or owner.get('email', '').casefold() != record['email']
+                or owner.get('status') != 'active' or owner.get('login_type') != 'oidc'
+                or any(role.get('name') in {'owner', 'user-admin', 'template-admin'} for role in owner.get('roles', []))):
+            raise Fault('workspace_owner_mismatch', 403)
+        if not record.get('computeOwnerId'):
+            # Operator-created and service-created machines use different verified
+            # identity domains. Bind the actual tag only after verifying both.
+            status, _, vm = self.azure.vm(record['vmName'])
+            tag = vm.get('tags', {}).get('ownerId') if isinstance(vm, dict) else None
+            if (status != 200 or vm.get('tags', {}).get('workspaceId') != record['workspaceId']
+                    or tag not in {record['userId'], owner_id} or vm.get('identity')):
+                raise Fault('workspace_owner_mismatch', 403)
+            with self.lock:
+                saved = self.read(record['userId'])
+                if saved.get('workspaceId') != record['workspaceId'] or saved.get('email') != record['email']:
+                    raise Fault('workspace_owner_mismatch', 403)
+                if saved.get('computeOwnerId') not in {None, tag}:
+                    raise Fault('workspace_owner_mismatch', 403)
+                saved['computeOwnerId'] = tag
+                self.save(saved)
+                record['computeOwnerId'] = tag
+        self.azure.owned_vm(record)
+        return current
+
+    def ready(self, record):
+        if record.get('lifecycle') in {'holding', 'stopping', 'sleeping'}:
+            return False
+        current = self.verified_workspace(record)
+        if self.azure.power(record) != 'running':
+            return False
+        resources = self.coder.call('GET', '/workspacebuilds/' + checked_uuid(current['latest_build']['id']) + '/resources')
+        agents = [agent for resource in resources for agent in (resource.get('agents') or [])]
+        return any(agent.get('status') == 'connected' and any(app.get('slug') == 'editorlm' and app.get('health') == 'healthy'
+                   for app in agent.get('apps', [])) for agent in agents)
 
     def issue_download(self, user_id):
         with self.lock:
@@ -394,6 +524,7 @@ class Control:
             with self.lock:
                 self.save(record)
             if not record.get('bootstrapped'):
+                record['computeOwnerId'] = user_id
                 self.azure.deploy(record, self.configuration)
                 self.azure.start(record)
                 assets = Path(self.configuration['assets'])
@@ -406,18 +537,22 @@ class Control:
                 with self.lock:
                     self.save(record)
             else:
+                self.verified_workspace(record)
+                if self.azure.power(record) == 'deallocated':
+                    self.azure.resize_sleeping(record)
                 self.azure.start(record)
             for _ in range(90):
                 current = self.coder.call('GET', '/workspaces/' + workspace_id)
                 resources = self.coder.call('GET', '/workspacebuilds/' + checked_uuid(current['latest_build']['id']) + '/resources')
                 agents = [agent for resource in resources for agent in (resource.get('agents') or [])]
-                if any(agent.get('status') == 'connected' for agent in agents):
+                if any(agent.get('status') == 'connected' and any(app.get('slug') == 'editorlm' and app.get('health') == 'healthy' for app in agent.get('apps', [])) for agent in agents):
                     break
                 time.sleep(2)
             else:
                 raise Fault('workspace_agent_pending')
-            record.update(status='ready', checkedAt=time.time())
             with self.lock:
+                record = self.read(user_id)
+                record.update(status='ready', lifecycle='active', computeReserved=True, checkedAt=time.time())
                 self.save(record)
             print('Workspace preparation ready.', flush=True)
         except Exception as error:
@@ -459,16 +594,23 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.began = time.monotonic()
         try:
-            if self.path != '/api/editorlm/workspace' or self.headers.get('Origin') is not None or self.headers.get('Transfer-Encoding') is not None:
+            if self.path not in {'/api/editorlm/workspace', '/api/editorlm/workspace/idle-ready'} or self.headers.get('Origin') is not None or self.headers.get('Transfer-Encoding') is not None:
                 raise Fault('request_not_allowed', 403)
             length = self.headers.get('Content-Length', '')
             if not length.isdigit() or not 1 <= int(length) <= 4096 or self.headers.get('Content-Type') != 'application/json':
                 raise Fault('request_invalid', 400)
             body = json.loads(self.rfile.read(int(length)))
             authorization = self.headers.get('Authorization', '')
-            if body != {} or not authorization.startswith('Bearer '):
+            if not authorization.startswith('Bearer '):
                 raise Fault('request_invalid', 400)
-            self.reply(200, self.server.control.prepare(authorization[7:]))
+            if self.path == '/api/editorlm/workspace/idle-ready':
+                if not isinstance(body, dict) or set(body) != {'state'} or not isinstance(body['state'], str) or body['state'] not in {'held', 'busy', 'unknown'}:
+                    raise Fault('request_invalid', 400)
+                self.reply(200, self.server.control.lifecycle_manager.confirm(authorization[7:], body['state']))
+            else:
+                if body != {}:
+                    raise Fault('request_invalid', 400)
+                self.reply(200, self.server.control.prepare(authorization[7:]))
         except Fault as error:
             print('Workspace request rejected: ' + error.code, flush=True)
             self.reply(error.status, {'error': error.code})
@@ -478,6 +620,27 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503, {'error': 'workspace_service_unavailable'})
 
     def do_GET(self):
+        if self.path == '/internal/editor-state':
+            if self.client_address[0] != '127.0.0.1' or self.headers.get('Origin') is not None:
+                self.reply(403, {'error': 'request_not_allowed'})
+                return
+            host = self.headers.get('X-EditorLM-Host', '')
+            try:
+                records = [r for r in self.server.control.records() if urlsplit(r.get('url', '')).hostname == host]
+                if len(records) != 1:
+                    self.reply(200, {})  # Native Coder still decides access to unknown apps.
+                    return
+                record = records[0]
+                ready = record.get('status') == 'ready' and self.server.control.ready(record)
+                self.send_response(200 if ready else 401)
+                self.send_header('X-EditorLM-Owner', checked_uuid(record['userId']))
+                self.send_header('Content-Length', '0')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Connection', 'close')
+                self.end_headers(); self.close_connection = True
+            except Exception:
+                self.reply(503, {'error': 'workspace_service_unavailable'})
+            return
         if self.path != '/api/editorlm/workspace/assets':
             self.reply(404, {'error': 'not_found'})
             return
@@ -526,4 +689,5 @@ if __name__ == '__main__':
     os.umask(0o077)
     configuration = json.loads(Path('/etc/editorlm-control/controller.json').read_text())
     control = Control(configuration, '/srv/editorlm/control-workspaces')
+    control.lifecycle_manager.start()
     Server(('127.0.0.1', 3901), control).serve_forever()

@@ -107,7 +107,7 @@ class CloudAccessTests(unittest.TestCase):
         environment = {'EDITORLM_CLOUD_ENABLED': 'true', 'EDITORLM_CLOUD_CODER_ORIGIN': CONFIG.origin,
                        'EDITORLM_CLOUD_OAUTH_CLIENT_ID': CLIENT, 'EDITORLM_CLOUD_ALLOWED_EMAILS': '["approved@example.invalid"]'}
         self.assertEqual(cloud_configuration(environment).emails, frozenset({'approved@example.invalid'}))
-        for values in [[], ['@example.invalid'], ['approved@example.invalid', 'APPROVED@example.invalid'], [' bad@example.invalid'], [str(i)+'@example.invalid' for i in range(21)]]:
+        for values in [[], ['@example.invalid'], ['approved@example.invalid', 'APPROVED@example.invalid'], [' bad@example.invalid'], [str(i)+'@example.invalid' for i in range(51)]]:
             with self.assertRaises(ValueError):
                 cloud_configuration(dict(environment, EDITORLM_CLOUD_ALLOWED_EMAILS=json.dumps(values)))
 
@@ -303,7 +303,7 @@ class CloudAccessTests(unittest.TestCase):
         environment = {"EDITORLM_CLOUD_ENABLED": "true", "EDITORLM_CLOUD_CODER_ORIGIN": CONFIG.origin,
                        "EDITORLM_CLOUD_OAUTH_CLIENT_ID": CLIENT, "EDITORLM_CLOUD_PILOT_USER_IDS": json.dumps([USER]), "EDITORLM_CLOUD_USER_EDITORS": json.dumps(CONFIG.editors)}
         self.assertEqual(cloud_configuration(environment), CONFIG)
-        for values in [[], [USER, USER], [str(__import__('uuid').uuid4()) for _ in range(21)]]:
+        for values in [[], [USER, USER], [str(__import__('uuid').uuid4()) for _ in range(51)]]:
             with self.assertRaises(ValueError):
                 cloud_configuration(dict(environment, EDITORLM_CLOUD_PILOT_USER_IDS=json.dumps(values)))
 
