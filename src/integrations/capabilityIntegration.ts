@@ -43,7 +43,7 @@ import { homedir } from "node:os";
 import { accessTokenSubject } from "../gateway/accountIdentity.js";
 import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../capabilities/setupDefaults.js";
 import { readPartialSetup } from "../capabilities/partialSetup.js";
-import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, canReviewPendingSetup, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
+import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, canReviewPendingSetup, preProjectSetupRevision, preProjectDraftFromSelection, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
 import { installationStep, installationFailureMessage } from "../shared/installationDiagnostics.js";
 
 const services = new Map<string, CapabilityService>();
@@ -297,6 +297,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let busy = false;
   let locale = getInterfaceLocale();
   let firstRefresh = true;
+  let draftWrites: Promise<void> = Promise.resolve();
   let operationStartedHere = false;
   let observation = 0;
   let setupService: CapabilityService | undefined;
@@ -368,14 +369,14 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       const subject = accessTokenSubject(await account.getActiveAccessToken());
       const storedDraft = readPendingCapabilitySetup(context.globalState.get(pendingSetupKey), subject);
       const draft = storedDraft && pendingSetupMatchesProject(storedDraft, project) ? storedDraft : undefined;
-      if (firstRefresh && project && draft) { locale = draft.locale; setInterfaceLocale(locale); }
+      if (firstRefresh && draft) { locale = draft.locale; setInterfaceLocale(locale); }
       firstRefresh = false;
       panel.title = locale === "he" ? "EditorLM · הגדרה" : "EditorLM · Setup";
       if (!project) {
         if (reloadCatalog) catalog = await (await capabilityGateway(context, account, subject)).catalog();
         if (!catalog.some(release => release.category === "provider")) throw new CapabilityContractError(process.platform === "linux" ? "capability_platform_unavailable" : "capability_catalog_unavailable");
         defaults = { ids: draft?.ids ?? initialProviderIds(), conversation: draft?.conversation, artifact: draft?.artifact,
-          maintenance: false, revision: createHash("sha256").update(`pre-project:${subject}`).digest("hex"), preProject: true };
+          maintenance: false, revision: preProjectSetupRevision(subject), preProject: true };
       } else {
         const service = await capabilityService(context, account, project, registry);
         if (operationId && (!operationInspected || !reviewAttempted)) {
@@ -425,7 +426,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   }
   async function beginSetup(selection: { ids: string[]; hosts: string[]; conversation: string; artifact: string; revision?: string }, resumeId?: string, savedDraft?: PendingCapabilitySetup) {
     if (!project) throw new Error("capability_local_folder_required");
-    if (!Array.isArray(selection.hosts) || !selection.hosts.length || selection.hosts.some((id: unknown) => !agentHostIds.some(host => agentHosts[host].providerId === id))) throw new Error("capability_provider_required");
+    if (!Array.isArray(selection.hosts) || selection.hosts.some((id: unknown) => !agentHostIds.some(host => agentHosts[host].providerId === id))) throw new Error("capability_provider_required");
     const hosts: AgentHost[] = [...new Set<string>(selection.hosts)].map(id => hostFromProviderId(id, "capability_provider_required"));
     if (!Array.isArray(selection.ids) || !selection.ids.every((id: unknown) => typeof id === "string" && catalog.some(release => release.id === id))) throw new Error("capability_request_invalid");
     busy = true;
@@ -439,7 +440,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       }
       if (firstRun && !savedDraft && !resumeId) {
         await context.globalState.update(pendingSetupKey, createPendingCapabilitySetup({ accountSubject: approvedSubject, locale,
-          ids: selection.ids, hosts, conversation: selection.conversation, artifact: selection.artifact, targetProject: project }));
+          ids: [...new Set(["editorlm.core", ...selection.ids])], hosts, conversation: selection.conversation, artifact: selection.artifact, targetProject: project }));
       }
       if (settingsRevision && !resumeId) {
         const current = await readCapabilitySetupDefaults(project, approvedSubject);
@@ -501,6 +502,23 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   });
   panel.webview.onDidReceiveMessage(async message => {
     try {
+      if (message.action === "saveDraft") {
+        if (project || busy || confirmation) return;
+        const write = draftWrites.then(async () => {
+          const subject = accessTokenSubject(await account.getActiveAccessToken());
+          const draft = preProjectDraftFromSelection(message, subject, catalog);
+          await context.globalState.update(pendingSetupKey, draft);
+          if (!disposed && locale !== draft.locale) {
+            setInterfaceLocale(draft.locale);
+            await refresh(draft.locale, false);
+          }
+        });
+        draftWrites = write.catch(() => {});
+        await write;
+        return;
+      }
+      // A folder handoff must not be overwritten by an earlier checkbox write.
+      await draftWrites;
       if (message.action === "dismiss") {
         panel.dispose(); // Same as closing the tab; not installation completion.
         await revealEditorLmSidebar();
@@ -573,13 +591,13 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         busy = true;
         try {
         if (project || !chooseProject) throw new Error("capability_local_folder_required");
-        if (!Array.isArray(message.hosts) || !message.hosts.length || message.hosts.some((id: unknown) => !agentHostIds.some(host => agentHosts[host].providerId === id))) throw new Error("capability_provider_required");
+        if (!Array.isArray(message.hosts) || message.hosts.some((id: unknown) => !agentHostIds.some(host => agentHosts[host].providerId === id))) throw new Error("capability_provider_required");
         if (!Array.isArray(message.ids) || !message.ids.every((id: unknown) => typeof id === "string" && catalog.some(release => release.id === id))) throw new Error("capability_request_invalid");
         if (!message.hosts.every((id: string) => message.ids.includes(id))) throw new Error("capability_provider_required");
         const subject = accessTokenSubject(await account.getActiveAccessToken());
         const hosts: AgentHost[] = [...new Set<string>(message.hosts)].map(id => hostFromProviderId(id, "capability_provider_required"));
         const draft: PendingCapabilitySetup = createPendingCapabilitySetup({ accountSubject: subject, locale,
-          ids: [...new Set<string>(message.ids)], hosts, conversation: message.conversation, artifact: message.artifact });
+          ids: [...new Set<string>(["editorlm.core", ...message.ids])], hosts, conversation: message.conversation, artifact: message.artifact });
         if (disposed) return;
         if (!await chooseProject(async targetProject => {
           if (disposed || accessTokenSubject(await account.getActiveAccessToken()) !== subject) throw Error("capability_account_changed");

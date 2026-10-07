@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { agentHosts, agentHostIds, isAgentHostList, hostAvailableOnPlatform } from "../core/agentHosts.js";
 import { projectLanguage } from "../core/languages.js";
 import { isCapabilityId, requireContract, type CapabilityRelease } from "./contracts.js";
@@ -22,7 +23,7 @@ export function createPendingCapabilitySetup(input: Omit<PendingCapabilitySetup,
   requireContract(typeof input.accountSubject === "string" && input.accountSubject.length > 0 && input.accountSubject.length <= 500, "capability_account_unavailable");
   requireContract(input.locale === "en" || input.locale === "he", "capability_request_invalid");
   requireContract(Array.isArray(input.ids) && input.ids.length > 0 && input.ids.length <= 100 && input.ids.every(isCapabilityId), "capability_request_invalid");
-  requireContract(isAgentHostList(input.hosts, { allowEmpty: false, duplicates: "reject", maxLength: agentHostIds.length }), "capability_provider_required");
+  requireContract(isAgentHostList(input.hosts, { allowEmpty: true, duplicates: "reject", maxLength: agentHostIds.length }), "capability_provider_required");
   requireContract(input.hosts.every(host => input.ids.includes(agentHosts[host].providerId)), "capability_provider_required");
   requireContract(Number.isFinite(now) && now >= 0, "capability_request_invalid");
   requireContract(input.targetProject === undefined || typeof input.targetProject === "string" && isAbsolute(input.targetProject), "capability_request_invalid");
@@ -53,4 +54,24 @@ export function canReviewPendingSetup(draft: PendingCapabilitySetup | undefined,
   requireContract(draft.ids.every(id => catalog.some(release => release.id === id))
     && draft.hosts.every(host => hostAvailableOnPlatform(host, platform)), "capability_setup_selection_unavailable");
   return true;
+}
+
+/** Save editing choices, not approval: no target means no automatic setup review. */
+export function preProjectSetupRevision(subject: string): string {
+  return createHash("sha256").update(`pre-project:${subject}`).digest("hex");
+}
+
+export function preProjectDraftFromSelection(selection: { revision?: unknown; ids?: unknown; hosts?: unknown;
+  locale?: unknown; conversation?: unknown; artifact?: unknown }, subject: string, catalog: CapabilityRelease[]): PendingCapabilitySetup {
+  requireContract(selection.revision === preProjectSetupRevision(subject), "capability_account_changed");
+  requireContract(Array.isArray(selection.ids) && selection.ids.every(id => typeof id === "string" && catalog.some(release => release.id === id)), "capability_request_invalid");
+  requireContract(Array.isArray(selection.hosts) && selection.hosts.every(id => agentHostIds.some(host => agentHosts[host].providerId === id)), "capability_provider_required");
+  const ids = selection.ids as string[];
+  const providers = selection.hosts as string[];
+  requireContract(agentHostIds.every(host => ids.includes(agentHosts[host].providerId) === providers.includes(agentHosts[host].providerId)), "capability_provider_required");
+  requireContract(selection.locale === "en" || selection.locale === "he", "capability_request_invalid");
+  requireContract(typeof selection.conversation === "string" && typeof selection.artifact === "string", "capability_request_invalid");
+  return createPendingCapabilitySetup({ accountSubject: subject, locale: selection.locale,
+    ids: ["editorlm.core", ...ids], hosts: agentHostIds.filter(host => providers.includes(agentHosts[host].providerId)),
+    conversation: selection.conversation, artifact: selection.artifact });
 }

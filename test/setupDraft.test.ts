@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, canReviewPendingSetup } from "../src/capabilities/setupDraft.js";
+import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, canReviewPendingSetup, preProjectSetupRevision, preProjectDraftFromSelection } from "../src/capabilities/setupDraft.js";
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 import { resolve } from "node:path";
+
+test("a core-only setup preserves an empty agent selection across folder handoff", () => {
+  const project = resolve("core-only-folder");
+  const draft = createPendingCapabilitySetup({ accountSubject: "account-1", locale: "en", targetProject: project,
+    ids: ["editorlm.core"], hosts: [], conversation: "English", artifact: "Hebrew" }, 1_000);
+  const restored = readPendingCapabilitySetup(JSON.parse(JSON.stringify(draft)), "account-1", 2_000)!;
+  assert.deepEqual(restored.hosts, []);
+  assert.equal(canReviewPendingSetup(restored, project, true, [{ id: "editorlm.core" }] as CapabilityRelease[]), true);
+});
 
 test("pre-project capability choices are account-bound, validated and expire", () => {
   const draft = createPendingCapabilitySetup({ accountSubject: "account-1", locale: "he",
@@ -41,5 +50,26 @@ test("automatic review requires an explicit target, first-run state and availabl
   assert.equal(canReviewPendingSetup(draft, project, false, catalog), false);
   assert.throws(() => canReviewPendingSetup(draft, project, true, []), /capability_setup_selection_unavailable/);
   assert.equal(canReviewPendingSetup(draft, project, true, catalog, "darwin"), true);
-  assert.throws(() => canReviewPendingSetup(draft, project, true, catalog, "linux"), /capability_setup_selection_unavailable/);
+  assert.equal(canReviewPendingSetup(draft, project, true, catalog, "linux"), true);
+});
+
+
+test("editing first-run choices persists all hosts without granting setup approval", () => {
+  const ids = ["provider.codex", "provider.claude-code", "provider.github-copilot"];
+  const catalog = ids.map(id => ({ id })) as CapabilityRelease[];
+  const selection = { revision: preProjectSetupRevision("owner"), ids, hosts: ids,
+    locale: "he", conversation: "Hebrew", artifact: "French" };
+  const draft = preProjectDraftFromSelection(selection, "owner", catalog);
+  const restored = readPendingCapabilitySetup(JSON.parse(JSON.stringify(draft)), "owner")!;
+  assert.deepEqual(restored.hosts, ["codex", "claude-code", "github-copilot"]);
+  assert.equal(restored.locale, "he");
+  assert.equal(restored.artifact, "French");
+  assert.equal(restored.targetProject, undefined);
+  assert.equal(canReviewPendingSetup(restored, resolve("unrelated-folder"), true, catalog), false);
+  assert.throws(() => preProjectDraftFromSelection(selection, "other-account", catalog), /capability_account_changed/);
+  assert.throws(() => preProjectDraftFromSelection({ ...selection, ids: [...ids, "unavailable.package"] }, "owner", catalog), /capability_request_invalid/);
+  assert.throws(() => preProjectDraftFromSelection({ ...selection, hosts: [] }, "owner", catalog), /capability_provider_required/);
+  const cleared = preProjectDraftFromSelection({ ...selection, ids: [], hosts: [] }, "owner", catalog);
+  assert.deepEqual(cleared.hosts, []);
+  assert.deepEqual(cleared.ids, ["editorlm.core"]);
 });
