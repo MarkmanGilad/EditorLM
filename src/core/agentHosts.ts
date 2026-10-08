@@ -4,6 +4,7 @@ export const agentHosts = {
   codex: {
     providerId: "provider.codex", label: "Codex", commandSuffix: "Codex",
     extensionId: "openai.chatgpt", panelCommand: "chatgpt.openSidebar",
+    inputFocusCommand: "chatgpt.openSidebar",
     extensionDependencies: ["openai.codex-audio"],
     skillsDir: ".agents/skills", routerFile: "AGENTS.md", routerKind: "codex",
     account: "ChatGPT", toolResult: "compact",
@@ -11,6 +12,7 @@ export const agentHosts = {
   "claude-code": {
     providerId: "provider.claude-code", label: "Claude Code", commandSuffix: "Claude",
     extensionId: "anthropic.claude-code", panelCommand: "claude-vscode.sidebar.open",
+    inputFocusCommand: "claude-vscode.focus",
     extensionDependencies: [],
     skillsDir: ".claude/skills", routerFile: "CLAUDE.md", routerKind: "claude",
     account: "Claude", toolResult: "full",
@@ -18,6 +20,7 @@ export const agentHosts = {
   "github-copilot": {
     providerId: "provider.github-copilot", label: "GitHub Copilot", commandSuffix: "Copilot",
     extensionId: "GitHub.copilot-chat", panelCommand: "workbench.action.chat.open",
+    inputFocusCommand: "workbench.action.chat.open",
     extensionDependencies: [],
     skillsDir: ".agents/skills", routerFile: "AGENTS.md", routerKind: "codex",
     account: "GitHub", toolResult: "full",

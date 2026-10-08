@@ -47,6 +47,11 @@
     ],
     "commands": [
       {
+        "command": "editorlm.showAgents",
+        "title": "EditorLM: Agents",
+        "icon": "$(comment-discussion)"
+      },
+      {
         "command": "editorlm.manageCapabilities",
         "title": "EditorLM: Manage Capabilities"
       },

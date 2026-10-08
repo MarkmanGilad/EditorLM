@@ -1,0 +1,67 @@
+import * as vscode from "vscode";
+import { agentHosts, agentHostIds, isAgentHost, isAgentHostList, type AgentHost } from "../core/agentHosts.js";
+import { readProjectCapabilitiesOptional } from "../capabilities/projectState.js";
+import { getInterfaceLocale } from "../ui/interfaceLocale.js";
+
+function projectPath(): string | undefined {
+  const roots = vscode.workspace.workspaceFolders;
+  return roots?.length === 1 && roots[0].uri.scheme === "file" ? roots[0].uri.fsPath : undefined;
+}
+
+/** Navigation reads saved project selection, never chooses an assistant for the user. */
+export async function selectedProjectAgents(): Promise<AgentHost[]> {
+  const project = projectPath();
+  if (!project) return [];
+  const state = await readProjectCapabilitiesOptional(project);
+  return projectPath() === project ? state?.hosts ?? [] : [];
+}
+
+export async function focusSelectedAgent(host: unknown): Promise<boolean> {
+  if (!isAgentHost(host) || !(await selectedProjectAgents()).includes(host)) return false;
+  const metadata = agentHosts[host];
+  try {
+    // These native commands reveal existing conversations and own sign-in/input focus.
+    await vscode.commands.executeCommand(metadata.panelCommand);
+    if (metadata.inputFocusCommand !== metadata.panelCommand)
+      await vscode.commands.executeCommand(metadata.inputFocusCommand);
+    return true;
+  } catch {
+    void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
+      ? "לא ניתן להציג את הסוכן. בדוק את ההגדרה שלו בהגדרות EditorLM."
+      : "This assistant could not be shown. Check its setup in EditorLM Settings.");
+    return false;
+  }
+}
+
+export function registerAgentNavigation(context: vscode.ExtensionContext): void {
+  const report = (error: unknown) => vscode.window.showErrorMessage(getInterfaceLocale() === "he"
+    ? "לא ניתן לקרוא את בחירת הסוכנים בפרויקט. פתח את הגדרות EditorLM."
+    : "The project's assistant selection could not be read. Open EditorLM Settings.");
+  context.subscriptions.push(
+    vscode.commands.registerCommand("editorlm.focusAgent", async (host: unknown) => {
+      try { return await focusSelectedAgent(host); } catch (error) { void report(error); return false; }
+    }),
+    vscode.commands.registerCommand("editorlm.showAgents", async () => {
+      try {
+        const project = projectPath(), hosts = await selectedProjectAgents(), he = getInterfaceLocale() === "he";
+        if (!hosts.length) {
+          void vscode.window.showInformationMessage(he ? "בחר סוכנים בהגדרות EditorLM." : "Choose assistants in EditorLM Settings.");
+          return;
+        }
+        const choice = await vscode.window.showQuickPick(hosts.map(host => ({ label: agentHosts[host].label, host })), {
+          title: he ? "סוכנים" : "Agents", placeHolder: he ? "לאיזה סוכן לעבור?" : "Which assistant would you like to use?",
+        });
+        if (choice && projectPath() === project) await focusSelectedAgent(choice.host);
+      } catch (error) { void report(error); }
+    }),
+    vscode.commands.registerCommand("editorlm.setupAgentsReady", async (ready?: unknown) => {
+      try {
+        const hosts = await selectedProjectAgents();
+        if (ready !== undefined && !isAgentHostList(ready, { allowEmpty: true, duplicates: "reject", maxLength: agentHostIds.length })) return;
+        if (hosts.length === 1 && (ready === undefined || (ready as AgentHost[]).includes(hosts[0])))
+          await focusSelectedAgent(hosts[0]);
+        else if (hosts.length > 1) await vscode.commands.executeCommand("editorlm.gettingStarted");
+      } catch (error) { void report(error); }
+    }),
+  );
+}
