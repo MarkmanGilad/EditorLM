@@ -21,12 +21,10 @@ test("upgrade removes the legacy Office dependency only after replacing EditorLM
   }
 });
 
-test("platform packaging consumes the same prebuilt extension set", async () => {
+test("desktop release entry points remain retired", async () => {
   const manifest = JSON.parse(await (await import("node:fs/promises")).readFile("package.json", "utf8"));
-  for (const name of ["package:installer", "package:macos"]) {
-    assert.doesNotMatch(manifest.scripts[name], /package:(rtf|office|vsix)/);
-  }
-  for (const name of ["rtf", "office", "vsix"]) {
-    assert.equal(manifest.scripts["package:release"].split(`npm run package:${name}`).length, 2);
+  for (const name of ["package:installer", "package:macos", "package:release"]) {
+    assert.match(manifest.scripts[name], /desktop-release-retired\.cjs/);
+    assert.doesNotMatch(manifest.scripts[name], /npm run package:/);
   }
 });

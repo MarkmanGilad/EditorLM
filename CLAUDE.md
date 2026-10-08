@@ -8,9 +8,9 @@ The active product is the Azure-hosted browser workspace; the desktop code is hi
 
 ## Source of truth
 
-- Product direction and current state: `Docs/Project_Book/` (chapter 1 for the product, chapters 3–8 for the implementation); Hebrew edition in `Docs/Project_Book_Hebrew/`
+- Product direction and current state: `Docs/Project_Book/` (chapter 1 for the product, chapters 3–8 and 13 for implementation; cloud is the primary edition); Hebrew edition in `Docs/Project_Book_Hebrew/`
 - Documentation index: `Docs/Repository_Context.md`
-- Unimplemented work: `Docs/Future_Plans/`; delivered-stages register and release history: `Docs/Project_Book/11_Current_State_Verification.md`; archived plans: `Docs/Archive/`
+- Undecided proposals: `Docs/Future_Plans/`; approved/ongoing work: `Docs/Implementation_Plans/` or the Billing, Installation and Corrections topic folders; delivered-stages register and release history: `Docs/Project_Book/11_Current_State_Verification.md`; archived plans: `Docs/Archive/`
 - Project-shell and default-skill generation: `src/project/projectInitializer.ts`
 
 Update `Docs/Repository_Context.md` when adding, deleting, renaming, or materially repurposing a Markdown document.
@@ -53,7 +53,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 - Medical document roles: `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and `work/IMPAIRMENT_SUMMARY.md` are visible user-facing working documents under normal edit rules. Approved medical processing/classification includes index updates only; creating or updating the impairment summary requires explicit approval that includes it. A requested argument does not authorize an additional summary file. The managed classification skill owns scope and coverage; the project map documents the optional path without a link.
 
-- Source files, processed text, project artifacts, and vectors remain local.
+- Source files, processed text, project artifacts, and vectors remain in the personal workspace: Azure storage in the primary cloud edition, or the user’s computer on desktop. Account/skill services are not the corpus store; approved embedding and agent-provider calls retain their separate boundaries.
 - EditorLM account and provider credentials do not contain project files. Provider keys remain server-side.
 - The approved MVP embedding model is `text-embedding-3-large` behind the EditorLM gateway.
 - The local index is `.editorlm/index.sqlite`; do not add a native vector extension without evaluation evidence.

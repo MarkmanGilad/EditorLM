@@ -8,7 +8,7 @@ Precondition removed: the user cancelled the Astra Low/High comparison on 23.09.
 
 ## Closure — 23.09.2026
 
-The user closed plan 08 as completed. The unimplemented separate-output router rule, its clipped-content recovery sentence and associated content/live-host checks are transferred to [plan 11](../../Corrections/11_Tool_Result_Aggregation_Plan.md), which now owns their implementation and acceptance. No remaining implementation is assigned to plan 08. Historical verification limitations remain recorded as limitations, not as passed checks; closure does not claim native Mac or compaction verification. Earlier pending-release statements below describe the 2.5.14 checkpoint and are superseded by the published 2.5.15 follow-up and completed comparison.
+The user closed plan 08 as completed. The unimplemented separate-output router rule, its clipped-content recovery sentence and associated content/live-host checks are transferred to [plan 11](11_Tool_Result_Aggregation_Plan.md), which now owns their implementation and acceptance. No remaining implementation is assigned to plan 08. Historical verification limitations remain recorded as limitations, not as passed checks; closure does not claim native Mac or compaction verification. Earlier pending-release statements below describe the 2.5.14 checkpoint and are superseded by the published 2.5.15 follow-up and completed comparison.
 
 ## Implementation verification — 23.09.2026 (historical checkpoint)
 
@@ -245,7 +245,7 @@ The historical baseline has 19 clipped output messages, but all 49 guidance-cont
 
 ## Approved follow-up — separate tool outputs (23.09.2026)
 
-Transferred to [plan 11, section B](../../Corrections/11_Tool_Result_Aggregation_Plan.md#b-scope-and-transferred-router-rule) on 23.09.2026 at the user's request when closing plan 08. The approved router location and separate-output decision are preserved there, together with the recovery sentence and all related implementation and acceptance work. This rule was not implemented in 2.5.15; it is no longer an open task under plan 08.
+Transferred to [plan 11, section B](11_Tool_Result_Aggregation_Plan.md#b-scope-and-transferred-router-rule) on 23.09.2026 at the user's request when closing plan 08. The approved router location and separate-output decision are preserved there, together with the recovery sentence and all related implementation and acceptance work. This rule was not implemented in 2.5.15; it is no longer an open task under plan 08.
 
 ## Completed comparison result — 23.09.2026
 

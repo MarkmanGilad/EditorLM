@@ -34,7 +34,7 @@ test("explicit choices, changed ownership, other versions and ambiguous input re
   assert.equal(edit(duplicated, { ...enabled, selected: false }).text, duplicated);
 });
 
-for (const platform of ["win32", "darwin"]) test(`VS Code ${platform} adapter limits writes to the selected clean project and preserves inherited choices`, async () => {
+for (const platform of ["win32", "darwin", "linux"]) test(`VS Code ${platform} adapter limits writes to the selected clean project and preserves inherited choices`, async () => {
   const project = resolve("image-transport-test");
   let text = '{\n  "unrelated": true\n}', dirty = false, errors = false, saves = 0, writes = 0;
   let setting: { globalValue?: boolean; workspaceValue?: boolean } = {};

@@ -37,7 +37,7 @@ C.3 deterministic fingerprint marking, the existing-index publication contract, 
 
 Follow-up diagnosis: fourteen combination/query/scope cases succeeded at a constituent single size but failed in the dual top eight. All targets remained in the candidate pool and were recovered by depth 9–14; containment removal caused none of these losses. Per-size hybrid lists followed by interleaving recovered some, but did not pass the original two-question gain gate. Thus the rejection applies to the tested ranking and budget, not to an absence of complementary evidence across sizes. A future comparison should hold the returned-token budget constant and use new questions; this diagnosis does not authorize or implement a replacement design.
 
-**Authority:** this English document is the source of truth; the [Hebrew copy](12_Retrieval_Precision_Plan_HE.md) mirrors it. It is independent of [10](10_Optional_Summaries_Workflow_Plan.md) and [11](../../Corrections/11_Tool_Result_Aggregation_Plan.md), and strengthens the direct-retrieval route approved after [08C](08C_Osmo_Direct_RAG_Experiment.md).
+**Authority:** this English document is the source of truth; the [Hebrew copy](12_Retrieval_Precision_Plan_HE.md) mirrors it. It is independent of [10](10_Optional_Summaries_Workflow_Plan.md) and [11](11_Tool_Result_Aggregation_Plan.md), and strengthens the direct-retrieval route approved after [08C](08C_Osmo_Direct_RAG_Experiment.md).
 
 ## A. Problem and evidence
 
@@ -142,7 +142,7 @@ Out of scope, by decision or evidence:
 - Add results in ranked order while the complete response still fits. When the next result would exceed the budget, stop there. The response then sets `hasMore: true` and a `nextOffset` that points to the first omitted result, with `truncatedByBudget: true`. No result is cut in the middle and none is lost; the agent continues with C.6 paging.
 - At least one result is always returned: a single chunk of at most 1,800 characters fits the budget with room to spare.
 - This is a deterministic local count on the response only. It makes no provider call and adds no agent work.
-- It uses the same budget that [Correction 11](../../Corrections/11_Tool_Result_Aggregation_Plan.md) applies to other tools, so both plans share one limit.
+- It uses the same budget that [Correction 11](11_Tool_Result_Aggregation_Plan.md) applies to other tools, so both plans share one limit.
 
 ## D. Tests
 

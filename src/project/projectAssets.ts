@@ -20,6 +20,7 @@ const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-s
 const managedToolAssets = [
   "html_source.py",
   "pdf_source.py",
+  "pdf_reader.py",
   "pdf_inventory.py",
   "pdf_inventory_contract.py",
   "pdf-inventory-job.py",

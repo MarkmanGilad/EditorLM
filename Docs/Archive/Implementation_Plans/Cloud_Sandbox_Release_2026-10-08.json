@@ -1,0 +1,267 @@
+{
+  "schemaVersion": 1,
+  "releaseId": "cloud-sandbox-2026-10-08-candidate-1",
+  "status": "historical-sandbox-deleted-acceptance-open",
+  "signed": false,
+  "productionAuthorized": false,
+  "scope": {
+    "account": "markman.gilad@gmail.com",
+    "vm": "editorlm-ws-60b16c31"
+  },
+  "platform": "linux-x64",
+  "base": {
+    "codeServer": "4.140.0",
+    "vscode": "1.140.0",
+    "core": "2.6.48",
+    "copilot": "0.68.0"
+  },
+  "storage": {
+    "account": "steditorlmpilot0066",
+    "container": "image-builds",
+    "private": true
+  },
+  "artifacts": [
+    {
+      "name": "claude-code-2.1.294-linux-x64.vsix",
+      "source": "https://anthropic.gallerycdn.vsassets.io/extensions/anthropic/claude-code/2.1.294/1791435912762/Microsoft.VisualStudio.Services.VSIXPackage",
+      "sha256": "7a8d1da1808b78d299b263a2e6309d4e6f8aaa0478cd9137c1a5c0bddc5b54d8",
+      "bytes": 117160641,
+      "vendorIntegrity": null,
+      "role": "install-artifact",
+      "storageBlob": "sandbox-20261008/7a8d1da1808b78d2-claude-code-2.1.294-linux-x64.vsix",
+      "storageUploaded": true
+    },
+    {
+      "name": "pandoc-3.12.1-linux-amd64.tar.gz",
+      "source": "https://github.com/jgm/pandoc/releases/download/3.12.1/pandoc-3.12.1-linux-amd64.tar.gz",
+      "sha256": "d0c90410e90204c9ca83b8539fac5c7aed01fd537207e4585849f8abc5df20b8",
+      "bytes": 35363545,
+      "vendorIntegrity": null,
+      "role": "install-artifact",
+      "storageBlob": "sandbox-20261008/d0c90410e90204c9-pandoc-3.12.1-linux-amd64.tar.gz",
+      "storageUploaded": true
+    },
+    {
+      "name": "cpython-3.12.15-20261003-linux-x64.tar.gz",
+      "source": "https://github.com/astral-sh/python-build-standalone/releases/download/20261003/cpython-3.12.15%2B20261003-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "sha256": "731af898886c5f821890dc901eca3c651cca8e51fa7308c159d12a1194aeac91",
+      "bytes": 34285590,
+      "vendorIntegrity": null,
+      "role": "build-input",
+      "storageBlob": "sandbox-20261008/731af898886c5f82-cpython-3.12.15-20261003-linux-x64.tar.gz",
+      "storageUploaded": true
+    },
+    {
+      "name": "office-viewer-editorlm-0.88.1-unpacked.tar.gz",
+      "source": "maintained UI plus npm @silurus/ooxml 0.88.0",
+      "sha256": "43827be480b0e46b4fdd509192177c05fdcf4319480067f372c4a5f89a570c64",
+      "bytes": 5597110,
+      "role": "install-artifact",
+      "storageBlob": "sandbox-20261008/43827be480b0e46b-office-viewer-editorlm-0.88.1-unpacked.tar.gz",
+      "storageUploaded": true
+    },
+    {
+      "name": "python-3.12.15-editorlm-libraries-linux-x64.tar.gz",
+      "sha256": "18455d447e11618cf25c28d51fac6dab9b92ddcf9b882597649f2ebf1e10b47d",
+      "bytes": 50984373,
+      "role": "install-artifact",
+      "storageUploaded": true,
+      "sandboxPath": "/opt/editorlm/downloads/sandbox-20261008/python-3.12.15-editorlm-libraries-linux-x64.tar.gz",
+      "storageBlob": "sandbox-20261008/18455d447e11618c-python-3.12.15-editorlm-libraries-linux-x64.tar.gz",
+      "storageReadbackSha256Verified": true,
+      "storageEtag": "\"0x8DF25248CBD2304\""
+    }
+  ],
+  "existingCodex": {
+    "version": "26.1002.51308",
+    "sha256": "4877330e3314b0f8d1467fd29113d1758e5f40656b31ade07f612156d7036ade",
+    "changedInThisTrial": false
+  },
+  "extensions": [
+    {
+      "id": "openai.chatgpt",
+      "version": "26.1002.51308",
+      "directory": "openai.chatgpt-26.1002.51308"
+    },
+    {
+      "id": "anthropic.claude-code",
+      "version": "2.1.294",
+      "directory": "anthropic.claude-code-2.1.294"
+    },
+    {
+      "id": "editorlm.office-open-xml-viewer",
+      "version": "0.88.1",
+      "directory": "editorlm.office-open-xml-viewer-0.88.1"
+    }
+  ],
+  "customizations": {
+    "claudeHelperSha256": "3a1811f324d366c73ac5f4d8598a8c4b10a802d235882d435dbd5d1723846c7e",
+    "claudeOriginalBundleSha256": "12db3415ac3fcc4d27892299b8d1f0b4e34773fbd0ffc25997d947239935fc56",
+    "claudePatchedBundleSha256": "47ed8a78cc0200b045701ce937c8626c8803c9d31113695acb24bf6ed4a48dee",
+    "office": {
+      "id": "editorlm.office-open-xml-viewer",
+      "version": "0.88.1",
+      "upstreamRenderer": "0.88.0",
+      "files": [
+        {
+          "path": "dist/assets/render-worker-1uPAxMZr.js",
+          "sha256": "96cb6de8146e0925309073f4a0ab0fce5dd5b06a50bb640eab47a8cb1ad29609",
+          "bytes": 1145307
+        },
+        {
+          "path": "dist/assets/render-worker-BlvJybji.js",
+          "sha256": "38034f38120cde068382df4a159df332adc71f21ec092d68999a451932686b04",
+          "bytes": 1755255
+        },
+        {
+          "path": "dist/assets/render-worker-CzmiJfFL.js",
+          "sha256": "53fe9a1468ac602182ca888cd33e1a29081ed9f23bdf31b20c0d96df0820deaf",
+          "bytes": 1196035
+        },
+        {
+          "path": "dist/docx_parser_bg.wasm",
+          "sha256": "9f069b7f1d503546e321d06db58762f74004d6315033208858401ea9ca163775",
+          "bytes": 1947090
+        },
+        {
+          "path": "dist/extension.js",
+          "sha256": "da011c0be5356465161e3ab901e73a50c44e8a26c05c7125761e22b85116b2d6",
+          "bytes": 29756
+        },
+        {
+          "path": "dist/pptx_parser_bg.wasm",
+          "sha256": "19b3ed86de314df1b9491ca83f25cd67e295e095a8a9990cd6eea494b9432182",
+          "bytes": 1826626
+        },
+        {
+          "path": "dist/webview.js",
+          "sha256": "2c1f161f22c2d29e2b951bdc4088cee0ef1359797c2eceadd68b9b7c62f09ba0",
+          "bytes": 5690087
+        },
+        {
+          "path": "dist/xlsx_parser_bg.wasm",
+          "sha256": "6488fa765a19c8c07c00f9893c9a19e07ae2e3679847154610ecb0e0f33ee9ec",
+          "bytes": 1725510
+        },
+        {
+          "path": "icon.png",
+          "sha256": "4579fb36ac36719ea99d8cee9840a8e9213c45bee86d8f13f44aa104848c4fc9",
+          "bytes": 243386
+        },
+        {
+          "path": "JSZIP_LICENSE.md",
+          "sha256": "566c953c6090b1218ca6217dd7359d45dde46581968586dc607d59a78af6a9c4",
+          "bytes": 33753
+        },
+        {
+          "path": "LICENSE",
+          "sha256": "fa86f896486290bbf781b0d5927de89cea784b74dcbd448a23fb59c36a1d130d",
+          "bytes": 1091
+        },
+        {
+          "path": "package.json",
+          "sha256": "dd495f01546ac16c5c7a3a0e53e4954283f5f2278679c7db12fe330a4a9a03c9",
+          "bytes": 5623
+        },
+        {
+          "path": "README.md",
+          "sha256": "e96d45ef0afdeb7c8010f53db0e7cc33579da03ca32055c5df263608776d63e8",
+          "bytes": 11556
+        },
+        {
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "6354120dc6e556b13868e4771acda8e969480c8b55348631a6e6986a11695282",
+          "bytes": 19279
+        }
+      ],
+      "sourceUi": "maintained EditorLM source, copied for sandbox build",
+      "privacy": "MCP and remote fonts remain controlled by existing user settings"
+    }
+  },
+  "pythonLibraries": [
+    "beautifulsoup4==4.13.4",
+    "et_xmlfile==2.0.0",
+    "lxml==6.1.3",
+    "openpyxl==3.1.5",
+    "pillow==12.3.0",
+    "pypdf==5.9.0",
+    "pypdfium2==5.13.0",
+    "python-docx==1.2.0",
+    "python-pptx==1.0.2",
+    "soupsieve==2.10",
+    "typing_extensions==4.16.0",
+    "xlrd==2.0.1",
+    "xlsxwriter==3.2.9"
+  ],
+  "pythonFileManifestSha256": "2e6f0ab4f56b300bd1cea3faaa3d9bb2a49f28f7aebe52d4a14b4aa76d6ba633",
+  "pythonFileCount": 5585,
+  "pythonRequirementsSha256": "f1b190a0b61eade32c7463df5ea1c42cdaf41637383267bacb42a1f380bc5c44",
+  "pointers": {
+    "/opt/editorlm/runtime/python-3.12.10": "python-3.12.15",
+    "/opt/editorlm/bin/pandoc": "../runtime/pandoc-3.12.1/bin/pandoc"
+  },
+  "compatibilityFileSha256": {
+    "provision/cloud-claude-login.cjs": "3a1811f324d366c73ac5f4d8598a8c4b10a802d235882d435dbd5d1723846c7e",
+    "provision/cloud-codex-login.cjs": "ca137d1ccbba9087e222a496cd13c9bde0757a3868f1bca9b7821a6363739175",
+    "extensions/editorlm.editorlm-2.6.48/resources/project-shell/tools/build-evidence-pdf.py": "d2687a474eaed1c061afdb46161afd0afb041df4143c04c8459fe9e696b9b1d0",
+    "extensions/editorlm.editorlm-2.6.48/resources/project-shell/tools/evidence_pdf.py": "defe2ae150416c4616cd64f33c8e48e18b2a04cecb207822ff27e36d60048add",
+    "extensions/editorlm.editorlm-2.6.48/resources/project-shell/tools/pdf-inventory-job.py": "b6de8d4a0f45261a775ee61712042da977adf2bb4b9606594e8d1e4b2c2eb083",
+    "extensions/editorlm.editorlm-2.6.48/resources/project-shell/tools/pdf_inventory.py": "3f9e20fadbfbb0d8f6a2bac53de5c24064326665dc7841476aeeb61e638a168a",
+    "extensions/editorlm.editorlm-2.6.48/resources/project-shell/tools/pdf_inventory_contract.py": "4a1bd6c113536a9a42a6926dd8bf84bdcfd1b9e91384b55155961d2779006dba",
+    "extensions/editorlm.editorlm-2.6.48/resources/project-shell/tools/pdf_reader.py": "f6b316457c65fef1c86f79aef1199012e6dc5374579d3ac8a2c3ce061f2ac8a7",
+    "extensions/editorlm.editorlm-2.6.48/resources/project-shell/tools/pdf_source.py": "118e9a612a262f5f557af30e93c492b62230b20e07836cce92ed9f3142622856",
+    "extensions/editorlm.editorlm-2.6.48/resources/project-shell/tools/extract-source.py": "0aa4a2829d4f29c6b754c015a1b24dd923dddf9a0571c96ba2b3de5421a0e408",
+    "extensions/editorlm.editorlm-2.6.48/resources/project-shell/tools/ocr-source.py": "f71f787339eded49f78364003d1f89b3aded87110963a9c1fab9f9912b184c23"
+  },
+  "documentSmoke": {
+    "currentPackagedPdfExtractor": true,
+    "pdfExtractorSha256": "0aa4a2829d4f29c6b754c015a1b24dd923dddf9a0571c96ba2b3de5421a0e408",
+    "pdfTextLength": 39,
+    "pandocHebrewDocxAndHtml": true,
+    "pythonOfficeLibraries": true,
+    "existingLibreOfficePdfRoute": true,
+    "hebrewPdfPages": 1
+  },
+  "protectedSettingsUnchanged": true,
+  "servicesRestarted": false,
+  "pendingAcceptance": [
+    "provider login and model availability in fresh client",
+    "saved conversation visible in fresh client",
+    "extended Hebrew/RTL visual checks",
+    "OCR acceptance",
+    "complete replay and rollback",
+    "signed production promotion"
+  ],
+  "secretsIncluded": false,
+  "storageVerification": {
+    "storageAccount": "steditorlmpilot0066",
+    "container": "image-builds",
+    "blob": "sandbox-20261008/18455d447e11618c-python-3.12.15-editorlm-libraries-linux-x64.tar.gz",
+    "sha256": "18455d447e11618cf25c28d51fac6dab9b92ddcf9b882597649f2ebf1e10b47d",
+    "bytes": 50984373,
+    "httpStatus": 201,
+    "etag": "\"0x8DF25248CBD2304\"",
+    "overwriteAllowed": false,
+    "storageReadbackSha256Verified": true,
+    "storageReadbackBytesVerified": true,
+    "verifiedAtUtc": "2026-10-08T10:14:06.286889+00:00",
+    "temporarySingleBlobWriteGrantExplicitlyApproved": true
+  },
+  "scopeHistorical": true,
+  "sandboxLifecycle": {
+    "accountDeleted": true,
+    "vmDeleted": true,
+    "recordedDeletionDate": "2026-10-08",
+    "evidenceSource": "Docs/Project_Book/11_Current_State_Verification.md",
+    "machineLocalBackupsAvailable": false,
+    "retainedEvidence": "recorded private software archives and receipts already copied to local ignored test storage; not a new live audit",
+    "newTestCycleRequired": true
+  },
+  "replayRequirements": [
+    "explicitly authorized fresh test account/environments through product provisioning",
+    "frozen previous software release with its own manifest",
+    "same recorded candidate bytes, with revalidated current EditorLM/PDF compatibility",
+    "fresh-install and seeded-current-contract update/rollback acceptance",
+    "off-machine receipt export and readback before test cleanup"
+  ]
+}

@@ -1,5 +1,7 @@
 # 7. Hosted Services, Authentication, and Data
 
+The cloud workspace is an additional hosted data boundary: personal project files and index live on the Azure workspace disk, while account/Supabase and managed-skill services retain their separate roles. [Chapter 13](13_Cloud_Edition.md) owns cloud admission, one-use extension connection, control/provisioning, idle stop/wake and storage. The website supports eight-digit email-code sign-in alongside existing links, with CSRF/CAPTCHA, bounded attempts/resend and the same registration/desktop continuation. The common account/admin shell is implemented; Chapter 11 records deployment separately from local changes.
+
 ## Contents
 
 - [Service map](#service-map)
@@ -52,6 +54,22 @@ The browser-host connection adds `/api/workspace/start` and `/api/workspace/poll
 EditorLM uses Supabase Auth with passwordless e-mail and PKCE. The desktop starts a flow with a one-time state and challenge (`src/gateway/signInState.ts`: 256-bit state, 48-byte verifier, 15-minute expiry stored in `SecretStorage`), asks the account service to send the e-mail, and receives an authorization code back through the account website. The desktop redeems the code with the verifier and stores refresh/access tokens in VS Code `SecretStorage`. Signup is initiated inside the extension only: there is no web signup form, and opening the account website sends no mail.
 
 Browser My Account/admin access is a separate purpose-bound handoff (`src/gateway/browserLinkState.ts`, `gateway/account-service/browser_handoff.py`). The browser proves its cookie and the desktop proves the original verifier; a new browser requires the six-digit number approved in EditorLM; a remembered same-user browser session is reused; a session whose refresh fails falls back to number matching. The website obtains its own Auth session through a confidential OAuth client (`client_secret_basic`, scope `email profile`, redirect `/auth/browser-complete`), so desktop and browser refresh are independent and the desktop refresh token never reaches the browser. Error pages use fixed non-secret codes.
+
+### Cloud account binding and editor host identification
+
+Locally corrected on 2026-10-07; not deployed. The code-server Node extension host can report `UIKind.Desktop` even while the user is in a browser. Managed cloud sign-in, explicit sign-in, session-owner validation and sign-out therefore use the existing protected `/etc/editorlm/account-bridge.json` binding instead of assuming `UIKind.Web`. The binding reader remains Linux-only and validates operator ownership, mode and size; its key is never logged. Ordinary installations without a binding retain their existing sign-in route. An explicit sign-out still prevents automatic reconnection.
+
+The regression run also exposed a disappearing recovery-lock file between existence checking and `stat`. Both account mutation and refresh now treat this exact missing-lock case as bounded contention, reacquire ownership and re-read the session before doing work. This does not retry a provider request without the lock. TypeScript compilation and 32 focused cloud/native account tests passed, including Desktop-reported cloud sign-in, owner mismatch, sign-out/re-entry and exactly-once refresh under contention. A broader `accountDisplay` UI assertion still fails against the unchanged welcome guide's disabled settings action; it is outside this connection fix.
+
+A browser user's Mac/Windows device is distinct from the Linux workspace host. Inspecting the hosted workspace does not establish what exists in a native VS Code project on the user's computer. Absence of EditorLM project metadata demonstrates missing setup at that inspected path, not absence of a project in the product's folder picker. The account-binding correction alone does not verify completion of a particular user's project setup.
+
+### Last authenticated request
+
+Implemented locally on 2026-10-07; production schema/service deployment is still pending. `editorlm_accounts.last_request_at` records server time for the authenticated caller through the existing account, skill and capability authorization RPCs, including the account check before embedding. The private recorder accepts no account ID or client timestamp, excludes worker/anonymous identities and deleted accounts, and preserves the latest timestamp under concurrent requests. No payload, endpoint log or token charge is recorded. Because recording is transactional, a rolled-back request does not advance the timestamp. RPCs that record activity, including outer billing/overview calls, are `VOLATILE` so PostgREST uses writable POST transactions.
+
+The admin dashboard's Last used value and used/active/never-used/inactive filters use this timestamp, falling back to known completed-embedding timestamps only when no request has been recorded; historical skill activity is not invented or backfilled. Viewing another account does not record activity for that account. Last used displays date and time in UTC in both interface languages. Token and provider-cost totals still cover embedding only, not agent subscriptions, cloud VM/storage costs or a per-user share of common services. An embedding total of zero is not a total-cost claim.
+
+Verification: `node scripts/test-request-activity.cjs` runs the dashboard/activity fixtures against a disposable localhost PostgreSQL database, independently of capability-release inventory; Python `test_user_admin_web` and `test_admin_web` cover the account website. The complete billing suite is currently blocked by unrelated unpublished capability-release inventory (`baseline_release_inventory_changed`). No production request timestamp or historical usage has been changed by this local work.
 
 ### Client account state and display
 
@@ -379,7 +397,7 @@ node scripts/reset-owner-test-account.cjs --rehearse --account <uuid> --confirm-
 node scripts/reset-owner-test-account.cjs --apply    --account <uuid> --confirm-email markman.gilad@gmail.com
 ```
 
-It runs the Supabase CLI under `.test-runtime/supabase-cli-2.116.0/` with `db query --linked --project-ref kggaqypblwbpttlovtns --workdir gateway`. The mutation mode is retired; this compatibility tool now provides read-only preview. The guarded local operator reset below is the current designated-account route.
+It runs the Supabase CLI under `.test-runtime/supabase-cli-2.116.0/` with `db query --linked --project-ref kggaqypblwbpttlovtns --workdir gateway`. The legacy tool now supports read-only preview only; its mutation path is retired. The guarded cloud reset below is the current test operator route.
 
 ## Data retention, legal holds, purge, and closure
 
@@ -439,7 +457,7 @@ Rules: never force a blocked purge; purge rechecks eligibility under a lock shar
 - Installers and the extension never collect passwords, API keys, agent credentials or source documents.
 - Only normalized chunks or focused query text reach the embedding gateway; managed-service requests carry only the minimum query or provision identifier; schedule lookups carry no patient identifiers.
 - Production logs on all three services retain no bodies, authorization headers, URLs containing codes, query text, provider bodies or arbitrary exception messages; Uvicorn access logs are off on both Render services.
-- The hosted side keeps only account, allowance, security, ledger and aggregate-usage records; account deletion never deletes local files; local deletion never needs a gateway request.
+- The account/managed-service layer keeps account, allowance, security, ledger and aggregate-usage records, not project files. Cloud project files reside separately on personal Azure workspace storage. Account closure is not yet coordinated cloud-resource/data deletion; see Chapter 13 and the open lifecycle proposal.
 - Tester-facing wording: "Local storage does not mean that no text leaves your computer."
 
 ## Deployment model and rules
@@ -496,7 +514,8 @@ Uncertain embedding settlement is never described with a no-charge promise; its 
 | `browser_routes.py` | Browser handoff and API routes, cookies, exact-origin form parsing and CSRF controls. |
 | `account_gateway.py` | Allowlisted PostgREST RPC client with strict arithmetic/state validation for overview, history, credit, admin and closure operations. |
 | `account_routes.py` | My Account, usage and credit history, credit request and browser sign-out. |
-| `admin_routes.py` | Admin context, MFA pages, account lookup, credit/access/cleanup actions. |
+| `admin_routes.py` | Admin context, MFA pages, administration overview with navigation cards, account lookup (form or read-only `?account=` link), credit/access/cleanup actions. |
+| `site_layout.py` | Shared page shell for account and administration pages: header navigation with the active section, signed-in identity chip with sign-out, and escaped card, pill, stat-tile, entity-header and empty-state helpers. Administration pages render as a wide card dashboard; the plan page shows the account's email and status in an identity header. |
 | `closure_routes.py` | User closure review, confirmation and status pages. |
 | `totp_qr.py` | Packs and unpacks the bounded QR SVG for MFA display. |
 | `account.css`, `desktop-handoff.js`, `browser-handoff.js` | Same-origin page styles, explicit VS Code return script, and number-confirmation script. |
@@ -581,11 +600,11 @@ Uncertain embedding settlement is never described with a no-charge promise; its 
 
 Owner test reset update, 22 September 2026: the user designated `markman.gilad@gmail.com` as the dedicated test identity. The operator script now permits only that address and rejects the former administrator address. Read-only inspection confirmed an unused, unpaid, non-admin account; the rollback-only rehearsal passed, then the requested reset completed. Independent cleanup checks confirmed no Auth identity, no account-web records, zero net credits and no pending Auth cleanup; accounting history remains. Future resets require the newly registered UUID and fresh eligibility checks. The Sandbox launcher never resets server accounts.
 
-## Copilot candidate — not released
+## GitHub Copilot integration
 
-The request host contract now includes github-copilot. A locally signed Windows-only provider candidate depends on the existing core; the targeted catalog SQL and normal package-publication SQL are review artifacts, not production changes. Historical migration/reset chains must not be applied. Separate owner approval remains required for production SQL.
+The request host contract includes github-copilot. Signed provider packages support the declared Windows, macOS and Linux platforms; Linux release acceptance is recorded in Chapter 11. Historical migration/reset chains must not be applied. Production database actions still require their separate authorization.
 
-[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).
+[Implementation status and evidence](../Archive/Copilot/04_Copilot_Implementation_Verification_HE.md).
 
 ## Versioned public legal documents
 

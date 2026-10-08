@@ -42,9 +42,10 @@ $$;
 -- Compatibility: the existing plan/billing RPCs retain their subscription-only
 -- response invariants. Old clients must not receive an unrecognized plan status.
 create or replace function public.get_current_editorlm_plan() returns jsonb
-language plpgsql security definer set search_path='' stable as $$
+language plpgsql security definer set search_path='' volatile as $$
 declare result jsonb; legacy boolean;
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null then raise exception 'unauthenticated'; end if;
   if not exists(select 1 from public.editorlm_accounts where id=auth.uid() and auth_user_id=auth.uid()) then
     raise exception 'account_not_found'; end if;
@@ -64,7 +65,7 @@ end;
 $$;
 
 create or replace function public.get_current_editorlm_billing() returns jsonb
-language plpgsql security definer set search_path='' stable as $$
+language plpgsql security definer set search_path='' volatile as $$
 declare account_row jsonb; overview jsonb; credit jsonb; plan_row jsonb; next_change timestamptz; total bigint;
 begin
   select to_jsonb(a) into account_row from public.get_current_editorlm_account() a;
@@ -91,7 +92,7 @@ $$;
 -- The new website/desktop contract explicitly represents administrator access
 -- without a fabricated trial, expiry, legacy exception or unlimited balance.
 create function public.get_current_editorlm_billing_v2() returns jsonb
-language plpgsql security definer set search_path='' stable as $$
+language plpgsql security definer set search_path='' volatile as $$
 declare result jsonb; administrator boolean; next_change timestamptz;
 begin
   result:=public.get_current_editorlm_billing();

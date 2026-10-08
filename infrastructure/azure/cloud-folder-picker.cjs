@@ -1,4 +1,4 @@
-// Restrict the existing pinned VS Code folder dialog; no replacement explorer.
+// Reuse the pinned VS Code folder dialog controls as a graphical project popup.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -7,6 +7,105 @@ const documentsTrust = require('./cloud-documents-trust.cjs');
 const projectTitlebar = require('./cloud-project-titlebar.cjs');
 const sourceHover = require('./cloud-source-hover.cjs');
 const marker = /\/\*EDITORLM-FOLDERS\*\/[\s\S]*?\/\*EDITORLM-FOLDERS-END\*\//g;
+// A folder-only native popup. It never exposes an editable filesystem path.
+async function pickProject(options) {
+  const root = this.trueHome.with({ path: '/srv/editorlm/user/Documents' });
+  const he = /[\u0590-\u05ff]/.test(options.title || options.openLabel || '');
+  const t = (en, hebrew) => he ? hebrew : en;
+  const child = name => root.with({ path: root.path + '/' + name });
+  const validName = name => typeof name === 'string' && !!name.trim() && name === name.trim()
+    && name.length <= 200 && !name.startsWith('.') && !/[\\/\x00-\x1f]/.test(name);
+  const isChild = uri => uri?.scheme === root.scheme && uri.authority === root.authority
+    && uri.path.startsWith(root.path + '/') && validName(uri.path.slice(root.path.length + 1));
+  const projectMarkers = ['PROJECT_MAP.md', 'PROJECT_SETTINGS.md', 'state/capabilities.json', 'state/source-registry.json'];
+  const hasShell = async uri => {
+    for (const marker of projectMarkers)
+      if (await this.fileService.exists(uri.with({ path: uri.path + '/.editorlm/' + marker }))) return true;
+    return false;
+  };
+  const physicalFolder = async uri => {
+    if (!isChild(uri)) return false;
+    const stat = await this.fileService.stat(uri);
+    return stat.isDirectory && !stat.isSymbolicLink;
+  };
+  const choose = items => new Promise(resolve => {
+    const picker = this.quickInputService.createQuickPick();
+    const subscriptions = [];
+    let finished = false;
+    const finish = result => {
+      if (finished) return;
+      finished = true;
+      for (const subscription of subscriptions) subscription.dispose();
+      picker.hide(); picker.dispose(); resolve(result);
+    };
+    picker.title = t('Documents — Open project', 'Documents — פתיחת פרויקט');
+    picker.hideInput = true;
+    picker.canSelectMany = false;
+    picker.sortByLabel = false;
+    picker.ignoreFocusOut = false;
+    picker.ok = true;
+    picker.okLabel = t('Open', 'פתיחה');
+    picker.customButton = true;
+    picker.customButtonSecondary = true;
+    picker.customLabel = t('New Project', 'פרויקט חדש');
+    picker.customHover = t('Create a project folder in Documents', 'יצירת תיקיית פרויקט בתוך Documents');
+    picker.description = items.length ? undefined : t('No projects yet. Choose New Project to begin.', 'אין עדיין פרויקטים. ליצירת פרויקט בחר ״פרויקט חדש״.');
+    picker.items = items;
+    const refresh = { iconClass: 'codicon codicon-refresh', tooltip: t('Refresh', 'רענון'), alwaysVisible: true };
+    picker.buttons = [refresh];
+    subscriptions.push(picker.onDidAccept(() => {
+      const item = picker.selectedItems[0] || picker.activeItems[0];
+      if (item?.uri) finish({ kind: 'open', uri: item.uri });
+    }), picker.onDidCustom(() => finish({ kind: 'create' })),
+    picker.onDidTriggerButton(button => { if (button === refresh) finish({ kind: 'refresh' }); }),
+    picker.onDidHide(() => finish(undefined)));
+    picker.show();
+  });
+  try {
+    while (true) {
+      const library = await this.fileService.resolve(root);
+      if (!library.isDirectory || library.isSymbolicLink) throw Error('project_folder_protected');
+      const libraryShell = await hasShell(root);
+      const folders = [];
+      for (const entry of library.children || []) {
+        if (!entry.isDirectory || entry.isSymbolicLink || !isChild(entry.resource)) continue;
+        if (libraryShell && ['sources', 'work', 'user Skills', 'base', 'examples', 'templates'].includes(entry.name)
+          && !await hasShell(entry.resource)) continue;
+        folders.push({ label: entry.name, iconClasses: ['codicon', 'codicon-folder'], uri: entry.resource });
+      }
+      folders.sort((a, b) => a.label.localeCompare(b.label, he ? 'he' : 'en'));
+      const result = await choose(folders);
+      if (!result) return undefined;
+      if (result.kind === 'refresh') continue;
+      if (result.kind === 'open') {
+        // Recheck after selection: a stale entry must not open a replaced symlink.
+        if (!await physicalFolder(result.uri)) throw Error('project_folder_protected');
+        return [result.uri];
+      }
+      const validate = async name => {
+        if (!validName(name)) return t('Enter a folder name without slashes or a leading dot.', 'הזן שם תיקייה ללא לוכסנים וללא נקודה בתחילתו.');
+        if (await this.fileService.exists(child(name))) return t('A folder or file with this name already exists.', 'כבר קיימים תיקייה או קובץ בשם זה.');
+        return undefined;
+      };
+      const name = await this.quickInputService.input({
+        title: t('New Project', 'פרויקט חדש'),
+        prompt: t('Project name', 'שם הפרויקט'),
+        placeHolder: t('For example: Research', 'לדוגמה: עבודת מחקר'),
+        validateInput: validate,
+      });
+      if (name === undefined) continue;
+      const error = await validate(name);
+      if (error) { this.notificationService.error(error); continue; }
+      const uri = child(name);
+      await this.fileService.createFolder(uri);
+      if (!await physicalFolder(uri)) throw Error('project_folder_protected');
+      return [uri];
+    }
+  } catch {
+    this.notificationService.error(t('The project folder could not be opened. Refresh the project list and try again.', 'לא ניתן לפתוח את תיקיית הפרויקט. רענן את רשימת הפרויקטים ונסה שוב.'));
+    return undefined;
+  }
+}
 function configure(options) {
   const rootPath = '/srv/editorlm/user/Documents';
   const normalize = value => {
@@ -61,7 +160,7 @@ function patch(text) {
   text = strip(text);
   const anchor = 'this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);';
   if (text.split(anchor).length !== 2) throw Error('Unknown pinned native folder dialog; no files changed');
-  const injection = '/*EDITORLM-FOLDERS*/e=(' + configure.toString() + ').call(this,e);/*EDITORLM-FOLDERS-END*/';
+  const injection = '/*EDITORLM-FOLDERS*/if(e.canSelectFolders===true&&e.canSelectFiles===false&&this.trueHome.path==="/srv/editorlm/user")return (' + pickProject.toString() + ').call(this,e);e=(' + configure.toString() + ').call(this,e);/*EDITORLM-FOLDERS-END*/';
   return sourceHover.patch(projectTitlebar.patch(documentsTrust.patch(text.replace(anchor, anchor.replace(';let ', ';' + injection + 'let ')))));
 }
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -102,7 +201,7 @@ function prepare(appRoot) {
   } catch (error) { for (const file of written.reverse()) fs.writeFileSync(file, before.get(file)); throw error; }
   return { changed: true, root: receipt.folderPickerRoot };
 }
-module.exports = { configure, strip, patch, prepare };
+module.exports = { pickProject, configure, strip, patch, prepare };
 if (require.main === module) {
   const result = prepare(process.argv[2]);
   if (process.argv[3]) {

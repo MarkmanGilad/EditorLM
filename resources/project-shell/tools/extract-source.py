@@ -413,11 +413,12 @@ def extract_xls(path):
 
 
 def extract_pdf(path, metadata=None, previous_inventory=None):
-    from pypdf import PdfReader
+    from pdf_reader import read_pdf
     from pdf_inventory import bounded_inventory_pdf
-    reader = PdfReader(path, strict=False)
+    reader, read_diagnostics = read_pdf(path)
     if metadata is not None:
         metadata["pageCount"] = len(reader.pages)
+        metadata["pdfReadDiagnostics"] = read_diagnostics
     lines, entries = [], []
     for page_number, page in enumerate(reader.pages, start=1):
         # /Contents is optional on a physical page. Some pypdf layout readers

@@ -666,6 +666,7 @@ remove_legacy_profile_extension "$CODE_COMMAND" "editorlm.copilot-rtl"
 echo "Copilot RTL customization is unavailable on macOS. EditorLM document RTL remains available."
 remove_legacy_profile_extension "$CODE_COMMAND" "nabikaz.vscode-copilot-rtl"
 install_profile_extension "$CODE_COMMAND" "$SCRIPT_DIR/editorlm-email-0.2.7.vsix" "EditorLM Email Reader" force
+install_profile_extension "$CODE_COMMAND" "ms-vscode.live-server" "Microsoft Live Preview"
 remove_legacy_profile_extension "$CODE_COMMAND" "victorchen.email-reader"
 remove_legacy_profile_extension "$CODE_COMMAND" "imfing.office-viewer-vscode"
 
@@ -679,7 +680,7 @@ remove_legacy_profile_extension "$CODE_COMMAND" "silurus.office-open-xml-viewer"
 echo "Step 11 of 12: Verifying extensions"
 verify_vscode_signature
 installed_extensions="$("$CODE_COMMAND" --profile "$EDITORLM_PROFILE" --list-extensions)"
-for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-print" "editorlm.email-reader" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
+for required_extension in "editorlm.office-open-xml-viewer" "pdconsec.vscode-print" "ms-vscode.live-server" "editorlm.email-reader" "editorlm.rtf-markdown-editor" "editorlm.editorlm"; do
   if ! printf '%s\n' "$installed_extensions" | /usr/bin/grep -Fxq "$required_extension"; then
     echo "Required extension '$required_extension' was not verified."
     exit 1

@@ -207,8 +207,9 @@ end;
 $$;
 
 create function public.get_current_editorlm_credit() returns jsonb
-language plpgsql security definer set search_path='' stable as $$
+language plpgsql security definer set search_path='' volatile as $$
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null then raise exception 'unauthenticated'; end if;
   if not exists(select 1 from public.editorlm_accounts where id=auth.uid() and auth_user_id=auth.uid() and status<>'deleted')
     then raise exception 'account_not_found'; end if;
@@ -219,7 +220,7 @@ $$;
 -- One statement snapshot for the new website and desktop. The legacy account
 -- RPC keeps its return signature and behavior for the presentation build.
 create function public.get_current_editorlm_billing() returns jsonb
-language plpgsql security definer set search_path='' stable as $$
+language plpgsql security definer set search_path='' volatile as $$
 declare account_row jsonb; overview jsonb; credit jsonb; next_change timestamptz; total bigint;
 begin
   select to_jsonb(a) into account_row from public.get_current_editorlm_account() a;

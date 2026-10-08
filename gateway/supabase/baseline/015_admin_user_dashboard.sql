@@ -24,7 +24,7 @@ begin
         from public.editorlm_free_allocations f where f.account_id=a.id and f.expires_at<=now()),0))::bigint available_tokens,
       e.used_tokens::bigint used_tokens,e.reserved_tokens::bigint reserved_tokens,
       p.plan_name,p.plan_kind,p.track_id,p.track_name,p.plan_ends_at,p.plan_status,
-      coalesce(x.used_7d,0)::bigint used_7d,coalesce(x.cost_microusd,0)::bigint cost_microusd,x.last_used_at,
+      coalesce(x.used_7d,0)::bigint used_7d,coalesce(x.cost_microusd,0)::bigint cost_microusd,coalesce(a.last_request_at,x.last_used_at) last_used_at,
       (exists(select 1 from public.editorlm_trial_access_requests q where q.account_id=a.id and q.status='pending')
         or exists(select 1 from public.editorlm_credit_requests c where c.account_id=a.id and c.status='pending')) pending_request
     from public.editorlm_accounts a
@@ -83,7 +83,9 @@ declare actor uuid:=editorlm_private.require_admin(); month_start timestamptz; r
 begin
   month_start:=date_trunc('month',now() at time zone 'Asia/Jerusalem') at time zone 'Asia/Jerusalem';
   with customers as (
-    select a.id,a.created_at from public.editorlm_accounts a
+    select a.id,a.created_at,coalesce(a.last_request_at,
+      (select max(r.completed_at) from public.embedding_requests r where r.account_id=a.id and r.state='completed')) last_used_at
+    from public.editorlm_accounts a
     where a.status<>'deleted' and not exists(select 1 from public.editorlm_admins r where r.account_id=a.id and r.enabled)
   ), usage as (
     select r.account_id,r.completed_at,r.customer_charged_tokens,r.provider_cost_microusd
@@ -95,8 +97,8 @@ begin
     'trial_started',(select count(*) from customers c where exists(select 1 from public.editorlm_plan_assignments pa
       join public.editorlm_plan_versions v on (v.plan_id,v.revision)=(pa.plan_id,pa.plan_revision)
       where pa.account_id=c.id and v.kind='trial')),
-    'used_once',(select count(distinct account_id) from usage),
-    'active_7d',(select count(distinct account_id) from usage where completed_at>now()-interval '7 days'),
+    'used_once',(select count(*) from customers where last_used_at is not null),
+    'active_7d',(select count(*) from customers where last_used_at>now()-interval '7 days'),
     'trials_ending_7d',(select count(*) from customers c where exists(select 1 from public.editorlm_plan_assignments pa
       join public.editorlm_plan_versions v on (v.plan_id,v.revision)=(pa.plan_id,pa.plan_revision)
       where pa.account_id=c.id and v.kind='trial' and pa.revoked_at is null and pa.starts_at<=now()

@@ -43,6 +43,7 @@ create function public.request_editorlm_credit(p_action_id uuid) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare result uuid;
 begin
+  perform editorlm_private.record_authenticated_request();
   if p_action_id is null then raise exception 'invalid_action'; end if;
   perform editorlm_private.active_account(auth.uid());
   select id into result from public.editorlm_credit_requests where account_id = auth.uid() and status = 'pending';
@@ -109,6 +110,7 @@ create function public.request_editorlm_account_closure(
 declare account_row public.editorlm_accounts%rowtype; entitlement public.embedding_entitlements%rowtype;
   closure public.editorlm_account_closures%rowtype; remaining bigint;
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null then raise exception 'unauthenticated'; end if;
   if p_action_id is null or p_confirm_credit_cancellation is distinct from true
     or p_warning_version is distinct from 'credit-cancellation-v1' then raise exception 'credit_cancellation_confirmation_required'; end if;
@@ -153,7 +155,7 @@ end;
 $$;
 
 create function public.get_editorlm_account_overview() returns jsonb
-language plpgsql security definer set search_path = '' stable as $$
+language plpgsql security definer set search_path = '' volatile as $$
 declare snapshot record; result jsonb;
 begin
   select * into snapshot from public.get_current_editorlm_account();
@@ -178,8 +180,9 @@ $$;
 -- Own-session eligibility only. No target data or admin action is exposed until
 -- require_admin() independently checks the current protected role AND aal2.
 create function public.get_editorlm_admin_context() returns jsonb
-language plpgsql security definer set search_path = '' stable as $$
+language plpgsql security definer set search_path = '' volatile as $$
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null or not exists(select 1 from public.editorlm_accounts a
     join public.editorlm_admins r on r.account_id = a.id
     where a.id = auth.uid() and a.auth_user_id = auth.uid() and a.status = 'active' and r.enabled)

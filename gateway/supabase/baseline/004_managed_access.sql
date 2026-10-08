@@ -34,13 +34,17 @@ language sql security definer set search_path = '' stable as $$
       and a.status = 'active' and s.enabled and (s.expires_at is null or s.expires_at > now()));
 $$;
 create function public.authorize_capability_transport_request() returns text
-language sql security definer set search_path = '' stable as $$
-  select case when auth.uid() is null then 'unauthenticated'
+language plpgsql security definer set search_path = '' volatile as $$
+begin
+  perform editorlm_private.record_authenticated_request();
+  return case when auth.uid() is null then 'unauthenticated'
     when editorlm_private.managed_access_allowed(auth.uid()) then 'allowed' else 'entitlement_required' end;
+end;
 $$;
 create function public.authorize_skill_request() returns text
 language plpgsql security definer set search_path = '' as $$
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null then return 'unauthenticated'; end if;
   if not editorlm_private.managed_access_allowed(auth.uid()) then return 'entitlement_required'; end if;
   if not editorlm_private.consume_rate(auth.uid(), 'skills', 60) then return 'rate_limited'; end if;
@@ -48,9 +52,10 @@ begin
 end;
 $$;
 create function public.authorize_capability_request(requested_capability_id text, requested_version text) returns text
-language plpgsql security definer set search_path = '' stable as $$
+language plpgsql security definer set search_path = '' volatile as $$
 declare release_state text;
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null then return 'unauthenticated'; end if;
   if requested_capability_id is null or requested_version is null then return 'invalid_request'; end if;
   if not editorlm_private.managed_access_allowed(auth.uid()) or not exists (

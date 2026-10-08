@@ -1,0 +1,21 @@
+[Unit]
+Description=EditorLM private browser editor
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/srv/editorlm
+[Service]
+Type=simple
+User=editorlm
+Group=editorlm
+WorkingDirectory=/srv/editorlm/user
+Environment=HOME=/srv/editorlm/user
+ExecStart=/opt/editorlm/provision/editor.sh
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/srv/editorlm/user /opt/editorlm/code-server/lib/vscode/out/vs/code/browser/workbench/vscode-copilot-rtl/copilot-rtl-config.json
+[Install]
+WantedBy=multi-user.target

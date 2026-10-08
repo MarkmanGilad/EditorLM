@@ -317,7 +317,8 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
       "emailReader.msg": "editorlm-email-reader.msg",
       "emailReader.eml": "editorlm-email-reader.eml",
     };
-    return [pattern, typeof editor === "string" ? replacements[editor] ?? editor : editor];
+    const htmlDefault = (pattern === "*.html" || pattern === "*.htm") && editor === "workbench.editor.browser";
+    return [pattern, htmlDefault ? "editorlm.htmlPreview" : typeof editor === "string" ? replacements[editor] ?? editor : editor];
   }));
   const editorAssociations = {
     "*.msg": "editorlm-email-reader.msg",
@@ -325,8 +326,8 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
     "*.md": "editorlm-rtf-markdown-editor.editor",
     "*.markdown": "editorlm-rtf-markdown-editor.editor",
     "*.pdf": "editorlm.pdfView",
-    "*.html": "workbench.editor.browser",
-    "*.htm": "workbench.editor.browser",
+    "*.html": "editorlm.htmlPreview",
+    "*.htm": "editorlm.htmlPreview",
     "*.docx": "ooxmlViewer.docxEditor",
     "*.xlsx": "ooxmlViewer.xlsxEditor",
     "*.pptx": "ooxmlViewer.pptxEditor",

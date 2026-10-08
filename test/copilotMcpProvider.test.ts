@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import * as registry from "../src/core/agentHosts.js";
 import { enableChatForSelectedCopilot } from "../src/ui/copilotDefault.js";
 
-for (const platform of ["win32", "darwin"]) test(`native ${platform} provider rechecks selection, consent, trust, platform and definition integrity`, async () => {
+for (const platform of ["win32", "darwin", "linux"]) test(`native ${platform} provider rechecks selection, consent, trust, platform and definition integrity`, async () => {
   let selected = true, consent = true, enabled = true, disabled = false;
   let provider: any, installs = 0;
   const project = resolve("synthetic-project");

@@ -116,7 +116,7 @@ test("Windows prepares RTL while Mac preserves the signed app and removes legacy
   const mac = fs.readFileSync("installer/macos/Install-EditorLM.command", "utf8").split('echo "Step 6 of 12: VS Code profile"')[1]!;
   assert.ok(mac.indexOf("verify_vscode_signature\n") < mac.indexOf('ensure_profile "$VSCODE_APP"'));
   assert.doesNotMatch(mac, /--prepare/);
-  assert.match(windows, /Assert-ProfileExtensionVersion \$codeCommand 'editorlm.copilot-rtl' '2.3.8'/);
+  assert.match(windows, /Assert-ProfileExtensionVersion \$codeCommand 'editorlm.copilot-rtl' '2.3.9'/);
   assert.match(mac, /remove_legacy_profile_extension "\$CODE_COMMAND" "editorlm.copilot-rtl"/);
   const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
   assert.ok(manifest.extensionPack.includes("editorlm.copilot-rtl"));

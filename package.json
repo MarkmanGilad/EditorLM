@@ -30,10 +30,30 @@
     "editorlm.email-reader",
     "editorlm.copilot-rtl",
     "pdconsec.vscode-print",
+    "ms-vscode.live-server",
     "editorlm.rtf-markdown-editor"
   ],
   "contributes": {
     "customEditors": [
+      {
+        "viewType": "editorlm.htmlPreview",
+        "displayName": "HTML Preview",
+        "selector": [
+          {
+            "filenamePattern": "*.html"
+          },
+          {
+            "filenamePattern": "*.htm"
+          },
+          {
+            "filenamePattern": "*.HTML"
+          },
+          {
+            "filenamePattern": "*.HTM"
+          }
+        ],
+        "priority": "default"
+      },
       {
         "viewType": "editorlm.pdfView",
         "displayName": "EditorLM PDF Viewer",
@@ -46,6 +66,11 @@
       }
     ],
     "commands": [
+      {
+        "command": "editorlm.showAgents",
+        "title": "EditorLM: Agents",
+        "icon": "$(comment-discussion)"
+      },
       {
         "command": "editorlm.manageCapabilities",
         "title": "EditorLM: Manage Capabilities"
@@ -96,11 +121,11 @@
       },
       {
         "command": "editorlm.enableCopilotTools",
-        "title": "EditorLM: Enable Copilot Tools (Experimental)"
+        "title": "EditorLM: Enable Copilot Tools"
       },
       {
         "command": "editorlm.disableCopilotTools",
-        "title": "EditorLM: Disable Copilot Tools (Experimental)"
+        "title": "EditorLM: Disable Copilot Tools"
       },
       {
         "command": "editorlm.upgradeProject",

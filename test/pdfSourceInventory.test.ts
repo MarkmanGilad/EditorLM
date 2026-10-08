@@ -14,6 +14,11 @@ import { loadPdfReviewState, publishPdfAppearance } from '../src/sources/pdfRevi
 import { createHash } from 'node:crypto';
 import { ManagedToolService } from '../src/tools/managedToolService.js';
 
+test('PDF reader recovers bounded structural defects without changing originals', async () => {
+  const result = await promisify(execFile)(renderPython, ['-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'pdf_reader_test.py'], { timeout: 90_000 });
+  assert.match(result.stderr, /OK/);
+});
+
 test('PDF resource budgets retain text, attachment findings and indexing state', async () => {
   const result = await promisify(execFile)(renderPython, ['-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'pdf_inventory_budget_test.py'], { timeout: 90_000 });
   assert.match(result.stderr, /OK/);

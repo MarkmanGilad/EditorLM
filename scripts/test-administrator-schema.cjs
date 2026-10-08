@@ -49,9 +49,11 @@ async function testAdministratorSchema({ sql, database, baseline, postgresTool, 
       await sql(update.sql,restored);
       assert.deepEqual(await inspect(restored),after);
       await assert.rejects(sql(update.sql.replaceAll(update.manifest.contentSha256,'f'.repeat(64)),restored),/administrator_update_content_changed/);
+      // The account read records request activity; roll back this probe so the
+      // following exact preservation assertion still isolates the schema update.
       const data = JSON.parse(await sql(`begin; set local role authenticated;
         set local "request.jwt.claims"='{"sub":"${account}","role":"authenticated"}';
-        select public.get_current_editorlm_billing_v2(); commit;`,restored));
+        select public.get_current_editorlm_billing_v2(); rollback;`,restored));
       assert.equal(data.plan.administrator_access,true);
       assert.equal(data.account.allowance_tokens,2000000);
       await sql('grant execute on function public.get_current_editorlm_billing_v2() to anon',restored);

@@ -52,6 +52,7 @@ const execFileAsync = promisify(execFile);
 const managedPythonAssets = [
   "html_source.py",
   "pdf_source.py",
+  "pdf_reader.py",
   "pdf_inventory.py",
   "pdf_inventory_contract.py",
   "pdf-inventory-job.py",
@@ -515,8 +516,8 @@ test("project setup opens Office formats with the local OOXML Viewer by default"
       "*.md": "editorlm-rtf-markdown-editor.editor",
       "*.markdown": "editorlm-rtf-markdown-editor.editor",
       "*.pdf": "editorlm.pdfView",
-      "*.html": "workbench.editor.browser",
-      "*.htm": "workbench.editor.browser",
+      "*.html": "editorlm.htmlPreview",
+      "*.htm": "editorlm.htmlPreview",
       "*.docx": "ooxmlViewer.docxEditor",
       "*.xlsx": "ooxmlViewer.xlsxEditor",
       "*.pptx": "ooxmlViewer.pptxEditor",
@@ -543,6 +544,7 @@ test("project setup preserves existing workspace settings while enabling clean v
         "*.msg": "user.custom-msg",
         "*.eml": "emailReader.eml",
         "*.html": "default",
+        "*.htm": "workbench.editor.browser",
       },
       "editor.wordWrap": "on",
     }), "utf8");
@@ -571,7 +573,7 @@ test("project setup preserves existing workspace settings while enabling clean v
     });
     assert.equal(settings["workbench.editorAssociations"]["*.md"], "default");
     assert.equal(settings["workbench.editorAssociations"]["*.html"], "default");
-    assert.equal(settings["workbench.editorAssociations"]["*.htm"], "workbench.editor.browser");
+    assert.equal(settings["workbench.editorAssociations"]["*.htm"], "editorlm.htmlPreview");
     assert.equal(settings["workbench.editorAssociations"]["*.markdown"], "editorlm-rtf-markdown-editor.editor");
     assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
     assert.equal(settings["workbench.editorAssociations"]["*.pptx"], "user.custom-pptx");
@@ -1984,7 +1986,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.ok(manifest.extensionPack.includes("editorlm.email-reader"));
   assert.ok(!manifest.extensionPack.includes("VictorChen.email-reader"));
   assert.ok(manifest.extensionPack.includes("editorlm.rtf-markdown-editor"));
-  assert.deepEqual(manifest.contributes.customEditors, [{
+  assert.deepEqual(manifest.contributes.customEditors!.filter((editor: { viewType: string }) => editor.viewType === "editorlm.pdfView"), [{
     viewType: "editorlm.pdfView",
     displayName: "EditorLM PDF Viewer",
     selector: [{ filenamePattern: "*.pdf" }],
@@ -1994,8 +1996,6 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.match(manifest.scripts["package:vsix"], /vsce package/);
   assert.match(manifest.scripts["package:vsix"], /--no-dependencies/);
   assert.match(manifest.scripts["package:vsix"], /release\\candidates\\editorlm-/);
-  assert.equal(manifest.scripts["install:local"], "node scripts/desktop-release-retired.cjs");
-  assert.equal(manifest.scripts["install:local"], "node scripts/desktop-release-retired.cjs");
   assert.equal(manifest.scripts["install:local"], "node scripts/desktop-release-retired.cjs");
   assert.equal(manifest.dependencies?.["node-html-parser"], undefined);
   const vscodeIgnore = await readFile(".vscodeignore", "utf8");
@@ -2549,7 +2549,8 @@ test("no-folder startup opens EditorLM immediately and logout returns to registr
   assert.match(logout, /signOut: \(\) => accountService.signOut\(\)/);
   assert.match(logout, /closeCapabilitySetup\(\)/);
   assert.match(logout, /pendingCapabilitySetup", undefined/);
-  assert.match(logout, /openSignIn: \(\) => openWelcome/);
+  assert.match(logout, /else await openWelcome\(accountService, provider\)/);
+  assert.match(logout, /https:\/\/cloud\.editorlm\.com\/editorlm\/sign-out\?locale=/);
   assert.match(logout, /withProgress/);
   assert.doesNotMatch(logout, /fs\.(rm|unlink)|removeProject|deleteAccount/);
 });

@@ -23,10 +23,24 @@ create table public.editorlm_accounts (
   ever_paid boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  last_request_at timestamptz,
   deleted_at timestamptz,
   retention_until timestamptz,
   check ((status = 'deleted') = (deleted_at is not null))
 );
+
+-- Request activity is separate from billing. Identity and time are server-owned.
+-- No request payload, project content, endpoint history or token charge is stored.
+create function editorlm_private.record_authenticated_request() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.role() is distinct from 'authenticated' or auth.uid() is null then return; end if;
+  update public.editorlm_accounts
+    set last_request_at = greatest(last_request_at, statement_timestamp())
+    where auth_user_id = auth.uid() and id = auth.uid() and status <> 'deleted';
+end;
+$$;
+revoke all on function editorlm_private.record_authenticated_request() from public, anon, authenticated, service_role;
 
 create table public.embedding_entitlements (
   account_id uuid primary key references public.editorlm_accounts(id) on delete restrict,
@@ -301,8 +315,9 @@ create trigger on_auth_email_confirmed after update of email_confirmed_at on aut
 create function public.get_current_editorlm_account() returns table (
   status public.editorlm_account_status, allowance_tokens bigint, used_tokens bigint, reserved_tokens bigint,
   model text, pricing_version text, input_microusd_per_million_tokens bigint
-) language plpgsql security definer set search_path = '' stable as $$
+) language plpgsql security definer set search_path = '' volatile as $$
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null then raise exception 'unauthenticated'; end if;
   if not exists(select 1 from public.editorlm_accounts where id = auth.uid() and auth_user_id = auth.uid()) then raise exception 'account_not_found'; end if;
   if not exists(select 1 from public.embedding_entitlements where account_id = auth.uid())
@@ -315,8 +330,9 @@ $$;
 
 create function public.get_editorlm_credit_history(p_before_id bigint default null, p_limit integer default 25)
 returns table (id bigint, kind public.editorlm_credit_kind, delta_tokens bigint, reason text, created_at timestamptz)
-language plpgsql security definer set search_path = '' stable as $$
+language plpgsql security definer set search_path = '' volatile as $$
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null then raise exception 'unauthenticated'; end if;
   if p_limit is null or p_limit not between 1 and 100 then raise exception 'invalid_page_size'; end if;
   return query select l.id, l.kind, l.delta_tokens, l.reason, l.created_at from public.credit_ledger l

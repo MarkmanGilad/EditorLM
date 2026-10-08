@@ -7,7 +7,7 @@ Status: local implementation, automated checks, Osmo and all four requested smal
 
 ## Approved scope
 
-The implementation follows [Correction 10](10_Optional_Summaries_Workflow_Plan.md) and the exact [10A guidance specification](10A_Exact_Managed_Skill_Changes.md). The user explicitly approved implementation and tests after automatic approval review rejected the earlier inferred authorization. The user subsequently requested four small-file experiments after Osmo: summaries selected/unselected, each with/without the medical capability. Multiple recommended options remain permitted. [Correction 11](../../Corrections/11_Tool_Result_Aggregation_Plan.md) is not implemented here.
+The implementation follows [Correction 10](10_Optional_Summaries_Workflow_Plan.md) and the exact [10A guidance specification](10A_Exact_Managed_Skill_Changes.md). The user explicitly approved implementation and tests after automatic approval review rejected the earlier inferred authorization. The user subsequently requested four small-file experiments after Osmo: summaries selected/unselected, each with/without the medical capability. Multiple recommended options remain permitted. [Correction 11](11_Tool_Result_Aggregation_Plan.md) is not implemented here.
 
 ## Implementation
 

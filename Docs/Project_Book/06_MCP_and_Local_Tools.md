@@ -191,6 +191,7 @@ Retained after evaluation: `editorlm_open_project_file` and `editorlm_open_sourc
 | `xlsx_inventory_contract.py` | Map schema 7 / `xlsxInventory` validation (`valid_xlsx_extraction_map`). |
 | `extract-source.py` | Entry point for HTML, RTF, CSV, XLSX/XLS, PDF, DOCX, PPTX and notebooks: snapshots the source, dispatches to the format module, writes `parsed-text.txt` + `location-map.json`, computes coverage and publishes state. |
 | `html_source.py` | Static DOM text with block grouping, labelled attributes and per-occurrence object inventory. |
+| `pdf_reader.py` | Shared source-PDF opening for extraction, OCR preparation and inventory. Native tolerant parsing first; one strict, in-memory retry for bounded BOM/whitespace/HTTP-header prefixes and/or a missing terminal EOF marker after an intact cross-reference pointer. Rejects unsupported corruption, encryption and byte/page-limit failures explicitly. Original bytes and identity hashes remain unchanged. Recovery strategy is recorded in extraction/inventory metadata. This is structural recovery, not content or visual verification. |
 | `pdf_inventory.py`, `pdf_inventory_contract.py`, `pdf-inventory-job.py` | Supervised inventory worker, v3/v4 validation, and one continuation under the existing source job. These are internal modules, not agent tools. |
 | `pdf_source.py` | Selectable-text extraction and the physical page inventory (`PDF_INVENTORY_VERSION = 4`): images, vector paint, geometry, clipping, scan classification, attachments. |
 | `docx_source.py` | OOXML inventory (`inventory_docx`), selected-view text, logical locations, visual occurrences and dependency identities. |
@@ -432,8 +433,8 @@ Claude MCP registration also uses the shared local error log at its persistence 
 
 Medical progress/version checks apply to the configured Medical evidence path, resolved from artifact language (`ראיות רפואיות.md` in Hebrew). Managed skills use the role paths and filename patterns in PROJECT_SETTINGS.md, including plans, verification, packet contents and delivery intermediates. English technical headings and hidden provenance markers retain their existing contracts.
 
-## Copilot candidate — not released
+## GitHub Copilot integration
 
 The Copilot server uses --agent-host github-copilot and a bound project root, retaining the complete tool-result format. Every tools/call from an unselected host is rejected before tool dispatch. The native provider path is implemented but must still pass discovery and invocation inside VS Code.
 
-[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).
+[Implementation status and evidence](../Archive/Copilot/04_Copilot_Implementation_Verification_HE.md).

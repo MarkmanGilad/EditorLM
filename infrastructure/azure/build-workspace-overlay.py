@@ -18,8 +18,12 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
                        ('cloud-codex-login.cjs', 'cloud-codex-login.cjs'),
                        ('cloud-claude-login.cjs', 'cloud-claude-login.cjs'),
                        ('install-cloud-codex-update.py', 'install-cloud-codex-update.py'),
+                       ('install-cloud-html-preview.sh', 'install-cloud-html-preview.sh'),
                        ('codex-cloud-release.json', 'codex-cloud-release.json')]:
     sources.append((root/'infrastructure/azure'/source, 'provision/'+target))
+# Retain the approved PDF repair in fresh workspaces, as well as existing ones.
+for name in ['pdf_reader.py', 'pdf_source.py', 'pdf_inventory.py', 'extract-source.py', 'ocr-source.py']:
+    sources.append((root/'resources/project-shell/tools'/name, core+'/resources/project-shell/tools/'+name))
 manifest = []
 with tarfile.open(destination, 'w:gz') as archive:
     for source, target in sources:

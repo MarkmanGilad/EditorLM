@@ -2,7 +2,7 @@
 
 Linux cloud-host preparation: `test/linuxCapabilities.test.ts` verifies isolated candidate generation, signed Linux catalog requests, client/platform gates and native Linux project commands; `gateway/skill-service/test_linux_capabilities.py` checks legacy catalog/fingerprint preservation, Linux resolution and authenticated HTTP filtering. `scripts/build-capability-packages.cjs --linux-preview` creates unsigned x64 core/Codex/Claude candidates only. No publication or runtime provisioning is implicit.
 
-Browser-host account connection: `src/gateway/workspaceSignIn.ts` owns bounded, cancellable PKCE polling; `test/workspaceSignIn.test.ts` covers proof binding, expiry, cancellation and uncertain responses; `test/accountWorkspaceSignIn.test.ts` covers host routing, validated credential storage and UI notifications; `gateway/account-service/test_workspace_signin.py` covers browser approval, replay/concurrent redemption, cross-flow rejection, policy, CSRF and provider failure. The matching service implementation extends `desktop_signin.py`, `desktop_routes.py` and `website_routes.py` without changing the native callback allowlist. Experiment evidence and live gaps are recorded in `Docs/Installation/Cloud_Editor_Feasibility_HE.md`.
+Browser-host account connection: `src/gateway/workspaceSignIn.ts` owns bounded, cancellable PKCE polling; `test/workspaceSignIn.test.ts` covers proof binding, expiry, cancellation and uncertain responses; `test/accountWorkspaceSignIn.test.ts` covers host routing, validated credential storage and UI notifications; `gateway/account-service/test_workspace_signin.py` covers browser approval, replay/concurrent redemption, cross-flow rejection, policy, CSRF and provider failure. The matching service implementation extends `desktop_signin.py`, `desktop_routes.py` and `website_routes.py` without changing the native callback allowlist. Experiment evidence and live gaps are recorded in `Docs/Archive/Installation/Cloud_Editor_Feasibility_HE.md`.
 
 The temporary Codex compatibility module comprises `src/integrations/codexQueuePatch.ts` (26.930-family Windows bundle edits guarded by compatible code structure), `src/integrations/codexQueuePatchIntegration.ts` (trusted-workspace activation/extension-change integration, queued rechecks and reload notice), and `test/codexQueuePatch.test.ts` (family boundaries, structural compatibility, idempotence, preflight refusal and late/overlapping installation events). Its upstream retirement is tracked in `Docs/Future_Plans/Open_Technical_Decisions.md`.
 
@@ -36,7 +36,7 @@ Large byte-for-byte third-party snapshots are catalogued at their ownership boun
 | `README.md` | Short public extension introduction. |
 | `AGENTS.md` | Repository development rules and current EditorLM product/workflow invariants for Codex working on the repository itself. |
 | `CLAUDE.md` | Equivalent repository guidance for Claude Code. |
-| `package.json` | Extension identity and version 2.3.1, VS Code contributions, dependencies, configuration, and the build/test/package commands described in [Chapter 8](08_Testing_Build_Installation_and_Operations.md#build-system). |
+| `package.json` | Extension identity and current package version, VS Code contributions, dependencies, configuration, and the build/test/package commands described in [Chapter 8](08_Testing_Build_Installation_and_Operations.md#build-system). |
 | `package-lock.json` | Exact npm dependency lock. |
 | `tsconfig.json` | Strict ES2022/Node16 TypeScript build of `src/` and `test/` into `out/`; excludes the Dropbox conflict copy. |
 | `python-requirements-dev.txt` | Pinned development/test Python packages. |
@@ -171,6 +171,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `ocrReadiness.ts` | Verifies an installed OCR language with the private Tesseract runtime. |
 | `pdfPageNavigation.ts` | Unicode-safe exact-page local PDF URIs. |
 | `pdfViewer.ts` | Local PDF custom editor, packaged viewer loading, identity-bound page navigation. |
+| `htmlPreview.ts` | Readonly native opening route to Microsoft Live Preview; no document reader or renderer; explicit text fallback and cleanup of its empty routing group. |
 | `projectAgentExtension.ts` | Opens only the two known native agent extension pages. |
 | `registrationInventory.ts` | Host/runtime registrations across versions; identity-preserving uninstall cleanup. |
 | `uninstall.ts` | `vscode:uninstall` entry point. |
@@ -278,6 +279,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `auth_provider.py`, `email_signin.py`, `flow_store.py`, `secret_records.py` | Pinned Supabase Auth client, one-time e-mail flow, encrypted short-lived record store, token and record encryption. |
 | `browser_sessions.py`, `browser_handoff.py`, `browser_routes.py`, `browser-handoff.js`, `desktop-handoff.js`, `account.css` | Browser sessions, desktop-to-browser linking, same-origin routes, scripts and styles. |
 | `account_gateway.py`, `account_routes.py`, `admin_routes.py`, `closure_routes.py`, `totp_qr.py` | Allowlisted RPC client, My Account pages, administration with MFA, account closure, QR packing. |
+| `site_layout.py` | Shared header navigation, signed-in identity chip and card/pill/table helpers for the account and administration pages. |
 | `live_auth_probe.py` | Operator smoke probe for live Auth behavior. |
 | `test_account_gateway.py`, `test_admin_web.py`, `test_auth.py`, `test_browser.py`, `test_browser_web.py`, `test_lifecycle.py`, `test_serve.py`, `test_web.py` | Service unit tests (`python -m unittest`). |
 
@@ -509,6 +511,7 @@ All 172 files under `test/` (164 tracked and the eight untracked automatic-parsi
 | `sourceRegistry.test.ts` | Schema-2 registry publication, versions, approvals, readiness inspection versus refresh, paths, hashes, corpus map, scale, concurrency. |
 | `sourceRegistryState.test.ts` | Registry state projection and Python/TypeScript publication parity (identity, version, deleted sources). |
 | `test/sourceReadinessController.test.ts` | Native API integration with real temporary registry/SQLite files; 50-file notifications, cache reuse, corruption, missing index, partial scope and edited originals. |
+| `test/htmlPreview.test.ts` | Requested-URI delegation, deferred native input retirement, text fallback, cancelled activation and preservation of other editor groups. |
 | `test/sourceReadinessFeedback.test.ts` | Color precedence, OCR obligations versus optional/unknown coverage, stale revisions, exclusions and live panel counters. |
 | `sourceState.test.ts` | Domain and state contract, lifecycle validation, content binding, revisions. |
 | `sourceCompletionNotes.test.ts` | Completion notes from state publication: pending OCR page and visual item counts, scan detection notes. |
@@ -668,7 +671,7 @@ These run on demand against a real VS Code host, the installed managed Python or
 
 ## Documentation catalog
 
-Completed correction plans, experiments and byte-preserved approved snapshots are catalogued in [Archive/Corrections](../Archive/Corrections/README.md). Only the open overview and bilingual Correction 11 remain in `Docs/Corrections/`. The installer baseline is under `Docs/Archive/Installation/`; partially implemented installer and Hyper-V plans remain active.
+Completed correction plans, experiments and byte-preserved approved snapshots are catalogued in [Archive/Corrections](../Archive/Corrections/README.md). The open overview and bilingual Correction 11 were archived there on 2026-10-08 without implementation. The installer baseline, installer repair, Hyper-V and Mac plans are under `Docs/Archive/Installation/`; desktop work is retired.
 
 ### Project Book (English)
 
@@ -676,7 +679,7 @@ Completed correction plans, experiments and byte-preserved approved snapshots ar
 
 ### Project Book (Hebrew)
 
-`Docs/Project_Book_Hebrew/00_README.md` plus the twelve chapters `01_סקירת_המוצר.md`, `02_תהליך_העבודה_של_המשתמש.md`, `03_הארכיטקטורה_הטכנית_ומבנה_המאגר.md`, `04_מיומנויות_מנוהלות_ומארחי_סוכנים.md`, `05_הרחבת_VS_Code.md`, `06_MCP_וכלים_מקומיים.md`, `07_שירותים_מתארחים_אימות_ונתונים.md`, `08_בדיקות_בנייה_התקנה_ותפעול.md`, `09_תכנון_עתידי_ופערים_ידועים.md`, `10_קטלוג_הקבצים.md`, `11_אימות_המצב_הנוכחי.md`, `12_מילון_מונחים.md`. The Hebrew edition mirrors the English chapters one to one.
+`Docs/Project_Book_Hebrew/00_README.md` plus thirteen chapters `01_סקירת_המוצר.md`, `02_תהליך_העבודה_של_המשתמש.md`, `03_הארכיטקטורה_הטכנית_ומבנה_המאגר.md`, `04_מיומנויות_מנוהלות_ומארחי_סוכנים.md`, `05_הרחבת_VS_Code.md`, `06_MCP_וכלים_מקומיים.md`, `07_שירותים_מתארחים_אימות_ונתונים.md`, `08_בדיקות_בנייה_התקנה_ותפעול.md`, `09_תכנון_עתידי_ופערים_ידועים.md`, `10_קטלוג_הקבצים.md`, `11_אימות_המצב_הנוכחי.md`, `12_מילון_מונחים.md`. The Hebrew edition mirrors the English chapters one to one.
 
 ### Future plans (`Docs/Future_Plans/`)
 
@@ -685,7 +688,7 @@ Unimplemented work only; summarized in [Chapter 9](09_Future_Planning_and_Known_
 | File | Content |
 | --- | --- |
 | `README.md` | Index of the future-plans documents and the rule that nothing here is implemented behavior. |
-| `Accounts_Operations_At_Scale.md` | Administrator dashboard, digests, outbox, monitoring, telemetry, repeat-grant prevention, scheduled retention — deferred until distribution beyond chosen recipients. |
+| `13_Operations_and_Retention.md` | Administrator dashboard, digests, outbox, monitoring, telemetry, repeat-grant prevention, scheduled retention — deferred until distribution beyond chosen recipients. |
 | `Accounts_and_Billing_Future_Plans.md` | Remaining hosted acceptance checklist, operational items, Track B payments, company accounts. |
 | `Single_Active_Computer_Per_Account.md` | One computer at a time issuing protected server requests per account through a server-side lease. |
 | `23_macOS_Feature_Parity.md` | macOS OCR runtime, Word route, clean-Mac acceptance, and the built but unsupported bundle. |
@@ -784,17 +787,25 @@ Current manual acceptance additions: `test/prepare06BehaviorAcceptance.cjs`, `te
 - `test/agentHosts.test.ts`, `agentHostContracts.test.ts`, `agentHostBaseline.test.ts`, `agentHostRuntime.test.ts`, `agentHostDispatch.test.ts`, `agentHostParity.test.ts`, `agentHostSavedState.test.ts`: registry, baseline, retained-runtime, adapter, gateway-identity and parity checks.
 - `test/fixtures/agentHostBaseline.json`, `agentHostLiteralExceptions.json`, `agentHostSavedBaseline.json`: frozen pre-refactor outputs and narrow source-scan exceptions.
 
-## Copilot candidate — not released
+## GitHub Copilot integration
 
-New implementation files: src/integrations/copilotMcpProvider.ts and src/project/agentConnectionNotice.ts. Focused coverage is in test/copilotMcpProvider.test.ts, test/copilotSetup.test.ts and test/copilotSharedAssets.test.ts. Docs/Copilot/04_Add_Copilot_Provider.sql is a separately approved operator action, not an automatic migration.
+New implementation files: src/integrations/copilotMcpProvider.ts and src/project/agentConnectionNotice.ts. Focused coverage is in test/copilotMcpProvider.test.ts, test/copilotSetup.test.ts and test/copilotSharedAssets.test.ts. Docs/Archive/Copilot/04_Add_Copilot_Provider.sql is a separately approved operator action, not an automatic migration.
 
-[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).
+[Implementation status and evidence](../Archive/Copilot/04_Copilot_Implementation_Verification_HE.md).
 
 ### Populated trial recovery verification
 
 `scripts/test-trial-recovery.cjs` is invoked by the trial fixture in both account database runners. It restores populated plan, allocation, consent, offer and identity records, verifies unchanged activation receipts and permissions, and exercises repeat-trial prevention using separately supplied synthetic keys. It creates and removes only disposable localhost recovery data.
 
 
-Cloud connection and account-page components: `src/ui/accountConnectionNotice.ts` owns notice deduplication and reconnect state checks; `src/gateway/cloudAccountConnection.ts` validates the operator-owned workspace binding and owner-bound session redemption; `src/gateway/workspaceSignIn.ts` manages cancellable browser-workspace sign-in. Their tests cover notification races, account ownership, explicit sign-out and delayed session replies. `gateway/account-service/site_layout.py` supplies shared escaped page-navigation and card fragments for the account and administrator routes.
+## Cloud and documentation ownership
+
+`infrastructure/azure/` is owned by [Chapter 13](13_Cloud_Edition.md): foundation, image/bundle/overlay, private workspace and control services, lifecycle/routing, DNS automation, pinned browser/agent adapters and `test_*.py`. Cloud account website modules live under `gateway/account-service/`; extension integration remains under `src/`. Chapter 13 lists the concrete implementation groups.
+
+`Docs/Implementation_Plans/` owns approved/ongoing cross-cutting work. Billing/operations stay in `Docs/Billing/`; Mac parity is archived under `Docs/Archive/Installation/`. `Docs/Future_Plans/` now holds undecided proposals only. `Docs/Archive/Copilot/`, completed Corrections 13–19, email-code/PDF plans and cloud feasibility are history, with outstanding acceptance in Chapter 9. [Repository Context](../Repository_Context.md) is the complete active-document index, including both new cloud chapters.
+
+`test/serverSkillAssets.test.ts` reads the exact approved workflow snapshot at `Docs/Archive/Corrections/WORKFLOW_Proposed.md`; moving the reference does not alter the snapshot or active managed guidance.
+
+Operator test reset additions: `scripts/reset-cloud-test-user.py` is the guarded private control-host account/license/cloud reset; `scripts/Reset-Cloud-Test-User.ps1` is its preview-first Windows Azure operator launcher; `scripts/test_reset_cloud_test_user.py` covers refusal, immutable resource checks and partial recovery. The legacy owner reset remains read-only. All are excluded from the VSIX by the existing `scripts/` exclusion. Active Billing plans are 00–13; the redundant remaining-work index is archived under `Docs/Archive/Billing/`.
 
 Operator reset files: `scripts/Reset-Cloud-Test-User.ps1`, `reset-cloud-test-user-local.py`, shared `reset-cloud-test-user.py` and scoped host `cloud-test-reset-control.py`; offline guards/transport tests in `test_reset_cloud_test_user*.py`, current-contract isolated PostgreSQL checks in `test-cloud-reset-db.cjs`. Existing `scripts/` VSIX exclusion applies; no installer update. Active Billing plans 00–13 include payments (11), user/cloud lifecycle (12) and operations (13); the redundant remaining-work index is archived under `Docs/Archive/Billing/`.

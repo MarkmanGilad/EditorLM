@@ -67,6 +67,7 @@ import type { SourceFeedbackSummary } from "./sources/sourceReadinessFeedback.js
 import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { gettingStartedHtml } from "./ui/gettingStarted.js";
+import { registerAgentNavigation, selectedProjectAgents } from "./integrations/agentNavigation.js";
 import { accountPageHtml } from "./ui/accountPage.js";
 import { attachAccountUsage, isUsageStoragePath, startUsageBackground } from "./usage/usageService.js";
 import { SignInFormController } from "./ui/signInForm.js";
@@ -84,6 +85,7 @@ import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
 import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
 import { resolvePdfEvidenceLink } from "./sources/pdfEvidenceLink.js";
 import { EditorLmPdfViewerProvider, editorLmPdfViewType } from "./integrations/pdfViewer.js";
+import { registerHtmlPreview } from "./integrations/htmlPreview.js";
 import { executeProjectStructureMigration, planProjectStructureMigration } from "./project/projectStructureMigration.js";
 import { isUserSkillPath, syncUserSkillEnvelopes } from "./project/userSkills.js";
 import { createSignOutAction } from "./ui/signOut.js";
@@ -96,6 +98,8 @@ const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, string>();
 
 export function activate(context: vscode.ExtensionContext): void {
   if (registerCloudProjectManagement(context)) return;
+  registerAgentNavigation(context);
+  void vscode.commands.executeCommand("setContext", "editorlm.accountActionsReady", true);
   registerCodexQueuePatch(context);
   context.subscriptions.push(startUsageBackground(getUsageWorkspaceRoot));
   const refreshHostAvailability = () => Promise.all([
@@ -106,6 +110,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(vscode.extensions.onDidChange(() => void refreshHostAvailability()));
   const pdfViewerProvider = new EditorLmPdfViewerProvider(context);
   context.subscriptions.push(pdfViewerProvider.register());
+  context.subscriptions.push(registerHtmlPreview());
   void suppressMicrosoftWelcome();
   if (context.globalStorageUri.scheme === "file") {
     const chat = vscode.workspace.getConfiguration("chat");
@@ -145,7 +150,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!root || !await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md"))) return;
     const projectCapabilities = await readProjectCapabilitiesOptional(root.fsPath);
     if (!projectCapabilities) return;
-    if (await isEditorLmOwnedProfile(context.globalStorageUri.fsPath,
+    if (!cloudDocumentsRoot(process.platform, true, homedir()) && await isEditorLmOwnedProfile(context.globalStorageUri.fsPath,
       vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
       vscode.workspace.getConfiguration().inspect<string>(installationProfileSetting)?.globalValue)) {
       const execute = (command: string, ...args: unknown[]) => vscode.commands.executeCommand(command, ...args);
@@ -504,43 +509,58 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome(accountService, provider)),
-    vscode.commands.registerCommand("editorlm.gettingStarted", () => {
+    vscode.commands.registerCommand("editorlm.gettingStarted", async () => {
       if (activeGettingStartedPanel) { activeGettingStartedPanel.reveal(); return; }
       const locale = getInterfaceLocale();
       const guide = vscode.window.createWebviewPanel("editorlm.gettingStarted",
         locale === "he" ? "EditorLM · תחילת העבודה" : "EditorLM · Getting Started",
         vscode.ViewColumn.Active, { enableScripts: true });
       activeGettingStartedPanel = guide;
-      guide.webview.html = gettingStartedHtml(locale);
+      let disposed = false, renderVersion = 0;
+      const render = async () => {
+        const version = ++renderVersion;
+        const hosts = await selectedProjectAgents().catch(() => []);
+        if (!disposed && version === renderVersion) guide.webview.html = gettingStartedHtml(getInterfaceLocale(), hosts);
+      };
       const languageChanges = onInterfaceLocaleChanged(() => {
         const currentLocale = getInterfaceLocale();
         guide.title = currentLocale === "he" ? "EditorLM · תחילת העבודה" : "EditorLM · Getting Started";
-        guide.webview.html = gettingStartedHtml(currentLocale);
+        void render();
       });
+      const selectionWatcher = vscode.workspace.createFileSystemWatcher("**/.editorlm/state/capabilities.json");
+      const selectionListeners = [selectionWatcher.onDidChange(() => void render()), selectionWatcher.onDidCreate(() => void render()), selectionWatcher.onDidDelete(() => void render())];
       guide.webview.onDidReceiveMessage(async message => {
         if (message?.command === "close") guide.dispose();
         else if (message?.command === "openExplorer") await vscode.commands.executeCommand("workbench.view.explorer");
         else if (message?.command === "open-setup") await provider.startSetup();
+        else if (message?.command === "focus-agent") await vscode.commands.executeCommand("editorlm.focusAgent", message?.host);
         else await handleEditorGuideCommand(message?.command);
       });
-      guide.onDidDispose(() => { languageChanges.dispose(); if (activeGettingStartedPanel === guide) activeGettingStartedPanel = undefined; });
+      guide.onDidDispose(() => { disposed = true; languageChanges.dispose(); selectionWatcher.dispose(); selectionListeners.forEach(listener => listener.dispose()); if (activeGettingStartedPanel === guide) activeGettingStartedPanel = undefined; });
       context.subscriptions.push(guide);
+      await render();
     }),
     vscode.commands.registerCommand("editorlm.signOut", createSignOutAction({
       signOut: () => accountService.signOut(),
       resetViews: async () => {
         closeCapabilitySetup();
-        setInterfaceLocale("en");
+        if (!cloudDocumentsRoot(process.platform, true, homedir())) setInterfaceLocale("en");
         provider.accountSignedOut();
         await context.globalState.update("editorlm.pendingCapabilitySetup", undefined);
       },
-      openSignIn: () => openWelcome(accountService, provider),
+      openSignIn: async () => {
+        if (cloudDocumentsRoot(process.platform, true, homedir())) {
+          activeGettingStartedPanel?.dispose();
+          if (!await vscode.env.openExternal(vscode.Uri.parse("https://cloud.editorlm.com/editorlm/sign-out?locale=" + getInterfaceLocale())))
+            throw Error("browser_not_opened");
+        } else await openWelcome(accountService, provider);
+      },
       progress: async action => vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
         title: "Signing out of EditorLM…",
         cancellable: false,
       }, action),
-      inform: message => { void vscode.window.showInformationMessage(message); },
+      inform: message => { if (!cloudDocumentsRoot(process.platform, true, homedir())) void vscode.window.showInformationMessage(message); },
       warn: message => { void vscode.window.showWarningMessage(message); },
     })),
     vscode.commands.registerCommand("editorlm.testEmbeddingGateway", () => testEmbeddingGateway(accountService)),
@@ -921,10 +941,13 @@ async function handleEditorGuideCommand(command: unknown): Promise<boolean> {
   }
   const host = guideAgentHost(command);
   if (!host) return false;
-  const opened = await openAgentPanels([host], (name, ...args) => vscode.commands.executeCommand(name, ...args));
-  if (!opened.length) void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
-    ? "לא ניתן לפתוח את הסוכן. בדוק את ההתקנה שלו בהגדרות EditorLM."
-    : "This assistant could not be opened. Check its installation in EditorLM Settings.");
+  if ((await selectedProjectAgents()).length) await vscode.commands.executeCommand("editorlm.focusAgent", host);
+  else {
+    // The pre-project welcome also has these fixed native assistant links.
+    const opened = await openAgentPanels([host], (name, ...args) => vscode.commands.executeCommand(name, ...args));
+    if (opened.length && agentHosts[host].inputFocusCommand !== agentHosts[host].panelCommand)
+      await vscode.commands.executeCommand(agentHosts[host].inputFocusCommand);
+  }
   return true;
 }
 
@@ -1220,6 +1243,11 @@ async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promis
   const he = getInterfaceLocale() === "he";
   const cloudDocuments = cloudDocumentsRoot(process.platform, true, homedir());
   if (selectedPath !== undefined && typeof selectedPath !== "string") throw Error("project_folder_invalid");
+  if (selectedPath === undefined && cloudDocuments) {
+    selectedPath = await vscode.commands.executeCommand<string>("editorlm.selectProjectFolder");
+    if (selectedPath === undefined) return false;
+    if (typeof selectedPath !== "string") throw Error("project_folder_invalid");
+  }
   const selected = selectedPath !== undefined ? [vscode.Uri.file(selectedPath)] : await vscode.window.showOpenDialog({
     ...(cloudDocuments ? { defaultUri: vscode.Uri.file(cloudDocuments) } : {}),
     canSelectFiles: false, canSelectFolders: true, canSelectMany: false,

@@ -24,12 +24,12 @@
 
 EditorLM is an **IDE for source-grounded documents**. It brings the project-based working style used by software developers—files, explicit plans, inspectable intermediate artifacts, version control, specialized workflows, review, and final validation—to research-intensive writing: legal petitions, case summaries, academic papers, research reports, medical-committee submissions.
 
-The user works in an ordinary local folder opened in VS Code. Original material is placed under `sources/`; drafts and deliverables live under `work/`. Codex, Claude Code, or both act as the reasoning and writing engine. EditorLM adds the differentiated layer and nothing else:
+The primary experience is a personal cloud workspace opened in the browser through code-server; Windows and macOS remain desktop alternatives. In both editions, the user works with ordinary project files in VS Code. See [Cloud Edition](13_Cloud_Edition.md). Original material is placed under `sources/`; drafts and deliverables live under `work/`. Codex, Claude Code, GitHub Copilot, or a user-selected combination act as the reasoning and writing engine. EditorLM adds the differentiated layer and nothing else:
 
 - fast local source discovery and readiness records;
 - automatic local extraction and OCR of every supported source, followed by agent-completed Source Processing, corpus navigation within a user-approved scope;
-- user-selected local semantic retrieval;
-- curated, editable workflow skills that guide the user through a good writing process.
+- automatic embedding of usable canonical sources and workspace-local semantic retrieval;
+- curated managed workflow skills and separately editable user skills that guide the user through a good writing process.
 
 The formula is deliberately simple: **VS Code** supplies the editor and file environment, the **agent host** supplies reasoning, **semantic retrieval** supplies persistent knowledge of the complete collection, and **EditorLM** supplies Source Processing, source management and optional workflow guidance. EditorLM is not another retrieval chatbot. Its two connected value parts are Source Processing (preparing the corpus) and workflow guidance (managed skills plus project artifacts).
 
@@ -98,7 +98,7 @@ A project passes through named states. They are not a forced linear sequence: th
 | --- | --- |
 | Normal folder | Any local folder before EditorLM touches it. |
 | Usage consent accepted | The two acknowledgements (EditorLM local tools including embedding and semantic search; EditorLM token consumption) accepted once per installation; the per-host account acknowledgement is added during capability setup. They authorize no purchase. |
-| EditorLM account active | Passwordless e-mail sign-in completed; the free grant of 2,000,000 embedding tokens is posted. |
+| EditorLM account active | Passwordless e-mail sign-in completed; the active plan determines account access and allocation. |
 | Initialized project | The layout, native skill envelopes, host routers, managed tools and hidden state exist. |
 | Sources ready | Supported files under `sources/` are registered and their canonical text is extracted locally. |
 | Processed source scope | The agent completed the approved checks; all usable canonical sources are embedded automatically under installation consent. |
@@ -116,40 +116,31 @@ Responsibilities are split deliberately:
 
 ## The local-first promise
 
-The product's durable project content remains local:
+Project files remain authoritative in the user's workspace: originals, canonical text and locations, corpus navigation, drafts, deliverables, review state and `.editorlm/index.sqlite`. In the primary cloud edition this workspace is stored on the user's persistent Azure environment; on desktop it is on the user's computer. “Local” describes the runtime boundary, not a promise that cloud documents remain on the browser's computer.
 
-- original sources;
-- canonical text and location maps (page, slide, paragraph, row, cell, line);
-- the corpus map;
-- plans, drafts, review records, delivery copies and deliverables;
-- the SQLite semantic index and returned embedding vectors;
-- project capability state, source identities, approvals and processing state.
-
-There are three narrow hosted boundaries. Chunk text and focused semantic queries are sent through the **embedding gateway** (an Edge Function) to create vectors. Managed workflow instructions, capability metadata and signed capability packages, and the optional Israeli impairment-schedule lookup are delivered by the **managed service** (`skills.editorlm.com`). Account, allowance and usage records are held by the hosted account layer with its **account website** (`app.editorlm.com`). None of them receives source paths, filenames, plans, conversations, patient narratives or local vectors, and none becomes a hosted project store.
-
-"Local-first" does not mean the language model runs locally. Codex and Claude Code use their own provider services under the user's account. It means the project, processing artifacts, and vector store are local, and the network interfaces are intentionally narrow.
+The account and managed-skill services are not project stores. Selected chunks and semantic queries cross the approved embedding gateway; the chosen agent separately sends conversation/evidence to its provider under the user's account and permissions. Provider credentials are personal profile state, never shared image assets. [Chapter 13](13_Cloud_Edition.md) describes cloud storage, identity, persistence and the remaining backup/isolation acceptance.
 
 ## Why it uses Codex and Claude Code
 
-EditorLM does not build a second AI chat. It reuses mature agent hosts because they already provide conversation, model choice, file reading, editing, approvals, tool use, and task continuity.
+EditorLM reuses Codex, Claude Code and GitHub Copilot for conversation, model choice, file operations, approvals and task continuity. No host or model is selected by default. Cloud agents are preinstalled; the user chooses which integrations to enable and signs in with each provider. Desktop setup follows the selected host's installation and consent requirements.
 
-The user selects Codex, Claude Code, or both during setup and signs in directly with the selected provider. EditorLM does not receive or manage the user's ChatGPT or Anthropic credentials. It installs or verifies the selected host through signed capability packages, registers the local EditorLM MCP server, and creates the host-specific routing and skill-discovery files (`AGENTS.md` and `.agents/skills/` for Codex; `CLAUDE.md`, `.mcp.json` and `.claude/skills/` for Claude Code).
-
-This arrangement lets EditorLM focus on document-specific infrastructure rather than duplicating an agent platform. Everywhere this book says "the agent", either host is meant.
+Codex and Copilot share native `AGENTS.md`/`.agents/skills` assets without deleting the other's files when one is disabled; Claude uses its native integration and authenticated dynamic skill loading. EditorLM owns source preparation and managed document workflows, not the host's chat or model routing.
 
 ## Who pays for what
 
-The user is responsible for the Codex and/or Claude account and its model usage. EditorLM does not proxy those model calls and does not pay for general drafting, reasoning, or agent conversation.
+The user is responsible for the selected Codex, Claude and/or Copilot account and its model usage. EditorLM does not proxy those model calls and does not pay for general drafting, reasoning, or agent conversation.
 
-EditorLM operates the embedding path with the model `text-embedding-3-large` behind its gateway. Each eligible verified EditorLM account receives 2,000,000 embedding tokens; unused tokens carry forward without expiry and there is no daily or weekly cap. Exact embedding input is counted locally with `cl100k_base`, reserved and settled through the hosted ledger, and the returned vectors are stored locally. Additional tokens are requested through **My Account** and granted manually by the administrator. There is no checkout, subscription, card collection or priced credit unit.
+EditorLM operates the embedding path with the model `text-embedding-3-large` behind its gateway. Eligibility, free/trial allocations and expiry follow the active plan and account policy described in Chapter 7; a historic free grant is not a universal entitlement. Exact embedding input is counted locally with `cl100k_base`, reserved and settled through the hosted ledger, and the returned vectors are stored locally. Additional tokens are requested through **My Account** and granted manually by the administrator. There is no checkout, subscription, card collection or priced credit unit.
 
 Embedding is cheap relative to agent work. On a measured baseline project—two scanned files of 111 and 185 pages plus the full impairment regulations—embedding everything cost 598,572 tokens, about $0.08, while local Tesseract OCR ran at roughly two seconds per page and consumed no tokens at all. The agent's own processing of the same material dominated the cost at tens of dollars under the provider's list prices, paid by the user to the provider. The regulations alone are about 230,000 tokens of canonical text, structured lookup, text search and embeddings provide navigation.
 
-In AI-provider terms, embeddings are the only model calls paid for by EditorLM. EditorLM also bears its service-hosting and account-infrastructure costs, but it neither funds nor proxies the user's Codex/ChatGPT or Claude reasoning and writing calls.
+In AI-provider terms, embeddings are the only model calls paid for by EditorLM. EditorLM also bears its cloud compute, storage, networking, service-hosting and account-infrastructure costs, but it neither funds nor proxies the user's Codex/ChatGPT or Claude reasoning and writing calls.
 
 ## Packaging
 
-EditorLM is packaged at two levels. The first is the VS Code extension itself (the `editorlm-<version>.vsix`). The second is the guided installer: on Windows, a single setup executable that accepts the two acknowledgements, installs a private Python, Node, Tesseract, Pandoc and LibreOffice runtime, the supporting viewer and editor extensions and the EditorLM extension into a dedicated VS Code profile, and hands over to in-product onboarding. A branded standalone Code-OSS desktop application is future work described in [Chapter 9](09_Future_Planning_and_Known_Gaps.md).
+The primary edition is a maintained Linux workspace in Azure, delivered through a credential-free runtime image plus verified product overlays and accessed in the browser. Its deployment and acceptance are separate from desktop packaging.
+
+Windows and macOS retain guided installers and the shared EditorLM VSIX. Windows EXE, macOS ZIP and VSIX must be built at the same version; signing/notarization and native platform acceptance are recorded separately. Cloud deployment does not imply a new desktop installer release. See Chapters 8, 11 and 13.
 
 ## What the product deliberately does not build
 
@@ -158,7 +149,7 @@ EditorLM is not:
 - a custom chat application, model provider, or model router;
 - a replacement for VS Code's editor, Explorer, or Source Control, or a Markdown diff or version database;
 - a replacement for Git;
-- a hosted source repository or hosted vector database;
+- a shared corpus service or central vector database separate from the personal project workspace;
 - a general file manager, keyword index, or duplicate file-search UI;
 - a set of wrappers around ordinary agent file operations (read a file, open a location, get a summary, list files, get status);
 - a second planning or task system, or a background agent runner;
@@ -176,7 +167,7 @@ Every artifact a project can hold, and when it appears:
 | Source registry (schema 2) | `.editorlm/state/source-registry.json` | Always; one per project; identities, versions, domain states, approvals, descriptions |
 | Corpus map | `.editorlm/knowledge/corpus/CORPUS_MAP.md` | Generated from the registry after every saved change |
 | Canonical text and location map | `.editorlm/processed/<slug>--<12hex>/parsed-text.txt`, `location-map.json` | Automatically, for every source that needs conversion or OCR |
-| Semantic index | `.editorlm/index.sqlite` | For the user-selected embedding scope |
+| Semantic index | `.editorlm/index.sqlite` | For every usable canonical source under installation consent |
 | Evidence assessment | `work/EVIDENCE_GAPS.md` | When assessment finds material open gaps; remove resolved entries |
 | Plan | `work/<document-id>.PLAN.md` | only for explicitly requested or approved planning |
 | Working document | `work/<document-id>.md` | The draft itself |
@@ -193,9 +184,9 @@ Source descriptions are registry fields shown in the corpus map, not files. The 
 
 ## Current product status
 
-The checked-out version is recorded in `package.json`; [Chapter 11](11_Current_State_Verification.md) distinguishes released verification from development work. EditorLM is a **free Windows x64 beta**; the owner is the only user. The Windows installer, the extension, the managed service, the account website, the hosted account and ledger layer and the embedding gateway are implemented. Source intake is automatic: registration, local extraction and OCR run without agent involvement, and the agent's work begins only where judgement is needed.
+EditorLM has a deployed browser edition for an approved cloud cohort and released Windows/macOS desktop distributions. Cloud is the primary direction. The source package is 2.6.48; Chapter 11 distinguishes the unpacked cloud payloads, deployed account/skill services and published desktop artifacts.
 
-A macOS installer bundle exists but macOS support is deferred: it is unsigned, has not been exercised on a Mac, predates capability setup and must not be described as supported. Broader distribution, code signing and notarization, paid accounts, company accounts, automated operations at scale, a standalone Code-OSS application and third-party evidence retrieval are future work ([Chapter 9](09_Future_Planning_and_Known_Gaps.md)).
+Source registration, conversion/OCR, automatic eligible embedding, three agent integrations and source-grounded writing/delivery are implemented. Paid checkout/subscription lifecycle, broader cloud resource administration and operational scale/backup/isolation acceptance remain open; see Chapter 9. Neither primary-edition status nor an archived plan asserts that every acceptance gate passed.
 
 ## Product implementation anchors
 
@@ -210,7 +201,7 @@ The product description above is reflected in these current files; later chapter
 | `src/sources/sourceRegistry.ts`, `src/sources/sourceIdentity.ts` | Maintain the schema-2 registry with stable source identities, content versions, four work domains and recorded approvals; generate the corpus map. |
 | `src/sources/automaticSourceExtraction.ts`, `src/sources/sourceProcessingQueue.ts` | Queue and run local extraction and OCR automatically for every registered source that lacks canonical text. |
 | `src/sources/canonicalTextReadiness.ts` | Decide, from current bytes alone, whether a source's canonical text is usable for reading, embedding and search. |
-| `src/embedding/embeddingService.ts`, `src/embedding/sourceEmbeddingMaintenance.ts` | Quote, embed and automatically refresh the user-selected scope; rank semantic results locally. |
+| `src/embedding/embeddingService.ts`, `src/embedding/sourceEmbeddingMaintenance.ts` | Quote, embed and automatically refresh usable canonical sources; rank semantic results locally. |
 | `src/embedding/indexStore.ts` | Store chunks, provenance, vectors, quotes and scopes in the project-local SQLite index. |
 | `src/integrations/editorLmBridge.ts` | Connect the chosen agent's MCP process to the trusted local project and to the narrow authenticated EditorLM services. |
 | `src/capabilities/manager.ts` | Install signed modular capabilities transactionally while preserving user-owned files. |
@@ -221,8 +212,8 @@ The product description above is reflected in these current files; later chapter
 
 See [Chapter 2](02_User_Workflow.md) for the end-to-end workflow, [Chapter 3](03_Technical_Architecture_and_Repository.md) for the architecture, and [Chapters 5–8](05_VS_Code_Extension.md) and the [Chapter 10](10_File_Catalog.md) catalog before modifying any of these implementation areas.
 
-## Copilot candidate — not released
+## GitHub Copilot integration
 
 The local implementation adds optional GitHub Copilot as an experimental third host on Windows and macOS in the current source. The macOS provider still requires a newly signed compatible capability release and native acceptance. EditorLM does not choose or recommend a model; production availability still depends on native acceptance and service publication.
 
-[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).
+[Implementation status and evidence](../Archive/Copilot/04_Copilot_Implementation_Verification_HE.md).

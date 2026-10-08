@@ -2,7 +2,7 @@
 
 # Windows Installer Baseline Verification — 23 September 2026
 
-Status: **automated baseline passed; one native clean-Sandbox installation completed; remaining matrix outstanding.** This is evidence for [repair plan section 6](../../Installation/00_Windows_Installer_Repair_Plan.md), not completion of the repair or native acceptance matrix.
+Status: **automated baseline passed; one native clean-Sandbox installation completed; remaining matrix outstanding.** This is evidence for [repair plan section 6](00_Windows_Installer_Repair_Plan.md), not completion of the repair or native acceptance matrix.
 
 ## Baseline and artifacts
 

@@ -18,13 +18,13 @@
 
 ```text
 User
-  -> VS Code
+  -> Browser -> personal Azure code-server workspace (primary), or desktop VS Code
       -> EditorLM extension host (TypeScript/Node, src/extension.ts)
           -> local project files, registry, index and managed Python tools (.editorlm/tools/)
           -> automatic source queue (registration -> extraction/OCR -> canonical publication)
           -> local named-pipe bridge (per window, random secret)
           -> EditorLM account / managed-service / embedding-gateway HTTPS clients
-      -> agent host: Codex (openai.chatgpt) and/or Claude Code
+      -> agent host: Codex (openai.chatgpt), Claude Code and/or GitHub Copilot
           -> retained private Node MCP runtime (stdio, src/mcp/server.ts, node:sqlite)
               -> named-pipe bridge to the matching EditorLM window
                   -> source, review, embedding, search and delivery services in the extension host
@@ -36,11 +36,13 @@ Hosted boundaries (chapter 7)
   Supabase Auth + PostgreSQL + embedding Edge Function -> OpenAI text-embedding-3-large
 ```
 
-`src/extension.ts` is the desktop entry point. It owns UI registration, account state, capability setup, project initialization and refresh, source watching and reconciliation, the automatic extraction queue, embedding maintenance, PDF navigation, usage collection and the authenticated bridge.
+`src/extension.ts` is the workspace extension entry point. It owns UI registration, account state, capability setup, project initialization and refresh, source watching and reconciliation, the automatic extraction queue, embedding maintenance, PDF navigation, usage collection and the authenticated bridge.
 
 `src/mcp/server.ts` is a separate stdio process launched by the agent host from a retained private Node runtime that includes `node:sqlite`. It exposes the EditorLM MCP tools (24 `editorlm_*` tools plus `get_skill`, `get_project_workflow`, `get_skill_reference`, `semantic_search_sources` and, with the medical capability, `search_impairment_schedule`; see [Chapter 6](06_MCP_and_Local_Tools.md#mcp-tool-catalog)). It never holds hosted credentials. Every call is routed through a per-window bridge descriptor and secret to the live VS Code window that owns the same workspace; the window performs the operation and returns a bounded result.
 
 Three local actors therefore share one project: the extension host (state authority and local automation), the managed Python tools it spawns (`.editorlm/tools/*.py`, run with the private Python runtime), and the agent (reasoning, review, writing) acting only through MCP tools and ordinary file operations. Nothing runs in the background on behalf of the agent: the local queue extracts and OCRs; completions and writing happen inside an agent conversation.
+
+The cloud control/provisioning topology, owner-bound authentication, retained disks and compute lifecycle are described in [Chapter 13](13_Cloud_Edition.md). The local bridge, Python tools and SQLite run inside the Azure workspace in cloud mode, or on the desktop computer in desktop mode.
 
 ## Trust and data boundaries
 
@@ -64,19 +66,19 @@ Clients refuse redirects, bound response size and time, validate response freshn
 
 ### What crosses each boundary
 
-| Data | Stays local | Leaves the machine |
+| Data | Workspace-local storage | Service boundary |
 | --- | --- | --- |
-| Source files, canonical text, location maps, corpus map, plans, drafts, deliverables | yes | never |
-| Vectors, chunk provenance, quotes, query cache | `.editorlm/index.sqlite` | never |
+| Source files, canonical text, location maps, corpus map, plans, drafts, deliverables | personal workspace | cloud files reside in Azure; agent/provider access follows user permission |
+| Vectors, chunk provenance, quotes, query cache | `.editorlm/index.sqlite` | no shared central vector store |
 | Chunk text for embedding; query text for semantic search | copy kept in the index | to the embedding gateway only, ≤16 chunks / 24,000 UTF-16 code units per request, never with paths, filenames or conversations |
 | Impairment-schedule lookups | — | query text / provision id only, never patient text |
 | EditorLM session, account e-mail, token balance | SecretStorage / `.editorlm/state/account-snapshot.json` | account and managed service |
 | Per-project usage ledger and identity | `.editorlm/usage.sqlite`, `.editorlm/project-identity.json` | never |
-| Provider keys | never present locally | server-side only |
+| EditorLM embedding-provider keys | absent from project/extension | gateway server-side only; agent logins remain personal profile state |
 
 ## Repository structure
 
-The repository root holds `package.json` (version 2.3.1), `tsconfig.json`, `.vscodeignore`, `render.yaml` and `render-accounts.yaml` (Render blueprints for the two hosted services), `python-requirements-dev.txt`, the repository's own `AGENTS.md`/`CLAUDE.md` development guides and `README.md`.
+The repository root holds `package.json` (version from package.json), `tsconfig.json`, `.vscodeignore`, `render.yaml` and `render-accounts.yaml` (Render blueprints for the two hosted services), `python-requirements-dev.txt`, the repository's own `AGENTS.md`/`CLAUDE.md` development guides and `README.md`.
 
 | Path | Responsibility |
 | --- | --- |
@@ -405,6 +407,6 @@ Chapters 5–7 expand these boundaries into exhaustive component file maps.
 
 The migration modules in `src/project/projectMigration*.ts` inspect compatibility before project startup. Known historical registries and managed shells enter an explicit Upgrade Project action; interrupted transactions require restoration, and unknown formats remain read-only. Conversion logic is confined to the new modules. The normal registry/OCR/conversion/index readers retain their current contracts.
 
-Preparation seeds an isolated shell from the active files, verifies package metadata through the existing gateway and derives a file diff including deletions. Only changed files and a consistent SQLite snapshot are backed up; original sources, OCR images and deliverables are fingerprinted. A journal and write gate prevent partial activation and support conflict-aware rollback. The original folder resumes ordinary startup only after successful validation. A source hold protects unassignable manual corrections/review decisions; corpus/status explain it and semantic retrieval excludes it without deleting vectors. Explicit reprocessing retains the historical correction state. See [implementation evidence and limitations](../Corrections/17_Implementation_Verification_HE.md).
+Preparation seeds an isolated shell from the active files, verifies package metadata through the existing gateway and derives a file diff including deletions. Only changed files and a consistent SQLite snapshot are backed up; original sources, OCR images and deliverables are fingerprinted. A journal and write gate prevent partial activation and support conflict-aware rollback. The original folder resumes ordinary startup only after successful validation. A source hold protects unassignable manual corrections/review decisions; corpus/status explain it and semantic retrieval excludes it without deleting vectors. Explicit reprocessing retains the historical correction state. See [implementation evidence and limitations](../Archive/Corrections/17_Implementation_Verification_HE.md).
 
 Upgrade preparation failures release the gate automatically before any attempted active-file write. Compatibility inspection retries transient filesystem/SQLite access failures and propagates persistent access errors instead of declaring an unsupported format. OCR compatibility follows the bundled Python declarations. Recovery verifies process start time as well as PID; index conversion uses one transaction and marks unproven historical revisions explicitly stale. Windows preflight rejects cloud-only placeholders before full content snapshots; preservation hashes remain mandatory.

@@ -25,13 +25,12 @@ test("pending Copilot uses native setup on explicit action and respects cancella
   assert.deepEqual(calls[1], ["extension.open", "github.copilot-chat"]);
 });
 
-test("all assistants start unselected and Copilot remains selectable without changing saved choices", async () => {
-  assert.deepEqual(initialProviderIds("win32"), []);
+test("All agents start unselected on every supported platform and existing selections survive", async () => {
+  for (const platform of ["win32", "darwin", "linux"]) assert.deepEqual(initialProviderIds(platform), []);
   assert.deepEqual(initialProviderIds("darwin"), []);
   const catalog: any[] = [{ id: "provider.github-copilot", version: "1.0.0", category: "provider", defaultLocale: "en", locales: { en: { title: "GitHub Copilot", description: "Test" } } }];
   const windows = capabilitySetupHtml(catalog, "", "en", {}, "win32");
-  assert.match(windows, /GitHub Copilot/);
-  assert.doesNotMatch(windows, /Experimental/);
+  assert.match(windows, /GitHub Copilot/); assert.doesNotMatch(windows, /Experimental|ניסיוני/);
   assert.equal(catalog[0].locales.en.title, "GitHub Copilot", "Rendering must not mutate the signed catalog");
   const mac = capabilitySetupHtml(catalog, "", "en", {}, "darwin");
   assert.match(mac, /value="provider.github-copilot"/);

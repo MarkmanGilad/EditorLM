@@ -4,7 +4,7 @@ const adapter = require('../infrastructure/azure/cloud-claude-login.cjs');
 const fixture = process.env.EDITORLM_CLAUDE_LOGIN_FIXTURE;
 function flow(text) {
   const start = text.indexOf('async loginViaQuery('), end = text.indexOf('async logout(){', start);
-  const Controller = vm.runInNewContext('(class {' + text.slice(start, end) + '})', { xF: (promise, signal) => signal.aborted ? Promise.reject(new Error('Aborted')) : promise, cX: Error, Error, Promise });
+  const Controller = vm.runInNewContext('(class {' + text.slice(start, end) + '})', { xF: (promise, signal) => signal.aborted ? Promise.reject(new Error('Aborted')) : promise, cX: Error, lX: Error, Error, Promise });
   return new Controller();
 }
 test('unknown Claude bundles fail closed', () => assert.throws(() => adapter.patch('await xF(this.openURL(W),Q)'), /Unknown pinned/));
@@ -40,5 +40,30 @@ test('pinned Claude cloud installation validates and updates its asset manifest 
     assert.equal(adapter.prepare(root).method, 'native-manual-code');
     assert.equal(adapter.prepare(root).changed, false);
     assert.equal(adapter.strip(fs.readFileSync(file, 'utf8')), original.toString());
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+const modernFixture = process.env.EDITORLM_CLAUDE_NEW_LOGIN_FIXTURE;
+test('Claude 2.1.294 retains manual authentication and rejects a mismatched registered version', { skip: !modernFixture }, async () => {
+  const os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
+  const original = fs.readFileSync(modernFixture, 'utf8'), patched = adapter.patch(original);
+  assert.equal(adapter.strip(patched), original); assert.equal(adapter.patch(patched), patched);
+  const controller = flow(patched), opened = [];
+  controller.openURL = async url => opened.push(url); controller.sendAuthUrl = () => {};
+  controller.invalidateConfigCache = () => {}; controller.refreshCliAuthStatus = async () => ({ account: 'test-only' });
+  controller.onLoginComplete = () => {}; controller.authManager = { statusForWebview: status => status }; controller.logger = { warn: assert.fail };
+  const query = { claudeAuthenticate: async () => ({ manualUrl: 'https://claude.ai/oauth/code', automaticUrl: 'http://localhost:1234/' }), claudeOAuthWaitForCompletion: () => Promise.resolve() };
+  await controller.loginViaQuery(query, 'claudeai', new AbortController().signal, { waitingForUrl: [] });
+  assert.deepEqual(opened, ['https://claude.ai/oauth/code']);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'editorlm-claude-new-'));
+  const release = adapter.releases.find(r => r.version === '2.1.294'), file = path.join(root, release.relative);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, original);
+    fs.writeFileSync(path.join(path.dirname(file), 'package.json'), JSON.stringify({ publisher: 'Anthropic', name: 'claude-code', version: '2.1.294' }));
+    fs.writeFileSync(path.join(root, 'extensions-manifest.json'), JSON.stringify([{ id: 'anthropic.claude-code', version: '2.1.294' }]));
+    fs.writeFileSync(path.join(root, 'asset-manifest.json'), JSON.stringify([{ path: release.relative, sha256: crypto.createHash('sha256').update(original).digest('hex'), bytes: Buffer.byteLength(original) }]));
+    assert.equal(adapter.prepare(root).version, '2.1.294'); assert.equal(adapter.prepare(root).changed, false);
+    fs.writeFileSync(path.join(root, 'extensions-manifest.json'), JSON.stringify([{ id: 'anthropic.claude-code', version: '9.9.9' }]));
+    assert.throws(() => adapter.prepare(root), /Unknown registered/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

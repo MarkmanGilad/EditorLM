@@ -40,6 +40,7 @@ if ! test -x /usr/local/bin/coder; then
 fi
 test "$(/usr/local/bin/coder version | head -n 1 | grep -c '2.36.7')" = 1
 python3 /opt/editorlm/provision/profile.py
+bash /opt/editorlm/provision/install-cloud-html-preview.sh
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out /root/editorlm-controller-transfer.pem 2>/dev/null
 openssl pkey -in /root/editorlm-controller-transfer.pem -pubout
 rm -f "$ARCHIVE"

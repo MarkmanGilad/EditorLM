@@ -545,8 +545,8 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         raise SourceRegistrationPending('Source is not registered at this content version; wait for local registration before OCR.')
     suffix = original.suffix.lower()
     if suffix == ".pdf":
-        from pypdf import PdfReader
-        reader = PdfReader(original, strict=False)
+        from pdf_reader import read_pdf
+        reader, _ = read_pdf(original)
         page_inputs = [(number, selectable_text(page)) for number, page in enumerate(reader.pages, start=1)]
         image_inputs = None
     else:

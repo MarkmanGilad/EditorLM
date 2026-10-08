@@ -11,7 +11,7 @@
 
 ## How to use this glossary
 
-These are the preferred terms for EditorLM documentation, skills, tool descriptions and user-facing text. Each entry gives the meaning in the current product (version 2.3.1) and, where useful, the file, tool or setting that implements it. When a chapter and this glossary disagree, the code paths named here decide. Internal stage numbers and implementation labels never appear in user-facing text; the user-facing vocabulary for source work is *source processing*, *local source conversion*, *visual description* and *embedding*.
+These are the preferred terms for EditorLM documentation, skills, tool descriptions and user-facing text. Each entry gives the meaning in the current product (see package.json for the current version) and, where useful, the file, tool or setting that implements it. When a chapter and this glossary disagree, the code paths named here decide. Internal stage numbers and implementation labels never appear in user-facing text; the user-facing vocabulary for source work is *source processing*, *local source conversion*, *visual description* and *embedding*.
 
 ## Product and workflow terms
 
@@ -152,3 +152,12 @@ These are the preferred terms for EditorLM documentation, skills, tool descripti
 | "The only hosted service" | Three hosted origins: Supabase (Auth, database, embedding gateway), managed service, account website | See [Chapter 7](07_Hosted_Services_Auth_and_Data.md). |
 | Background agent, sub-agent processing | Automatic local extraction; next-conversation completions | No agent runs in the background; local automation covers registration, extraction, OCR, corpus-map refresh and embedding refresh only. |
 | Stage numbers in user-facing text | Source processing, local source conversion, visual description, embedding | Internal implementation labels never reach the user. |
+
+
+## Cloud terminology
+
+- **Cloud edition:** primary browser entry to a personal Azure workspace running code-server and the existing EditorLM/agent extensions.
+- **Workspace-local:** stored or executed in the active project runtime; Azure in cloud mode, the user's computer on desktop.
+- **Saved environment / active slot:** persistent owner-bound workspace versus a reserved running/starting compute allocation; not the number of registered accounts.
+- **Deallocation:** Azure-confirmed release of compute while persistent disks remain; not account closure, disk deletion or backup.
+- **Overlay:** bounded verified product update applied to existing workspaces and retained for new-workspace bootstrap, distinct from a desktop installer release.
