@@ -22,6 +22,7 @@ from auth_provider import AuthFault
 from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
 from cloud_preferences import AGENTS, read_preferences, validate_preferences, preferences_form
+from cloud_signout import register_cloud_signout
 
 CLOUD_RETURN_COOKIE = "__Host-editorlm-cloud-return"
 
@@ -138,6 +139,7 @@ def checked_details(details, configuration, user_id):
 
 
 def register_cloud_routes(app, sessions, provider, gateway, origin, page, configuration):
+    register_cloud_signout(app, sessions, origin, page)
     if configuration is None:
         return
 
