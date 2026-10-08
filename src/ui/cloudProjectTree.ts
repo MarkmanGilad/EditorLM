@@ -40,6 +40,7 @@ export class CloudProjectTree implements vscode.TreeDataProvider<string>, vscode
       this.lastClick = { name, time: now };
     });
     this.refresh();
+    void vscode.commands.executeCommand("setContext", "editorlm.projectListVisible", true);
   }
   async show(): Promise<void> {
     this.lastClick = undefined;
