@@ -147,7 +147,8 @@ class WebTests(unittest.TestCase):
             self.assertEqual((response.status_code, response.headers["content-type"]), (200, "image/webp"))
             self.assertEqual(response.content[8:12], b"WEBP")
         self.assertIn('<a class="btn btn-gold" href="https://app.editorlm.com/cloud">Open EditorLM</a>', landing.text)
-        self.assertIn("Access is currently limited to approved accounts.", landing.text)
+        self.assertNotIn("Access is currently limited to approved accounts.", landing.text)
+        self.assertNotIn("See how it works", landing.text)
         self.assertNotIn("stays in your folder", landing.text)
         for platform in DOWNLOAD_PLATFORMS:
             download = self.client.get("/download", params={"platform": platform})
