@@ -375,7 +375,7 @@ node scripts/reset-owner-test-account.cjs --rehearse --account <uuid> --confirm-
 node scripts/reset-owner-test-account.cjs --apply    --account <uuid> --confirm-email markman.gilad@gmail.com
 ```
 
-It runs the Supabase CLI under `.test-runtime/supabase-cli-2.116.0/` with `db query --linked --project-ref kggaqypblwbpttlovtns --workdir gateway`. Apply cancels exactly one unused signup grant through the ledger, closes the account, deletes only that Auth identity through the Auth Admin API (`/auth/v1/admin/users/<uuid>`) and verifies cleanup in SQL. It refuses administrators, paid, used or held accounts and any other e-mail; closure and audit history are retained; an uncertain outcome stops without retry. It is not a customer deletion tool.
+It runs the Supabase CLI under `.test-runtime/supabase-cli-2.116.0/` with `db query --linked --project-ref kggaqypblwbpttlovtns --workdir gateway`. The mutation mode is retired; this compatibility tool now provides read-only preview. The guarded local operator reset below is the current designated-account route.
 
 ## Data retention, legal holds, purge, and closure
 
@@ -617,3 +617,7 @@ Website sign-in and successful trial activation continue into the account-owned 
 ### Account website layout
 
 Account and administration pages share the `site_layout.py` navigation, signed-in identity and sign-out control. Administration uses cards for account lookup, balances, plan assignments, trial settings, invitations, groups and access requests. Existing preview/confirmation forms, CSRF checks and authorization remain in the route handlers. Hebrew pages retain RTL layout. Successful website sign-in and account registration keep the cloud-editor continuation for all eligible active accounts.
+
+### Local operator account/cloud reset
+
+The legacy `reset-owner-test-account.cjs` and `Reset-Test-Account.ps1` now provide read-only compatibility preview; their destructive account/Auth SQL is retired. `Reset-Cloud-Test-User.ps1` runs `reset-cloud-test-user-local.py` and the shared `reset-cloud-test-user.py` sequence. Supabase/Azure credentials remain on the operator computer; no host credential files are created. `cloud-test-reset-control.py` performs scoped metadata, controller and Coder cleanup through authenticated Azure RunCommand using only the existing host Coder token. The guarded tool accepts only the two owner-approved addresses, refuses paid/admin/held/unsettled accounts, verifies immutable resource instances and deletion authority, uses a durable receipt and resumes partial completion. Accounting/audit history remains; only the designated Gmail test account's trial redemption is removed. Actual deletion is separate from ordinary idle compute release. Billing 01/11/12/13 share the remaining development order; new archive thresholds are decisions.

@@ -28,6 +28,15 @@ on:
       - "test/account*"
       - "scripts/*embedding*"
       - "scripts/test-accounts-*.cjs"
+      - "scripts/reset-cloud-test-user.py"
+      - "scripts/reset-cloud-test-user-local.py"
+      - "scripts/cloud-test-reset-control.py"
+      - "scripts/test_reset_cloud_test_user_local.py"
+      - "scripts/test_reset_cloud_test_user.py"
+      - "scripts/test-cloud-reset-db.cjs"
+      - "scripts/Reset-Cloud-Test-User.ps1"
+      - "scripts/reset-owner-test-account.cjs"
+      - "scripts/Reset-Test-Account.ps1"
       - "scripts/*billing*.cjs"
       - "scripts/*administrator*.cjs"
       - ".github/workflows/billing-trial-maintenance.yml"
@@ -86,6 +95,15 @@ on:
       - "test/account*"
       - "scripts/*embedding*"
       - "scripts/test-accounts-*.cjs"
+      - "scripts/reset-cloud-test-user.py"
+      - "scripts/reset-cloud-test-user-local.py"
+      - "scripts/cloud-test-reset-control.py"
+      - "scripts/test_reset_cloud_test_user_local.py"
+      - "scripts/test_reset_cloud_test_user.py"
+      - "scripts/test-cloud-reset-db.cjs"
+      - "scripts/Reset-Cloud-Test-User.ps1"
+      - "scripts/reset-owner-test-account.cjs"
+      - "scripts/Reset-Test-Account.ps1"
       - "scripts/*billing*.cjs"
       - "scripts/*administrator*.cjs"
       - ".github/workflows/billing-trial-maintenance.yml"
@@ -164,6 +182,7 @@ jobs:
       - name: Install account, managed-service smoke and source-extraction test dependencies
         run: python -m pip install -r gateway/account-service/requirements.txt -r gateway/skill-service/requirements.txt -r installer/python-requirements-runtime.txt
       - run: python -m unittest discover -s gateway/account-service -p 'test_*.py'
+      - run: python -m unittest discover -s scripts -p 'test_reset_cloud_test_user*.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_workspace*.py'
       - run: node infrastructure/azure/idle-agent-status.cjs --self-test
       - name: Build pinned upstream Auth for real email and OAuth contracts
@@ -211,5 +230,6 @@ jobs:
             exit 1
           fi
           EDITORLM_TEST_PSQL="$test_pg_bin/psql" npm run test:accounts-db
+          EDITORLM_TEST_PSQL="$test_pg_bin/psql" node scripts/test-cloud-reset-db.cjs
           EDITORLM_TEST_PSQL="$test_pg_bin/psql" npm run test:accounts-reset
           EDITORLM_TEST_PSQL="$test_pg_bin/psql" EDITORLM_TEST_AUTH_BIN="$RUNNER_TEMP/editorlm-test-auth" EDITORLM_TEST_POSTGREST="$RUNNER_TEMP/editorlm-postgrest/postgrest" EDITORLM_TEST_PYTHON="$(command -v python)" npm run test:accounts-auth
