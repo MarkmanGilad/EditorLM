@@ -266,8 +266,16 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
                        "All active environments are currently in use. Your editor will open automatically when capacity becomes available.") if waiting_for_capacity else (
                        "העורך ייפתח אוטומטית לאחר השלמת ההכנה." if he else
                        "Your editor will open automatically once setup is complete.")
+            progress = ""
+            if configuration.automatic_workspaces:
+                if not waiting_for_capacity:
+                    message += " הקמת הסביבה בפעם הראשונה יכולה להימשך מספר דקות." if he else " First-time setup can take a few minutes."
+                activity = ("ממתינים לסביבה פנויה…" if he else "Waiting for an available environment…") if waiting_for_capacity else (
+                    "מכינים את הסביבה ברקע…" if he else "Preparing your environment in the background…")
+                progress = ('<div class="cloud-preparation" role="status">'
+                            '<span class="cloud-spinner" aria-hidden="true"></span><span>' + activity + '</span></div>')
             response = page(title, message, locale="he" if he else "en",
-                            form='<p><bdi>' + html.escape(context.email) + '</bdi></p><p><a href="/sign-in">' +
+                            form=progress + '<p><bdi>' + html.escape(context.email) + '</bdi></p><p><a href="/sign-in">' +
                             ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
             response.headers["Refresh"] = "15"
             return response

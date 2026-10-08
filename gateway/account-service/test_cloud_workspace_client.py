@@ -89,6 +89,9 @@ class AutomaticWorkspaceTests(unittest.TestCase):
             response = self.client.get('/cloud/open')
         self.assertEqual(response.status_code, 200)
         self.assertIn('Preparing your editor', response.text)
+        self.assertIn('First-time setup can take a few minutes.', response.text)
+        self.assertIn('class="cloud-spinner" aria-hidden="true"', response.text)
+        self.assertIn('role="status"', response.text)
         self.assertEqual(response.headers['Refresh'], '15')
         with patch('cloud_access.prepare_workspace', return_value=ready()):
             response = self.client.get('/cloud/open')
@@ -96,6 +99,23 @@ class AutomaticWorkspaceTests(unittest.TestCase):
         self.assertIn('src="/assets/cloud-navigation.js"', response.text)
         self.assertIn('editorlm--my-workspace--owner.workspaces.editorlm.com', response.text)
         self.assertNotIn('private-token', response.text)
+        self.assertNotIn('cloud-spinner', response.text)
+        self.assertNotIn('Refresh', response.headers)
+
+    def test_hebrew_preparation_explains_the_wait_and_stops_on_failure(self):
+        self.sessions.read.return_value.locale = 'he'
+        pending = {key: value for key, value in ready().items() if key != 'url'}
+        pending['status'] = 'pending'
+        with patch('cloud_access.prepare_workspace', return_value=pending):
+            response = self.client.get('/cloud/workspaces')
+        self.assertIn('הקמת הסביבה בפעם הראשונה יכולה להימשך מספר דקות.', response.text)
+        self.assertIn('מכינים את הסביבה ברקע…', response.text)
+        self.assertIn('dir="rtl"', response.text)
+        self.assertIn('cloud-spinner', response.text)
+        with patch('cloud_access.prepare_workspace', side_effect=AccountFault()):
+            response = self.client.get('/cloud/workspaces?connection_retry=3')
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn('cloud-spinner', response.text)
 
     def test_bookmarked_editor_requires_its_account_before_any_wake(self):
         with patch('cloud_access.prepare_workspace', return_value=ready()) as prepare:
@@ -124,6 +144,9 @@ class AutomaticWorkspaceTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers['Refresh'], '15')
         self.assertIn('capacity becomes available', response.text)
+        self.assertIn('Waiting for an available environment…', response.text)
+        self.assertIn('cloud-spinner', response.text)
+        self.assertNotIn('Preparing your environment in the background', response.text)
         self.assertNotIn('editorlm--', response.text)
 
     def test_unauthorized_account_never_calls_provisioner(self):
