@@ -15,6 +15,8 @@ on:
       - "test/mcpBridgeRegistry.test.ts"
       - "test/capabilityService.test.ts"
       - "test/installerPublication.test.ts"
+      - "scripts/desktop-release-retired.cjs"
+      - "test/desktopReleaseRetirement.test.cjs"
       - "scripts/promote-installers.cjs"
       - "scripts/upload-installers.cjs"
       - "scripts/verify-macos-installer.py"
@@ -82,6 +84,8 @@ on:
       - "test/mcpBridgeRegistry.test.ts"
       - "test/capabilityService.test.ts"
       - "test/installerPublication.test.ts"
+      - "scripts/desktop-release-retired.cjs"
+      - "test/desktopReleaseRetirement.test.cjs"
       - "scripts/promote-installers.cjs"
       - "scripts/upload-installers.cjs"
       - "scripts/verify-macos-installer.py"
@@ -182,6 +186,7 @@ jobs:
       - name: Install account, managed-service smoke and source-extraction test dependencies
         run: python -m pip install -r gateway/account-service/requirements.txt -r gateway/skill-service/requirements.txt -r installer/python-requirements-runtime.txt
       - run: python -m unittest discover -s gateway/account-service -p 'test_*.py'
+      - run: node --test test/desktopReleaseRetirement.test.cjs
       - run: python -m unittest discover -s scripts -p 'test_reset_cloud_test_user*.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_workspace*.py'
       - run: node infrastructure/azure/idle-agent-status.cjs --self-test

@@ -1,5 +1,7 @@
 # 8. Testing, Build, Installation, and Operations
 
+**Active delivery policy — 2026-10-08:** EditorLM is cloud-only in the browser on Azure. The owner confirmed that desktop installations have only been used for testing and retired Windows/macOS development and distribution. Desktop installation/release/parity text below is retained historical material, not a supported product or active acceptance requirement. “Local” processing and project storage in the current product mean the personal Azure workspace. Company-owned Azure deployment is a discussion only, not implemented self-hosted support. See [the approved decision](../Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md).
+
 The account database runner includes `scripts/test-trial-recovery.cjs`, invoked while populated trial fixtures still exist. It dumps and restores those fixtures to a separate disposable localhost database, compares complete data/schema/privilege fingerprints, verifies activation replay without another grant, and checks retained trial eligibility after account closure with missing, changed and valid identity-key sets. Both the full runner and `node scripts/test-accounts-db.cjs --billing-only` execute this check. Synthetic keys supplied separately in memory do not prove recovery of production secrets or the hosted Supabase platform.
 
 

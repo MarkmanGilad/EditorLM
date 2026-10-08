@@ -1994,9 +1994,9 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   assert.match(manifest.scripts["package:vsix"], /vsce package/);
   assert.match(manifest.scripts["package:vsix"], /--no-dependencies/);
   assert.match(manifest.scripts["package:vsix"], /release\\candidates\\editorlm-/);
-  assert.match(manifest.scripts["install:local"], /--install-extension/);
-  assert.match(manifest.scripts["install:local"], /release\\editorlm-/);
-  assert.match(manifest.scripts["install:local"], /--force/);
+  assert.equal(manifest.scripts["install:local"], "node scripts/desktop-release-retired.cjs");
+  assert.equal(manifest.scripts["install:local"], "node scripts/desktop-release-retired.cjs");
+  assert.equal(manifest.scripts["install:local"], "node scripts/desktop-release-retired.cjs");
   assert.equal(manifest.dependencies?.["node-html-parser"], undefined);
   const vscodeIgnore = await readFile(".vscodeignore", "utf8");
   assert.doesNotMatch(vscodeIgnore, /^node_modules\/$/m);
@@ -2206,7 +2206,7 @@ test("the canonical Windows installer verifies activation and keeps Workspace Tr
   assert.match(extension, /writeInstallerActivationReceipt\(installerActivation\)/);
   assert.deepEqual(manifest.activationEvents, ["onStartupFinished", "onUri"]);
   assert.equal(manifest.capabilities.untrustedWorkspaces.supported, true);
-  assert.match(manifest.scripts["package:installer"], /build-installer\.ps1/);
+  assert.equal(manifest.scripts["package:installer"], "node scripts/desktop-release-retired.cjs");
   assert.equal(manifest.scripts["package:installer:single-window"], undefined);
 });
 
@@ -2316,9 +2316,9 @@ test("the macOS beta installer uses the verified single-window flow and preserve
   assert.match(readme, /one EditorLM VS Code window/);
   assert.match(builder, /0o100755/);
   assert.match(builder, /create_system = 3/);
-  assert.match(manifest.scripts["package:macos"], /build-macos-installer\.py/);
-  assert.match(manifest.scripts["package:release"], /npm run package:installer/);
-  assert.match(manifest.scripts["package:release"], /package:macos/); // Both platforms are always packaged together.
+  assert.equal(manifest.scripts["package:macos"], "node scripts/desktop-release-retired.cjs");
+  assert.equal(manifest.scripts["package:release"], "node scripts/desktop-release-retired.cjs");
+  assert.equal(manifest.scripts["package:release"], "node scripts/desktop-release-retired.cjs");
 });
 
 test("EditorLM opens its welcome page only until the project is initialized", () => {

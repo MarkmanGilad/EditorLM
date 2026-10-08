@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+Current delivery policy: cloud-only on Azure. Windows/macOS development and installer distribution are retired by owner decision; existing desktop documents and artifacts are historical. See [the approved cloud-only decision](Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md). This overrides older desktop packaging/parity instructions; source history and test assets are preserved.
+
 This is the navigation index for EditorLM's documentation. Update it in the same change that adds, moves, renames, or retires a document under `Docs/`.
 
 [Cloud editor feasibility (Hebrew)](Installation/Cloud_Editor_Feasibility_HE.md) records the local code-server experiment and the approved account-service deployment. Codex edited a synthetic file; real EditorLM trial-account login succeeded through browser approval and survived reload. The owner approved folder Trust, revealing the desktop-only capability catalog. Linux-only contracts, legacy-client-safe filtering, unsigned x64 core/Codex/Claude candidates and Linux runtime-path adaptation are prepared and tested on codex/cloud-transition (development source 2.6.48), but not published or deployed. The installed test client and released installers remain based on 2.6.47. Python/OCR provisioning, live project/MCP/source-processing acceptance, remote OAuth, Claude authentication and multi-user Coder hosting remain open; no cloud editor deployment or tenant isolation is claimed.
