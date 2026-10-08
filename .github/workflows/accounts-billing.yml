@@ -7,6 +7,9 @@ on:
       - "gateway/supabase/**"
       - "gateway/account-service/**"
       - "infrastructure/azure/**"
+      - "test/cloudReleaseSigning.test.cjs"
+      - ".github/workflows/cloud-release-signing.yml"
+      - ".gitattributes"
       - "gateway/skill-service/deployment*.py"
       - "src/gateway/**"
       - "src/shared/publicError.ts"
@@ -76,6 +79,9 @@ on:
       - "gateway/supabase/**"
       - "gateway/account-service/**"
       - "infrastructure/azure/**"
+      - "test/cloudReleaseSigning.test.cjs"
+      - ".github/workflows/cloud-release-signing.yml"
+      - ".gitattributes"
       - "gateway/skill-service/deployment*.py"
       - "src/gateway/**"
       - "src/shared/publicError.ts"
@@ -189,6 +195,7 @@ jobs:
       - run: node --test test/desktopReleaseRetirement.test.cjs
       - run: python -m unittest discover -s scripts -p 'test_reset_cloud_test_user*.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_workspace*.py'
+      - run: node --test test/cloudReleaseSigning.test.cjs
       - name: Validate signed local release and component transactions
         run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_release.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_codex_update.py'

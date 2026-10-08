@@ -74,7 +74,7 @@ def envelope(raw, public_key, node):
     value = parse(raw, 3 * 1024 * 1024)
     fields(value, ['payload', 'signature'])
     fields(value['signature'], ['algorithm', 'keyId', 'value'])
-    require(value['signature']['algorithm'] == 'Ed25519' and name(value['signature']['keyId']), 'signature_invalid')
+    require(value['signature']['algorithm'] in ('Ed25519','ES256') and name(value['signature']['keyId']), 'signature_invalid')
     try:
         payload = base64.b64decode(value['payload'], validate=True)
         signature = base64.b64decode(value['signature']['value'], validate=True)
@@ -82,7 +82,7 @@ def envelope(raw, public_key, node):
         raise ReleaseError('signature_invalid') from None
     require(len(payload) <= MAX_DOCUMENT and len(signature) == 64, 'signature_invalid')
     request = json.dumps({'payload': value['payload'], 'signature': value['signature']['value'],
-                          'publicKey': public_key}).encode()
+                          'publicKey': public_key, 'algorithm':value['signature']['algorithm']}).encode()
     try:
         checked = subprocess.run([str(node), str(Path(__file__).with_name('cloud-release-signature.cjs'))],
                                  input=request, capture_output=True, timeout=15)
@@ -105,16 +105,18 @@ def verify_release(raw, keyring_raw, trust_anchor, node, *, channel, base, state
     require(isinstance(ring['keys'], list) and 0 < len(ring['keys']) <= 32, 'keyring_invalid')
     keys = {}
     for key in ring['keys']:
-        fields(key, ['keyId', 'publicKey', 'notBefore', 'notAfter', 'revoked'])
+        fields(key, ['keyId', 'publicKey', 'notBefore', 'notAfter', 'revoked','algorithm'],['keyId','publicKey','notBefore','notAfter','revoked'])
         require(name(key['keyId']) and key['keyId'] not in keys and
                 isinstance(key['publicKey'], str) and len(key['publicKey']) <= 4096 and
                 integer(key['notBefore']) and integer(key['notAfter']) and
                 key['notBefore'] < key['notAfter'] and type(key['revoked']) is bool, 'keyring_invalid')
+        require(key.get('algorithm','Ed25519') in ('Ed25519','ES256'),'keyring_invalid')
         keys[key['keyId']] = key
     outer = parse(raw, 3 * 1024 * 1024)
     require(isinstance(outer, dict) and isinstance(outer.get('signature'), dict), 'signature_invalid')
     key = keys.get(outer['signature'].get('keyId'))
     require(key is not None and not key['revoked'] and key['notBefore'] <= now < key['notAfter'], 'key_untrusted')
+    require(outer['signature'].get('algorithm')==key.get('algorithm','Ed25519'),'signature_algorithm_mismatch')
     manifest, _, payload_sha = envelope(raw, key['publicKey'], node)
     fields(manifest, ['schemaVersion', 'releaseId', 'sequence', 'channel', 'platform', 'base', 'components'])
     require(type(manifest['schemaVersion']) is int and manifest['schemaVersion'] == 1 and name(manifest['releaseId']) and

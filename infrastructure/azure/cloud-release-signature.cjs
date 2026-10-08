@@ -7,8 +7,12 @@ function verify(request) {
   const key = crypto.createPublicKey(request.publicKey);
   const payload = Buffer.from(request.payload, 'base64');
   const signature = Buffer.from(request.signature, 'base64');
-  return key.asymmetricKeyType === 'ed25519' && payload.length <= 2 * 1024 * 1024 &&
-    signature.length === 64 && crypto.verify(null, payload, key, signature);
+  if (payload.length > 2 * 1024 * 1024 || signature.length !== 64) return false;
+  const algorithm = request.algorithm || 'Ed25519';
+  if (algorithm === 'Ed25519') return key.asymmetricKeyType === 'ed25519' && crypto.verify(null, payload, key, signature);
+  if (algorithm === 'ES256') return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'prime256v1' &&
+    crypto.verify('sha256', payload, { key, dsaEncoding: 'ieee-p1363' }, signature);
+  return false;
 }
 module.exports = { verify };
 if (require.main === module) {

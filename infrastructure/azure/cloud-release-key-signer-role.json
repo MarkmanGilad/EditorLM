@@ -1,0 +1,15 @@
+{
+  "Name": "EditorLM Release Key Signer",
+  "IsCustom": true,
+  "Description": "Read only public key metadata and sign digests. Assign only at the release key; no secret reads, management, decryption, export or deletion.",
+  "Actions": [],
+  "NotActions": [],
+  "DataActions": [
+    "Microsoft.KeyVault/vaults/keys/read",
+    "Microsoft.KeyVault/vaults/keys/sign/action"
+  ],
+  "NotDataActions": [],
+  "AssignableScopes": [
+    "/subscriptions/0066c9e7-8dbb-4ceb-b33a-4db95c4e89ce/resourceGroups/rg-editorlm-cloud-pilot"
+  ]
+}
