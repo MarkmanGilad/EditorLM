@@ -112,6 +112,53 @@ test('New Project is available in an empty library and hands a new folder to exi
  assert.match(await h.inputOptions.validateInput('../escape'),/folder name/);
  }finally{await f.remove();}
 });
+test('setup selects through the existing Explorer tree without opening before the setup handoff',async()=>{
+ const f=await fixture();try{
+  const h=await harness(f);
+  const chosen=h.command('editorlm.selectProjectFolder');
+  await h.settle();
+  assert.ok(h.calls.some(row=>row[0]==='editorlm.projects.focus'));
+  assert.match(h.view.message,/Double-click/);
+  await h.command('editorlm.project.open','Project');
+  assert.equal(await chosen,f.project);
+  assert.equal(h.view.message,undefined);
+  assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'||row[0]==='editorlm.openProjectFolder'));
+ }finally{await f.remove();}
+});
+test('setup creates in an empty Explorer library and returns to the waiting setup exactly once',async()=>{
+ const f=await fixture();try{
+  await fs.rm(f.project,{recursive:true});
+  const h=await harness(f,{name:'New'});
+  const chosen=h.command('editorlm.selectProjectFolder');
+  await h.settle();
+  await h.command('editorlm.project.create');
+  assert.equal(await chosen,path.join(f.documents,'New'));
+  assert.deepEqual(await fs.readdir(path.join(f.documents,'New')),[]);
+  assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'||row[0]==='editorlm.openProjectFolder'));
+ }finally{await f.remove();}
+});
+test('closing, replacing or disposing the Explorer selection cancels the waiting setup',async()=>{
+ const f=await fixture();try{
+  const h=await harness(f);
+  const first=h.command('editorlm.selectProjectFolder');await h.settle();
+  const second=h.command('editorlm.selectProjectFolder');
+  assert.equal(await first,undefined);await h.settle();
+  await h.command('editorlm.project.hide');assert.equal(await second,undefined);
+  const third=h.command('editorlm.selectProjectFolder');await h.settle();
+  h.tree().dispose();assert.equal(await third,undefined);
+  assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'));
+ }finally{await f.remove();}
+});
+test('unavailable project selection retains the picker for retry and cannot bypass folder protection',async()=>{
+ const f=await fixture();try{
+  const h=await harness(f);
+  const chosen=h.command('editorlm.selectProjectFolder');await h.settle();
+  await h.command('editorlm.project.open','../escape');
+  assert.equal(h.errors.length,1);assert.match(h.view.message,/Double-click/);
+  await h.command('editorlm.project.open','Project');assert.equal(await chosen,f.project);
+  assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'));
+ }finally{await f.remove();}
+});
 test('cancelled, invalid and colliding new-project names never reuse or modify existing folders',async()=>{
  const f=await fixture();try{
  await fs.mkdir(path.join(f.documents,'Empty'));
@@ -140,6 +187,31 @@ test('a supplied new-project path uses the same validated folder-opening handoff
  assert.equal(calls[0][0],'setup');assert.equal(calls[0][1],f.project);assert.equal(calls[1][0],'vscode.openFolder');assert.equal(calls[1][1].fsPath,f.project);
  await assert.rejects(open(async()=>assert.fail('Invalid folder must not enter setup'),f.documents),/protected/);
  assert.equal(calls.length,2);
+ }finally{await f.remove();}
+});
+
+test('cloud setup uses Explorer selection, retains beforeOpen and leaves cancellation untouched',async()=>{
+ const f=await fixture();try{
+  const source=await fs.readFile('out/src/extension.js','utf8');
+  const start=source.indexOf('async function openEditorLmProjectFolder('),end=source.indexOf('async function discoverSourceInventory(',start);
+  const calls=[];let selected=f.project;
+  const open=vm.runInNewContext('('+source.slice(start,end).trim()+')',{
+   process:{platform:'linux',env:{}},path,__dirname:path.join(f.root,'extension','out','src'),
+   node_os_1:{homedir:()=>f.home},interfaceLocale_js_1:{getInterfaceLocale:()=> 'en'},
+   setupFolder_js_1:{...setup,cloudDocumentsRoot:()=>f.documents},usageConsent_js_1:{editorLmApplicationDataRoot:()=>path.join(f.root,'app-data')},
+   editorLmProfile_js_1:require('../out/src/core/editorLmProfile.js'),
+   vscode:{Uri:{file:fsPath=>({scheme:'file',fsPath})},window:{showOpenDialog:()=>assert.fail('Cloud selection must use Explorer')},
+    commands:{executeCommand:async(...args)=>{calls.push(args);if(args[0]==='editorlm.selectProjectFolder')return selected;}}}
+  });
+  assert.equal(await open(async target=>calls.push(['setup',target])),true);
+  assert.deepEqual(calls.map(row=>row[0]),['editorlm.selectProjectFolder','setup','vscode.openFolder']);
+  assert.equal(calls[1][1],f.project);
+  calls.length=0;selected=undefined;
+  assert.equal(await open(async()=>assert.fail('Cancelled selection must not enter setup')),false);
+  assert.deepEqual(calls.map(row=>row[0]),['editorlm.selectProjectFolder']);
+  calls.length=0;selected=f.documents;
+  await assert.rejects(open(async()=>assert.fail('Documents must not enter setup')),/protected/);
+  assert.deepEqual(calls.map(row=>row[0]),['editorlm.selectProjectFolder']);
  }finally{await f.remove();}
 });
 

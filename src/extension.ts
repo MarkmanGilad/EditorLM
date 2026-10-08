@@ -1220,6 +1220,11 @@ async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promis
   const he = getInterfaceLocale() === "he";
   const cloudDocuments = cloudDocumentsRoot(process.platform, true, homedir());
   if (selectedPath !== undefined && typeof selectedPath !== "string") throw Error("project_folder_invalid");
+  if (selectedPath === undefined && cloudDocuments) {
+    selectedPath = await vscode.commands.executeCommand<string>("editorlm.selectProjectFolder");
+    if (selectedPath === undefined) return false;
+    if (typeof selectedPath !== "string") throw Error("project_folder_invalid");
+  }
   const selected = selectedPath !== undefined ? [vscode.Uri.file(selectedPath)] : await vscode.window.showOpenDialog({
     ...(cloudDocuments ? { defaultUri: vscode.Uri.file(cloudDocuments) } : {}),
     canSelectFiles: false, canSelectFolders: true, canSelectMany: false,
