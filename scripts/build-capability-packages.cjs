@@ -28,7 +28,7 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
   const coreDependency = [{ id: "editorlm.core", version }];
   const releases = [
     { ...common, id: "editorlm.core", category: "core", locales: { en: { title: "EditorLM", description: "Source-grounded document workflows" }, he: { title: "EditorLM", description: "כתיבת מסמכים מבוססי מקורות" } }, components: [{ type: "managed-skills", handlerVersion: 1, config: { skills: skills.filter(skill => !skill.name.startsWith("editorlm-medical-")) } }] },
-    ...["codex", "claude-code", "github-copilot"].map(host => ({ ...common, id: `provider.${host}`, category: "provider", minimumClientVersion: host === "github-copilot" ? "2.5.27" : common.minimumClientVersion, dependencies: coreDependency, locales: { en: { title: ({ codex: "Codex", "claude-code": "Claude Code", "github-copilot": "GitHub Copilot (Experimental)" })[host], description: "VS Code agent extension and EditorLM connection" } }, components: [{ type: "provider", handlerVersion: 1, config: { host } }] })),
+    ...["codex", "claude-code", "github-copilot"].map(host => ({ ...common, id: `provider.${host}`, category: "provider", minimumClientVersion: host === "github-copilot" ? "2.5.27" : common.minimumClientVersion, dependencies: coreDependency, locales: { en: { title: ({ codex: "Codex", "claude-code": "Claude Code", "github-copilot": "GitHub Copilot" })[host], description: "VS Code agent extension and EditorLM connection" } }, components: [{ type: "provider", handlerVersion: 1, config: { host } }] })),
     { ...common, id: "medical.il-disability", category: "expertise", dependencies: coreDependency, locales: { en: { title: "Disability and medical committees", description: "Israeli impairment schedule and medical document workflows" }, he: { title: "נכות וועדות רפואיות", description: "תקנות הנכות וסוגי מסמכים רפואיים" } }, components: [
       { type: "managed-skills", handlerVersion: 1, config: { skills: skills.filter(skill => skill.name.startsWith("editorlm-medical-")) } },
       { type: "project-assets", handlerVersion: 1, config: { asset: "DisabilityStatue.html", destination: "law/impairment-schedule/DisabilityStatue.html" } },
@@ -81,10 +81,10 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
     return { path: name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
   });
   const selectedReleases = linuxPreview ? releases.filter(release =>
-    ["editorlm.core", "provider.codex", "provider.claude-code"].includes(release.id)) : releases;
+    ["editorlm.core", "provider.codex", "provider.claude-code", "provider.github-copilot", "medical.il-disability"].includes(release.id)) : releases;
   if (linuxPreview) for (const release of selectedReleases) {
-    // Only the x64 browser-host pilot is in scope. No desktop, medical, OCR
-    // or Copilot compatibility is inferred from a portable-looking package.
+    // Only the x64 browser host and optional medical package are in scope. No desktop or OCR
+    // compatibility is inferred for other architectures or OCR packages.
     release.targets = [{ os: "linux", arch: "x64" }];
     if (compareVersions(release.minimumClientVersion, "2.6.48") < 0) release.minimumClientVersion = "2.6.48";
   }

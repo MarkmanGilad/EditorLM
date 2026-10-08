@@ -6,9 +6,9 @@ EditorLM helps users write documents grounded in their sources.
 
 ## Source of truth
 
-- Product direction and current state: `Docs/Project_Book/` (chapter 1 for the product, chapters 3–8 for the implementation); Hebrew edition in `Docs/Project_Book_Hebrew/`
+- Product direction and current state: `Docs/Project_Book/` (chapter 1 for the product, chapters 3–8 and 13 for implementation; cloud is the primary edition); Hebrew edition in `Docs/Project_Book_Hebrew/`
 - Documentation index: `Docs/Repository_Context.md`
-- Unimplemented work: `Docs/Future_Plans/`; delivered-stages register and release history: `Docs/Project_Book/11_Current_State_Verification.md`; archived plans: `Docs/Archive/`
+- Undecided proposals: `Docs/Future_Plans/`; approved/ongoing work: `Docs/Implementation_Plans/` or the Billing, Installation and Corrections topic folders; delivered-stages register and release history: `Docs/Project_Book/11_Current_State_Verification.md`; archived plans: `Docs/Archive/`
 
 - Managed project-shell assets: `resources/project-shell/`; installation and rendering: `src/project/projectAssets.ts`
 
@@ -52,7 +52,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 - Medical document roles: `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and `work/IMPAIRMENT_SUMMARY.md` are visible user-facing working documents under normal edit rules. Approved medical processing/classification includes index updates only; creating or updating the impairment summary requires explicit approval that includes it. A requested argument does not authorize an additional summary file. The managed classification skill owns scope and coverage; the project map documents the optional path without a link.
 
-- Source files, processed text, project artifacts, and vectors remain local.
+- Source files, processed text, project artifacts, and vectors remain in the personal workspace: Azure storage in the primary cloud edition, or the user’s computer on desktop. Account/skill services are not the corpus store; approved embedding and agent-provider calls retain their separate boundaries.
 - EditorLM account and provider credentials do not contain project files. Provider keys remain server-side.
 - The approved MVP embedding model is `text-embedding-3-large` behind the EditorLM gateway.
 - The local index is `.editorlm/index.sqlite`; do not add a native vector extension without evaluation evidence.
@@ -61,7 +61,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 ## Development rules
 
-- Plan 17 (`Docs/Corrections/17_Existing_Project_Migration_Plan_HE.md`) was explicitly approved for implementation on 2026-09-30, including its dedicated tests. Running it on an existing user project still requires the separate upgrade action. Outside that approved scope, migrations remain out of scope for this development project. Do not plan, implement, run, or add tests for other migrations of legacy users, projects, records, schemas, or artifacts. Do not add migration work implicitly to a feature or fix. Preserving valid data and saved evidence during ordinary work under the current contract remains required and is not migration work.
+- Plan 17 (`Docs/Archive/Corrections/17_Existing_Project_Migration_Plan_HE.md`) was explicitly approved for implementation on 2026-09-30, including its dedicated tests. Running it on an existing user project still requires the separate upgrade action. Outside that approved scope, migrations remain out of scope for this development project. Do not plan, implement, run, or add tests for other migrations of legacy users, projects, records, schemas, or artifacts. Do not add migration work implicitly to a feature or fix. Preserving valid data and saved evidence during ordinary work under the current contract remains required and is not migration work.
 - Preserve approved product decisions. Do not change a plan merely to bypass an implementation problem; explain the limitation and request a decision.
 - Keep changes focused and preserve user-authored content.
 - Do not set a default model or reasoning level for Codex, Claude Code, Copilot, or other agent hosts. Leave model selection to the user and the host; preserve user-authored settings.
@@ -72,6 +72,9 @@ At the end of every Codex response in an initialized project, provide one clear 
 - Do not claim a source, citation, link, or deliverable is verified unless it was checked.
 
 ## Verification and releases
+
+- Cloud-only product decision (owner-approved 2026-10-08): desktop Windows/macOS distribution and development are retired. Preserve old code, installers and receipts as historical test/archive assets. Do not build, publish or promote desktop installers. The earlier paired-desktop procedures below apply only to historical records and are inactive unless the owner explicitly reinstates desktop delivery. Use the existing cloud/service CI deployment and the separately approved cloud-component rollout path. See `Docs/Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md`.
+
 
 - Owner reminder: pushing eligible changes to `main` triggers the configured automatic service deployment after CI. Use that path; do not trigger a duplicate manual deployment. Installer publication remains the separate verified `publish:installers` flow below.
 - Run relevant tests and build checks before reporting an implementation complete.

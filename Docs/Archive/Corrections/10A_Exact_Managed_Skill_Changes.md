@@ -13,7 +13,7 @@ Apply only the replacements below after approval. Each **Before** block is an ex
 
 The source baseline is skill catalog revision 163. The table below records SHA-256 of each inspected production file's raw bytes. The proposed wording uses available summaries positively, presents document creation first and internal summaries second, and shows the medical-file choice only for the installed capability.
 
-Code and tool-state changes, including approval-based selection and removal of waiver publication, belong to Correction 10 section E. The cumulative-output rule is specified separately in [Correction 11](../../Corrections/11_Tool_Result_Aggregation_Plan.md). Do not add extra workflow requirements while implementing these text edits.
+Code and tool-state changes, including approval-based selection and removal of waiver publication, belong to Correction 10 section E. The cumulative-output rule is specified separately in [Correction 11](11_Tool_Result_Aggregation_Plan.md). Do not add extra workflow requirements while implementing these text edits.
 
 ### Baseline files
 

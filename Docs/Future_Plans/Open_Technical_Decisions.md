@@ -2,11 +2,6 @@
 
 Decisions that the delivered work did not settle, collected so that the Project Book can describe the system as it is. Nothing here is committed work; a decision is removed from this list when it is taken and recorded in the relevant Project Book chapter and its history appendix ([Chapter 11](../Project_Book/11_Current_State_Verification.md)). Chapter 9 of the book ([Future Planning and Known Gaps](../Project_Book/09_Future_Planning_and_Known_Gaps.md)) summarizes this list; this document is the detailed record.
 
-## Retire the temporary Codex message-queue workaround
-
-At the owner's explicit request on 3 October 2026, EditorLM applies the two fixes from [OpenAI issue 49975](https://github.com/openai/codex/issues/49975#issuecomment-5948285058) to compatible Windows Codex builds throughout **26.930.x**, without restricting sub-versions or whole-bundle hashes. All other version families are skipped. Unique code anchors, required queue-method structure, vendor identity, full preflight and concurrent-change protection remain mandatory. Incompatible future code is refused rather than edited blindly. No automatic download or version pin is added. The owner will follow OpenAI's upstream resolution.
-
-After OpenAI releases a fix, verify normal sending, active-run follow-ups, receipt-based queue removal and preservation of undelivered messages without the workaround. Then delete `src/integrations/codexQueuePatch.ts`, `src/integrations/codexQueuePatchIntegration.ts`, their activation hook and dedicated tests; update both Project Book editions. Publication of a newer build alone does not establish that OpenAI fixed the bug. Do not extend this approval beyond the 26.930 family without a new owner decision.
 
 ## Evaluation-driven decisions
 
@@ -20,14 +15,14 @@ After OpenAI releases a fix, verify normal sending, active-run follow-ups, recei
 | Option | Position |
 | --- | --- |
 | In-app update detection and installation | Not implemented. Intent: EditorLM detects an available update, notifies the user, and offers download and installation of the matching packages (extension, viewers, runtimes, capability packages) while preserving projects, content and settings; it keeps the application, components and managed guidance compatible with one another and distinguishes an update needed on the user's computer from one on the EditorLM service side. Today the managed-service manifest's `minimumClientVersion` and the installer are the only update mechanism. A detailed plan is deferred. |
-| "My Skills" user-level skill library | Deferred until host user-level skill discovery is validated; today user skills live per project under `user Skills/` and are reused by copying the folder. |
+| "My Skills" user-level skill library | Deferred until host user-level skill discovery is validated; today user skills live per project under `.editorlm/skills/user/` and are reused by copying the folder. |
 
 ## Product decisions carried by other documents
 
-- Payments, pricing, packs, company accounts and refund rules: [Accounts and Billing — Future Plans](Accounts_and_Billing_Future_Plans.md).
-- Operations at scale (dashboard, digest, outbox, monitoring, retention automation, repeat-grant prevention, administrator role management): [Operations at Scale](Accounts_Operations_At_Scale.md).
-- macOS: [macOS Feature Parity](23_macOS_Feature_Parity.md).
-- One active computer per account: [Single Active Computer per Account](Single_Active_Computer_Per_Account.md).
+- Payments, pricing, packs, company accounts and refund rules: [Accounts and Billing — Future Plans](../Billing/01_Development_Order_HE.md).
+- Operations at scale (dashboard, digest, outbox, monitoring, retention automation, repeat-grant prevention, administrator role management): [Operations at Scale](../Billing/13_Operations_and_Retention.md).
+- macOS: [macOS Feature Parity](../Archive/Installation/23_macOS_Feature_Parity.md).
+- One active computer per account: [Single Active Computer per Account](../Implementation_Plans/Single_Active_Computer_Per_Account.md).
 - Data-security plan for AI tools: `AI_Tools_Data_Security_Plan.docx` in this folder (Word document; convert to Markdown when next revised).
 
 ## Viewer dependencies

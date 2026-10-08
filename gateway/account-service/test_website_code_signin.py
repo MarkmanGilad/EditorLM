@@ -85,7 +85,66 @@ class CodeSignInTests(unittest.TestCase):
         return (client or self.client).get("/auth/website-complete", params={
             "state": self.provider.sent[-1][1], "code": "verified-website-code"})
 
+    def test_email_cooldown_is_exact_preserves_form_and_does_not_send_again(self):
+        self.form(); self.send()
+        self.now += 40
+        self.form()
+        blocked = self.send()
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(blocked.headers['Retry-After'], '20')
+        self.assertIn('data-signin-countdown="20"', blocked.text)
+        self.assertIn('href="/auth/website"', blocked.text)
+        self.assertEqual(len(self.provider.sent), 1)
+        form = self.client.get('/auth/website')
+        self.assertIn('data-email-cooldown="20"', form.text)
+        self.assertIn('value="owner@example.invalid"', form.text)
+        self.now += 21
+        self.assertEqual(self.send().status_code, 303)
+        self.assertEqual(len(self.provider.sent), 2)
+
+    def test_code_entry_stays_available_while_resend_is_cooling_down(self):
+        self.form(); self.send()
+        form = self.client.get('/auth/website')
+        self.assertIn('data-email-cooldown="60"', form.text)
+        self.assertIn('action="/auth/website/code"', form.text)
+        self.assertEqual(self.code().status_code, 303)
+        self.assertEqual(len(self.provider.sent), 1)
+
+    def test_shared_email_quota_reports_its_remaining_window(self):
+        flows = self.open_flows(15, 'cooldown')
+        self.now += 40
+        self.form()
+        blocked = self.send(email='new@example.invalid')
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(blocked.headers['Retry-After'], '260')
+        form = self.client.get('/auth/website')
+        self.assertIn('data-email-cooldown="260"', form.text)
+        self.assertIn('data-cooldown-email=""', form.text)
+        self.assertEqual(len(self.provider.sent), 15)
+        for client, _ in flows: client.__exit__(None,None,None)
+
     # --- the existing link flow is not harmed -----------------------------
+
+    def test_valid_code_completion_failure_is_not_reported_as_expired(self):
+        self.form(); self.send()
+        with patch.object(self.provider, "create_browser_session", side_effect=AuthFault("authentication_unavailable")):
+            with self.assertLogs("website_routes", level="WARNING") as logged:
+                response = self.code()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("could not finish signing you in", response.text)
+        self.assertNotIn("link expired", response.text)
+        self.assertFalse(self.client.cookies.get(SESSION_COOKIE))
+        self.assertEqual(self.provider.logouts, ["bootstrap-access"])
+        self.assertNotIn(CODE, str(logged.output))
+        self.assertNotIn("owner@example.invalid", str(logged.output))
+
+    def test_pending_code_survives_recreating_application_with_the_same_store(self):
+        self.form(); self.send()
+        with self.new_client() as restarted:
+            restarted.cookies.update(self.client.cookies)
+            self.now += 40
+            self.assertEqual(self.code(client=restarted).status_code, 303)
+            self.assertTrue(restarted.cookies.get(SESSION_COOKIE))
 
     def test_grouped_code_keeps_leading_zeros_and_sends_only_digits_to_provider(self):
         self.form(); self.send()
@@ -118,6 +177,12 @@ class CodeSignInTests(unittest.TestCase):
         self.assertIn('action="/auth/website/code"', page.text)
         self.assertIn('inputmode="numeric"', page.text)
         self.assertIn('autocomplete="one-time-code"', page.text)
+        self.assertIn('id="email-code" autofocus', page.text)
+        script = self.client.get('/assets/email-code.js')
+        self.assertEqual(script.status_code, 200)
+        self.assertEqual(script.headers['cache-control'], 'no-store')
+        self.assertIn('form.requestSubmit(button)', script.text)
+        self.assertIn("input.focus({ preventScroll: true })", script.text)
         self.assertIn('action="/auth/website/resend"', page.text)
         self.assertIn("open the link in this same browser", page.text)
         self.assertIn("https://challenges.cloudflare.com", page.headers["content-security-policy"])
@@ -157,6 +222,34 @@ class CodeSignInTests(unittest.TestCase):
         self.assertEqual(self.code().status_code, 410)
         self.assertEqual(len(self.provider.code_checks), 1)
 
+    def test_login_and_registration_have_clear_separate_entries(self):
+        page = self.form()
+        self.assertIn("Log in to EditorLM", page.text)
+        self.assertIn('href="/register"', page.text)
+        self.assertEqual(self.client.get('/register').status_code, 303)
+        page = self.client.get('/auth/website')
+        self.assertIn("Register with EditorLM", page.text)
+        self.assertIn("Already registered? Log in", page.text)
+        self.assertEqual(self.provider.sent, [])
+
+    def test_entered_email_replaces_a_different_valid_remembered_account(self):
+        from test_browser import OTHER
+        sessions = BrowserSessions(self.store, self.provider, clock=lambda: self.now)
+        with self.store.transaction() as tx:
+            old_cookie = sessions.issue(tx, AuthSession("old-access", "old-refresh", 3600, USER), "en")
+        self.client.cookies.set(SESSION_COOKIE, old_cookie, domain="app.editorlm.com", path="/")
+        self.form()
+        self.assertEqual(self.send(email="other@example.invalid").status_code, 303)
+        self.assertIn("Signing in as: other@example.invalid", self.client.get('/auth/website').text)
+        with patch.object(self.provider, "verify_email_code", return_value=AuthSession("new-bootstrap", "new-refresh", 3600, OTHER)) as verify:
+            with patch.object(self.provider, "create_browser_session", return_value=AuthSession("new-browser", "new-browser-refresh", 3600, OTHER)):
+                self.assertEqual(self.code().status_code, 303)
+        verify.assert_called_once_with("other@example.invalid", CODE)
+        cookie = self.client.cookies.get(SESSION_COOKIE)
+        self.assertNotEqual(cookie, old_cookie)
+        record = self.store.get("browser_session", record_id(cookie))
+        self.assertEqual(record['user_id'], OTHER)
+
     def test_link_first_then_code_shows_link_confirmation_without_verifying(self):
         self.form()
         self.send()
@@ -176,6 +269,22 @@ class CodeSignInTests(unittest.TestCase):
             self.assertEqual(response.headers["location"], "/auth/website?notice=code_invalid", value)
         self.assertEqual(self.provider.code_checks, [])
         self.assertEqual(self.code(" " + CODE + " ").status_code, 303)  # Pasted spaces are trimmed.
+
+    def test_code_failure_is_an_accessible_alert_with_registration_recovery(self):
+        self.form()
+        self.send()
+        response = self.code("99999999")
+        page = self.client.get(response.headers["location"])
+        self.assertIn('role="alert" id="signin-feedback" tabindex="-1"', page.text)
+        self.assertIn('aria-describedby="signin-feedback" aria-invalid="true"', page.text)
+        self.assertIn("The code is incorrect or expired", page.text)
+        self.assertIn("this email address is not registered", page.text)
+        self.assertIn("If you do not have an account yet, register first", page.text)
+        self.assertIn('href="/register"', page.text)
+        self.assertNotIn("99999999", page.text)
+        resent = self.client.get("/auth/website?notice=resent")
+        self.assertIn('role="status"', resent.text)
+        self.assertNotIn('aria-invalid="true"', resent.text)
 
     def test_five_wrong_codes_lock_the_flow_and_resend_does_not_reset(self):
         self.form()

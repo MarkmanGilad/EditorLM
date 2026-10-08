@@ -113,8 +113,8 @@ class WebTests(unittest.TestCase):
         self.assertEqual(rejected.status_code, 403)
         self.assertEqual(self.client.post("/auth/complete/open", data={"csrf": "unknown"}).status_code, 403)
 
-    def test_english_landing_page_download_link_and_branded_pages(self):
-        from landing_routes import DEFAULT_DOWNLOAD_URLS, download_url
+    def test_cloud_only_landing_and_retired_downloads_preserve_account_origin(self):
+        from landing_routes import DOWNLOAD_PLATFORMS
         app_home = self.client.get("/")
         self.assertEqual(app_home.status_code, 308)
         self.assertEqual(app_home.headers["location"], "https://editorlm.com/")
@@ -123,8 +123,12 @@ class WebTests(unittest.TestCase):
         self.assertIn('<html lang="en" dir="ltr">', landing.text)
         self.assertIn('class="logo-mark"', landing.text)
         self.assertNotIn("{{logo}}", landing.text)
-        self.assertIn('href="/download?platform=windows"', landing.text)
-        self.assertIn('href="/download?platform=macos"', landing.text)
+        self.assertNotIn("/download", landing.text)
+        self.assertNotIn("#download", landing.text)
+        self.assertNotIn("Windows", landing.text)
+        self.assertNotIn("macOS", landing.text)
+        self.assertIn("No installation required", landing.text)
+        self.assertIn("personal cloud workspace on Azure", landing.text)
         self.assertIn('href="https://app.editorlm.com/sign-in"', landing.text)
         self.assertIn('href="https://app.editorlm.com/account"', landing.text)
         public_site = self.client.get("https://editorlm.com/")
@@ -136,15 +140,27 @@ class WebTests(unittest.TestCase):
         self.assertIn("default-src 'none'", landing.headers["content-security-policy"])
         self.assertEqual(self.client.get("/he").status_code, 404)
         self.assertEqual(self.client.get("/assets/landing.css").headers["content-type"], "text/css; charset=utf-8")
-        for platform, target in DEFAULT_DOWNLOAD_URLS.items():
+        self.assertIn("img-src 'self' data:", landing.headers["content-security-policy"])
+        for image in ("app-screenshot.webp", "app-screenshot-small.webp"):
+            self.assertIn(f'/assets/{image}', landing.text)
+            response = self.client.get("https://editorlm.com/assets/" + image)
+            self.assertEqual((response.status_code, response.headers["content-type"]), (200, "image/webp"))
+            self.assertEqual(response.content[8:12], b"WEBP")
+        self.assertIn('<a class="btn btn-gold" href="https://app.editorlm.com/cloud">Open EditorLM</a>', landing.text)
+        self.assertNotIn("Access is currently limited to approved accounts.", landing.text)
+        self.assertNotIn("See how it works", landing.text)
+        self.assertNotIn("stays in your folder", landing.text)
+        for platform in DOWNLOAD_PLATFORMS:
             download = self.client.get("/download", params={"platform": platform})
-            self.assertEqual((download.status_code, download.headers["location"]), (302, target))
+            self.assertEqual((download.status_code, download.headers["location"]), (303, self.origin + "/cloud"))
             self.assertEqual(download.headers["cache-control"], "no-store")
         self.assertEqual(self.client.get("/download?platform=linux").status_code, 400)
-        self.assertEqual(download_url("macos", {"EDITORLM_DOWNLOAD_MACOS_URL": "https://downloads.example/EditorLM.pkg"}), "https://downloads.example/EditorLM.pkg")
-        for invalid in ("http://downloads.example/file.exe", "javascript:alert(1)", "https://user:pass@downloads.example/file.exe", "https://github.com/example/releases", "https://downloads.example/file.zip"):
-            with self.assertRaises(RuntimeError):
-                download_url("windows", {"EDITORLM_DOWNLOAD_WINDOWS_URL": invalid})
+        for path in ("/download", "/download?platform=windows", "/download?platform=macos&next=https://attacker.invalid"):
+            response = self.client.get("https://editorlm.com" + path)
+            self.assertEqual((response.status_code, response.headers["location"]), (303, self.origin + "/cloud"))
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertNotIn("set-cookie", response.headers)
+        self.assertEqual(self.client.get("/account").status_code, 401)
         self.start("he")
         self.client.get("/auth/complete", params={"state": self.state, "code": "test-provider-code"})
         view = self.client.get("/auth/complete/view")

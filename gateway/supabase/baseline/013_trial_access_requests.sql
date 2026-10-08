@@ -21,6 +21,7 @@ create function public.request_editorlm_trial_access(p_action_id uuid) returns u
 language plpgsql security definer set search_path='' as $$
 declare result uuid; receipt editorlm_private.trial_access_request_receipts%rowtype;
 begin
+  perform editorlm_private.record_authenticated_request();
   if p_action_id is null then raise exception 'invalid_action'; end if;
   perform editorlm_private.active_account(auth.uid());
   -- Serialize an operation ID even if two different owners submit it.
@@ -43,8 +44,9 @@ end;
 $$;
 
 create function public.get_current_editorlm_trial_request() returns jsonb
-language plpgsql security definer set search_path='' stable as $$
+language plpgsql security definer set search_path='' volatile as $$
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null or not exists(select 1 from public.editorlm_accounts where id=auth.uid() and auth_user_id=auth.uid() and status<>'deleted')
     then raise exception 'account_not_found'; end if;
   return (select jsonb_build_object('id',id,'status',status,'created_at',created_at,'resolved_at',resolved_at)

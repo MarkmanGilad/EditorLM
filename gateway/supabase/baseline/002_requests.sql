@@ -345,8 +345,9 @@ create function public.get_editorlm_usage_history(
 ) returns table(request_id uuid, completed_at timestamptz, actual_tokens integer, usage_basis text,
   charged_tokens integer, is_recovery boolean, model text, pricing_version text,
   input_microusd_per_million_tokens bigint, provider_cost_microusd text, cost_basis text)
-language plpgsql security definer set search_path = '' stable as $$
+language plpgsql security definer set search_path = '' volatile as $$
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null then raise exception 'unauthenticated'; end if;
   if p_limit is null or p_limit not between 1 and 100
     or (p_before_at is null) <> (p_before_request_id is null)

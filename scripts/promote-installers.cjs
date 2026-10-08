@@ -46,6 +46,7 @@ async function promote({ root, version, verify, validateArtifacts }) {
 }
 
 async function main() {
+  require('./desktop-release-retired.cjs').rejectDesktopRelease();
   const args = process.argv.slice(2);
   if (args.length !== 2 || args[0] !== '--project') throw Error('Usage: node scripts/promote-installers.cjs --project OPEN_EDITORLM_PROJECT');
   const root = path.resolve(__dirname, '..');

@@ -11,6 +11,7 @@ from account_gateway import AccountFault, identifier
 from admin_routes import hidden
 from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
+from site_layout import account_shell
 
 
 def register_closure_routes(app, sessions, gateway, origin, page):
@@ -27,7 +28,7 @@ def register_closure_routes(app, sessions, gateway, origin, page):
         body += '<p>' + text(context, "Your local project files are not deleted. Minimal account records are normally retained for one year after closure; legal holds and provider backups may last longer.",
                     "קובצי הפרויקט המקומיים לא יימחקו. רשומות חשבון מינימליות נשמרות בדרך כלל שנה לאחר הסגירה; החזקות משפטיות וגיבויי הספק עשויים להישמר יותר.") + '</p>'
         if message:
-            body += '<p role="status">' + message + '</p>'  # Only fixed translated text from this module.
+            body += '<div class="banner notice" role="status"><p>' + message + '</p></div>'  # Only fixed translated text from this module.
         body += '<form method="post" action="/account/close">' + hidden("csrf", context.csrf) + hidden("action_id", action_id)
         body += hidden("balance", balance)
         if retry:
@@ -38,7 +39,7 @@ def register_closure_routes(app, sessions, gateway, origin, page):
         label = text(context, "Check and finish closure", "בדיקה והשלמת סגירה") if retry else text(context, "Close account and cancel tokens", "סגירת חשבון וביטול טוקנים")
         body += '<button class="danger">' + label + '</button></form><p>' + return_link(context, pending=retry) + '</p>'
         return page(text(context, "Close account", "סגירת חשבון"), text(context, "This is separate from signing out or pausing the account.",
-                    "זו פעולה נפרדת מיציאה או מהשהיית החשבון."), locale=context.locale, form=body, status=status)
+                    "זו פעולה נפרדת מיציאה או מהשהיית החשבון."), locale=context.locale, form=body, status=status, nav=account_shell(context, None))
 
     def result_page(context, result, action_id, balance):
         if result["state"].startswith("closed"):
@@ -48,7 +49,7 @@ def register_closure_routes(app, sessions, gateway, origin, page):
             if result["state"] == "closed_auth_cleanup_pending":
                 message += text(context, " The operator still needs to remove the sign-in identity.", " המפעיל עדיין צריך להסיר את זהות ההתחברות.")
             return page(text(context, "Account closed", "החשבון נסגר"), message, locale=context.locale,
-                        form='<a class="button" href="/account">' + text(context, "View account status", "מצב החשבון") + '</a>')
+                        form='<a class="button" href="/account">' + text(context, "View account status", "מצב החשבון") + '</a>', nav=account_shell(context, None))
         message = text(context, "Closure is waiting for work already in progress. New service work is blocked. Check again shortly.",
                        "הסגירה ממתינה לפעולות שכבר החלו. פעולות שירות חדשות נחסמו. בדוק שוב בעוד זמן קצר.")
         if result["state"] == "account_closure_pending_payments":

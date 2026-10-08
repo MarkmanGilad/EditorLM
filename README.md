@@ -1,14 +1,15 @@
 # EditorLM
 
-EditorLM brings source-grounded writing to Codex inside VS Code. Add your research, notes, examples, or existing draft to a normal project folder, and EditorLM helps Codex turn that material into a clear plan, a reliable draft, and a polished deliverable.
+**EditorLM runs in your browser in a personal Azure cloud workspace.** Open [EditorLM](https://app.editorlm.com/cloud) with an approved account; there is no desktop installation. Windows/macOS installer distribution and development are retired. Old desktop instructions and assets below are historical test material. Project files and indexes are stored in the cloud workspace, not on the user's computer. See [the delivery decision](Docs/Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md).
 
-## Why EditorLM
+EditorLM is a source-grounded document workspace. Its primary edition runs in the browser in a personal cloud environment; Previous Windows/macOS installers are retained as historical test assets. Codex, Claude Code and GitHub Copilot provide the agent experience.
 
-- **Write with evidence:** Keep claims connected to the sources that support them.
-- **Stay in control:** Your documents, summaries, drafts, and semantic index remain in your local project.
-- **Move faster:** Guided workflows help with source processing, planning, drafting, review, verification, and delivery.
-- **Use familiar tools:** Work with normal files in VS Code while Codex guides the next step.
+Keep originals under `sources/`, drafts and deliverables under `work/`, and ask the agent how to continue. EditorLM adds automatic conversion/OCR, source readiness, semantic retrieval and managed writing workflows to the existing VS Code environment.
 
-Set up a folder, add your material, and ask the agent how to continue.
+Project files and the semantic index stay in the active workspace: persistent Azure storage in the cloud edition, or the user's computer on desktop. Embedding and agent-provider calls retain their separate account and permission boundaries.
+
+- [Project Book](Docs/Project_Book/00_README.md) / [ספר הפרויקט](Docs/Project_Book_Hebrew/00_README.md)
+- [Cloud Edition](Docs/Project_Book/13_Cloud_Edition.md) / [גרסת הענן](Docs/Project_Book_Hebrew/13_גרסת_הענן.md)
+- [Documentation index](Docs/Repository_Context.md)
 
 **Author:** Gilad Markman

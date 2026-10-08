@@ -383,7 +383,28 @@ class WebsiteTests(unittest.TestCase):
                 "csrf": csrf, "selection": "default", "consent": "yes", "review_id": review}).status_code, 303)
         self.assertEqual(len(self.trials.activations), 1)
         self.assertEqual(self.trials.activations[0]["terms_version"], "v1")
-        self.assertIn("Your trial is active", self.client.get("/register/trial").text)
+        session_cookie = self.client.cookies.get(SESSION_COOKIE)
+        ready = self.client.get("/register/trial")
+        self.assertIn("Your trial is active", ready.text)
+        self.assertIn("You are already signed in", ready.text)
+        self.assertIn('class="button" href="/account">Enter EditorLM', ready.text)
+        self.assertNotIn('href="/sign-in"', ready.text)
+        self.assertEqual(self.client.cookies.get(SESSION_COOKIE), session_cookie)
+        # A cloud-enabled deployment offers its session-preserving entry even
+        # when this account is not in the pilot; access remains checked there.
+        from cloud_access import CloudConfiguration
+        cloud = CloudConfiguration("https://cloud.example.invalid", USER, frozenset(),
+                                   emails=frozenset({"pilot@example.invalid"}))
+        app = create_app(self.flow, self.origin, trials=self.trials,
+                         website_options={"site_key": "0xValidSiteKey", "legal": LEGAL}, cloud_options=cloud)
+        with TestClient(app, base_url=self.origin, follow_redirects=False, client=("203.0.113.9", 34567)) as cloud_client:
+            cloud_client.cookies.update(self.client.cookies)
+            ready = cloud_client.get("/register/trial")
+            self.assertIn('class="button" href="/cloud">Enter EditorLM', ready.text)
+            self.assertEqual(cloud_client.cookies.get(SESSION_COOKIE), session_cookie)
+            entry = cloud_client.get("/cloud")
+            self.assertIn("Continue with this account", entry.text)
+            self.assertEqual(cloud_client.get("/cloud/workspaces").status_code, 403)
 
     def test_transfer_has_explicit_consent_and_retries_the_same_review_without_activation(self):
         self.form(locale="he"); self.complete()

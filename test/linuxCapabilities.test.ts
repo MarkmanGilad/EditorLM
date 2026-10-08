@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -24,10 +24,21 @@ test("Linux preview keeps desktop packages separate and resolves only tested pro
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-linux-packages-"));
   try {
     const releases: CapabilityRelease[] = buildPackages(process.cwd(), join(root, "linux"), "test-key", "2.3.6", { linuxPreview: true });
-    assert.deepEqual(releases.map(release => release.id), ["editorlm.core", "provider.codex", "provider.claude-code"]);
+    assert.deepEqual(releases.map(release => release.id), ["editorlm.core", "provider.codex", "provider.claude-code", "provider.github-copilot", "medical.il-disability"]);
+    const medicalPlan = resolveCapabilityReleases([{ id: "medical.il-disability", version: "2.3.6" }], releases,
+      { os: "linux", arch: "x64", clientVersion: "2.6.48" });
+    assert.deepEqual(medicalPlan.map(release => release.id), ["editorlm.core", "medical.il-disability"]);
+    const medical = medicalPlan[1];
+    assert.deepEqual(medical.assets.map(asset => asset.path).sort(),
+      ["Claim-Template.dotx", "DisabilityStatue.html", "Hebrew-Template.dotx", "SOURCE_VERSION", "sourceExtractor.js"]);
+    for (const asset of medical.assets) {
+      const bytes = await fs.readFile(join(root, "linux", medical.id, medical.version, asset.path));
+      assert.equal(bytes.length, asset.size);
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), asset.sha256);
+    }
     const desktop: CapabilityRelease[] = buildPackages(process.cwd(), join(root, "desktop"), "test-key", "2.3.5", { includeMacos: true });
     assert.ok(desktop.every(release => release.targets.every(target => target.os !== "linux")));
-    for (const host of ["codex", "claude-code"]) {
+    for (const host of ["codex", "claude-code", "github-copilot"]) {
       const requested = [{ id: `provider.${host}`, version: "2.3.6" }];
       assert.deepEqual(resolveCapabilityReleases(requested, releases,
         { os: "linux", arch: "x64", clientVersion: "2.6.48" }).map(release => release.id), ["editorlm.core", `provider.${host}`]);

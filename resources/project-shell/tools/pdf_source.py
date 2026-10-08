@@ -7,8 +7,7 @@ import hashlib
 import math
 import time
 from copy import deepcopy
-from io import BytesIO
-from pypdf import PdfReader
+from pdf_reader import read_pdf
 from pypdf.generic import ContentStream, BooleanObject
 
 MAX_OPERATIONS = 200000  # Per physical page, including expanded Form occurrences.
@@ -329,12 +328,13 @@ def inventory_pdf(source, *, checkpoint=None, seconds=12, page_seconds=3, previo
     original = source.read_bytes()
     if len(original) > 128000000: raise ValueError('PDF inventory input exceeds its byte limit')
     source_sha = hashlib.sha256(original).hexdigest()
-    reader = PdfReader(BytesIO(original), strict=False)
+    reader, read_diagnostics = read_pdf(original)
     if reader.is_encrypted: raise ValueError('Encrypted PDF inventory requires a supported unlocked source')
     if not 1 <= len(reader.pages) <= 10000: raise ValueError('PDF inventory page limit exceeded')
     result = {'inventoryVersion': PDF_INVENTORY_VERSION, 'sourceSha256': source_sha, 'pageCount': len(reader.pages),
               'pages': [], 'images': [], 'gaps': [], 'scanComplete': False, 'scanStatus': 'not_started',
               'operationsSeen': 0, 'operationCountScope': 'current_scan_attempt', 'operationLimitPerPage': operation_limit, 'totalOperationLimit': total_limit}
+    result['readDiagnostics'] = read_diagnostics
     operations_seen = 0
     paint = {b'S', b's', b'f', b'F', b'f*', b'B', b'B*', b'b', b'b*', b'sh'}
     def identity(value): return hashlib.sha256((source_sha + ':' + value).encode()).hexdigest()

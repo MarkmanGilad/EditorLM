@@ -63,7 +63,7 @@ async function activation(platform: string, scenario: string) {
   return { failure, writes, registrations, checks };
 }
 
-for (const platform of ["win32", "darwin"]) {
+for (const platform of ["win32", "darwin", "linux"]) {
   test(`Copilot activation reaches native MCP registration on ${platform}`, async () => {
     for (const scenario of ["ready", "owned-disabled"]) {
       const result = await activation(platform, scenario);
@@ -84,7 +84,7 @@ for (const platform of ["win32", "darwin"]) {
 }
 
 test("unsupported platforms cannot activate Copilot", async () => {
-  const result = await activation("linux", "ready");
+  const result = await activation("freebsd", "ready");
   assert.equal(result.failure?.code, "copilot_unavailable");
   assert.equal(result.registrations, 0);
 });

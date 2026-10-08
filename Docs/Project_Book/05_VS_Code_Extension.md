@@ -1,6 +1,8 @@
 # 5. VS Code Extension
 
-Browser-host sign-in uses the Node extension host in the workspace, not a second browser-only extension. When `vscode.env.uiKind` is Web, `EditorLmAccountService` uses `WorkspaceSignIn` to open the pinned account website and poll a PKCE-bound, browser-approved flow. The attempt lasts at most 15 minutes, polls every five seconds, and cancels on disposal, sign-out, or account replacement. A validated independent OAuth session is stored through the existing session lock and SecretStorage; existing panel/setup subscriptions refresh. Closing the host requires a fresh attempt. Desktop callbacks remain unchanged. This browser path requires the matching account-service endpoints and is not yet deployed or accepted in the live cloud experiment.
+The same extension runs in the primary cloud code-server workspace and desktop VS Code. Cloud adds owner-bound account continuation, preinstalled-agent setup, saved personal preferences and native project controls beneath Documents; [Chapter 13](13_Cloud_Edition.md) owns the complete cloud contract. Native Explorer and the existing panel remain responsible for file/readiness feedback; agent conversation remains responsible for workflow decisions.
+
+Browser entry uses the Node extension host in the workspace. Generic browser approval uses the bounded PKCE start/poll flow; managed Azure environments additionally use the protected owner-bound account bridge, independently of whether code-server reports Web or Desktop UI kind. Validated EditorLM sessions use the existing lock and SecretStorage; provider sign-ins remain separate. Chapter 13 describes the current cloud flow and Chapter 11 records deployment and acceptance.
 
 ## Contents
 
@@ -535,11 +537,11 @@ Every file under `src/` appears exactly once (148 TypeScript files, including th
 
 `src/core/agentHosts.ts` owns the extension's host identities, provider mappings, extension/panel commands, native skill/router paths and MCP result policy. It is data-only and included in the retained runtime. Callers preserve their own list-validation options; native installation, registration and cleanup remain in explicit, exhaustive host adapters. The Python service shares its host Literal and smoke-loop identities through `agent_hosts.py`. An omitted MCP host flag retains Codex compatibility; malformed, unknown or repeated host flags fail explicitly. Copilot is not registered by this change.
 
-## Copilot candidate — not released
+## GitHub Copilot integration
 
 copilotMcpProvider.ts implements the native MCP definition provider, selection/consent/trust checks and lifecycle cleanup. Copilot is initially selected only for a new Windows setup; changing user/policy settings or copying credentials is not part of setup. Native acceptance remains outstanding.
 
-[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).
+[Implementation status and evidence](../Archive/Copilot/04_Copilot_Implementation_Verification_HE.md).
 
 ### Single setup review
 
@@ -561,7 +563,15 @@ Cloud project management uses a flat native Explorer TreeView (src/ui/cloudProje
 
 Processing hover details follow the project interface locale. The pinned cloud native-hover renderer aligns EditorLM Hebrew processing text right-to-left and English text left-to-right, based on the localized status labels rather than the source filename. The reversible hook is infrastructure/azure/cloud-source-hover.cjs; ordinary hovers are unchanged. This request concerned source processing details, not project-tree alignment.
 
+### HTML document viewing
+
+Microsoft Live Preview (`ms-vscode.live-server`) owns HTML rendering and provides **Show Preview** in Explorer and the editor title. `src/integrations/htmlPreview.ts` supplies only a native readonly opening route, `editorlm.htmlPreview`: normal HTML opening invokes the existing preview with the requested URI, then retires its temporary routing input after the native resolve finishes. It closes only an empty group belonging to that routing input. It does not read or write document content, create a server, or implement a renderer. Missing or failed preview falls back explicitly to the native text editor. **Open With → Text Editor** remains available. The integrated browser is unavailable in the web host; Live Preview can use the native desktop browser where available.
+
+New project settings select this route for `*.html` and `*.htm`. Only the former EditorLM-supplied `workbench.editor.browser` HTML defaults are replaced; explicit user choices remain preserved. Viewing does not modify originals, create Markdown copies, or complete recorded visual/HTML coverage obligations. The existing viewer serves files locally and retains document styles and links.
+
+The extension pack and Windows/macOS installation source include Live Preview. All three current cloud workspaces and the controller's retained overlay/bootstrap include the default opening route. New cloud workspaces install the pinned, SHA-256-verified Microsoft 0.4.20 package through `infrastructure/azure/install-cloud-html-preview.sh` and the native code-server CLI, preserving an installed version and the existing profile. Clean-profile installation and replay were verified. Existing browser clients need a new tab or reload to load the updated extension; editor and agent services were not restarted. No new desktop installer release is implied.
+
 
 ### Cloud account disconnect visibility (implementation, 2026-10-08)
 
-An operator-bound cloud editor observes account changes independently of panel visibility, rechecks on window focus and once per minute, and opens the existing EditorLM panel when signed out or temporarily unable to verify its account. A persistent status-bar action is red for confirmed sign-out and amber for an unavailable service; the notice offers the existing sign-in or retry route. Notices are deduplicated per connection episode and disappear on recovery. This does not diagnose generic local bridge failures as expired authentication. The change is compiled and tested locally; cloud rollout and live UI acceptance remain pending.
+An operator-bound cloud editor observes account changes independently of panel visibility, rechecks on window focus and once per minute, and opens the existing EditorLM panel when signed out or temporarily unable to verify its account. A persistent status-bar action is red for confirmed sign-out and amber for an unavailable service; the notice offers the existing sign-in or retry route. Notices are deduplicated per connection episode and disappear on recovery. This does not diagnose generic local bridge failures as expired authentication. Cloud rollout to all four saved environments and the bootstrap bundle is verified. Existing clients activate the hook after reload; an actual live outage prompt was not induced for visual acceptance.

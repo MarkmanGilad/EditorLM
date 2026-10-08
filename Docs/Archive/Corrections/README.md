@@ -2,7 +2,7 @@
 
 > Archived on 2026-09-24. The [Project Book](../../Project_Book/00_README.md) supersedes these plans as the current product description.
 
-Open development and acceptance decisions remain in the [active overview](../../Corrections/00_Repair_Overview.md); Correction 11 remains active. Completed experiments retain their reported failures and limitations.
+All correction plans are now archived. The former active overview and Correction 11 were archived on 2026-10-08 without implementation; Project Book chapter 9 records Correction 11 as an open gap. Completed experiments retain their reported failures and limitations.
 
 `06_Skill_Delivery/` contains byte-preserved approved snapshots used by regression tests. This archive notice applies to that entire subtree; banners and link edits were deliberately not injected into those bound bodies. They are not the production skill service.
 
@@ -92,3 +92,30 @@ Open development and acceptance decisions remain in the [active overview](../../
 - [Tool_Guide/topics/pdf-review.md](Tool_Guide/topics/pdf-review.md)
 - [Tool_Guide/topics/search-and-embedding.md](Tool_Guide/topics/search-and-embedding.md)
 - [Tool_Guide/topics/source-records.md](Tool_Guide/topics/source-records.md)
+
+
+## Completed corrections 13–19
+
+Archived on 2026-10-08 after implementation completion. Unfinished platform/quality acceptance remains in Project Book chapter 9; archived wording records earlier checkpoints. WORKFLOW_Proposed.md is retained byte-for-byte as a regression reference, not active guidance.
+
+- [13_Implementation_Verification_HE.md](13_Implementation_Verification_HE.md)
+- [13_Remove_Internal_Source_Summaries_Plan_HE.md](13_Remove_Internal_Source_Summaries_Plan_HE.md)
+- [14_Implementation_Verification_HE.md](14_Implementation_Verification_HE.md)
+- [14_Remove_Project_Subject_Plan_HE.md](14_Remove_Project_Subject_Plan_HE.md)
+- [15_Implementation_Verification_HE.md](15_Implementation_Verification_HE.md)
+- [15_Workflow_And_Skills_Plan_HE.md](15_Workflow_And_Skills_Plan_HE.md)
+- [16_Source_Origin_And_Startup_Guidance_Plan_HE.md](16_Source_Origin_And_Startup_Guidance_Plan_HE.md)
+- [17_Existing_Project_Migration_Plan_HE.md](17_Existing_Project_Migration_Plan_HE.md)
+- [17_Implementation_Verification_HE.md](17_Implementation_Verification_HE.md)
+- [18_Setup_Single_Review_And_Trust_Plan_HE.md](18_Setup_Single_Review_And_Trust_Plan_HE.md)
+- [18_Trust_Preflight_Verification_HE.md](18_Trust_Preflight_Verification_HE.md)
+- [19_Word_Corrections_Plan_HE.md](19_Word_Corrections_Plan_HE.md)
+- [WORKFLOW_Proposed.md](WORKFLOW_Proposed.md)
+
+## Open overview, Correction 11 and acceptance evidence
+
+Archived on 2026-10-08 when the `Docs/Corrections/` topic folder was closed. Correction 11 (separate, bounded tool outputs) was **not implemented**; Project Book chapter 9 keeps it as an open gap, and this archive is not a delivery record.
+
+- [00_Repair_Overview.md](00_Repair_Overview.md): the former active overview.
+- [11_Tool_Result_Aggregation_Plan.md](11_Tool_Result_Aggregation_Plan.md) and [11_Tool_Result_Aggregation_Plan_HE.md](11_Tool_Result_Aggregation_Plan_HE.md): unimplemented plan.
+- [13_Guidance_Audit.json](13_Guidance_Audit.json), [13_Live_Acceptance.json](13_Live_Acceptance.json), [13_Managed_Guidance.diff](13_Managed_Guidance.diff), [14_Live_Acceptance.json](14_Live_Acceptance.json): evidence referenced by the 13/14 verification reports.

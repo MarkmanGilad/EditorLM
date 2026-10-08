@@ -77,9 +77,9 @@ test("installers install the bundled EditorLM MSG viewer, replace the Marketplac
 test("installers provision and verify the temporary Copilot RTL support extension", () => {
   const windows = readFileSync("installer/Install-EditorLM.ps1", "utf8");
   const mac = readFileSync("installer/macos/Install-EditorLM.command", "utf8");
-  assert.ok(windows.includes("(Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.8.vsix')"));
+  assert.ok(windows.includes("(Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.9.vsix')"));
   assert.ok(windows.includes('"editorlm.copilot-rtl",'));
   assert.ok(mac.includes('remove_legacy_profile_extension "$CODE_COMMAND" "editorlm.copilot-rtl"'));
-  assert.ok(!mac.includes('"$SCRIPT_DIR/editorlm-copilot-rtl-2.3.8.vsix"'));
+  assert.ok(!mac.includes('"$SCRIPT_DIR/editorlm-copilot-rtl-2.3.9.vsix"'));
   assert.ok(mac.includes('"nabikaz.vscode-copilot-rtl"'));
 });

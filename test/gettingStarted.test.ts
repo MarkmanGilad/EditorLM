@@ -54,33 +54,36 @@ test("guide command reuses an open tab and can reopen after disposal", async () 
   const start = source.indexOf('vscode.commands.registerCommand("editorlm.gettingStarted",');
   const end = source.indexOf('vscode.commands.registerCommand("editorlm.signOut",', start);
   assert.ok(start >= 0 && end > start);
-  let open!: () => void;
+  let open!: () => Promise<void>;
   let reveals = 0;
   const panels: any[] = [];
   interfaceLocale.setInterfaceLocale("en");
   const globals = { activeGettingStartedPanel: undefined, interfaceLocale_js_1: interfaceLocale, context: { subscriptions: [] },
-    gettingStarted_js_1: { gettingStartedHtml },
-    vscode: { ViewColumn: { Active: 1 }, commands: { registerCommand: (_: string, cb: () => void) => { open = cb; } },
+    gettingStarted_js_1: { gettingStartedHtml }, agentNavigation_js_1: { selectedProjectAgents: async () => ["codex"] },
+    vscode: { ViewColumn: { Active: 1 }, commands: { registerCommand: (_: string, cb: () => Promise<void>) => { open = cb; } },
+      workspace: { createFileSystemWatcher: () => ({ onDidChange: () => ({ dispose() {} }), onDidCreate: () => ({ dispose() {} }), onDidDelete: () => ({ dispose() {} }), dispose() {} }) },
       window: { createWebviewPanel: () => {
         const panel = { webview: { html: "", onDidReceiveMessage: (cb: any) => { panel.message = cb; } }, message: (_: any) => {},
           reveal: () => { reveals++; }, onDidDispose: (cb: any) => { panel.dispose = cb; }, dispose: () => {} };
         panels.push(panel); return panel;
       } } } };
   runInNewContext(source.slice(start, end).trim().replace(/,$/, ";"), globals);
-  open(); open();
+  await open(); await open();
   assert.equal(panels.length, 1);
   assert.equal(reveals, 1);
   interfaceLocale.setInterfaceLocale("he");
+  await new Promise(resolve => setImmediate(resolve));
   assert.match(panels[0].webview.html, /lang="he" dir="rtl"/);
   assert.equal(panels[0].title, "EditorLM · תחילת העבודה");
   interfaceLocale.setInterfaceLocale("en");
+  await new Promise(resolve => setImmediate(resolve));
   assert.match(panels[0].webview.html, /lang="en" dir="ltr"/);
   assert.equal(panels[0].title, "EditorLM · Getting Started");
   panels[0].message({ command: "close" });
   const closedHtml = panels[0].webview.html;
   interfaceLocale.setInterfaceLocale("he");
   assert.equal(panels[0].webview.html, closedHtml, "Closed guide detaches language listener");
-  open();
+  await open();
   assert.equal(panels.length, 2);
   assert.match(panels[1].webview.html, /lang="he"/);
   panels[1].dispose();
@@ -96,6 +99,7 @@ test("Done preserves the sidebar and opens the guide for initial setup only", as
     const actions: string[] = [];
     await runInNewContext(`(async () => { ${source.slice(start, end)} })()`, {
       message: { action: "close" }, showGettingStartedOnDone: showGuide,
+      lastObservedState: undefined,
       panel: { dispose: () => actions.push("close setup") },
       revealEditorLmSidebar: async () => { actions.push("show sidebar"); },
       vscode: { commands: { executeCommand: async (id: string) => { actions.push(id); } } },
@@ -126,11 +130,42 @@ test("guide opens only the requested native surface, never executes an arbitrary
   const end = source.indexOf("async function refreshWelcomePanel(", start);
   const actions: string[] = [];
   const handler = runInNewContext(source.slice(start, end) + "; handleEditorGuideCommand", {
-    vscode: { commands: { executeCommand: async (name: string) => actions.push(name) }, window: { showInformationMessage: () => {} } },
+    vscode: { commands: { executeCommand: async (name: string, host?: string) => actions.push(host ?? name) }, window: { showInformationMessage: () => {} } },
+    setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, process: { platform: "linux" }, node_os_1: { homedir: () => "/test" },
     agentPanels_js_1: { openAgentPanels: async (hosts: string[]) => { actions.push(...hosts); return hosts; } },
+    agentHosts_js_1: await import("../src/core/agentHosts.js"),
+    agentNavigation_js_1: { selectedProjectAgents: async () => ["codex", "claude-code", "github-copilot"] },
   });
   assert.equal(await handler("workbench.action.terminal.new"), false);
   assert.deepEqual(actions, []);
   for (const command of ["guide-open-folder", "guide-editor-settings", "guide-codex", "guide-claude", "guide-copilot"]) assert.equal(await handler(command), true);
   assert.deepEqual(actions, ["workbench.action.files.openFolder", "workbench.action.openSettings", "codex", "claude-code", "github-copilot"]);
+});
+
+test("completed cloud setup restores the chosen-agent handoff after Done reveals the guide", async () => {
+  const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
+  const start = source.indexOf('if (message.action === "close")'), end = source.indexOf('if (message.action === "ready")', start);
+  const actions: string[] = [];
+  await runInNewContext(`(async () => { ${source.slice(start, end)} })()`, {
+    message: { action: "close" }, showGettingStartedOnDone: true, lastObservedState: "completed",
+    panel: { dispose() {} }, revealEditorLmSidebar: async () => {},
+    process: { platform: "linux" }, node_os_1: { homedir: () => "/srv/editorlm/user" }, setupFolder_js_1: { cloudDocumentsRoot: () => "/srv/editorlm/user/Documents" },
+    vscode: { commands: { executeCommand: async (id: string) => { actions.push(id); } } },
+  });
+  assert.deepEqual(actions, ["editorlm.gettingStarted", "editorlm.setupAgentsReady"]);
+});
+
+test("guide exposes selected agents beside Explorer and sends only the selected host identity", () => {
+  const html = gettingStartedHtml("he", ["claude-code", "codex"]);
+  assert.match(html, /עם איזה סוכן תרצה להתחיל/);
+  assert.ok(html.indexOf('data-host="codex"') < html.indexOf('class="shortcuts"'));
+  assert.doesNotMatch(html, /data-host="github-copilot"|data-command="guide-copilot"/);
+  const messages: any[] = [], button = { dataset: { command: "focus-agent", host: "codex" }, onclick: () => {} };
+  runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
+    acquireVsCodeApi: () => ({ postMessage: (value: unknown) => messages.push(value) }),
+    document: { querySelectorAll: () => [button], getElementById: () => ({ onclick() {} }) },
+  });
+  button.onclick();assert.equal(messages[0].command, "focus-agent");assert.equal(messages[0].host, "codex");
+  assert.doesNotMatch(gettingStartedHtml("en", []), /data-host=/);
+  assert.doesNotMatch(gettingStartedHtml("en", ["codex"]), /Which assistant would you like to start with/);
 });

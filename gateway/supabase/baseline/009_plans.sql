@@ -119,14 +119,18 @@ language sql security definer set search_path = '' stable as $$
           and g.capability_id=p_capability_id and g.revoked_at is null and g.starts_at<=now() and g.ends_at>now())))));
 $$;
 create or replace function public.authorize_capability_transport_request() returns text
-language sql security definer set search_path = '' stable as $$
-  select case when auth.uid() is null then 'unauthenticated'
+language plpgsql security definer set search_path = '' volatile as $$
+begin
+  perform editorlm_private.record_authenticated_request();
+  return case when auth.uid() is null then 'unauthenticated'
     when editorlm_private.active_verified_account(auth.uid()) then 'allowed' else 'entitlement_required' end;
+end;
 $$;
 create or replace function public.authorize_capability_request(requested_capability_id text, requested_version text) returns text
-language plpgsql security definer set search_path = '' stable as $$
+language plpgsql security definer set search_path = '' volatile as $$
 declare release_state text;
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null then return 'unauthenticated'; end if;
   if requested_capability_id is null or requested_version is null then return 'invalid_request'; end if;
   if not editorlm_private.plan_capability_allowed(auth.uid(), requested_capability_id) then return 'capability_entitlement_required'; end if;
@@ -195,9 +199,10 @@ $$;
 
 -- New RPC: the original seven-column get_current_editorlm_account is untouched.
 create function public.get_current_editorlm_plan() returns jsonb
-language plpgsql security definer set search_path = '' stable as $$
+language plpgsql security definer set search_path = '' volatile as $$
 declare result jsonb;
 begin
+  perform editorlm_private.record_authenticated_request();
   if auth.uid() is null then raise exception 'unauthenticated'; end if;
   if not exists(select 1 from public.editorlm_accounts where id=auth.uid() and auth_user_id=auth.uid()) then
     raise exception 'account_not_found'; end if;

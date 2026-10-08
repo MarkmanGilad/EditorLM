@@ -30,10 +30,30 @@
     "editorlm.email-reader",
     "editorlm.copilot-rtl",
     "pdconsec.vscode-print",
+    "ms-vscode.live-server",
     "editorlm.rtf-markdown-editor"
   ],
   "contributes": {
     "customEditors": [
+      {
+        "viewType": "editorlm.htmlPreview",
+        "displayName": "HTML Preview",
+        "selector": [
+          {
+            "filenamePattern": "*.html"
+          },
+          {
+            "filenamePattern": "*.htm"
+          },
+          {
+            "filenamePattern": "*.HTML"
+          },
+          {
+            "filenamePattern": "*.HTM"
+          }
+        ],
+        "priority": "default"
+      },
       {
         "viewType": "editorlm.pdfView",
         "displayName": "EditorLM PDF Viewer",
@@ -46,6 +66,11 @@
       }
     ],
     "commands": [
+      {
+        "command": "editorlm.showAgents",
+        "title": "EditorLM: Agents",
+        "icon": "$(comment-discussion)"
+      },
       {
         "command": "editorlm.manageCapabilities",
         "title": "EditorLM: Manage Capabilities"
@@ -96,11 +121,11 @@
       },
       {
         "command": "editorlm.enableCopilotTools",
-        "title": "EditorLM: Enable Copilot Tools (Experimental)"
+        "title": "EditorLM: Enable Copilot Tools"
       },
       {
         "command": "editorlm.disableCopilotTools",
-        "title": "EditorLM: Disable Copilot Tools (Experimental)"
+        "title": "EditorLM: Disable Copilot Tools"
       },
       {
         "command": "editorlm.upgradeProject",
@@ -538,12 +563,12 @@
     "build:embedding-edge": "node scripts/build-embedding-edge.cjs",
     "check:embedding-edge": "node scripts/build-embedding-edge.cjs --check",
     "package:vsix": "npm test && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"New-Item -ItemType Directory -Force -Path release/candidates | Out-Null\" && npx.cmd --yes --package=@vscode/vsce vsce package --allow-missing-repository --no-dependencies --out release\\candidates\\editorlm-%npm_package_version%.vsix && python scripts/verify-vsix.py release/candidates/editorlm-%npm_package_version%.vsix",
-    "package:installer": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\\build-installer.ps1 -Version %npm_package_version%",
-    "package:macos": "python scripts\\build-macos-installer.py --version %npm_package_version%",
-    "package:release": "npm run package:rtf && npm run package:office && npm run package:email && npm run package:copilot-rtl && npm run package:vsix && npm run package:installer && npm run package:macos",
-    "publish:installers": "node scripts/promote-installers.cjs",
-    "upload:installers": "node scripts/upload-installers.cjs",
-    "install:local": "code --install-extension release\\editorlm-%npm_package_version%.vsix --force",
+    "package:installer": "node scripts/desktop-release-retired.cjs",
+    "package:macos": "node scripts/desktop-release-retired.cjs",
+    "package:release": "node scripts/desktop-release-retired.cjs",
+    "publish:installers": "node scripts/desktop-release-retired.cjs",
+    "upload:installers": "node scripts/desktop-release-retired.cjs",
+    "install:local": "node scripts/desktop-release-retired.cjs",
     "package:rtf": "node scripts/build-rtf-editor.cjs",
     "package:office": "node scripts/build-office-viewer.cjs",
     "package:email": "node scripts/build-email-reader.cjs",

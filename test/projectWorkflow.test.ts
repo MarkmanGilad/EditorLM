@@ -52,6 +52,7 @@ const execFileAsync = promisify(execFile);
 const managedPythonAssets = [
   "html_source.py",
   "pdf_source.py",
+  "pdf_reader.py",
   "pdf_inventory.py",
   "pdf_inventory_contract.py",
   "pdf-inventory-job.py",
@@ -515,8 +516,8 @@ test("project setup opens Office formats with the local OOXML Viewer by default"
       "*.md": "editorlm-rtf-markdown-editor.editor",
       "*.markdown": "editorlm-rtf-markdown-editor.editor",
       "*.pdf": "editorlm.pdfView",
-      "*.html": "workbench.editor.browser",
-      "*.htm": "workbench.editor.browser",
+      "*.html": "editorlm.htmlPreview",
+      "*.htm": "editorlm.htmlPreview",
       "*.docx": "ooxmlViewer.docxEditor",
       "*.xlsx": "ooxmlViewer.xlsxEditor",
       "*.pptx": "ooxmlViewer.pptxEditor",
@@ -543,6 +544,7 @@ test("project setup preserves existing workspace settings while enabling clean v
         "*.msg": "user.custom-msg",
         "*.eml": "emailReader.eml",
         "*.html": "default",
+        "*.htm": "workbench.editor.browser",
       },
       "editor.wordWrap": "on",
     }), "utf8");
@@ -571,7 +573,7 @@ test("project setup preserves existing workspace settings while enabling clean v
     });
     assert.equal(settings["workbench.editorAssociations"]["*.md"], "default");
     assert.equal(settings["workbench.editorAssociations"]["*.html"], "default");
-    assert.equal(settings["workbench.editorAssociations"]["*.htm"], "workbench.editor.browser");
+    assert.equal(settings["workbench.editorAssociations"]["*.htm"], "editorlm.htmlPreview");
     assert.equal(settings["workbench.editorAssociations"]["*.markdown"], "editorlm-rtf-markdown-editor.editor");
     assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
     assert.equal(settings["workbench.editorAssociations"]["*.pptx"], "user.custom-pptx");

@@ -4,6 +4,7 @@ export const agentHosts = {
   codex: {
     providerId: "provider.codex", label: "Codex", commandSuffix: "Codex",
     extensionId: "openai.chatgpt", panelCommand: "chatgpt.openSidebar",
+    inputFocusCommand: "chatgpt.openSidebar",
     extensionDependencies: ["openai.codex-audio"],
     skillsDir: ".agents/skills", routerFile: "AGENTS.md", routerKind: "codex",
     account: "ChatGPT", toolResult: "compact",
@@ -11,6 +12,7 @@ export const agentHosts = {
   "claude-code": {
     providerId: "provider.claude-code", label: "Claude Code", commandSuffix: "Claude",
     extensionId: "anthropic.claude-code", panelCommand: "claude-vscode.sidebar.open",
+    inputFocusCommand: "claude-vscode.focus",
     extensionDependencies: [],
     skillsDir: ".claude/skills", routerFile: "CLAUDE.md", routerKind: "claude",
     account: "Claude", toolResult: "full",
@@ -18,6 +20,7 @@ export const agentHosts = {
   "github-copilot": {
     providerId: "provider.github-copilot", label: "GitHub Copilot", commandSuffix: "Copilot",
     extensionId: "GitHub.copilot-chat", panelCommand: "workbench.action.chat.open",
+    inputFocusCommand: "workbench.action.chat.open",
     extensionDependencies: [],
     skillsDir: ".agents/skills", routerFile: "AGENTS.md", routerKind: "codex",
     account: "GitHub", toolResult: "full",
@@ -88,8 +91,8 @@ export function distinctAssetHosts(hosts: readonly AgentHost[], field: "skillsDi
 
 export const copilotAgentHost = "github-copilot" as const satisfies AgentHost;
 export function hostAvailableOnPlatform(host: AgentHost, platform: string = process.platform): boolean {
-  return host !== copilotAgentHost || platform === "win32" || platform === "darwin";
+  return host !== copilotAgentHost || platform === "win32" || platform === "darwin" || platform === "linux";
 }
-export function initialProviderIds(platform: string = process.platform): string[] {
-  return platform === "win32" ? [agentHosts[copilotAgentHost].providerId] : [];
+export function initialProviderIds(_platform: string = process.platform): string[] {
+  return [];
 }

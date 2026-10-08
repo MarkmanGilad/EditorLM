@@ -1,5 +1,7 @@
 # 2. User Workflow
 
+The primary entry is the browser cloud edition: sign in on the account website, enter the approved personal environment, choose preinstalled agents, approve trust/tools/usage and create or open a project under Documents. Email code and link share the account flow; provider logins remain separate. Saved choices can prepare later folders when approvals and signed versions still match. See [Chapter 13](13_Cloud_Edition.md). Desktop installation below is the alternative entry; the subsequent source/writing workflow is shared.
+
 ## Contents
 
 - [Workflow at a glance](#workflow-at-a-glance)
@@ -22,8 +24,8 @@
 ## Workflow at a glance
 
 ```text
-Install and sign in
-  -> initialize a local folder
+Enter the cloud environment (or install desktop) and sign in
+  -> initialize a project folder in that environment
   -> get to know the panel and start working with the agent
   -> add sources under sources/
        -> automatic registration
@@ -43,13 +45,13 @@ The order is recommended. Before a new Draft or medical argument without a plann
 
 ## 1. Install and sign in
 
-The user runs the Windows setup executable. It requires two acknowledgements before anything is installed: that EditorLM's local tools, including embedding and semantic search, may be used for the user's projects, and that embeddings and semantic search consume EditorLM tokens under the user's EditorLM plan. These are accepted once per installation, are stored in `%LOCALAPPDATA%\EditorLM\state\usage-consent.json`, authorize no purchase, and are the standing authorization for every later embedding and semantic-query call. The installer then provisions the private runtimes (Python, Node, Tesseract with English and Hebrew, Pandoc, LibreOffice), the supporting viewer and editor extensions and the EditorLM extension into a dedicated `EditorLM` VS Code profile, and opens that window ([Chapter 8](08_Testing_Build_Installation_and_Operations.md)).
+For the Windows desktop route, the user runs the setup executable. It requires two acknowledgements before anything is installed: that EditorLM's local tools, including embedding and semantic search, may be used for the user's projects, and that embeddings and semantic search consume EditorLM tokens under the user's EditorLM plan. These are accepted once per installation, are stored in `%LOCALAPPDATA%\EditorLM\state\usage-consent.json`, authorize no purchase, and are the standing authorization for every later embedding and semantic-query call. The installer then provisions the private runtimes (Python, Node, Tesseract with English and Hebrew, Pandoc, LibreOffice), the supporting viewer and editor extensions and the EditorLM extension into a dedicated `EditorLM` VS Code profile, and opens that window ([Chapter 8](08_Testing_Build_Installation_and_Operations.md)).
 
-Onboarding continues inside EditorLM. The user enters an e-mail address and chooses **Send sign-in link**; the link opens the account website, which returns the user to the originating window with **Open EditorLM**. Sign-in is passwordless (PKCE with a routed `vscode://editorlm.editorlm/auth-callback` return); tokens are stored in VS Code SecretStorage, never in the project. A verified new account receives 2,000,000 embedding tokens.
+Onboarding continues inside EditorLM. The user enters an e-mail address and chooses **Send sign-in link**; the link opens the account website, which returns the user to the originating window with **Open EditorLM**. Sign-in is passwordless (PKCE with a routed `vscode://editorlm.editorlm/auth-callback` return); tokens are stored in VS Code SecretStorage, never in the project. The active account plan determines its allowance.
 
 There are two independent identities:
 
-- the Codex/ChatGPT or Claude account, handled entirely by the selected agent extension; the user signs in there in the agent's own panel;
+- the Codex/ChatGPT, Claude or GitHub Copilot account, handled entirely by the selected agent extension; the user signs in there in the agent's own panel;
 - the EditorLM account, used for managed skills, capability packages, the account website and the embedding allowance.
 
 ## 2. Create or open a project
@@ -246,8 +248,8 @@ Reading aids for review: `editorlm_get_rendered_source_page` renders a page, reg
 [Chapter 4](04_Managed_Skills_and_Agent_Hosts.md) lists the 12 cores and eight references. [Chapter 5](05_VS_Code_Extension.md) and [Chapter 6](06_MCP_and_Local_Tools.md) describe desktop and tool implementation. Technical contracts live in MCP descriptions; the retired Tool Guide is not an active route.
 
 
-## Copilot candidate — not released
+## GitHub Copilot integration
 
 On a new Windows setup Copilot is initially checked and can be deselected; existing host selections are preserved. Unselected agents receive best-effort local conversation-start guidance, while each EditorLM tool request with an unselected host identity is rejected with connection instructions.
 
-[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).
+[Implementation status and evidence](../Archive/Copilot/04_Copilot_Implementation_Verification_HE.md).

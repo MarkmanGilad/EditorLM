@@ -13,7 +13,17 @@ from fastapi.responses import RedirectResponse
 from account_gateway import AccountFault, identifier
 from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
+from site_layout import admin_shell, card, empty_state, entity_header, identity_chip, pill, stat_tiles
 from totp_qr import unpack_qr
+
+STATUS_LABELS = {"active": ("Active", "פעיל", "ok"), "invited": ("Awaiting activation", "ממתין להפעלה", "info"),
+                 "suspended": ("Paused", "מושהה", "warn"), "closing": ("Closing", "בתהליך סגירה", "warn"), "deleted": ("Closed", "סגור", "off")}
+ICONS = {
+    "users": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm9 8v-1.4a3.5 3.5 0 0 0-2.6-3.4M15.5 4.2a3.5 3.5 0 0 1 0 6.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "plans": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 5h8M8 12h8M8 15h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "offers": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v8H4v-8M2 7h20v5H2zM12 7v13M12 7c-2-3-6-3-6-1s3 1 6 1Zm0 0c2-3 6-3 6-1s-3 1-6 1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "requests": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Zm4 4h8M8 12h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+}
 
 
 def escaped(value):
@@ -57,16 +67,16 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
         if cleanup:
             actions = [("record_auth_cleanup", "Record completed Auth deletion", "אישור מחיקת זהות שהושלמה")]
         content = '<form method="post" action="/admin/action">' + hidden("csrf", context.csrf) + hidden("account_id", target["id"])
-        content += hidden("action_id", values["action_id"]) + '<label for="action">' + text(context, "Action", "פעולה") + '</label><select id="action" name="action">'
+        content += hidden("action_id", values["action_id"]) + '<div class="fields"><div><label for="action">' + text(context, "Action", "פעולה") + '</label><select id="action" name="action">'
         for key, en, he in actions:
             selected = ' selected' if values.get("action") == key else ''
             content += f'<option value="{key}"{selected}>{text(context, en, he)}</option>'
-        content += '</select>'
+        content += '</select></div>'
         if cleanup:
-            content += hidden("amount", "")
+            content += hidden("amount", "") + '</div>'
         else:
-            content += '<label for="amount">' + text(context, "Token amount (for credit changes)", "כמות טוקנים (לשינוי יתרה)") + '</label>'
-            content += f'<input id="amount" name="amount" inputmode="numeric" pattern="[0-9]*" maxlength="19" value="{escaped(values.get("amount", ""))}">'
+            content += '<div><label for="amount">' + text(context, "Token amount (for credit changes)", "כמות טוקנים (לשינוי יתרה)") + '</label>'
+            content += f'<input id="amount" name="amount" inputmode="numeric" pattern="[0-9]*" maxlength="19" value="{escaped(values.get("amount", ""))}"></div></div>'
         content += '<label for="reason">' + text(context, "Reason", "סיבה") + '</label>'
         content += f'<textarea id="reason" name="reason" maxlength="300" rows="2" required>{escaped(values.get("reason", ""))}</textarea>'
         if cleanup:
@@ -79,42 +89,76 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
         content += '<button>' + text(context, "Apply change", "ביצוע שינוי") + '</button></form>'
         return content
 
+    def nav_cards(context):
+        items = [("/admin/users", "users", "Users", "משתמשים", "Balances, usage, trials and filters for every account.", "יתרות, שימוש, ניסיונות וסינון לכל החשבונות."),
+                 ("/admin/plans", "plans", "Plans and trials", "תוכניות וניסיון", "Tracks, trial plans, defaults and launch settings.", "מסלולים, תוכניות ניסיון, ברירות מחדל והגדרות השקה."),
+                 ("/admin/offers", "offers", "Invitations and groups", "הזמנות וקבוצות", "Personal invitations and group codes with limits.", "הזמנות אישיות וקודי קבוצה עם מכסות."),
+                 ("/admin/requests", "requests", "Access requests", "בקשות גישה", "Pending trial access and extension requests.", "בקשות ממתינות לגישה לניסיון או להארכה.")]
+        content = '<div class="nav-cards">'
+        for href, icon, en, he, en_text, he_text in items:
+            content += (f'<a class="nav-card" href="{href}"><span class="icon">{ICONS[icon]}</span><h3>{text(context, en, he)}</h3>'
+                        f'<p>{text(context, en_text, he_text)}</p></a>')
+        return content + '</div>'
+
+    def target_card(context, target, retry):
+        pills = ""
+        if target.get("status") in STATUS_LABELS:
+            en, he, tone = STATUS_LABELS[target["status"]]
+            pills += pill(text(context, en, he), tone)
+        if "skills_enabled" in target:
+            pills += pill(text(context, "Managed skills enabled" if target["skills_enabled"] else "Managed skills disabled",
+                               "סקילים מנוהלים פעילים" if target["skills_enabled"] else "סקילים מנוהלים מושבתים"), "ok" if target["skills_enabled"] else "off")
+        if target.get("closure_requested"):
+            pills += pill(text(context, "Closure requested", "התבקשה סגירה"), "warn")
+        if target.get("auth_cleanup_pending"):
+            pills += pill(text(context, "Auth cleanup pending", "ממתין לניקוי זהות"), "warn")
+        actions = ('<a class="button secondary small" href="/admin/plans?account=' + escaped(target["id"]) + '">'
+                   + text(context, "Plan, token gifts and expiry", "תוכנית, מתנות טוקנים ותוקף") + '</a>')
+        body = entity_header(target.get("email"), target["id"], pills=pills, actions=actions)
+        if "allowance_tokens" in target:
+            available = target["allowance_tokens"] - target["used_tokens"] - target["reserved_tokens"]
+            body += stat_tiles([(text(context, "Available tokens", "טוקנים זמינים"), f"{available:,}", "primary"),
+                                (text(context, "Allowance", "הקצאה כוללת"), f'{target["allowance_tokens"]:,}'),
+                                (text(context, "Used", "נוצלו"), f'{target["used_tokens"]:,}'),
+                                (text(context, "Reserved", "שמורים לבקשות בתהליך"), f'{target["reserved_tokens"]:,}')])
+        content = card(body, classes="entity-card")
+        if target.get("status") != "closing" and (target.get("status") != "deleted" or target.get("auth_cleanup_pending")):
+            content += card(action_form(context, target, retry), title=text(context, "Apply one change", "ביצוע שינוי אחד"),
+                            intro=text(context, "Every change is recorded with your reason. Token gifts, plan assignments and trial extensions are managed on the plan page.",
+                                       "כל שינוי נרשם עם הסיבה שלך. מתנות טוקנים, הקצאת תוכניות והארכת ניסיון מנוהלות בעמוד התוכנית."))
+        else:
+            content += card(empty_state(text(context, "No further changes are available for this account in its current state.",
+                                             "אין שינויים נוספים זמינים לחשבון זה במצבו הנוכחי.")))
+        return content
+
     def view(context, target=None, message="", retry=None, status=200):
         alert = group_code_alert() if group_code_alert else None
-        body = '<p><a href="/account">' + text(context, "My Account", "החשבון שלי") + '</a></p>'
+        body = ''
         if alert:
-            body += '<p role="alert">' + text(context,
-                "Group-code security alert: at least 300 failed guesses in the current hour.",
-                "התראת אבטחה לקודי קבוצה: לפחות 300 ניסיונות שגויים בשעה הנוכחית.") + ' ' + text(context,
-                "Emergency blocking is active." if alert["emergency"] else "Customers remain subject to account and network limits.",
-                "חסימת החירום פעילה." if alert["emergency"] else "מגבלות החשבון והרשת ממשיכות לפעול.") + '</p>'
-        body += '<p><a href="/admin/users">' + text(context, "All users, balances and usage", "כל המשתמשים, יתרות ושימוש") + '</a></p>'
-        body += '<p><a href="/admin/plans">' + text(context, "Plans and trials", "תוכניות וניסיון") + '</a></p>'
-        body += '<p><a href="/admin/requests">' + text(context, "Trial access requests", "בקשות גישה לניסיון") + '</a></p>'
+            body += ('<div class="banner alert" role="alert"><svg class="banner-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3Zm0 6v5m0 3v.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><p>'
+                     + text(context, "Group-code security alert: at least 300 failed guesses in the current hour.",
+                            "התראת אבטחה לקודי קבוצה: לפחות 300 ניסיונות שגויים בשעה הנוכחית.") + ' ' + text(context,
+                            "Emergency blocking is active." if alert["emergency"] else "Customers remain subject to account and network limits.",
+                            "חסימת החירום פעילה." if alert["emergency"] else "מגבלות החשבון והרשת ממשיכות לפעול.") + '</p></div>')
+        body += nav_cards(context)
         if message:
-            body += f'<p role="status">{escaped(message)}</p>'
-        body += lookup_form(context)
+            body += f'<div class="banner notice" role="status"><p>{escaped(message)}</p></div>'
+        body += card(lookup_form(context), title=text(context, "Find an account", "חיפוש חשבון"),
+                     intro=text(context, "Search by email address or account ID to review the account and apply one change.",
+                                "חפש לפי כתובת דואר או מזהה חשבון כדי לבדוק את החשבון ולבצע שינוי אחד."))
         if target:
-            body += '<p><a href="/admin/plans?account=' + escaped(target["id"]) + '">' + text(context, "Current token balance, plan and gifts with expiry", "יתרת טוקנים עדכנית, תוכנית ומתנות עם תוקף") + '</a></p>'
-            body += '<h2 dir="auto">' + escaped(target.get("email") or target["id"]) + '</h2><p class="small" dir="ltr">' + escaped(target["id"]) + '</p>'
-            if "allowance_tokens" in target:
-                status_labels = {"active": ("Active", "פעיל"), "invited": ("Awaiting activation", "ממתין להפעלה"),
-                                 "suspended": ("Paused", "מושהה"), "closing": ("Closing", "בתהליך סגירה"), "deleted": ("Closed", "סגור")}
-                body += '<div class="account-summary">'
-                body += '<p>' + text(context, "Account status", "מצב חשבון") + ': ' + text(context, *status_labels[target["status"]]) + '</p>'
-                body += '<p>' + text(context, "Managed skills", "סקילים מנוהלים") + ': ' + text(context,
-                            "Enabled" if target["skills_enabled"] else "Disabled", "פעילים" if target["skills_enabled"] else "מושבתים") + '</p></div>'
-            if target.get("status") != "closing" and (target.get("status") != "deleted" or target.get("auth_cleanup_pending")):
-                body += action_form(context, target, retry)
+            body += target_card(context, target, retry)
         return page(text(context, "Account administration", "ניהול חשבונות"),
-                    text(context, "Find an account, then choose one change.", "חפש חשבון ובחר שינוי אחד."), locale=context.locale, form=body, status=status)
+                    text(context, "Users, plans, invitations and access requests for EditorLM accounts.", "משתמשים, תוכניות, הזמנות ובקשות גישה של חשבונות EditorLM."),
+                    locale=context.locale, form=body, status=status, wide=True, nav=admin_shell(context, "/admin"),
+                    eyebrow=text(context, "Administration", "ניהול"))
 
     def mfa_page(context, cookie, message=""):
         pending = sessions.pending_totp(cookie)
         verified = [factor for factor in context.factors if factor["factor_type"] == "totp" and factor["status"] == "verified"]
-        body = '<p><a href="/account">' + text(context, "My Account", "החשבון שלי") + '</a></p>'
+        body = ''
         if message:
-            body += f'<p role="status">{escaped(message)}</p>'
+            body += f'<div class="banner notice" role="status"><p>{escaped(message)}</p></div>'
         if pending and not verified:
             qr = base64.b64encode(unpack_qr(pending["qr"])).decode()
             body += '<p>' + text(context, "Scan this code with your authenticator app.", "סרוק את הקוד באפליקציית האימות.") + '</p>'
@@ -139,13 +183,30 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
             body += '<button>' + text(context, "Set up authenticator", "הגדרת אימות") + '</button></form>'
         body += '<p class="small">' + text(context, "Lost your authenticator? Contact the account operator. Email sign-in cannot bypass this check.",
                     "אין גישה לאימות? פנה למפעיל החשבון. התחברות בדוא״ל אינה עוקפת את הבדיקה.") + '</p>'
+        body += '<nav><a href="/account">' + text(context, "My Account", "החשבון שלי") + '</a></nav>'
         return page(text(context, "Administrator verification", "אימות מנהל"),
-                    text(context, "Use your authenticator to continue.", "השתמש באפליקציית האימות כדי להמשיך."), locale=context.locale, form=body)
+                    text(context, "Use your authenticator to continue.", "השתמש באפליקציית האימות כדי להמשיך."), locale=context.locale, form=body,
+                    nav=identity_chip(context), eyebrow=text(context, "Administration", "ניהול"))
 
     @app.get("/admin")
     def admin(request: Request):
         context, needs_mfa = identity(request)
-        return RedirectResponse("/admin/mfa", 303) if needs_mfa else view(context)
+        if needs_mfa:
+            return RedirectResponse("/admin/mfa", 303)
+        params = request.query_params
+        if set(params) - {"account"} or any(len(params.getlist(key)) != 1 for key in params):
+            raise BrowserFault("request_not_allowed")
+        target, message = None, ""
+        if params.get("account"):
+            try:
+                target_id = identifier(params["account"])
+            except AccountFault:
+                raise BrowserFault("request_not_allowed") from None
+            # The lookup is a read-only SQL function behind the same MFA gate as the form search.
+            target = gateway.admin_lookup(context.access_token, target_id)
+            if not target:
+                message = text(context, "No matching account.", "לא נמצא חשבון מתאים.")
+        return view(context, target, message)
 
     @app.get("/admin/mfa")
     def mfa(request: Request):
@@ -203,7 +264,8 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
             target = await run_in_threadpool(gateway.admin_lookup, context.access_token, target_id)
         except AccountFault:
             return page(text(context, "Change applied", "השינוי בוצע"), text(context, "Return to My Account to continue.", "חזור לחשבון שלי כדי להמשיך."),
-                        locale=context.locale, form='<a class="button" href="/account">' + text(context, "My Account", "החשבון שלי") + '</a>')
+                        locale=context.locale, form='<a class="button" href="/account">' + text(context, "My Account", "החשבון שלי") + '</a>',
+                        nav=identity_chip(context))
         return view(context, target, text(context, "Change applied.", "השינוי בוצע."))
 
     @app.post("/admin/mfa/enroll")

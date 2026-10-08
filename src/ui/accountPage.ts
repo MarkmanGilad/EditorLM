@@ -10,7 +10,7 @@ export function accountPageHtml(locale: string, actionPending = false, administr
     ["my-account", t("My Account", "החשבון שלי"), t("Open your account in the browser. You may be asked to approve the browser connection.", "פתח את החשבון בדפדפן. ייתכן שתתבקש לאשר את חיבור הדפדפן.")],
     ["refresh-account", t("Refresh balance", "רענן יתרה"), t("Request an updated balance in the EditorLM panel.", "בקש לעדכן את היתרה המוצגת בפאנל EditorLM.")],
     ...(administrator ? [["admin-dashboard", t("Administrator dashboard", "לוח בקרה למנהל"), t("Open all users, balances and usage in the browser. Administrator verification with your authenticator app is required.", "פתח בדפדפן את כל המשתמשים, היתרות והשימוש. נדרש אימות מנהל באפליקציית האימות.")]] : []),
-    ["sign-out", t("Sign out or change account", "התנתק או החלף חשבון"), t("Sign out of EditorLM and return to sign-in. Your local projects are kept.", "התנתק מ־EditorLM וחזור למסך ההתחברות. הפרויקטים המקומיים נשמרים.")],
+    ["sign-out", t("Sign out and switch account", "יציאה והחלפת משתמש"), t("Sign out of EditorLM and return to sign-in. Projects and assistant accounts are kept.", "יציאה מ־EditorLM וחזרה למסך הכניסה. הפרויקטים וחשבונות הסוכנים נשמרים.")],
   ];
   return `<!doctype html><html lang="${he ? "he" : "en"}" dir="${he ? "rtl" : "ltr"}"><head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

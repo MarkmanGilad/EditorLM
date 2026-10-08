@@ -24,7 +24,7 @@ async function prepareAdministratorAccess(root = path.resolve(__dirname, '..')) 
     const [schema, name] = item.name.split('.');
     return `(select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='${schema}' and p.proname='${name}')=1
       and (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='${schema}' and p.proname='${name}'
-        and p.prosecdef and p.provolatile='s' and p.proconfig @> array['search_path=""']
+        and p.prosecdef and p.provolatile='${item.definition.includes(' stable as $$') ? 's' : 'v'}' and p.proconfig @> array['search_path=""']
         and encode(sha256(convert_to(replace(p.prosrc,E'\\r\\n',E'\\n'),'UTF8')),'hex')='${hash(item.body)}')=1`;
   };
   const alreadyCurrent = current.map(item => `(${matches(item)})`).join(' and\n');

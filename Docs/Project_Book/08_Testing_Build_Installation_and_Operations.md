@@ -1,5 +1,9 @@
 # 8. Testing, Build, Installation, and Operations
 
+**Active delivery policy — 2026-10-08:** EditorLM is cloud-only in the browser on Azure. The owner confirmed that desktop installations have only been used for testing and retired Windows/macOS development and distribution. Desktop installation/release/parity text below is retained historical material, not a supported product or active acceptance requirement. “Local” processing and project storage in the current product mean the personal Azure workspace. Company-owned Azure deployment is a discussion only, not implemented self-hosted support. See [the approved decision](../Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md).
+
+For the primary cloud edition, validate the controller, account handoff, workspace lifecycle, pinned browser adapters and current/future-workspace overlays as described in [Chapter 13](13_Cloud_Edition.md). Deployment evidence belongs in Chapter 11. Desktop paired packaging remains a separate release path; cloud changes do not imply a new installer or native Windows/macOS acceptance. Signed/notarized Mac publication is recorded in Chapter 11; older candidate descriptions below retain only their bounded verification scope.
+
 The account database runner includes `scripts/test-trial-recovery.cjs`, invoked while populated trial fixtures still exist. It dumps and restores those fixtures to a separate disposable localhost database, compares complete data/schema/privilege fingerprints, verifies activation replay without another grant, and checks retained trial eligibility after account closure with missing, changed and valid identity-key sets. Both the full runner and `node scripts/test-accounts-db.cjs --billing-only` execute this check. Synthetic keys supplied separately in memory do not prove recovery of production secrets or the hosted Supabase platform.
 
 
@@ -21,7 +25,7 @@ The account database runner includes `scripts/test-trial-recovery.cjs`, invoked 
 
 ## Build system
 
-The extension is strict TypeScript targeting ES2022 with Node16 module resolution, compiled by `tsc -p .` into `out/` (`out/src/` for the extension, `out/test/` for the Node tests). `package.json` version `2.3.1` declares engine `vscode ^1.101.0`, the single runtime dependency `@dqbd/tiktoken` `1.0.22` (pinned exactly; its WASM and ranks are bundled under `resources/runtime-dependencies/tiktoken/` so neither the desktop nor the Edge Function downloads a tokenizer at run time) and the development dependencies `typescript ^5.8`, `@types/node ^22` and `@types/vscode ^1.100`.
+The extension is strict TypeScript targeting ES2022 with Node16 module resolution, compiled by `tsc -p .` into `out/` (`out/src/` for the extension, `out/test/` for the Node tests). The current `package.json` declares engine `vscode ^1.101.0`, the single runtime dependency `@dqbd/tiktoken` `1.0.22` (pinned exactly; its WASM and ranks are bundled under `resources/runtime-dependencies/tiktoken/` so neither the desktop nor the Edge Function downloads a tokenizer at run time) and the development dependencies `typescript ^5.8`, `@types/node ^22` and `@types/vscode ^1.100`.
 
 ### Package scripts
 
@@ -207,17 +211,11 @@ Signed envelopes and assets live under `gateway/skill-service/capability-release
 
 ## Tester handoff notes
 
-Text to send with the installer.
+**Entry and scope.** Use the account website for the primary cloud environment when the account is approved. Windows/macOS desktop installers remain an alternative; use the verified distribution linked by the account site. The plan determines access and embedding allocation. Codex, Claude Code and GitHub Copilot use the user's separate provider accounts; no model/host is selected by default.
 
-**What the beta includes.** Free e-mail registration started inside EditorLM; 2,000,000 embedding tokens for each eligible verified signup, more on request from **My Account** (added manually by the owner), no daily or weekly cap and no automatic refill; Codex, Claude Code in VS Code, or both; the optional disability/medical-committee package; interface, chat, document and OCR language choices; editable user skills under `user Skills/`; balance, usage history and credit requests in **My Account**; local per-project agent and embedding token usage on the Account page. EditorLM is free; Codex and Claude subscriptions are paid to their providers; payments and company billing are not enabled; Windows x64 only.
+**Consent and files.** Approve the relevant tools/token/host and native trust prompts. Place sources under `sources/` and outputs under `work/`. Files and the index are on persistent Azure workspace storage in cloud mode or the user's computer on desktop. Embedding and agent-provider requests have their own data boundaries; use only material authorized for those services. Never send passwords, tokens, email codes or private documents in a support report.
 
-**Install and sign in.** (1) Get the installer from the person who invited you; it is unsigned and Windows SmartScreen may warn â€” stop if the file or its origin is unexpected. (2) Run it, read and accept both usage acknowledgements, approve VS Code Workspace Trust only for the setup window; if LibreOffice is missing the installer downloads it and asks for administrator permission. (3) In EditorLM enter your e-mail and select **Send sign-in link**. (4) Keep that window open; check Inbox and Junk, open the link and choose **Open EditorLM**; setup continues in the same VS Code window. (5) Choose languages, assistant(s), optional package and a project folder; setup verifies the local tool connection; then open your assistant's panel, sign in to it and approve EditorLM's tools when asked. (6) If an old account is displayed, use **Sign out or change account** first; never reuse a sign-in link from a deleted account. Start sign-in inside EditorLM, not on the account website. Never send passwords, API keys, confirmation links or authentication codes to anyone. Do not use the EditorLM development repository as a document project.
-
-**Files and privacy.** Original sources, processed files, drafts and the local search index stay in the project folder. Embedding and semantic search send the necessary text or query to EditorLM's gateway and its embedding provider: local storage does not mean that no text leaves your computer. The chosen AI assistant handles its own requests under that provider's terms. EditorLM stores account, security and usage records to operate the service. Share only material you are allowed to process with the selected services.
-
-**Support.** Contact the person who supplied the installer; report the app version, the action tried and the visible error; leave private documents and secrets out. Keep project files if work fails; do not delete the local project to retry sign-in.
-
-**Release identity.** Client and installer share one version; the standalone `editorlm-<version>.vsix` is for developers, testers use the EXE; capability packages keep their independent versions.
+**Support and release identity.** Report edition, version, attempted action and visible error. Keep project files when recovering access. Desktop EXE/macOS ZIP/VSIX share a release version; signed PKG and native acceptance are recorded separately. Cloud overlays and independently versioned capabilities are separate artifacts. Do not initialize this development repository as a user project.
 
 ## macOS bundle
 
@@ -227,7 +225,7 @@ The command resolves or downloads universal VS Code, uses one `EditorLM` profile
 
 For local Mac capability candidates, run `node scripts/build-capability-packages.cjs NEW_OUTPUT KEY_ID VERSION --include-macos` after compilation. Only `editorlm.core`, `provider.codex` and `provider.claude-code` gain `darwin/arm64` and `darwin/x64`; their existing `win32/x64` target remains. The minimum client is at least 2.5.4. Medical and OCR packages remain Windows-only. The default builder remains Windows-only. All exact-version dependencies must be published together, including rebuilding the Windows OCR language package against the new core version. Use `build-ocr-language-package.cjs ... --minimum-client-version 2.5.4` for that set; both medical and OCR releases must inherit the new core client floor so older Windows clients keep resolving the previous coherent set. The client verifies every catalog signature before filtering out other platforms, and independently checks target compatibility during resolution.
 
-The signed 2.3.1 capability set was published on 22 September 2026; see Chapter 11 for deployment and authenticated catalog evidence. The 2.5.4 installer remains a candidate without native macOS acceptance. Existing signed releases must never be rewritten. Windows-host tests exercise test-key-signed candidate resolution, isolated setup transactions for both architectures and all three host selections, incompatible-package rejection, corrupt catalog entries, the actual Bash consent writer and archive checks. The host installers and native MCP checks are mocked in the setup matrix; it is not a Mac execution result. OCR provisioning, native Word automation, Apple signing/notarization and clean-Mac acceptance remain open; see [Chapter 9](09_Future_Planning_and_Known_Gaps.md#platform-and-packaging).
+Signed core/provider releases and notarized installer publication are recorded in Chapter 11, with the limits of owner-reported native acceptance. Existing signed releases must never be rewritten. Windows-host tests exercise test-key-signed candidate resolution, isolated setup transactions for both architectures and all three host selections, incompatible-package rejection, corrupt catalog entries, the actual Bash consent writer and archive checks. The host installers and native MCP checks are mocked in the setup matrix; it is not a Mac execution result. Mac OCR parity, native Word automation and full clean-Mac acceptance remain open; see [Chapter 9](09_Future_Planning_and_Known_Gaps.md#platform-and-packaging).
 
 ## Managed-service deployment
 
@@ -506,13 +504,13 @@ The historical validation established the old behavior. On 28 September 2026 the
 
 ## Native macOS setup candidate
 
-The source for a native AppKit progress window is `installer/macos/EditorLMSetup.swift`. It runs the existing installer worker as the console user and displays actual steps, elapsed time, approval waits, logs and exit outcome. `EditorLM-Admin.applescript` requests administrator authorization for individual system operations without a Terminal password prompt. `scripts/build-native-macos-installer.py` builds universal arm64/x86_64 code, constructs a PKG, checks its exact shared VSIX payload and supports explicit Developer ID signing and notarization through a local Keychain profile. The bootstrap ZIP includes the native build inputs; its publication contract remains unchanged. Native compilation, UI, clean installation and signing acceptance remain open. Operator instructions and the separate PKG/publication boundary are in [native macOS installer preparation](../Installation/02_MacOS_Native_Installer.md).
+The source for a native AppKit progress window is `installer/macos/EditorLMSetup.swift`. It runs the existing installer worker as the console user and displays actual steps, elapsed time, approval waits, logs and exit outcome. `EditorLM-Admin.applescript` requests administrator authorization for individual system operations without a Terminal password prompt. `scripts/build-native-macos-installer.py` builds universal arm64/x86_64 code, constructs a PKG, checks its exact shared VSIX payload and supports explicit Developer ID signing and notarization through a local Keychain profile. The bootstrap ZIP includes the native build inputs; its publication contract remains unchanged. Native compilation, UI, clean installation and signing acceptance remain open. Operator instructions and the separate PKG/publication boundary are in [native macOS installer preparation](../Archive/Installation/02_MacOS_Native_Installer.md).
 
-## Copilot candidate â€” not released
+## GitHub Copilot integration
 
-The Copilot acceptance matrix includes all seven nonempty host combinations, shared asset removals, local notices, per-request rejections, Windows-only defaults, consent, settings ownership, full MCP bodies and retained-runtime cleanup. Automated results do not substitute for native VS Code, Hyper-V or authenticated-service acceptance.
+The Copilot acceptance matrix includes all seven nonempty host combinations, shared asset removals, local notices, per-request rejections, platform-specific host availability with no default selection, consent, settings ownership, full MCP bodies and retained-runtime cleanup. Automated results do not substitute for native VS Code, Hyper-V or authenticated-service acceptance.
 
-[Implementation status and evidence](../Copilot/04_Copilot_Implementation_Verification_HE.md).
+[Implementation status and evidence](../Archive/Copilot/04_Copilot_Implementation_Verification_HE.md).
 
 Email viewing uses `editorlm.email-reader` 0.2.7, an EditorLM-maintained MIT distribution of `VictorChen.email-reader` 0.2.6 kept in `vendor/email-reader` (see its `UPSTREAM.md`). It fixes Hebrew MSG bodies that exist only as RTF-encapsulated HTML (the upstream viewer did not decode their code pages and fell back to left-aligned plain text) and gives plain-text fallbacks automatic direction. `npm run package:email` builds `release/email-reader/editorlm-email-0.2.7.vsix`, which `package:release` includes; the Windows and macOS installers install that bundled VSIX, remove `victorchen.email-reader` from the EditorLM profile and verify `editorlm.email-reader`. The extension pack lists `editorlm.email-reader`; project settings default `*.msg` and `*.eml` to `editorlm-email-reader.msg|eml`, migrate the former `emailReader.*` associations and preserve other explicit user associations. This is a local viewer integration, not MSG source-processing support. On 2026-09-28 the patched viewer displayed three Hebrew Outlook messages right-to-left with their original formatting on Windows; a clean-install acceptance of the bundled VSIX and native macOS acceptance remain pending.
 
@@ -566,7 +564,7 @@ window retains a PDF limitation and a retry direction. Hash/signature checks
 remain intact; the pinned download uses the official archive host. The bundled
 `native/approve-macos-installer.py` runs the existing signed native builder,
 Apple submission, stapling, validation and Gatekeeper with existing Keychain
-credentials. See the [native Mac operator instructions](../Installation/02_MacOS_Native_Installer.md).
+credentials. See the [native Mac operator instructions](../Archive/Installation/02_MacOS_Native_Installer.md).
 
 ### Native Mac permission and Unix bridge preparation
 

@@ -141,6 +141,49 @@ async function testAdminUserDashboard({ sql, asRole, check }) {
       await list(); await summary();
       assert.equal(await sql('select count(*) from public.editorlm_admin_audit'), audit);
     });
+    await check('skill and account requests update last used with zero token charges, without touching another user', async () => {
+      await admin(`select public.admin_assign_editorlm_plan('${users.never}','${plan}',1,'${id(61)}','activity fixture')`);
+      const beforeActivity = await summary();
+      const balance = await sql(`select row_to_json(e) from public.embedding_entitlements e where account_id='${users.never}'`);
+      const ledger = await sql(`select count(*) from public.credit_ledger where account_id='${users.never}'`);
+      const otherActivity = await sql(`select last_request_at from public.editorlm_accounts where id='${users.trial}'`);
+      assert.equal(await asRole('authenticated', users.never, 'select public.authorize_skill_request()'), 'allowed');
+      const first = (await list({search:users.never})).rows[0];
+      assert.ok(Date.now() - Date.parse(first.last_used_at) < 10000);
+      assert.equal(first.used_tokens, 0);
+      assert.equal(first.used_7d, 0);
+      assert.equal(first.cost_microusd, 0);
+      assert.ok(!emails(await list({filter:'never_used'})).includes(`never${domain}`));
+      assert.equal((await list({sort:'last_used'})).rows[0].id, users.never);
+      const afterActivity = await summary();
+      assert.equal(afterActivity.used_once, beforeActivity.used_once + 1);
+      assert.equal(afterActivity.active_7d, beforeActivity.active_7d + 1);
+      assert.equal(afterActivity.month_tokens, beforeActivity.month_tokens);
+      assert.equal(afterActivity.month_cost_microusd, beforeActivity.month_cost_microusd);
+      // Each existing service entry point refreshes server time independently.
+      for (const call of ['get_current_editorlm_account()', 'get_current_editorlm_billing_v2()',
+        'authorize_capability_transport_request()', 'get_editorlm_usage_history()', 'get_editorlm_credit_history()']) {
+        await sql(`update public.editorlm_accounts set last_request_at=now()-interval '30 days' where id='${users.never}'`);
+        assert.equal(await sql(`select provolatile from pg_proc where proname='${call.split('(')[0]}' and pronamespace='public'::regnamespace`), 'v', `PostgREST must use a writable transaction for ${call}`);
+        await asRole('authenticated', users.never, `select public.${call}`);
+        assert.ok(Date.now() - Date.parse((await list({search:users.never})).rows[0].last_used_at) < 10000, call);
+      }
+      assert.equal(await sql(`select row_to_json(e) from public.embedding_entitlements e where account_id='${users.never}'`), balance);
+      assert.equal(await sql(`select count(*) from public.credit_ledger where account_id='${users.never}'`), ledger);
+      assert.equal(await sql(`select last_request_at from public.editorlm_accounts where id='${users.trial}'`), otherActivity);
+      const activity = await sql(`select last_request_at from public.editorlm_accounts where id='${users.never}'`);
+      await list({search:users.never}); await summary();
+      assert.equal(await sql(`select last_request_at from public.editorlm_accounts where id='${users.never}'`), activity);
+      for (const role of ['anon','authenticated','service_role','editorlm_account_web']) {
+        await assert.rejects(asRole(role, users.never, 'select editorlm_private.record_authenticated_request()'), /permission denied/);
+        await assert.rejects(asRole(role, users.never, `update public.editorlm_accounts set last_request_at=now() where id='${users.trial}'`), /permission denied/);
+      }
+      // Worker identities and missing subjects must never impersonate activity.
+      await asRole('authenticated', users.never, 'select public.get_current_editorlm_account()', 'aal1', 'service_role');
+      assert.equal(await sql(`select last_request_at from public.editorlm_accounts where id='${users.never}'`), activity);
+      assert.equal(await asRole('authenticated', null, 'select public.authorize_skill_request()'), 'unauthenticated');
+      assert.equal(await sql(`select last_request_at from public.editorlm_accounts where id='${users.never}'`), activity);
+    });
   } finally {
     // Later fixtures count the shared pending-request queue; close only this fixture's request.
     await sql(`update public.editorlm_trial_access_requests set status='closed',resolved_at=now() where id='${id(50)}' and status='pending'`);

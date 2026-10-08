@@ -63,9 +63,13 @@ async function revealEditorLmSidebar(): Promise<void> {
     await vscode.commands.executeCommand("editorlm.home.focus");
   } catch { /* A visibility failure must not change the completed installation result. */ }
 }
-/** Hide only unselected Copilot Chat, then open every ready assistant panel. */
+/** Cloud offers selected assistants without hiding Chat; retain the desktop setup behavior. */
 async function showInstalledAgents(hosts: AgentHost[], context: vscode.ExtensionContext): Promise<void> {
   if (!hosts.length) return;
+  if (cloudDocumentsRoot(process.platform, true, homedir())) {
+    await vscode.commands.executeCommand("editorlm.setupAgentsReady", hosts);
+    return;
+  }
   const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   const selected = root ? await readProjectCapabilities(root) : undefined;
   if (selected) await syncCopilotChatVisibility(selected.hosts, await vscode.commands.getCommands(true), (command, ...args) => vscode.commands.executeCommand(command, ...args),
@@ -595,7 +599,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       if (message.action === "close") {
         panel.dispose(); // Done closes only the setup tab, not the EditorLM sidebar.
         await revealEditorLmSidebar();
-        if (showGettingStartedOnDone) await vscode.commands.executeCommand("editorlm.gettingStarted");
+        if (showGettingStartedOnDone) {
+          await vscode.commands.executeCommand("editorlm.gettingStarted");
+          if (lastObservedState === "completed" && cloudDocumentsRoot(process.platform, true, homedir()))
+            await vscode.commands.executeCommand("editorlm.setupAgentsReady");
+        }
         return;
       }
       if (message.action === "ready") {

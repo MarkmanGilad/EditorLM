@@ -135,7 +135,7 @@ test("Workflow 15 preserves the approved routing and every skill's cumulative wo
   const read = (relative: string) => readFile(join("gateway/skill-service", relative), "utf8");
   const workflow = (await read("workflow/WORKFLOW.md")).replace(/\r\n/g, "\n");
   const processingChange = JSON.parse(await readFile("test/fixtures/approvedSourceProcessingGuidance.json", "utf8"))[0];
-  const proposal = (await readFile("Docs/Corrections/WORKFLOW_Proposed.md", "utf8")).replace(/\r\n/g, "\n");
+  const proposal = (await readFile("Docs/Archive/Corrections/WORKFLOW_Proposed.md", "utf8")).replace(/\r\n/g, "\n");
   assert.equal(proposal.split(processingChange.before).length - 1, 1);
   assert.equal(workflow, proposal.replace(processingChange.before, processingChange.after));
   // Preserve the approved baseline and account only for the explicit processing amendment.

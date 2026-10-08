@@ -227,7 +227,7 @@ test("fresh-profile Copilot setup never rolls back other assistants, including a
   }
 });
 
-test("when neither provider installs, pending state is truthful and cannot finish or deselect the last choice", async () => {
+test("a failed selected provider blocks completion until the user deselects it", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-no-provider-"));
   const project = join(root, "project");
   const service = new CapabilityService({ root: join(root, "cache"), project, scope: "none", keys: new Map(), tessdata: join(root, "data"), confirm: async () => true, confirmChange: async () => true,
@@ -241,12 +241,15 @@ test("when neither provider installs, pending state is truthful and cannot finis
     assert.equal(state.pendingReload, true);
     assert.deepEqual(await service.hostStatus(operation.operationId), [{ host: "claude-code", ready: false, pending: true }]);
     await assert.rejects(service.completeSetup(operation.operationId), /capability_not_ready/);
-    await assert.rejects(service.deselectPendingHost(operation.operationId, "claude-code"), /capability_ready_provider_required/);
+    await service.deselectPendingHost(operation.operationId, "claude-code");
+    await service.completeSetup(operation.operationId);
+    assert.deepEqual(await service.hostStatus(operation.operationId), []);
+    assert.equal((await readProjectCapabilities(project)).pendingReload, false);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
 test("chronological setup of signed current packages verifies each host after restart without duplicate stubs", async () => {
-  for (const hosts of [["codex"], ["claude-code"], ["codex", "claude-code"]] as const) {
+  for (const hosts of [[], ["codex"], ["claude-code"], ["codex", "claude-code"]] as const) {
     const root = await fs.mkdtemp(join(tmpdir(), "editorlm-real-core-"));
     try {
       const ids = ["editorlm.core", ...hosts.map(host => `provider.${host}`)];
@@ -271,7 +274,7 @@ test("chronological setup of signed current packages verifies each host after re
       assert.equal(result.state, "awaiting_host_reload", result.error);
       assert.deepEqual(installed, hosts);
       assert.deepEqual((await readProjectSettings(project))?.ocrLanguages, ["eng", "heb"]);
-      await assert.rejects(service.completeSetup(operation.operationId), /capability_setup_check_failed/);
+      if (hosts.length) await assert.rejects(service.completeSetup(operation.operationId), /capability_setup_check_failed/);
       service = new CapabilityService(options); // Extension-host restart; disk state survives.
       for (const host of hosts) {
         ready.add(host);
@@ -282,6 +285,7 @@ test("chronological setup of signed current packages verifies each host after re
       sourcesReady = true;
       await service.completeSetup(operation.operationId);
       assert.equal((await readProjectCapabilities(project)).pendingReload, false);
+      assert.deepEqual((await service.hostStatus(operation.operationId)).map(item => item.host), hosts);
       assert.equal((await service.dispatch({ action: "resume", operation_id: operation.operationId }) as any).state, "completed");
       assert.deepEqual(installed, hosts, "Finishing or resuming must not reinstall either host");
       for (const host of hosts) {
@@ -437,7 +441,7 @@ test("already installed OCR language verifies signed local metadata and bytes wi
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("provider deactivation requires another ready host and never removes installed extensions", async () => {
+test("provider deactivation permits no selected hosts and never removes installed extensions", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-disable-host-"));
   let ready = false;
   let disabled = 0;
@@ -461,8 +465,10 @@ test("provider deactivation requires another ready host and never removes instal
     assert.equal(disabled, 1);
     assert.equal(confirmations, 1);
     const last = await service.dispatch({ action: "disable", ids: ["provider.codex"], idempotency_key: "last-host-key" }) as any;
-    assert.equal((await settle(service, last.operationId)).error, "capability_provider_required");
-    assert.equal(disabled, 1);
+    assert.equal((await settle(service, last.operationId)).state, "awaiting_host_reload");
+    await service.completeSetup(last.operationId);
+    assert.deepEqual((await readProjectCapabilities(project)).hosts, []);
+    assert.equal(disabled, 2);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 

@@ -429,7 +429,7 @@ async function pickFontFamily(currentFontFamily) {
   return input ? input.trim() : undefined;
 }
 
-async function openMenu() {
+async function openMenu(browserPrepared = false) {
   const config = readConfig();
   const cfg = vscode.workspace.getConfiguration(CONFIG_SECTION);
 
@@ -472,7 +472,7 @@ async function openMenu() {
     { action: 'disable', label: '$(circle-slash) Disable Copilot RTL (requires reload)', description: 'Run this before uninstalling the extension' },
   ];
 
-  const picked = await vscode.window.showQuickPick(items, { title: 'Copilot RTL' });
+  const picked = await vscode.window.showQuickPick(browserPrepared ? items.filter(item => !['enable', 'disable'].includes(item.action)) : items, { title: 'Copilot RTL' });
   if (!picked) return;
 
   switch (picked.action) {
@@ -524,6 +524,27 @@ async function openMenu() {
 // ---------------------------------------------------------------------------
 
 function activate(context) {
+  if (vscode.env.uiKind === vscode.UIKind.Web) {
+    // The immutable browser image is prepared by the operator. This extension
+    // only updates its per-workspace configuration, never executable assets.
+    const root = vscode.env.appRoot;
+    const receipt = path.join(root, 'editorlm-cloud-rtl.json');
+    if (!fs.existsSync(receipt)) return;
+    const htmlPath = path.join(root, 'out/vs/code/browser/workbench/workbench.html');
+    createStatusBarItem();
+    context.subscriptions.push(statusBarItem,
+      vscode.commands.registerCommand('copilotRtl.openMenu', withErrorHandling(() => openMenu(true))),
+      vscode.commands.registerCommand('copilotRtl.cycleDirection', withErrorHandling(cycleDirection)),
+      vscode.workspace.onDidChangeConfiguration(withErrorHandling(e => {
+        if (!CONFIG_KEYS.some(key => e.affectsConfiguration(`${CONFIG_SECTION}.${key}`))) return;
+        writeConfigFile(htmlPath, readConfig());
+        updateStatusBarItem();
+      })));
+    for (const command of ['enable', 'disable']) context.subscriptions.push(vscode.commands.registerCommand(`copilotRtl.${command}`, () =>
+      vscode.window.showInformationMessage('Choose Auto, RTL or LTR from the Copilot RTL menu.')));
+    writeConfigFile(htmlPath, readConfig());
+    return;
+  }
   if (process.platform === 'darwin') {
     // Never touch Apple's signed application bundle, including live settings,
     // automatic repair, disabling and manual commands.

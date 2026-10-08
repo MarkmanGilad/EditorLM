@@ -897,7 +897,7 @@ if ($vsixFiles.Count -ne 1) {
 }
 
 $rtfVsix = Join-Path $PSScriptRoot "editorlm-rtf-3.3.8.vsix"
-if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.8.vsix') -PathType Leaf)) { throw "Bundled Copilot RTL extension is missing." }
+if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.9.vsix') -PathType Leaf)) { throw "Bundled Copilot RTL extension is missing." }
 if (-not (Test-Path -LiteralPath $rtfVsix -PathType Leaf)) { throw "Bundled RTF editor is missing." }
 $officeVsix = Join-Path $PSScriptRoot "editorlm-office-0.86.5.vsix"
 if (-not (Test-Path -LiteralPath $officeVsix -PathType Leaf)) { throw "Bundled Office viewer is missing." }
@@ -964,9 +964,10 @@ try {
 
   Set-InstallerStep 8 13 'Installing Print, chat RTL and email viewer'
   Install-PreparedPrint $codeCommand
-  Install-ProfileExtension $codeCommand (Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.8.vsix') 'EditorLM Copilot RTL' -Force
+  Install-ProfileExtension $codeCommand 'ms-vscode.live-server' 'Microsoft Live Preview'
+  Install-ProfileExtension $codeCommand (Join-Path $PSScriptRoot 'editorlm-copilot-rtl-2.3.9.vsix') 'EditorLM Copilot RTL' -Force
   Prepare-ProfilePrint $codeCommand
-  Assert-ProfileExtensionVersion $codeCommand 'editorlm.copilot-rtl' '2.3.8'
+  Assert-ProfileExtensionVersion $codeCommand 'editorlm.copilot-rtl' '2.3.9'
   # The exact existing RTL block is retained; upstream Disable would remove it.
   Remove-LegacyProfileExtension $codeCommand 'nabikaz.vscode-copilot-rtl'
   Install-ProfileExtension $codeCommand $emailVsix "EditorLM Email Reader" -Force
@@ -997,7 +998,7 @@ try {
   }
   $installedExtensions = $listResult.Output
   # Agent extensions are chosen and verified later by capability setup.
-  foreach ($requiredExtension in @("editorlm.office-open-xml-viewer", "pdconsec.vscode-print", "editorlm.copilot-rtl", "editorlm.email-reader", "editorlm.rtf-markdown-editor", "editorlm.editorlm")) {
+  foreach ($requiredExtension in @("editorlm.office-open-xml-viewer", "pdconsec.vscode-print", "ms-vscode.live-server", "editorlm.copilot-rtl", "editorlm.email-reader", "editorlm.rtf-markdown-editor", "editorlm.editorlm")) {
     if ($requiredExtension -notin $installedExtensions) {
       throw "Required extension '$requiredExtension' was not verified in the EditorLM profile."
     }

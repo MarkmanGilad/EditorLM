@@ -117,7 +117,8 @@ export class EditorLmAccountService {
   }
 
   private async connectCloudAccount(): Promise<void> {
-    if (vscode.env?.uiKind !== 2) return;
+    // code-server can report Desktop from its Node extension host. The
+    // protected, operator-owned binding identifies the managed cloud workspace.
     this.cloudConnection ??= (async () => {
       const generation = this.workspaceSignInGeneration;
       const binding = await readCloudAccountBinding();
@@ -162,7 +163,7 @@ export class EditorLmAccountService {
 
   async startWebsiteSignIn(locale = "en"): Promise<void> {
     requireGatewayConfiguration();
-    if (vscode.env.uiKind === 2 && await readCloudAccountBinding()) {
+    if (await readCloudAccountBinding()) {
       await this.secrets.delete("editorlm.cloudAutoSignInDisabled");
       this.cloudConnection = undefined;
       await this.connectCloudAccount();
@@ -274,7 +275,8 @@ export class EditorLmAccountService {
 
   async signOut(): Promise<void> {
     this.workspaceSignInGeneration++;
-    if (vscode.env?.uiKind === 2) await this.secrets.store("editorlm.cloudAutoSignInDisabled", "true");
+    if (vscode.env?.uiKind === 2 || await readCloudAccountBinding().catch(() => true))
+      await this.secrets.store("editorlm.cloudAutoSignInDisabled", "true");
     this.workspaceSignIn?.cancel();
     await this.withSessionMutationLock(() => Promise.all([this.secrets.delete(sessionSecretKey), this.signInState.clear(), this.browserLinkState.clear()]));
     this.lastStatusError = undefined;
@@ -361,7 +363,7 @@ export class EditorLmAccountService {
         const lock = await acquireOwnedFileLock(lockPath, "account-refresh");
         try { return await action(); } finally { await lock.release(); }
       } catch (error) {
-        if (!(error instanceof Error) || error.message !== "editorlm_registration_busy") throw error;
+        if (!accountLockBusy(error, lockPath)) throw error;
         if (Date.now() >= deadline) throw new Error("editorlm_account_refresh_busy");
         await new Promise(resolve => setTimeout(resolve, 100));
       }
@@ -437,7 +439,7 @@ export class EditorLmAccountService {
           return await this.performRefresh(lockedCurrent, refreshRequestTimeoutMs);
         } finally { await lock.release(); }
       } catch (error) {
-        if (!(error instanceof Error) || error.message !== "editorlm_registration_busy") throw error;
+        if (!accountLockBusy(error, lockPath)) throw error;
         if (Date.now() >= deadline) throw new Error("editorlm_account_refresh_busy");
         await new Promise(resolve => setTimeout(resolve, 100));
       }
@@ -502,7 +504,7 @@ export class EditorLmAccountService {
     if (!raw) return undefined;
     try {
       const session = JSON.parse(raw) as AccountSession;
-      const binding = vscode.env?.uiKind === 2 ? await readCloudAccountBinding() : undefined;
+      const binding = await readCloudAccountBinding();
       if (binding && session?.userId !== binding.userId) return undefined;
       return session && validSessionToken(session.accessToken) && validSessionToken(session.refreshToken)
         && Number.isFinite(session.expiresAt) && session.expiresAt > 0
@@ -512,6 +514,15 @@ export class EditorLmAccountService {
       return undefined;
     }
   }
+}
+
+// A competing window may release its lock between read and stat. Retry the
+// bounded ownership loop, never the refresh request without owning the lock.
+function accountLockBusy(error: unknown, lockPath: string): boolean {
+  const failure = error as NodeJS.ErrnoException;
+  return error instanceof Error && error.message === "editorlm_registration_busy"
+    || failure?.code === "ENOENT" && failure.syscall === "stat"
+      && (failure.path === lockPath || failure.path === `${lockPath}.recovery`);
 }
 
 function validSessionToken(value: unknown): value is string {

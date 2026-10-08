@@ -115,7 +115,13 @@ def bounded_inventory_pdf(source, *, previous=None, continuation=False, seconds=
             except (FileNotFoundError, PermissionError, ValueError, TypeError, KeyError):
                 if attempt == 29: break
                 time.sleep(.01)
-        if not snapshot: raise ValueError('PDF inventory could not establish physical page identities within its resource budget')
+        if not snapshot:
+            if worker_error:
+                error = json.loads((work / 'error.json').read_text(encoding='utf-8'))
+                raise ValueError(f"{error.get('code', 'pdf_inventory_worker_error')}: PDF inventory failed before establishing physical pages: {error.get('message', 'Unknown worker error')}")
+            if stopped in ('time', 'page_time', 'memory'):
+                raise ValueError(f'pdf_inventory_resource_limit: PDF inventory could not establish physical page identities ({stopped})')
+            raise ValueError(f'pdf_inventory_worker_error: PDF inventory ended before establishing physical pages (exit={child.returncode}, supervision={stopped})')
         result = snapshot['inventory']
         _scan_status(result)
         if not result['scanComplete'] and (stopped or child.returncode or worker_error):
@@ -236,5 +242,5 @@ if __name__ == '__main__':
         (work / 'resource-error.json').write_text('{}', encoding='ascii')
         sys.exit(1)
     except Exception as error:
-        (work / 'error.json').write_text(json.dumps(dict(message=str(error))), encoding='utf-8')
+        (work / 'error.json').write_text(json.dumps(dict(code=getattr(error, 'code', 'pdf_inventory_worker_error'), message=str(error))), encoding='utf-8')
         sys.exit(1)

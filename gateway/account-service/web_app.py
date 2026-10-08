@@ -40,7 +40,7 @@ SECURITY_HEADERS = {
     # the origin available without disclosing any callback path/query/code.
     "Cache-Control": "no-store", "Pragma": "no-cache", "Referrer-Policy": "strict-origin",
     "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src data:; form-action 'self' vscode:; base-uri 'none'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'self' vscode:; base-uri 'none'; frame-ancestors 'none'",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
 
@@ -69,7 +69,7 @@ class SafeRequests:
         # Keep authentication cookies and form origins on the account domain,
         # including visitors who type an account path on the public landing domain.
         host = dict(scope["headers"]).get(b"host", b"").split(b":", 1)[0].lower()
-        public_path = scope["path"] in {"/", "/download", "/assets/landing.css", "/healthz"} or scope["path"].startswith("/legal/")
+        public_path = scope["path"] in {"/", "/download", "/assets/landing.css", "/assets/app-screenshot.webp", "/assets/app-screenshot-small.webp", "/healthz"} or scope["path"].startswith("/legal/")
         if host == b"editorlm.com" and urlsplit(self.origin).hostname != "editorlm.com" and not public_path:
             if scope["method"] not in {"GET", "HEAD"}:
                 return await JSONResponse({"error": "request_not_allowed"}, 403)(scope, receive, safe_send)
@@ -129,14 +129,18 @@ class RedeemSignIn(BaseModel):
     verifier: str = Field(pattern=r"^[A-Za-z0-9_-]{43,128}$")
 
 
-def page(title: str, message: str, *, locale="en", form: str = "", status=200, wide=False) -> HTMLResponse:
+def page(title: str, message: str, *, locale="en", form: str = "", status=200, wide=False, nav: str = "", eyebrow: str = "") -> HTMLResponse:
+    """Render one account page. `nav` is trusted header markup from site_layout; `wide` renders a
+    dashboard canvas of cards instead of the single narrow card used by sign-in and status pages."""
     language, direction = ("he", "rtl") if locale == "he" else ("en", "ltr")
+    head = (f'<p class="eyebrow">{html.escape(eyebrow)}</p>' if eyebrow else "") + f'<h1>{html.escape(title)}</h1>'
+    if message:
+        head += f'\n<p class="lead">{html.escape(message)}</p>'
     content = f"""<!doctype html><html lang="{language}" dir="{direction}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)} · EditorLM</title><link rel="stylesheet" href="/assets/account.css"></head>
-<body><header class="site-header">{logo("/")}</header>
-<main{' class="wide"' if wide else ''}><h1>{html.escape(title)}</h1>
-<p class="lead">{html.escape(message)}</p>{form}</main></body></html>"""
+<body><header class="site-header">{logo("/")}{nav}</header>
+<main{' class="wide"' if wide else ''}><div class="page-head">{head}</div>{form}</main></body></html>"""
     return HTMLResponse(content, status_code=status)
 
 
@@ -197,7 +201,8 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
         website = WebsiteSignIn(flow.store, flow.provider, sessions, trials, flow.rate_key, clock=flow.clock, **options)
         desktop = DesktopSignIn(flow.store, flow.provider, sessions, website, web_origin, flow.rate_key, clock=flow.clock)
         register_website_routes(app, website, web_origin, page, trusted_proxies=trusted, client_ip_mode=client_ip_mode, desktop=desktop,
-                               cloud_users=cloud_options.users if cloud_options else frozenset())
+                               cloud_users=cloud_options.users if cloud_options else frozenset(),
+                               cloud_emails=cloud_options.emails if cloud_options else frozenset())
         register_desktop_routes(app, desktop, web_origin, page,
                                 lambda request: source_address(request, trusted, mode=client_ip_mode))
 

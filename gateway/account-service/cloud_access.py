@@ -3,30 +3,39 @@
 No workspace credentials, provisioning API key, or project files enter this service.
 This gates new OIDC authorizations; existing Coder sessions need separate revocation.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import html
 import json
+import logging
 import re
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, urlencode
 from uuid import UUID
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, JSONResponse, Response
+from cloud_account_bridge import CloudAccountBridge
+from cloud_workspace_client import prepare_workspace
 
 from account_gateway import AccountFault
 from auth_provider import AuthFault
 from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
-from cloud_preferences import AGENTS, read_preferences, validate_preferences, preferences_form, workspace_link
+from cloud_preferences import AGENTS, read_preferences, validate_preferences, preferences_form
+from cloud_signout import register_cloud_signout
 
 CLOUD_RETURN_COOKIE = "__Host-editorlm-cloud-return"
 
 
-def cloud_return_response(request, user_id, allowed_users):
+def cloud_user_allowed(user_id, email, allowed_users, allowed_emails=frozenset()):
+    # Email comes only from BrowserSessions' provider-verified identity, never a form or metadata.
+    return user_id in allowed_users or isinstance(email, str) and email.casefold() in allowed_emails
+
+
+def cloud_return_response(request, user_id, allowed_users, *, email="", allowed_emails=frozenset()):
     target = "/account"
-    if user_id in allowed_users:
-        target = "/cloud"
+    if cloud_user_allowed(user_id, email, allowed_users, allowed_emails):
+        target = "/cloud/workspaces"
         identity = request.cookies.get(CLOUD_RETURN_COOKIE, "")
         if re.fullmatch(r"[A-Za-z0-9_-]{16,256}", identity):
             target = "/oauth/consent?authorization_id=" + identity
@@ -41,6 +50,11 @@ class CloudConfiguration:
     client_id: str
     users: frozenset[str]
     template: str = "editorlm"
+    emails: frozenset[str] = frozenset()
+    editors: dict[str, str] = field(default_factory=dict)
+
+    bridge_keys: dict[str, str] = field(default_factory=dict)
+    automatic_workspaces: bool = False
 
     @property
     def callback(self):
@@ -56,16 +70,43 @@ def cloud_configuration(environment):
             or parsed.port not in (None, 443) or parsed.path or parsed.query or parsed.fragment):
         raise ValueError("cloud_configuration_invalid")
     client = str(UUID(environment["EDITORLM_CLOUD_OAUTH_CLIENT_ID"]))
-    values = json.loads(environment["EDITORLM_CLOUD_PILOT_USER_IDS"])
-    if not isinstance(values, list) or not 1 <= len(values) <= 20:
+    values = json.loads(environment.get("EDITORLM_CLOUD_PILOT_USER_IDS", "[]"))
+    emails = json.loads(environment.get("EDITORLM_CLOUD_ALLOWED_EMAILS", "[]"))
+    if not isinstance(values, list) or not isinstance(emails, list) or not 1 <= len(values) + len(emails) <= 50:
         raise ValueError("cloud_pilot_users_invalid")
+    if any(not isinstance(value, str) or len(value) > 254 or not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", value) for value in emails):
+        raise ValueError("cloud_allowed_emails_invalid")
+    normalized_emails = frozenset(value.casefold() for value in emails)
+    if len(normalized_emails) != len(emails):
+        raise ValueError("cloud_allowed_emails_invalid")
     users = frozenset(str(UUID(value)) for value in values)
     if len(users) != len(values):
         raise ValueError("cloud_pilot_users_invalid")
     template = environment.get("EDITORLM_CLOUD_TEMPLATE", "editorlm")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", template):
         raise ValueError("cloud_configuration_invalid")
-    return CloudConfiguration(origin, client, users, template)
+    editors = json.loads(environment.get("EDITORLM_CLOUD_USER_EDITORS", "{}"))
+    if not isinstance(editors, dict) or len(editors) > 50:
+        raise ValueError("cloud_editors_invalid")
+    for user, url in editors.items():
+        if str(UUID(user)) != user or not isinstance(url, str):
+            raise ValueError("cloud_editors_invalid")
+        parsed_editor = urlsplit(url)
+        if (parsed_editor.scheme != "https" or parsed_editor.username or parsed_editor.password
+                or parsed_editor.port not in (None, 443) or parsed_editor.path not in ("", "/")
+                or parsed_editor.query or parsed_editor.fragment
+                or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\.workspaces\.editorlm\.com", parsed_editor.hostname or "")):
+            raise ValueError("cloud_editors_invalid")
+    keys = json.loads(environment.get("EDITORLM_CLOUD_BRIDGE_KEY_HASHES", "{}"))
+    if (not isinstance(keys, dict) or len(keys) > 50
+            or any(user not in editors or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                   for user, digest in keys.items()) or len(set(keys.values())) != len(keys)):
+        raise ValueError("cloud_bridge_keys_invalid")
+    automatic = environment.get("EDITORLM_CLOUD_AUTOMATIC_WORKSPACES", "false")
+    if automatic not in {"true", "false"} or automatic == "true" and origin != "https://cloud.editorlm.com":
+        raise ValueError("cloud_configuration_invalid")
+    return CloudConfiguration(origin, client, users, template, normalized_emails, editors, keys, automatic == "true")
+
 
 
 def authorization_id(value):
@@ -103,57 +144,163 @@ def checked_details(details, configuration, user_id):
 
 
 def register_cloud_routes(app, sessions, provider, gateway, origin, page, configuration):
+    register_cloud_signout(app, sessions, origin, page)
     if configuration is None:
         return
 
-    def context_for(request):
-        context = sessions.read(request.cookies.get(SESSION_COOKIE, ""))
-        if context.user_id not in configuration.users:
+    def context_for_cookie(cookie):
+        context = sessions.read(cookie)
+        if not cloud_user_allowed(context.user_id, getattr(context, "email", ""), configuration.users, configuration.emails):
             raise BrowserFault("request_not_allowed")
         if gateway is None or gateway.billing(context.access_token)["overview"]["status"] != "active":
             raise BrowserFault("request_not_allowed")
         return context
 
-    def unavailable(error):
+    def context_for(request):
+        return context_for_cookie(request.cookies.get(SESSION_COOKIE, ""))
+
+    bridge = CloudAccountBridge(sessions, provider, context_for_cookie, configuration.bridge_keys)
+
+    @app.post("/api/cloud/account/redeem")
+    def redeem_cloud_account(request: Request):
+        try:
+            # This endpoint is for the extension host, never browser JavaScript.
+            authorization = request.headers.get("authorization", "")
+            if request.headers.get("origin") is not None or not authorization.startswith("Bearer "):
+                raise BrowserFault("request_not_allowed")
+            session = bridge.redeem(authorization[7:])
+            if session is None:
+                return JSONResponse({"status": "pending"}, 202)
+            return JSONResponse({"accessToken": session.access_token, "refreshToken": session.refresh_token,
+                "expiresIn": session.expires_in, "userId": session.user_id, "refreshKind": "account-oauth"})
+        except (BrowserFault, AuthFault, AccountFault):
+            return JSONResponse({"error": "cloud_account_connection_unavailable"}, 403)
+
+    def unavailable(error, request=None):
+        # Retry only temporary provider/network failures. Each GET rechecks the
+        # verified account and active access; no cached editor bypass is allowed.
+        transient = (isinstance(error, (BrowserFault, AccountFault)) and error.code in
+                     {"account_service_unavailable", "account_rate_limited"}
+                     or isinstance(error, AuthFault) and error.code in
+                     {"authentication_unavailable", "authentication_rate_limited"})
+        if request is not None and transient:
+            logging.getLogger(__name__).warning("Cloud connection temporarily unavailable: %s", error.code)
+            values = request.query_params.getlist("connection_retry")
+            attempt = int(values[0]) if len(values) == 1 and values[0] in {"0", "1", "2", "3"} else (0 if not values else 3)
+            target = "/cloud" if request.url.path == "/cloud" else "/cloud/workspaces"
+            owner_values = request.query_params.getlist('owner')
+            retry_query = [('connection_retry', str(attempt + 1)), *[('owner', v) for v in owner_values]]
+            manual_target = target + ('?' + urlencode([('owner', v) for v in owner_values]) if owner_values else '')
+            if attempt < 3:
+                response = page("Connecting to EditorLM", "The connection is taking longer than expected. We will retry automatically.",
+                    form='<p><a class="button" href="' + html.escape(manual_target, quote=True) + '">Retry now</a></p><p><a href="/sign-in">Use another account</a></p>')
+                response.headers["Refresh"] = "5; url=" + target + "?" + urlencode(retry_query)
+                return response
+        if isinstance(error, (BrowserFault, AccountFault)) and error.code == "request_not_allowed":
+            return page("Cloud access unavailable", "Cloud access is not enabled for this account.",
+                        form='<a class="button" href="/sign-in">Use another account</a>', status=403)
         if isinstance(error, BrowserFault) and error.code == "browser_sign_in_required":
             return page("Sign in to EditorLM", "Sign in, then return to this connection page.",
                         form='<a class="button" href="/sign-in">Sign in</a>', status=401)
-        if isinstance(error, BrowserFault) and error.code == "request_not_allowed":
-            return page("Cloud access unavailable", "Cloud access is not enabled for this account.", status=403)
-        return page("Cloud connection unavailable", "Open EditorLM Cloud again to retry.", status=503)
+        return page("Cloud connection unavailable", "The connection could not be completed. Please try again.",
+                    form='<p><a class="button" href="/cloud/workspaces">Try again</a></p><p><a href="/sign-in">Use another account</a></p>', status=503)
+
+    def navigate(target):
+        # End a form's redirect chain at a same-origin document. Chromium applies
+        # form-action to redirects too; a new top-level GET is not a form submit.
+        return page("Opening EditorLM", "Your editor is opening. If it does not open automatically, choose Continue.",
+                    form='<p><a class="button" id="cloud-continue" href="' + html.escape(target, quote=True)
+                         + '">Continue</a></p><script src="/assets/cloud-navigation.js" defer></script>')
+
+    @app.get("/assets/cloud-navigation.js")
+    def navigation_script():
+        return Response("const target = document.getElementById('cloud-continue'); if (target) location.replace(target.href);",
+                        media_type="application/javascript")
 
     @app.get("/cloud")
-    def cloud(request: Request):
+    def entry(request: Request):
+        # Remembering a session does not skip the user's account choice.
         try:
-            context = context_for(request)
-        except (BrowserFault, AuthFault, AccountFault) as error:
-            return unavailable(error)
+            context = sessions.read(request.cookies.get(SESSION_COOKIE, ""))
+        except BrowserFault as error:
+            if error.code != "browser_sign_in_required":
+                return unavailable(error, request)
+            return page("Log in to EditorLM", "Choose how to continue.",
+                        form='<nav class="cloud-actions"><a class="button" href="/sign-in">Log in</a>'
+                             '<a class="button secondary" href="/register">Register</a></nav>')
+        except AuthFault as error:
+            return unavailable(error, request)
         he = getattr(context, "locale", "en") == "he"
-        text = lambda en, hebrew: hebrew if he else en
-        form = ('<nav class="cloud-actions" aria-label="' + text("Workspaces", "סביבות עבודה") + '">'
-                '<a class="button" href="/cloud/new">' + text("New workspace", "סביבה חדשה") + '</a>'
-                '<a class="button secondary" href="' + html.escape(configuration.origin + '/workspaces', quote=True) + '">' + text("My workspaces", "הסביבות שלי") + '</a></nav>'
-                '<p><a href="/cloud/preferences">' + text("Workspace preferences", "העדפות לסביבות חדשות") + '</a> · '
-                '<a href="/account">' + text("My account", "החשבון שלי") + '</a></p>')
-        return page(text("Your workspace", "סביבת העבודה שלך"),
-                    text("Open an existing workspace or create a new one with your saved preferences.", "פותחים סביבה קיימת או יוצרים סביבה חדשה עם ההעדפות השמורות שלך."),
+        email = html.escape(context.email)
+        form = ('<div class="remembered-account"><span class="account-avatar" aria-hidden="true">' + html.escape(context.email[:1].upper()) + '</span><div><span class="account-caption">' + ("חשבון שמור" if he else "Remembered account") + '</span><bdi>' + email + '</bdi></div></div>'
+                '<nav class="cloud-actions">'
+                '<a class="button" href="/cloud/workspaces">' + ("המשך עם החשבון הזה" if he else "Continue with this account") + '</a>'
+                '<a class="button secondary" href="/sign-in">' + ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></nav><p><a href="/register">' + ("הרשמה" if he else "Register") + '</a></p>')
+        return page("כניסה ל־EditorLM" if he else "Log in to EditorLM",
+                    "הדפדפן זוכר את החשבון הבא. אפשר להמשיך איתו או לבחור חשבון אחר." if he else
+                    "This browser remembers the account below. Continue with it or sign in with another email.",
                     locale="he" if he else "en", form=form)
 
-    @app.get("/cloud/new")
-    def new_workspace(request: Request):
+    @app.get("/cloud/workspaces")
+    @app.get("/cloud/open")
+    def open_editor(request: Request):
         try:
             context = context_for(request)
-            return RedirectResponse(workspace_link(configuration, read_preferences(provider, context)), 303)
+            owners = request.query_params.getlist('owner')
+            if owners and (len(owners) != 1 or owners[0] != context.user_id):
+                return page("Choose the account for this editor", "This editor belongs to a different account. Sign in with its account to continue.",
+                            form='<a class="button" href="/sign-in">Use another account</a>', status=403)
+            url = configuration.editors.get(context.user_id)
+            waiting_for_capacity = False
+            if configuration.automatic_workspaces:
+                workspace = prepare_workspace(context.access_token, context.user_id)
+                # Control verifies this same account; register only its key hash.
+                configuration.bridge_keys[context.user_id] = workspace['bridgeKeyHash']
+                url = workspace.get('url') if workspace['status'] == 'ready' else None
+                waiting_for_capacity = workspace.get('reason') == 'capacity'
+                if url:
+                    configuration.editors[context.user_id] = url
+            if url:
+                bridge.prepare(context, request.cookies.get(SESSION_COOKIE, ""))
+                # Re-establish Coder identity through the verified EditorLM session.
+                # A stale Coder/app cookie may belong to a different account.
+                destination = "/api/v2/applications/auth-redirect?" + urlencode({"redirect_uri": url})
+                return navigate(configuration.callback + "?" + urlencode({"redirect": destination}))
+            # Never expose an editor until this account's preparation is complete.
+            he = getattr(context, "locale", "en") == "he"
+            title = ("מכינים את העורך שלך" if he else "Preparing your editor") if configuration.automatic_workspaces else ("EditorLM עדיין אינו מוכן" if he else "EditorLM is not ready yet")
+            message = ("כל הסביבות הפעילות בשימוש כרגע. העורך שלך ייפתח אוטומטית כשיתפנה מקום." if he else
+                       "All active environments are currently in use. Your editor will open automatically when capacity becomes available.") if waiting_for_capacity else (
+                       "העורך ייפתח אוטומטית לאחר השלמת ההכנה." if he else
+                       "Your editor will open automatically once setup is complete.")
+            progress = ""
+            if configuration.automatic_workspaces:
+                if not waiting_for_capacity:
+                    message += " הקמת הסביבה בפעם הראשונה יכולה להימשך מספר דקות." if he else " First-time setup can take a few minutes."
+                activity = ("ממתינים לסביבה פנויה…" if he else "Waiting for an available environment…") if waiting_for_capacity else (
+                    "מכינים את הסביבה ברקע…" if he else "Preparing your environment in the background…")
+                progress = ('<div class="cloud-preparation" role="status">'
+                            '<span class="cloud-spinner" aria-hidden="true"></span><span>' + activity + '</span></div>')
+            response = page(title, message, locale="he" if he else "en",
+                            form=progress + '<p><bdi>' + html.escape(context.email) + '</bdi></p><p><a href="/sign-in">' +
+                            ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
+            response.headers["Refresh"] = "15"
+            return response
         except (BrowserFault, AuthFault, AccountFault) as error:
-            return unavailable(error)
+            return unavailable(error, request)
+
+    @app.get("/cloud/new")
+    def legacy_new_workspace(request: Request):
+        # Each account has one environment. Old bookmarks never provision another.
+        return open_editor(request)
 
     @app.get("/cloud/preferences")
     def preferences(request: Request):
         try:
             context = context_for(request)
             locale = getattr(context, "locale", "en")
-            return page("העדפות לסביבות חדשות" if locale == "he" else "Workspace preferences",
-                        "אפשר לשנות בהמשך. סביבות קיימות שומרות על ההגדרות שלהן." if locale == "he" else "You can change these later. Existing workspaces keep their settings.",
+            return page("העדפות לסביבות חדשות" if locale == "he" else "Preferences",
+                        "אפשר לשנות בהמשך. סביבות קיימות שומרות על ההגדרות שלהן." if locale == "he" else "Choose your preferences. Changes will be used when your environment is prepared.",
                         locale=locale, form=preferences_form(read_preferences(provider, context), context.csrf, locale))
         except (BrowserFault, AuthFault, AccountFault) as error:
             return unavailable(error)
@@ -169,7 +316,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             preferences = validate_preferences({"version": 1, "language": fields["language"],
                 "agents": [agent for agent in AGENTS if agent in fields], "medical": "medical" in fields})
             await run_in_threadpool(provider.save_workspace_preferences, context.access_token, context.user_id, preferences)
-            return RedirectResponse("/cloud", 303)
+            return RedirectResponse("/cloud/workspaces", 303)
         except (BrowserFault, AuthFault, AccountFault) as error:
             return unavailable(error)
 
@@ -191,7 +338,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             details = provider.oauth_authorization_details(context.access_token, identity)
             redirect = checked_details(details, configuration, context.user_id)
             if redirect:
-                return RedirectResponse(redirect, 303)
+                return navigate(redirect)
             form = ('<form method="post" action="/oauth/consent">'
                     f'<input type="hidden" name="csrf" value="{html.escape(context.csrf, quote=True)}">'
                     f'<input type="hidden" name="authorization_id" value="{identity}">'
@@ -215,9 +362,9 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             if redirect:
                 if fields["decision"] == "deny":
                     return page("Connection cancelled", "No new authorization was approved.")
-                return RedirectResponse(redirect, 303)
+                return navigate(redirect)
             result = await run_in_threadpool(provider.oauth_authorization_decision,
                                             context.access_token, identity, fields["decision"])
-            return RedirectResponse(checked_redirect(result.get("redirect_url"), configuration), 303)
+            return navigate(checked_redirect(result.get("redirect_url"), configuration))
         except (BrowserFault, AuthFault, AccountFault) as error:
             return unavailable(error)
