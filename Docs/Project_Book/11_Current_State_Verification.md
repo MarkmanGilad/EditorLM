@@ -1781,3 +1781,8 @@ The plan now records the owner's local implementation approval and explicitly re
 
 
 Local component installer CI follow-up — 2026-10-08: draft PR #39 / source e5979d7c passed existing CI 37797324895. Linux ran 39 release tests: 38 passed and only the Windows-filesystem fixture was skipped; the three Codex preservation regressions passed. Windows setup-secrets and the complete contracts/database job passed. No main merge, user-VM update, signing vault/CI environment or storage grant occurred.
+
+
+### Release infrastructure provisioned; signing choices pending — 2026-10-08
+
+After explicit owner approval, created private cloud-releases in steditorlmpilot0066 and container-scoped Storage Blob Data Reader for editorlm-control. Its managed-identity read returned 200 with zero blobs, anonymous listing returned 401. Registered Microsoft.KeyVault and created kv-editorlm-release-0066 (Standard/israelcentral), RBAC/soft-delete/purge protection enabled; no signing key or CI federation was created. GitHub Required Reviewers PUT returned 422 for the private repository plan and left an empty environment; zero secrets, variables and deployments were confirmed and only that new stub was removed, preserving the three prior environments. Official Azure docs omit Ed25519 and support ES256/P-256; the contract is unchanged while the owner chooses an explicit crypto extension and an owner-only manual main gate or a supported native-reviewer plan. No user VM/account/license, agent login or approved release was altered. Receipt is ignored .test-runtime/cloud-release-infrastructure-20261008/infrastructure-receipt.json; the local-installer document links the official sources.
