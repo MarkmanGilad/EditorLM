@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+Current delivery policy: cloud-only on Azure. Windows/macOS development and installer distribution are retired by owner decision; existing desktop documents and artifacts are historical. See [the approved cloud-only decision](Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md). This overrides older desktop packaging/parity instructions; source history and test assets are preserved.
+
 This is the navigation index for EditorLM's documentation. Update it in the same change that adds, moves, renames, or retires a document under `Docs/`.
 
 ## How `Docs/` is organized

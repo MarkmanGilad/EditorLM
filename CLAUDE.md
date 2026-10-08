@@ -4,7 +4,7 @@
 
 EditorLM is a VS Code extension for source-grounded document work. VS Code remains the workspace and Codex remains the writing agent. EditorLM adds a local project shell, corpus navigation artifacts, managed workflow skills, and optional semantic retrieval.
 
-The product may later become a branded standalone Code - OSS desktop app.
+The active product is the Azure-hosted browser workspace; the desktop code is historical test material.
 
 ## Source of truth
 
@@ -69,6 +69,9 @@ At the end of every Codex response in an initialized project, provide one clear 
 - Do not claim a source, citation, link, or deliverable is verified unless it was checked.
 
 ## Verification and releases
+
+- Cloud-only product decision (owner-approved 2026-10-08): desktop Windows/macOS distribution and development are retired. Preserve old code, installers and receipts as historical test/archive assets. Do not build, publish or promote desktop installers. The earlier paired-desktop procedures below apply only to historical records and are inactive unless the owner explicitly reinstates desktop delivery. Use the existing cloud/service CI deployment and the separately approved cloud-component rollout path. See `Docs/Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md`.
+
 
 - Run relevant tests and build checks before reporting an implementation complete.
 - Keep evaluation coverage for ingestion, source locations, retrieval, and unsupported claims.

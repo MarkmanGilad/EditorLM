@@ -86,6 +86,7 @@ async function uploadInstallers({ root, version, client = githubClient() }) {
 }
 module.exports = { installerNames, uploadInstallers, githubClient };
 if (require.main === module) {
+  require('./desktop-release-retired.cjs').rejectDesktopRelease();
   const root = path.resolve(__dirname, '..');
   fs.readFile(path.join(root, 'package.json'), 'utf8').then(JSON.parse)
     .then(({ version }) => uploadInstallers({ root, version })).then(result => console.log(JSON.stringify(result)))

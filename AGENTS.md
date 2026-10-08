@@ -73,6 +73,9 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 ## Verification and releases
 
+- Cloud-only product decision (owner-approved 2026-10-08): desktop Windows/macOS distribution and development are retired. Preserve old code, installers and receipts as historical test/archive assets. Do not build, publish or promote desktop installers. The earlier paired-desktop procedures below apply only to historical records and are inactive unless the owner explicitly reinstates desktop delivery. Use the existing cloud/service CI deployment and the separately approved cloud-component rollout path. See `Docs/Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md`.
+
+
 - Owner reminder: pushing eligible changes to `main` triggers the configured automatic service deployment after CI. Use that path; do not trigger a duplicate manual deployment. Installer publication remains the separate verified `publish:installers` flow below.
 - Run relevant tests and build checks before reporting an implementation complete.
 - Always package Windows and macOS together at the same version, using the same verified VSIX (including shared installation diagnostics). `npm run package:release` builds both platforms. Report native-platform checks separately from archive/build verification.
