@@ -18,7 +18,7 @@ test('native toolbar uses selected assistants own familiar icons and one-click f
   context['editorlm.agentSelected.github-copilot']=true;
   if(cloud){const copilot=visible().find(c=>c.id==='editorlm.focusCopilot');assert.equal(copilot.icon.id,'copilot');}
   context['editorlm.accountActionsReady']=false;
-  assert.deepEqual(visible().map(c=>c.id),cloud?['editorlm.manageProjectFolders']:[]);
+  assert.deepEqual(visible().map(c=>c.id),cloud?['editorlm.manageProjectFolders','editorlm.focusClaude','editorlm.focusCodex','editorlm.focusCopilot']:[]);
   assert.equal(entries.at(-1).item.title,'chat');
   for(const id of ['editorlm.projects','ordinary.view']){let visible;scope.visibility.call({id,headerContainer:{classList:{toggle:(name,value)=>{visible=value;}}}},false);assert.equal(visible,id==='editorlm.projects');}
  }
