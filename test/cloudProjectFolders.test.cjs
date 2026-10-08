@@ -33,7 +33,7 @@ async function harness(f, options={}) {
  const treeExports={};
  vm.runInNewContext(await fs.readFile(path.resolve('out/src/ui/cloudProjectTree.js'),'utf8'),{exports:treeExports,Date,require:id=>id==='vscode'?vscode:id==='./interfaceLocale.js'?{getInterfaceLocale:()=>locale}:realRequire(id)});
  vm.runInNewContext(source,{exports,process:{platform:'linux'},console,Date,setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){},
- require:id=>id==='vscode'?vscode:id==='./cloudProjectTree.js'?treeExports:id==='node:os'?{homedir:()=>f.home}:id==='../project/setupFolder.js'?{...setup,cloudDocumentsRoot:()=>f.documents}:id==='./interfaceLocale.js'?{getInterfaceLocale:()=>locale,onInterfaceLocaleChanged:fn=>{localeChanged=fn;return {dispose(){}};}}:realRequire(id)});
+ require:id=>id==='vscode'?vscode:id==='./cloudProjectTree.js'?treeExports:id==='node:os'?{homedir:()=>f.home}:id==='../project/setupFolder.js'?{...setup,cloudDocumentsRoot:()=>options.cloud===false?undefined:f.documents}:id==='./interfaceLocale.js'?{getInterfaceLocale:()=>locale,onInterfaceLocaleChanged:fn=>{localeChanged=fn;return {dispose(){}};}}:realRequire(id)});
  const stopped=exports.registerCloudProjectManagement({subscriptions,globalState:{get:key=>state.get(key),update:async(key,value)=>{state.set(key,value);}}});
  const settle=async()=>{for(let i=0;i<30;i++)await new Promise(resolve=>setTimeout(resolve,2));};
  return {stopped,calls,errors,state,timers,status,get inputOptions(){return inputOptions;},changeLocale:value=>{locale=value;localeChanged();},tree:()=>treeProvider,view:treeView,command:(id,name)=>commands.get(id)(name),run:()=>{
@@ -215,7 +215,6 @@ test('cloud setup uses Explorer selection, retains beforeOpen and leaves cancell
  }finally{await f.remove();}
 });
 
-
 test('project management uses a native flat folder tree with selection, double-click opening and context actions',async()=>{
  const f=await fixture();try{
   const h=await harness(f);await h.run();
@@ -233,5 +232,54 @@ test('project management uses a native flat folder tree with selection, double-c
   assert.ok(pkg.contributes.menus['view/item/context'].some(row=>row.command==='editorlm.project.createHe'));
   assert.equal(h.view.message,undefined);
   assert.ok(pkg.contributes.keybindings.some(row=>row.key==='f2'&&row.when.includes('editorlm.projects')));
+ }finally{await f.remove();}
+});
+
+test('each cloud project entry reveals Projects once and respects hiding until the next entry',async()=>{
+ const f=await fixture();try{
+  const next=path.join(f.documents,'Second');await fs.mkdir(next);
+  for(const project of [f.project,next,f.project]){
+   const h=await harness(f,{roots:[{uri:{scheme:'file',fsPath:project}}]});await h.settle();
+   assert.equal(h.stopped,false);
+   assert.equal(h.calls.filter(row=>row[0]==='editorlm.projects.focus').length,1);
+   const focus=h.calls.findIndex(row=>row[0]==='editorlm.projects.focus');
+   assert.ok(h.calls.slice(0,focus).some(row=>row[0]==='setContext'&&row[1]==='editorlm.projectListVisible'&&row[2]===true));
+   await h.command('editorlm.project.hide');
+   await h.command('editorlm.project.refresh');h.changeLocale('he');await h.settle();
+   assert.equal(h.calls.filter(row=>row[0]==='editorlm.projects.focus').length,1);
+   assert.equal(h.calls.filter(row=>row[0]==='setContext'&&row[1]==='editorlm.projectListVisible').at(-1)[2],false);
+   await h.command('editorlm.manageProjectFolders');
+   assert.equal(h.calls.filter(row=>row[0]==='editorlm.projects.focus').length,2);
+  }
+ }finally{await f.remove();}
+});
+
+test('startup does not reveal Projects for desktop, no-folder or invalid cloud workspaces',async()=>{
+ const f=await fixture();try{
+  for(const options of [{cloud:false,roots:[{uri:{scheme:'file',fsPath:f.project}}]},
+   {},{roots:[{uri:{scheme:'file',fsPath:f.documents}}]}]){
+   const h=await harness(f,options);await h.settle();
+   assert.ok(!h.calls.some(row=>row[0]==='editorlm.projects.focus'));
+  }
+ }finally{await f.remove();}
+});
+
+test('renaming the open project reports an error without closing it or starting a handoff',async()=>{
+ const f=await fixture();try{
+  const other=path.join(f.documents,'Other');await fs.mkdir(other);
+  const h=await harness(f,{roots:[{uri:{scheme:'file',fsPath:f.project}}],name:'Renamed'});
+  await h.settle();
+  for(const locale of ['en','he']){
+   h.changeLocale(locale);
+   await h.command(locale==='he'?'editorlm.project.renameHe':'editorlm.project.rename','Project');
+   assert.match(h.errors.at(-1),locale==='he'?/לא ניתן לשנות את שם הפרויקט הפתוח/:/Cannot rename the open project/);
+   assert.equal(h.inputOptions,undefined);
+   assert.equal(h.state.get('editorlm.projectManagement'),undefined);
+   assert.ok(!h.calls.some(row=>['workbench.action.closeFolder','vscode.openFolder','rename'].includes(row[0])));
+   assert.equal(await fs.readFile(path.join(f.project,'keep.txt'),'utf8'),'user content');
+  }
+  await h.command('editorlm.project.rename','Other');
+  assert.equal(h.calls.find(row=>row[0]==='rename')[1],other);
+  assert.equal(h.errors.length,2);
  }finally{await f.remove();}
 });
