@@ -79,8 +79,15 @@ export function registerCloudProjectManagement(context: vscode.ExtensionContext)
         if (!tree?.finishSelection(name)) await open(target);
         return;
       }
-      // Let VS Code save editors and unload watchers/agents before changing an open project.
+      // Renaming must not close the active project. Deletion retains its save/close handoff.
       if (vscode.workspace.workspaceFolders?.some(folder => folder.uri.fsPath === target)) {
+        if (action === "rename") {
+          void vscode.window.showErrorMessage(t(
+            "Cannot rename the open project. Open another project, then rename this one.",
+            "לא ניתן לשנות את שם הפרויקט הפתוח. יש לפתוח פרויקט אחר ואז לשנות את שם הפרויקט הזה.",
+          ));
+          return;
+        }
         await closeForManagement({ name, action, locale: he ? "he" : "en" });
         return;
       }
@@ -126,6 +133,13 @@ export function registerCloudProjectManagement(context: vscode.ExtensionContext)
       void vscode.window.showErrorMessage(String(error));
     });
     return true;
+  }
+  // A new project restores its own Explorer layout, which may have this view
+  // collapsed. Reveal it once on entry; later refreshes must respect manual hiding.
+  if (roots?.length) {
+    void tree.show().catch(error => {
+      void vscode.window.showErrorMessage(String(error));
+    });
   }
   const pending = context.globalState.get<Pending>(pendingKey);
   if (pending && !roots?.length && Number.isFinite(pending.createdAt)
