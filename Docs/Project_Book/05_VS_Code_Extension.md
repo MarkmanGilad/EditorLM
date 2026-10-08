@@ -1,5 +1,7 @@
 # 5. VS Code Extension
 
+Browser-host sign-in uses the Node extension host in the workspace, not a second browser-only extension. When `vscode.env.uiKind` is Web, `EditorLmAccountService` uses `WorkspaceSignIn` to open the pinned account website and poll a PKCE-bound, browser-approved flow. The attempt lasts at most 15 minutes, polls every five seconds, and cancels on disposal, sign-out, or account replacement. A validated independent OAuth session is stored through the existing session lock and SecretStorage; existing panel/setup subscriptions refresh. Closing the host requires a fresh attempt. Desktop callbacks remain unchanged. This browser path requires the matching account-service endpoints and is not yet deployed or accepted in the live cloud experiment.
+
 ## Contents
 
 - [Role of the extension](#role-of-the-extension)
@@ -112,9 +114,20 @@ Panel contents, top to bottom:
 5. The **Ask the agent how to continue** direction (initialized project with consent). The panel never chooses a workflow stage or shows workflow prompts.
 6. Embedding balance (`getAccountBalanceHtml`): available tokens = allowance − used − reserved, a **Balance details** disclosure with used/reserved/updated, a `Last known balance — not refreshed` warning with the last-updated time when the snapshot is stale, and a zero-balance notice ("Running out of tokens does not disable managed skills"). A snapshot expires five minutes after fetch; the webview arms a timer that requests `refresh-account` at expiry (bounded to 300 s); an outage shows the stale warning and never polls.
 7. **File registration** counts: Source files, Registered, Pending registration, Registration failures, No built-in converter, Conflicting source names, Possible files outside `sources`, Excluded files (see [Source registration](#source-registration-and-processing-state) for how they are computed).
-8. Footer: **Help** (Getting Started), **Settings** (capability setup, active account only) and **Account** (opens the Account page; hidden when signed out or unconfigured).
+8. **Source readiness** counts from the same local snapshot as the Explorer dots: user sources, text available, current embedding, text waiting/processing, visual review required and sources with failures. Counts overlap; OCR pages and visual items remain separate, with unknown coverage and other checks stated explicitly. Registry/index read failures replace displayed counts with dashes rather than inventing zero or readiness. Routine changes patch `data-panel-text` nodes without replacing the HTML.
+9. Footer: **Help** (Getting Started), **Settings** (capability setup, active account only) and **Account** (opens the Account page; hidden when signed out or unconfigured).
 
 The interface is English or Hebrew (RTL) per window (`src/ui/interfaceLocale.ts`); the locale is chosen in capability setup and persisted in `workspaceState`, never globally. Conversation, document and OCR languages are separate project settings.
+
+### Source readiness in native Explorer
+
+`src/ui/sourceReadinessFeedback.ts` registers one native `FileDecorationProvider` with the same `●` badge for five contributed theme colors. Gray means text is not available yet or status is unknown; blue means text is available and embedding remains; orange means mandatory visual review; green requires current text, complete current embedding and completed required coverage; red marks a recorded failure. Red has priority over orange, which has priority over pending embedding. The original file-type icon stays. VS Code owns the badge layout and tooltip; decoration settings, themes and other providers can affect its appearance.
+
+Hover details list text processing, embedding and required checks, with OCR-page and visual-item counts when known. Zero independent images never certifies scanned-page review; optional review suggestions do not create mandatory review. Other completion gaps and unknown inventory remain explicit. Sources under the reserved starter/examples/templates/excluded subtrees are outside evidence feedback. Managed regulations retain per-file feedback but do not inflate user-source totals.
+
+`src/sources/sourceReadinessFeedback.ts` derives this display projection from existing bound registry state. The controller caches the initial source-path inventory and original-file stats, updates stats only for changed originals, and reuses the existing workspace watcher. Metadata for the current index is read through `EmbeddingIndexStore(..., true).sourceReadinessMetadata()` without text/vector blobs or provider calls. It checks identity, source/canonical revision, model, complete vectors and whole-source scope; accepted older chunkers are not reclassified as a mandatory rebuild. Index/WAL changes invalidate its metadata cache; missing indexes are not recreated. This is a local status display, not an independent content verification pass or a readiness writer.
+
+A status-bar item provides the same summary even with the panel closed. Added files coalesce into one in-memory window-local batch after two seconds of quiet, bounded to five seconds; start/completion summaries last eight seconds. Completion includes failures and review limitations and does not wait for agent checks. Opening/reloading a project does not replay historical notifications. There are no new popups, persisted notification queues, cross-window locks, migration or automatic agent actions. Providers, listeners and timers are disposed with the extension session. Native/cloud visual acceptance is recorded separately in chapter 11.
 
 ### Setup / Welcome page
 
@@ -547,3 +560,12 @@ Validation: TypeScript compilation and 31 focused tests passed, including MCP/co
 ### Cloud account connection visibility
 
 Managed cloud editors monitor the existing account state on activation, account changes, window focus and once per minute. A signed-out account opens the EditorLM panel, displays a persistent red status-bar action and offers Reconnect in a notification, even when the panel was closed. A temporary service failure uses a warning and Retry connection instead of claiming that the account signed out. Repeated checks do not repeat a notice within the same outage. Reconnect rechecks state before using the existing account sign-in flow; recovery and disposal invalidate stale choices. Operator-owned workspace bindings preserve account ownership and explicit sign-out; no project files or agent choices participate in the check.
+
+Cloud project management uses a flat native Explorer TreeView (src/ui/cloudProjectTree.ts), restricted to project folders. The native top-bar folder icon is before layout controls. The localized header actions stay visible, and the context menu includes New Project, Open, Rename and Delete. Actual source files remain in the normal workspace Explorer; Documents is never opened as a workspace. src/ui/cloudProjectManagement.ts retains validated creation and the active-project save/close handoff. Cloud-only pinned browser hooks are checked and reversible; desktop hosts do not show this tree.
+
+Processing hover details follow the project interface locale. The pinned cloud native-hover renderer aligns EditorLM Hebrew processing text right-to-left and English text left-to-right, based on the localized status labels rather than the source filename. The reversible hook is infrastructure/azure/cloud-source-hover.cjs; ordinary hovers are unchanged. This request concerned source processing details, not project-tree alignment.
+
+
+### Cloud account disconnect visibility (implementation, 2026-10-08)
+
+An operator-bound cloud editor observes account changes independently of panel visibility, rechecks on window focus and once per minute, and opens the existing EditorLM panel when signed out or temporarily unable to verify its account. A persistent status-bar action is red for confirmed sign-out and amber for an unavailable service; the notice offers the existing sign-in or retry route. Notices are deduplicated per connection episode and disappear on recovery. This does not diagnose generic local bridge failures as expired authentication. The change is compiled and tested locally; cloud rollout and live UI acceptance remain pending.

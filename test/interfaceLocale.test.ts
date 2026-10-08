@@ -57,11 +57,11 @@ test("English copies cover all local pages and account states without Hebrew int
   }
 });
 
-test("legacy global language is never used and pending language is restored only after opening a folder", async () => {
+test("legacy global language is never used and account-bound draft or personal language is restored", async () => {
   const integration = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
   const extension = await readFile("src/extension.ts", "utf8");
   assert.doesNotMatch(integration + extension, /globalState\.get[^\n]+editorlm.interfaceLocale/);
-  assert.match(integration, /firstRefresh && project && draft/);
+  assert.match(integration, /firstRefresh && \(draft \|\| personal\)/);
   assert.match(extension, /onInterfaceLocaleChanged/);
   assert.match(extension, /workspaceState.update\(interfaceLocaleKey, getInterfaceLocale\(\)\)/);
 });

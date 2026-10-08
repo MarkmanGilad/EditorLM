@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import type { SourceInventory } from "../sources/sourceDiscovery.js";
 import type { BasicProcessingSummary } from "../sources/basicProcessing.js";
+import { sourceFeedbackSummaryText, type SourceFeedbackSummary } from "../sources/sourceReadinessFeedback.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
@@ -20,6 +21,7 @@ export interface EditorLmPanelState {
   primaryAction?: PanelAction;
   sourceInventory?: SourceInventory;
   basicProcessing?: BasicProcessingSummary;
+  sourceFeedback?: SourceFeedbackSummary;
   sourceRegistrationUnavailable?: boolean;
 }
 
@@ -27,7 +29,7 @@ export interface EditorLmPanelState {
 export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision: number): string {
   const display = state.accountDisplay, snapshot = display?.snapshot;
   return JSON.stringify({ ...state, signInForm: undefined, signInFormRevision,
-    sourceInventory: Boolean(state.sourceInventory), basicProcessing: undefined,
+    sourceInventory: Boolean(state.sourceInventory), basicProcessing: undefined, sourceFeedback: Boolean(state.sourceFeedback),
     accountDisplay: display && { state: display.state, stale: display.stale, snapshot: Boolean(snapshot),
       planName: snapshot?.planName, planStatus: snapshot?.planStatus, planEndsAt: snapshot?.planEndsAt,
       planActive: snapshot?.planActive, managedSkillsAllowed: snapshot?.managedSkillsAllowed,
@@ -46,6 +48,14 @@ export function getPanelData(state: EditorLmPanelState) {
     texts.staleUpdated = `${he ? "עדכון אחרון" : "Last updated"}: ${updated}`;
   }
   const inventory = state.sourceInventory, processing = state.basicProcessing;
+  if (state.sourceFeedback) {
+    const summary = state.sourceFeedback;
+    texts.sourceReadySummary = sourceFeedbackSummaryText(summary, he);
+    for (const key of ["total", "textAvailable", "embedded", "processing", "visualReview", "failed"] as const) {
+      texts[`sourceReady-${key}`] = summary.unavailable ? "—" : String(summary[key]);
+    }
+    texts.sourceReadyReviews = summary.unavailable ? "" : `${he ? "עמודי OCR לבדיקה" : "OCR pages awaiting review"}: ${summary.ocrPages}; ${he ? "פריטים חזותיים לבדיקה" : "Visual items awaiting review"}: ${summary.visualItems}${summary.unknownReviews ? `; ${summary.unknownReviews} ${he ? "מקורות עם היקף בדיקות לא ידוע" : "sources with unknown review coverage"}` : ""}${summary.otherChecks ? `; ${summary.otherChecks} ${he ? "מקורות עם בדיקות נוספות או שטרם הוערכו" : "sources with other checks or awaiting assessment"}` : ""}`;
+  }
   const metrics = inventory ? [inventory.unprocessed.length + inventory.unsupported.length, processing?.registered ?? 0,
     processing?.pendingRegistration ?? (inventory.unprocessed.length + inventory.unsupported.length), processing?.failed ?? 0,
     inventory.unsupported.length, inventory.pathCollisions.length, inventory.needsPlacementReview.length, inventory.excludedCount].map(String) : [];
@@ -83,7 +93,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     .notice { background: var(--vscode-textBlockQuote-background); border-radius: 4px; font-size: 13px; line-height: 1.45; margin: 0 0 14px; padding: 10px; }
     .notice p { margin: 0 0 6px; }
     .warning { border-left: 3px solid var(--vscode-editorWarning-foreground); color: var(--vscode-editorWarning-foreground); font-size: 12px; line-height: 1.45; margin: 0 0 14px; padding: 8px 10px; }
-    .metrics { border-top: 1px solid var(--vscode-widget-border); margin-top: 14px; padding-top: 10px; }
+    .metrics, .source-readiness { border-top: 1px solid var(--vscode-widget-border); margin-top: 14px; padding-top: 10px; }
     .metric { align-items: baseline; display: flex; font-size: 13px; gap: 8px; justify-content: space-between; margin: 7px 0; }
     .metric span { color: var(--vscode-descriptionForeground); }
     .metric strong { font-size: 15px; }
@@ -117,6 +127,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     ${getAccountBalanceHtml(state.accountDisplay, he)}
     ${state.sourceRegistrationUnavailable ? `<div class="warning" role="alert">${t("Source registration status could not be read. Ask the agent to check this project's registry; do not delete or reset it.", "לא ניתן לקרוא את מצב רישום המקורות. בקש מהסוכן לבדוק את מאגר הרישום של הפרויקט; אין למחוק או לאפס אותו.")}</div>` : ""}
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing, he) : ""}
+    ${state.initialized && state.sourceFeedback ? getSourceFeedbackHtml(state, he) : ""}
     <footer class="panel-footer">
       <div class="footer-actions">
         <button type="button" data-command="help" title="${t("Help", "עזרה")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 8a3 3 0 0 1 6 0c0 2-3 2-3 5m0 2v2"/></svg>${t("Help", "עזרה")}</button>
@@ -248,6 +259,21 @@ function getSourceInventoryHtml(
     ${getMetric(t("Conflicting source names", "התנגשויות בשמות מקורות"), inventory.pathCollisions.length)}
     ${getMetric(t("Possible files outside <code>sources</code>", "קבצים לבדיקה מחוץ ל־<code>sources</code>"), inventory.needsPlacementReview.length)}
     ${getMetric(t("Excluded files", "קבצים מוחרגים"), inventory.excludedCount)}
+  </section>`;
+}
+
+function getSourceFeedbackHtml(state: EditorLmPanelState, he: boolean): string {
+  const texts = getPanelData(state).texts;
+  const labels: Record<string, string> = he ? { total: "סך מקורות המשתמש", textAvailable: "טקסט זמין", embedded: "הטמעה מעודכנת",
+    processing: "ממתינים לעיבוד או בעיבוד", visualReview: "דורשים בדיקה חזותית", failed: "מקורות עם תקלה" }
+    : { total: "User sources", textAvailable: "Text available", embedded: "Current embedding", processing: "Waiting for text or processing",
+      visualReview: "Visual review required", failed: "Sources with failures" };
+  return `<section class="source-readiness">
+    <p class="status">${he ? "מצב המקורות" : "Source readiness"}</p>
+    <p data-panel-text="sourceReadySummary">${escapeHtml(texts.sourceReadySummary)}</p>
+    ${Object.entries(labels).map(([key, label]) => `<div class="metric"><span>${label}</span><strong data-panel-text="sourceReady-${key}">${escapeHtml(texts[`sourceReady-${key}`])}</strong></div>`).join("")}
+    <p data-panel-text="sourceReadyReviews">${escapeHtml(texts.sourceReadyReviews)}</p>
+    <p>${he ? "הספירות חופפות: מקור מוטמע יכול עדיין לדרוש בדיקה חזותית." : "Counts overlap: an embedded source may still need visual review."}</p>
   </section>`;
 }
 

@@ -28,6 +28,18 @@ export const agentHostIds: readonly AgentHost[] = Object.freeze(Object.keys(agen
 export function hostExtensionIds(host: AgentHost): readonly string[] {
   return [...agentHosts[host].extensionDependencies, agentHosts[host].extensionId];
 }
+/** Linux marketplaces can supply a different host version from desktop installers.
+ * VS Code installs a new host's declared dependencies; subsequent checks use its
+ * registered manifest rather than imposing a dependency from another version. */
+export function hostExtensionIdsForPlatform(host: AgentHost, platform: string,
+  manifest?: { extensionDependencies?: unknown }): readonly string[] {
+  if (platform !== "linux") return hostExtensionIds(host);
+  const dependencies = manifest?.extensionDependencies ?? [];
+  if (!Array.isArray(dependencies) || dependencies.some(id => typeof id !== "string" || !/^[a-z0-9-]+\.[a-z0-9-]+$/i.test(id))) {
+    throw new Error("invalid_host_extension_dependencies");
+  }
+  return [...new Set([...dependencies, agentHosts[host].extensionId])];
+}
 /** Existing Codex registrations deliberately omit --agent-host. */
 export const defaultAgentHost: AgentHost = "codex";
 export function isAgentHost(value: unknown): value is AgentHost {
@@ -76,8 +88,16 @@ export function distinctAssetHosts(hosts: readonly AgentHost[], field: "skillsDi
 
 export const copilotAgentHost = "github-copilot" as const satisfies AgentHost;
 export function hostAvailableOnPlatform(host: AgentHost, platform: string = process.platform): boolean {
-  return host !== copilotAgentHost || platform === "win32" || platform === "darwin";
+  return host !== copilotAgentHost || platform === "win32" || platform === "darwin" || platform === "linux";
 }
-export function initialProviderIds(platform: string = process.platform): string[] {
-  return platform === "win32" ? [agentHosts[copilotAgentHost].providerId] : [];
+export function initialProviderIds(_platform: string = process.platform): string[] {
+  return [];
+}
+
+/** Existing guide action identifiers route only to registered native host panels. */
+export function guideAgentHost(action: unknown): AgentHost | undefined {
+  if (action === "guide-codex") return "codex";
+  if (action === "guide-claude") return "claude-code";
+  if (action === "guide-copilot") return "github-copilot";
+  return undefined;
 }

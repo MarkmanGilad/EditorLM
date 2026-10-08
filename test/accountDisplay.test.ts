@@ -230,7 +230,8 @@ test("panel and welcome distinguish paused, closing and closed accounts without 
     const panel = getEditorLmPanelHtml({ initialized: false, accountState: status, accountDisplay: { state: status, snapshot, stale: false }, primaryAction: "open-setup" });
     const welcome = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: status });
     for (const html of [panel, welcome]) {
-      assert.doesNotMatch(html, /beta invitation|data-command="open-setup"/);
+      assert.doesNotMatch(html, /beta invitation/);
+      assert.doesNotMatch(html, /<button[^>]*class="primary"[^>]*data-command="open-setup"/);
       if (status !== "invited") assert.match(html, new RegExp(status === "suspended" ? "paused" : status === "closing" ? "closing" : "closed"));
     }
     assert.match(panel, /data-command="account-menu"/);

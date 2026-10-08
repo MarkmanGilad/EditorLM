@@ -37,6 +37,7 @@ const messages: Record<string, [string, string]> = {
   medical_source_registration_failed: ["The regulations could not be registered under sources/regulations. Retry setup.", "לא ניתן לרשום את התקנות תחת sources/regulations. נסה שוב."],
   medical_source_collision: ["Existing files occupy both regulation source names. Preserve or rename them, then retry setup.", "קבצים קיימים תופסים את שני שמות קובץ התקנות. שמור אותם בשם אחר ונסה שוב."],
   capability_catalog_unavailable: ["We couldn’t load the available options. Check your internet connection and try again. Your choices are saved.", "לא הצלחנו לטעון את האפשרויות. בדוק את החיבור לאינטרנט ונסה שוב. הבחירות שלך נשמרו."],
+  capability_platform_unavailable: ["Setup is not yet available for this workspace. Your choices are saved.", "ההקמה עדיין אינה זמינה לסביבת העבודה הזו. הבחירות שלך נשמרו."],
   capability_no_operation: ["There is no saved installation to resume. Review an installation first.", "אין התקנה שמורה להמשך. יש לסקור התקנה תחילה."],
   capability_not_ready: ["Install the selected packages first, then check connections.", "יש להתקין תחילה את החבילות שנבחרו ואז לבדוק חיבורים."],
   capability_request_invalid: ["Refresh the catalog and select available packages.", "יש לרענן את הקטלוג ולבחור חבילות זמינות."],

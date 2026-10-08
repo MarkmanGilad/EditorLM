@@ -1968,7 +1968,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
     type: "webview",
     visibility: "visible",
   }]);
-  assert.equal(manifest.contributes.views?.explorer, undefined);
+  assert.deepEqual(manifest.contributes.views?.explorer, [{ id: "editorlm.projects", name: "Projects", when: "editorlm.cloudProjectFolders && editorlm.projectListVisible" }]);
   assert.equal(manifest.author, "Gilad Markman");
   assert.ok(manifest.activationEvents.includes("onStartupFinished"));
   assert.ok(manifest.activationEvents.includes("onUri"));
@@ -2360,7 +2360,9 @@ test("the welcome page handles setup without explaining the later workflow", () 
   const noFolder = getWelcomeHtml({ workspaceOpen: false, initialized: false, accountState: "active" });
   assert.match(noFolder, /Let’s set up your project/);
   assert.match(noFolder, /data-command="open-setup">Continue setup/);
-  assert.match(noFolder, /then a folder for your documents/);
+  assert.match(noFolder, /Open an existing folder/);
+  assert.match(noFolder, /data-command="guide-open-folder"/);
+  assert.match(noFolder, /Ask the agent how to continue/);
   assert.doesNotMatch(noFolder, /Set Up EditorLM Project/);
 
   const needsSetup = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active" });
@@ -2596,8 +2598,8 @@ test("folder opening explicitly pins the selected folder to the EditorLM profile
   assert.match(openFolderHelper, /showOpenDialog/);
   assert.match(openFolderHelper, /canSelectFiles: false, canSelectFolders: true, canSelectMany: false/);
   assert.match(openFolderHelper, /if \(!selected\?\.length\) return false/);
-  assert.match(openFolderHelper, /prepareSetupFolder\(folderPath, protectedPaths, homedir\(\), true\)/);
-  assert.match(openFolderHelper, /getEditorLmOpenFolderCommand\(folder\)/);
+  assert.match(openFolderHelper, /prepareSetupFolder\(folderPath, protectedPaths, homedir\(\), true, cloudDocuments\)/);
+  assert.match(openFolderHelper, /getEditorLmOpenFolderCommand\(folder, Boolean\(cloudDocuments\)\)/);
   assert.match(openFolderHelper, /executeCommand\(request\.command, request\.folder, request\.options\)/);
   assert.doesNotMatch(extensionSource, /executeCommand\("vscode\.openFolder", undefined, false\)/);
 });

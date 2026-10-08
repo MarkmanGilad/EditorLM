@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.6.47",
+  "version": "2.6.48",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,
@@ -113,6 +113,84 @@
       {
         "command": "editorlm.reprocessHeldSource",
         "title": "EditorLM: Reprocess Held Source"
+      },
+      {
+        "command": "editorlm.manageProjectFolders",
+        "title": "EditorLM: Manage Project Folders",
+        "icon": "$(folder-opened)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.open",
+        "title": "Open Project",
+        "icon": "$(go-to-file)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.openHe",
+        "title": "פתיחת פרויקט",
+        "icon": "$(go-to-file)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.rename",
+        "title": "Rename Project",
+        "icon": "$(edit)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.renameHe",
+        "title": "שינוי שם",
+        "icon": "$(edit)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.delete",
+        "title": "Delete Project…",
+        "icon": "$(trash)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.deleteHe",
+        "title": "מחיקת פרויקט…",
+        "icon": "$(trash)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.create",
+        "title": "New Project",
+        "icon": "$(new-folder)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.createHe",
+        "title": "פרויקט חדש",
+        "icon": "$(new-folder)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.refresh",
+        "title": "Refresh Projects",
+        "icon": "$(refresh)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.refreshHe",
+        "title": "רענון",
+        "icon": "$(refresh)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.hide",
+        "title": "Close Projects",
+        "icon": "$(close)",
+        "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.hideHe",
+        "title": "סגירת הרשימה",
+        "icon": "$(close)",
+        "enablement": "editorlm.cloudProjectFolders"
       }
     ],
     "menus": {
@@ -132,6 +210,137 @@
         {
           "command": "editorlm.disableClaudeTools",
           "when": "editorlm.claudeAvailable"
+        },
+        {
+          "command": "editorlm.manageProjectFolders",
+          "when": "editorlm.cloudProjectFolders"
+        },
+        {
+          "command": "editorlm.project.open",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.openHe",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.rename",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.renameHe",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.delete",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.deleteHe",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.create",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.createHe",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.refresh",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.refreshHe",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.hide",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.hideHe",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "editorlm.manageProjectFolders",
+          "when": "view == workbench.explorer.fileView && editorlm.cloudProjectFolders",
+          "group": "navigation@6"
+        },
+        {
+          "command": "editorlm.project.create",
+          "when": "view == editorlm.projects && editorlm.interfaceLocale != he",
+          "group": "navigation@0"
+        },
+        {
+          "command": "editorlm.project.createHe",
+          "when": "view == editorlm.projects && editorlm.interfaceLocale == he",
+          "group": "navigation@0"
+        },
+        {
+          "command": "editorlm.project.refresh",
+          "when": "view == editorlm.projects && editorlm.interfaceLocale != he",
+          "group": "navigation@1"
+        },
+        {
+          "command": "editorlm.project.refreshHe",
+          "when": "view == editorlm.projects && editorlm.interfaceLocale == he",
+          "group": "navigation@1"
+        },
+        {
+          "command": "editorlm.project.hide",
+          "when": "view == editorlm.projects && editorlm.interfaceLocale != he",
+          "group": "navigation@2"
+        },
+        {
+          "command": "editorlm.project.hideHe",
+          "when": "view == editorlm.projects && editorlm.interfaceLocale == he",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "editorlm.project.open",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale != he",
+          "group": "project@0"
+        },
+        {
+          "command": "editorlm.project.openHe",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale == he",
+          "group": "project@0"
+        },
+        {
+          "command": "editorlm.project.rename",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale != he",
+          "group": "project@1"
+        },
+        {
+          "command": "editorlm.project.renameHe",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale == he",
+          "group": "project@1"
+        },
+        {
+          "command": "editorlm.project.delete",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale != he",
+          "group": "project@2"
+        },
+        {
+          "command": "editorlm.project.deleteHe",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale == he",
+          "group": "project@2"
+        },
+        {
+          "command": "editorlm.project.create",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale != he",
+          "group": "0_create@0"
+        },
+        {
+          "command": "editorlm.project.createHe",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale == he",
+          "group": "0_create@0"
         }
       ]
     },
@@ -151,6 +360,13 @@
           "name": "EditorLM",
           "type": "webview",
           "visibility": "visible"
+        }
+      ],
+      "explorer": [
+        {
+          "id": "editorlm.projects",
+          "name": "Projects",
+          "when": "editorlm.cloudProjectFolders && editorlm.projectListVisible"
         }
       ]
     },
@@ -234,6 +450,75 @@
       {
         "id": "editorlm.copilot",
         "label": "EditorLM"
+      }
+    ],
+    "colors": [
+      {
+        "id": "editorlm.source.gray",
+        "description": "EditorLM source text is not yet available or status is unknown.",
+        "defaults": {
+          "light": "#626262",
+          "dark": "#B0B0B0",
+          "highContrast": "#B0B0B0",
+          "highContrastLight": "#626262"
+        }
+      },
+      {
+        "id": "editorlm.source.blue",
+        "description": "EditorLM source text is available; embedding is pending or running.",
+        "defaults": {
+          "light": "#0063B1",
+          "dark": "#75BEFF",
+          "highContrast": "#75BEFF",
+          "highContrastLight": "#0063B1"
+        }
+      },
+      {
+        "id": "editorlm.source.orange",
+        "description": "EditorLM source needs visual review.",
+        "defaults": {
+          "light": "#A65300",
+          "dark": "#FFA348",
+          "highContrast": "#FFA348",
+          "highContrastLight": "#A65300"
+        }
+      },
+      {
+        "id": "editorlm.source.green",
+        "description": "EditorLM source processing, embedding and required checks are complete.",
+        "defaults": {
+          "light": "#18752C",
+          "dark": "#73C991",
+          "highContrast": "#73C991",
+          "highContrastLight": "#18752C"
+        }
+      },
+      {
+        "id": "editorlm.source.red",
+        "description": "EditorLM source processing or embedding failed.",
+        "defaults": {
+          "light": "#B52025",
+          "dark": "#F48771",
+          "highContrast": "#F48771",
+          "highContrastLight": "#B52025"
+        }
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "editorlm.project.open",
+        "key": "enter",
+        "when": "view == editorlm.projects && listFocus && !inputFocus"
+      },
+      {
+        "command": "editorlm.project.rename",
+        "key": "f2",
+        "when": "view == editorlm.projects && listFocus && !inputFocus"
+      },
+      {
+        "command": "editorlm.project.delete",
+        "key": "delete",
+        "when": "view == editorlm.projects && listFocus && !inputFocus"
       }
     ]
   },

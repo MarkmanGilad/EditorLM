@@ -2,6 +2,8 @@
 
 This is the navigation index for EditorLM's documentation. Update it in the same change that adds, moves, renames, or retires a document under `Docs/`.
 
+[Cloud editor feasibility (Hebrew)](Installation/Cloud_Editor_Feasibility_HE.md) records the local code-server experiment and the approved account-service deployment. Codex edited a synthetic file; real EditorLM trial-account login succeeded through browser approval and survived reload. The owner approved folder Trust, revealing the desktop-only capability catalog. Linux-only contracts, legacy-client-safe filtering, unsigned x64 core/Codex/Claude candidates and Linux runtime-path adaptation are prepared and tested on codex/cloud-transition (development source 2.6.48), but not published or deployed. The installed test client and released installers remain based on 2.6.47. Python/OCR provisioning, live project/MCP/source-processing acceptance, remote OAuth, Claude authentication and multi-user Coder hosting remain open; no cloud editor deployment or tenant isolation is claimed.
+
 ## How `Docs/` is organized
 
 | Folder | Holds | Rule |
@@ -15,6 +17,8 @@ This is the navigation index for EditorLM's documentation. Update it in the same
 | `Docs/Archive/` | Every former planning, implementation, operations and release document, kept read-only by origin folder. | History only. Never implement from a document in this folder; the book supersedes it. |
 
 The code is the final authority when a document and the code disagree.
+
+Source readiness feedback is implemented locally: five native Explorer dot colors and hover details, existing-panel counters and batched status-bar messages share read-only local registry/index metadata. Current behavior is described in Project Book chapter 5; the [approved proposal and local verification record](Archive/Future_Plans/Source_Readiness_Feedback_Plan_HE.md) is archived. Compilation and 159 focused/regression checks passed; cloud deployment to three active workspaces and the future-workspace overlay, plus live Chrome acceptance, are recorded in chapter 11. Desktop installer packaging and native desktop visual acceptance remain separate.
 
 Implementation evidence for the approved skill delivery/content replacement is tracked in [06 implementation verification](Archive/Corrections/06_Implementation_Verification.md). It records acceptance scope and limitations; it does not supersede either approved plan. The replacement production Markdown now lives in `gateway/skill-service/skills/` (14 cores), `gateway/skill-service/shared-references/` and the three single-consumer reference directories (eight references total after Correction 10). Retired Tool Guide, Research, standalone unclear/handwriting skills and source-format reference files are replaced according to the approved 06 catalog; the English/Hebrew book now describes the replacement contracts; client 2.5.1 is published and user-installed with original catalog 160/dataset 1.0.1 and signed capabilities 2.2.0. Authenticated installed-client core/reference and regulatory navigation/full/source checks passed, and the six-model comparison is complete with recorded quality failures. The native setup transaction still reports a pending host reload; UI completion is not claimed. The user additionally requested private Osmo quality comparison against early evidence documents; private material and transcripts remain outside Git.
 
@@ -35,6 +39,8 @@ Implementation evidence for the approved skill delivery/content replacement is t
 | [10 — File Catalog](Project_Book/10_File_Catalog.md) | Every tracked file: source, tests, documentation, resources, generated material, hygiene items. |
 | [11 — Verification and History](Project_Book/11_Current_State_Verification.md) | Verified snapshot, requirement matrix, code-to-book reconciliation, verification commands, delivered-stages register and release history. |
 | [12 — Glossary](Project_Book/12_Glossary.md) | Product, source, agent and account vocabulary. |
+
+Mac test-user cleanup: chapter 8 documents the separately operated `installer/macos/Reset-EditorLM-Test-User.command` for the owner-approved `gilad` account, with preview, shared-component boundaries and fixture verification. It is not an automatic installer action.
 
 ## Hebrew project book
 
@@ -208,3 +214,19 @@ Hebrew work-document naming is described in Project Book chapter 2 (both edition
 ## Integrated Billing development
 
 Billing 01 is the development order; [11](Billing/11_Paid_Billing_Implementation_HE.md) covers payments, [12](Billing/12_Cloud_User_Administration_and_Resource_Lifecycle_HE.md) covers user/cloud lifecycle and the guarded manual reset, and [13](Billing/13_Operations_and_Retention.md) covers operations and retention. They share stages 4 and 6; no independent cloud deletion backlog is introduced. The redundant remaining-work index is [archived](Archive/Billing/Accounts_and_Billing_Remaining_Work_2026-10-08.md). The root-only reset tool is local operator code; deployment/execution and new archive thresholds remain separate gates.
+
+Cloud Codex is now pinned to the verified stable Linux release 26.1002.51308 with device-code-only sign-in and a preserving updater. Chapter 11 records live Sol 6.1 picker visibility, retained Hebrew/agent choices, the focused checks, daily official-release monitoring and controller-bootstrap asset promotion deferred by the active-provisioning guard.
+
+Chapter 11 (both editions) records the approved controlled embedding recovery fix: safe persistent failure stage/request diagnostics, three bounded transient retries, preserved paid requests/vectors and mandatory source reviews, 141 passing Node regressions and 26 offline gateway handler checks. Implemented in development source; cloud/desktop publication and live source recovery are not claimed.
+
+Chapter 11 (both editions) records the development-only native cloud project-folder management command, its existing Documents/profile guards, 20 passing checks and the distinction between UI containment and filesystem sandboxing. It also records read-only live verification that new-registration gates are currently open; no signup or policy change was performed. Cloud deployment and native management UI acceptance are pending.
+
+Chapter 11 records owner-approved deployment of native project-folder management to both current cloud workspaces and guarded future-workspace assets. The verified live route is F1 -> EditorLM: Manage Project Folders, then native Rename/Delete Permanently in Documents. It records the management-only activation guard, 42 passing focused tests, preserved state, unchanged signup policy, the initial Documents setup artifacts retained without cleanup, and toolbar visibility not claimed verified.
+
+Chapter 11 (both editions) records the replacement cloud project list: a native top-right VS Code title-bar button, native Open/Rename/Delete dialogs, project-only workspace selection, preserved accidental Documents contents, retirement of the old opening adapter, and 98 passing focused tests plus exact cached-browser patch verification. Source implementation and owner-approved cloud deployment are complete; chapter 11 records live browser acceptance and its limits.
+
+Chapter 11 (both editions) also records the approved New Project action: exclusive child-folder creation under Documents, cancellation/name-collision protection, and reuse of the existing saved-setup opening route without another picker. Compilation and 30 focused checks passed; deployment and live prompt/cancellation acceptance are recorded in chapter 11.
+
+Chapter 11 also records the owner-requested native Explorer project tree replacing Quick Pick, the top-bar button before layout controls, New Project in both header and context menu, no click-instruction text, and persistent project-header actions. Chapter 5 describes the current narrow project-management UI.
+
+Chapter 5 and chapter 11 also document locale-aware direction for native source-processing hover details: Hebrew is right-aligned/RTL, English is left-aligned/LTR, with source filenames preserved and unrelated hovers unchanged.

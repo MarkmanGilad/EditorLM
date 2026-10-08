@@ -84,7 +84,7 @@ for (const platform of ["win32", "darwin"]) {
 }
 
 test("unsupported platforms cannot activate Copilot", async () => {
-  const result = await activation("linux", "ready");
+  const result = await activation("freebsd", "ready");
   assert.equal(result.failure?.code, "copilot_unavailable");
   assert.equal(result.registrations, 0);
 });

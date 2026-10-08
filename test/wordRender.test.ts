@@ -9,6 +9,12 @@ import { initializeProject } from "../src/project/projectInitializer.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 
+test("Linux Word delivery uses the existing isolated renderer and preserves Windows behavior", async () => {
+  const result = await promisify(execFile)("python", ["-B", "test/word_linux_render_test.py"]);
+  assert.match(result.stderr, /Ran 5 tests/);
+  assert.match(result.stderr, /OK/);
+});
+
 test("Word lifecycle regressions cover review, timeout and recovery ownership, output metadata and localized styles", async () => {
   const result = await promisify(execFile)("python", ["-B", "test/word_view_lifecycle_test.py"]);
   assert.match(result.stderr, /Ran 8 tests/);
@@ -85,13 +91,15 @@ assert template.read_bytes()==template_bytes
 test("Word review reports export failures without claiming verification", async () => {
   const script = String.raw`
 import importlib.util, pathlib, sys, tempfile
+from unittest.mock import patch
 sys.path.insert(0, str(pathlib.Path('resources/project-shell/tools').resolve()))
 spec=importlib.util.spec_from_file_location('word_tool','resources/project-shell/tools/finalize-word.py')
 tool=importlib.util.module_from_spec(spec); spec.loader.exec_module(tool)
 with tempfile.TemporaryDirectory() as tmp:
  root=pathlib.Path(tmp); source=root/'test.docx'; source.write_bytes(b'unchanged')
  tool.export_word_pdf=lambda *_: 'word_pdf_export_failed'
- result=tool.render_for_review(root,source)
+ with patch.object(sys, 'platform', 'win32'):
+  result=tool.render_for_review(root,source)
  assert result['reason']=='word_pdf_export_failed' and result['visualVerified'] is False
  assert result['status']=='unavailable' and source.read_bytes()==b'unchanged'
 `;

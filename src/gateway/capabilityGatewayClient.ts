@@ -53,7 +53,8 @@ export class CapabilityGatewayClient {
   }
 
   async catalog(): Promise<CapabilityRelease[]> {
-    const payload = await this.json("/v1/capabilities/catalog");
+    const suffix = this.options.target.os === "linux" ? `?os=linux&arch=${this.options.target.arch}` : "";
+    const payload = await this.json(`/v1/capabilities/catalog${suffix}`);
     requireContract(Array.isArray(payload.entries) && payload.entries.length <= 1000);
     const releases = payload.entries.map(entry => this.release(entry));
     requireContract(new Set(releases.map(item => `${item.id}@${item.version}`)).size === releases.length);

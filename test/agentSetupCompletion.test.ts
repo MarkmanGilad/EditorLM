@@ -7,7 +7,7 @@ import { initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSett
 import { createSetupResume, type SetupResumeResult } from "../src/integrations/setupResume.js";
 import { createOncePerOperation, followSetupInBackground, type FollowedState } from "../src/integrations/setupFollower.js";
 import { agentPanelCommands, openAgentPanels, hideUnselectedCopilotChat, syncCopilotChatVisibility } from "../src/integrations/agentPanels.js";
-import { waitForExtensionRegistration } from "../src/integrations/extensionRegistration.js";
+import { waitForExtensionRegistration, ensureExtensionRegistration } from "../src/integrations/extensionRegistration.js";
 import { capabilityMessage } from "../src/ui/capabilityMessages.js";
 
 function registry(initial: string[] = []) {
@@ -264,4 +264,20 @@ test("Chat layout is applied once per saved selection and reapplied only after a
   assert.equal(await apply(["codex", "github-copilot"]), false);
   assert.equal(await apply(["codex", "claude-code"]), true);
   assert.deepEqual(calls, commands);
+});
+
+
+test("cloud preinstalled registration never downloads an absent agent", async () => {
+  const image = registry(["openai.chatgpt"]), commands: string[] = [];
+  const install = async (id: string) => { commands.push(id); image.install(id); };
+  assert.equal(await ensureExtensionRegistration("openai.chatgpt", image.view, install, 10), true);
+  assert.deepEqual(commands, []);
+  assert.equal(await ensureExtensionRegistration("anthropic.claude-code", image.view, undefined, 10), false);
+  assert.deepEqual(commands, []);
+  const pending = ensureExtensionRegistration("anthropic.claude-code", image.view, undefined, 100);
+  image.install("anthropic.claude-code");
+  assert.equal(await pending, true);
+  assert.deepEqual(commands, []);
+  assert.equal(await ensureExtensionRegistration("desktop.extension", image.view, install, 10), true);
+  assert.deepEqual(commands, ["desktop.extension"]);
 });

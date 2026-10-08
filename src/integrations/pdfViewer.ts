@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { createPdfPrintServer } from "./pdfBrowserPrint";
 
 export const editorLmPdfViewType = "editorlm.pdfView";
 
@@ -10,6 +11,7 @@ interface PdfViewerConfig {
   defaultZoomValue: string;
   sidebarViewOnLoad: number;
   initialPage?: number;
+  browserPrint: boolean;
 }
 
 interface PendingPageRequest {
@@ -120,8 +122,25 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
       localResourceRoots: [documentDirectory, viewerRoot],
     };
     panel.webview.html = this.getHtml(document.uri, panel.webview, initialPage);
-    panel.webview.onDidReceiveMessage((message: unknown) => {
+    let printing = false;
+    panel.webview.onDidReceiveMessage(async (message: unknown) => {
       if (!message || typeof message !== "object") return;
+      if ("printPdf" in message && message.printPdf === true && vscode.env.uiKind === vscode.UIKind.Web) {
+        if (printing) return;
+        printing = true;
+        let endpoint: Awaited<ReturnType<typeof createPdfPrintServer>> | undefined;
+        try {
+          const source = document.uri.with({ query: "", fragment: "" });
+          endpoint = await createPdfPrintServer(await vscode.workspace.fs.readFile(source), path.basename(source.fsPath));
+          const external = await vscode.env.asExternalUri(vscode.Uri.parse(endpoint.url));
+          if (!await vscode.env.openExternal(external)) throw new Error("The browser could not open the PDF.");
+          panel.onDidDispose(endpoint.dispose);
+        } catch (error) {
+          endpoint?.dispose();
+          void vscode.window.showErrorMessage(`Could not open PDF for printing: ${error instanceof Error ? error.message : String(error)}`);
+        } finally { printing = false; }
+        return;
+      }
       if ("pdfPageApplied" in message && Number.isInteger((message as { pdfPageApplied?: unknown }).pdfPageApplied)) {
         this.log(document.uri, Number((message as { pdfPageApplied: number }).pdfPageApplied), "applied by viewer");
         return;
@@ -155,6 +174,7 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
       defaultZoomValue: configuration.get("pdfDefaultZoomValue", "auto"),
       sidebarViewOnLoad: configuration.get("pdfSidebarViewOnLoad", 0),
       initialPage,
+      browserPrint: vscode.env.uiKind === vscode.UIKind.Web,
     };
     const encodedConfig = JSON.stringify(config)
       .replace(/&/g, "&amp;")

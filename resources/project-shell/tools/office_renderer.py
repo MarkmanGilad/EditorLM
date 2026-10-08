@@ -99,7 +99,7 @@ def run_office(exe, args, timeout, fail, prefix="office"):
     return result
 
 
-def check_package(archive, fail, depth=0, passive_word_links=False):
+def check_package(archive, fail, depth=0, passive_word_links=False, passive_word_template=False):
     """Only passive OOXML parts; chart workbooks are checked recursively."""
     if depth > 1:
         fail('office_active_content')
@@ -128,6 +128,9 @@ def check_package(archive, fail, depth=0, passive_word_links=False):
                 if rel.get('TargetMode', '').lower() == 'external' or re.match(r'^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|\\)', rel.get('Target', '')):
                     if (passive_word_links and lower.startswith('word/') and lower.endswith('.xml.rels')
                         and rel.get('Type') == 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink'):
+                        continue
+                    if (passive_word_template and lower == 'word/_rels/settings.xml.rels'
+                        and rel.get('Type') == 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate'):
                         continue
                     fail('office_external_reference')
 
@@ -354,7 +357,7 @@ def freeze_document_fields(root, source_part, fail, source_paths=None):
     return records
 
 
-def prepare_document_copy(data, fail):
+def prepare_document_copy(data, fail, detach_template=False):
     """Prepare a private current-content view without loading or updating fields.
 
     The resulting package must pass the unchanged strict package check. Field
@@ -364,7 +367,7 @@ def prepare_document_copy(data, fail):
     ns_w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
     ns_r = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        check_package(archive, fail, passive_word_links=True)
+        check_package(archive, fail, passive_word_links=True, passive_word_template=detach_template)
         if 'word/document.xml' not in archive.namelist(): fail('writer_invalid_document')
         files = {entry.filename: archive.read(entry) for entry in archive.infolist()}
         if any(n.startswith('/') or '\\' in n or '..' in n.split('/') for n in files): fail('writer_invalid_part_path')
@@ -402,14 +405,20 @@ def prepare_document_copy(data, fail):
             if any(not key for key in ids) or len(ids) != len(set(ids)): fail('writer_invalid_link_identity')
             for relation in external:
                 key = relation.get('Id'); occurrences = 0
+                attached = (detach_template and owner == 'word/settings.xml' and
+                    relation.get('Type') == ns_r + '/attachedTemplate')
                 for node in root.iter():
                     for attribute, value in list(node.attrib.items()):
                         if attribute.startswith('{' + ns_r + '}') and value == key:
+                            if attached and node.tag == '{' + ns_w + '}attachedTemplate' and attribute == '{' + ns_r + '}id':
+                                node.getparent().remove(node); occurrences += 1
+                                continue
                             if node.tag != '{' + ns_w + '}hyperlink' or attribute != '{' + ns_r + '}id':
                                 fail('writer_nonpassive_hyperlink_reference')
                             del node.attrib[attribute]; occurrences += 1
                 rels.remove(relation)
-                removed.append({'sourcePart': owner, 'relationshipId': key, 'occurrences': occurrences})
+                removed.append({'sourcePart': owner, 'relationshipId': key, 'occurrences': occurrences,
+                                **({'kind': 'attachedTemplate'} if attached else {})})
             files[owner] = XML.tostring(root, xml_declaration=True, encoding='UTF-8', standalone=True)
             files[name] = XML.tostring(rels, xml_declaration=True, encoding='UTF-8', standalone=True)
         output = io.BytesIO()
@@ -552,8 +561,9 @@ class DocumentRenderer:
     """Writer derivative only. Logical component mapping remains a separate review."""
     OPTIONS = {'ExportNotes': {'type': 'boolean', 'value': 'false'}}
 
-    def __init__(self, directory, fail):
+    def __init__(self, directory, fail, *, detach_template=False):
         self.directory, self.fail = Path(directory), fail
+        self.detach_template = detach_template
         self.exe = find_soffice()
         if not self.exe: fail('office_renderer_missing')
         with tempfile.TemporaryDirectory(prefix='writer-', dir=self.directory, ignore_cleanup_errors=True) as profile:
@@ -571,7 +581,7 @@ class DocumentRenderer:
         source, directory = Path(source), Path(directory)
         before = source.read_bytes()
         source_sha = hashlib.sha256(before).hexdigest()
-        prepared, link_policy = prepare_document_copy(before, self.fail)
+        prepared, link_policy = prepare_document_copy(before, self.fail, self.detach_template)
         renderer_environment = self.environment()
         fonts = document_font_environment()
         # Fresh private output prevents stale PDF reuse after converter failure.

@@ -56,7 +56,7 @@ for (const platform of ["win32", "darwin"]) test(`VS Code ${platform} adapter li
     { exports, process: processStub, require: (name: string) => { assert.ok(dependencies[name], name); return dependencies[name]; } });
   const configure = exports.configureCopilotImageTransport!;
   for (const change of [() => dirty = true, () => errors = true, () => workspace.isTrusted = false,
-    () => processStub.platform = "linux", () => setting = { globalValue: true }, () => setting = { globalValue: false }]) {
+    () => processStub.platform = "freebsd", () => setting = { globalValue: true }, () => setting = { globalValue: false }]) {
     change(); await configure(project, true); assert.equal(writes, 0);
     dirty = errors = false; workspace.isTrusted = true; processStub.platform = platform; setting = {};
   }

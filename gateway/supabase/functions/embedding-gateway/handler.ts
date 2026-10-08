@@ -24,6 +24,7 @@ export function createEmbeddingHandler(dependencies: Dependencies) {
     let attempt: RecordValue | undefined;
     let rpc: ((name: string, args: RecordValue) => Promise<unknown>) | undefined;
     let providerStarted = false;
+    let providerStatus: number | undefined;
     let incidentScope: RecordValue | undefined;
     try {
       const authorization = request.headers.get("Authorization");
@@ -89,6 +90,7 @@ export function createEmbeddingHandler(dependencies: Dependencies) {
         headers: { Authorization: `Bearer ${openAiKey}`, "Content-Type": "application/json", "X-Client-Request-Id": payload.requestId },
         body: JSON.stringify({ model: editorLmEmbeddingModel, input: payload.chunks, encoding_format: "float" }),
       });
+      providerStatus = providerResponse.status;
       if (!providerResponse.ok) {
         await providerResponse.body?.cancel();
         if ([400, 401, 403, 404, 413, 422, 429].includes(providerResponse.status)) {
@@ -126,7 +128,8 @@ export function createEmbeddingHandler(dependencies: Dependencies) {
       // Do not log arbitrary exceptions, URLs, provider bodies, user text or keys.
       const failure = error instanceof Failure ? error : new Failure(stage === "input_validation" ? "invalid_request" : "embedding_unavailable", stage === "input_validation" ? 400 : 503);
       log({ event: "embedding_gateway_failure", requestId, stage, code: failure.code });
-      return response({ error: failure.code }, failure.status);
+      const diagnostic = { stage, ...(providerStatus !== undefined ? { providerStatus } : {}) };
+      return response({ error: failure.code, diagnostic }, failure.status);
     } finally {
       if (incidentScope && rpc) {
         // Settlement/reconciliation has already committed. The host retains this

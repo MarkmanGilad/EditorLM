@@ -42,7 +42,7 @@ test("Help dispatches one command and the localized guide closes without other a
     assert.match(html, locale === "he" ? /צור את excluded, starter, examples ו־templates רק אם אתה צריך/ : /Create excluded, starter, examples and templates only if you need/);
     const close = { onclick: () => {} };
     runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
-      acquireVsCodeApi: () => api, document: { getElementById: () => close },
+      acquireVsCodeApi: () => api, document: { getElementById: () => close, querySelectorAll: () => [] },
     });
     close.onclick();
     assert.deepEqual(messages.map(m => m.command), ["help", "close"]);
@@ -117,4 +117,24 @@ test("dismissing settings closes only its tab and restores the sidebar without o
     vscode: { commands: { executeCommand: async (id: string) => { actions.push(id); } } },
   });
   assert.deepEqual(actions, ["close settings", "show sidebar"]);
+});
+
+
+test("guide opens only the requested native surface, never executes an arbitrary webview command", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async function handleEditorGuideCommand(");
+  const end = source.indexOf("async function refreshWelcomePanel(", start);
+  const actions: string[] = [];
+  const handler = runInNewContext(source.slice(start, end) + "; handleEditorGuideCommand", {
+    vscode: { commands: { executeCommand: async (name: string) => actions.push(name) }, window: { showInformationMessage: () => {} } },
+    agentPanels_js_1: { openAgentPanels: async (hosts: string[]) => { actions.push(...hosts); return hosts; } },
+    setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
+    node_os_1: { homedir: () => "fixture-home" },
+    process: { platform: "win32" },
+    agentHosts_js_1: { guideAgentHost: (action: unknown) => action === "guide-codex" ? "codex" : action === "guide-claude" ? "claude-code" : action === "guide-copilot" ? "github-copilot" : undefined },
+  });
+  assert.equal(await handler("workbench.action.terminal.new"), false);
+  assert.deepEqual(actions, []);
+  for (const command of ["guide-open-folder", "guide-editor-settings", "guide-codex", "guide-claude", "guide-copilot"]) assert.equal(await handler(command), true);
+  assert.deepEqual(actions, ["workbench.action.files.openFolder", "workbench.action.openSettings", "codex", "claude-code", "github-copilot"]);
 });

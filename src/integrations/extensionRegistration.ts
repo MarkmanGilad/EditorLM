@@ -30,3 +30,12 @@ export function waitForExtensionRegistration(extensionId: string, registry: Exte
     if (registry.present(extensionId)) finish(true);
   });
 }
+
+
+/** A missing preinstalled extension may need registration/reload, never a download. */
+export async function ensureExtensionRegistration(extensionId: string, registry: ExtensionRegistryView,
+  install?: (extensionId: string) => Promise<void>, timeoutMs = 30_000): Promise<boolean> {
+  if (registry.present(extensionId)) return true;
+  if (install) await install(extensionId);
+  return waitForExtensionRegistration(extensionId, registry, timeoutMs);
+}

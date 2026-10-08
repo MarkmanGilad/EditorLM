@@ -49,3 +49,24 @@ test("folder handoff recognizes EditorLM data without parsing or modifying it", 
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("cloud project selection stays inside Documents, including resolved ancestors", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-cloud-folders-"));
+  try {
+    const home = join(root, "home"), documents = join(home, "Documents"), project = join(documents, "Project"), outside = join(home, "Other");
+    await mkdir(project, { recursive: true });
+    await mkdir(outside);
+    await writeFile(join(project, "keep.txt"), "preserve");
+    assert.equal(await prepareSetupFolder(project, [], home, true, documents), project);
+    for (const value of [documents, join(project, "sources"), outside, join(documents, "..", "Other"), join(home, "Documents-other")]) {
+      await assert.rejects(prepareSetupFolder(value, [], home, true, documents), /protected/);
+    }
+    const link = join(documents, "outside-link");
+    await symlink(outside, link, process.platform === "win32" ? "junction" : "dir");
+    await mkdir(join(outside, "Existing"));
+    await assert.rejects(prepareSetupFolder(join(link, "Existing"), [], home, true, documents), /protected/);
+    assert.deepEqual(await readdir(project), ["keep.txt"]);
+    assert.equal(await prepareSetupFolder(outside, [], home, true), outside, "Desktop folder selection remains unrestricted by the cloud Documents boundary");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

@@ -11,7 +11,7 @@ export async function hasExistingEditorLmProject(root: string): Promise<boolean>
 }
 
 /** Validate a deliberate folder selection; never change existing contents. */
-export async function prepareSetupFolder(value: unknown, protectedPaths: string[], home: string, existingSelection = false): Promise<string> {
+export async function prepareSetupFolder(value: unknown, protectedPaths: string[], home: string, existingSelection = false, allowedRoot?: string, exclusiveCreation = false): Promise<string> {
   if (typeof value !== "string" || !value.trim() || value.length > 1024 || /[\x00-\x1f]/.test(value)) throw Error("project_folder_invalid");
   const target = path.resolve(value.trim());
   if (!path.isAbsolute(value.trim()) || /^[\\/]{2}/.test(value.trim())) throw Error("project_folder_invalid");
@@ -19,8 +19,15 @@ export async function prepareSetupFolder(value: unknown, protectedPaths: string[
     const relative = path.relative(base, candidate);
     return relative === "" || !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative);
   };
+  let allowed: string | undefined;
+  if (allowedRoot) {
+    if (!(await fs.lstat(allowedRoot)).isDirectory()) throw Error("project_folder_protected");
+    allowed = await fs.realpath(allowedRoot);
+    if (path.dirname(target) !== path.resolve(allowedRoot)) throw Error("project_folder_protected");
+  }
   const forbidden = (candidate: string) => candidate === path.parse(candidate).root
     || inside(candidate, path.resolve(home))
+    || Boolean(allowed && path.dirname(candidate) !== allowed)
     || protectedPaths.some(base => inside(path.resolve(base), candidate) || inside(candidate, path.resolve(base)));
   if (forbidden(target)) throw Error("project_folder_protected");
   let ancestor = target;
@@ -43,8 +50,18 @@ export async function prepareSetupFolder(value: unknown, protectedPaths: string[
     if (!(await fs.stat(target)).isDirectory()) throw Error("project_folder_invalid");
     return target;
   }
+  if (exclusiveCreation) {
+    // Atomic creation: never reuse even an empty existing folder.
+    await fs.mkdir(target);
+    return target;
+  }
   try { if ((await fs.readdir(target)).length) throw Error("project_folder_not_empty"); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   await fs.mkdir(target, { recursive: true });
   return target;
+}
+
+
+export function cloudDocumentsRoot(platform: string, browser: boolean, home: string): string | undefined {
+  return platform === "linux" && browser && home === "/srv/editorlm/user" ? path.join(home, "Documents") : undefined;
 }

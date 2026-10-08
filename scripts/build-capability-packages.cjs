@@ -4,8 +4,10 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { validateRelease, versionParts, compareVersions } = require("../out/src/capabilities/contracts.js");
 
-function buildPackages(repository, output, keyId, version, { includeMacos = false } = {}) {
+function buildPackages(repository, output, keyId, version, { includeMacos = false, linuxPreview = false } = {}) {
   if (typeof includeMacos !== "boolean") throw Error("includeMacos must be a boolean");
+  if (typeof linuxPreview !== "boolean") throw Error("linuxPreview must be a boolean");
+  if (includeMacos && linuxPreview) throw Error("Linux preview must be a separate release");
   versionParts(version);
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(keyId)) throw Error("Invalid signing key identifier");
   const target = path.resolve(output);
@@ -78,20 +80,28 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
     const bytes = fs.readFileSync(source);
     return { path: name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
   });
-  for (const release of releases) validateRelease(release);
+  const selectedReleases = linuxPreview ? releases.filter(release =>
+    ["editorlm.core", "provider.codex", "provider.claude-code"].includes(release.id)) : releases;
+  if (linuxPreview) for (const release of selectedReleases) {
+    // Only the x64 browser-host pilot is in scope. No desktop, medical, OCR
+    // or Copilot compatibility is inferred from a portable-looking package.
+    release.targets = [{ os: "linux", arch: "x64" }];
+    if (compareVersions(release.minimumClientVersion, "2.6.48") < 0) release.minimumClientVersion = "2.6.48";
+  }
+  for (const release of selectedReleases) validateRelease(release);
   fs.mkdirSync(target, { recursive: true });
-  for (const release of releases) {
+  for (const release of selectedReleases) {
     const directory = path.join(target, release.id, release.version);
     fs.mkdirSync(directory, { recursive: true });
     if (release === medical) for (const [name, source] of files) fs.copyFileSync(source, path.join(directory, name), fs.constants.COPYFILE_EXCL);
     fs.writeFileSync(path.join(directory, "release.json"), JSON.stringify(release, null, 2) + "\n", { flag: "wx" });
   }
-  return releases;
+  return selectedReleases;
 }
 module.exports = { buildPackages };
 if (require.main === module) {
   const [output, keyId, version, flag] = process.argv.slice(2);
-  if (!output || !keyId || !version || process.argv.length > 6 || (flag !== undefined && flag !== "--include-macos")) throw Error("Usage: node scripts/build-capability-packages.cjs NEW_OUTPUT KEY_ID VERSION [--include-macos]");
-  buildPackages(path.resolve(__dirname, ".."), output, keyId, version, { includeMacos: flag === "--include-macos" });
-  process.stdout.write("Unsigned core, provider and medical packages prepared; nothing published.\n");
+  if (!output || !keyId || !version || process.argv.length > 6 || (flag !== undefined && !["--include-macos", "--linux-preview"].includes(flag))) throw Error("Usage: node scripts/build-capability-packages.cjs NEW_OUTPUT KEY_ID VERSION [--include-macos|--linux-preview]");
+  buildPackages(path.resolve(__dirname, ".."), output, keyId, version, { includeMacos: flag === "--include-macos", linuxPreview: flag === "--linux-preview" });
+  process.stdout.write("Unsigned capability candidates prepared; nothing published.\n");
 }

@@ -301,7 +301,10 @@ export function renderManagedAsset(content: string, layoutVersion: ProjectLayout
         PRIVATE_PYTHON_COMMAND: '"$HOME/Library/Application Support/EditorLM/runtime/python-3.12.10/bin/python3"',
         PRIVATE_PYTHON_CODE_FENCE: "bash",
       }
-    : {
+    : process.platform === "linux" ? {
+        PRIVATE_PYTHON_COMMAND: '"${XDG_DATA_HOME:-$HOME/.local/share}/EditorLM/runtime/python-3.12.10/bin/python3"',
+        PRIVATE_PYTHON_CODE_FENCE: "bash",
+      } : {
         PRIVATE_PYTHON_COMMAND: '& "$env:LOCALAPPDATA\\EditorLM\\runtime\\python-3.12.10\\Scripts\\python.exe"',
         PRIVATE_PYTHON_CODE_FENCE: "powershell",
       };

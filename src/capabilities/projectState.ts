@@ -16,7 +16,7 @@ export const medicalCapabilityId = "medical.il-disability";
 export function validateProjectCapabilities(value: unknown): ProjectCapabilities {
   const state = value as ProjectCapabilities;
   requireContract(state?.schemaVersion === 1, "capability_project_schema_unsupported");
-  requireContract(isAgentHostList(state.hosts, { allowEmpty: state.pendingReload === true, duplicates: "reject", maxLength: agentHostIds.length }), "capability_provider_required");
+  requireContract(isAgentHostList(state.hosts, { allowEmpty: true, duplicates: "reject", maxLength: agentHostIds.length }), "capability_provider_required");
   requireContract(state.enabled && typeof state.enabled === "object" && !Array.isArray(state.enabled));
   for (const [id, release] of Object.entries(state.enabled)) {
     requireContract(isCapabilityId(id));

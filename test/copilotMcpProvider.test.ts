@@ -45,7 +45,7 @@ for (const platform of ["win32", "darwin"]) test(`native ${platform} provider re
   copy.command = "untrusted-command";
   await assert.rejects(provider.resolveMcpServerDefinition(copy), /capability_provider_not_enabled/);
   for (const change of [() => selected = false, () => consent = false, () => enabled = false, () => disabled = true,
-    () => workspace.isTrusted = false, () => processStub.platform = "linux"]) {
+    () => workspace.isTrusted = false, () => processStub.platform = "freebsd"]) {
     change();
     assert.equal((await provider.provideMcpServerDefinitions()).length, 0);
     await assert.rejects(provider.resolveMcpServerDefinition(definition), /capability_provider_not_enabled/);

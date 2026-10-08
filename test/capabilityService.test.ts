@@ -227,7 +227,7 @@ test("fresh-profile Copilot setup never rolls back other assistants, including a
   }
 });
 
-test("when neither provider installs, pending state is truthful and cannot finish or deselect the last choice", async () => {
+test("a failed selected provider stays pending until explicitly deselected; core-only can finish", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-no-provider-"));
   const project = join(root, "project");
   const service = new CapabilityService({ root: join(root, "cache"), project, scope: "none", keys: new Map(), tessdata: join(root, "data"), confirm: async () => true, confirmChange: async () => true,
@@ -241,7 +241,10 @@ test("when neither provider installs, pending state is truthful and cannot finis
     assert.equal(state.pendingReload, true);
     assert.deepEqual(await service.hostStatus(operation.operationId), [{ host: "claude-code", ready: false, pending: true }]);
     await assert.rejects(service.completeSetup(operation.operationId), /capability_not_ready/);
-    await assert.rejects(service.deselectPendingHost(operation.operationId, "claude-code"), /capability_ready_provider_required/);
+    await service.deselectPendingHost(operation.operationId, "claude-code");
+    assert.deepEqual(await service.hostStatus(operation.operationId), []);
+    await service.completeSetup(operation.operationId);
+    assert.deepEqual((await readProjectCapabilities(project)).hosts, []);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
@@ -437,7 +440,7 @@ test("already installed OCR language verifies signed local metadata and bytes wi
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("provider deactivation requires another ready host and never removes installed extensions", async () => {
+test("provider deactivation protects retained hosts and allows explicitly keeping no connected host", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-disable-host-"));
   let ready = false;
   let disabled = 0;
@@ -461,8 +464,9 @@ test("provider deactivation requires another ready host and never removes instal
     assert.equal(disabled, 1);
     assert.equal(confirmations, 1);
     const last = await service.dispatch({ action: "disable", ids: ["provider.codex"], idempotency_key: "last-host-key" }) as any;
-    assert.equal((await settle(service, last.operationId)).error, "capability_provider_required");
-    assert.equal(disabled, 1);
+    assert.equal((await settle(service, last.operationId)).state, "awaiting_host_reload");
+    assert.deepEqual((await readProjectCapabilities(project)).hosts, []);
+    assert.equal(disabled, 2);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 

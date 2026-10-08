@@ -5,3 +5,8 @@ gateway/supabase/functions/embedding-gateway/generated/** text eol=lf
 src/shared/writerEnvironmentProbe.ts text eol=lf
 resources/project-shell/AGENTS.md text eol=lf
 resources/project-shell/skills/stubs/source-processing/SKILL.md text eol=crlf
+
+# Byte-bound legal source and managed discovery envelopes must not drift on checkout.
+resources/Law/** -text
+resources/project-shell/skills/stubs/** text eol=lf
+resources/project-shell/skills/stubs/source-processing/SKILL.md text eol=crlf

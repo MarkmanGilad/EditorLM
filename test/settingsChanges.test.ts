@@ -128,14 +128,22 @@ test("replacement is configured before removal; pending, failed or unverified re
   }
 });
 
-test("settings cannot disable core or all hosts and agents cannot submit replacement snapshots", async () => {
+test("settings preserve core and block agent replacement snapshots while allowing no selected host", async () => {
   const f = await fixture();
   try {
-    await assert.rejects(f.apply([]), /capability_provider_required/);
     const result = await f.apply(["codex"], ["provider.codex"]);
     assert.equal(result.error, "capability_core_required");
     assert.deepEqual(f.actions, []);
     await assert.rejects(f.service.dispatch({ action: "install", ids: ["provider.codex"], replace: true }), /capability_request_invalid/);
+  } finally { await f.cleanup(); }
+});
+
+test("an explicitly confirmed core-only settings replacement keeps originals and disconnects all hosts", async () => {
+  const f = await fixture();
+  try {
+    const result = await f.apply([]);
+    assert.equal(result.error, undefined);
+    assert.deepEqual((await readProjectCapabilities(f.project)).hosts, []);
   } finally { await f.cleanup(); }
 });
 

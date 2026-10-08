@@ -19,14 +19,14 @@ test("current host list contracts retain their distinct empty, duplicate and len
       const unique = new Set(hosts).size === hosts.length;
       const bounded = hosts.length <= agentHostIds.length;
       const check = (valid: boolean, run: () => unknown) => valid ? assert.doesNotThrow(run) : assert.throws(run, /capability_provider_required/);
-      for (const pendingReload of [false, true]) check(known && unique && bounded && (hosts.length > 0 || pendingReload), () => validateProjectCapabilities({ schemaVersion: 1, hosts, pendingReload, enabled: {} }));
-      check(known && unique && bounded && hosts.length > 0, () => createPendingCapabilitySetup({ accountSubject: "fixture", locale: "en", ids: agentHostIds.map(host => agentHosts[host].providerId), hosts: hosts as any, conversation: "English", artifact: "English" }, 0));
+      for (const pendingReload of [false, true]) check(known && unique && bounded, () => validateProjectCapabilities({ schemaVersion: 1, hosts, pendingReload, enabled: {} }));
+      check(known && unique && bounded, () => createPendingCapabilitySetup({ accountSubject: "fixture", locale: "en", ids: agentHostIds.map(host => agentHosts[host].providerId), hosts: hosts as any, conversation: "English", artifact: "English" }, 0));
       // Exercise the public entry's validation and deduplication without installing packages.
       const service = Object.create(CapabilityService.prototype) as CapabilityService;
       let selected: unknown;
       Object.assign(service, { options: { project: root }, manager: { install: async (_ids: unknown, _key: unknown, setup: unknown) => { selected = setup; return {}; } } });
       const install = () => service.installSetup(agentHostIds.map(host => agentHosts[host].providerId), { hosts: hosts as any, settings: { conversation: "English", artifact: "English" } }, "fixture");
-      if (known && bounded && hosts.length > 0) { await install(); assert.deepEqual((selected as any).hosts, [...new Set(hosts)]); }
+      if (known && bounded) { await install(); assert.deepEqual((selected as any).hosts, [...new Set(hosts)]); }
       else await assert.rejects(install(), /capability_provider_required/);
       await writeFile(join(root, "installed.json"), JSON.stringify({ schemaVersion: 1, profiles: { ["a".repeat(64)]: { releases: [], pendingReload: true, pendingProviders: hosts } } }));
       if (known) assert.deepEqual((await readInstalledState(root)).profiles["a".repeat(64)].pendingProviders, hosts);

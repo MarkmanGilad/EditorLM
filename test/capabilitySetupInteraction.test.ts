@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../src/capabilities/setupDefaults.js";
+import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 import { readSetupProgress } from "../src/capabilities/setupProgress.js";
 import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
@@ -54,6 +55,19 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   return { html, inputs, elements, messages, repair, saved: () => stored, change: (id: string) => listeners.change({ target: elements.get(id) }),
     submit: () => listeners.submit({ preventDefault() {} }), receive: (data: unknown) => receive({ data }) };
 }
+
+test("no selected agents can continue and completion shows no connection warnings", () => {
+  const page = render({});
+  assert.deepEqual(page.inputs.map(input => input.checked), [false, false, false]);
+  assert.equal(page.elements.get("install")!.disabled, false);
+  page.submit();
+  assert.equal(page.messages.at(-1).action, "install");
+  assert.equal(page.messages.at(-1).hosts.length, 0);
+  page.receive({ state: "completed", hosts: [] });
+  assert.equal(page.elements.get("host-status")!.hidden, true);
+  assert.equal(page.elements.get("connection-help")!.hidden, true);
+  assert.equal(page.elements.get("failure-banner")!.hidden, true);
+});
 
 test("folder handoff shows review without submitting or accepting; Back preserves all choices", () => {
   for (const locale of ["en", "he"]) {
@@ -375,6 +389,11 @@ test("connection verification ignores draft checkboxes and pending-host deselect
   assert.equal(page.messages.at(-1).host, "claude-code");
   page.receive({ state: "failed", hosts: [{ host: "codex", ready: false }, { host: "claude-code", ready: false, pending: true }] });
   assert.equal((page.elements.get("host-status")!.children[1] as any).children.length, 0);
+  page.receive({ state: "failed", hosts: [{ host: "claude-code", ready: false, pending: true }] });
+  const lastPending = page.elements.get("host-status")!.children[0] as any;
+  lastPending.children[1].onclick();
+  assert.equal(page.messages.at(-1).action, "deselectHost");
+  assert.equal(page.messages.at(-1).host, "claude-code");
 });
 
 test("partial setup distinguishes ready assistants from Copilot onboarding and offers the native action", () => {
@@ -445,11 +464,11 @@ test("fresh setup loads its catalog while missing initialized or malformed state
     });
     assert.equal(catalogLoads, 1);
     assert.deepEqual(first.catalog, [provider]);
-    assert.deepEqual(first.defaults.ids, process.platform === "win32" ? ["provider.github-copilot"] : []);
+    assert.deepEqual(first.defaults.ids, []);
     assert.equal(first.defaults.maintenance, false);
     assert.match(first.defaults.revision, /^[a-f0-9]{64}$/);
     await assert.rejects(loadCapabilitySetupModel(root, "account-1", async () => []),
-      (error: any) => error.code === "capability_catalog_unavailable");
+      (error: any) => error.code === (process.platform === "linux" ? "capability_platform_unavailable" : "capability_catalog_unavailable"));
 
     await mkdir(join(root, ".editorlm"), { recursive: true });
     await writeFile(join(root, ".editorlm", "PROJECT_MAP.md"), "# Existing EditorLM project\n", "utf8");
@@ -511,5 +530,74 @@ test("settings-only setup loads choices without treating other damaged project r
     assert.equal(await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8"), settings);
     await writeFile(join(root, ".editorlm", "index.sqlite"), "Existing data");
     await assert.rejects(readCapabilitySetupDefaults(root, "account"), /capability_state_repair_required/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("first-run choices are sent for durable storage on edit, without installing or choosing a folder", () => {
+  const page = render({ preProject: true, revision: "owner-scope", ids: [] });
+  assert.ok(!page.messages.some(message => message.action === "saveDraft"));
+  for (const input of page.inputs) input.checked = true;
+  page.elements.get("interface")!.value = "Hebrew";
+  page.elements.get("conversation")!.value = "Hebrew";
+  page.elements.get("artifact")!.value = "French";
+  page.change("interface");
+  const saved = JSON.parse(JSON.stringify(page.messages.at(-1)));
+  assert.equal(saved.action, "saveDraft");
+  assert.equal(saved.locale, "he");
+  assert.deepEqual(saved.hosts, ["provider.codex", "provider.claude-code", "provider.github-copilot"]);
+  assert.ok(!page.messages.some(message => ["install", "chooseProject", "confirmSetup"].includes(message.action)));
+  const reopened = render({ preProject: true, revision: saved.revision, ids: saved.ids,
+    conversation: saved.conversation, artifact: saved.artifact }, undefined, saved.locale);
+  assert.deepEqual(reopened.inputs.map(input => input.checked), [true, true, true]);
+  assert.equal(reopened.elements.get("interface")!.value, "Hebrew");
+  assert.equal(reopened.elements.get("artifact")!.value, "French");
+  for (const input of reopened.inputs) input.checked = false;
+  reopened.change("artifact");
+  assert.equal(reopened.messages.at(-1).hosts.length, 0);
+});
+
+
+test("preinstalled cloud agents are described as setup rather than new installation", () => {
+  const page = render({ preinstalledAgents: true });
+  assert.match(page.html, /Apply setup/);
+  assert.ok(!page.html.includes("Ready to install?"));
+  page.receive({ state: "applying" });
+  assert.equal(page.elements.get("status")!.textContent, "Applying settings and connecting selected assistants…");
+  page.receive({ state: "completed", hosts: [] });
+  assert.equal(page.elements.get("status")!.textContent, "Setup complete. Local tools and MCP settings verified.");
+});
+
+
+test("cloud settings in an open folder save personal defaults before any apply action", () => {
+  const page = render({ preinstalledAgents: true, saveUserDefaults: true, userDefaultsRevision: "account-hash", revision: "project-hash" });
+  page.inputs[0].checked = true;
+  page.change("conversation");
+  const saved = page.messages.at(-1);
+  assert.equal(saved.action, "saveDraft");
+  assert.equal(saved.userDefaultsRevision, "account-hash");
+  assert.equal(saved.revision, "project-hash");
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.hosts)), ["provider.codex"]);
+  assert.ok(!page.messages.some(message => message.action === "install"));
+});
+
+
+test("catalog failures retain saved Hebrew choices and leave settings and host registration unchanged", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-saved-settings-failure-"));
+  try {
+    await writeProjectCapabilities(root, { schemaVersion: 1, hosts: ["codex", "claude-code", "github-copilot"], enabled: {}, pendingReload: false });
+    const settings = buildProjectSettingsMarkdown({ conversation: "Hebrew", artifact: "Hebrew", layoutVersion: 2 });
+    await writeFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), settings);
+    const capabilities = await readFile(join(root, ".editorlm", "state", "capabilities.json"), "utf8");
+    let known: Parameters<typeof capabilitySetupHtml>[3] | undefined;
+    await assert.rejects(loadCapabilitySetupModel(root, "owner", async () => { throw Error("catalog unavailable"); }, local => { known = local; }), /catalog unavailable/);
+    assert.equal(known?.conversation, "Hebrew"); assert.equal(known?.artifact, "Hebrew");
+    const page = render(known, undefined, "he", "catalog unavailable");
+    assert.equal(page.elements.get("conversation")!.value, "Hebrew");
+    assert.equal(page.elements.get("artifact")!.value, "Hebrew");
+    assert.equal(page.elements.get("install")!.disabled, true);
+    assert.deepEqual(page.inputs.map(input => input.checked), [true, true, true]);
+    assert.equal(await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8"), settings);
+    assert.equal(await readFile(join(root, ".editorlm", "state", "capabilities.json"), "utf8"), capabilities);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

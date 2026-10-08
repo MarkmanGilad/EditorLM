@@ -327,6 +327,9 @@ try {{
 def pandoc():
     candidates = [os.environ.get("EDITORLM_PANDOC"), shutil.which("pandoc")]
     candidates += [str(Path.home() / "AppData" / "Local" / "EditorLM" / "runtime" / f"pandoc-{PANDOC_VERSION}" / "pandoc.exe")]
+    if sys.platform == "linux":
+        candidates.append(str(Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") /
+                              "EditorLM/runtime" / f"pandoc-{PANDOC_VERSION}" / "bin/pandoc"))
     executable = next((candidate for candidate in candidates if candidate and Path(candidate).is_file()), None)
     if not executable:
         raise RuntimeError("Microsoft Word is unavailable and Pandoc is required for the DOCX fallback. Repair or update the EditorLM installation.")
@@ -338,7 +341,8 @@ def pandoc():
 
 def fallback(root, html, output, text, selected_template=None):
     template = selected_template or root / ".editorlm" / "templates" / "defaults" / "Hebrew-Template.docx"
-    command = [pandoc(), str(html), "--from=html", "--to=docx", "--output", str(output)]
+    # HTML's browser-tab title is not an extra visible document heading.
+    command = [pandoc(), str(html), "--from=html", "--to=docx", "--metadata=title:", "--output", str(output)]
     if selected_template is not None or artifact_is_hebrew(root) or contains_hebrew(text):
         if not template.is_file(): raise RuntimeError("The managed Hebrew DOCX template is missing.")
         command += ["--reference-doc", str(template)]
@@ -509,11 +513,28 @@ def render_for_review(root, source):
     directory = Path(tempfile.mkdtemp(prefix=digest[:12] + "-", dir=base))
     pdf = directory / "document.pdf"
     result = {"status": "unavailable", "sourceSha256": digest, "visualVerified": False}
-    error = export_word_pdf(source, pdf)
-    if error:
-        result["reason"] = error
-        return result
-    result["renderer"] = "Microsoft Word"
+    if sys.platform == "linux":
+        # Reuse the source renderer's isolated profile, process timeout and
+        # passive private-copy rules. Never rewrite the generated DOCX.
+        from office_renderer import DocumentRenderer
+        class RenderUnavailable(RuntimeError):
+            pass
+        def fail(reason):
+            raise RenderUnavailable(reason)
+        try:
+            derivative = DocumentRenderer(directory, fail, detach_template=True).render(source, directory)
+        except RenderUnavailable as error:
+            result["reason"] = str(error)
+            return result
+        pdf = Path(derivative["path"])
+        result.update(renderer=derivative["renderer"], rendererVersion=derivative["rendererVersion"],
+                      revisionPolicy=derivative["revisionPolicy"], linkPolicy=derivative["linkPolicy"])
+    else:
+        error = export_word_pdf(source, pdf)
+        if error:
+            result["reason"] = error
+            return result
+        result["renderer"] = "Microsoft Word"
     result["pdfPath"] = pdf.relative_to(root).as_posix()
     try:
         import pypdfium2 as pdfium
@@ -592,7 +613,7 @@ def main():
     parser.add_argument("--render-only", action="store_true", help="Render an existing work DOCX without modifying it.")
     args = parser.parse_args(); root = Path(args.project_root).resolve()
     if args.open_in is None:
-        args.open_in = "none" if args.render_only or args.prepare_template else "word"
+        args.open_in = "none" if args.render_only or args.prepare_template or sys.platform == "linux" else "word"
     if args.prepare_template:
         if args.render_only or args.force_fallback or args.template or not args.output:
             raise ValueError("prepare-template requires source template and output only; it cannot be combined with render-only or fallback.")

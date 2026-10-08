@@ -726,7 +726,7 @@ export class ManagedToolService {
 
   async finalizeWord(source: string, output?: string, template?: string, openIn?: unknown, renderOnly: unknown = false, prepareTemplate: unknown = false): Promise<unknown> {
     await assertProjectMigrationReady(this.projectRoot);
-    openIn = openIn === undefined ? (renderOnly || prepareTemplate ? "none" : "word") : openIn;
+    openIn = openIn === undefined ? (renderOnly || prepareTemplate || process.platform === "linux" ? "none" : "word") : openIn;
     if (openIn !== "word" && openIn !== "none") {
       throw new ManagedToolError("invalid_open_in", "open_in must be word or none.");
     }
@@ -1131,6 +1131,7 @@ function privatePythonPath(): string {
     return path.join(localAppData, "EditorLM", "runtime", `python-${pythonVersion}`, "Scripts", "python.exe");
   }
   if (process.platform === "darwin") return path.join(process.env.HOME ?? "", "Library", "Application Support", "EditorLM", "runtime", `python-${pythonVersion}`, "bin", "python3");
+  if (process.platform === "linux") return path.join(process.env.XDG_DATA_HOME || path.join(process.env.HOME ?? "", ".local", "share"), "EditorLM", "runtime", `python-${pythonVersion}`, "bin", "python3");
   throw new ManagedToolError("private_runtime_missing", "EditorLM managed tools are not available on this platform.");
 }
 
