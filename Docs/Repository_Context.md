@@ -6,6 +6,8 @@ Navigation index for repository documentation. The [Project Book](Project_Book/0
 
 ## Documentation lifecycle
 
+Interrupted activation recovery (2026-10-09): the [installer record](Implementation_Plans/Cloud_Release_Installer_Local_Implementation_HE.md) and [Azure record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) now cover current-generation rollback with durable health verification, concurrency protection and Linux fixtures. Live service barriers and controller integration remain unfinished.
+
 Completed update acknowledgement (2026-10-09): the [dedicated Azure record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) records retry-safe matching of independently verified completion receipts to guest journals, Linux fixture evidence and protection against carrying completion to a replacement VM. Live update activation and restore remain pending.
 
 Workspace sizing (2026-10-09): the owner approved 2 vCPUs / 8 GiB for the new environment, alongside Azure OCR under separate development. The [Azure execution record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) distinguishes the updated source default from unchanged live machines and pending OCR/performance acceptance; the [disposable-compute plan](Future_Plans/Disposable_Workspace_Compute_Plan_HE.md) records the superseding decision.
