@@ -15,6 +15,74 @@ class Updates:
     def __init__(self, control, *, clock=time.time):
         self.c, self.clock = control, clock
 
+    def enroll(self, uid, *, lifetime=86400):
+        """Operator-only enrollment/rotation; provision the result to guest root.
+
+        No HTTP route calls this method. The shared image and user account never
+        contain this credential, and only a verifier is persisted here.
+        """
+        if type(lifetime) is not int or not 60 <= lifetime <= 7 * 86400:
+            raise Fault('maintenance_lifetime_invalid')
+        with self.c.lock:
+            r = self.c.read(uid)
+            if (not r or not self.c.rebuild.eligible(r) or not r.get('bootstrapped')
+                    or r.get('lifecycle') != 'active'
+                    or uid not in self.c.configuration.get('updateTestUsers', [])):
+                raise Fault('maintenance_enrollment_unavailable', 409)
+            self.c.verified_workspace(r)
+            vm = self.c.azure.owned_vm(r)
+            if self.c.azure.power(r) != 'running' or not vm['properties'].get('vmId'):
+                raise Fault('maintenance_enrollment_unavailable', 409)
+            token = secrets.token_urlsafe(32)
+            r['maintenanceIdentity'] = {'purpose': 'release-maintenance', 'generation': r['generation'],
+                'userId': r['userId'], 'workspaceId': r['workspaceId'], 'vmId': vm['properties']['vmId'],
+                'tokenHash': hashlib.sha256(token.encode()).hexdigest(), 'expiresAt': self.clock() + lifetime}
+            self.c.save(r)
+            return token
+
+    def revoke(self, uid):
+        """Operator revocation also invalidates action tickets without unblocking work."""
+        with self.c.lock:
+            r = self.c.read(uid)
+            if not r or not self.c.rebuild.eligible(r):
+                raise Fault('maintenance_enrollment_unavailable', 409)
+            r.pop('maintenanceIdentity', None)
+            if (r.get('operation') or {}).get('kind') == 'update':
+                r['operation'].pop('tokenHash', None)
+                r['operation']['expiresAt'] = 0
+            self.c.save(r)
+
+    def machine(self, token):
+        """Caller holds the admission lock; this credential grants no user/Compute API."""
+        if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
+            raise Fault('maintenance_identity_invalid', 403)
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        records = [r for r in self.c.records() if (r.get('maintenanceIdentity') or {}).get('tokenHash') == digest]
+        if len(records) != 1:
+            raise Fault('maintenance_identity_invalid', 403)
+        r = records[0]; identity = r['maintenanceIdentity']
+        if (not self.c.rebuild.eligible(r) or r['userId'] not in self.c.configuration.get('updateTestUsers', [])
+                or not r.get('bootstrapped') or r.get('lifecycle') != 'active'
+                or identity.get('purpose') != 'release-maintenance' or identity['expiresAt'] <= self.clock()
+                or any(identity.get(k) != r.get(k) for k in ('generation', 'userId', 'workspaceId'))):
+            raise Fault('maintenance_identity_invalid', 403)
+        vm = self.c.azure.owned_vm(r)
+        if vm['properties'].get('vmId') != identity['vmId'] or self.c.azure.power(r) != 'running':
+            raise Fault('maintenance_identity_invalid', 403)
+        return r
+
+    def renew(self, record, ticket):
+        """Renew only a known action ticket through an already authenticated machine."""
+        op = record.get('operation') or {}
+        if (op.get('kind') != 'update' or op.get('generation') != record['generation']
+                or op.get('vmId') != record['maintenanceIdentity']['vmId']
+                or not isinstance(ticket, str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket)
+                or hashlib.sha256(ticket.encode()).hexdigest() != op.get('tokenHash')):
+            raise Fault('update_ticket_invalid', 403)
+        op['expiresAt'] = self.clock() + 3600
+        self.c.save(record)
+        return ticket
+
     @staticmethod
     def blocks_editor(record):
         """Normal download/preparation must not interrupt a valid older release.
@@ -40,7 +108,9 @@ class Updates:
         if len(records) != 1:
             raise Fault('update_ticket_invalid', 403)
         r = records[0]; op = r['operation']
-        if (op.get('kind') != 'update' or op['generation'] != r['generation']
+        if (not self.c.rebuild.eligible(r) or r['userId'] not in self.c.configuration.get('updateTestUsers', [])
+                or not r.get('bootstrapped') or r.get('lifecycle') != 'active'
+                or op.get('kind') != 'update' or op['generation'] != r['generation']
                 or op['expiresAt'] <= self.clock()):
             raise Fault('update_ticket_invalid', 403)
         vm = self.c.azure.owned_vm(r)

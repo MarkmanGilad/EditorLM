@@ -52,11 +52,14 @@ server {
 '''
         result=dedicated_test_configuration(source)
         self.assertEqual(result[result.index('\nserver {', result.index('test-cloud')):], source[source.index('\nserver {', source.index('test-cloud')):])
-        self.assertEqual(result.count('proxy_pass http://127.0.0.1:3901;'),6)
+        self.assertEqual(result.count('proxy_pass http://127.0.0.1:3901;'),7)
         self.assertEqual(result.count('proxy_pass http://127.0.0.1:3000;'),2)
         self.assertNotIn('proxy_set_header Origin',result)
         self.assertEqual(dedicated_test_configuration(result),result)
         start=result.index('    location = /api/editorlm/workspace/update-delivery {')
+        end=result.index('\n    }\n',start)+len('\n    }\n')
+        self.assertEqual(dedicated_test_configuration(result[:start]+result[end:]),result)
+        start=result.index('    location = /api/editorlm/workspace/update-check {')
         end=result.index('\n    }\n',start)+len('\n    }\n')
         self.assertEqual(dedicated_test_configuration(result[:start]+result[end:]),result)
         with self.assertRaises(ValueError):

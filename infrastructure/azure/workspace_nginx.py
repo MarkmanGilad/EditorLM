@@ -54,10 +54,11 @@ def dedicated_test_configuration(original):
     if '# editorlm-dedicated-test-api' in original:
         if '    server_name test-cloud.editorlm.com;' not in original:
             raise ValueError('test_api_configuration_conflict')
-        if '    location = /api/editorlm/workspace/update-delivery {' not in original:
-            start = original.index('    location = /api/editorlm/workspace/update-report {')
-            end = original.index('\n    }\n', start) + len('\n    }\n')
-            return original[:end] + original[start:end].replace('/update-report', '/update-delivery') + original[end:]
+        for endpoint, predecessor in [('update-delivery', 'update-report'), ('update-check', 'update-delivery')]:
+            if '    location = /api/editorlm/workspace/' + endpoint + ' {' not in original:
+                start = original.index('    location = /api/editorlm/workspace/' + predecessor + ' {')
+                end = original.index('\n    }\n', start) + len('\n    }\n')
+                original = original[:end] + original[start:end].replace('/' + predecessor, '/' + endpoint) + original[end:]
         return original
     host = '    server_name test-cloud.editorlm.com;'
     ssl = original.index('listen 443 ssl;')
@@ -75,6 +76,7 @@ def dedicated_test_configuration(original):
                            ('= /api/editorlm/workspace/idle-ready', 35),
                            ('= /api/editorlm/workspace/update-report', 35),
                            ('= /api/editorlm/workspace/update-delivery', 35),
+                           ('= /api/editorlm/workspace/update-check', 35),
                            ('^~ /api/editorlm/transfers/', 35)]:
         routes.append('''    location __MATCH__ {
         limit_req zone=editorlm_test_api burst=40 nodelay;

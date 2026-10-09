@@ -93,6 +93,53 @@ class ReleaseBroker:
             self.c.save(r)
             return ticket
 
+    def poll(self, identity, body):
+        """Machine-authenticated check/renewal; the caller cannot select a release."""
+        if not isinstance(body, dict) or set(body) not in (set(), {'ticket'}):
+            raise Fault('request_invalid', 400)
+        with self.c.lock:
+            r = self.c.updates.machine(identity)
+            op = r.get('operation')
+            if op:
+                if (op.get('kind') != 'update' or op.get('generation') != r['generation']
+                        or op.get('vmId') != r['maintenanceIdentity']['vmId']):
+                    raise Fault('workspace_operation_pending', 409)
+                if op.get('phase') in {'complete', 'rolled_back', 'failed', 'deferred'}:
+                    return {'schemaVersion': 1, 'status': 'verification_pending', 'phase': op['phase']}
+                if op.get('phase') not in {'issued', 'downloading', 'prepared', 'applying'}:
+                    raise Fault('workspace_operation_pending', 409)
+                if 'ticket' in body:
+                    ticket = self.c.updates.renew(r, body['ticket'])
+                elif op['phase'] == 'issued' and op.get('reportNumber') == 0:
+                    # Recover a lost initial response only before any guest work
+                    # was acknowledged. Invalidate the unreceived action token.
+                    ticket = secrets.token_urlsafe(32)
+                    op.update(tokenHash=hashlib.sha256(ticket.encode()).hexdigest(),
+                              expiresAt=self.c.updates.clock() + 3600)
+                    self.c.save(r)
+                else:
+                    return {'schemaVersion': 1, 'status': 'recovery_required'}
+            else:
+                if body:
+                    raise Fault('update_ticket_invalid', 403)
+                pointer = parse(self.storage.read('channels/sandbox.json'))
+                manifest, trust, _, _ = self.checked(pointer, r.get('releaseTrust'))
+                last = r.get('lastUpdate') or {}
+                if (last.get('phase') == 'complete' and last.get('independentlyVerifiedAt') is not None
+                        and last.get('generation') == r['generation']
+                        and last.get('manifestSha256') == trust['manifestSha256']):
+                    return {'schemaVersion': 1, 'status': 'current', 'releaseId': manifest['releaseId']}
+                # The same lock protects assignment and subsequent renewal.
+                ticket = self.c.updates.issue(r['userId'], manifest['releaseId'],
+                                             trust['manifestSha256'], manifest['sequence'])
+                r = self.c.read(r['userId']); op = r['operation']
+                op.update(releasePointer=pointer, releaseTrust=trust)
+                self.c.save(r)
+            return {'schemaVersion': 1, 'status': 'assigned', 'ticket': ticket, 'phase': op['phase'],
+                    'generation': op['generation'], 'releaseId': op['releaseId'],
+                    'manifestSha256': op['manifestSha256'], 'reportNumber': op['reportNumber'],
+                    'expiresAt': op['expiresAt']}
+
     def delivery(self, ticket):
         with self.c.lock:
             r = self.c.updates.authorize(ticket); op = r['operation']

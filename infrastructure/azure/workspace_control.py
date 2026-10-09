@@ -710,7 +710,7 @@ class Handler(BaseHTTPRequestHandler):
         self.began = time.monotonic()
         try:
             transfer = self.path.startswith('/api/editorlm/transfers/')
-            if (self.path not in {'/api/editorlm/workspace', '/api/editorlm/workspace/idle-ready', '/api/editorlm/workspace/update-report', '/api/editorlm/workspace/update-delivery'} and not transfer
+            if (self.path not in {'/api/editorlm/workspace', '/api/editorlm/workspace/idle-ready', '/api/editorlm/workspace/update-report', '/api/editorlm/workspace/update-delivery', '/api/editorlm/workspace/update-check'} and not transfer
                     or self.headers.get('Origin') is not None or self.headers.get('Transfer-Encoding') is not None):
                 raise Fault('request_not_allowed', 403)
             length = self.headers.get('Content-Length', '')
@@ -725,6 +725,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, self.server.control.transfer(self.path[len('/api/editorlm/transfers/'):], authorization[7:], body))
             elif self.path == '/api/editorlm/workspace/update-report':
                 self.reply(200, self.server.control.updates.report(authorization[7:], body))
+            elif self.path == '/api/editorlm/workspace/update-check':
+                if self.server.control.release_broker is None:
+                    raise Fault('update_delivery_unavailable', 503)
+                self.reply(200, self.server.control.release_broker.poll(authorization[7:], body))
             elif self.path == '/api/editorlm/workspace/update-delivery':
                 if body != {}:
                     raise Fault('request_invalid', 400)

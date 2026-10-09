@@ -34,6 +34,78 @@ class BrokerTests(unittest.TestCase):
 
     def tearDown(self):self.lease.tearDown();self.fixture.tearDown()
 
+    def test_machine_credential_is_scoped_and_only_verifier_is_saved(self):
+        identity = self.c.updates.enroll(USER)
+        record = self.c.read(USER)
+        self.assertNotIn(identity, json.dumps(record))
+        self.assertEqual(record['maintenanceIdentity']['tokenHash'], hashlib.sha256(identity.encode()).hexdigest())
+        assigned = self.broker.poll(identity, {})
+        self.assertEqual(assigned['releaseId'], self.pointer['releaseId'])
+        self.assertNotEqual(assigned['ticket'], identity)
+        self.assertNotIn(assigned['ticket'], json.dumps(self.c.read(USER)))
+        self.storage.read_link.assert_not_called()
+        with self.assertRaises(Fault): self.c.updates.authorize(identity)
+        with self.assertRaises(Fault): self.broker.poll(assigned['ticket'], {})
+        for body in [{'userId': OTHER}, {'releaseId': 'other'}, {'url': 'https://example.com'}, []]:
+            with self.assertRaises(Fault): self.broker.poll(identity, body)
+
+    def test_rotation_revocation_expiry_and_replaced_vm_reject_old_machine_identity(self):
+        old = self.c.updates.enroll(USER)
+        identity = self.c.updates.enroll(USER)
+        with self.assertRaises(Fault): self.broker.poll(old, {})
+        self.lease.vm['properties']['vmId'] = USER
+        with self.assertRaises(Fault): self.broker.poll(identity, {})
+        self.lease.vm['properties']['vmId'] = OTHER
+        r = self.c.read(USER); r['maintenanceIdentity']['expiresAt'] = 0; self.c.save(r)
+        with self.assertRaises(Fault): self.broker.poll(identity, {})
+        identity = self.c.updates.enroll(USER)
+        assigned = self.broker.poll(identity, {})
+        self.c.configuration['updateTestUsers'] = []
+        with self.assertRaises(Fault): self.c.updates.authorize(assigned['ticket'])
+        self.c.configuration['updateTestUsers'] = [USER]
+        self.c.updates.revoke(USER)
+        with self.assertRaises(Fault): self.broker.poll(identity, {})
+        with self.assertRaises(Fault): self.c.updates.authorize(assigned['ticket'])
+        self.assertIsNotNone(self.c.read(USER)['operation'])
+
+    def test_generation_owner_and_allowlist_changes_cancel_machine_authorization(self):
+        import copy
+        identity = self.c.updates.enroll(USER); original = self.c.read(USER)
+        for field, value in [('generation', 2), ('workspaceId', USER), ('lifecycle', 'archived'), ('bootstrapped', False)]:
+            r = copy.deepcopy(original); r[field] = value; self.c.save(r)
+            with self.assertRaises(Fault): self.broker.poll(identity, {})
+        self.c.save(original); self.c.configuration['updateTestUsers'] = []
+        with self.assertRaises(Fault): self.broker.poll(identity, {})
+        with self.assertRaises(Fault): self.c.updates.enroll(USER)
+
+    def test_lost_initial_reply_and_expired_known_ticket_renew_without_reassigning_release(self):
+        identity = self.c.updates.enroll(USER)
+        first = self.broker.poll(identity, {})
+        recovered = self.broker.poll(identity, {})
+        self.assertNotEqual(first['ticket'], recovered['ticket'])
+        with self.assertRaises(Fault): self.c.updates.authorize(first['ticket'])
+        self.c.updates.report(recovered['ticket'], {'reportNumber': 1, 'phase': 'downloading',
+                                                  'manifestSha256': self.pointer['manifestSha256']})
+        self.assertEqual(self.broker.poll(identity, {})['status'], 'recovery_required')
+        r = self.c.read(USER); r['operation']['expiresAt'] = 0; self.c.save(r)
+        self.objects['channels/sandbox.json'] = b'{"newer":"unassigned"}'
+        with self.assertRaises(Fault): self.broker.poll(identity, {'ticket': first['ticket']})
+        renewed = self.broker.poll(identity, {'ticket': recovered['ticket']})
+        self.assertEqual(renewed['ticket'], recovered['ticket'])
+        self.assertEqual(renewed['releaseId'], first['releaseId'])
+        self.assertEqual(renewed['reportNumber'], 1)
+        self.assertEqual(self.broker.delivery(renewed['ticket'])['releaseId'], first['releaseId'])
+
+    def test_reported_completion_cannot_make_poll_claim_current_before_inspection(self):
+        identity = self.c.updates.enroll(USER)
+        self.complete_report()
+        result = self.broker.poll(identity, {})
+        self.assertEqual(result, {'schemaVersion': 1, 'status': 'verification_pending', 'phase': 'complete'})
+        self.c.azure.command = Mock(side_effect=self.inspection_response)
+        self.broker.reconcile(USER)
+        self.assertEqual(self.broker.poll(identity, {})['status'], 'current')
+        self.assertIsNone(self.c.read(USER)['operation'])
+
     def test_ticket_delivers_only_its_signed_release_even_after_channel_changes(self):
         ticket=self.broker.issue(USER)
         self.objects['channels/sandbox.json']=b'{"newer":"pointer"}'
