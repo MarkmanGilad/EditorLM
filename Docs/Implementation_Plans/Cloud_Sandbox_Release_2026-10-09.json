@@ -1,0 +1,153 @@
+{
+  "releaseId": "cloud-sandbox-2026-10-09-candidate-1",
+  "productionAuthorized": false,
+  "artifacts": [
+    {
+      "id": "openai.chatgpt",
+      "version": "26.1007.21434",
+      "platform": "linux-x64",
+      "prerelease": false,
+      "source": "https://openai.gallerycdn.vsassets.io/extensions/openai/chatgpt/26.1007.21434/1791509106114/Microsoft.VisualStudio.Services.VSIXPackage",
+      "file": "openai.chatgpt-26.1007.21434-linux-x64.vsix",
+      "engine": "^1.96.2",
+      "sha256": "906e5732c4ef39360afca08342b819678b684214cebec09386fce223fd2f3656",
+      "bytes": 370051274
+    },
+    {
+      "id": "anthropic.claude-code",
+      "version": "2.1.295",
+      "platform": "linux-x64",
+      "prerelease": false,
+      "source": "https://anthropic.gallerycdn.vsassets.io/extensions/anthropic/claude-code/2.1.295/1791488990801/Microsoft.VisualStudio.Services.VSIXPackage",
+      "file": "anthropic.claude-code-2.1.295-linux-x64.vsix",
+      "engine": "^1.94.0",
+      "sha256": "401153bd718b4edabf20c8b58ec468ec769afbeedd23ae73ea39bb4f32fa4e21",
+      "bytes": 118524737
+    },
+    {
+      "id": "code-server",
+      "version": "4.141.0",
+      "source": "https://github.com/coder/code-server/releases/download/v4.141.0/code-server-4.141.0-linux-amd64.tar.gz",
+      "file": "code-server-4.141.0-linux-amd64.tar.gz",
+      "upstreamDigest": "sha256:65bcd20b524d03eb1b5adb7f360244599ef0e5b74089a46a982d32c074b97a29",
+      "expectedBytes": 239926515,
+      "sha256": "65bcd20b524d03eb1b5adb7f360244599ef0e5b74089a46a982d32c074b97a29",
+      "bytes": 239926515
+    }
+  ],
+  "status": "frozen-local-compatibility-passed-awaiting-signature",
+  "signed": false,
+  "target": {
+    "account": "markman.gilad@gmail.com",
+    "vm": "editorlm-ws-70d69bc0",
+    "accountBindingVerified": true,
+    "preflightWorkload": "idle",
+    "browserConnected": false
+  },
+  "installedBaseline": {
+    "codex": "26.1002.51308",
+    "claude": "2.1.292",
+    "codeServer": "4.140.0",
+    "vscode": "1.140.0",
+    "copilot": "0.68.0"
+  },
+  "candidateBase": {
+    "codeServer": "4.141.0",
+    "vscode": "1.141.0",
+    "copilot": "0.69.0",
+    "commit": "8b41915d25547e2edd553bab03ea4cbd621f98c5",
+    "delivery": "separately verified base-runtime upgrade; not an existing six-component installer profile"
+  },
+  "login": [
+    {
+      "version": "26.1007.21434",
+      "originalBundleSha256": "d5fc6ad0837000b743489685335482fa29b81735bef5aaf6f0443a7f10e6be31",
+      "installedBundleSha256": "a288fa4dfe845cf5a09c0cead7fd00bcb2a4f2dc0a06e03641744df39553d670",
+      "bytes": 19974,
+      "method": "native-device-code"
+    },
+    {
+      "version": "2.1.295",
+      "originalBundleSha256": "23f91879a93db01805307472aeb648ebd0b4b06ee625aa6cfe5dca724ae1c902",
+      "installedBundleSha256": "de27521a31c8ceb65d8869df24a0535c81d1a408be43eb98b157513bc027b4a4",
+      "bytes": 3491987,
+      "method": "native-manual-code"
+    }
+  ],
+  "helpers": {
+    "cloud-codex-login.cjs": {
+      "sha256": "6dd3bff2fa5a52da8534f4164ac6fbd614167dbfd31c241f27df4d44f5f904fb",
+      "bytes": 5989
+    },
+    "cloud-claude-login.cjs": {
+      "sha256": "689aa3cf5417d5b5e2e58b9e7e8c925b181869dfd2c7fd37d2228fc57c5f59d9",
+      "bytes": 2728
+    },
+    "prepare-browser-rtl.cjs": {
+      "sha256": "7d213f3406b7563c37d4fdac63d32e879501110eb5e07cfa0c57556035a6da34",
+      "bytes": 6119
+    },
+    "cloud-folder-picker.cjs": {
+      "sha256": "e261cb987a252b768e9c1ba4116614f0c6f0ac1aa044189748e81a30d2dc82a1",
+      "bytes": 12982
+    },
+    "cloud-documents-trust.cjs": {
+      "sha256": "a422242188f5c3216ebf183333b38f59dcefd02abe4ae6fb27af69f73a2c3b1c",
+      "bytes": 2787
+    },
+    "cloud-project-titlebar.cjs": {
+      "sha256": "b95d61984a6362b3ca6214be69b18e3d43ce3d9ebd242b06493d99fd924c69e9",
+      "bytes": 3362
+    },
+    "cloud-source-hover.cjs": {
+      "sha256": "0d285c52eba04f1aa93c1c6eac466c279780bfc4f7b627d254858082d360e48c",
+      "bytes": 979
+    },
+    "install-cloud-codex-update.py": {
+      "sha256": "f8c0789fc60cddb95fa58f0d9920944fd83cea192204823d95b358d132d37dee",
+      "bytes": 10075
+    }
+  },
+  "browser": {
+    "workbench.js": {
+      "originalSha256": "5adda0751dea27657788e05f4ddd2afdcd34f8cd08369c8c814e6fc8ebd1af3f",
+      "installedSha256": "f55e8b94c5f41076ff12c48c6e858a79c663fea4cdf9ad55437ddbd4a26f7098",
+      "bytes": 20182817
+    },
+    "workbench.html": {
+      "originalSha256": "2bc720cb830cac1b75193cf16cb42f5bc583cc6e5b8546b2e02b795d23ec10ab",
+      "installedSha256": "8326cf05b01ba214f5d8461450bb96d70327f14e9f193d93de7a7457dae4dadb",
+      "bytes": 4101
+    }
+  },
+  "acceptance": {
+    "localTestsPass": 28,
+    "oldRetiredCodexFixtureTestsSkipped": 4,
+    "realProviderSignIn": false,
+    "modelPicker": false,
+    "liveBrowserVisualVerification": false,
+    "cloudActivation": false,
+    "rollbackLive": false,
+    "languageAndSessionPreservationLive": false,
+    "localContractInstallerAndSignerTestsPass": 55,
+    "patchedNativeBundleSyntax": true,
+    "totalLocalPass": 83
+  },
+  "approvals": {
+    "compatibilityTrial": true,
+    "productionRollout": false,
+    "signerRoleCreated": false,
+    "unsignedDeploymentAllowed": false
+  },
+  "artifactRetention": {
+    "localFrozen": true,
+    "uploadedPrivateStorage": false
+  },
+  "operatorArchive": {
+    "file": "sandbox-operator-code-20261009.zip",
+    "sha256": "5c08abc29ee109dbdccbc0d2d15e22d0ff2e61d44d8c8610376e33c5bee25e5c",
+    "bytes": 17980
+  },
+  "schemaVersion": 1,
+  "manifestKind": "compatibility-evaluation-record-not-signed-release-envelope"
+}

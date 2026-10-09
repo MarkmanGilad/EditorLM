@@ -166,7 +166,7 @@ function patch(text) {
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 function prepare(appRoot) {
   const product = JSON.parse(fs.readFileSync(path.join(appRoot, 'product.json')));
-  if (product.commit !== 'ccc19adc2e8992e18b14dd25eb1e646f5b9ef7cf' || product.checksums) throw Error('Unknown browser distribution');
+  if (!['ccc19adc2e8992e18b14dd25eb1e646f5b9ef7cf','8b41915d25547e2edd553bab03ea4cbd621f98c5'].includes(product.commit) || product.checksums) throw Error('Unknown browser distribution');
   const receiptFile = path.join(appRoot, 'editorlm-cloud-rtl.json');
   const receipt = JSON.parse(fs.readFileSync(receiptFile));
   const folder = path.join(appRoot, 'out/vs/code/browser/workbench');

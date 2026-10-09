@@ -21,6 +21,12 @@ const releases = [
       ['children:[de,!p&&(0,$.jsx)($e,{setApiKeyValue:D,defaultApiKeyFromEnv:b,setIsApiKeySignInVisible:g}),!p&&(0,$.jsx)(Ze,{isVisible:_,onToggle:()=>{y(qe)},children:(0,$.jsx)(Xe,{handleChatGptDeviceCodeSignIn:L})})]', 'children:[de]'],
       replacements[2],
     ] },
+  { version: '26.1007.21434', relative: 'extensions/openai.chatgpt-26.1007.21434/webview/assets/login-route-1a1a70c2367b.js',
+    originalHash: 'd5fc6ad0837000b743489685335482fa29b81735bef5aaf6f0443a7f10e6be31', replacements: [
+      ['let W=U,G=', 'U=(0,$.jsx)(Je,{isPrimary:!0,handleChatGptSignIn:L,isChatGptSignInPending:p});let W=U,G='],
+      ['children:[W,!p&&(0,$.jsx)($e,{setApiKeyValue:C,defaultApiKeyFromEnv:b,setIsApiKeySignInVisible:g}),!p&&(0,$.jsx)(Ze,{isVisible:_,onToggle:()=>{v(qe)},children:(0,$.jsx)(Xe,{handleChatGptDeviceCodeSignIn:L})})]', 'children:[W]'],
+      replacements[2],
+    ] },
 ];
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 function strip(text) {
@@ -52,7 +58,11 @@ function prepare(root, asset) {
     const selected = fs.existsSync(registry) ? JSON.parse(fs.readFileSync(registry)).find(item => item.id.toLowerCase() === 'openai.chatgpt')?.version : releases[0].version;
     const release = releases.find(item => item.version === selected);
     if (!release) throw Error('Unknown registered cloud Codex version; no files changed');
-    asset = { ...release, publisher: 'openai', name: 'chatgpt', patch, method: 'native-device-code' };
+    const versionPatch = text => {
+      if (hash(strip(text)) !== release.originalHash) throw Error('Codex version and login bundle disagree; no files changed');
+      return patch(text);
+    };
+    asset = { ...release, publisher: 'openai', name: 'chatgpt', patch: versionPatch, method: 'native-device-code' };
   }
   const { version, relative, publisher, name, patch: assetPatch, method } = asset;
   root = fs.realpathSync(root);
