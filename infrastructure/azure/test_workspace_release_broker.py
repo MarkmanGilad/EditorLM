@@ -67,11 +67,12 @@ class BrokerTests(unittest.TestCase):
         ticket=self.broker.issue(USER);r=self.c.read(USER)
         self.c.verify.identity.return_value=(USER,EMAIL)
         self.c.executor.shutdown();self.c.executor=Mock()
-        self.assertFalse(self.c.ready(r));self.assertEqual(self.c.prepare(TOKEN)['status'],'pending')
+        self.assertEqual(self.c.prepare(TOKEN)['status'],'pending')
         self.c.executor.submit.assert_not_called()
         for n,phase in enumerate(['downloading','prepared','applying'],1):
             self.c.updates.report(ticket,{'reportNumber':n,'phase':phase,'manifestSha256':self.pointer['manifestSha256']})
         self.assertEqual(self.c.read(USER)['releaseTrust']['highestSequence'],1)
+        self.assertFalse(self.c.ready(self.c.read(USER)))
         with self.assertRaises(Fault):self.broker.delivery(ticket)
 
     def complete_report(self):

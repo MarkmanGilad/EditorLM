@@ -429,6 +429,12 @@ class Control:
             record['requestedAt'] = time.time()
             if record.get('operation'):
                 self.save(record)
+                # A download lease excludes provisioning/archive, but does not
+                # replace an already healthy editor with a preparation screen.
+                if (record.get('status') == 'ready' and record.get('bootstrapped') is True
+                        and record.get('lifecycle') == 'active' and self.ready(record)):
+                    return {'schemaVersion': 1, 'userId': user_id, 'status': 'ready',
+                            'bridgeKeyHash': record['bridgeKeyHash'], 'url': record['url']}
                 return {'schemaVersion': 1, 'userId': user_id, 'status': 'pending',
                         'bridgeKeyHash': record['bridgeKeyHash']}
             if record.get('lifecycle') == 'archiving':
@@ -542,10 +548,10 @@ class Control:
                 return True  # Preserve native auth for the earlier unmanaged test app.
             record = records[0]
             return (record.get('status') == 'ready' and record.get('lifecycle') == 'active'
-                    and record.get('bootstrapped') is True and not record.get('operation'))
+                    and record.get('bootstrapped') is True and not self.updates.blocks_editor(record))
 
     def ready(self, record):
-        if record.get('operation'):
+        if self.updates.blocks_editor(record):
             return False
         if record.get('lifecycle') in {'holding', 'stopping', 'sleeping', 'archiving', 'archived', 'restoring'}:
             return False

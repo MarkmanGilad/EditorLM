@@ -74,16 +74,58 @@ class UpdateLeaseTests(unittest.TestCase):
         with self.assertRaises(Fault): self.c.updates.reconcile(USER, verify_receipt=verify)
         self.assertIsNotNone(self.c.read(USER)['operation'])
 
-    def test_direct_editor_admission_stays_closed_through_unverified_update(self):
+    def test_background_download_keeps_editor_open_then_activation_fences_until_verified(self):
         host = 'editorlm--integration-workspace--office-test.test-workspaces.editorlm.com'
         r = self.c.read(USER); r.update(status='ready', url='https://' + host + '/'); self.c.save(r)
-        self.assertFalse(self.c.admit_editor(host))
-        for n, phase in enumerate(['downloading', 'prepared', 'applying', 'complete'], 1): self.report(n, phase)
+        self.assertTrue(self.c.admit_editor(host))
+        for n, phase in enumerate(['downloading', 'prepared'], 1):
+            self.report(n, phase)
+            self.assertTrue(self.c.admit_editor(host))
+        for n, phase in enumerate(['applying', 'complete'], 3):
+            self.report(n, phase)
+            self.assertFalse(self.c.admit_editor(host))
         self.assertFalse(self.c.admit_editor(host))
         with self.assertRaises(Fault): self.c.updates.reconcile(USER, verify_receipt=lambda r, o: False)
         self.assertFalse(self.c.admit_editor(host))
         self.c.updates.reconcile(USER, verify_receipt=lambda r, o: True)
         self.assertTrue(self.c.admit_editor(host))
+
+    def test_failed_download_preserves_editor_but_failed_activation_does_not_reopen_it(self):
+        host = 'editorlm--integration-workspace--office-test.test-workspaces.editorlm.com'
+        r = self.c.read(USER); r.update(status='ready', url='https://' + host + '/'); self.c.save(r)
+        self.report(1, 'failed')
+        self.assertTrue(self.c.admit_editor(host))
+        self.assertIsNotNone(self.c.read(USER)['operation'])
+        self.c.updates.reconcile(USER, verify_receipt=lambda r, o: True)
+        self.ticket = self.c.updates.issue(USER, 'sandbox-1', 'a'*64, 1)
+        for n, phase in enumerate(['downloading', 'prepared', 'applying', 'failed'], 1): self.report(n, phase)
+        self.assertTrue(self.c.read(USER)['operation']['activationStarted'])
+        self.assertFalse(self.c.admit_editor(host))
+
+    def test_unknown_or_wrong_generation_operation_cannot_use_background_exception(self):
+        host = 'editorlm--integration-workspace--office-test.test-workspaces.editorlm.com'
+        r = self.c.read(USER); r.update(status='ready', url='https://' + host + '/')
+        import copy
+        for changes in [{'activationStarted': None}, {'activationStarted': True},
+                        {'generation': 2}, {'kind': 'archive'}, {'phase': 'unknown'}]:
+            changed = copy.deepcopy(r); changed['operation'].update(changes); self.c.save(changed)
+            self.assertFalse(self.c.admit_editor(host))
+
+    def test_healthy_editor_login_during_download_never_provisions_and_stale_health_stays_pending(self):
+        from unittest.mock import Mock
+        from test_workspace_control import EMAIL, TOKEN
+        host = 'editorlm--integration-workspace--office-test.test-workspaces.editorlm.com'
+        r = self.c.read(USER); r.update(status='ready', url='https://' + host + '/'); self.c.save(r)
+        self.c.verify.identity.return_value = (USER, EMAIL)
+        self.c.executor.shutdown(); self.c.executor = Mock()
+        self.c.verified_workspace.return_value = {'latest_build': {'id': OTHER}}
+        self.c.coder.call.return_value = [{'agents': [{'status': 'connected',
+            'apps': [{'slug': 'editorlm', 'health': 'healthy'}]}]}]
+        self.assertEqual(self.c.prepare(TOKEN)['url'], r['url'])
+        self.c.coder.call.return_value = []
+        self.assertEqual(self.c.prepare(TOKEN)['status'], 'pending')
+        self.assertIsNotNone(self.c.read(USER)['operation'])
+        self.c.executor.submit.assert_not_called()
 
     def test_admission_is_read_only_for_ready_sleeping_archived_and_unmanaged_apps(self):
         host = 'editorlm--integration-workspace--office-test.test-workspaces.editorlm.com'

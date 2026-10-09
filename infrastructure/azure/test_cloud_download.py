@@ -27,7 +27,31 @@ class DownloadTests(unittest.TestCase):
         self.assertFalse(kwargs['allow_redirects']);r=Mock();r.status_code=200;r.headers={}
         r.iter_content.return_value=[self.objects[urlsplit(url).path]]
         ctx=Mock();ctx.__enter__=Mock(return_value=r);ctx.__exit__=Mock(return_value=False);return ctx
-    def download(self):return download_release(self.delivery,self.config,self.f.base/'downloads',generation=1,session=self.session)
+    def download(self, **options):
+        return download_release(self.delivery,self.config,self.f.root/'release-cache',generation=1,
+                                software_root=self.f.root,session=self.session,**options)
+
+    def test_full_disk_stops_before_metadata_and_wrong_cache_scope_is_rejected(self):
+        with self.assertRaisesRegex(ReleaseError,'disk_space_insufficient'):
+            self.download(free_space=lambda root:Mock(free=0))
+        self.session.get.assert_not_called()
+        with self.assertRaisesRegex(ReleaseError,'release_cache_scope_invalid'):
+            download_release(self.delivery,self.config,self.f.home/'downloads',generation=1,
+                             software_root=self.f.root,session=self.session)
+        self.session.get.assert_not_called()
+        self.assertFalse((self.f.home/'downloads').exists())
+
+    def test_artifact_space_reserved_before_download_and_rechecked_between_files(self):
+        ample=Mock(free=10**12);empty=Mock(free=0)
+        with self.assertRaisesRegex(ReleaseError,'disk_space_insufficient'):
+            self.download(free_space=Mock(side_effect=[ample,empty]))
+        self.assertEqual(self.session.get.call_count,2)
+        self.session.reset_mock()
+        with self.assertRaisesRegex(ReleaseError,'disk_space_insufficient'):
+            self.download(free_space=Mock(side_effect=[ample,ample,ample,empty]))
+        self.assertEqual(self.session.get.call_count,3)
+        self.assertEqual(len(list((self.f.root/'release-cache').glob('*.artifact'))),1)
+        self.assertFalse(list((self.f.root/'release-cache').glob('*.part')))
 
     def test_signed_manifest_above_old_two_megabyte_limit_downloads(self):
         self.f.manifest['components'][0]['files'] += [
@@ -54,7 +78,7 @@ class DownloadTests(unittest.TestCase):
         key=urlsplit(self.delivery['manifest']['url']).path;self.objects[key]+=b' '
         with self.assertRaisesRegex(ReleaseError,'release_download_hash_mismatch'):self.download()
         self.assertEqual(self.session.get.call_count,1)
-        self.assertFalse(list((self.f.base/'downloads').glob('*.part')))
+        self.assertFalse(list((self.f.root/'release-cache').glob('*.part')))
     def test_expiry_generation_and_artifact_assignment_mismatch(self):
         self.delivery['generation']=2
         with self.assertRaises(ReleaseError):self.download()

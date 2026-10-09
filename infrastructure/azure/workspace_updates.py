@@ -15,6 +15,22 @@ class Updates:
     def __init__(self, control, *, clock=time.time):
         self.c, self.clock = control, clock
 
+    @staticmethod
+    def blocks_editor(record):
+        """Normal download/preparation must not interrupt a valid older release.
+
+        Activation is durably recorded before permission to change software is
+        acknowledged. A later failure, rollback or lost report cannot undo it.
+        Unknown operations still fence access until independent reconciliation.
+        """
+        operation = record.get('operation')
+        if not operation:
+            return False
+        return not (operation.get('kind') == 'update'
+                    and operation.get('generation') == record.get('generation')
+                    and operation.get('activationStarted') is False
+                    and operation.get('phase') in {'issued', 'downloading', 'prepared', 'deferred', 'failed'})
+
     def authorize(self, ticket):
         """Caller holds the controller lock across authorization and its operation."""
         if not isinstance(ticket, str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket):
@@ -50,7 +66,7 @@ class Updates:
             r['operation'] = {'kind': 'update', 'generation': r['generation'], 'vmId': vm['properties']['vmId'],
                               'tokenHash': hashlib.sha256(ticket.encode()).hexdigest(), 'expiresAt': self.clock() + 3600,
                               'releaseId': release_id, 'manifestSha256': digest, 'sequence': sequence,
-                              'phase': 'issued', 'reportNumber': 0}
+                              'phase': 'issued', 'reportNumber': 0, 'activationStarted': False}
             self.c.save(r)
             return ticket
 
@@ -72,6 +88,7 @@ class Updates:
                 raise Fault('update_report_order_invalid', 409)
             op.update(reportNumber=body['reportNumber'], phase=body['phase'], lastReport=body)
             if body['phase'] == 'applying':
+                op['activationStarted'] = True
                 r.update(releaseSequence=op['sequence'], releaseSha256=op['manifestSha256'])
                 if 'releaseTrust' in op:
                     r['releaseTrust'] = op['releaseTrust']

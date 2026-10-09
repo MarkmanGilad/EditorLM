@@ -71,6 +71,11 @@ def idle(activity):
     require(free, 'activity_unknown_or_busy')
 
 
+def software_space(manifest):
+    """Reserve extraction/staging plus the existing installer safety margin."""
+    return sum(c['artifact']['unpackedBytes'] for c in manifest['components']) * 2 + 16 * 1024 * 1024
+
+
 def archive_files(component, path):
     """Read only signed, bounded members; never extract an untrusted archive to the root."""
     a = component['artifact'];path = plain(path)
@@ -302,7 +307,7 @@ def install_release(raw, keyring_raw, trust_anchor, artifacts, *, root, home, st
         plain(journal_path)
         state = json.loads(state_path.read_bytes()) if state_path.exists() else {}
         manifest, accepted = verify_release(raw, keyring_raw, trust_anchor, node, channel=channel, base=base, state=state)
-        required = sum(c['artifact']['unpackedBytes'] for c in manifest['components']) * 2 + 16 * 1024 * 1024
+        required = software_space(manifest)
         require(free_space(root).free >= required, 'disk_space_insufficient')
         prepared = {}
         for c in manifest['components']:

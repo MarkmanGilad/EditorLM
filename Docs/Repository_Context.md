@@ -6,6 +6,8 @@ Navigation index for repository documentation. The [Project Book](Project_Book/0
 
 ## Documentation lifecycle
 
+Background release preparation (2026-10-09): the [dedicated Azure record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) and [installer implementation](Implementation_Plans/Cloud_Release_Installer_Local_Implementation_HE.md) now document normal editor availability until activation, durable activation fencing and software-filesystem capacity checks before downloads. These are tested source changes, not an activated update service.
+
 New Azure verification (2026-10-09): the [dedicated environment record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) now records a real Run Command size failure and the verified compact full-inventory fingerprint transport. Independent installation checks retain full file coverage; live signed update/restore and the approval-dependent VSIX build remain pending.
 
 | Location | Purpose |

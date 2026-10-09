@@ -4,12 +4,13 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import time
 from urllib.parse import parse_qs,urlsplit
 
 import requests
 from cloud_release_contract import MAX_MANIFEST_ENVELOPE, fields,require,verify_release
-from cloud_release_installer import plain
+from cloud_release_installer import plain, software_space
 
 ORIGIN='steditorlmtestc05ec920.blob.core.windows.net'
 
@@ -46,7 +47,8 @@ def fetch_to(url,path,limit,sha,*,session,exact=None):
         temporary.unlink(missing_ok=True)
 
 
-def download_release(delivery,configuration,folder,*,generation,state=None,session=None,clock=time.time):
+def download_release(delivery,configuration,folder,*,generation,software_root,state=None,session=None,
+                     clock=time.time,free_space=shutil.disk_usage):
     """Configuration and watermark come from root-owned local state, never the delivery."""
     fields(delivery,['schemaVersion','releaseId','generation','manifestSha256','expiresAt','manifest','keyring','artifacts'])
     require(delivery['schemaVersion']==1 and type(delivery['schemaVersion']) is int
@@ -54,7 +56,14 @@ def download_release(delivery,configuration,folder,*,generation,state=None,sessi
             and type(delivery['generation']) is int
             and type(delivery['expiresAt']) in (int,float) and clock()<delivery['expiresAt']<=clock()+301,
             'release_delivery_invalid')
-    folder=plain(Path(folder));folder.mkdir(mode=0o700,parents=True,exist_ok=True)
+    root=plain(Path(software_root)).resolve(strict=True)
+    folder=plain(Path(folder)).resolve()
+    require(root.is_dir() and folder!=root and folder.is_relative_to(root),'release_cache_scope_invalid')
+    # Cache belongs to the software filesystem, never a personal project/disk.
+    require(free_space(root).free >= MAX_MANIFEST_ENVELOPE + 3*1024*1024 + 16*1024*1024,
+            'disk_space_insufficient')
+    folder.mkdir(mode=0o700,parents=True,exist_ok=True)
+    require(folder.stat().st_dev==root.stat().st_dev,'release_cache_scope_invalid')
     own=session is None
     if own:session=requests.Session();session.trust_env=False
     try:
@@ -72,7 +81,7 @@ def download_release(delivery,configuration,folder,*,generation,state=None,sessi
                 'release_assignment_mismatch')
         entries=delivery['artifacts']
         require(isinstance(entries,dict) and set(entries)=={c['id'] for c in manifest['components']},'release_artifacts_invalid')
-        paths={}
+        paths={};pending=[]
         for c in manifest['components']:
             a=c['artifact'];entry=entries[c['id']];fields(entry,['url','sha256','bytes'])
             require(entry['sha256']==a['sha256'] and entry['bytes']==a['bytes'] and type(entry['bytes']) is int,
@@ -83,8 +92,17 @@ def download_release(delivery,configuration,folder,*,generation,state=None,sessi
             valid=path.is_file() and path.stat().st_size==a['bytes']
             if valid:
                 with path.open('rb') as stream:valid=hashlib.file_digest(stream,'sha256').hexdigest()==a['sha256']
-            if not valid:fetch_to(url,path,a['bytes'],a['sha256'],session=session,exact=a['bytes'])
             paths[c['id']]=path
+            if not valid:pending.append((url,path,a))
+        # Existing cache/current/previous software already occupies real disk
+        # space. Add only missing archives, and retain space for safe activation.
+        remaining=sum(a['bytes'] for _,_,a in pending)
+        reserve=software_space(manifest)
+        require(free_space(root).free>=remaining+reserve,'disk_space_insufficient')
+        for url,path,a in pending:
+            require(free_space(root).free>=remaining+reserve,'disk_space_insufficient')
+            fetch_to(url,path,a['bytes'],a['sha256'],session=session,exact=a['bytes'])
+            remaining-=a['bytes']
         return metadata['manifest'],metadata['keyring'],paths,trust
     finally:
         if own:session.close()
