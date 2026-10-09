@@ -334,7 +334,13 @@ def build_review_queue(project_root, manifest, corrections):
             reasons = text_anomalies(text, quality, low)
             if page.get("provider") == "azure-document-intelligence":
                 layout = json.loads(existing_project_path(project_root, page["rawLayoutPath"]).read_text(encoding="utf-8"))
-                reasons = [r for r in reasons if r != "low-confidence-rate"] + layout["reviewReasons"]
+                # Apply the same strict 20%/70% gate to saved and fresh Azure layouts.
+                # A retained layout may carry the earlier over-sensitive reason.
+                confidence_review = "low-confidence-rate" in reasons
+                reasons = [r for r in reasons if r != "low-confidence-rate"] + [
+                    r for r in layout["reviewReasons"] if r != "azure-low-confidence"]
+                if confidence_review:
+                    reasons.append("azure-low-confidence")
             page["ocrQuality"] = quality
         reasons = list(dict.fromkeys(reasons))
         page["ocrReviewReasons"] = reasons

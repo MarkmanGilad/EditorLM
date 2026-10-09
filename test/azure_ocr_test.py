@@ -67,6 +67,26 @@ class AzureOcrTests(unittest.TestCase):
         p['lines'][0]['polygon'][0]=float('nan')
         with self.assertRaises(ValueError): reconstruct(p)
 
+    def test_confidence_gate_matches_strict_twenty_percent_below_seventy(self):
+        spec=importlib.util.spec_from_file_location('ocr_azure_threshold', ROOT/'resources/project-shell/tools/ocr-source.py')
+        ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(ocr)
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            (root/'raw.txt').write_text('Synthetic evidence',encoding='utf-8')
+            for low_count, confidence, expected in [(0,.69,False),(19,.69,False),(20,.69,False),(21,.69,True),(100,.7,False)]:
+                with self.subTest(low_count=low_count,confidence=confidence):
+                    p=page();p['words']=[dict(content=f'word{i}',confidence=confidence if i<low_count else .99) for i in range(100)]
+                    layout=reconstruct(p)
+                    self.assertEqual('azure-low-confidence' in layout['reviewReasons'],expected)
+                    self.assertEqual(len(layout['lowConfidenceRegions']),low_count if confidence<.7 else 0)
+                    # The queue must also correct an old cached, over-sensitive reason.
+                    layout['reviewReasons']=['azure-low-confidence']
+                    (root/'layout.json').write_text(json.dumps(layout),encoding='utf-8')
+                    record=dict(page=1,mode='ocr',provider='azure-document-intelligence',rawLayoutPath='layout.json',rawTextPath='raw.txt',imagePath='page.png')
+                    queue=ocr.build_review_queue(root,dict(pages=[record]),{})
+                    self.assertEqual(bool(queue),expected)
+                    self.assertEqual('azure-low-confidence' in record['ocrReviewReasons'],expected)
+
     def test_independent_prose_columns_are_not_interleaved(self):
         lines=[line('Heading',1,.2,6)]
         for n in range(3):

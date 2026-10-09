@@ -184,7 +184,7 @@ def reconstruct(page):
         confidence = finite(word.get('confidence', 0))
         if not 0 <= confidence <= 1: raise ValueError('azure_ocr_result_invalid')
         if confidence < .7: low.append(word)
-    if low: reasons.add('azure-low-confidence')
+    if len(low) * 5 > len(words): reasons.add('azure-low-confidence')
     return dict(schemaVersion=1, provider='azure-document-intelligence', reconstructionVersion=VERSION,
                 width=width, height=height, unit=page['unit'], angle=angle, rows=rows,
                 text='\n'.join(rendered), reviewReasons=sorted(reasons),
