@@ -23,12 +23,17 @@ def timestamp(value):
     return result.timestamp()
 
 
-def install_guard_script():
+def install_guard_script(*, control_origin='https://cloud.editorlm.com'):
+    from workspace_target import TARGETS
+    if control_origin not in {v.control_origin for v in TARGETS.values()}:
+        raise ValueError('workspace_target_invalid')
     folder = Path(__file__).parent
     parts = ['set -eu', 'umask 077', 'test "$(id -u)" = 0']
     for name, target in [('idle_guard.py', '/opt/editorlm/provision/idle_guard.py'),
                          ('idle-agent-status.cjs', '/opt/editorlm/provision/idle-agent-status.cjs')]:
         data = (folder / name).read_bytes()
+        if name == 'idle_guard.py':
+            data = data.replace(b'https://cloud.editorlm.com', control_origin.encode('ascii'))
         encoded, digest = base64.b64encode(data).decode(), hashlib.sha256(data).hexdigest()
         parts += ["test ! -L '" + target + "'", "printf '%s' '" + encoded + "' | base64 -d > '" + target + ".next'",
                   "test \"$(sha256sum '" + target + ".next' | cut -d' ' -f1)\" = '" + digest + "'",
@@ -44,12 +49,12 @@ def install_guard_script():
     return '\n'.join(parts) + '\n'
 
 
-def hold_script(ticket, expires):
+def hold_script(ticket, expires, *, control_origin='https://cloud.editorlm.com'):
     if not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket) or type(expires) not in (int, float):
         raise ValueError('idle_ticket_invalid')
     digest = hashlib.sha256(ticket.encode()).hexdigest()
     body = base64.b64encode(json.dumps({'ticket': ticket, 'expiresAt': expires}).encode()).decode()
-    return install_guard_script() + '''
+    return install_guard_script(control_origin=control_origin) + '''
 install -d -m 0700 /run/editorlm-idle
 printf '%s' '__BODY__' | base64 -d > /run/editorlm-idle/__DIGEST__.json
 chmod 0600 /run/editorlm-idle/__DIGEST__.json
@@ -103,6 +108,12 @@ class Lifecycle:
     def tick(self):
         for snapshot in self.c.records():
             uid = snapshot['userId']
+            if snapshot.get('lifecycle') == 'archiving':
+                try:
+                    self.c.rebuild.archive(uid)
+                except Exception:
+                    print('Workspace archive awaiting reconciliation.', flush=True)
+                continue
             if not snapshot.get('bootstrapped') or not snapshot.get('vmName'):
                 continue
             with self.c.lock:
@@ -117,7 +128,9 @@ class Lifecycle:
                     with self.c.lock:
                         record = self.c.read(uid)
                         record.update(lifecycle='sleeping', status='pending', computeReserved=False)
+                        record.setdefault('sleepingSince', time.time())
                         self.c.save(record)
+                    self.c.rebuild.archive(uid)
                     continue
                 if power != 'running':
                     continue
@@ -163,6 +176,8 @@ class Lifecycle:
             record = self.c.read(uid)
             if record.get('lifecycle') in {'holding', 'stopping', 'sleeping'}:
                 return False
+            if record.get('operation') or (self.c.rebuild.eligible(record) and self.c.rebuild.busy(uid)):
+                return False
             if self.c.jobs.get(uid) and not self.c.jobs[uid].done():
                 return False
             if not maintenance and time.time() - self.activity(record) < IDLE_SECONDS:
@@ -181,7 +196,7 @@ class Lifecycle:
     def launch_guard(self, uid, ticket, expires):
         try:
             record = self.c.read(uid)
-            output = self.c.azure.command(record['vmName'], hold_script(ticket, expires))
+            output = self.c.azure.command(record['vmName'], hold_script(ticket, expires, control_origin=__import__('workspace_target').target(self.c.configuration).control_origin))
             if 'EDITORLM_IDLE_GUARD_STARTED' not in output:
                 raise self.fault('idle_guard_launch_unknown')
             digest = hashlib.sha256(ticket.encode()).hexdigest()
@@ -255,6 +270,7 @@ class Lifecycle:
             with self.c.lock:
                 record = self.c.read(uid)
                 record.update(lifecycle='sleeping', status='pending', computeReserved=False)
+                record.setdefault('sleepingSince', time.time())
                 self.c.save(record)
             print('Workspace compute released; disks retained.', flush=True)
         except Exception:

@@ -216,10 +216,10 @@ class PowerBoundaryTests(unittest.TestCase):
         self.assertIs(a.owned_vm(r),vm)
 
     def test_deallocation_is_owner_bound_and_never_deletes_a_disk(self):
-        a=object.__new__(Azure);a.owned_vm=Mock(return_value=self.vm());a.power=Mock(return_value='deallocated');a.call=Mock(return_value=(202,{},{}))
+        a=Azure();a.owned_vm=Mock(return_value=self.vm());a.power=Mock(return_value='deallocated');a.call=Mock(return_value=(202,{},{}))
         a.deallocate(record());a.owned_vm.assert_called_once();self.assertEqual(a.call.call_args.args[0],'POST');self.assertIn('/deallocate?',a.call.call_args.args[1]);self.assertNotIn('/disks/',a.call.call_args.args[1])
     def test_resize_requires_sleep_and_patches_only_hardware(self):
-        a=object.__new__(Azure);a.power=Mock(return_value='running');a.call=Mock()
+        a=Azure();a.power=Mock(return_value='running');a.call=Mock()
         with self.assertRaises(Fault):a.resize_sleeping(record())
         a.call.assert_not_called()
         a.power.return_value='deallocated'

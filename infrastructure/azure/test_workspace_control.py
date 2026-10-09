@@ -74,7 +74,7 @@ class AuthTests(unittest.TestCase):
             # pooled connection lost while the workspace was idle.
             session.request.side_effect = [*responses, requests.ReadTimeout()]
             sessions.append(session)
-        with patch('workspace_control.requests.Session', side_effect=sessions) as factory:
+        with patch('workspace_http.requests.Session', side_effect=sessions) as factory:
             verifier = Verify(configuration())
             self.assertEqual(verifier.identity(TOKEN), (USER, EMAIL))
             self.assertEqual(verifier.identity(TOKEN), (USER, EMAIL))
@@ -105,7 +105,7 @@ class AuthTests(unittest.TestCase):
             response.headers = {}
             response.iter_content.return_value = [json.dumps(value).encode()]
             responses.append(response)
-        with patch('workspace_control.requests.Session') as session:
+        with patch('workspace_http.requests.Session') as session:
             session.return_value.request.side_effect = responses
             verifier = Verify(configuration())
             self.assertEqual(verifier.identity(TOKEN), (USER, EMAIL))
@@ -188,6 +188,27 @@ class StateTests(unittest.TestCase):
 
 
 class HttpBoundaryTests(unittest.TestCase):
+    def test_maintenance_admission_is_internal_read_only_and_rejects_unknown_state(self):
+        control=Mock();control.admit_editor.return_value=False
+        server=Server(('127.0.0.1',0),control)
+        worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
+        client=requests.Session();client.trust_env=False
+        url='http://127.0.0.1:'+str(server.server_port)+'/internal/editor-admission'
+        host='editorlm--integration-workspace--office-test.test-workspaces.editorlm.com'
+        try:
+            response=client.get(url,headers={'X-EditorLM-Host':host},timeout=5)
+            self.assertEqual(response.status_code,403);self.assertEqual(response.json(),{})
+            control.admit_editor.assert_called_once_with(host)
+            control.admit_editor.reset_mock()
+            self.assertEqual(client.get(url,headers={'Origin':'https://app.editorlm.com','X-EditorLM-Host':host},timeout=5).status_code,403)
+            control.admit_editor.assert_not_called()
+            control.admit_editor.return_value=True
+            self.assertEqual(client.get(url,headers={'X-EditorLM-Host':host},timeout=5).status_code,200)
+            control.admit_editor.side_effect=RuntimeError('unknown')
+            self.assertEqual(client.get(url,headers={'X-EditorLM-Host':host},timeout=5).status_code,503)
+            control.prepare.assert_not_called();control.ready.assert_not_called()
+        finally:server.shutdown();server.server_close();client.close();worker.join()
+
     def test_disconnected_caller_does_not_raise_or_log_provider_credentials(self):
         import io
         from contextlib import redirect_stdout

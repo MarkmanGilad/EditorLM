@@ -44,3 +44,5 @@ Claude outputs/**
 **/__pycache__/**
 **/*.pyc
 **/*.pyo
+
+infrastructure/**

@@ -13,10 +13,12 @@ ADMIN_LINKS = (
     ("/admin/plans", "Plans and trials", "תוכניות וניסיון"),
     ("/admin/offers", "Invitations and groups", "הזמנות וקבוצות"),
     ("/admin/requests", "Access requests", "בקשות גישה"),
+    ("/admin/transfers", "Project transfers", "העברות פרויקטים"),
 )
 ACCOUNT_LINKS = (
     ("/account", "My Account", "החשבון שלי"),
     ("/account/usage", "Embedding usage", "שימוש בהטמעה"),
+    ("/account/transfers", "Project transfers", "העברות פרויקטים"),
 )
 ADMINISTRATION_LINK = ("/admin", "Administration", "ניהול")
 

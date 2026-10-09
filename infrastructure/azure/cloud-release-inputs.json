@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "base": {"codeServer": "4.140.0", "core": "2.6.48"},
+  "components": [
+    {"id": "codex", "version": "26.1002.51308", "artifact": {"format": "vsix", "sha256": "4877330e3314b0f8d1467fd29113d1758e5f40656b31ade07f612156d7036ade", "bytes": 366932990}},
+    {"id": "claude-code", "version": "2.1.294", "artifact": {"format": "vsix", "sha256": "7a8d1da1808b78d299b263a2e6309d4e6f8aaa0478cd9137c1a5c0bddc5b54d8", "bytes": 117160641}},
+    {"id": "office-viewer", "version": "0.88.1", "artifact": {"format": "tar", "sha256": "43827be480b0e46b4fdd509192177c05fdcf4319480067f372c4a5f89a570c64", "bytes": 5597110, "stripPrefix": "extension"}},
+    {"id": "python-runtime", "version": "3.12.15", "artifact": {"format": "tar", "sha256": "18455d447e11618cf25c28d51fac6dab9b92ddcf9b882597649f2ebf1e10b47d", "bytes": 50984373, "stripPrefix": "python-3.12.15"}},
+    {"id": "pandoc", "version": "3.12.1", "artifact": {"format": "tar", "sha256": "d0c90410e90204c9ca83b8539fac5c7aed01fd537207e4585849f8abc5df20b8", "bytes": 35363545, "stripPrefix": "pandoc-3.12.1"}}
+  ]
+}

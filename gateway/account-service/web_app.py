@@ -32,6 +32,7 @@ from desktop_signin import DesktopSignIn
 from desktop_routes import register_desktop_routes
 from brand import logo
 from cloud_access import register_cloud_routes
+from transfer_routes import register_transfer_routes
 
 COOKIE = "__Secure-editorlm-completion"
 SECURITY_HEADERS = {
@@ -180,6 +181,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     register_landing_routes(app, web_origin)
     sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
     register_cloud_routes(app, sessions, flow.provider, gateway, web_origin, page, cloud_options)
+    register_transfer_routes(app, sessions, gateway, web_origin, page, store=flow.store)
     handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)
     register_browser_routes(app, handoff, sessions, web_origin, page)
     register_account_routes(app, sessions, gateway, web_origin, page, plan_changes=trials is not None)

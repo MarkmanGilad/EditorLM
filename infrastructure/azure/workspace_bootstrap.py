@@ -9,7 +9,10 @@ import tempfile
 from uuid import UUID
 
 
-def initial_script(assets: Path, overlay_hash: str, download_nonce: str):
+def initial_script(assets: Path, overlay_hash: str, download_nonce: str, *, control_origin='https://cloud.editorlm.com', restore_record=None):
+    from workspace_target import TARGETS
+    if control_origin not in {v.control_origin for v in TARGETS.values()}:
+        raise ValueError('workspace_target_invalid')
     archive = (assets / 'workspace-overlay.tar.gz').read_bytes()
     if len(archive) > 600_000 or hashlib.sha256(archive).hexdigest() != overlay_hash:
         raise ValueError('workspace_overlay_invalid')
@@ -20,7 +23,7 @@ def initial_script(assets: Path, overlay_hash: str, download_nonce: str):
     start = installer.index('python3 - "$ARCHIVE"')
     end = installer.index('# Coder is fixed', start)
     extraction = installer[start:end]
-    return '''set -eu
+    script = '''set -eu
 umask 077
 test "$(id -u)" = 0
 test -f /opt/editorlm/asset-manifest.json
@@ -44,7 +47,27 @@ bash /opt/editorlm/provision/install-cloud-html-preview.sh
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out /root/editorlm-controller-transfer.pem 2>/dev/null
 openssl pkey -in /root/editorlm-controller-transfer.pem -pubout
 rm -f "$ARCHIVE"
-'''.replace('__NONCE__', download_nonce).replace('__HASH__', overlay_hash).replace('__EXTRACTION__', extraction)
+'''.replace('__NONCE__', download_nonce).replace('__HASH__', overlay_hash).replace('__EXTRACTION__', extraction).replace('https://cloud.editorlm.com', control_origin)
+    if restore_record is not None:
+        from workspace_rebuild import disk_binding_script
+        guard = 'test -z "$(find /srv/editorlm/user/Documents -mindepth 1 -maxdepth 1 -print -quit)"'
+        # Preserve all user content; replace the fresh-disk condition only with
+        # a stronger identity-bound retained-disk check, never with no check.
+        script = script.replace(guard, disk_binding_script(restore_record, restore=True))
+        # A newer signed release must be restored through the retained-trust
+        # installer before profile registration or editor startup. Until that
+        # broker/bootstrap hook is connected, fail closed rather than opening
+        # the baked baseline against a newer persisted software registration.
+        release_guard = '''python3 - <<'EDITORLM_RELEASE_GUARD'
+import json,pathlib
+p=pathlib.Path('/srv/editorlm/.editorlm-system/releases/watermark.json')
+assert not p.is_symlink()
+assert not p.exists() or json.loads(p.read_text()).get('highestSequence',0)==0, 'signed_release_restore_required'
+EDITORLM_RELEASE_GUARD
+'''
+        script = script.replace('ARCHIVE=/root/editorlm-controller-overlay.tar.gz',
+                                release_guard + 'ARCHIVE=/root/editorlm-controller-overlay.tar.gz')
+    return script
 
 
 def encrypted_credentials(public_output, user_id, agent_token, bridge_key):
@@ -66,11 +89,14 @@ def encrypted_credentials(public_output, user_id, agent_token, bridge_key):
     return base64.b64encode(result.stdout).decode()
 
 
-def finish_script(cipher):
+def finish_script(cipher, *, control_origin='https://cloud.editorlm.com', account_bridge=True):
+    from workspace_target import TARGETS
+    if control_origin not in {v.control_origin for v in TARGETS.values()}:
+        raise ValueError('workspace_target_invalid')
     if not re.fullmatch(r'[A-Za-z0-9+/]{512}', cipher):
         raise ValueError('workspace_cipher_invalid')
     from workspace_lifecycle import install_guard_script
-    return install_guard_script() + '''set -eu
+    script = install_guard_script(control_origin=control_origin) + '''set -eu
 umask 077
 python3 - <<'PY'
 import base64,hashlib,json,os,pwd,re,subprocess
@@ -104,4 +130,10 @@ for attempt in $(seq 1 30); do
 done
 curl --fail --silent --max-time 10 http://127.0.0.1:8080/healthz >/dev/null
 printf 'EDITORLM_WORKSPACE_BOOTSTRAP_READY\\n'
-'''.replace('__CIPHER__', cipher)
+'''.replace('__CIPHER__', cipher).replace('https://cloud.editorlm.com', control_origin)
+    if not account_bridge:
+        start = script.index("binding=folder/'account-bridge.json'")
+        end = script.index("env=folder/'agent.env'", start)
+        script = script[:start] + "assert not (folder/'account-bridge.json').exists()\n" + script[end:]
+        script = script.replace("env=folder/'agent.env'", "deployment=folder/'deployment.json'\nassert not deployment.is_symlink()\ndeployment.write_text(json.dumps({'target':'dedicated-test'}))\nos.chown(deployment,0,gid);deployment.chmod(0o640)\nenv=folder/'agent.env'")
+    return script

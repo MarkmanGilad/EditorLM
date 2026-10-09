@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.6.48",
+  "version": "2.6.49",
   "publisher": "editorlm",
   "author": "Gilad Markman",
   "private": true,
@@ -216,6 +216,54 @@
         "title": "סגירת הרשימה",
         "icon": "$(close)",
         "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.project.share",
+        "title": "Send Project to User…",
+        "icon": "$(cloud-upload)",
+        "enablement": "editorlm.projectTransfer"
+      },
+      {
+        "command": "editorlm.project.shareHe",
+        "title": "שליחת פרויקט למשתמש…",
+        "icon": "$(cloud-upload)",
+        "enablement": "editorlm.projectTransfer"
+      },
+      {
+        "command": "editorlm.project.receive",
+        "title": "Receive Projects…",
+        "icon": "$(cloud-download)",
+        "enablement": "editorlm.projectTransfer"
+      },
+      {
+        "command": "editorlm.project.receiveHe",
+        "title": "קבלת פרויקטים…",
+        "icon": "$(cloud-download)",
+        "enablement": "editorlm.projectTransfer"
+      },
+      {
+        "command": "editorlm.project.export",
+        "title": "Export Project to File…",
+        "icon": "$(export)",
+        "enablement": "editorlm.projectTransfer"
+      },
+      {
+        "command": "editorlm.project.exportHe",
+        "title": "ייצוא פרויקט לקובץ…",
+        "icon": "$(export)",
+        "enablement": "editorlm.projectTransfer"
+      },
+      {
+        "command": "editorlm.project.import",
+        "title": "Import Project from File…",
+        "icon": "$(cloud-download)",
+        "enablement": "editorlm.projectTransfer"
+      },
+      {
+        "command": "editorlm.project.importHe",
+        "title": "ייבוא פרויקט מקובץ…",
+        "icon": "$(cloud-download)",
+        "enablement": "editorlm.projectTransfer"
       }
     ],
     "menus": {
@@ -287,6 +335,38 @@
         {
           "command": "editorlm.project.hideHe",
           "when": "false"
+        },
+        {
+          "command": "editorlm.project.share",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.shareHe",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.receive",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.receiveHe",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.export",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.exportHe",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.import",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.project.importHe",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -324,6 +404,26 @@
           "command": "editorlm.project.hideHe",
           "when": "view == editorlm.projects && editorlm.interfaceLocale == he",
           "group": "navigation@2"
+        },
+        {
+          "command": "editorlm.project.receive",
+          "when": "view == editorlm.projects && editorlm.interfaceLocale != he",
+          "group": "1_transfer@0"
+        },
+        {
+          "command": "editorlm.project.receiveHe",
+          "when": "view == editorlm.projects && editorlm.interfaceLocale == he",
+          "group": "1_transfer@0"
+        },
+        {
+          "command": "editorlm.project.import",
+          "when": "view == editorlm.projects && editorlm.interfaceLocale != he",
+          "group": "1_transfer@1"
+        },
+        {
+          "command": "editorlm.project.importHe",
+          "when": "view == editorlm.projects && editorlm.interfaceLocale == he",
+          "group": "1_transfer@1"
         }
       ],
       "view/item/context": [
@@ -366,6 +466,26 @@
           "command": "editorlm.project.createHe",
           "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale == he",
           "group": "0_create@0"
+        },
+        {
+          "command": "editorlm.project.share",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale != he",
+          "group": "transfer@0"
+        },
+        {
+          "command": "editorlm.project.shareHe",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale == he",
+          "group": "transfer@0"
+        },
+        {
+          "command": "editorlm.project.export",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale != he",
+          "group": "transfer@1"
+        },
+        {
+          "command": "editorlm.project.exportHe",
+          "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale == he",
+          "group": "transfer@1"
         }
       ]
     },

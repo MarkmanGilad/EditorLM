@@ -9,6 +9,8 @@ from pathlib import Path
 import sys
 
 API_NETWORK = "2024-05-01"
+API_STORAGE = "2023-05-01"
+TRANSFER_ACCOUNT = "editorlmtransfers"
 LOCATION = "[resourceGroup().location]"
 TAGS = {"product": "EditorLM", "environment": "pilot"}
 
@@ -20,6 +22,29 @@ def resource(kind, name, properties, depends=(), **extra):
     api = "2024-03-02" if kind == "Compute/disks" else "2024-03-01" if kind.startswith("Compute/") else API_NETWORK
     return {"type": provider, "apiVersion": api, "name": name, "location": LOCATION,
             "tags": TAGS, "dependsOn": list(depends), "properties": properties, **extra}
+
+def subnet(name):
+    return "[concat(resourceId('Microsoft.Network/virtualNetworks', 'editorlm-vnet'), '/subnets/" + name + "')]"
+
+def transfer_storage(vnet):
+    """Temporary project-transfer container: private, TLS-only, identity-only access from the pilot subnets.
+    Blobs older than 62 days (the administrator's 60-day expiry ceiling plus two days) are deleted as a last fence."""
+    account = rid("Storage/storageAccounts", TRANSFER_ACCOUNT)
+    return [
+        {"type": "Microsoft.Storage/storageAccounts", "apiVersion": API_STORAGE, "name": TRANSFER_ACCOUNT, "location": LOCATION,
+         "tags": TAGS, "sku": {"name": "Standard_LRS"}, "kind": "StorageV2", "dependsOn": [vnet], "properties": {
+             "minimumTlsVersion": "TLS1_2", "allowBlobPublicAccess": False, "supportsHttpsTrafficOnly": True,
+             "allowSharedKeyAccess": False, "publicNetworkAccess": "Enabled",
+             "networkAcls": {"defaultAction": "Deny", "bypass": "AzureServices", "ipRules": [],
+                             "virtualNetworkRules": [{"id": subnet("workspaces"), "action": "Allow"}, {"id": subnet("control"), "action": "Allow"}]}}},
+        {"type": "Microsoft.Storage/storageAccounts/blobServices/containers", "apiVersion": API_STORAGE,
+         "name": TRANSFER_ACCOUNT + "/default/transfers", "dependsOn": [account], "properties": {"publicAccess": "None"}},
+        {"type": "Microsoft.Storage/storageAccounts/managementPolicies", "apiVersion": API_STORAGE,
+         "name": TRANSFER_ACCOUNT + "/default", "dependsOn": [account], "properties": {"policy": {"rules": [
+             {"name": "delete-stale-transfers", "enabled": True, "type": "Lifecycle", "definition": {
+                 "filters": {"blobTypes": ["blockBlob"], "prefixMatch": ["transfers/"]},
+                 "actions": {"baseBlob": {"delete": {"daysAfterCreationGreaterThan": 62}}}}}]}}},
+    ]
 
 def rule(name, priority, direction, access, source, destination, ports="*", protocol="*"):
     return {"name": name, "properties": {"priority": priority, "direction": direction,
@@ -60,8 +85,10 @@ def template():
         resource("Network/virtualNetworks", "editorlm-vnet", {
             "addressSpace": {"addressPrefixes": ["10.87.0.0/16"]},
             "subnets": [
-                {"name": "control", "properties": {"addressPrefix": "10.87.0.0/24", "defaultOutboundAccess": False, "networkSecurityGroup": {"id": control_nsg}}},
-                {"name": "workspaces", "properties": {"addressPrefix": "10.87.1.0/24", "defaultOutboundAccess": False, "networkSecurityGroup": {"id": workspace_nsg}, "natGateway": {"id": nat}}},
+                {"name": "control", "properties": {"addressPrefix": "10.87.0.0/24", "defaultOutboundAccess": False, "networkSecurityGroup": {"id": control_nsg},
+                                                   "serviceEndpoints": [{"service": "Microsoft.Storage"}]}},
+                {"name": "workspaces", "properties": {"addressPrefix": "10.87.1.0/24", "defaultOutboundAccess": False, "networkSecurityGroup": {"id": workspace_nsg}, "natGateway": {"id": nat},
+                                                      "serviceEndpoints": [{"service": "Microsoft.Storage"}]}},
             ]}, [control_nsg, workspace_nsg, nat]),
         resource("Network/networkInterfaces", "editorlm-control-nic", {
             "ipConfigurations": [{"name": "primary", "properties": {
@@ -81,6 +108,7 @@ def template():
             "securityProfile": {"securityType": "TrustedLaunch", "uefiSettings": {"secureBootEnabled": True, "vTpmEnabled": True}},
             "diagnosticsProfile": {"bootDiagnostics": {"enabled": True}},
         }, [nic, disk], identity={"type": "SystemAssigned"}),
+        *transfer_storage(vnet),
     ]
     return {"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
         "contentVersion": "1.0.0.0", "parameters": {
