@@ -6,6 +6,8 @@ Navigation index for repository documentation. The [Project Book](Project_Book/0
 
 ## Documentation lifecycle
 
+Workspace sizing (2026-10-09): the owner approved 2 vCPUs / 8 GiB for the new environment, alongside Azure OCR under separate development. The [Azure execution record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) distinguishes the updated source default from unchanged live machines and pending OCR/performance acceptance; the [disposable-compute plan](Future_Plans/Disposable_Workspace_Compute_Plan_HE.md) records the superseding decision.
+
 Guest release preparation (2026-10-09): the [Azure execution record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) and [installer implementation](Implementation_Plans/Cloud_Release_Installer_Local_Implementation_HE.md) now include protected machine credentials, durable preparation/report retries and Linux fixture evidence. No updater service or release activation is claimed.
 
 Machine update delivery (2026-10-09): the [dedicated Azure record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) records dormant per-machine update authentication and verified release-container read/SAS access for the new control identity, with negative checks for unrelated containers. Guest credential provisioning, update scheduling and signed release activation remain open.
@@ -58,6 +60,8 @@ The requested [institutional Linux deployment plan](Implementation_Plans/Institu
 The indexes below distinguish delivered implementation from remaining work. A plan's existence or move between folders does not grant execution, production access or spending approval.
 
 ### Implementation_Plans
+
+- [החלפת Tesseract ב־Azure OCR](Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md): תוכנית שהתבקשה ב־2026-10-09, ללא מימוש או הפעלה. הבעלים הכריע ש־Azure עדיף; אין שער השוואה נוסף מול Tesseract, והקבלה בודקת את תקינות השילוב במוצר. מחליפה את המנוע הפעיל ללא גיבוי מקומי, כוללת שחזור טבלאות, תור עמיד, בדיקות ותיקונים קיימים, פרטיות וחשבונאות, וקבלה בסביבת Azure החדשה. תוצאות הניסוי מצרפיות בלבד; חומר רפואי נשאר מחוץ למאגר.
 
 - [Dedicated Azure separation](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md): both new integration workspaces are ready; office editor access, live bidirectional synthetic transfers and Linux imports passed. The shared recipient RPC is explicitly approved and restricted to the two test accounts. Signed-delivery broker/downloader code is tested but inactive; packaged UI, recurring updates, signed restore and archive acceptance remain open. Paid billing from its separate branch must pass combined testing before any retirement of the old server. No customer cutover or production promotion.
 - [Compatibility maintenance](Implementation_Plans/Compatibility_Maintenance.md)

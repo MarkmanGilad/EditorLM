@@ -1,10 +1,12 @@
-"""Render one isolated D4 workspace with retained document storage."""
+"""Render one isolated workspace with retained document storage."""
 import json
 from pathlib import Path
 import sys
 import base64
 import re
 from foundation import resource
+
+WORKSPACE_SIZE = 'Standard_D2as_v5'
 
 def template(*, existing_disk=None, filesystem_uuid=None):
     restoring = existing_disk is not None
@@ -39,7 +41,7 @@ def template(*, existing_disk=None, filesystem_uuid=None):
                 }}],
             }),
             resource('Compute/virtualMachines', name, {
-                'hardwareProfile': {'vmSize': 'Standard_D4as_v5'},
+                'hardwareProfile': {'vmSize': WORKSPACE_SIZE},
                 'storageProfile': {
                     'imageReference': {'id': "[parameters('imageVersionId')]"},
                     'osDisk': {'name': "[concat(parameters('workspaceName'), '-os')]", 'createOption': 'FromImage',

@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from workspace_http import Fault, Http
-from workspace import template
+from workspace import WORKSPACE_SIZE, template
 from workspace_target import target
 from workspace_bootstrap import initial_script, encrypted_credentials, finish_script
 
@@ -224,14 +224,14 @@ class Azure:
         if self.power(record) != 'deallocated':
             raise Fault('workspace_resize_requires_sleep')
         vm = self.owned_vm(record)
-        if vm['properties']['hardwareProfile']['vmSize'] == 'Standard_D4as_v5':
+        if vm['properties']['hardwareProfile']['vmSize'] == WORKSPACE_SIZE:
             return
         path = self.scope + '/providers/Microsoft.Compute/virtualMachines/' + record['vmName'] + '?api-version=2024-03-01'
-        if self.call('PATCH', path, {'properties': {'hardwareProfile': {'vmSize': 'Standard_D4as_v5'}}})[0] not in (200, 202):
+        if self.call('PATCH', path, {'properties': {'hardwareProfile': {'vmSize': WORKSPACE_SIZE}}})[0] not in (200, 202):
             raise Fault('workspace_resize_failed')
         for _ in range(60):
             vm = self.owned_vm(record)
-            if vm['properties']['hardwareProfile']['vmSize'] == 'Standard_D4as_v5' and vm['properties'].get('provisioningState') == 'Succeeded':
+            if vm['properties']['hardwareProfile']['vmSize'] == WORKSPACE_SIZE and vm['properties'].get('provisioningState') == 'Succeeded':
                 return
             time.sleep(5)
         raise Fault('workspace_resize_pending')

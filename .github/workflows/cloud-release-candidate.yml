@@ -61,7 +61,7 @@ jobs:
           node scripts/verify-capability-publication.cjs
       - name: Build and verify only the cloud extension
         run: |
-          npx --yes --package=@vscode/vsce@3.9.2 vsce package --allow-missing-repository --no-dependencies --out "$RUNNER_TEMP/editorlm-core.vsix"
+          npx --yes --package=@vscode/vsce@3.9.2 vsce package --allow-missing-repository --no-dependencies --baseContentUrl "https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/" --baseImagesUrl "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/" --out "$RUNNER_TEMP/editorlm-core.vsix"
           python scripts/verify-vsix.py "$RUNNER_TEMP/editorlm-core.vsix"
       - uses: azure/login@v2
         with:

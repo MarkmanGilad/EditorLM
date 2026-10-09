@@ -223,8 +223,8 @@ class PowerBoundaryTests(unittest.TestCase):
         with self.assertRaises(Fault):a.resize_sleeping(record())
         a.call.assert_not_called()
         a.power.return_value='deallocated'
-        before=self.vm();after=self.vm();after['properties']['hardwareProfile']['vmSize']='Standard_D4as_v5'
+        before=self.vm();before['properties']['hardwareProfile']['vmSize']='Standard_D4as_v5';after=self.vm()
         a.owned_vm=Mock(side_effect=[before,after]);a.call.return_value=(202,{},{})
-        a.resize_sleeping(record());self.assertEqual(a.call.call_args.args[2],{'properties':{'hardwareProfile':{'vmSize':'Standard_D4as_v5'}}})
+        a.resize_sleeping(record());self.assertEqual(a.call.call_args.args[2],{'properties':{'hardwareProfile':{'vmSize':'Standard_D2as_v5'}}})
 
 if __name__=='__main__':unittest.main()
