@@ -6,6 +6,8 @@ Navigation index for repository documentation. The [Project Book](Project_Book/0
 
 ## Documentation lifecycle
 
+Billing infrastructure (2026-10-10): the [Azure record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) records the approved separate account/billing Azure host, verified closed independent network and newly approved/created healthy Supabase project `yjpsfrrhmjhaxqwjakgr`. Existing Render/Supabase services remain unchanged. Billing schema/software, callback routing, secrets and Paddle sandbox setup remain pending a reviewed handoff; payments are not activated.
+
 Test maintenance connected (2026-10-09): the [Azure record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) now records live test-control API/admission deployment, the approved pinned signature runtime and public authentication checks. It also records the combined Azure/OCR/billing handoff and the unprovisioned separate account/billing backend as a required isolation boundary; automatic guest updates remain off.
 
 Interrupted activation recovery (2026-10-09): the [installer record](Implementation_Plans/Cloud_Release_Installer_Local_Implementation_HE.md) and [Azure record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) now cover current-generation rollback with durable health verification, concurrency protection and Linux fixtures. Live service barriers and controller integration remain unfinished.
