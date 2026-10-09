@@ -180,7 +180,11 @@ class Updates:
                 raise Fault('update_reconciliation_required')
             if self.c.azure.owned_vm(r)['properties'].get('vmId') != op['vmId']:
                 raise Fault('update_operation_invalid')
-            r['lastUpdate'] = {k: op[k] for k in ('releaseId', 'manifestSha256', 'sequence', 'phase', 'generation')}
+            r['lastUpdate'] = {k: op[k] for k in ('releaseId', 'manifestSha256', 'sequence', 'phase',
+                                               'generation', 'vmId', 'reportNumber')}
+            # Retain only the verifier so the same machine can acknowledge an
+            # independently reconciled attempt after losing the final response.
+            r['lastUpdate']['tokenHash'] = op.get('tokenHash')
             r['lastUpdate']['independentlyVerifiedAt'] = self.clock()
             r['operation'] = None
             self.c.save(r)

@@ -2,7 +2,7 @@
 import json
 import os
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import unittest
 from urllib.parse import urlsplit
 
@@ -147,6 +147,68 @@ class GuestPreparationTests(unittest.TestCase):
             with self.assertRaisesRegex(ReleaseError, 'maintenance_state_permissions'): self.run_prepare()
             self.runtime.chmod(0o700)
         self.http.post.assert_not_called()
+
+    def complete_attempt(self):
+        self.run_prepare()
+        path = self.runtime / 'attempt.json'
+        attempt = json.loads(path.read_bytes())
+        for phase in ['applying', 'complete']:
+            body = {'phase': phase, 'reportNumber': attempt['reportNumber'] + 1,
+                    'manifestSha256': attempt['manifestSha256']}
+            attempt['pendingReport'] = body; save_json(path, attempt)
+            self.c.updates.report(attempt['ticket'], body)
+            if phase == 'applying':
+                attempt.update(phase=phase, reportNumber=body['reportNumber'])
+                attempt.pop('pendingReport'); save_json(path, attempt)
+        # Deliberately model a lost final report ACK. ARM inspection is a
+        # fixture here; the actual installed-state inspector has separate tests.
+        self.c.azure.command = Mock(side_effect=self.b.inspection_response)
+        return attempt
+
+    def test_verified_completion_survives_lost_final_ack_and_check_response(self):
+        attempt = self.complete_attempt()
+        path = self.runtime / 'attempt.json'; pending = path.read_bytes()
+        self.assertEqual(self.run_prepare(), {'status': 'verification_pending'})
+        self.assertEqual(path.read_bytes(), pending)
+        self.b.broker.reconcile(USER)
+        self.lose = ('update-check', None)
+        with self.assertRaisesRegex(ReleaseError, 'maintenance_service_unavailable'): self.run_prepare()
+        self.assertEqual(path.read_bytes(), pending)
+        self.assertEqual(self.run_prepare(), {'status': 'reconciled', 'phase': 'complete',
+                                             'releaseId': attempt['releaseId']})
+        self.assertEqual(json.loads(path.read_bytes()), {})
+        receipt = (self.runtime / 'last-reconciled.json').read_text()
+        self.assertNotIn(attempt['ticket'], receipt)
+        self.assertNotIn(self.config['identity'], receipt)
+        self.assertEqual(self.run_prepare(), {'status': 'current'})
+        for name, raw in self.f.personal.items(): self.assertEqual(Path(name).read_bytes(), raw)
+
+    def test_receipt_write_failure_retains_retryable_attempt(self):
+        self.complete_attempt(); self.b.broker.reconcile(USER)
+        path = self.runtime / 'attempt.json'; before = path.read_bytes()
+        for failed_name in ['last-reconciled.json', 'attempt.json']:
+            def fail_write(target, value):
+                if target.name == failed_name:
+                    raise OSError('fixture disk unavailable')
+                save_json(target, value)
+            with patch('cloud_release_guest.save_json', side_effect=fail_write):
+                with self.assertRaises(OSError): self.run_prepare()
+            self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(self.run_prepare()['status'], 'reconciled')
+
+    def test_mismatched_or_unverified_completion_cannot_clear_attempt(self):
+        attempt = self.complete_attempt(); self.b.broker.reconcile(USER)
+        reply = self.b.broker.poll(self.config['identity'], {'ticket': attempt['ticket']})
+        path = self.runtime / 'attempt.json'; before = path.read_bytes()
+        original_api = self.api
+        for key, value in [('vmId', USER), ('generation', 2), ('releaseId', 'different'),
+                           ('manifestSha256', 'a' * 64), ('reportNumber', 99),
+                           ('phase', 'deferred'), ('independentlyVerifiedAt', None)]:
+            self.api = Mock(); self.api.call.return_value = {**reply, key: value}
+            with self.subTest(key=key), self.assertRaises(ReleaseError): self.run_prepare()
+            self.assertEqual(path.read_bytes(), before)
+        self.api = original_api
+        self.assertEqual(self.run_prepare()['status'], 'reconciled')
 
 
 if __name__ == '__main__': unittest.main()

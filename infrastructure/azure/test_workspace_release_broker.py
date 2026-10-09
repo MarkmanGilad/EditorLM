@@ -105,6 +105,30 @@ class BrokerTests(unittest.TestCase):
         self.broker.reconcile(USER)
         self.assertEqual(self.broker.poll(identity, {})['status'], 'current')
         self.assertIsNone(self.c.read(USER)['operation'])
+        self.lease.vm['properties']['vmId'] = USER
+        replacement_identity = self.c.updates.enroll(USER)
+        self.assertEqual(self.broker.poll(replacement_identity, {})['status'], 'assigned')
+        self.assertEqual(self.c.read(USER)['operation']['vmId'], USER)
+
+    def test_reconciled_ticket_ack_is_bound_and_independent_of_new_channel(self):
+        identity = self.c.updates.enroll(USER)
+        ticket = self.complete_report()
+        self.c.azure.command = Mock(side_effect=self.inspection_response)
+        self.broker.reconcile(USER)
+        self.objects['channels/sandbox.json'] = b'{"newer":"unassigned"}'
+        result = self.broker.poll(identity, {'ticket': ticket})
+        self.assertEqual(result['status'], 'reconciled')
+        self.assertEqual(result['vmId'], OTHER)
+        self.assertEqual(result['reportNumber'], 4)
+        self.assertNotIn('tokenHash', result); self.assertNotIn('ticket', result)
+        self.assertEqual(self.broker.poll(identity, {'ticket': ticket}), result)
+        self.assertIsNone(self.c.read(USER)['operation'])
+        with self.assertRaises(Fault): self.broker.poll(identity, {'ticket': 'x' * 43})
+        original = self.c.read(USER)
+        for key, value in [('generation', 2), ('vmId', USER), ('independentlyVerifiedAt', None), ('tokenHash', None)]:
+            r = self.c.read(USER); r['lastUpdate'][key] = value; self.c.save(r)
+            with self.subTest(key=key), self.assertRaises(Fault): self.broker.poll(identity, {'ticket': ticket})
+            self.c.save(original)
 
     def test_ticket_delivers_only_its_signed_release_even_after_channel_changes(self):
         ticket=self.broker.issue(USER)
@@ -152,6 +176,7 @@ class BrokerTests(unittest.TestCase):
         for n, phase in enumerate(['downloading', 'prepared', 'applying', 'complete'], 1):
             self.c.updates.report(ticket, {'reportNumber': n, 'phase': phase,
                                           'manifestSha256': self.pointer['manifestSha256']})
+        return ticket
 
     def inspection_response(self, name, script):
         import re

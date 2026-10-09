@@ -121,12 +121,26 @@ class ReleaseBroker:
                     return {'schemaVersion': 1, 'status': 'recovery_required'}
             else:
                 if body:
-                    raise Fault('update_ticket_invalid', 403)
+                    last = r.get('lastUpdate') or {}
+                    ticket = body['ticket']
+                    if (not isinstance(ticket, str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket)
+                            or hashlib.sha256(ticket.encode()).hexdigest() != last.get('tokenHash')
+                            or last.get('generation') != r['generation']
+                            or last.get('vmId') != r['maintenanceIdentity']['vmId']
+                            or last.get('phase') not in {'complete', 'rolled_back', 'failed', 'deferred'}
+                            or last.get('independentlyVerifiedAt') is None):
+                        raise Fault('update_ticket_invalid', 403)
+                    # No channel lookup or new assignment until the guest has
+                    # durably acknowledged this exact, independently checked attempt.
+                    return dict(schemaVersion=1, status='reconciled', **{k: last[k] for k in
+                        ('generation', 'vmId', 'releaseId', 'manifestSha256', 'phase',
+                         'reportNumber', 'independentlyVerifiedAt')})
                 pointer = parse(self.storage.read('channels/sandbox.json'))
                 manifest, trust, _, _ = self.checked(pointer, r.get('releaseTrust'))
                 last = r.get('lastUpdate') or {}
                 if (last.get('phase') == 'complete' and last.get('independentlyVerifiedAt') is not None
                         and last.get('generation') == r['generation']
+                        and last.get('vmId') == r['maintenanceIdentity']['vmId']
                         and last.get('manifestSha256') == trust['manifestSha256']):
                     return {'schemaVersion': 1, 'status': 'current', 'releaseId': manifest['releaseId']}
                 # The same lock protects assignment and subsequent renewal.

@@ -99,6 +99,29 @@ def prepare_guest(configuration_path, *, runtime, software_root, release_state,
             if attempt:
                 require(attempt.get('generation') == config['generation'], 'maintenance_generation_changed')
             reply = api.call('update-check', config['identity'], {'ticket': attempt['ticket']} if attempt else {})
+            if reply.get('status') == 'reconciled':
+                fields(reply, ['schemaVersion', 'status', 'generation', 'vmId', 'releaseId',
+                               'manifestSha256', 'phase', 'reportNumber', 'independentlyVerifiedAt'])
+                require(attempt and type(reply['schemaVersion']) is int and reply['schemaVersion'] == 1
+                        and type(reply['generation']) is int and reply['generation'] == config['generation']
+                        and reply['vmId'] == config['vmId']
+                        and all(reply[k] == attempt[k] for k in ('generation', 'releaseId', 'manifestSha256'))
+                        and reply['phase'] in {'complete', 'rolled_back', 'failed', 'deferred'}
+                        and type(reply['reportNumber']) is int and reply['reportNumber'] > 0
+                        and type(reply['independentlyVerifiedAt']) in (int, float)
+                        and math.isfinite(reply['independentlyVerifiedAt'])
+                        and reply['independentlyVerifiedAt'] >= 0,
+                        'maintenance_reconciliation_invalid')
+                final = attempt.get('pendingReport') or attempt
+                require((reply['phase'], reply['reportNumber']) == (final['phase'], final['reportNumber'])
+                        and final['manifestSha256'] == reply['manifestSha256'],
+                        'maintenance_progress_conflict')
+                save_json(plain(runtime / 'last-reconciled.json'), reply)
+                # Atomic empty journal removes the action secret only after a
+                # matching receipt is persisted. A lost response preserves the
+                # old journal and the controller can return the same receipt.
+                save_json(attempt_path, {})
+                return {'status': 'reconciled', 'phase': reply['phase'], 'releaseId': reply['releaseId']}
             if reply.get('status') in {'current', 'verification_pending', 'recovery_required'}:
                 # Never clear an uncertain journal from a status-only response.
                 return {'status': reply['status']}
