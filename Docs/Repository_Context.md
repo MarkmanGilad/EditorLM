@@ -6,6 +6,8 @@ Navigation index for repository documentation. The [Project Book](Project_Book/0
 
 ## Documentation lifecycle
 
+Guest release preparation (2026-10-09): the [Azure execution record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) and [installer implementation](Implementation_Plans/Cloud_Release_Installer_Local_Implementation_HE.md) now include protected machine credentials, durable preparation/report retries and Linux fixture evidence. No updater service or release activation is claimed.
+
 Machine update delivery (2026-10-09): the [dedicated Azure record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) records dormant per-machine update authentication and verified release-container read/SAS access for the new control identity, with negative checks for unrelated containers. Guest credential provisioning, update scheduling and signed release activation remain open.
 
 Background release preparation (2026-10-09): the [dedicated Azure record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) and [installer implementation](Implementation_Plans/Cloud_Release_Installer_Local_Implementation_HE.md) now document normal editor availability until activation, durable activation fencing and software-filesystem capacity checks before downloads. These are tested source changes, not an activated update service.
