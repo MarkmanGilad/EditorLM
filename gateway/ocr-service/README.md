@@ -14,7 +14,15 @@ The constructor requires an authoritative policy; there is no free, test-account
 - `capture(account, job, pages)`: atomically settle the existing reservation once, even if called repeatedly. This follows workspace validation, fsync and receipt acknowledgement. Never charge again for polling, geometry reconstruction or retrying acknowledgement.
 - `release(account, job)`: idempotently release an unfulfilled reservation, including when it was never created. Provider expenditure and customer charges are different records.
 
-All policy calls carry metadata only. The current repository baseline accounts in embedding tokens; it has no approved OCR page/credit RPC. A real Billing 11 binding, server-side consent records/UI, user price, region and provider expenditure/reconciliation accounting remain required. Do not substitute token units, edit existing balances, write a schema migration, accept user-editable metadata as entitlement, or enable this service without that binding. The policy used in tests is synthetic and is not an application default.
+All policy calls carry metadata only. The current repository baseline accounts in embedding tokens; it has no approved OCR page/credit RPC. A real Billing 11 binding, server-side consent records/UI, activation of the approved tariff, the deployment region and provider expenditure/reconciliation accounting remain required. Do not substitute token units, edit existing balances, write a schema migration, accept user-editable metadata as entitlement, or enable this service without that binding. The policy used in tests is synthetic and is not an application default.
+
+## Approved customer tariff — 2026-10-09
+
+The owner approved USD **0.003 per OCR page** (USD 3 per 1,000 pages), deducted from the existing shared credit balance at the general tariff conversion rate. The rate is uniform across languages, administrator-managed, versioned and pinned when reserving a job; future tariff changes do not reprice an existing reservation. This approval neither defines a new credit denomination nor authorizes balance conversion, checkout or deployment.
+
+Charge only OCR-required pages whose usable results have been received and durably saved. Direct text extraction has no OCR charge. Failed work, technical retries, polling, resumption and reuse of saved results have no additional charge. Reconcile uncertain submissions before releasing reservations; record provider expenditure separately. An explicitly requested new recognition run, such as a changed language, is charged anew only after displaying its cost. Initial customer processing/tariff consent covers automatic OCR within the approved scope without a per-document prompt; owner approval does not replace customer consent, entitlement or available balance.
+
+The North Europe public `S0 Read Pages` starting tier was checked against Microsoft's Retail Prices API on 2026-10-09: USD 1.50 per 1K pages. This is not an invoice or approval of the customer deployment region. The [plan's pricing section](../../Docs/Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md) records the source and approval. The real credit binding and the cost display for explicitly requested reruns remain implementation dependencies; the synthetic policy in tests does not enact this tariff.
 
 ## Transport and recovery
 
