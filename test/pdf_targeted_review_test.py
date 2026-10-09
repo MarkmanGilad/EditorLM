@@ -51,6 +51,18 @@ def fixture(root, commands, form=False, crop=(20, 30, 580, 760), rotation=0):
     return path
 
 
+def synthetic_azure_page(text='Original machine transcription', low_words=21, rotation=0):
+    from azure_ocr_layout import reconstruct
+    page = dict(pageNumber=1,width=8.5,height=11,unit='inch',angle=-rotation,
+                lines=[dict(content=text,polygon=[1,1,7,1,7,1.2,1,1.2])],
+                words=[dict(content='word',confidence=.69 if i < low_words else .99) for i in range(100)])
+    layout = reconstruct(page)
+    # Fixture callers explicitly choose whether review is required; actual Azure
+    # confidence routing has separate tests and does not use the old 20% cutoff.
+    if low_words <= 20: layout['reviewReasons'] = []
+    return page, layout
+
+
 @contextmanager
 def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, low_words=21, independent_image=False,
                          commands=None, initial_vision_pages=None, page_count=1):
@@ -68,23 +80,14 @@ def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, lo
         def render(_source, _number, target):
             from PIL import Image
             target.parent.mkdir(parents=True, exist_ok=True)
-            image = Image.new('RGB', (2, 3) if rotation else (2, 2)); image.save(target)
+            image = Image.new('RGB', (85, 110)); image.save(target)
             return image
-        def recognize(_root, _image, base, *_args):
-            base.parent.mkdir(parents=True, exist_ok=True)
-            base.with_suffix('.txt').write_text('Original machine transcription', encoding='utf-8')
-            base.with_suffix('.tsv').write_text('fixture', encoding='utf-8')
-            return 'Original machine transcription', words
-        mocks.enter_context(patch.object(ocr, 'verify_runtime', return_value=('fixture', None, 'fixture', 'fixture')))
-        mocks.enter_context(patch.object(ocr, 'language_data_provenance', return_value=[]))
+        mocks.enter_context(patch.object(ocr, 'verify_runtime', side_effect=AssertionError('Local OCR must not run')))
         renderer = mocks.enter_context(patch.object(ocr, 'save_pdf_page', side_effect=render))
-        def orient(_root, image, target, *_args):
-            if rotation:
-                image = image.rotate(-rotation, expand=True); image.save(target)
-            return image, rotation
-        mocks.enter_context(patch.object(ocr, 'orient_image', side_effect=orient))
-        recognizer = mocks.enter_context(patch.object(ocr, 'ocr_image', side_effect=recognize))
-        mocks.enter_context(patch.object(ocr, 'parse_tsv', return_value=words))
+        mocks.enter_context(patch.object(ocr.azure_ocr, 'prepare', side_effect=lambda _root, _original, _binding, pages, _frames, _languages: {
+            n: synthetic_azure_page(low_words=low_words, rotation=rotation) for n in pages}))
+        recognizer = mocks.enter_context(patch.object(ocr.azure_ocr, 'publish_page', side_effect=ocr.azure_ocr.publish_page))
+        mocks.enter_context(patch.object(ocr.azure_ocr, 'orient_review_image', side_effect=ocr.azure_ocr.orient_review_image))
         from source_state import create_source_lifecycle, empty_source_registry
         sha = ocr.file_fingerprint(source)
         registry = dict(empty_source_registry(), sources={relative: dict(create_source_lifecycle(sha), sourceSha256=sha, format='pdf')})
@@ -239,19 +242,12 @@ class TargetedPdfTests(unittest.TestCase):
             def render(_source, _number, target):
                 from PIL import Image
                 target.parent.mkdir(parents=True, exist_ok=True)
-                image = Image.new('RGB', (2, 2)); image.save(target)
+                image = Image.new('RGB', (85, 110)); image.save(target)
                 return image
-            def recognize(_root, _image, base, *_args):
-                base.parent.mkdir(parents=True, exist_ok=True)
-                base.with_suffix('.txt').write_text('Useful but unverified OCR evidence', encoding='utf-8')
-                base.with_suffix('.tsv').write_text('fixture', encoding='utf-8')
-                return 'Useful but unverified OCR evidence', words
-            mocks.enter_context(patch.object(ocr, 'verify_runtime', return_value=('fixture', None, 'fixture', 'fixture')))
-            mocks.enter_context(patch.object(ocr, 'language_data_provenance', return_value=[]))
+            mocks.enter_context(patch.object(ocr, 'verify_runtime', side_effect=AssertionError('Local OCR must not run')))
             mocks.enter_context(patch.object(ocr, 'save_pdf_page', side_effect=render))
-            mocks.enter_context(patch.object(ocr, 'orient_image', side_effect=lambda _root, image, *_args: (image, 0)))
-            mocks.enter_context(patch.object(ocr, 'ocr_image', side_effect=recognize))
-            mocks.enter_context(patch.object(ocr, 'parse_tsv', return_value=words))
+            mocks.enter_context(patch.object(ocr.azure_ocr, 'prepare', side_effect=lambda _root, _original, _binding, pages, _frames, _languages: {
+                n: synthetic_azure_page('Useful but unverified OCR evidence') for n in pages}))
             from source_state import create_source_lifecycle, empty_source_registry
             sha = ocr.file_fingerprint(source)
             registry = dict(empty_source_registry(), sources={relative: dict(create_source_lifecycle(sha), sourceSha256=sha)})
@@ -267,7 +263,7 @@ class TargetedPdfTests(unittest.TestCase):
             self.assertIn('Useful but unverified', (root / p['parsedTextPath']).read_text())
             location_map = json.loads((root / p['locationMapPath']).read_text())
             self.assertEqual(location_map['entries'][0]['kind'], 'ocr-unreviewed')
-            self.assertEqual(location_map['entries'][0]['ocrReviewReasons'], ['low-confidence-rate'])
+            self.assertEqual(location_map['entries'][0]['ocrReviewReasons'], ['azure-low-confidence'])
             queue = json.loads((root / record['ocrPending']['reviewQueuePath']).read_text())
             self.assertEqual(len(queue['items']), 1)
             before = state_path.read_bytes()
@@ -306,14 +302,14 @@ class TargetedPdfTests(unittest.TestCase):
                 self.assertEqual(file.read_bytes(), content)
 
     def test_reviewed_ocr_recovers_only_missing_artifacts_and_preserves_decisions_and_prior_generations(self):
-        for damage in ('queue', 'map', 'canonical', 'image', 'raw', 'tsv', 'none'):
+        for damage in ('queue', 'map', 'canonical', 'image', 'raw', 'azure', 'layout', 'none'):
             with self.subTest(damage=damage), reviewed_ocr_fixture() as (root, source, relative, registry, ocr, renderer, recognizer):
                 before = registry['sources'][relative]['lastProcessed'].copy()
                 manifest_path = root / before['ocrManifestPath']
                 manifest = json.loads(manifest_path.read_text())
                 page = manifest['pages'][0]
                 paths = dict(queue=manifest_path.parent / 'review-queue.json', map=root / before['locationMapPath'],
-                             canonical=root / before['parsedTextPath'], image=root / page['imagePath'], raw=root / page['rawTextPath'], tsv=root / page['rawTsvPath'])
+                             canonical=root / before['parsedTextPath'], image=root / page['imagePath'], raw=root / page['rawTextPath'], azure=root / page['rawAzurePath'], layout=root / page['rawLayoutPath'])
                 protected = {file: file.read_bytes() for file in root.glob('.editorlm/processed/**/*') if file.is_file() and file.name != 'OCR_REVIEW.md'}
                 expected_text = paths['canonical'].read_text()
                 if damage != 'none': paths[damage].unlink(); protected.pop(paths[damage])
@@ -324,7 +320,7 @@ class TargetedPdfTests(unittest.TestCase):
                 ocr.complete_review(root, relative, source, registry)
                 self.assertEqual(registry['sources'][relative]['versions']['v1']['domains']['completion']['status'], 'finished')
                 self.assertNotEqual(current['ocrManifestPath'], before['ocrManifestPath'])
-                self.assertEqual(recognizer.call_count, 2 if damage in ('raw', 'tsv') else 1)
+                self.assertEqual(recognizer.call_count, 2 if damage in ('raw', 'azure', 'layout') else 1)
                 self.assertEqual(renderer.call_count, 2 if damage == 'image' else 1)
                 for file, content in protected.items(): self.assertEqual(file.read_bytes(), content)
 
@@ -347,9 +343,9 @@ class TargetedPdfTests(unittest.TestCase):
                 recognize = recognizer.side_effect
                 if changed:
                     def different(*args):
-                        _, words = recognize(*args)
-                        args[2].with_suffix('.txt').write_text('Changed machine transcription')
-                        return 'Changed machine transcription', words
+                        result = recognize(*args)
+                        args[0].with_suffix('.txt').write_text('Changed machine transcription')
+                        return result
                     recognizer.side_effect = different
                 ocr.process_ocr(root, relative, source, registry)
                 current = registry['sources'][relative]['lastProcessed']
@@ -357,16 +353,16 @@ class TargetedPdfTests(unittest.TestCase):
                 self.assertEqual(renderer.call_count, 1)
                 self.assertEqual(recognizer.call_count, 2)
 
-    def test_runtime_change_keeps_a_corrected_original_transcription_but_refreshes_recognition(self):
+    def test_runtime_change_keeps_corrected_transcription_without_reprocessing(self):
         with reviewed_ocr_fixture() as (root, source, relative, registry, ocr, renderer, recognizer):
             previous = registry['sources'][relative]['lastProcessed'].copy()
             text = (root / previous['parsedTextPath']).read_text()
-            with patch.object(ocr, 'verify_runtime', return_value=('fixture', None, 'new-engine', 'new-runtime')):
+            with patch.object(ocr.azure_ocr, 'SIGNATURE', 'new-runtime'):
                 ocr.process_ocr(root, relative, source, registry)
             current = registry['sources'][relative]['lastProcessed']
             self.assertEqual((root / current['parsedTextPath']).read_text(), text)
             self.assertEqual(current['ocrReviewPendingCount'], 0)
-            self.assertEqual(recognizer.call_count, 2)
+            self.assertEqual(recognizer.call_count, 1)
             self.assertEqual(renderer.call_count, 1)
 
     def test_repeated_recovery_uses_the_latest_registered_decisions_not_an_older_runtime_cache(self):

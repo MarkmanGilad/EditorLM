@@ -74,7 +74,7 @@ export async function loadCapabilitySetupModel(
 ): Promise<{ defaults: CapabilitySetupDefaults; catalog: CapabilityRelease[] }> {
   const defaults = await readCapabilitySetupDefaults(project, accountSubject);
   onLocalDefaults?.(defaults);
-  const catalog = await loadCatalog();
+  const catalog = (await loadCatalog()).filter(release => process.platform !== "linux" || release.category !== "ocr-language");
   defaults.ids = [...new Set([...defaults.ids, ...catalog.filter(release => release.category === "ocr-language"
     && release.components.some(component => defaults.ocrLanguages?.includes(component.config?.language ?? ""))).map(release => release.id)])];
   if (!catalog.some(release => release.category === "provider")) {

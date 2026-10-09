@@ -1,3 +1,4 @@
+import { SourceProcessingDeferred } from "./azureOcrWork.js";
 import { assertSourceMigrationReady, projectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { observeStableSource, SourceFileUnstableError, maximumSourceStabilityAttempts } from "./sourceFileStability.js";
 import { randomUUID } from "node:crypto";
@@ -16,6 +17,7 @@ export class SourceProcessingQueue {
   private serial: Promise<unknown> = Promise.resolve();
   private timer?: ReturnType<typeof setTimeout>;
   private stopped = false;
+  private readonly deferred = new Map<string, number>();
   private readonly workers = new Map<AbortController, { source: string; operation: SourceOperation }>();
   private readonly errors = new Set<string>();
   private readonly stabilityAttempts = new Map<string, number>();
@@ -76,6 +78,8 @@ export class SourceProcessingQueue {
     }).sort((a, b) => a.request.requestedAt.localeCompare(b.request.requestedAt) || a.request.id.localeCompare(b.request.id));
     let waiting = false;
     for (const { source, record, request } of candidates) {
+      if ((this.deferred.get(request.id) ?? 0) > Date.now()) { waiting = true; continue; }
+      this.deferred.delete(request.id);
       if (this.stopped) break;
       const revision = sourceRevision(record as SourceLifecycle);
       if (request.sourceId !== revision.sourceId || request.versionId !== revision.versionId || request.sourceSha256 !== revision.sourceSha256) continue;
@@ -113,17 +117,21 @@ export class SourceProcessingQueue {
 
   private async execute(source: string, request: SourceProcessingRequest, operation: SourceOperation): Promise<void> {
     let failure: string | undefined;
+    let deferred = false;
     let failureCode: string | undefined;
     const controller = new AbortController();
     this.workers.set(controller, { source, operation });
     try { await this.run(source, request, operation, controller.signal); }
     catch (error) {
-      failure = error instanceof Error ? error.message : String(error);
+      if (error instanceof SourceProcessingDeferred) {
+        deferred = true;
+        this.deferred.set(request.id, error.retryAt);
+      } else failure = error instanceof Error ? error.message : String(error);
       const code = (error as { code?: unknown } | null)?.code;
       if (typeof code === "string" && /^[a-z][a-z0-9_]{1,79}$/.test(code)) failureCode = code;
     }
     try {
-      await finishRegisteredSourceOperation(this.root, "extraction", operation, controller.signal.aborted ? undefined : failure, controller.signal.aborted, failureCode);
+      await finishRegisteredSourceOperation(this.root, "extraction", operation, controller.signal.aborted || deferred ? undefined : failure, controller.signal.aborted || deferred, failureCode);
       if (!this.stopped) await this.wake();
     } catch (error) { this.report(error); }
     finally { this.workers.delete(controller); }

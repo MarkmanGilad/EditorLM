@@ -352,6 +352,11 @@ export class CapabilityService {
     if (action === "resume") return this.manager.resume(String(request.operation_id));
     if (action === "catalog") return this.options.gateway.catalog();
     if (action === "add_ocr_language") {
+      if (process.platform === "linux") {
+        const code = ({en:"eng",he:"heb",fr:"fra",ar:"ara",ru:"rus",es:"spa",de:"deu",it:"ita",pt:"por",uk:"ukr",pl:"pol",nl:"nld",tr:"tur",el:"ell",hi:"hin",ja:"jpn",ko:"kor","zh-Hans":"chi_sim","zh-Hant":"chi_tra"} as Record<string,string>)[String(request.language)];
+        requireContract(code, "ocr_language_unsupported");
+        return { status: "available_in_cloud", language: code, downloadRequired: false };
+      }
       requireContract(typeof request.language === "string" && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(request.language));
       // Local readiness must work offline; unsigned installed metadata only selects
       // candidates. All returned metadata and bytes come from the verified envelope.
@@ -431,6 +436,8 @@ export class CapabilityService {
     return (await readInstalledState(this.options.root)).profiles[key]?.releases ?? [];
   }
   private async validate(release: CapabilityRelease): Promise<void> {
+    requireContract(process.platform !== "linux" || !release.components.some(component => component.type === "ocr-language"),
+      "ocr_cloud_language_packages_not_required");
     // Reject incompatible server releases before confirmation, downloads, shell
     // initialization or provider registration. A mismatch needs no rollback.
     if (release.id === "editorlm.core") await validateCoreSkillDeclaration(

@@ -68,7 +68,8 @@ test("Python and TypeScript apply the same source and canonical revision transit
   const record = createSourceLifecycle(a, "controlled-source-id");
   record.ocrLanguageSelection = ["eng", "heb"];
   const initial = structuredClone(record);
-  const invalidLanguages = [null, "eng", [], ["eng", "eng"], ["English"], [{}]];
+  const invalidLanguages = [null, "eng", [], ["eng", "eng"], ["English"], [{}], ["auto", "eng"]];
+  assert.equal(validSourceLifecycle({ ...initial, ocrLanguageSelection: ["auto"] }), true);
   for (const languages of invalidLanguages) assert.equal(validSourceLifecycle({ ...initial, ocrLanguageSelection: languages }), false);
   publishCanonicalRevision(record, sourceRevision(record), publication, pending);
   publishDomainState(record, sourceRevision(record), "embedding", { status: "finished", note: "Committed" });
@@ -82,6 +83,7 @@ sys.path.insert(0,'resources/project-shell/tools')
 from source_state import *
 data=json.loads(sys.argv[1]);r=data['initial'];p=data['publication']
 assert valid_source_lifecycle(r)
+assert valid_source_lifecycle(dict(r,ocrLanguageSelection=['auto']))
 for languages in data['invalidLanguages']:
     assert not valid_source_lifecycle(dict(r,ocrLanguageSelection=languages))
 assert fingerprint_canonical_locations(data['entries']) == p['locationsSha256']

@@ -18,7 +18,7 @@ systemctl start editorlm-editor
 for attempt in $(seq 1 30); do curl --fail --silent http://127.0.0.1:8080/healthz && break; sleep 2; done
 curl --fail --silent http://127.0.0.1:8080/healthz >/dev/null
 test "$(ps -o user= -p "$(systemctl show -p MainPID --value editorlm-editor)")" = editorlm
-runuser -u editorlm -- bash -c 'set -euo pipefail; cd "$HOME"; . /etc/profile.d/editorlm-runtime.sh; /opt/editorlm/runtime/python-3.12.10/bin/python3 -c "import docx,pptx,pypdf,pypdfium2,PIL,openpyxl,bs4,xlrd; print(\"Document libraries loaded as workspace user\")"; pandoc --version | head -n 1; soffice --version; tesseract --list-langs; "$EDITORLM_CHROMIUM" --version'
+runuser -u editorlm -- bash -c 'set -euo pipefail; cd "$HOME"; . /etc/profile.d/editorlm-runtime.sh; /opt/editorlm/runtime/python-3.12.10/bin/python3 -c "import docx,pptx,pypdf,pypdfium2,PIL,openpyxl,bs4,xlrd; print(\"Document libraries loaded as workspace user\")"; pandoc --version | head -n 1; soffice --version; "$EDITORLM_CHROMIUM" --version'
 python3 - <<'PY'
 import json, pathlib, socket, subprocess
 root = pathlib.Path('/opt/editorlm')

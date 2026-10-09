@@ -65,7 +65,8 @@ def valid_source_lifecycle(value):
     if 'ocrLanguageSelection' in value:
         languages = value['ocrLanguageSelection']
         if (not isinstance(languages, list) or not 1 <= len(languages) <= 12
-                or any(not isinstance(code, str) or not re.fullmatch('[a-z]{3}(?:_[a-z]{3,8})?', code) for code in languages)
+                or any(not isinstance(code, str) or (code != 'auto' and not re.fullmatch('[a-z]{3}(?:_[a-z]{3,8})?', code)) for code in languages)
+                or ('auto' in languages and languages != ['auto'])
                 or len(set(languages)) != len(languages)):
             return False
     if 'activeOperations' in value and not valid_active_source_operations(value['activeOperations']):

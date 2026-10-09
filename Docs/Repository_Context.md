@@ -6,6 +6,9 @@ Navigation index for repository documentation. The [Project Book](Project_Book/0
 
 ## Documentation lifecycle
 
+Azure OCR replacement (2026-10-09): [approved implementation plan](Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md), developed on `codex/azure-ocr`; [dedicated service contract and local verification](../gateway/ocr-service/README.md). Includes source queue integration, geometry, preservation and recovery, plus an option-by-option Tesseract parity audit and verified Azure language-support findings. The source-processing service skill and MCP descriptions distinguish automatic multilingual OCR from conversation/document language settings. Billing 11 integration, consent/region and live new-environment acceptance remain activation dependencies; no deployment or new comparison gate is claimed.
+
+
 | Location | Purpose |
 | --- | --- |
 | `Docs/Project_Book/`, `Docs/Project_Book_Hebrew/` | Thirteen mirrored chapters: current product/implementation, evidence and history. |

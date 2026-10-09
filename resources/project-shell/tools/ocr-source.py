@@ -5,6 +5,7 @@ from registry_state import save_registry_state, registry_lock, read_registry_fil
 from source_state import source_content_binding
 import argparse
 import image_ocr
+import azure_ocr
 import image_rendering
 from image_rendering import render_pdf_page, ImageRenderError
 import hashlib
@@ -24,11 +25,11 @@ verify_managed_runtime()
 
 
 SCHEMA_VERSION = 2
-PROCESSOR_VERSION = 9
+PROCESSOR_VERSION = 10
 OCR_DPI = 300
 DEFAULT_LANGUAGES = "eng+heb"
 LOW_CONFIDENCE = 70.0
-REUSABLE_OCR_PROCESSOR_VERSIONS = {4, 5, 6, 7, 8, PROCESSOR_VERSION}
+REUSABLE_OCR_PROCESSOR_VERSIONS = {4, 5, 6, 7, 8, 9, PROCESSOR_VERSION}
 EXPECTED_TESSDATA_HASHES = {
     "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
     "heb": "11f9e43ab227f786352a50f75c94c2e9906f1baba86d93276da19da7ce0904db",
@@ -289,10 +290,12 @@ def reusable_page_field(previous, field, project_root):
         return False
 
 
-def reusable_page(previous, expected_mode, project_root):
+def reusable_page(previous, expected_mode, project_root, include_image=True):
     if not previous or previous.get("mode") != expected_mode:
         return False
-    fields = ['rawTextPath'] + ([] if expected_mode == 'selectable' else ['imagePath']) + (['rawTsvPath'] if expected_mode == 'ocr' else [])
+    fields = ['rawTextPath'] + ([] if expected_mode == 'selectable' or not include_image else ['imagePath'])
+    if expected_mode == 'ocr':
+        fields += ['rawAzurePath', 'rawLayoutPath'] if previous.get('provider') == 'azure-document-intelligence' else ['rawTsvPath']
     return all(reusable_page_field(previous, field, project_root) for field in fields)
 
 
@@ -310,9 +313,13 @@ def build_review_queue(project_root, manifest, corrections):
     for page in review_pages:
         if page["mode"] != "ocr":
             continue
-        raw_tsv = project_root / Path(*PurePosixPath(page["rawTsvPath"]).parts)
-        words = parse_tsv(raw_tsv)
-        quality, low = page_quality(words)
+        if page.get("provider") == "azure-document-intelligence":
+            layout = json.loads(existing_project_path(project_root, page["rawLayoutPath"]).read_text(encoding="utf-8"))
+            quality, low = layout["quality"], layout["lowConfidenceRegions"]
+        else:
+            raw_tsv = project_root / Path(*PurePosixPath(page["rawTsvPath"]).parts)
+            words = parse_tsv(raw_tsv)
+            quality, low = page_quality(words)
         qualities[page["page"]] = (quality, low)
 
     for page in review_pages:
@@ -325,6 +332,9 @@ def build_review_queue(project_root, manifest, corrections):
         else:
             quality, low = qualities[page["page"]]
             reasons = text_anomalies(text, quality, low)
+            if page.get("provider") == "azure-document-intelligence":
+                layout = json.loads(existing_project_path(project_root, page["rawLayoutPath"]).read_text(encoding="utf-8"))
+                reasons = [r for r in reasons if r != "low-confidence-rate"] + layout["reviewReasons"]
             page["ocrQuality"] = quality
         reasons = list(dict.fromkeys(reasons))
         page["ocrReviewReasons"] = reasons
@@ -569,7 +579,9 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     native_baselines = preflight_review_routes(project_root, relative_path, registry['sources'][relative_path],
         page_inputs, vision_pages, set(agent_vision_pages or set()))
     if ocr_pages:
-        command, tessdata, ocr_engine_version, ocr_runtime_signature = verify_runtime(selected_languages)
+        command, tessdata = None, None
+        ocr_engine_version = "Azure Document Intelligence prebuilt-read 2024-11-30"
+        ocr_runtime_signature = azure_ocr.SIGNATURE
     else:
         command, tessdata = None, None
         ocr_engine_version, ocr_runtime_signature = None, None
@@ -582,7 +594,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         engine_version = "Codex agent vision"
         languages = "agent-selected"
     else:
-        recognition_mode = "local-ocr"
+        recognition_mode = "azure-ocr"
         engine_version = ocr_engine_version
         languages = selected_languages
     runtime_signature = hashlib.sha256(
@@ -612,7 +624,9 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
             candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError):
             continue
-        reusable_ocr_runtime = not ocr_pages or candidate.get("ocrRuntimeSignature") == ocr_runtime_signature
+        # Valid unchanged pages are retained irrespective of engine availability.
+        # Changing the engine does not invalidate reviewed evidence.
+        reusable_ocr_runtime = candidate.get('languages') == languages
         if (candidate.get("sourceBinding") == binding and candidate.get("sourceFingerprint") == fingerprint
                 and candidate.get("processorVersion") in REUSABLE_OCR_PROCESSOR_VERSIONS):
             previous = {page["page"]: page for page in candidate.get("pages", [])}
@@ -631,6 +645,8 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
             pass
     if orphaned_decisions or previously_resolved and (previous_manifest_path is None or len(previous_corrections) < previously_resolved):
         raise ValueError('Stored OCR review decisions are missing or lack valid metadata; preserve the canonical text and restore the review metadata before rerunning OCR.')
+    needed = {n for n in ocr_pages if not (reusable_previous_runtime and reusable_page(previous.get(n), "ocr", project_root, include_image=False))}
+    azure_results = azure_ocr.prepare(project_root, original, binding, needed, image_inputs, selected_languages) if needed else {}
     # Previously published metadata and decisions remain immutable across reruns.
     # Raw page outputs can still be reused by their existing registered paths.
     if ocr_root.exists():
@@ -651,7 +667,8 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         "ocrRuntimeSignature": ocr_runtime_signature,
         "runtimeSignature": runtime_signature,
         "languages": languages,
-        "languageData": language_data_provenance(tessdata, selected_languages),
+        "languageData": [],
+        "languageSelection": azure_ocr.language_selection(selected_languages) if needed else None,
         "recognitionMode": recognition_mode,
         "dpi": OCR_DPI,
         "createdAt": utc_now(),
@@ -670,7 +687,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         if reusable_previous_runtime and reusable_page(old_page, mode, project_root):
             page_record = dict(old_page)
         elif (reusable_previous_runtime and same_mode and mode in ('ocr', 'agent-vision') and old_raw_sha
-                and (mode != 'ocr' or reusable_page_field(old_page, 'rawTsvPath', project_root))):
+                and reusable_page(old_page, mode, project_root, include_image=False)):
             # Recover only the rendered image; recognition output is still valid.
             if suffix == '.pdf':
                 image = save_pdf_page(original, page_number - 1, paths['image'])
@@ -693,11 +710,22 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
             retained_image = same_mode and reusable_page_field(old_page, 'imagePath', project_root)
             if retained_image:
                 from PIL import Image
-                paths['image'] = existing_project_path(project_root, old_page['imagePath'])
-                with Image.open(paths['image']) as stored:
+                with Image.open(existing_project_path(project_root, old_page['imagePath'])) as stored:
                     image = stored.copy()
+                if mode == 'ocr' and old_page.get('rotationApplied'):
+                    image = image.rotate(old_page['rotationApplied'], expand=True)
+                paths['image'].parent.mkdir(parents=True, exist_ok=True)
+                image.save(paths['image'], format='PNG')
             elif suffix == ".pdf":
-                image = save_pdf_page(original, page_number - 1, paths["image"])
+                cached = azure_results.get(page_number, ({}, {}))[1].get('preparedImagePath')
+                if cached:
+                    from PIL import Image
+                    with Image.open(existing_project_path(project_root,cached)) as prepared:
+                        image=prepared.copy()
+                    paths['image'].parent.mkdir(parents=True,exist_ok=True)
+                    image.save(paths['image'],format='PNG')
+                else:
+                    image = save_pdf_page(original, page_number - 1, paths["image"])
             else:
                 image = image_inputs[page_number - 1]
                 paths["image"].parent.mkdir(parents=True, exist_ok=True)
@@ -711,22 +739,23 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
                     "rawTextPath": relative_artifact(project_root, paths["rawText"]),
                 }
             else:
-                if retained_image:
-                    rotation = old_page.get('rotationApplied', 0)
-                else:
-                    image, rotation = orient_image(project_root, image, paths["image"], command, tessdata)
-                text, words = ocr_image(project_root, paths["image"], paths["rawBase"], command, tessdata, selected_languages)
+                image, rotation = azure_ocr.orient_review_image(image, azure_results[page_number][1])
+                image.save(paths['image'], format='PNG')
+                raw_azure, raw_layout, structure = azure_ocr.publish_page(paths["rawBase"], azure_results[page_number])
                 page_record = {
                     "page": page_number, "mode": mode, "rotationApplied": rotation,
+                    "provider": "azure-document-intelligence", "apiVersion": azure_ocr.API_VERSION,
+                    "modelId": azure_ocr.MODEL, "reconstructionVersion": structure["reconstructionVersion"],
                     "imagePath": relative_artifact(project_root, paths["image"]),
                     "rawTextPath": relative_artifact(project_root, paths["rawText"]),
-                    "rawTsvPath": relative_artifact(project_root, paths["rawTsv"]),
-                    "wordCount": len(words),
+                    "rawAzurePath": relative_artifact(project_root, raw_azure),
+                    "rawLayoutPath": relative_artifact(project_root, raw_layout),
+                    "wordCount": structure["quality"]["contentTokenCount"],
                 }
         if page_number in native_baselines:
             page_record['nativeTextBaseline'] = native_baselines[page_number]
         page_record['artifactHashes'] = {field: file_fingerprint(existing_project_path(project_root, page_record[field]))
-                                         for field in ('rawTextPath', 'rawTsvPath', 'imagePath') if page_record.get(field)}
+                                         for field in ('rawTextPath', 'rawTsvPath', 'rawAzurePath', 'rawLayoutPath', 'imagePath') if page_record.get(field)}
         item_id = f"page-{page_number:04d}"
         decision = previous_corrections.get(item_id)
         if decision and same_mode:
@@ -986,6 +1015,10 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
             metadata["ocrReviewReasons"] = page.get("ocrReviewReasons", [])
         if review_marker:
             text = review_marker + "\n" + text.strip()
+        if page.get("rawAzurePath"):
+            metadata["ocrProvider"] = "azure-document-intelligence"
+            metadata["ocrRawResultPath"] = page["rawAzurePath"]
+            metadata["ocrLayoutPath"] = page["rawLayoutPath"]
         if page.get("rawTsvPath"):
             metadata["ocrTsvPath"] = page["rawTsvPath"]
         append_page(lines, entries, relative_path, page["page"], text, kind, metadata)
@@ -1103,11 +1136,13 @@ def main():
     parser.add_argument("--source", required=True)
     parser.add_argument("--languages", default=DEFAULT_LANGUAGES, help="Captured source-specific OCR language codes; never changes project defaults.")
     parser.add_argument("--complete-review", action="store_true")
-    parser.add_argument("--agent-vision", action="store_true", help="Render non-selectable pages for Codex visual transcription without running Tesseract.")
-    parser.add_argument("--agent-vision-pages", help="Comma-separated 1-based pages or ranges to route through agent vision; other non-selectable pages use local OCR.")
+    parser.add_argument("--agent-vision", action="store_true", help="Render non-selectable pages for Codex visual transcription without running OCR.")
+    parser.add_argument("--agent-vision-pages", help="Comma-separated 1-based pages or ranges to route through agent vision; other non-selectable pages use Azure OCR.")
     args = parser.parse_args()
     codes = args.languages.split("+")
-    if not 1 <= len(codes) <= 12 or len(set(codes)) != len(codes) or any(not re.fullmatch(r"[a-z]{3}(?:_[a-z]{3,8})?", code) for code in codes):
+    if (not 1 <= len(codes) <= 12 or len(set(codes)) != len(codes)
+            or any(not re.fullmatch(r"auto|[a-z]{3}(?:_[a-z]{3,8})?", code) for code in codes)
+            or 'auto' in codes and len(codes)!=1):
         raise SystemExit("ocr_languages_invalid")
     project_root = Path(args.project_root).resolve()
     relative_path = source_path(project_root, args.source)
@@ -1140,7 +1175,7 @@ def main():
                 if args.agent_vision and args.agent_vision_pages:
                     raise ValueError("Use either --agent-vision or --agent-vision-pages, not both.")
                 process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages), "+".join(sorted(codes)), prepared_inventory=prepared_inventory)
-        except (SourceRegistrationPending, OcrReviewIncomplete) as error:
+        except (SourceRegistrationPending, OcrReviewIncomplete, azure_ocr.AzureOcrPending) as error:
             # No operation started: preserve the registered version and prior
             # attempts. In particular, do not create an identity-less record.
             raise SystemExit(f"EDITORLM_DIAGNOSTIC {error.code}\n{error}") from None

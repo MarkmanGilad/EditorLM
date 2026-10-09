@@ -1,3 +1,5 @@
+import { configureAzureOcr } from "./sources/azureOcrWork.js";
+import { OcrGatewayClient } from "./gateway/ocrGatewayClient.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
 import { readCloudAccountBinding } from "./gateway/cloudAccountConnection.js";
 import { registerCloudProjectManagement } from "./ui/cloudProjectManagement.js";
@@ -136,6 +138,8 @@ export function activate(context: vscode.ExtensionContext): void {
     new vscode.Disposable(() => clearTimeout(closeWelcomeTimer)),
   );
   const accountService = new EditorLmAccountService(context.secrets);
+  configureAzureOcr(new OcrGatewayClient(accountService));
+  context.subscriptions.push({ dispose: () => configureAzureOcr(undefined) });
   const openManagedSourcePage: SourcePageOpener = async (projectRoot, sourcePath, page) => {
     const query = new URLSearchParams({ path: sourcePath, page: String(page) }).toString();
     await openPdfAtPage(resolvePdfPageTarget(projectRoot, query), pdfViewerProvider);

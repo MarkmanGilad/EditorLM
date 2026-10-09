@@ -1,0 +1,12 @@
+[
+  {
+    "file": "skills/source-processing/SKILL.md",
+    "before": "- Automatic conversion does not give the agent permission to review a source, use agent vision, install an OCR language, or acquire external material. Those actions require the user's approval of the processing scope.",
+    "after": "- Automatic conversion does not give the agent permission to review a source, use agent vision, or acquire external material. Those actions require the user's approval of the processing scope."
+  },
+  {
+    "file": "skills/source-processing/SKILL.md",
+    "before": "- **Missing OCR language:** offer `editorlm_add_ocr_language` for the source language and wait for native approval. The source language does not follow the conversation language.",
+    "after": "- **OCR language:** use `languages: [\"auto\"]` for multilingual Azure OCR; a single supported hint forces that language. No language download or local fallback. Conversation language is independent."
+  }
+]

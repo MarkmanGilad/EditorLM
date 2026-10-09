@@ -117,6 +117,11 @@ test("approved production cores and references have one canonical file and no au
       assert.equal(body.split(change.before).length - 1, 1, relative);
       body = body.replace(change.before, change.after);
     }
+    // Owner-approved Azure OCR replacement and managed-skill wording.
+    for (const change of JSON.parse(await readFile("test/fixtures/azureOcrGuidance.json", "utf8"))) if (change.file === relative) {
+      assert.equal(body.split(change.before).length - 1, 1, relative);
+      body = body.replace(change.before, change.after);
+    }
     return body;
   };
   assert.equal((await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8")).replace(/\r\n/g, "\n"), await expectedBody("workflow/WORKFLOW.md"));
