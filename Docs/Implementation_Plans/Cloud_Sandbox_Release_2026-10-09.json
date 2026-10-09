@@ -131,7 +131,24 @@
     "languageAndSessionPreservationLive": false,
     "localContractInstallerAndSignerTestsPass": 55,
     "patchedNativeBundleSyntax": true,
-    "totalLocalPass": 83
+    "totalLocalPass": 83,
+    "cloudIsolatedLinuxTestPass": 27,
+    "cloudIsolatedLinuxTestSkip": 5,
+    "cloudIsolatedLinuxTestFailure": 0,
+    "cloudIsolatedTestCodeSha256": "d5eddea4bae19d24f2b642c480d1fd257b1b9255b583d77fa553c4de12e8180e",
+    "cloudIsolatedProviderCalls": false,
+    "independentArchiveReadbackVerified": true,
+    "activeVersionsAfterPreparation": {
+      "openai.chatgpt": "26.1002.51308",
+      "anthropic.claude-code": "2.1.292",
+      "code-server": "4.140.0"
+    },
+    "nativeToolbarCommandAndIconAssetsVerified": true,
+    "accountsCiRun": 37900402411,
+    "accountsCiResult": "success",
+    "skillServiceCiRun": 37900402298,
+    "skillServiceCiResult": "success",
+    "deployJob": "skipped"
   },
   "approvals": {
     "compatibilityTrial": true,
@@ -141,13 +158,39 @@
   },
   "artifactRetention": {
     "localFrozen": true,
-    "uploadedPrivateStorage": false
+    "uploadedPrivateStorage": false,
+    "testVmRootCache": "/opt/editorlm/downloads/sandbox-20261009",
+    "cachedOnly": true,
+    "receiptsExportedOffMachine": true
   },
   "operatorArchive": {
     "file": "sandbox-operator-code-20261009.zip",
-    "sha256": "5c08abc29ee109dbdccbc0d2d15e22d0ff2e61d44d8c8610376e33c5bee25e5c",
-    "bytes": 17980
+    "sha256": "41c90e260bd8a561a60edf63120b75c379e09196c863cbfdcdd48efc9d384c40",
+    "bytes": 159568
   },
   "schemaVersion": 1,
-  "manifestKind": "compatibility-evaluation-record-not-signed-release-envelope"
+  "manifestKind": "compatibility-evaluation-record-not-signed-release-envelope",
+  "preparationDependencies": {
+    "vendor/copilot-rtl/patch.cjs": {
+      "sha256": "e4aa71bb6acc36df8333b44f7c7f5bb1b26b34327336727745f783e2b4a949d3",
+      "bytes": 11512
+    },
+    "vendor/copilot-rtl/rtl-fix.js": {
+      "sha256": "34fb95c5928d3ebc001dd2337415fe4cc8396f2d8c95bf292dc1b1d9ceee2fb7",
+      "bytes": 17078
+    },
+    "vendor/copilot-rtl/extension.js": {
+      "sha256": "97002abc251056c53d6257c6dab80da9c89afa328ff47d4f3021b0422dd8a6d8",
+      "bytes": 24570
+    },
+    "vendor/copilot-rtl/fonts/Vazirmatn-Variable.woff2": {
+      "sha256": "4e3fa217d38fdafc1fea4414ceb58ca5e662cf0ab5fa735a8c8c20e8b42cad92",
+      "bytes": 111152
+    },
+    "vendor/copilot-rtl/LICENSE.txt": {
+      "sha256": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809",
+      "bytes": 35823
+    }
+  },
+  "sourceCommit": "f59491ad2096da17790249756596fdbf0a6eb3c8"
 }
