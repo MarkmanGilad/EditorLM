@@ -25,6 +25,7 @@ const managedToolAssets = [
   "pdf_inventory_contract.py",
   "pdf-inventory-job.py",
   "image_rendering.py",
+  "ocr_review_evidence.py",
   "image_ocr.py",
   "azure_ocr.py",
   "azure_ocr_layout.py",

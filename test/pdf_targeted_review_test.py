@@ -84,8 +84,18 @@ def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, lo
             return image
         mocks.enter_context(patch.object(ocr, 'verify_runtime', side_effect=AssertionError('Local OCR must not run')))
         renderer = mocks.enter_context(patch.object(ocr, 'save_pdf_page', side_effect=render))
-        mocks.enter_context(patch.object(ocr.azure_ocr, 'prepare', side_effect=lambda _root, _original, _binding, pages, _frames, _languages: {
-            n: synthetic_azure_page(low_words=low_words, rotation=rotation) for n in pages}))
+        def prepare(_root, _original, _binding, pages, _frames, _languages):
+            # Cropped PDFs prepare a snapshot before Azure. Keep snapshot
+            # recovery coverage separate from direct-PDF deferred tests.
+            results = {}
+            for n in pages:
+                prepared = root / '.editorlm' / f'prepared-{n}.png'
+                if not prepared.exists(): renderer(source, n-1, prepared).close()
+                raw, layout = synthetic_azure_page(low_words=low_words, rotation=rotation)
+                layout['preparedImagePath'] = prepared.relative_to(root).as_posix()
+                results[n] = raw, layout
+            return results
+        mocks.enter_context(patch.object(ocr.azure_ocr, 'prepare', side_effect=prepare))
         recognizer = mocks.enter_context(patch.object(ocr.azure_ocr, 'publish_page', side_effect=ocr.azure_ocr.publish_page))
         mocks.enter_context(patch.object(ocr.azure_ocr, 'orient_review_image', side_effect=ocr.azure_ocr.orient_review_image))
         from source_state import create_source_lifecycle, empty_source_registry

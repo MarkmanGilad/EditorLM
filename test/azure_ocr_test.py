@@ -83,7 +83,7 @@ class AzureOcrTests(unittest.TestCase):
                     layout['reviewReasons']=['azure-low-confidence']
                     (root/'layout.json').write_text(json.dumps(layout),encoding='utf-8')
                     record=dict(page=1,mode='ocr',provider='azure-document-intelligence',rawLayoutPath='layout.json',rawTextPath='raw.txt',imagePath='page.png')
-                    queue=ocr.build_review_queue(root,dict(pages=[record]),{})
+                    queue=ocr.build_review_queue(root,dict(pages=[record], sourcePath='sources/test.pdf', sourceFingerprint='a'*64),{})
                     self.assertEqual(bool(queue),expected)
                     self.assertEqual('azure-low-confidence' in record['ocrReviewReasons'],expected)
 
@@ -227,6 +227,75 @@ class AzureOcrTests(unittest.TestCase):
             self.assertEqual((root/published['imagePath']).read_bytes(),prepared.read_bytes())
             self.assertEqual(published['rotationApplied'],0)
             self.assertIn('Original machine transcription',(root/published['rawTextPath']).read_text())
+
+    def test_deferred_geometry_has_normalized_crops_without_false_alignment(self):
+        from ocr_review_evidence import prepare_recipe
+        binding=dict(sourceId=uid(),versionId='v1',sourceSha256='a'*64)
+        for angle,expected in [(0,(.1,.2,.3,.4)),(-90,(.6,.1,.8,.3)),(-180,(.7,.6,.9,.8)),(-270,(.2,.7,.4,.9))]:
+            raw=dict(page(),width=10,height=20,angle=angle,
+                words=[dict(content='number',confidence=.2,polygon=[1,4,3,4,3,8,1,8])])
+            layout=reconstruct(raw)
+            recipe=prepare_recipe(layout,binding,1,dict(width=100,height=200,basis='pdf-crop-intrinsic-rotation'))
+            region=layout['lowConfidenceRegions'][0]
+            self.assertEqual(region['polygon'],raw['words'][0]['polygon'])
+            for key,value in zip(('left','top','right','bottom'),expected):self.assertAlmostEqual(region['crop'][key],value)
+            self.assertEqual(region['coordinateSpace'],'review_page_normalized')
+            self.assertEqual(recipe['rotationApplied'],(-angle)%360)
+        layout=reconstruct(raw)
+        prepare_recipe(layout,binding,1,dict(width=200,height=100,basis='pdf-crop-intrinsic-rotation'))
+        self.assertNotIn('crop',layout['lowConfidenceRegions'][0])
+        self.assertIn('layout-image-alignment-review',layout['reviewReasons'])
+
+    def test_text_first_vector_pdf_publishes_and_reuses_without_review_images(self):
+        from pdf_targeted_review_test import fixture,synthetic_azure_page
+        from source_state import create_source_lifecycle,empty_source_registry
+        from pypdf import PdfWriter,PdfReader
+        spec=importlib.util.spec_from_file_location('ocr_lazy',ROOT/'resources/project-shell/tools/ocr-source.py')
+        ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(ocr)
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/'sources').mkdir()
+            source=fixture(root/'sources',b'1 0 0 rg 10 10 20 80 re f',crop=(0,0,600,800))
+            writer=PdfWriter(clone_from=source)
+            native=fixture(root,b'BT /F1 12 Tf 40 100 Td (Native text must remain unchanged and has enough usable characters.) Tj ET',crop=(0,0,600,800))
+            writer.add_page(PdfReader(native).pages[0]);writer.write(source);writer.close()
+            before=source.read_bytes();relative=source.relative_to(root).as_posix();sha=ocr.file_fingerprint(source)
+            registry=dict(empty_source_registry(),sources={relative:dict(create_source_lifecycle(sha),sourceSha256=sha,format='pdf')})
+            state=root/'.editorlm/state/source-registry.json';state.parent.mkdir(parents=True);state.write_text(json.dumps(registry))
+            raw,layout=synthetic_azure_page();layout['width']=6;layout['height']=8
+            with patch.object(ocr.azure_ocr,'prepare',return_value={1:(raw,layout)}) as prepare, patch.object(ocr,'save_pdf_page',side_effect=AssertionError('No review rasterization')):
+                ocr.process_ocr(root,relative,source,registry)
+            self.assertEqual(prepare.call_args.args[3],{1})
+            manifest=json.loads((root/registry['sources'][relative]['lastProcessed']['ocrManifestPath']).read_text())
+            self.assertEqual([p['mode'] for p in manifest['pages']],['ocr','selectable'])
+            entry=manifest['pages'][0]
+            self.assertNotIn('imagePath',entry);self.assertEqual(entry['reviewImage']['kind'],'source-page')
+            self.assertFalse(list((root/'.editorlm/processed').rglob('*.png')))
+            queue=json.loads((root/registry['sources'][relative]['lastProcessed']['ocrManifestPath']).with_name('review-queue.json').read_text())
+            self.assertEqual(queue['items'][0]['viewRequest']['source_sha256'],sha)
+            with patch.object(ocr.azure_ocr,'prepare',side_effect=AssertionError('No repeat provider preparation')),patch.object(ocr,'save_pdf_page',side_effect=AssertionError('No missing-image recovery')):
+                ocr.process_ocr(root,relative,source,registry)
+            again=json.loads((root/registry['sources'][relative]['lastProcessed']['ocrManifestPath']).read_text())
+            self.assertEqual(again,manifest)
+            self.assertEqual(again['pages'][0],entry)
+            self.assertEqual(source.read_bytes(),before)
+            # A review decision changes the publication, then a repeated
+            # preparation must preserve that exact new review revision too.
+            current_path=root/registry['sources'][relative]['lastProcessed']['ocrManifestPath']
+            correction=dict(sourceBinding=manifest['sourceBinding'],itemId='page-0001',status='confirmed',textOrigin='original_verified')
+            current_path.with_name('corrections.jsonl').write_text(json.dumps(correction)+'\n')
+            ocr.complete_review(root,relative,source,registry)
+            reviewed=current_path.read_bytes()
+            with patch.object(ocr.azure_ocr,'prepare',side_effect=AssertionError('No repeat OCR')),patch.object(ocr,'save_pdf_page',side_effect=AssertionError('No rerender')):
+                ocr.process_ocr(root,relative,source,registry)
+            self.assertEqual(current_path.read_bytes(),reviewed)
+            self.assertEqual(root/registry['sources'][relative]['lastProcessed']['ocrManifestPath'],current_path)
+            # Vector paths and no extractable text must survive direct upload.
+            writer=PdfWriter()
+            with patch('image_rendering.render_pdf_page',side_effect=AssertionError('Vector PDF must stay direct')):
+                azure_ocr.append_pdf_page(writer,PdfReader(source),1,source,root)
+            payload=root/'payload.pdf';writer.write(payload);writer.close()
+            self.assertEqual(PdfReader(payload).pages[0].extract_text(),'')
+            self.assertIn(b're f',PdfReader(payload).pages[0].get_contents().get_data())
 
     def test_pdf_reuses_png_compression_without_changing_any_pixel(self):
         from PIL import Image

@@ -7,6 +7,7 @@ import argparse
 import image_ocr
 import azure_ocr
 import image_rendering
+from ocr_review_evidence import valid_recipe, page_canvases, prepare_recipe
 from image_rendering import render_pdf_page, ImageRenderError
 import hashlib
 import json
@@ -25,11 +26,11 @@ verify_managed_runtime()
 
 
 SCHEMA_VERSION = 2
-PROCESSOR_VERSION = 10
+PROCESSOR_VERSION = 11
 OCR_DPI = 300
 DEFAULT_LANGUAGES = "eng+heb"
 LOW_CONFIDENCE = 70.0
-REUSABLE_OCR_PROCESSOR_VERSIONS = {4, 5, 6, 7, 8, 9, PROCESSOR_VERSION}
+REUSABLE_OCR_PROCESSOR_VERSIONS = {4, 5, 6, 7, 8, 9, 10, PROCESSOR_VERSION}
 EXPECTED_TESSDATA_HASHES = {
     "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
     "heb": "11f9e43ab227f786352a50f75c94c2e9906f1baba86d93276da19da7ce0904db",
@@ -290,13 +291,41 @@ def reusable_page_field(previous, field, project_root):
         return False
 
 
-def reusable_page(previous, expected_mode, project_root, include_image=True):
+def reusable_page(previous, expected_mode, project_root, include_image=True, binding=None):
     if not previous or previous.get("mode") != expected_mode:
         return False
-    fields = ['rawTextPath'] + ([] if expected_mode == 'selectable' or not include_image else ['imagePath'])
+    deferred = previous.get('reviewImage')
+    if deferred is not None and (previous.get('imagePath') or not valid_recipe(deferred, binding, previous.get('page'), previous.get('rotationApplied'))):
+        return False
+    fields = ['rawTextPath'] + ([] if expected_mode == 'selectable' or not include_image or deferred is not None else ['imagePath'])
     if expected_mode == 'ocr':
         fields += ['rawAzurePath', 'rawLayoutPath'] if previous.get('provider') == 'azure-document-intelligence' else ['rawTsvPath']
     return all(reusable_page_field(previous, field, project_root) for field in fields)
+
+
+def unchanged_deferred_publication(project_root, record, manifest_path, manifest, binding, modes, runtime_signature, prepared_inventory):
+    """A complete current publication is not missing evidence merely because it has no PNG."""
+    if not manifest_path or manifest.get('runtimeSignature') != runtime_signature or not any(p.get('reviewImage') for p in manifest.get('pages', [])):
+        return False
+    pages = manifest.get('pages', [])
+    if {p['page']: p['mode'] for p in pages} != modes or not all(reusable_page(p, p['mode'], project_root, binding=binding) for p in pages):
+        return False
+    processed = record.get('lastProcessed') or {}
+    proof = manifest.get('publishedArtifacts') or {}
+    if processed.get('ocrManifestPath') != relative_artifact(project_root, manifest_path):
+        return False
+    try:
+        for field, hash_field in [('parsedTextPath', 'canonicalTextSha256'), ('locationMapPath', 'locationMapSha256')]:
+            if not proof.get(hash_field) or proof[hash_field] != processed.get(hash_field): return False
+            if file_fingerprint(existing_project_path(project_root, processed[field])) != proof[hash_field]: return False
+        for name, key in [('corrections.jsonl', 'correctionsSha256'), ('review-queue.json', 'queueSha256')]:
+            if file_fingerprint(manifest_path.parent/name) != proof.get(key): return False
+        if prepared_inventory is not None:
+            location = json.loads(existing_project_path(project_root, processed['locationMapPath']).read_text(encoding='utf-8'))
+            if location.get('pdfInventory') != prepared_inventory: return False
+        return True
+    except (OSError, ValueError, KeyError):
+        return False
 
 
 def correction_resolves_page(correction, mode):
@@ -354,7 +383,9 @@ def build_review_queue(project_root, manifest, corrections):
                 "reasons": reasons,
                 "ocrReviewRequired": True,
                 "ocrUnusable": unusable,
-                "imagePath": page["imagePath"],
+                **({'imagePath': page['imagePath']} if page.get('imagePath') else {'reviewImage': page['reviewImage']}),
+                "viewRequest": dict(source=manifest['sourcePath'], page=page['page'], mode='review',
+                                    source_sha256=manifest['sourceFingerprint'], rotation=page.get('rotationApplied', 0)),
                 "rawTextPath": page["rawTextPath"],
                 "lowConfidenceRegions": low,
             })
@@ -385,7 +416,7 @@ def review_markdown_queue(source, queue, complete=False, unresolved=0):
         "Compare every queued page with its rendered image. Add one JSON object per line to ocr/corrections.jsonl. An agent-vision item requires corrected with the complete visible page transcription, or unresolved with a short note and any readable text. An OCR item may also use confirmed. Never guess.", "",
     ]
     for item in queue:
-        lines.extend([f"- {item['id']} — {', '.join(item['reasons'])}; image {item['imagePath']}; raw text {item['rawTextPath']}"])
+        lines.extend([f"- {item['id']} — {', '.join(item['reasons'])}; view {json.dumps(item['viewRequest'], ensure_ascii=False)}; raw text {item['rawTextPath']}"])
     return "\n".join(lines) + "\n"
 
 
@@ -651,8 +682,18 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
             pass
     if orphaned_decisions or previously_resolved and (previous_manifest_path is None or len(previous_corrections) < previously_resolved):
         raise ValueError('Stored OCR review decisions are missing or lack valid metadata; preserve the canonical text and restore the review metadata before rerunning OCR.')
-    needed = {n for n in ocr_pages if not (reusable_previous_runtime and reusable_page(previous.get(n), "ocr", project_root, include_image=False))}
+    modes = {n: 'agent-vision' if n in vision_pages else 'ocr' if n in ocr_pages else 'selectable' for n, _ in page_inputs}
+    if previous_manifest_path and unchanged_deferred_publication(project_root, record, previous_manifest_path,
+            candidate, binding, modes, runtime_signature, prepared_inventory):
+        if file_fingerprint(original) != fingerprint:
+            raise RuntimeError("The source changed during OCR; retry the source.")
+        print(f"Reused current OCR publication for {console_safe(relative_path)}.")
+        return
+    needed = {n for n in ocr_pages if not (reusable_previous_runtime and reusable_page(previous.get(n), "ocr", project_root, include_image=False, binding=binding))}
     azure_results = azure_ocr.prepare(project_root, original, binding, needed, image_inputs, selected_languages) if needed else {}
+    deferred_pages = {n for n in needed if not azure_results[n][1].get('preparedImagePath')
+                      and not (previous.get(n, {}).get('mode') == 'ocr' and reusable_page_field(previous[n], 'imagePath', project_root))}
+    canvases = page_canvases(original, deferred_pages, image_inputs) if deferred_pages else {}
     # Previously published metadata and decisions remain immutable across reruns.
     # Raw page outputs can still be reused by their existing registered paths.
     if ocr_root.exists():
@@ -690,10 +731,10 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         old_raw_sha = None
         if same_mode and reusable_page_field(old_page, 'rawTextPath', project_root):
             old_raw_sha = file_fingerprint(existing_project_path(project_root, old_page['rawTextPath']))
-        if reusable_previous_runtime and reusable_page(old_page, mode, project_root):
+        if reusable_previous_runtime and reusable_page(old_page, mode, project_root, binding=binding):
             page_record = dict(old_page)
         elif (reusable_previous_runtime and same_mode and mode in ('ocr', 'agent-vision') and old_raw_sha
-                and reusable_page(old_page, mode, project_root, include_image=False)):
+                and reusable_page(old_page, mode, project_root, include_image=False, binding=binding)):
             # Recover only the rendered image; recognition output is still valid.
             if suffix == '.pdf':
                 image = save_pdf_page(original, page_number - 1, paths['image'])
@@ -712,6 +753,14 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
                 "page": page_number, "mode": mode,
                 "rawTextPath": relative_artifact(project_root, paths["rawText"]),
             }
+        elif mode == "ocr" and page_number in deferred_pages:
+            recipe = prepare_recipe(azure_results[page_number][1], binding, page_number, canvases[page_number])
+            raw_azure, raw_layout, structure = azure_ocr.publish_page(paths["rawBase"], azure_results[page_number])
+            page_record = dict(page=page_number, mode=mode, rotationApplied=recipe['rotationApplied'], reviewImage=recipe,
+                provider='azure-document-intelligence', apiVersion=azure_ocr.API_VERSION, modelId=azure_ocr.MODEL,
+                reconstructionVersion=structure['reconstructionVersion'], rawTextPath=relative_artifact(project_root, paths['rawText']),
+                rawAzurePath=relative_artifact(project_root, raw_azure), rawLayoutPath=relative_artifact(project_root, raw_layout),
+                wordCount=structure['quality']['contentTokenCount'])
         else:
             retained_image = same_mode and reusable_page_field(old_page, 'imagePath', project_root)
             if retained_image:
@@ -1135,6 +1184,12 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
     registry["sources"][relative_path] = publication_registry["sources"][relative_path]
     # Do not announce completed review in the manifest before the registry
     # commit succeeds. A rejected publication retains the previous committed text.
+    if any(page.get('reviewImage') for page in manifest['pages']):
+        current = registry['sources'][relative_path]['lastProcessed']
+        manifest['publishedArtifacts'] = dict(canonicalTextSha256=current['canonicalTextSha256'],
+            locationMapSha256=current['locationMapSha256'],
+            correctionsSha256=file_fingerprint(ocr_root/'corrections.jsonl'),
+            queueSha256=file_fingerprint(ocr_root/'review-queue.json'))
     write_json(ocr_root / "manifest.json", manifest)
     (artifact_root / "OCR_REVIEW.md").write_text(review_markdown(relative_path, queue, not publish_pending, unresolved, corrections), encoding="utf-8")
     print(f"{'Published unreviewed OCR text' if publish_pending else 'Completed OCR review'} for {console_safe(relative_path)}.")

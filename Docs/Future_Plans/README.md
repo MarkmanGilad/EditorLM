@@ -4,7 +4,6 @@ This folder contains only ideas whose implementation has not been decided. It is
 
 | Proposal | Open decision |
 | --- | --- |
-| [OCR review images on demand](OCR_Review_Images_On_Demand_Plan_HE.md) | Requested plan; implementation not yet approved. Defines agent image delivery, evidence-based PDF preparation, normalized crop geometry and image-free reuse while preserving the existing PDF resource-limit repair. |
 | [Detected text defects and visual review](Detected_Text_Defects_Visual_Review_Plan_HE.md) | Principle/order agreed; proposed corrective tool/publication changes are not yet approved for implementation. |
 | [Tabular and numeric source behavior](Tabular_Numeric_Source_Behavior_HE.md) | Behavior proposal; no implementation decision. |
 | [SharePoint integration](SharePoint_Integration_Initial_Ideas_HE.md) | Initial ideas and organizational questions only. |

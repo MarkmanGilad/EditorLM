@@ -453,10 +453,13 @@ export class ManagedToolService {
         }
         const items = []; let bytes = 0;
         for (const row of selected.slice(offset, offset + Number(limit))) {
-          const size = Buffer.byteLength(JSON.stringify(row));
+          const evidence = ocrState?.queue.items.find((item: any) => item.page === row.page);
+          const item = { ...row, itemType: itemType === "visual" ? "visual" : "page",
+            ...(evidence ? { viewRequest: evidence.viewRequest, lowConfidenceRegions: evidence.lowConfidenceRegions } : {}),
+            status: queueStatus(row) };
+          const size = Buffer.byteLength(JSON.stringify(item));
           if (items.length && bytes + size > 250000) break;
-          items.push({ ...row, itemType: itemType === "visual" ? "visual" : "page",
-            status: queueStatus(row) }); bytes += size;
+          items.push(item); bytes += size;
         }
         const next = offset + items.length;
         const vectorProposals = rows.filter(row => !row.appearance.required && row.appearance.suggestion
