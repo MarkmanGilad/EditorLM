@@ -39,7 +39,7 @@ Start with chapter 13 for cloud entry, Azure runtime, identity, storage, compute
 
 ## Active topic documents
 
-- [Office web two-phase plan](Future_Plans/Office_Web_Personal_Connection_Plan_HE.md): approved OneDrive implementation in `codex/office-web-wopi`; old-Azure rollout first for all active users, independent of new billing, then the new environment. Old-tenant registration, encrypted storage and Office code are deployed; a short owner-account acceptance trial is enabled before the all-active-user rollout. Live editing and saving remain unverified. CSPP is the conditional second phase. The owner-requested canonical path is retained; no separate Codex plan.
+- [Office web two-phase plan](Future_Plans/Office_Web_Personal_Connection_Plan_HE.md): approved OneDrive implementation in `codex/office-web-wopi`; old-Azure rollout first for all active users, independent of new billing, then the new environment. Old-tenant registration, encrypted storage and Office code are deployed; the owner explicitly enabled all existing and future active accounts with `EDITORLM_OFFICE_USERS=*` on 2026-10-10. Live editing and saving remain unverified. CSPP is the conditional second phase. The owner-requested canonical path is retained; no separate Codex plan.
 
 The archived [cloud sandbox update runbook](Archive/Implementation_Plans/Cloud_Sandbox_Update_Runbook_2026-10-08_HE.md) records installation on the designated test account, immutable artifact identities, retained customizations and acceptance before identical production rollout. Its adjacent `Cloud_Sandbox_Release_2026-10-08.json` records the actual unsigned sandbox candidate, exact library pins, hashes and verified private-storage readback receipt without secrets.
 
