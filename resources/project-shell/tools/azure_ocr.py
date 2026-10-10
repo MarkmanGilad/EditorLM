@@ -54,25 +54,56 @@ def digest(path):
 
 def append_pdf_page(writer, reader, number, original, root):
     page=reader.pages[number-1]
-    if not page.get('/Annots') and not page.rotation and list(page.cropbox)==list(page.mediabox):
-        writer.add_page(page)
+    if not page.get('/Annots') and list(page.cropbox)==list(page.mediabox):
+        output = writer.add_page(page)
+        if output.rotation:
+            # Normalize the PDF canvas itself. Rotated scans need no bitmap
+            # round trip: their original image streams and resolution survive.
+            output.transfer_rotation_to_content()
         return
     # The old OCR recognized the rendered page, including visible annotations.
     # Flatten that same canvas for Azure; otherwise annotations or the crop and
     # rotation coordinate basis can differ from the image used for review.
     from image_rendering import render_pdf_page
-    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
+    from pypdf.generic import DecodedStreamObject, EncodedStreamObject, DictionaryObject, NameObject, NumberObject
     with render_pdf_page(original,number-1,300) as image:
-        image.save(root/f'review-page-{number:04d}.png')
+        prepared = root/f'review-page-{number:04d}.png'
+        image.save(prepared)
         width,height=image.size
         output=writer.add_blank_page(width=width*72/300,height=height*72/300)
-        pixels=DecodedStreamObject();pixels.set_data(image.tobytes())
+        # PNG and PDF can share the same lossless deflate stream. Avoid
+        # compressing the full 300-DPI RGB canvas a second time.
+        pixels=EncodedStreamObject();pixels._data=png_rgb_data(prepared, width, height)
+        pixels.update({NameObject('/Filter'):NameObject('/FlateDecode'),
+            NameObject('/DecodeParms'):DictionaryObject({NameObject('/Predictor'):NumberObject(15),
+                NameObject('/Colors'):NumberObject(3),NameObject('/BitsPerComponent'):NumberObject(8),
+                NameObject('/Columns'):NumberObject(width)})})
         pixels.update({NameObject('/Type'):NameObject('/XObject'),NameObject('/Subtype'):NameObject('/Image'),
             NameObject('/Width'):NumberObject(width),NameObject('/Height'):NumberObject(height),
             NameObject('/ColorSpace'):NameObject('/DeviceRGB'),NameObject('/BitsPerComponent'):NumberObject(8)})
-        output[NameObject('/Resources')]=DictionaryObject({NameObject('/XObject'):DictionaryObject({NameObject('/Scan'):writer._add_object(pixels.flate_encode())})})
+        output[NameObject('/Resources')]=DictionaryObject({NameObject('/XObject'):DictionaryObject({NameObject('/Scan'):writer._add_object(pixels)})})
         commands=DecodedStreamObject();commands.set_data(f'q {width*72/300} 0 0 {height*72/300} 0 0 cm /Scan Do Q'.encode())
         output[NameObject('/Contents')]=writer._add_object(commands)
+
+
+def png_rgb_data(path, width, height):
+    """Extract IDAT only from our non-interlaced, 8-bit RGB Pillow PNG."""
+    import struct
+    parts=[]
+    with path.open('rb') as stream:
+        if stream.read(8) != b'\x89PNG\r\n\x1a\n': raise ValueError('invalid_prepared_png')
+        while True:
+            header=stream.read(8)
+            if len(header)!=8: raise ValueError('invalid_prepared_png')
+            length,kind=struct.unpack('>I4s',header)
+            data=stream.read(length)
+            if len(data)!=length or len(stream.read(4))!=4: raise ValueError('invalid_prepared_png')
+            if kind==b'IHDR' and data!=struct.pack('>IIBBBBB',width,height,8,2,0,0,0):
+                raise ValueError('unsupported_prepared_png')
+            if kind==b'IDAT': parts.append(data)
+            if kind==b'IEND': break
+    if not parts: raise ValueError('invalid_prepared_png')
+    return b''.join(parts)
 
 
 def job_root(project):
@@ -195,6 +226,21 @@ def publish_page(raw_base, result):
     write_json(layout_path, structure)
     raw_base.with_suffix('.txt').write_text(structure['text']+'\n', encoding='utf-8')
     return raw_path, layout_path, structure
+
+
+def publish_review_image(prepared, target, structure):
+    """Reuse lossless prepared bytes; decode and encode only when rotated."""
+    import shutil
+    from PIL import Image
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(prepared) as image:
+        oriented, rotation = orient_review_image(image, structure)
+        if rotation:
+            try: oriented.save(target, format='PNG')
+            finally: oriented.close()
+        else:
+            shutil.copyfile(prepared, target)
+    return rotation
 
 
 def orient_review_image(image, structure):

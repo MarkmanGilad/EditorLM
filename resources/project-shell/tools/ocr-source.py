@@ -725,11 +725,11 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
             elif suffix == ".pdf":
                 cached = azure_results.get(page_number, ({}, {}))[1].get('preparedImagePath')
                 if cached:
-                    from PIL import Image
-                    with Image.open(existing_project_path(project_root,cached)) as prepared:
-                        image=prepared.copy()
-                    paths['image'].parent.mkdir(parents=True,exist_ok=True)
-                    image.save(paths['image'],format='PNG')
+                    # Prepared pixels are already the exact Azure canvas. Keep
+                    # the PNG bytes unless orientation actually changes them.
+                    image = None
+                    rotation = azure_ocr.publish_review_image(
+                        existing_project_path(project_root, cached), paths['image'], azure_results[page_number][1])
                 else:
                     image = save_pdf_page(original, page_number - 1, paths["image"])
             else:
@@ -745,8 +745,12 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
                     "rawTextPath": relative_artifact(project_root, paths["rawText"]),
                 }
             else:
-                image, rotation = azure_ocr.orient_review_image(image, azure_results[page_number][1])
-                image.save(paths['image'], format='PNG')
+                if image is not None:
+                    oriented, rotation = azure_ocr.orient_review_image(image, azure_results[page_number][1])
+                    if rotation:
+                        oriented.save(paths['image'], format='PNG')
+                        oriented.close()
+                    image.close()
                 raw_azure, raw_layout, structure = azure_ocr.publish_page(paths["rawBase"], azure_results[page_number])
                 page_record = {
                     "page": page_number, "mode": mode, "rotationApplied": rotation,

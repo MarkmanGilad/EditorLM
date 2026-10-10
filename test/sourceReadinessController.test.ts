@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile, mkdir, mkdtemp, rm, writeFile, stat, readdir } from "node:fs/promises";
+import { readFile, mkdir, mkdtemp, rm, writeFile, stat, readdir, rename } from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
 import { createRequire } from "node:module";
@@ -187,4 +187,34 @@ test("read-only index metadata reports partial scope and missing vectors while p
     try { assert.equal(store.sourceReadinessMetadata()[0].complete, false); }
     finally { store.close(); }
   } finally { await h.close(); }
+});
+
+
+test("missed atomic registry publication refreshes text availability without scanning sources", async () => {
+  const h = await harness();
+  try {
+    const record = await h.add("scan.txt");
+    record.versions.v1.domains.extraction.status = "processing";
+    await h.save(); h.controller.register(); await h.load();
+    const tick = async () => {
+      const id = h.controller.reconcileTimer;
+      const timer = h.timers.get(id);
+      assert.ok(timer, "Registered controller must reconcile missed file events");
+      h.timers.delete(id); await timer.callback(); await h.controller.load();
+    };
+    await tick();
+    assert.equal(h.controller.summary.textAvailable, 0);
+    const scanned = h.observations.scans, stats = h.observations.stats;
+    record.versions.v1.domains.extraction.status = "finished";
+    const target = path.join(h.root, ".editorlm/state/source-registry.json");
+    await writeFile(target + ".next", JSON.stringify(h.registry)); await rename(target + ".next", target);
+    // No watcher event is delivered, matching the stale live hover regression.
+    await tick();
+    assert.equal(h.controller.summary.textAvailable, 1);
+    assert.match(h.controller.provideFileDecoration(h.uri("sources/scan.txt")).tooltip, /הטקסט זמין/);
+    assert.equal(h.observations.scans, scanned); assert.equal(h.observations.stats, stats);
+    const renders = h.observations.renders;
+    await tick(); assert.equal(h.observations.renders, renders, "Unchanged metadata must not reload or render");
+  } finally { await h.close(); }
+  assert.equal(h.timers.size, 0);
 });

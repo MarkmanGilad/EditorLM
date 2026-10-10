@@ -163,6 +163,88 @@ class AzureOcrTests(unittest.TestCase):
                 self.assertEqual(a.getpixel((200,900)),(255,0,0))
             self.assertEqual(source.read_bytes(),before)
 
+    def test_rotation_only_pdf_is_normalized_without_rasterizing(self):
+        from pypdf import PdfWriter,PdfReader
+        from pypdf.generic import DecodedStreamObject,NameObject
+        from image_rendering import render_pdf_page
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            for rotation in [90,180,270]:
+                with self.subTest(rotation=rotation):
+                    source=root/'rotated.pdf';writer=PdfWriter();pg=writer.add_blank_page(width=144,height=216)
+                    pg.rotate(rotation)
+                    content=DecodedStreamObject();content.set_data(b'1 0 0 rg 12 24 48 72 re f 0 0 1 rg 80 110 36 90 re f')
+                    pg[NameObject('/Contents')]=writer._add_object(content)
+                    writer.write(source);writer.close();before=source.read_bytes()
+                    with patch('image_rendering.render_pdf_page',side_effect=AssertionError('Rotation alone must not rasterize')):
+                        output=PdfWriter();azure_ocr.append_pdf_page(output,PdfReader(source),1,source,root)
+                        payload=root/'normalized.pdf';output.write(payload);output.close()
+                    normalized=PdfReader(payload).pages[0]
+                    self.assertEqual(normalized.rotation,0)
+                    self.assertEqual(source.read_bytes(),before)
+                    with render_pdf_page(source,0,144) as original,render_pdf_page(payload,0,144) as actual:
+                        self.assertEqual(actual.size,original.size)
+                        self.assertEqual(actual.tobytes(),original.tobytes())
+
+    def test_prepared_review_pixels_are_reused_or_rotated_once(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);prepared=root/'prepared.png';target=root/'review.png'
+            with Image.new('RGB',(85,110),'white') as image:
+                image.putpixel((10,20),(255,0,0));image.save(prepared)
+            layout=reconstruct(page())
+            with patch.object(Image.Image,'save',side_effect=AssertionError('Unrotated PNG must not be encoded again')):
+                self.assertEqual(azure_ocr.publish_review_image(prepared,target,layout),0)
+            self.assertEqual(prepared.read_bytes(),target.read_bytes())
+            self.assertTrue(layout['reviewImageGeometry']['aligned'])
+            layout=reconstruct(dict(page(),angle=-90))
+            self.assertEqual(azure_ocr.publish_review_image(prepared,target,layout),90)
+            with Image.open(target) as actual, Image.open(prepared) as original:
+                expected=original.rotate(-90,expand=True)
+                self.assertEqual(actual.size,expected.size)
+                self.assertEqual(actual.tobytes(),expected.tobytes())
+
+    def test_pipeline_publishes_prepared_image_without_rendering_or_encoding_again(self):
+        from PIL import Image
+        from pdf_targeted_review_test import fixture,synthetic_azure_page
+        from source_state import create_source_lifecycle,empty_source_registry
+        spec=importlib.util.spec_from_file_location('ocr_prepared',ROOT/'resources/project-shell/tools/ocr-source.py')
+        ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(ocr)
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/'sources').mkdir();source=fixture(root/'sources',b'q 560 0 0 730 20 30 cm /I Do Q')
+            relative=source.relative_to(root).as_posix();sha=ocr.file_fingerprint(source)
+            registry=dict(empty_source_registry(),sources={relative:dict(create_source_lifecycle(sha),sourceSha256=sha,format='pdf')})
+            state=root/'.editorlm/state/source-registry.json';state.parent.mkdir(parents=True);state.write_text(json.dumps(registry))
+            prepared=root/'.editorlm/prepared.png'
+            with Image.new('RGB',(85,110),'white') as image:image.save(prepared)
+            raw,layout=synthetic_azure_page();layout['preparedImagePath']=prepared.relative_to(root).as_posix()
+            with patch.object(ocr.azure_ocr,'prepare',return_value={1:(raw,layout)}), \
+                    patch.object(ocr,'save_pdf_page',side_effect=AssertionError('Prepared image must not render again')), \
+                    patch.object(Image.Image,'save',side_effect=AssertionError('Prepared image must not encode again')):
+                ocr.process_ocr(root,relative,source,registry)
+            manifest=json.loads((root/registry['sources'][relative]['lastProcessed']['ocrManifestPath']).read_text())
+            published=manifest['pages'][0]
+            self.assertEqual((root/published['imagePath']).read_bytes(),prepared.read_bytes())
+            self.assertEqual(published['rotationApplied'],0)
+            self.assertIn('Original machine transcription',(root/published['rawTextPath']).read_text())
+
+    def test_pdf_reuses_png_compression_without_changing_any_pixel(self):
+        from PIL import Image
+        from pypdf import PdfWriter,PdfReader
+        from pypdf.generic import NameObject,NumberObject
+        import random
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);source=root/'source.pdf';writer=PdfWriter()
+            pg=writer.add_blank_page(width=50,height=50);pg.cropbox.upper_right=(45,45)
+            writer.write(source);writer.close()
+            # Mixed pixels exercise PNG adaptive filters and multiple IDAT chunks.
+            data=random.Random(123).randbytes(240*350*3)
+            with Image.frombytes('RGB',(240,350),data) as image, patch('image_rendering.render_pdf_page',return_value=image):
+                output=PdfWriter();azure_ocr.append_pdf_page(output,PdfReader(source),1,source,root)
+                target=root/'payload.pdf';output.write(target);output.close()
+            pixels=PdfReader(target).pages[0]['/Resources']['/XObject']['/Scan']
+            self.assertEqual(pixels.get_data(),data)
+
     def test_unsupported_image_dimensions_stop_before_upload(self):
         from PIL import Image
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,EDITORLM_OCR_REQUEST_ID=uid()):

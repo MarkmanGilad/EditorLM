@@ -26,6 +26,8 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   private pendingStats = new Set<string>();
   private rescan = true;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private reconcileTimer: ReturnType<typeof setTimeout> | undefined;
+  private metadataStamp: string | undefined;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
   private batchTimer: ReturnType<typeof setTimeout> | undefined;
   private batch = new Set<string>();
@@ -46,6 +48,31 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 20);
     this.status.name = "EditorLM source status";
     this.refresh();
+    this.scheduleReconciliation();
+  }
+
+  private scheduleReconciliation(): void {
+    if (this.disposed) return;
+    this.reconcileTimer = setTimeout(async () => {
+      this.reconcileTimer = undefined;
+      try {
+        const root = this.root, generation = this.generation;
+        if (!root) return;
+        let registry;
+        try { registry = await fs.stat(path.join(root, ".editorlm/state/source-registry.json")); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+        const index = await this.readIndexStamp(root);
+        const stamp = `${registry ? `${registry.ino}:${registry.size}:${registry.mtimeMs}:${registry.ctimeMs}` : "missing"}|${index}`;
+        if (this.disposed || generation !== this.generation || root !== this.root) return;
+        if (stamp !== this.metadataStamp) {
+          this.metadataStamp = stamp;
+          this.indexDirty = true;
+          this.refresh();
+        }
+      } catch {
+        // Retry transient filesystem failures on the next tick. Watcher updates remain primary.
+      } finally { this.scheduleReconciliation(); }
+    }, 5_000);
   }
 
   refresh(): void {
@@ -243,7 +270,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
 
   private reset(): void {
     this.paths.clear(); this.stats.clear(); this.sources.clear(); this.pendingStats.clear(); this.summary = undefined;
-    this.index.clear(); this.indexDirty = true; this.indexStamp = undefined;
+    this.index.clear(); this.indexDirty = true; this.indexStamp = undefined; this.metadataStamp = undefined;
     this.batch.clear(); this.batchFirstAt = 0; this.batchStarted = false; this.notice = undefined; this.rescan = true;
     if (this.batchTimer) clearTimeout(this.batchTimer);
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
@@ -254,6 +281,8 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   dispose(): void {
     this.disposed = true; this.generation++;
     if (this.timer) clearTimeout(this.timer);
+    if (this.reconcileTimer) clearTimeout(this.reconcileTimer);
+    this.reconcileTimer = undefined;
     this.reset(); this.registration?.dispose(); this.status?.dispose(); this.changes.dispose();
   }
 }
