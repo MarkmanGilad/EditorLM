@@ -1,9 +1,10 @@
 """Opt-in OneDrive routes, independent of billing and trial provisioning."""
 import html
+from pathlib import Path
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from browser_routes import SESSION_COOKIE, bearer, form_fields
@@ -105,12 +106,33 @@ def register_office_routes(app, service, sessions, auth, origin, page, gateway):
             raise BrowserFault('request_not_allowed')
         return context
 
+    @app.get('/assets/office-connect.js')
+    def connect_script():
+        return Response(Path(__file__).with_name('office-connect.js').read_text(encoding='utf-8'),
+                        media_type='text/javascript')
+
+    @app.get('/account/office/connect')
+    def connect_start(request: Request):
+        context = browser(request)
+        active(context.access_token)
+        # The account-bound native browser handoff lands here, bypassing the dashboard.
+        # The mutation remains a same-origin POST protected by the session CSRF token.
+        return page('Connecting to Microsoft', 'Continue with your Microsoft account.',
+                    form=('<form data-office-connect method="post" action="/account/office/connect">'
+                          '<input type="hidden" name="csrf" value="' + html.escape(context.csrf, quote=True) + '">'
+                          '<button>Continue to Microsoft</button></form>'
+                          '<script src="/assets/office-connect.js" defer></script>'))
+
     @app.post('/account/office/connect')
     async def connect(request: Request):
         context = await confirmed(request)
         await run_in_threadpool(active, context.access_token)
         url = await run_in_threadpool(service.begin, context.user_id, request.cookies.get(SESSION_COOKIE, ''))
-        return RedirectResponse(url, 303)
+        # Chromium applies form-action to POST redirects too. Finish the protected
+        # form on our origin, then navigate normally instead of relaxing site CSP.
+        return page('Connecting to Microsoft', 'Choose your Microsoft account to connect Office.',
+                    form=('<a data-office-authorize href="' + html.escape(url, quote=True) + '">Continue to Microsoft</a>'
+                          '<script src="/assets/office-connect.js" defer></script>'))
 
     @app.get('/office/callback')
     def callback(request: Request):

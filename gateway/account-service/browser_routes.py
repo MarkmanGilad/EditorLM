@@ -21,7 +21,7 @@ class BrowserStart(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     state: str = Field(pattern=r"^[a-f0-9]{64}$")
     challenge: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
-    target: str = Field(default="account", pattern=r"^(account|admin)$")
+    target: str = Field(default="account", pattern=r"^(account|admin|office)$")
     locale: str = Field(default="en", pattern=r"^(en|he)$")
 
 

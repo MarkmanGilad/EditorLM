@@ -33,8 +33,24 @@ export function registerOfficeCommands(context: vscode.ExtensionContext, account
       // Bind this entire operation to the EditorLM account that initiated it.
       const access = await account.getActiveAccessToken();
       const operationClient = new OfficeClient(async () => access);
-      const connection = await operationClient.status();
-      if (!connection.connected) throw new OfficeError("office_reconnect_required");
+      let connection = await operationClient.status();
+      if (!connection.connected) {
+        const url = await account.startBrowserLink("office", getInterfaceLocale());
+        if (!await vscode.env.openExternal(vscode.Uri.parse(url))) throw new OfficeError("office_browser_not_opened");
+        const connected = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
+          title: text("Complete Microsoft sign-in in your browser…", "השלם את ההתחברות ל־Microsoft בדפדפן…"),
+          cancellable: true }, async (_progress, cancellation) => {
+          const deadline = Date.now() + 5 * 60_000;
+          while (!disposed && !cancellation.isCancellationRequested && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            if (disposed || cancellation.isCancellationRequested) return false;
+            connection = await operationClient.status();
+            if (connection.connected) return true;
+          }
+          return false;
+        });
+        if (!connected) return;
+      }
       // Validate/snapshot before offering any external copy. No read from protected trees.
       let snapshot = await officeSnapshot(root.fsPath, file.fsPath, documents);
       const existing = await operationClient.lookup(snapshot.source);
@@ -57,14 +73,17 @@ export function registerOfficeCommands(context: vscode.ExtensionContext, account
     } catch (error) {
       const code = error instanceof OfficeError ? error.code : "office_unavailable";
       if (["office_reconnect_required", "office_permission_required"].includes(code)) {
-        const action = text("My Account", "החשבון שלי");
+        const action = text("Connect Microsoft", "חיבור Microsoft");
         const message = code === "office_permission_required"
-          ? text("Microsoft denied OneDrive access. Check the granted permissions or your organization's administrator policy, then reconnect from My Account.",
-            "Microsoft חסמה את הגישה ל־OneDrive. בדוק את ההרשאות או את מדיניות מנהל הארגון, ולאחר התיקון חבר מחדש דרך החשבון שלי.")
-          : text("Connect Microsoft from My Account → Microsoft Office connection, then select the file again.",
-            "חבר את Microsoft דרך החשבון שלי ← חיבור Microsoft Office, ואז בחר שוב את הקובץ.");
+          ? text("Microsoft denied OneDrive access. Check the granted permissions or your organization's administrator policy, then reconnect.",
+            "Microsoft חסמה את הגישה ל־OneDrive. בדוק את ההרשאות או את מדיניות מנהל הארגון, ולאחר התיקון חבר מחדש מחדש.")
+          : text("Connect your Microsoft account to edit this file in Office.",
+            "חבר את חשבון Microsoft שלך כדי לערוך את הקובץ ב־Office.");
         if (await vscode.window.showWarningMessage(message, action) === action) {
-          await vscode.commands.executeCommand("editorlm.myAccount");
+          try {
+            const url = await account.startBrowserLink("office", getInterfaceLocale());
+            if (!await vscode.env.openExternal(vscode.Uri.parse(url))) throw new OfficeError("office_browser_not_opened");
+          } catch { void vscode.window.showWarningMessage(text("Microsoft sign-in could not open. Try again.", "לא ניתן לפתוח את ההתחברות ל־Microsoft. נסה שוב.")); }
         }
       } else {
         const reasons: Record<string, string> = {

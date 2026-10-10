@@ -7,13 +7,13 @@ interface SecretStore {
   delete(key: string): PromiseLike<void>;
 }
 const key = "editorlm.pendingBrowserLink.v1";
-export interface BrowserLinkProof extends SignInProof { target: "account" | "admin" }
+export interface BrowserLinkProof extends SignInProof { target: "account" | "admin" | "office" }
 
 /** Distinct purpose/key from sign-in. Callers hold the shared session lock. */
 export class BrowserLinkState {
   constructor(private readonly secrets: SecretStore, private readonly now = Date.now) {}
 
-  async start(target: "account" | "admin"): Promise<{ state: string; challenge: string }> {
+  async start(target: "account" | "admin" | "office"): Promise<{ state: string; challenge: string }> {
     const state = randomBytes(32).toString("hex"), verifier = randomBytes(48).toString("base64url");
     await this.secrets.store(key, JSON.stringify({ state, verifier, target, expiresAt: this.now() + 120_000 }));
     return { state, challenge: createHash("sha256").update(verifier).digest("base64url") };
@@ -37,7 +37,7 @@ export class BrowserLinkState {
       || !pending || typeof pending.state !== "string" || !/^[a-f0-9]{64}$/.test(pending.state)
       || typeof pending.verifier !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(pending.verifier)
       || typeof pending.expiresAt !== "number" || !Number.isFinite(pending.expiresAt)
-      || (pending.target !== "account" && pending.target !== "admin")
+      || (pending.target !== "account" && pending.target !== "admin" && pending.target !== "office")
       || !timingSafeEqual(Buffer.from(states[0]), Buffer.from(pending.state))) throw Error("editorlm_browser_link_invalid");
     const proof: BrowserLinkProof = { state: pending.state, code: codes[0], verifier: pending.verifier, target: pending.target };
     await this.clear(); // A duplicate callback cannot open a second confirmation.
