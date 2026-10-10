@@ -14,7 +14,7 @@ from browser_sessions import BrowserFault
 from site_layout import account_shell
 
 
-def register_closure_routes(app, sessions, gateway, origin, page):
+def register_closure_routes(app, sessions, gateway, origin, page, *, office=None):
     def text(context, en, he):
         return he if context.locale == "he" else en
 
@@ -85,6 +85,10 @@ def register_closure_routes(app, sessions, gateway, origin, page):
         if not re.fullmatch(r"0|[1-9][0-9]{0,18}", fields["balance"]) or int(fields["balance"]) > 9223372036854775807:
             raise BrowserFault("request_not_allowed")
         balance = int(fields["balance"])
+        if office is not None:
+            # Explicit closure consent also removes Microsoft credentials. Retryable
+            # and idempotent; no OneDrive documents are deleted.
+            await run_in_threadpool(office.purge, context.user_id)
         try:
             if gateway is None:
                 raise AccountFault()
@@ -98,4 +102,6 @@ def register_closure_routes(app, sessions, gateway, origin, page):
             # approved action; never invent another action ID after uncertainty.
             return confirmation(context, action_id, balance, retry=True, status=503,
                                 message=text(context, "Closure could not be confirmed. Check its status before trying again.", "לא ניתן לאשר שהסגירה הושלמה. בדוק את המצב לפני ניסיון נוסף."))
+        if office is not None:
+            await run_in_threadpool(office.close_account, context.user_id)
         return result_page(context, result, action_id, balance)

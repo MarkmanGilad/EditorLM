@@ -1,5 +1,7 @@
 # 11. Verification and History
 
+**2026-10-10 — Office/OneDrive implementation, local branch only:** `codex/office-web-wopi` adds the native Explorer Edit in Office action, encrypted per-user Microsoft connection broker, direct private-workspace uploads and existing-copy reopening. Explicit consent names OneDrive as the save location; return to work/ is manual. The owner requested old Azure first for all active users without waiting for new billing, then the new environment. TypeScript compilation, 94 account/client tests (including six Office tests) and 320 account-service tests (including 13 Office tests) passed locally; Microsoft/SQL fixtures do not prove live connectivity. No Microsoft registration, database provisioning, deployment or installer build has occurred. The [canonical Office plan](../Future_Plans/Office_Web_Personal_Connection_Plan_HE.md) records the new feature-only schema, configuration and live gates.
+
 ## Contents
 
 - [Purpose](#purpose)

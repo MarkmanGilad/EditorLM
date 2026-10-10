@@ -1,5 +1,7 @@
 # 13. Cloud Edition
 
+Office web editing is implemented locally on `codex/office-web-wopi`, not yet deployed. The owner requested old-Azure availability for all active users first, without waiting for new billing, followed by the new environment. The native Explorer action **Edit in Office** copies a selected work/ file to the user’s connected OneDrive. Office autosaves there; users download/upload manually to return edits. Double-click retains the existing viewer. The [single Office plan](../Future_Plans/Office_Web_Personal_Connection_Plan_HE.md) records configuration and pending live Microsoft/SQL/three-format acceptance; future CSPP replaces the document path with direct Azure saving.
+
 EditorLM is cloud-only by the owner-approved 2026-10-08 decision; former desktop delivery is historical. Company-owned Azure deployment is not implemented.
 
 [Book contents](00_README.md) · [Hebrew edition](../Project_Book_Hebrew/13_גרסת_הענן.md)

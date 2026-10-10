@@ -1,5 +1,7 @@
 # 7. Hosted Services, Authentication, and Data
 
+The Office branch adds an opt-in Microsoft connection broker (not deployed). It stores an encrypted MSAL cache and opaque copy metadata in a new, separately provisioned Office-only store; account and skill services do not carry document bytes. On explicit copy consent the private Azure extension uploads directly to the user’s OneDrive through a scoped upload URL. Office saves that external copy; returning edits to work/ is manual. Existing account status gates apply, without a new billing dependency. The [canonical plan](../Future_Plans/Office_Web_Personal_Connection_Plan_HE.md) owns setup, privacy, provisioning and live acceptance gates.
+
 The cloud workspace is an additional hosted data boundary: personal project files and index live on the Azure workspace disk, while account/Supabase and managed-skill services retain their separate roles. [Chapter 13](13_Cloud_Edition.md) owns cloud admission, one-use extension connection, control/provisioning, idle stop/wake and storage. The website supports eight-digit email-code sign-in alongside existing links, with CSRF/CAPTCHA, bounded attempts/resend and the same registration/desktop continuation. The common account/admin shell is implemented; Chapter 11 records deployment separately from local changes.
 
 ## Contents

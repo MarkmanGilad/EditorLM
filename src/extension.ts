@@ -1,4 +1,5 @@
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
+import { registerOfficeCommands } from "./ui/officeCommands.js";
 import { readCloudAccountBinding } from "./gateway/cloudAccountConnection.js";
 import { registerCloudProjectManagement } from "./ui/cloudProjectManagement.js";
 import { syncCopilotChatVisibility, chatVisibilitySelectionKey, openAgentPanels } from "./integrations/agentPanels.js";
@@ -210,6 +211,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.myAccount", () => openAccountWebsite("account")));
+  registerOfficeCommands(context, accountService);
   // Shown only for administrator accounts; the website still enforces the role and MFA.
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.adminDashboard", () => openAccountWebsite("admin")));
   context.subscriptions.push(vscode.window.registerUriHandler({

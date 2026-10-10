@@ -13,3 +13,5 @@ This folder contains only ideas whose implementation has not been decided. It is
 | `AI_Tools_Data_Security_Plan.docx` | Retained external proposal in its original format; no implementation status inferred. |
 
 Billing and scale operations moved to `Docs/Billing/`; Mac parity is archived under `Docs/Archive/Installation/` after the cloud-only decision; the approved one-active-computer plan and conditional compatibility upkeep are in `Docs/Implementation_Plans/`. Email-code sign-in and PDF inventory repair plans moved to `Docs/Archive/Future_Plans/`; remaining acceptance is preserved in [Project Book chapter 9](../Project_Book/09_Future_Planning_and_Known_Gaps.md). The old skill inventory is archived; implemented skill restructuring is described in chapter 4.
+
+Exception retained at the owner-requested canonical path: [Office web two-phase plan](Office_Web_Personal_Connection_Plan_HE.md). OneDrive implementation is approved and underway in its separate branch; old Azure comes first without waiting for billing, then the new environment. CSPP remains conditional. This is not an undecided Phase A proposal.

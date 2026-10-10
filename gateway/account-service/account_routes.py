@@ -18,7 +18,7 @@ from browser_sessions import BrowserFault
 from site_layout import account_shell
 
 
-def register_account_routes(app, sessions, gateway, origin, page, *, plan_changes=False):
+def register_account_routes(app, sessions, gateway, origin, page, *, plan_changes=False, office_enabled=None):
     def sign_in_page():
         if plan_changes:
             return RedirectResponse("/sign-in", 303)
@@ -71,6 +71,8 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             "deleted": text("This account is closed.", "החשבון נסגר."),
         }
         content = ''
+        if office_enabled and office_enabled(context.user_id):
+            content += '<p><a href="/account/office">' + text('Microsoft Office connection', 'חיבור Microsoft Office') + '</a></p>'
         assignment = billing["plan"]["assignment"]
         if billing["plan"]["administrator_access"]:
             content += '<section class="account-plan"><h2>' + text("Administrator account", "חשבון מנהל") + '</h2></section>'
