@@ -283,7 +283,7 @@ export class EditorLmAccountService {
     this.clearSnapshot();
   }
 
-  async startBrowserLink(target: "account" | "admin" = "account", locale = "en"): Promise<string> {
+  async startBrowserLink(target: "account" | "admin" | "office" = "account", locale = "en"): Promise<string> {
     await this.getActiveAccessToken(); // Do not create pending state when signed out.
     await this.waitForAccountWeb(locale);
     await this.getActiveAccessToken(); // Sign-out may have happened during a cold start.

@@ -112,3 +112,10 @@ test("My Account validates hosted URL and confirms outside the session lock with
     else assert.equal(JSON.parse((await secrets.get("editorlm.accountSession"))!).refreshToken, "desktop-refresh");
   }
 });
+
+test("Office browser handoff retains its purpose and consumes only once", async () => {
+  const flow = new BrowserLinkState(memory());
+  const pending = await flow.start("office");
+  assert.equal((await flow.consume(callback(pending.state))).target, "office");
+  await assert.rejects(flow.consume(callback(pending.state)), /browser_link_invalid/);
+});

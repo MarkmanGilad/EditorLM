@@ -73,6 +73,15 @@ class BrowserTests(unittest.TestCase):
         self.flow = BrowserHandoff(self.store, self.provider, self.sessions, "https://app.editorlm.com", clock=lambda: self.now)
         self.state, self.verifier = secrets.token_hex(32), secrets.token_urlsafe(48)
 
+    def test_office_handoff_reuses_same_account_without_dashboard(self):
+        url = self.flow.start("desktop-access", self.state, pkce_challenge(self.verifier), "office", "en")
+        ticket = parse_qs(urlsplit(url).query)["code"][0]
+        result = self.flow.bind(self.state, ticket, self.session_cookie())
+        self.assertTrue(result['existing'])
+        self.assertEqual(result['target'], '/account/office/connect')
+        with self.assertRaises(BrowserFault):
+            self.flow.bind(self.state, ticket, self.session_cookie())
+
     def start(self):
         url = self.flow.start("desktop-access", self.state, pkce_challenge(self.verifier), "account", "en")
         self.assertNotIn(self.verifier, url)

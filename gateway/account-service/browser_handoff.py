@@ -11,7 +11,7 @@ from browser_sessions import BrowserFault, BrowserSessions, valid_cookie
 from secret_records import opaque_token, record_id
 
 # The administrator browser link opens the user dashboard; the website still enforces role and MFA.
-LANDING = {"account": "/account", "admin": "/admin/users"}
+LANDING = {"account": "/account", "admin": "/admin/users", "office": "/account/office/connect"}
 
 
 class BrowserHandoff:
@@ -26,7 +26,7 @@ class BrowserHandoff:
 
     def start(self, access: str, state: str, challenge: str, target: str, locale: str) -> str:
         if (not re.fullmatch(r"[a-f0-9]{64}", state) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge)
-                or target not in {"account", "admin"} or locale not in {"en", "he"}):
+                or target not in LANDING or locale not in {"en", "he"}):
             raise BrowserFault("request_not_allowed")
         locale = "en"  # The website is English-only; current app versions may still request "he".
         user = self._user(access)
