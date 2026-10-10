@@ -26,6 +26,7 @@ EditorLM automatically converts every supported registered source. This skill co
 
 - **Optional non-PDF visual review:** before proposing it, check whether a decision already exists.
 - **Handwriting:** load `handwriting.transcription` before completing it or leaving it unresolved.
+- **OCR review images:** use `editorlm_get_rendered_source_page` with the queue `viewRequest`, or `review` mode with the matching source, physical page and source hash. It returns an actual image from stored evidence or draws the unchanged original on demand. No separate image preparation or repeat OCR is needed. For `review_page_normalized` low-confidence regions, pass the returned crop together with the review rotation. Missing expected evidence is a technical gap; do not switch to a newer original.
 - **Missing OCR language:** offer `editorlm_add_ocr_language` for the source language and wait for native approval. The source language does not follow the conversation language.
 - **Notebook:** never execute its cells.
 - **PPTX:** take text and table values from canonical extraction; use rendering only for visual relationships, because its fidelity is limited.

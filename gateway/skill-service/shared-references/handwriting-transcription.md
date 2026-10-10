@@ -4,7 +4,7 @@ Apply to handwriting in any language, including additions within printed or sele
 
 ## 1. Inspect the original
 
-- Use `editorlm_get_rendered_source_page` in `review` mode for queued OCR review; use `current` for handwriting on an original without an OCR snapshot. An expected but missing snapshot is a technical gap, not permission to switch modes. Check the returned source, version and physical page against the item being checked; retain `source_sha256` on follow-up requests. A changed version is different evidence: inspect it anew before relying on it.
+- Use `editorlm_get_rendered_source_page` in `review` mode for queued OCR review: it returns either the saved snapshot or an image drawn on demand from the version-bound original. Use the queue `viewRequest` when present. Use `current` for handwriting on an original without OCR review evidence. A missing expected snapshot or unavailable deferred original is a technical gap, not permission to switch modes. Check the returned source, version and physical page against the item being checked; retain `source_sha256` on follow-up requests. A changed version is different evidence: inspect it anew before relying on it.
 - Inspect at readable detail before leaving text unresolved: use `crop` (or up to six regions with `crops`), `long_edge_px` (up to 3200), and `rotation` (0/90/180/270) as needed. The tool renders locally; do not write image-processing code. For `reduced`, request a tighter crop if detail is insufficient; `detailLimited` means the source image limits detail, which further cropping cannot restore. Handwriting has no one-close-up-per-value limit. Reuse completed readings for the same evidence.
 - Rendering alone, thumbnails, navigation sheets and generative reconstruction do not verify text.
 
