@@ -42,6 +42,8 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   private dirty = false;
   private disposed = false;
   private generation = 0;
+  private publishedDecorations = new Map<string, string>();
+  private publishedSummary: string | undefined;
   summary: SourceFeedbackSummary | undefined;
 
   constructor(private readonly getRoot: () => vscode.Uri | undefined, private readonly locale: () => string,
@@ -113,11 +115,12 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     this.generation++;
     this.reset();
     this.root = undefined;
+    this.publishVisibleChanges();
     this.refresh();
   }
 
   localeChanged(): void {
-    this.changes.fire(undefined);
+    this.publishVisibleChanges();
     this.renderStatus();
   }
 
@@ -154,10 +157,10 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
         this.dirty = false;
         const root = this.getRoot();
         if (!root || root.scheme !== "file" || !await projectMigrationReady(root.fsPath)) {
-          this.reset(); this.root = undefined; this.onChanged(); this.changes.fire(undefined); continue;
+          this.reset(); this.root = undefined; this.publishVisibleChanges(); continue;
         }
         try { await fs.access(path.join(root.fsPath, ".editorlm/PROJECT_MAP.md")); }
-        catch { this.reset(); this.root = undefined; this.onChanged(); this.changes.fire(undefined); continue; }
+        catch { this.reset(); this.root = undefined; this.publishVisibleChanges(); continue; }
         if (generation !== this.generation || this.disposed) break;
         if (this.root !== root.fsPath) { this.reset(); this.root = root.fsPath; }
         this.layout = await readProjectLayoutVersion(root.fsPath);
@@ -212,17 +215,35 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
         if (generation !== this.generation || this.disposed) break;
         this.checkBatchFinished();
         this.renderStatus();
-        this.changes.fire(undefined);
-        this.onChanged();
+        this.publishVisibleChanges();
       }
     } catch {
       if (!this.disposed && generation === this.generation) {
         this.summary = { ...(this.summary ?? summarizeSourceFeedback([])), unavailable: true };
-        this.renderStatus(); this.changes.fire(undefined); this.onChanged();
+        this.renderStatus(); this.publishVisibleChanges();
       }
     } finally {
       this.loading = false;
       if (this.dirty && !this.disposed) this.refresh();
+    }
+  }
+
+  /** Registry heartbeats are not visible changes; invalidation closes native hover. */
+  private publishVisibleChanges(): void {
+    const next = new Map<string, string>();
+    if (this.root) for (const relative of ["sources", ...this.paths]) {
+      const uri = vscode.Uri.file(path.join(this.root, relative));
+      const decoration = this.provideFileDecoration(uri);
+      if (decoration) next.set(uri.fsPath, JSON.stringify([decoration.badge, decoration.tooltip, decoration.color?.id]));
+    }
+    const changed = new Set([...this.publishedDecorations.keys(), ...next.keys()]);
+    const uris = [...changed].filter(file => this.publishedDecorations.get(file) !== next.get(file)).map(file => vscode.Uri.file(file));
+    this.publishedDecorations = next;
+    if (uris.length) this.changes.fire(uris);
+    const summary = JSON.stringify([this.root, this.locale(), this.summary]);
+    if (summary !== this.publishedSummary) {
+      this.publishedSummary = summary;
+      this.onChanged();
     }
   }
 

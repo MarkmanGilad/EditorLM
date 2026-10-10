@@ -23,6 +23,7 @@ export interface SourceFeedback {
   embedding: DomainStatus | "unknown";
   ocrPages: number | null;
   visualItems: number | null;
+  conversionQueued?: boolean;
   detail?: string;
   errors?: { domain: string; code: string }[];
 }
@@ -117,6 +118,9 @@ export function sourceFeedback(source: string, record?: RegistryRecord, stats?: 
       || textAvailable && !embedded && ["pending", "processing"].includes(embedding))), extraction, embedding,
     ocrPages, visualItems: checksComplete ? visualItems ?? 0 : visualItems,
     ...(errors.length ? { errors } : {}),
+    conversionQueued: Boolean(!changed && record.extractionRequest?.sourceId === state.sourceId
+      && record.extractionRequest?.versionId === state.versionId && record.extractionRequest?.sourceSha256 === state.sourceSha256
+      && ["pending", "processing"].includes(extraction)),
     ...(failure ? { detail: failure[0] } : unresolvedIdentity ? { detail: "identity" }
       : record.relocationRecovery || record.migrationHold ? { detail: "recovery" } : !stats ? { detail: "unknown" } : {}) };
 }
@@ -151,7 +155,7 @@ export function sourceFeedbackTooltip(source: SourceFeedback, he: boolean): stri
   const t = (en: string, hebrew: string) => he ? hebrew : en;
   const status = (value: DomainStatus | "unknown") => ({ pending: t("Waiting", "ממתין"), processing: t("In progress", "מתבצע"),
     finished: t("Finished", "הסתיים"), not_required: t("Not required", "לא נדרש"), failed: t("Failed", "נכשל"), unknown: t("Not yet known", "טרם נקבע") })[value];
-  const lines = ["EditorLM", `${t("Text processing", "עיבוד טקסטואלי")}: ${source.textAvailable ? t("Text available", "הטקסט זמין") : status(source.extraction)}`,
+  const lines = ["EditorLM", `${t("Text processing", "עיבוד טקסטואלי")}: ${source.textAvailable ? t("Text available", "הטקסט זמין") : source.conversionQueued ? t("Conversion in progress (including queue and cloud wait)", "בתהליך המרה (כולל תור והמתנה לענן)") : status(source.extraction)}`,
     `${t("Embedding", "הטמעה")}: ${source.embedded ? t("Current", "מעודכנת") : status(source.embedding)}`,
     `${t("Required checks", "בדיקות נדרשות")}: ${source.checksComplete ? t("Completed", "הושלמו") : source.visualReview ? t("Visual review required", "נדרשת בדיקה חזותית") : t("Not completed or not yet assessed", "טרם הושלמו או טרם נקבעו")}`];
   if (source.visualReview || source.textAvailable && !source.checksComplete) {

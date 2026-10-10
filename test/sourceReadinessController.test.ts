@@ -18,9 +18,9 @@ async function harness() {
   await writeFile(path.join(root, ".editorlm/PROJECT_MAP.md"), "Dedicated feedback test project");
   const registry = emptySourceRegistry();
   const timers = new Map<number, { delay: number; callback: () => void }>();
-  const observations = { scans: 0, stats: 0, renders: 0, locale: "he", now: 1000, timerId: 0, root, disposed: false, changedFiles: [] as string[] };
+  const observations = { scans: 0, stats: 0, renders: 0, locale: "he", now: 1000, timerId: 0, root, disposed: false, events: [] as (string[] | undefined)[], changedFiles: [] as string[] };
   const item = { text: "", tooltip: "", name: "", visible: false, show() { this.visible = true; }, hide() { this.visible = false; }, dispose() { observations.disposed = true; } };
-  class EventEmitter { event = () => ({ dispose() {} }); fire(uris?: { fsPath: string }[]) { observations.changedFiles = uris?.map(uri => uri.fsPath) ?? []; } dispose() {} }
+  class EventEmitter { event = () => ({ dispose() {} }); fire(uris?: { fsPath: string }[]) { observations.changedFiles = uris?.map(uri => uri.fsPath) ?? []; observations.events.push(uris?.map(uri => uri.fsPath)); } dispose() {} }
   class FileDecoration { constructor(public badge: string, public tooltip: string, public color: any) {} }
   class ThemeColor { constructor(public id: string) {} }
   const uri = (source = "") => ({ scheme: "file", fsPath: path.join(root, source) });
@@ -269,4 +269,35 @@ test("conversion failure, unreadable status and workspace switch remove the anim
     h.controller.workspaceChanged(); assert.notEqual(h.controller.provideFileDecoration(h.uri("sources/scan.txt"))?.badge, "◜");
   } finally { await h.close(); }
   assert.equal(h.timers.size, 0);
+});
+
+
+test("heartbeat refresh preserves hover and publishes only visible row and count changes", async () => {
+  const h = await harness();
+  try {
+    const scan = await h.add("scan.txt"), other = await h.add("other.txt");
+    scan.versions.v1.domains.extraction.status = "processing";
+    scan.extractionRequest = {id:"test-request",sourceId:scan.sourceId,versionId:"v1",sourceSha256:a,
+      requestedAt:new Date().toISOString(),mode:"ocr",languages:["eng"]};
+    await h.save(); h.controller.register(); await h.load();
+    const initial = h.controller.provideFileDecoration(h.uri("sources/scan.txt")).tooltip;
+    const events = h.observations.events.length, renders = h.observations.renders;
+    for (let i=0; i<5; i++) {
+      scan.versions.v1.domains.extraction.status = i%2 ? "processing" : "pending";
+      scan.versions.v1.domains.extraction.note = `internal poll ${i}`;
+      await h.save(); h.controller.changed(h.uri(".editorlm/state/source-registry.json"),"change"); await h.load();
+      assert.equal(h.controller.provideFileDecoration(h.uri("sources/scan.txt")).tooltip,initial);
+    }
+    assert.equal(h.observations.events.length,events);
+    assert.equal(h.observations.renders,renders);
+    other.versions.v1.domains.embedding.status="failed";
+    await h.save();await h.load();
+    assert.ok(h.observations.changedFiles.includes(h.uri("sources/other.txt").fsPath));
+    assert.ok(!h.observations.changedFiles.includes(h.uri("sources/scan.txt").fsPath));
+    delete scan.extractionRequest;scan.versions.v1.domains.extraction.status="finished";
+    await h.save();await h.load();
+    assert.ok(h.observations.changedFiles.includes(h.uri("sources/scan.txt").fsPath));
+    assert.match(h.controller.provideFileDecoration(h.uri("sources/scan.txt")).tooltip,/הטקסט זמין/);
+    assert.ok(h.observations.events.every(event=>event!==undefined));
+  } finally {await h.close();}
 });
