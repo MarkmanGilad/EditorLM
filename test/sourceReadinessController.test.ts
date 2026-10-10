@@ -220,7 +220,7 @@ test("missed atomic registry publication refreshes text availability without sca
 });
 
 
-test("only unavailable text animates, without rereading sources or redrawing the panel", async () => {
+test("conversion uses a stable badge and readable hover without animation refresh events", async () => {
   const h = await harness();
   try {
     const pending = await h.add("scan.txt");
@@ -232,39 +232,41 @@ test("only unavailable text animates, without rereading sources or redrawing the
     assert.notEqual(first, "●");
     assert.equal(h.controller.provideFileDecoration(h.uri("sources/ready.txt")).badge, "●");
     assert.equal(h.controller.provideFileDecoration(h.uri("sources")).badge, "●");
-    const { scans, stats, renders } = h.observations;
-    const id = h.controller.spinnerTimer, timer = h.timers.get(id)!;
-    h.timers.delete(id); timer.callback();
-    assert.notEqual(h.controller.provideFileDecoration(h.uri("sources/scan.txt")).badge, first);
-    assert.deepEqual([...h.observations.changedFiles], [path.join(h.root, "sources/scan.txt")]);
-    assert.equal(h.observations.scans, scans); assert.equal(h.observations.stats, stats); assert.equal(h.observations.renders, renders);
+    const decorationBefore = h.controller.provideFileDecoration(h.uri("sources/scan.txt"));
+    assert.match(decorationBefore.tooltip, /עיבוד טקסטואלי: מתבצע/);
+    assert.ok([...h.timers.values()].every(timer => timer.delay !== 250), "No animation timer may invalidate native hover");
+    for (let frame = 0; frame < 12; frame++) {
+      const current = h.controller.provideFileDecoration(h.uri("sources/scan.txt"));
+      assert.equal(current.badge, first);
+      assert.equal(current.tooltip, decorationBefore.tooltip);
+    }
     pending.versions.v1.domains.extraction.status = "finished";
     Object.assign(pending.lastProcessed!, { ocrReviewStatus: "required", ocrRequiredReviewCount: 1, ocrReviewPendingCount: 1, ocrUnresolvedCount: 0 });
     await h.save(); await h.load();
     const decoration = h.controller.provideFileDecoration(h.uri("sources/scan.txt"));
     assert.equal(decoration.badge, "●"); assert.equal(decoration.color.id, "editorlm.source.orange");
-    assert.equal(h.controller.spinnerTimer, undefined);
+    assert.notEqual(h.controller.provideFileDecoration(h.uri("sources/scan.txt"))?.badge, "◜");
   } finally { await h.close(); }
   assert.equal(h.timers.size, 0);
 });
 
-test("conversion failure, unreadable status and workspace switch stop the spinner", async () => {
+test("conversion failure, unreadable status and workspace switch remove the animated badge", async () => {
   const h = await harness();
   try {
     const record = await h.add("scan.txt");
     record.versions.v1.domains.extraction.status = "pending";
     await h.save(); h.controller.register(); await h.load();
-    assert.ok(h.controller.spinnerTimer);
+    assert.equal(h.controller.provideFileDecoration(h.uri("sources/scan.txt")).badge, "◜");
     record.versions.v1.domains.extraction.status = "failed";
     await h.save(); await h.load();
-    assert.equal(h.controller.spinnerTimer, undefined);
+    assert.notEqual(h.controller.provideFileDecoration(h.uri("sources/scan.txt"))?.badge, "◜");
     assert.equal(h.controller.provideFileDecoration(h.uri("sources/scan.txt")).color.id, "editorlm.source.red");
     record.versions.v1.domains.extraction.status = "processing";
-    await h.save(); await h.load(); assert.ok(h.controller.spinnerTimer);
+    await h.save(); await h.load(); assert.equal(h.controller.provideFileDecoration(h.uri("sources/scan.txt")).badge, "◜");
     await writeFile(path.join(h.root, ".editorlm/state/source-registry.json"), "{");
-    await h.load(); assert.equal(h.controller.spinnerTimer, undefined);
-    await h.save(); await h.load(); assert.ok(h.controller.spinnerTimer);
-    h.controller.workspaceChanged(); assert.equal(h.controller.spinnerTimer, undefined);
+    await h.load(); assert.notEqual(h.controller.provideFileDecoration(h.uri("sources/scan.txt"))?.badge, "◜");
+    await h.save(); await h.load(); assert.equal(h.controller.provideFileDecoration(h.uri("sources/scan.txt")).badge, "◜");
+    h.controller.workspaceChanged(); assert.notEqual(h.controller.provideFileDecoration(h.uri("sources/scan.txt"))?.badge, "◜");
   } finally { await h.close(); }
   assert.equal(h.timers.size, 0);
 });

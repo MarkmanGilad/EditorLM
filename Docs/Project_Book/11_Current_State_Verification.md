@@ -22,6 +22,12 @@ This chapter records why the book can be used as the current-state entry point: 
 
 Current behavior is consolidated in [Chapter 13](13_Cloud_Edition.md). Earlier dated checkpoints below are historical and may say “not deployed” for work subsequently deployed; later explicit evidence supersedes them. Outstanding isolation, backup/restore, scale, native activity/browser and desktop acceptance remain in Chapter 9. The graphical project popup and controlled embedding recovery retain their separately recorded development/deployment limits.
 
+### 2026-10-10 — Conversion spinner hover correction (verified locally)
+
+The owner reported no readable native hover while conversion animates. The controller supplied the tooltip but changed its decoration every 250 ms, invalidating the native label/hover lifecycle. The correction keeps one stable conversion badge and moves rotation to a scoped CSS rule in the existing pinned cloud workbench adapter. Only the gray EditorLM conversion badge animates; native file icons, colored status dots, tooltip text and real status refreshes remain intact. Reduced-motion disables animation. The extension uses no experimental decoration API, animation timer or source reads.
+
+TypeScript compilation and 30 focused readiness/native-adapter tests pass. The full saved pinned workbench patch passes module syntax, exact-byte reversal and idempotence checks. A local Edge/Playwright fixture verifies real CSS rotation, visible tooltip throughout animation, reduced-motion and removal on completion; this is not live native hover acceptance. Browser CLI was unavailable offline; the already bundled Playwright runtime was used without installing packages. Cloud packaging includes the paired native adapter and stable extension badge; no OCR behavior or lazy-image implementation changed. Guarded old-owner deployment and actual native hover acceptance remain pending.
+
 ### 2026-10-10 — Initial text-conversion spinner (old owner workspace deployed)
 
 Commit `d57bba67` adds a four-frame circular Unicode badge to the native Explorer while initial text conversion is pending or running. Available text, embedding and required visual checks keep the existing colored dots; failure, blocked/unknown state, completion and workspace disposal stop the animation. One shared 250 ms timer redraws only affected badges without reading source/registry files or redrawing the panel. TypeScript compilation and all 16 focused readiness tests passed again. The stable text-badge API is used; no experimental icon API or custom Explorer was introduced.
