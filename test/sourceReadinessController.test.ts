@@ -18,9 +18,9 @@ async function harness() {
   await writeFile(path.join(root, ".editorlm/PROJECT_MAP.md"), "Dedicated feedback test project");
   const registry = emptySourceRegistry();
   const timers = new Map<number, { delay: number; callback: () => void }>();
-  const observations = { scans: 0, stats: 0, renders: 0, locale: "he", now: 1000, timerId: 0, root, disposed: false };
+  const observations = { scans: 0, stats: 0, renders: 0, locale: "he", now: 1000, timerId: 0, root, disposed: false, changedFiles: [] as string[] };
   const item = { text: "", tooltip: "", name: "", visible: false, show() { this.visible = true; }, hide() { this.visible = false; }, dispose() { observations.disposed = true; } };
-  class EventEmitter { event = () => ({ dispose() {} }); fire() {} dispose() {} }
+  class EventEmitter { event = () => ({ dispose() {} }); fire(uris?: { fsPath: string }[]) { observations.changedFiles = uris?.map(uri => uri.fsPath) ?? []; } dispose() {} }
   class FileDecoration { constructor(public badge: string, public tooltip: string, public color: any) {} }
   class ThemeColor { constructor(public id: string) {} }
   const uri = (source = "") => ({ scheme: "file", fsPath: path.join(root, source) });
@@ -28,7 +28,7 @@ async function harness() {
   const compiled = await readFile("out/src/ui/sourceReadinessFeedback.js", "utf8");
   const exports: any = {};
   runInNewContext(compiled, { exports, require: (name: string) => {
-    if (name === "vscode") return { EventEmitter, FileDecoration, ThemeColor, StatusBarAlignment: { Left: 1 },
+    if (name === "vscode") return { EventEmitter, FileDecoration, ThemeColor, Uri: { file: (fsPath: string) => ({ scheme: "file", fsPath }) }, StatusBarAlignment: { Left: 1 },
       RelativePattern: class { constructor(public root: any, public pattern: any) {} },
       window: { registerFileDecorationProvider: () => ({ dispose() {} }), createStatusBarItem: () => item },
       workspace: { findFiles: async () => { observations.scans++; return (await readdir(path.join(root, "sources"))).filter(name => name.endsWith(".txt")).map(name => uri(`sources/${name}`)); } } };
@@ -215,6 +215,56 @@ test("missed atomic registry publication refreshes text availability without sca
     assert.equal(h.observations.scans, scanned); assert.equal(h.observations.stats, stats);
     const renders = h.observations.renders;
     await tick(); assert.equal(h.observations.renders, renders, "Unchanged metadata must not reload or render");
+  } finally { await h.close(); }
+  assert.equal(h.timers.size, 0);
+});
+
+
+test("only unavailable text animates, without rereading sources or redrawing the panel", async () => {
+  const h = await harness();
+  try {
+    const pending = await h.add("scan.txt");
+    pending.versions.v1.domains.extraction.status = "processing";
+    const ready = await h.add("ready.txt");
+    ready.versions.v1.domains.embedding.status = "processing";
+    await h.save(); h.controller.register(); await h.load();
+    const first = h.controller.provideFileDecoration(h.uri("sources/scan.txt")).badge;
+    assert.notEqual(first, "●");
+    assert.equal(h.controller.provideFileDecoration(h.uri("sources/ready.txt")).badge, "●");
+    assert.equal(h.controller.provideFileDecoration(h.uri("sources")).badge, "●");
+    const { scans, stats, renders } = h.observations;
+    const id = h.controller.spinnerTimer, timer = h.timers.get(id)!;
+    h.timers.delete(id); timer.callback();
+    assert.notEqual(h.controller.provideFileDecoration(h.uri("sources/scan.txt")).badge, first);
+    assert.deepEqual([...h.observations.changedFiles], [path.join(h.root, "sources/scan.txt")]);
+    assert.equal(h.observations.scans, scans); assert.equal(h.observations.stats, stats); assert.equal(h.observations.renders, renders);
+    pending.versions.v1.domains.extraction.status = "finished";
+    Object.assign(pending.lastProcessed!, { ocrReviewStatus: "required", ocrRequiredReviewCount: 1, ocrReviewPendingCount: 1, ocrUnresolvedCount: 0 });
+    await h.save(); await h.load();
+    const decoration = h.controller.provideFileDecoration(h.uri("sources/scan.txt"));
+    assert.equal(decoration.badge, "●"); assert.equal(decoration.color.id, "editorlm.source.orange");
+    assert.equal(h.controller.spinnerTimer, undefined);
+  } finally { await h.close(); }
+  assert.equal(h.timers.size, 0);
+});
+
+test("conversion failure, unreadable status and workspace switch stop the spinner", async () => {
+  const h = await harness();
+  try {
+    const record = await h.add("scan.txt");
+    record.versions.v1.domains.extraction.status = "pending";
+    await h.save(); h.controller.register(); await h.load();
+    assert.ok(h.controller.spinnerTimer);
+    record.versions.v1.domains.extraction.status = "failed";
+    await h.save(); await h.load();
+    assert.equal(h.controller.spinnerTimer, undefined);
+    assert.equal(h.controller.provideFileDecoration(h.uri("sources/scan.txt")).color.id, "editorlm.source.red");
+    record.versions.v1.domains.extraction.status = "processing";
+    await h.save(); await h.load(); assert.ok(h.controller.spinnerTimer);
+    await writeFile(path.join(h.root, ".editorlm/state/source-registry.json"), "{");
+    await h.load(); assert.equal(h.controller.spinnerTimer, undefined);
+    await h.save(); await h.load(); assert.ok(h.controller.spinnerTimer);
+    h.controller.workspaceChanged(); assert.equal(h.controller.spinnerTimer, undefined);
   } finally { await h.close(); }
   assert.equal(h.timers.size, 0);
 });

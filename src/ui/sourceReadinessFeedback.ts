@@ -9,6 +9,9 @@ import { readSourceRegistry } from "../sources/sourceRegistry.js";
 import { isFeedbackSource, projectSourceFeedback, sourceFeedbackTooltip, sourceFeedbackSummaryText,
   summarizeSourceFeedback, type ObservedSourceStats, type SourceFeedback, type SourceFeedbackSummary } from "../sources/sourceReadinessFeedback.js";
 
+// Native Explorer decorations accept short text, not animated ThemeIcons.
+const conversionFrames = ["◜", "◝", "◞", "◟"] as const;
+
 /** One read-only snapshot drives native Explorer badges, status bar and panel counts. */
 export class SourceReadinessFeedback implements vscode.FileDecorationProvider, vscode.Disposable {
   private readonly changes = new vscode.EventEmitter<vscode.Uri[] | undefined>();
@@ -27,6 +30,9 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   private rescan = true;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private reconcileTimer: ReturnType<typeof setTimeout> | undefined;
+  private spinnerTimer: ReturnType<typeof setTimeout> | undefined;
+  private spinningPaths: string[] = [];
+  private spinnerFrame = 0;
   private metadataStamp: string | undefined;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
   private batchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -132,7 +138,34 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     if (this.summary?.unavailable) return new vscode.FileDecoration("●", sourceFeedbackSummaryText(this.summary, this.locale() === "he"),
       new vscode.ThemeColor("editorlm.source.gray"));
     const source = this.sources.get(relative);
-    if (source) return new vscode.FileDecoration("●", sourceFeedbackTooltip(source, this.locale() === "he"), new vscode.ThemeColor(`editorlm.source.${source.color}`));
+    if (source) return new vscode.FileDecoration(this.converting(source) ? conversionFrames[this.spinnerFrame] : "●",
+      sourceFeedbackTooltip(source, this.locale() === "he"), new vscode.ThemeColor(`editorlm.source.${source.color}`));
+  }
+
+  private converting(source: SourceFeedback): boolean {
+    return !source.textAvailable && source.automaticPending && !source.detail && source.color !== "red"
+      && (source.extraction === "pending" || source.extraction === "processing");
+  }
+
+  private updateSpinner(): void {
+    this.spinningPaths = this.summary && !this.summary.unavailable
+      ? [...this.sources.values()].filter(source => this.converting(source)).map(source => source.path) : [];
+    if (!this.spinningPaths.length) {
+      if (this.spinnerTimer) clearTimeout(this.spinnerTimer);
+      this.spinnerTimer = undefined; this.spinnerFrame = 0;
+    } else this.scheduleSpinner();
+  }
+
+  private scheduleSpinner(): void {
+    if (this.disposed || this.spinnerTimer || !this.spinningPaths.length) return;
+    this.spinnerTimer = setTimeout(() => {
+      this.spinnerTimer = undefined;
+      if (this.disposed || !this.root || !this.spinningPaths.length) return;
+      this.spinnerFrame = (this.spinnerFrame + 1) % conversionFrames.length;
+      // Redraw only conversion badges; never reload registry, panel or sources for animation.
+      this.changes.fire(this.spinningPaths.map(source => vscode.Uri.file(path.join(this.root!, source))));
+      this.scheduleSpinner();
+    }, 250);
   }
 
   private async load(): Promise<void> {
@@ -257,6 +290,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
 
   private renderStatus(): void {
     if (!this.status) return;
+    this.updateSpinner();
     if (!this.summary) { this.status.hide(); return; }
     const he = this.locale() === "he", s = this.summary;
     this.status.tooltip = sourceFeedbackSummaryText(s, he);
@@ -269,6 +303,8 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   }
 
   private reset(): void {
+    if (this.spinnerTimer) clearTimeout(this.spinnerTimer);
+    this.spinnerTimer = undefined; this.spinningPaths = []; this.spinnerFrame = 0;
     this.paths.clear(); this.stats.clear(); this.sources.clear(); this.pendingStats.clear(); this.summary = undefined;
     this.index.clear(); this.indexDirty = true; this.indexStamp = undefined; this.metadataStamp = undefined;
     this.batch.clear(); this.batchFirstAt = 0; this.batchStarted = false; this.notice = undefined; this.rescan = true;
