@@ -184,10 +184,10 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
     register_cloud_routes(app, sessions, flow.provider, gateway, web_origin, page, cloud_options)
     handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)
-    register_browser_routes(app, handoff, sessions, web_origin, page)
+    office_connect = register_office_routes(app, office, sessions, flow.provider, web_origin, page, gateway)
+    register_browser_routes(app, handoff, sessions, web_origin, page, office_connect=office_connect)
     register_account_routes(app, sessions, gateway, web_origin, page, plan_changes=trials is not None,
                             office_enabled=office.enabled if office else None)
-    register_office_routes(app, office, sessions, flow.provider, web_origin, page, gateway)
     register_admin_routes(app, sessions, gateway, web_origin, page,
                           group_code_alert=getattr(trials, "group_code_alert", None))
     launch_options = website_options or {}
