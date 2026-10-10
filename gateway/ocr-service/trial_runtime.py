@@ -38,5 +38,6 @@ def create_app():
     state=Path(config['stateDirectory'])
     if not state.is_absolute() or not state.is_dir():raise ValueError('Persistent state directory required')
     authority=AccountAuthority(config['accountOrigin'],config['publishableKey'])
-    policy=TrialPolicy(state/'trial.sqlite',config['accounts'],authority,enabled=True)
+    policy=TrialPolicy(state/'trial.sqlite',config['accounts'],authority,enabled=True,
+                       account_limits=config.get('accountPageLimits'))
     return Application(state/'jobs.sqlite',Azure(config['azureEndpoint'],ManagedIdentity()),policy)

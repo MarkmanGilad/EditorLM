@@ -49,6 +49,33 @@ class TrialTests(unittest.TestCase):
         with self.assertRaisesRegex(Fault,'allowance_required'): p.reserve(self.owner,uid(),1)
         other=self.policy_for(self.other);self.accept(other,self.other);other.reserve(self.other,uid(),16)
         self.assertEqual(other.status(self.other)['remaining'],984)
+    def test_explicit_account_limit_preserves_usage_and_other_accounts(self):
+        self.accept(self.policy,self.owner)
+        for _ in range(62): self.policy.reserve(self.owner,uid(),16)
+        job=uid();self.policy.reserve(self.owner,job,8)
+        self.policy.before_submit(self.owner,job);self.policy.capture(self.owner,job,8)
+        p=TrialPolicy(self.db,[self.owner,self.other],Authority(),enabled=True,
+                      account_limits={self.owner:10000})
+        p.authenticate(self.owner)
+        self.assertEqual(p.status(self.owner)['used'],1000)
+        self.assertEqual(p.status(self.owner)['remaining'],9000)
+        p.reserve(self.owner,job,8)
+        self.assertEqual(p.status(self.owner)['used'],1000)
+        p.reserve(self.owner,uid(),16)
+        self.assertEqual(p.status(self.owner)['used'],1016)
+        self.assertEqual(p.status(self.other)['limit'],1000)
+        self.assertFalse(p.status(self.other)['consented'])
+        for _ in range(561): p.reserve(self.owner,uid(),16)
+        p.reserve(self.owner,uid(),8)
+        self.assertEqual(p.status(self.owner)['used'],10000)
+        with self.assertRaisesRegex(Fault,'allowance_required'): p.reserve(self.owner,uid(),1)
+
+    def test_account_limit_config_rejects_invalid_or_unlisted_grants(self):
+        for value in [[], {uid():10000}, {self.owner:True}, {self.owner:0},
+                      {self.owner:-1}, {self.owner:1.5}, {self.owner:'10000'}]:
+            with self.assertRaises(ValueError):
+                TrialPolicy(self.db,[self.owner],Authority(),enabled=True,account_limits=value)
+
     def test_concurrent_reservations_cannot_exceed_the_cap(self):
         self.accept(self.policy,self.owner)
         for _ in range(62): self.policy.reserve(self.owner,uid(),16)

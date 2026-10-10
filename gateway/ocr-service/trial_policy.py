@@ -1,4 +1,4 @@
-"""Explicit operator-funded trial: one durable 1,000-page allowance per account.
+"""Explicit operator-funded trial: durable account allowances (1,000 pages by default).
 
 No money/credit ledger or automatic grants. Configured accounts must authenticate
 with the existing authority and explicitly accept this trial before source upload.
@@ -52,10 +52,17 @@ class AccountAuthority:
 
 
 class TrialPolicy:
-    def __init__(self, database, accounts, authority, *, enabled=False):
+    def __init__(self, database, accounts, authority, *, enabled=False, account_limits=None):
         if not enabled or not accounts or len(accounts) != len(set(accounts)):
             raise ValueError('explicit trial activation and account list required')
         self.accounts = frozenset(identifier(a) for a in accounts)
+        if account_limits is None:
+            account_limits = {}
+        if (not isinstance(account_limits, dict)
+                or any(owner not in self.accounts or type(limit) is not int or limit < 1
+                       for owner, limit in account_limits.items())):
+            raise ValueError('invalid explicit account page limits')
+        self.account_limits = dict(account_limits)
         self.database, self.authority = str(database), authority
         self.session = ContextVar('ocr_trial_session', default=None)
         with self.db() as db:
@@ -88,7 +95,8 @@ class TrialPolicy:
             consent = db.execute('SELECT version FROM trial_consent WHERE owner=?', (owner,)).fetchone()
             used = db.execute("SELECT COALESCE(SUM(pages),0) FROM trial_pages WHERE owner=? AND (attempted=1 OR state!='released')", (owner,)).fetchone()[0]
         return dict(consentVersion=CONSENT_VERSION, consented=bool(consent and consent['version']==CONSENT_VERSION),
-                    limit=LIMIT, used=used, remaining=max(0,LIMIT-used), region='northeurope')
+                    limit=self.account_limits.get(owner, LIMIT), used=used,
+                    remaining=max(0,self.account_limits.get(owner, LIMIT)-used), region='northeurope')
 
     def consent(self, owner, version):
         self.authorize(owner)
@@ -113,7 +121,7 @@ class TrialPolicy:
                     raise Fault('azure_ocr_request_invalid',409)
                 return
             used = db.execute("SELECT COALESCE(SUM(pages),0) FROM trial_pages WHERE owner=? AND (attempted=1 OR state!='released')", (owner,)).fetchone()[0]
-            if used+pages > LIMIT: raise Fault('azure_ocr_allowance_required',403)
+            if used+pages > self.account_limits.get(owner, LIMIT): raise Fault('azure_ocr_allowance_required',403)
             db.execute('INSERT INTO trial_pages VALUES(?,?,?,?,0,?)', (job,owner,pages,'reserved',time.time()))
 
     def before_submit(self, owner, job):

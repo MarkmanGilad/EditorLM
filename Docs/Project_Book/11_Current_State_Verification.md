@@ -1849,3 +1849,10 @@ Installed-code acceptance reused retained Azure output in private isolated copie
 The compatible guidance-only commit `34be212e` used normal main/CI/Render auto-deploy: 129 local service tests and CI passed, hosting deployment 6986677731 reported success for that exact commit, and live health returned catalog 185. The separate optional CI deployment controller was intentionally skipped; no duplicate manual deployment occurred. No new authenticated-account smoke was performed. Native hover acceptance remains a user UI check; stable-badge/controller and browser CSS hover tests passed, and the paired fix is installed.
 
 Private receipts: `install-on-demand-and-hover`, `verify-on-demand-installed`, `benchmark-on-demand`, `benchmark-on-demand-scans` under `.test-runtime/ocr-trial-20261010`. Full plan and acceptance: [OCR review images on demand](../Implementation_Plans/OCR_Review_Images_On_Demand_Plan_HE.md).
+
+
+### 2026-10-11 — Owner OCR allowance raised to 10,000 pages
+
+Explicit owner approval raised only the owner's old-environment OCR account from 1,000 to 10,000 total submitted pages. Protected `accountPageLimits` config is validated against enrolled identities; reporting and atomic reservations use the same account limit. Default 1,000-page limits, consent, existing usage, billing and database schemas remain unchanged. Ten trial tests passed, covering retained usage/idempotency, exact overridden cap, other-account isolation and invalid grants. Idle-checked service deployment backed up both Python files and configuration with rollback; live verification confirmed service health, unauthenticated access denial, 991 pages used and 9,009 remaining, with all other account limits unchanged. Private receipt: `.test-runtime/ocr-trial-20261010/owner-limit-10000.receipt.json`.
+
+Osmo4's new full-run timing remains unavailable: its two PDFs were quota-blocked after 16 pages each. The owner deleted those files and will drag them again after the allowance update; no source retry or provider submission was performed during this change.
