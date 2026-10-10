@@ -80,14 +80,24 @@ class Service:
             if old:
                 if any(old[k] != v for k,v in dict(owner=owner,sha=sha,pages=pages,media=media,locale=locale).items()):
                     raise Fault('azure_ocr_request_invalid',409)
+            # A quota denial happened before the provider POST. Recheck the
+            # current allowance under the same job identity after an operator
+            # grant; never revive a provider failure or an uncertain submission.
+            retry_denied = bool(old and old['state'] == 'failed'
+                                and old['failure'] == 'azure_ocr_allowance_required'
+                                and old['provider_id'] is None and old['receipt'] is None)
+            if old and not retry_denied:
                 is_new = False
             else:
                 active = db.execute("SELECT COUNT(*) FROM jobs WHERE state IN ('reserving','submitting','running','submission_unknown')").fetchone()[0]
                 per_owner = db.execute("SELECT COUNT(*) FROM jobs WHERE owner=? AND state IN ('reserving','submitting','running','submission_unknown')",(owner,)).fetchone()[0]
                 if active >= self.concurrency or per_owner >= 2: raise Fault('azure_ocr_unavailable',429)
                 now = self.clock()
-                db.execute('INSERT INTO jobs(id,owner,sha,pages,media,locale,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?)',
-                           (job,owner,sha,pages,media,locale,'reserving',now,now))
+                if retry_denied:
+                    db.execute("UPDATE jobs SET state='reserving',failure=NULL,updated=? WHERE id=?", (now,job))
+                else:
+                    db.execute('INSERT INTO jobs(id,owner,sha,pages,media,locale,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?)',
+                               (job,owner,sha,pages,media,locale,'reserving',now,now))
                 is_new = True
         if not is_new:
             old = self.owned(owner,job)

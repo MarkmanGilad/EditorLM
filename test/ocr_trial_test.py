@@ -99,6 +99,47 @@ class TrialTests(unittest.TestCase):
         provider=Provider();svc=Service(self.root/'jobs.sqlite',provider,self.policy)
         with self.assertRaises(Fault): svc.submit(self.owner,uid(),b'data',hashlib.sha256(b'data').hexdigest(),1,'application/pdf')
         self.assertEqual(provider.calls,0)
+    def test_quota_denied_job_resumes_after_grant_once_with_same_identity(self):
+        self.accept(self.policy,self.owner)
+        for _ in range(62): self.policy.reserve(self.owner,uid(),16)
+        self.policy.reserve(self.owner,uid(),8)
+        provider=Provider();provider.poll=lambda _: {'status':'running'}
+        svc=Service(self.root/'jobs.sqlite',provider,self.policy)
+        job=uid();data=b'data';sha=hashlib.sha256(data).hexdigest()
+        for _ in range(2):
+            with self.assertRaisesRegex(Fault,'allowance_required'):
+                svc.submit(self.owner,job,data,sha,16,'application/pdf')
+        self.assertEqual(provider.calls,0)
+        with self.assertRaisesRegex(Fault,'request_invalid'):
+            svc.submit(self.other,job,data,sha,16,'application/pdf')
+        p=TrialPolicy(self.db,[self.owner,self.other],Authority(),enabled=True,
+                      account_limits={self.owner:10000})
+        resumed=Service(self.root/'jobs.sqlite',provider,p)
+        def submit(_):
+            p.authenticate(self.owner)
+            return resumed.submit(self.owner,job,data,sha,16,'application/pdf')
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            replies=list(pool.map(submit,range(4)))
+        self.assertTrue(all(r['status']=='running' for r in replies))
+        self.assertEqual(provider.calls,1)
+        self.assertEqual(p.status(self.owner)['used'],1016)
+        self.assertEqual(resumed.owned(self.owner,job)['id'],job)
+
+    def test_quota_recovery_never_revives_provider_or_uncertain_work(self):
+        self.accept(self.policy,self.owner)
+        provider=Provider();svc=Service(self.root/'jobs.sqlite',provider,self.policy)
+        data=b'data';sha=hashlib.sha256(data).hexdigest()
+        for state,failure,provider_id,receipt in [
+            ('failed','azure_ocr_provider_failed',None,None),
+            ('failed','azure_ocr_allowance_required',uid(),None),
+            ('failed','azure_ocr_allowance_required',None,'a'*64),
+            ('submission_unknown','azure_ocr_submission_unknown',None,None)]:
+            job=uid();svc.submit(self.owner,job,data,sha,1,'application/pdf')
+            svc.update(job,state=state,failure=failure,provider_id=provider_id,receipt=receipt)
+            calls=provider.calls
+            with self.assertRaises(Fault):svc.submit(self.owner,job,data,sha,1,'application/pdf')
+            self.assertEqual(provider.calls,calls)
+
     def test_consent_http_is_bounded_authenticated_and_versioned(self):
         app=Application(self.root/'jobs.sqlite',Provider(),self.policy)
         def request(path,method,body=b'',token=None):
