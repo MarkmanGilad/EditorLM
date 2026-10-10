@@ -220,7 +220,7 @@ class OfficeTests(unittest.TestCase):
         auth = SimpleNamespace(verified_user=lambda token: {'id': OTHER if token == 'other' else USER})
         gateway = SimpleNamespace(overview=lambda token: {'status': 'active'})
         register_office_routes(app, self.service, sessions, auth, 'https://app.editorlm.com',
-                              lambda *args, **kw: HTMLResponse(kw.get('form', '')), gateway)
+                              lambda *args, **kw: HTMLResponse(kw.get('form', ''), status_code=kw.get('status', 200)), gateway)
         with TestClient(app, base_url='https://app.editorlm.com') as client:
             self.assertEqual(client.get('/api/office/status').status_code, 403)
             headers = {'Authorization': 'Bearer owner'}
@@ -239,7 +239,19 @@ class OfficeTests(unittest.TestCase):
             self.assertIn("form-action 'self' vscode:;", connected.headers['content-security-policy'])
             self.assertIn('window.location.replace', client.get('/assets/office-connect.js').text)
             state = next(value[0]['flow']['state'] for key, value in self.store.records.items() if key[0] == 'office_flow')
-            self.service.complete(USER, '', {'state': state, 'code': 'code'})
+            # MSAL requests client_info=1 and Microsoft may return that parameter.
+            params = {'state': state, 'code': 'fixture-code', 'client_info': 'eyJ1aWQiOiJmaXh0dXJlIiwidXRpZCI6InRlbmFudCJ9'}
+            duplicate = client.get('/office/callback', params=[*params.items(), ('client_info', 'duplicate')], follow_redirects=False)
+            self.assertEqual(duplicate.status_code, 400)
+            self.assertEqual(self.provider.exchanges, 0)
+            unknown = client.get('/office/callback', params={**params, 'unexpected': 'value'}, follow_redirects=False)
+            self.assertEqual(unknown.status_code, 400)
+            with patch.object(self.provider, 'complete', wraps=self.provider.complete) as exchange:
+                completed = client.get('/office/callback', params=params, follow_redirects=False)
+                self.assertEqual(completed.status_code, 303)
+                self.assertEqual(completed.headers['location'], '/account/office')
+                self.assertEqual(exchange.call_args.args[1]['client_info'], params['client_info'])
+            self.assertEqual(client.get('/office/callback', params=params, follow_redirects=False).status_code, 400)
             body = {'source': SOURCE, 'operation': OP, 'extension': '.docx', 'size': 123, 'revision': 'd' * 64, 'connectionId': self.service.status(USER)['connectionId']}
             for extra in [{'bytes': 'contents'}, {'size': 20 * 1024 * 1024 + 1}, {'extension': '.docm'}, {'source': '../source.docx'}]:
                 self.assertGreaterEqual(client.post('/api/office/copies', json={**body, **extra}, headers=headers).status_code, 400)

@@ -64,7 +64,7 @@ def set_session_cookie(response: Response, cookie: str) -> None:
                         httponly=True, samesite="lax", path="/")
 
 
-def register_browser_routes(app, handoff, sessions, origin: str, page):
+def register_browser_routes(app, handoff, sessions, origin: str, page, *, office_connect=None):
     def unavailable(locale="en", *, status=410, code="browser_link_expired"):
         # Troubleshooting stays in English and exposes only fixed public codes.
         reasons = {
@@ -119,7 +119,12 @@ def register_browser_routes(app, handoff, sessions, origin: str, page):
         if set(values) != {"state", "code"} or any(len(values.getlist(key)) != 1 for key in values):
             raise BrowserFault()
         result = handoff.bind(values["state"], values["code"], request.cookies.get(SESSION_COOKIE, ""))
-        response = RedirectResponse(result["target"] if result["existing"] else "/auth/browser/view", 303)
+        target = result["target"] if result["existing"] else "/auth/browser/view"
+        if result["existing"] and target == "/account/office/connect" and office_connect is not None:
+            # GET navigation can go straight to Microsoft without rendered auto-submit
+            # pages. Handoff.bind already consumed the ticket and matched identities.
+            target = office_connect(request.cookies[SESSION_COOKIE])
+        response = RedirectResponse(target, 303)
         if not result["existing"]:
             response.set_cookie(CANDIDATE_COOKIE, result["cookie"], max_age=180, secure=True,
                                 httponly=True, samesite="lax", path="/auth")

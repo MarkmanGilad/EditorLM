@@ -1,5 +1,6 @@
 """Microsoft-only OAuth and Graph metadata; file bytes never pass through this service."""
 from urllib.parse import quote, urlsplit
+import logging
 
 import httpx
 
@@ -69,9 +70,13 @@ class OfficeProvider:
         try:
             result = app.acquire_token_by_auth_code_flow(flow, response)
         except ValueError:
+            logging.getLogger(__name__).warning('office_oauth_response_validation_rejected')
             raise OfficeFault('office_connection_rejected', 400) from None
         accounts = app.get_accounts()
         if not result.get('access_token') or len(accounts) != 1:
+            error = result.get('error')
+            category = error if error in {'invalid_client', 'invalid_grant', 'invalid_scope', 'access_denied', 'temporarily_unavailable'} else 'token_or_account_missing'
+            logging.getLogger(__name__).warning('office_oauth_exchange_rejected:%s', category)
             raise OfficeFault('office_connection_rejected', 400)
         # MSAL validates state/nonce and ID token. Identity is not the email alias.
         account = accounts[0]

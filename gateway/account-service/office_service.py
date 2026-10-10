@@ -1,5 +1,6 @@
 """User-owned OneDrive copies; this broker receives metadata, never file bytes."""
 import secrets
+import logging
 import time
 from contextlib import contextmanager
 from uuid import UUID, uuid4
@@ -53,6 +54,7 @@ class OfficeService:
         self.require_user(user)
         state = response.get('state', '')
         if not isinstance(state, str) or not 1 <= len(state) <= 1024 or not state.isascii():
+            logging.getLogger(__name__).warning('office_callback_state_invalid')
             raise OfficeFault('office_connection_rejected', 400)
         key = record_id(state)
         # Consume before exchanging a one-use Microsoft code, even if exchange fails.
@@ -62,6 +64,7 @@ class OfficeService:
             connection = tx.get('office_connection', self.key(user)) or {}
             if (not flow or flow['user'] != user or flow['browser'] != record_id(browser)
                     or flow['generation'] != connection.get('generation') or connection.get('pending') != key):
+                logging.getLogger(__name__).warning('office_callback_flow_binding_rejected')
                 raise OfficeFault('office_connection_rejected', 400)
             tx.delete('office_flow', key)
         connected = self.provider.complete(flow['flow'], response)
@@ -69,6 +72,7 @@ class OfficeService:
             tx.lock(user)
             connection = tx.get('office_connection', self.key(user)) or {}
             if connection.get('pending') != key or connection.get('generation') != flow['generation']:
+                logging.getLogger(__name__).warning('office_callback_connection_replaced')
                 raise OfficeFault('office_connection_rejected', 400)
             # Each replacement invalidates all old copy references, even for the same alias.
             tx.delete_user(user)

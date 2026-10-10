@@ -1,5 +1,6 @@
 """Opt-in OneDrive routes, independent of billing and trial provisioning."""
 import html
+import logging
 from pathlib import Path
 
 from fastapi import Request
@@ -41,7 +42,7 @@ def register_office_routes(app, service, sessions, auth, origin, page, gateway):
         if request.url.path.startswith('/api/'):
             return JSONResponse({'error': error.code}, error.status)
         return page('Office connection could not finish',
-                    'Return to My Account to retry the Microsoft connection. Your files have not been removed.',
+                    'Return to the editor and select Edit in Office to retry the Microsoft connection. Your files have not been removed.',
                     status=error.status, form='<p>' + error.code + '</p><a href="/account/office">Office connection</a>')
 
     def api_user(request):
@@ -139,8 +140,9 @@ def register_office_routes(app, service, sessions, auth, origin, page, gateway):
         context = browser(request)
         active(context.access_token)
         params = request.query_params
-        if (len(str(params)) > 8192 or set(params) - {'state', 'code', 'session_state', 'error', 'error_description', 'error_uri'}
+        if (len(str(params)) > 8192 or set(params) - {'state', 'code', 'session_state', 'client_info', 'error', 'error_description', 'error_uri'}
                 or any(len(params.getlist(key)) != 1 for key in params)):
+            logging.getLogger(__name__).warning('office_callback_parameters_rejected')
             raise OfficeFault('office_connection_rejected', 400)
         service.complete(context.user_id, request.cookies.get(SESSION_COOKIE, ''), dict(params))
         return RedirectResponse('/account/office', 303)
@@ -150,3 +152,12 @@ def register_office_routes(app, service, sessions, auth, origin, page, gateway):
         context = await confirmed(request)
         await run_in_threadpool(service.disconnect, context.user_id)
         return RedirectResponse('/account/office', 303)
+
+    def handoff_connect(cookie):
+        # Only the one-use, same-account browser handoff invokes this shortcut.
+        context = sessions.read(cookie)
+        service.require_user(context.user_id)
+        active(context.access_token)
+        return service.begin(context.user_id, cookie)
+
+    return handoff_connect

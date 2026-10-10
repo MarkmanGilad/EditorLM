@@ -1,12 +1,13 @@
 import re
 import secrets
 import unittest
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
 
-from auth_provider import pkce_challenge
-from browser_sessions import BrowserFault
+from auth_provider import pkce_challenge, AuthSession
+from browser_sessions import BrowserFault, BrowserSessions
 from browser_routes import SESSION_COOKIE
 from email_signin import EmailSignIn
 from test_auth import MemoryStore
@@ -70,6 +71,39 @@ class BrowserWebTests(unittest.TestCase):
                                "challenge": pkce_challenge(self.verifier)}).json()["url"]
         self.assertEqual(self.client.get(url).headers["location"], "/account")
         self.assertEqual(self.provider.issued, 1)
+
+    def test_office_existing_identity_redirects_straight_to_microsoft_without_html(self):
+        from office_service import OfficeService
+        from test_office import MemoryOfficeStore, FakeOffice, USER, OTHER
+        office_store, office_provider = MemoryOfficeStore(), FakeOffice()
+        office_store.verify_authority = lambda: None
+        office_provider.close = lambda: None
+        office = OfficeService(office_store, office_provider, None, clock=lambda: office_store.now)
+        gateway = SimpleNamespace(overview=lambda token: {'status': 'active'}, close=lambda: None)
+        service = EmailSignIn(self.store, self.provider, secrets.token_bytes(32), clock=lambda: self.now)
+        sessions = BrowserSessions(self.store, self.provider, clock=lambda: self.now)
+        with self.store.transaction() as tx:
+            owner_cookie = sessions.issue(tx, AuthSession('browser-access', 'refresh', 3600, USER), 'en')
+            other_cookie = sessions.issue(tx, AuthSession('other', 'refresh-other', 3600, OTHER), 'en')
+        with TestClient(create_app(service, self.origin, gateway=gateway, office=office), base_url=self.origin, follow_redirects=False) as client:
+            client.cookies.set(SESSION_COOKIE, owner_cookie)
+            def start():
+                return client.post('/api/browser/start', headers=self.headers, json={
+                    'state': secrets.token_hex(32), 'challenge': pkce_challenge(self.verifier), 'target': 'office'}).json()['url']
+            url = start()
+            result = client.get(url)
+            self.assertEqual(result.status_code, 303)
+            self.assertEqual(urlsplit(result.headers['location']).hostname, 'login.microsoftonline.com')
+            self.assertEqual(result.content, b'', 'No auto-submit HTML or account page is rendered')
+            self.assertEqual(client.get(url).status_code, 410, 'Native handoff remains one-use')
+            office_store.now += 11
+            gateway.overview = lambda token: {'status': 'suspended'}
+            self.assertEqual(client.get(start()).status_code, 403)
+            gateway.overview = lambda token: {'status': 'active'}
+            url = start()
+            client.cookies.clear()
+            client.cookies.set(SESSION_COOKIE, other_cookie)
+            self.assertEqual(client.get(url).headers['location'], '/auth/browser/view', 'Wrong browser identity must still be confirmed')
 
     def test_cross_origin_missing_bearer_wrong_cookie_and_duplicate_fields_fail(self):
         self.assertEqual(self.client.post("/api/browser/start", json={"state": self.state,
