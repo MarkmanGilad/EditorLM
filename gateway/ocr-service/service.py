@@ -108,6 +108,8 @@ class Service:
             claimed = db.execute("UPDATE jobs SET state='submitting',updated=? WHERE id=? AND state='reserving'", (self.clock(),job)).rowcount
         if not claimed: return self.poll(owner,job)
         try:
+            if hasattr(self.policy, 'before_submit'):
+                self.policy.before_submit(owner,job)
             result_id = self.provider.submit(data,media,locale)
             identifier(result_id)
         except Fault as error:

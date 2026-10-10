@@ -1,0 +1,28 @@
+[Unit]
+Description=EditorLM bounded Azure OCR trial
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=editorlm-ocr
+Group=editorlm-ocr
+WorkingDirectory=/opt/editorlm-ocr-trial/current
+Environment=EDITORLM_OCR_TRIAL_CONFIG=/etc/editorlm-ocr-trial/config.json
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/editorlm-ocr-trial/venv/bin/gunicorn --config gunicorn.conf.py trial_runtime:create_app()
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=160
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/editorlm/ocr-trial
+LimitCORE=0
+MemoryMax=1G
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target

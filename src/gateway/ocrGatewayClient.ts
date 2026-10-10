@@ -2,7 +2,7 @@ import { boundedJson } from "./transportPolicy.js";
 import type { EditorLmGatewaySessionProvider } from "./embeddingGatewayClient.js";
 
 export const azureOcrLocales = ["en","he","fr","ar","ru","es","de","it","pt","uk","pl","nl","tr","el","hi","ja","ko","zh-Hans","zh-Hant"] as const;
-export const ocrGatewayOrigin = "https://ocr.editorlm.com";
+export const ocrGatewayOrigin = "https://cloud.editorlm.com/editorlm-ocr";
 export class OcrGatewayError extends Error {
   constructor(readonly code: string, readonly retryable = false, readonly retryAfterMs = 0) { super(code); }
 }
@@ -15,7 +15,38 @@ export interface OcrGateway {
 
 /** A product-owned origin only: no workspace URL settings or provider secrets. */
 export class OcrGatewayClient implements OcrGateway {
-  constructor(private readonly session: EditorLmGatewaySessionProvider, private readonly transport: typeof fetch = fetch) {}
+  private consentPrompt?: { token: string; result: Promise<void> };
+  constructor(private readonly session: EditorLmGatewaySessionProvider, private readonly transport: typeof fetch = fetch,
+    private readonly requestTrialConsent?: () => Promise<boolean>) {}
+  private async consentToTrial(signal: AbortSignal): Promise<void> {
+    if (!this.requestTrialConsent) throw new OcrGatewayError("azure_ocr_consent_required");
+    // Consent is bound to the session that saw the prompt, even if sign-in changes.
+    const token = await this.session.getActiveAccessToken();
+    let prompt = this.consentPrompt;
+    if (!prompt || prompt.token !== token) {
+      const result = (async () => {
+        if (!await this.requestTrialConsent!()) throw new OcrGatewayError("azure_ocr_consent_required");
+        let response: Response;
+        try {
+          response = await this.transport(`${ocrGatewayOrigin}/v1/trial/consent`, {
+            method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ version: "ocr-trial-2026-10-10" }), redirect: "error",
+            signal: AbortSignal.timeout(30_000),
+          });
+        } catch { throw new OcrGatewayError("azure_ocr_unavailable", true); }
+        const value = await boundedJson(response, 8192).catch(() => { throw new OcrGatewayError("azure_ocr_response_invalid"); }) as Record<string, unknown>;
+        if (!response.ok || value.consented !== true || value.consentVersion !== "ocr-trial-2026-10-10") {
+          throw new OcrGatewayError("azure_ocr_consent_required");
+        }
+      })();
+      prompt = { token, result };
+      this.consentPrompt = prompt;
+    }
+    try { await prompt.result; }
+    finally { if (this.consentPrompt === prompt) this.consentPrompt = undefined; }
+    signal.throwIfAborted();
+    if (await this.session.getActiveAccessToken() !== token) throw new OcrGatewayError("azure_ocr_consent_required");
+  }
   private async send(id: string, method: string, suffix: string, signal: AbortSignal,
     body?: Buffer | string, headers: Record<string, string> = {}, refreshed = false): Promise<OcrReply> {
     if (!/^[a-f0-9-]{36}$/.test(id)) throw new OcrGatewayError("azure_ocr_request_invalid");
@@ -52,7 +83,13 @@ export class OcrGatewayClient implements OcrGateway {
   async submit(id: string, data: Buffer, sha: string, pages: number, contentType: string, signal: AbortSignal, locale?: string): Promise<OcrReply> {
     if (locale !== undefined && !(azureOcrLocales as readonly string[]).includes(locale)) throw new OcrGatewayError("azure_ocr_language_unsupported");
     // Confirm the current consent and entitlement before sending document bytes.
-    const admission = await this.send(id, "POST", "/admission", signal);
+    let admission: OcrReply;
+    try { admission = await this.send(id, "POST", "/admission", signal); }
+    catch (error) {
+      if (!(error instanceof OcrGatewayError) || error.code !== "azure_ocr_consent_required") throw error;
+      await this.consentToTrial(signal);
+      admission = await this.send(id, "POST", "/admission", signal);
+    }
     if (admission.status !== "admitted") throw new OcrGatewayError("azure_ocr_response_invalid");
     return this.send(id, "PUT", "", signal, data, { "Content-Type": contentType, "X-Content-SHA256": sha, "X-OCR-Pages": String(pages), ...(locale ? {"X-OCR-Locale":locale} : {}) });
   }

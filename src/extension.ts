@@ -138,7 +138,13 @@ export function activate(context: vscode.ExtensionContext): void {
     new vscode.Disposable(() => clearTimeout(closeWelcomeTimer)),
   );
   const accountService = new EditorLmAccountService(context.secrets);
-  configureAzureOcr(new OcrGatewayClient(accountService));
+  configureAzureOcr(new OcrGatewayClient(accountService, fetch, async () => {
+    const action = "Enable Azure OCR";
+    return await vscode.window.showInformationMessage("Enable the Azure OCR trial for this account?", {
+      modal: true,
+      detail: "Scanned pages and images that need OCR will be sent to Microsoft Azure Document Intelligence in North Europe. Azure retains analysis data for up to 24 hours; EditorLM requests early result deletion after saving it in your workspace. The trial allows up to 1,000 submitted pages for this account, with no credit deduction. The allowance persists after restarting or rebuilding your workspace. Enabling allows automatic OCR for registered sources; existing valid results are retained.",
+    }, action) === action;
+  }));
   context.subscriptions.push({ dispose: () => configureAzureOcr(undefined) });
   const openManagedSourcePage: SourcePageOpener = async (projectRoot, sourcePath, page) => {
     const query = new URLSearchParams({ path: sourcePath, page: String(page) }).toString();

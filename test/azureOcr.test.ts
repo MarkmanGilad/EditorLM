@@ -74,3 +74,40 @@ test('automatic recognition is explicit and language hints reach the dedicated g
   await client.submit(randomUUID(),Buffer.from('synthetic'),sha('synthetic'),1,'application/pdf',signal(),'ar');
   assert.equal((calls[1]!.headers as Record<string,string>)['X-OCR-Locale'],'ar');
 });
+
+
+test('trial consent precedes upload and concurrent requests share one session-bound prompt', async()=>{
+  let prompts=0, consented=false, uploads=0, accepted!:()=>void;
+  const gate=new Promise<void>(r=>accepted=r);
+  const client=new OcrGatewayClient({getActiveAccessToken:async()=> 'account-a'},async(url,init)=>{
+    if(String(url).endsWith('/consent')) { consented=true; return Response.json({consented:true,consentVersion:'ocr-trial-2026-10-10'}); }
+    if(!consented) return Response.json({code:'azure_ocr_consent_required'},{status:403});
+    if(init?.method==='PUT') { uploads++;return Response.json({status:'running'}); }
+    return Response.json({status:'admitted'});
+  },async()=>{prompts++;await gate;return true;});
+  const submit=()=>client.submit(randomUUID(),Buffer.from('synthetic'),sha('synthetic'),1,'application/pdf',signal());
+  const first=submit(),second=submit();
+  await new Promise(r=>setImmediate(r));assert.equal(prompts,1);assert.equal(uploads,0);
+  accepted();await Promise.all([first,second]);assert.equal(uploads,2);
+});
+
+test('declined trial and changed session never upload or inherit another account consent',async()=>{
+  let token='a',prompts=0;const grants:string[]=[];let accept=false;
+  const client=new OcrGatewayClient({getActiveAccessToken:async()=>token},async(url,init)=>{
+    assert.notEqual(init?.method,'PUT');
+    if(String(url).endsWith('/consent')) {grants.push((init!.headers as Record<string,string>).Authorization);return Response.json({consented:true,consentVersion:'ocr-trial-2026-10-10'});}
+    return Response.json({code:'azure_ocr_consent_required'},{status:403});
+  },async()=>{prompts++;if(accept)token='b';return accept;});
+  const submit=()=>client.submit(randomUUID(),Buffer.from('private'),sha('private'),1,'application/pdf',signal());
+  await assert.rejects(submit(),/consent_required/);assert.deepEqual(grants,[]);
+  accept=true;await assert.rejects(submit(),/consent_required/);assert.deepEqual(grants,['Bearer a']);
+  accept=false;await assert.rejects(submit(),/consent_required/);assert.equal(prompts,3);
+});
+
+test('exhausted trial allowance is a terminal denial before upload',async()=>{
+  const client=new OcrGatewayClient({getActiveAccessToken:async()=> 'synthetic'},async(_url,init)=>{
+    assert.equal(init?.body,undefined);return Response.json({code:'azure_ocr_allowance_required'},{status:403});
+  },async()=>{throw Error('Must not prompt');});
+  await assert.rejects(client.submit(randomUUID(),Buffer.from('private'),sha('private'),1,'application/pdf',signal()),
+    (error:unknown)=>error instanceof OcrGatewayError && error.code==='azure_ocr_allowance_required' && !error.retryable);
+});
