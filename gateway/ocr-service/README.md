@@ -1,6 +1,6 @@
 # Dedicated Azure OCR data plane
 
-Implementation on `codex/azure-ocr`. The bounded trial gateway is deployed in the old cloud environment; three clients are installed and three active workspaces await idle installation. Paid activation remains disabled. See the plan’s dated partial-acceptance record.
+Implementation on `codex/azure-ocr`. The bounded trial gateway is deployed in the old cloud environment; four clients are installed and two active workspaces await idle installation. Paid activation remains disabled. See the plan’s dated partial-acceptance record.
 
 `Application(database, Azure(endpoint, credential), policy)` is the WSGI entry point. Run behind the existing approved Azure service ingress, with TLS, a 32 MiB request limit, bounded workers, request timeouts and body/header logging disabled. Supply a private persistent SQLite path on a durable volume; run one service instance against that journal. Horizontal replicas with independent journals are unsupported. The service persists opaque account/job identifiers, hashes, page counts, provider operation IDs, settlement receipts and timestamps only. Source bytes/results live in memory in transit, and durably in the personal workspace; never in this journal or the account service.
 
