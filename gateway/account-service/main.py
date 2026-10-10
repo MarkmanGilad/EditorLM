@@ -13,6 +13,7 @@ from web_app import create_app
 from trial_service import TrialService
 from website_configuration import website_configuration
 from cloud_access import cloud_configuration
+from office_service import office_configuration
 
 
 def configured_app():
@@ -32,7 +33,8 @@ def configured_app():
         identity, website_options = website_configuration(os.environ)
         return create_app(EmailSignIn(store, provider, rate_key), "https://app.editorlm.com", gateway,
                           trials=TrialService(store, provider, identity, rate_key=rate_key), website_options=website_options,
-                          cloud_options=cloud_configuration(os.environ))
+                          cloud_options=cloud_configuration(os.environ),
+                          office=office_configuration(os.environ, cipher, 'https://app.editorlm.com'))
     except Exception:
         raise RuntimeError("account_service_configuration_invalid") from None
 
