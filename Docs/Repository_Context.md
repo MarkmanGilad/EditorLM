@@ -4,7 +4,7 @@ The new Supabase embedding function is deployed with JWT verification and exact 
 
 The new billing VM now has a verified dormant payment worker, independent monitor and trial notifier, with separate native runtime and disabled timers. Three new Supabase login roles passed actual least-privilege contract checks; no provider credentials or jobs are active. The VM is deallocated after native readback. See the [deployment evidence and remaining activation gates](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
-The owner’s deployment sequencing gate holds user migration and further per-user VM expansion pending the container decision. Shared billing, accounts, OCR, storage and security continue; no container implementation or paid experiment is authorized by that planning decision. See the [dedicated rollout record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
+The owner’s deployment sequencing gate still holds user migration and further per-user VM expansion. Later research now recommends prebuilt personal VMs, but the owner has not yet closed that gate; the explicit decision request remains pending. Shared billing, accounts, OCR, storage and security continue; no container implementation or paid experiment is authorized by that planning decision. See the [dedicated rollout record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
 Software retention now has explicit completed-predecessor evidence and a signed, read-only current/previous/candidate selector. All 164 local cloud tests passed; cleanup itself is not enabled and still needs observation, in-use checks and a deletion transaction. See the [dedicated rollout record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
