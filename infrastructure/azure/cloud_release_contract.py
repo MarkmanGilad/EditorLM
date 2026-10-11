@@ -128,7 +128,8 @@ def verify_release(raw, keyring_raw, trust_anchor, node, *, channel, base, state
 def validate_manifest(manifest, *, channel, base, state=None, payload_sha=None):
     """Schema/build validation only. Installation still requires verify_release."""
     state = state or {}
-    fields(manifest, ['schemaVersion', 'releaseId', 'sequence', 'channel', 'platform', 'base', 'components'])
+    required = ['schemaVersion', 'releaseId', 'sequence', 'channel', 'platform', 'base', 'components']
+    fields(manifest, required + ['failureRecovery'], required)
     require(type(manifest['schemaVersion']) is int and manifest['schemaVersion'] == 1 and name(manifest['releaseId']) and
             integer(manifest['sequence'], 1), 'manifest_invalid')
     require(channel in ('sandbox', 'production') and manifest['channel'] == channel and
@@ -137,6 +138,20 @@ def validate_manifest(manifest, *, channel, base, state=None, payload_sha=None):
     require(integer(highest) and manifest['sequence'] >= highest, 'release_replay')
     if manifest['sequence'] == highest:
         require(state.get('manifestSha256') == payload_sha, 'sequence_conflict')
+    if 'failureRecovery' in manifest:
+        recovery = manifest['failureRecovery']
+        fields(recovery, ['mode', 'previousReleases'])
+        require(recovery['mode'] == 'restore-verified-previous' and isinstance(recovery['previousReleases'], list)
+                and 1 <= len(recovery['previousReleases']) <= 32, 'recovery_policy_invalid')
+        identities = set(); hashes = set(); sequences = set()
+        for previous in recovery['previousReleases']:
+            fields(previous, ['releaseId', 'sequence', 'manifestSha256'])
+            require(name(previous['releaseId']) and previous['releaseId'] != manifest['releaseId']
+                    and integer(previous['sequence'], 1) and previous['sequence'] < manifest['sequence']
+                    and digest(previous['manifestSha256']) and previous['releaseId'] not in identities
+                    and previous['manifestSha256'] not in hashes and previous['sequence'] not in sequences,
+                    'recovery_policy_invalid')
+            identities.add(previous['releaseId']); hashes.add(previous['manifestSha256']); sequences.add(previous['sequence'])
     components = manifest['components']
     require(isinstance(components, list) and 0 < len(components) <= len(PROFILES), 'components_invalid')
     ids = set()
@@ -185,3 +200,33 @@ def validate_manifest(manifest, *, channel, base, state=None, payload_sha=None):
         else:
             require('customization' not in c, 'customization_invalid')
     return manifest
+
+
+def verify_failure_recovery(failed_raw, failed_ring, previous_raw, previous_ring, trust_anchor, node, *,
+                            channel, base, failed_state, previous_state, now=None):
+    """Authorize only failure restoration of an exact previously verified release.
+
+    Both states come from protected controller receipts. This read-only proof is
+    not permission to install an older manifest or to reopen editor admission;
+    those require independent physical, restored-byte and billing evidence.
+    """
+    trust_fields = ['manifestSha256', 'highestSequence', 'keyringVersion', 'keyringSha256']
+    for receipt in (failed_state, previous_state):
+        fields(receipt, trust_fields)
+        require(digest(receipt['manifestSha256']) and digest(receipt['keyringSha256'])
+                and integer(receipt['highestSequence'], 1) and integer(receipt['keyringVersion'], 1),
+                'recovery_binding_invalid')
+    failed, floor = verify_release(failed_raw, failed_ring, trust_anchor, node,
+        channel=channel, base=base, state=previous_state, now=now)
+    previous, restored = verify_release(previous_raw, previous_ring, trust_anchor, node,
+        channel=channel, base=base, state=previous_state, now=now)
+    require(floor == failed_state and restored == previous_state
+            and floor['highestSequence'] > restored['highestSequence']
+            and floor['keyringVersion'] >= restored['keyringVersion'], 'recovery_binding_invalid')
+    policy = failed.get('failureRecovery')
+    reference = {'releaseId': previous['releaseId'], 'sequence': previous['sequence'],
+                 'manifestSha256': restored['manifestSha256']}
+    require(policy is not None and reference in policy['previousReleases'], 'recovery_not_authorized')
+    return previous, {'schemaVersion': 1, 'mode': 'restore-verified-previous',
+        'failed': {'releaseId': failed['releaseId'], 'trust': floor},
+        'restored': {'releaseId': previous['releaseId'], 'trust': restored}}

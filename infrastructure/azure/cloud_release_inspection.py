@@ -3,6 +3,7 @@
 The controller supplies the layout from its verified signed manifest. No guest
 success report, guest-provided path, or imported guest updater is trusted here.
 """
+import base64
 import hashlib
 import http.client
 import json
@@ -45,19 +46,50 @@ def read_json(path, limit=4 * 1024 * 1024):
     return json.loads(path.read_bytes())
 
 
-def inspect_installation(expected, *, root, home, state):
-    """Expectations are controller-owned, derived from authenticated metadata."""
+def inspect_installation(expected, *, root, home, state, recovery=None):
+    """Controller-owned expectations, plus an already verified recovery proof.
+
+    Recovery attests restored bytes; it neither lowers trust nor grants admission.
+    The caller must verify_failure_recovery before supplying that optional proof.
+    """
     root, home, state = (unlinked(p).resolve() for p in (root, home, state))
     generation = expected['generation']; trust = expected['trust']
     check(type(generation) is int and generation > 0)
     watermark = read_json(state / 'watermark.json')
-    check(watermark == dict(trust, generation=generation))
     current = state / 'generations' / str(generation)
     receipt = read_json(current / 'release-state.json')
-    check(receipt == dict(trust, phase='complete', releaseId=expected['releaseId']))
     transaction = read_json(current / 'transaction.json', 16 * 1024 * 1024)
-    check(transaction.get('phase') == 'complete' and transaction.get('root') == str(root)
-          and transaction.get('home') == str(home) and transaction.get('releaseId') == expected['releaseId'])
+    check(transaction.get('root') == str(root) and transaction.get('home') == str(home))
+    if recovery is None:
+        check(watermark == dict(trust, generation=generation))
+        check(receipt == dict(trust, phase='complete', releaseId=expected['releaseId']))
+        check(transaction.get('phase') == 'complete' and transaction.get('releaseId') == expected['releaseId'])
+    else:
+        check(isinstance(recovery, dict) and set(recovery) == {'schemaVersion', 'mode', 'failed', 'restored'}
+              and type(recovery['schemaVersion']) is int and recovery['schemaVersion'] == 1
+              and recovery['mode'] == 'restore-verified-previous'
+              and recovery['restored'] == {'releaseId': expected['releaseId'], 'trust': trust})
+        failed = recovery['failed']
+        check(isinstance(failed, dict) and set(failed) == {'releaseId', 'trust'})
+        floor = failed['trust']
+        check(isinstance(floor, dict) and set(floor) == {'highestSequence', 'manifestSha256', 'keyringVersion', 'keyringSha256'}
+              and type(floor['highestSequence']) is int and floor['highestSequence'] > trust['highestSequence']
+              and watermark == dict(floor, generation=generation)
+              and receipt == dict(floor, phase='rolled_back')
+              and transaction.get('phase') == 'rolled_back' and transaction.get('releaseId') == failed['releaseId'])
+        health = read_json(current / 'recovery-health.json')
+        check(health == {'generation': generation, 'releaseId': failed['releaseId'],
+                        'manifestSha256': floor['manifestSha256'], 'phase': 'verified'})
+        paths = [root / 'asset-manifest.json', root / 'extensions-manifest.json',
+                 home / '.local/share/code-server/extensions/extensions.json']
+        snapshots = transaction.get('beforeMetadata')
+        check(isinstance(snapshots, dict) and set(snapshots) == {str(path) for path in paths})
+        for path in paths:
+            unlinked(path); saved = snapshots[str(path)]
+            check(isinstance(saved, dict) and set(saved) == {'data', 'mode'} and path.is_file())
+            data = base64.b64decode(saved['data'], validate=True)
+            check(path.stat().st_size == len(data) and path.read_bytes() == data)
+            if os.name != 'nt':check(stat.S_IMODE(path.stat().st_mode) == saved['mode'])
     registry = read_json(root / 'extensions-manifest.json')
     user_extensions = unlinked(home / '.local/share/code-server/extensions')
     registrations = read_json(user_extensions / 'extensions.json')

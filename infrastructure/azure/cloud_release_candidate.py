@@ -121,7 +121,8 @@ def component_from_archive(item, *, inputs, adapters, node):
 
 
 def build_candidate(specification, inputs, output, *, adapters, node, source_commit):
-    fields(specification, ['schemaVersion', 'releaseId', 'sequence', 'base', 'components'])
+    required = ['schemaVersion', 'releaseId', 'sequence', 'base', 'components']
+    fields(specification, required + ['failureRecovery'], required)
     require(type(specification['schemaVersion']) is int and specification['schemaVersion'] == 1,
             'candidate_invalid')
     require(isinstance(source_commit, str) and __import__('re').fullmatch('[a-f0-9]{40}', source_commit), 'candidate_source_invalid')
@@ -146,6 +147,8 @@ def build_candidate(specification, inputs, output, *, adapters, node, source_com
         manifest = {'schemaVersion': 1, 'releaseId': specification['releaseId'], 'sequence': specification['sequence'],
                     'channel': 'sandbox', 'platform': 'linux-x64', 'base': specification['base'],
                     'components': sorted(components, key=lambda c: c['id'])}
+        if 'failureRecovery' in specification:
+            manifest['failureRecovery'] = specification['failureRecovery']
         validate_manifest(manifest, channel='sandbox', base=specification['base'])
         raw = json.dumps(manifest, sort_keys=True, separators=(',', ':')).encode()
         require(len(raw) <= MAX_MANIFEST, 'document_size_invalid')

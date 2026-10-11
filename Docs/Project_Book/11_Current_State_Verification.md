@@ -1,5 +1,8 @@
 # 11. Verification and History
 
+**2026-10-11 — Explicit signed failure restoration:** optional signed metadata names exact permitted previous releases; candidate hashes include the policy, and missing policy gives no authority. The verifier preserves the higher replay floor. A separate trusted inspection path checks the rolled-back transaction, completed recovery-health evidence, restored metadata and exact old signed inventory. The 145-test cloud run passed before the inspection extension, followed by 21 focused recovery/inspection tests and a final 40-test software/admission compatibility run. No live recovery or automatic admission is enabled. The preceding offline installer passed [Linux CI 38160509356](https://github.com/MarkmanGilad/EditorLM/actions/runs/38160509356), including 1,030 workspace tests and 137 cloud tests. See the [execution record and remaining integration](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
+
+
 **2026-10-11 — Offline prepared software installation:** an explicit trusted installer mode revalidates only locally cached signed bytes and reuses the existing stopped-admission transaction, retained replay floor, inspection and health rollback; it cannot download on a cache miss. Seventy related tests passed, then all six final prepared-path tests passed, including a changed second core version, failure restoration/retry and new personal-work preservation. This is not wired to live wake/admission, and does not claim an accepted automatic-update cycle. Existing environments were untouched. See the [isolated execution record](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
 

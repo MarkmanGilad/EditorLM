@@ -55,6 +55,22 @@ class CandidateTests(unittest.TestCase):
             verify_release(raw, self.f.keyring, self.f.anchor['public'], fixtures.NODE,
                            channel='sandbox', base=fixtures.BASE)
 
+    def test_recovery_policy_is_part_of_reviewed_candidate_hash_and_signed_payload(self):
+        _,trust=self.f.verify()
+        policy={'mode':'restore-verified-previous','previousReleases':[{
+            'releaseId':self.f.manifest['releaseId'],'sequence':1,'manifestSha256':trust['manifestSha256']}]}
+        self.spec['failureRecovery']=policy
+        receipt=self.build();raw=(self.output/'manifest.json').read_bytes();manifest=json.loads(raw)
+        self.assertEqual(manifest['failureRecovery'],policy)
+        self.assertEqual(receipt['manifestSha256'],hashlib.sha256(raw).hexdigest())
+        checked,_=verify_release(self.f.sign(manifest,raw=raw),self.f.keyring,self.f.anchor['public'],fixtures.NODE,
+            channel='sandbox',base=fixtures.BASE)
+        self.assertEqual(checked['failureRecovery'],policy)
+        self.spec['failureRecovery']['previousReleases'][0]['sequence']=3
+        with self.assertRaisesRegex(ReleaseError,'recovery_policy_invalid'):
+            self.build(output=self.f.base/'invalid-recovery')
+        self.assertFalse((self.f.base/'invalid-recovery').exists())
+
     def test_wrong_hash_missing_core_and_commit_mismatch_leave_no_candidate(self):
         for mutate in [lambda s: s['components'][0]['artifact'].update(sha256='0'*64),
                        lambda s: s['components'].pop(0),

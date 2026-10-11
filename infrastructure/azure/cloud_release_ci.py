@@ -59,7 +59,7 @@ def build(environment):
     for key in ('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT'):
         require(re.fullmatch('[1-9][0-9]{0,19}', environment.get(key, '')), 'candidate_run_untrusted')
     lock = parse(Path('infrastructure/azure/cloud-release-inputs.json').read_bytes())
-    fields(lock, ['schemaVersion', 'base', 'components'])
+    fields(lock, ['schemaVersion', 'base', 'components', 'failureRecovery'], ['schemaVersion', 'base', 'components'])
     require(type(lock['schemaVersion']) is int and lock['schemaVersion'] == 1, 'candidate_invalid')
     version = json.loads(Path('package.json').read_bytes())['version']
     require(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version)
@@ -84,9 +84,11 @@ def build(environment):
     components.append({'id': 'editorlm-core', 'version': version, 'buildId': commit,
                        'artifact': {'file': core.name, 'format': 'vsix', 'sha256': sha(core), 'bytes': core.stat().st_size}})
     output = temporary / 'cloud-release-candidate'
-    receipt = build_candidate({'schemaVersion': 1, 'releaseId': environment['RELEASE_ID'],
-        'sequence': int(environment['RELEASE_SEQUENCE']), 'base': lock['base'], 'components': components},
-        inputs, output, adapters=Path('infrastructure/azure').resolve(), node=shutil.which('node'), source_commit=commit)
+    specification = {'schemaVersion': 1, 'releaseId': environment['RELEASE_ID'],
+        'sequence': int(environment['RELEASE_SEQUENCE']), 'base': lock['base'], 'components': components}
+    if 'failureRecovery' in lock: specification['failureRecovery'] = lock['failureRecovery']
+    receipt = build_candidate(specification, inputs, output,
+        adapters=Path('infrastructure/azure').resolve(), node=shutil.which('node'), source_commit=commit)
     provenance = {'schemaVersion': 1, 'repository': REPOSITORY, 'workflow': WORKFLOW, 'sourceCommit': commit,
                   'runId': int(environment['GITHUB_RUN_ID']), 'runAttempt': int(environment['GITHUB_RUN_ATTEMPT']),
                   'releaseId': receipt['releaseId'], 'manifestSha256': receipt['manifestSha256']}

@@ -274,6 +274,7 @@ class PreparedInstallationTests(unittest.TestCase):
         from cloud_release_download import download_release
         from workspace_billing_software import expectations
         self.install()
+        previous_expected=deepcopy(self.expected)
         old_area,old_folder=directory(self.s.core)
         old_path=self.f.root/old_area/old_folder/'out/src/gateway/serviceDeployment.js'
         old_bytes=old_path.read_bytes()
@@ -283,6 +284,8 @@ class PreparedInstallationTests(unittest.TestCase):
         files['out/src/gateway/serviceDeployment.js']=b'synthetic updated credit deployment'
         core=self.f.component('editorlm-core','2.6.49',files,'tar');core['buildId']='credit-fixture-update'
         manifest=deepcopy(self.f.manifest);manifest.update(sequence=2,releaseId='prepared-second-release')
+        manifest['failureRecovery']={'mode':'restore-verified-previous','previousReleases':[{'releaseId':self.f.manifest['releaseId'],
+            'sequence':1,'manifestSha256':self.trust['manifestSha256']}]}
         manifest['components']=[core if item['id']=='editorlm-core' else item for item in manifest['components']]
         raw=self.f.sign(manifest);delivery=self.i.assign(raw,self.f.keyring,manifest)
         _,_,_,trust=download_release(delivery,self.config,self.f.root/'.release-cache',generation=1,
@@ -297,8 +300,33 @@ class PreparedInstallationTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError,'health_unknown_or_failed'):self.install()
         self.assertEqual(old_path.read_bytes(),old_bytes)
         self.assertEqual(personal.read_bytes(),b'preserve new user work')
+        from cloud_release_contract import verify_failure_recovery
+        from cloud_release_generation import recover_generation
+        from cloud_release_inspection import inspect_installation
+        _,proof=verify_failure_recovery(raw,self.f.keyring,self.s.raw,self.f.keyring,self.f.anchor['public'],
+            software.releases.NODE,channel='sandbox',base=software.releases.BASE,failed_state=trust,previous_state=self.trust)
+        def attest(recovery=proof):
+            return inspect_installation(previous_expected,root=self.f.root,home=self.f.home,state=self.f.state,recovery=recovery)
+        with self.assertRaises((ValueError,FileNotFoundError)):attest()
+        recovered=recover_generation(generation=1,state_dir=self.f.state,root=self.f.root,home=self.f.home,
+            activity=self.i.activity,health=lambda:True)
+        self.assertTrue(recovered['healthVerified'])
+        watermark=(self.f.state/'watermark.json').read_bytes()
+        self.assertEqual(attest()['componentsVerified'],len(self.f.manifest['components']))
+        self.assertEqual((self.f.state/'watermark.json').read_bytes(),watermark)
+        with self.assertRaises(ValueError):attest(None)
+        changed=deepcopy(proof);changed['failed']['releaseId']='unrelated-failure'
+        with self.assertRaises(ValueError):attest(changed)
+        metadata=self.f.root/'asset-manifest.json';saved_metadata=metadata.read_bytes()
+        metadata.write_bytes(b'[]')
+        with self.assertRaises(ValueError):attest()
+        metadata.write_bytes(saved_metadata)
+        old_path.write_bytes(b'tampered restored code')
+        with self.assertRaises(ValueError):attest()
+        old_path.write_bytes(old_bytes)
         self.i.health.return_value=True
         self.assertEqual(self.install()['releaseId'],'prepared-second-release')
+        with self.assertRaises(ValueError):attest()  # Completed new software is not a recovered old release.
         area,folder=directory(core)
         self.assertEqual((self.f.root/area/folder/'out/src/gateway/serviceDeployment.js').read_bytes(),files['out/src/gateway/serviceDeployment.js'])
         self.assertEqual(personal.read_bytes(),b'preserve new user work')
