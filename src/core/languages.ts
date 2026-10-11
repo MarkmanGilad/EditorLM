@@ -8,7 +8,7 @@ export function projectLanguage(value: string): ProjectLanguage {
   return language;
 }
 export function validateOcrLanguages(value: unknown): string[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > 12 || value.some(code => typeof code !== "string" || !/^[a-z]{3}(?:_[a-z]{3,8})?$/.test(code)) || new Set(value).size !== value.length) {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 12 || value.some(code => typeof code !== "string" || !/^(?:auto|[a-z]{3}(?:_[a-z]{3,8})?)$/.test(code)) || new Set(value).size !== value.length || value.includes("auto") && value.length !== 1) {
     throw new Error("ocr_languages_invalid");
   }
   return [...value].sort();

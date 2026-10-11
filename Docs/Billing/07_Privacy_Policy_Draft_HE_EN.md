@@ -233,3 +233,13 @@ Policy updates will carry a new date and version. We will give appropriate notic
 ## ה. תיעוד החלטה — ייצוא מנהלי, 2026-10-09
 
 **מעמד:** הבעלים אישר מסלול ייצוא ידני בידי מנהל לבקשה משפטית מתועדת גם ביתרת אפס, לאחר אימות זהות ובעלות. זהו אישור מדיניות מוצר; ההסדר טרם מומש ואינו קביעה משפטית. הנוסח שולב בסעיף 7 של טיוטת v2 לעיל, בשתי השפות, לאחר שהוחלף ״קרדיטים״ ב״יתרה״ ו״גישה רגילה לעורך״ ב״גישה רגילה לסביבת העבודה״. הגרסה שפורסמה (v1), מזהה ההסכמה שלה ותצוגת ה־HTML שלה אינם משתנים.
+
+## נספח פנימי: הצעה לגרסת הסכמה עתידית ל־Azure OCR — 2026-10-09
+
+**טיוטה פנימית בלבד; אינה חלק מהנוסח הציבורי המאושר ואינה הסכמה קיימת.** לפני פרסום יש לקבוע מזהה גרסה, תאריך תחילה ואזור עיבוד ולחבר רישום הסכמה לחשבון. אין לשנות בדיעבד את `trial-privacy-2026-10-03-v1`.
+
+נוסח מוצע: לצורך קריאת תמונות ועמודים סרוקים, העמודים הדורשים זיהוי יישלחו דרך שירות OCR ייעודי של EditorLM אל Microsoft Azure AI Document Intelligence באזור **[ייקבע לפני הפעלה]**. תוצאות הזיהוי, המיקומים והתיקונים יישמרו בסביבת העבודה האישית. שירותי החשבון והמיומנויות יקבלו רק מטא־נתונים הדרושים להרשאה ולחיוב, ללא קובצי המקור או תוצאותיהם. ההסכמה תחול על עיבוד אוטומטי של המקורות בתחום שאושר; לא יידרש אישור לכל עמוד. ללא הסכמה לא תתבצע העלאת עמודים לזיהוי בענן. טקסט שכבר עובד ותקף אינו נשלח מחדש עקב החלפת המנוע.
+
+Proposed wording: To read scanned pages and images, pages requiring recognition will be transmitted through EditorLM's dedicated OCR service to Microsoft Azure AI Document Intelligence in **[region to be approved before activation]**. Recognition results, locations and corrections remain in the personal workspace. Account and skill services receive only authorization and billing metadata, not source files or recognition results. This consent covers automatic OCR within the approved source scope; it does not require a separate confirmation for every page. No OCR document upload takes place without consent. Valid existing processed text is not resubmitted merely because the OCR engine changes.
+
+לפני פרסום יש לאמת ולנסח את תנאי השמירה, המחיקה, מיקום השירות ועיבוד המידע מול החשבון והתנאים החלים. אין בטיוטה הבטחה למחיקה מיידית או להגבלת עיבוד לישראל. עיון טכני אינו אישור משפטי. [תוכנית המימוש](../Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md) מתעדת בנפרד את תנאי ההפעלה והפערים.

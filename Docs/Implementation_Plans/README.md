@@ -4,7 +4,7 @@ This folder holds approved implementation plans and committed maintenance that d
 
 | Work | Status / location |
 | --- | --- |
-| [Azure OCR replacement](Azure_OCR_Replacement_Plan_HE.md) | Requested plan, not implementation approval. Owner settled Azure as the better engine; acceptance checks integration correctness, without a new comparative gate. Replace active Tesseract with Azure prebuilt-read plus layout reconstruction; retain review/corrections and the existing queue, with no local fallback. Privacy, billing and deployment target the new Azure environment. |
+| [Azure OCR replacement](Azure_OCR_Replacement_Plan_HE.md) | Owner-approved implementation on `codex/azure-ocr`; local integration under test. Activation depends on Billing 11, consent/region, service rollout and Linux acceptance. Azure superiority is already decided. |
 | [Dedicated Azure separation](Dedicated_Azure_Separation_2026-10-09.md) | Approved integration of disposable compute, automatic archive, signed updates and project copy. Test controller/storage/signing infrastructure prepared; local checks passed. Delivery/bootstrap integration and live acceptance remain open. Existing production users remain in their environment. |
 | [Cloud-only product decision](Cloud_Only_Product_Decision_2026-10-08_HE.md) | Approved current policy: desktop distribution retired; cloud remains active. Company-owned Azure deployment is discussion only. |
 | [Institutional Linux deployment](Institutional_Linux_Deployment_Plan_HE.md) | Requested design for client-hosted Linux, including non-Azure servers; central account/skills remain EditorLM services. Shares release/install/update components; implementation and customer deployment are not approved. |

@@ -34,6 +34,8 @@ from brand import logo
 from cloud_access import register_cloud_routes
 from transfer_routes import register_transfer_routes
 
+from office_routes import register_office_routes
+
 COOKIE = "__Secure-editorlm-completion"
 SECURITY_HEADERS = {
     # no-referrer makes Chromium navigation-form POSTs send Origin: null,
@@ -149,13 +151,15 @@ def expired_page() -> HTMLResponse:
     return page("Open EditorLM to try again", "This sign-in link is no longer available. Request a new email from EditorLM.", status=410)
 
 
-def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None, website_options=None, cloud_options=None) -> FastAPI:
+def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None, website_options=None, cloud_options=None, office=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         normal_exit = False
         try:
             try:
                 await run_in_threadpool(flow.store.verify_authority)
+                if office is not None:
+                    await run_in_threadpool(office.store.verify_authority)
             except Exception:
                 # ASGI startup errors bypass request middleware and are logged
                 # by the host. Never expose raw database/connection diagnostics.
@@ -164,7 +168,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
             normal_exit = True
         finally:
             cleanup_failed = False
-            for client in (flow.provider, gateway):
+            for client in (flow.provider, gateway, office.provider if office else None):
                 if client is not None:
                     try:
                         client.close()
@@ -183,8 +187,10 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     register_cloud_routes(app, sessions, flow.provider, gateway, web_origin, page, cloud_options)
     register_transfer_routes(app, sessions, gateway, web_origin, page, store=flow.store)
     handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)
-    register_browser_routes(app, handoff, sessions, web_origin, page)
-    register_account_routes(app, sessions, gateway, web_origin, page, plan_changes=trials is not None)
+    office_connect = register_office_routes(app, office, sessions, flow.provider, web_origin, page, gateway)
+    register_browser_routes(app, handoff, sessions, web_origin, page, office_connect=office_connect)
+    register_account_routes(app, sessions, gateway, web_origin, page, plan_changes=trials is not None,
+                            office_enabled=office.enabled if office else None)
     register_admin_routes(app, sessions, gateway, web_origin, page,
                           group_code_alert=getattr(trials, "group_code_alert", None))
     launch_options = website_options or {}
@@ -194,7 +200,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     register_offer_admin_routes(app, sessions, gateway, page)
     register_user_admin_routes(app, sessions, gateway, page)
     register_access_request_routes(app, sessions, gateway, web_origin, page)
-    register_closure_routes(app, sessions, gateway, web_origin, page)
+    register_closure_routes(app, sessions, gateway, web_origin, page, office=office)
     website = None
     if trials is not None:
         options = dict(website_options or {})

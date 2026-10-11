@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "184",
+  "skillCatalogRevision": "186",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.40",
@@ -19,7 +19,7 @@
     "editorlm-document-review": {
       "capability": "editorlm.core",
       "directory": "document-review",
-      "version": "1.0.35",
+      "version": "1.0.36",
       "minimumClientVersion": "2.6.14",
       "references": {
         "handwriting.transcription": "Required before transcribing or leaving handwriting unresolved.",
@@ -113,7 +113,7 @@
     "editorlm-source-processing": {
       "capability": "editorlm.core",
       "directory": "source-processing",
-      "version": "1.0.119",
+      "version": "1.0.121",
       "minimumClientVersion": "2.6.14",
       "references": {
         "source.resolve-unclear": "Required only when a current item cannot be completed from original evidence and needs a focused user completion or clearer original.",

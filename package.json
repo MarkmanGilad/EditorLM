@@ -67,6 +67,11 @@
     ],
     "commands": [
       {
+        "command": "editorlm.editInOffice",
+        "title": "EditorLM: Edit in Office",
+        "enablement": "editorlm.officeEnabled && isWorkspaceTrusted"
+      },
+      {
         "command": "editorlm.showAgents",
         "title": "EditorLM: Agents",
         "icon": "$(comment-discussion)"
@@ -267,7 +272,18 @@
       }
     ],
     "menus": {
+      "explorer/context": [
+        {
+          "command": "editorlm.editInOffice",
+          "when": "editorlm.officeEnabled && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|xlsx|pptx)$/i",
+          "group": "navigation@8"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "editorlm.editInOffice",
+          "when": "editorlm.officeEnabled"
+        },
         {
           "command": "editorlm.enableCodexTools",
           "when": "editorlm.codexAvailable"

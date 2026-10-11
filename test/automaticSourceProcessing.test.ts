@@ -292,11 +292,21 @@ with (root/'selectable.pdf').open('wb') as output: writer.write(output)`;
   } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("real local OCR publishes image and scanned PDF text without agent review", async t => {
-  const tesseract = path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/ocr/tesseract-5.5.3/tesseract.exe");
-  if (!runtime || !await fs.access(runtime).then(() => true, () => false) || !await fs.access(tesseract).then(() => true, () => false)) {
-    t.skip("Installed managed Python and Tesseract are required for real OCR acceptance."); return;
+test("real source queue publishes image and PDF text from synthetic Azure responses", async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
+    t.skip("Installed managed Python is required for source queue acceptance."); return;
   }
+  const { configureAzureOcr } = await import("../src/sources/azureOcrWork.js");
+  const { createHash } = await import("node:crypto");
+  let providerCalls=0, polls=0;
+  const locales: Array<string | undefined> = [];
+  const value=JSON.stringify({status:'succeeded',analyzeResult:{modelId:'prebuilt-read',apiVersion:'2024-11-30',pages:[{
+    pageNumber:1,width:1600,height:800,unit:'pixel',angle:0,
+    lines:[{content:'CLOUD AUTOMATIC OCR TEST 123456',polygon:[80,100,1500,100,1500,150,80,150]}],words:[]
+  }]}});
+  configureAzureOcr({async submit(_id,_data,_sha,_pages,_type,_signal,locale){providerCalls++;locales.push(locale);return {status:'running'};},
+    async poll(){polls++;return {status:'succeeded',resultJson:value,resultSha256:createHash('sha256').update(value).digest('hex')};},
+    async acknowledge(){return {status:'acknowledged'};}});
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   // Keep the project itself usable while forcing generated OCR artifact paths
@@ -313,7 +323,7 @@ from PIL import Image,ImageDraw,ImageFont
 root=Path(sys.argv[1])/'sources'
 image=Image.new('RGB',(1600,800),'white');draw=ImageDraw.Draw(image)
 font=ImageFont.truetype('C:/Windows/Fonts/arial.ttf',48)
-for index,line in enumerate(['LOCAL AUTOMATIC OCR TEST','The source text must remain available.','The invoice number is 123456.','This page contains readable printed words.']):
+for index,line in enumerate(['CLOUD AUTOMATIC OCR TEST','The source text must remain available.','The invoice number is 123456.','This page contains readable printed words.']):
     draw.text((80,100+index*120),line,fill='black',font=font)
 image.save(root/'printed.png');image.save(root/'scanned.pdf',resolution=150)`;
     await promisify(execFile)(runtime, ["-B", "-c", script, root], { windowsHide: true, timeout: 15000 });
@@ -343,71 +353,24 @@ image.save(root/'printed.png');image.save(root/'scanned.pdf',resolution=150)`;
       assert.ok(path.join(root, record.lastProcessed.ocrManifestPath).length > 260);
       assert.equal(record.lastProcessed.ocrLanguages, "eng");
       const text = await fs.readFile(path.join(root, record.lastProcessed.parsedTextPath), "utf8");
-      assert.match(text, /LOCAL AUTOMATIC OCR TEST/);
+      assert.match(text, /CLOUD AUTOMATIC OCR TEST/);
       assert.match(text, /123456/);
       assert.deepEqual(await fs.readFile(path.join(root, source)), originals[index]);
     }
-    const beforeLanguageChange = registry.sources["sources/printed.png"]!;
-    await service.startSourceOcr("sources/printed.png", "ocr", undefined, ["eng", "heb"]);
-    const afterLanguageChange = await waitForSourceProcessing(root, "sources/printed.png");
-    assert.equal(afterLanguageChange.sourceId, beforeLanguageChange.sourceId);
-    assert.equal(afterLanguageChange.currentVersion, beforeLanguageChange.currentVersion);
-    assert.equal(afterLanguageChange.lastProcessed.ocrLanguages, "eng+heb");
-    assert.ok(afterLanguageChange.versions[afterLanguageChange.currentVersion].canonicalRevision
-      > beforeLanguageChange.versions[beforeLanguageChange.currentVersion].canonicalRevision,
-    "Changing OCR languages publishes a new canonical revision even when the recognized text is unchanged.");
-    const changedRevision = afterLanguageChange.versions[afterLanguageChange.currentVersion].canonicalRevision;
-    await service.startSourceOcr("sources/printed.png", "ocr", undefined, ["heb", "eng"]);
-    const repeated = await waitForSourceProcessing(root, "sources/printed.png");
-    assert.equal(repeated.versions[repeated.currentVersion].domains.extraction.status, "finished", JSON.stringify(repeated.lastAttempt));
-    assert.equal(repeated.versions[repeated.currentVersion].canonicalRevision, changedRevision,
-      "Repeating the same language set must not create another canonical revision.");
-    await service.startSourceOcr("sources/printed.png", "ocr");
-    const inheritedLanguages = await waitForSourceProcessing(root, "sources/printed.png");
-    assert.equal(inheritedLanguages.versions[inheritedLanguages.currentVersion].domains.extraction.status, "finished",
-      JSON.stringify(inheritedLanguages.lastAttempt));
-    assert.equal(inheritedLanguages.lastProcessed.ocrLanguages, "eng+heb",
-      "A source-specific selection takes precedence over the project's English-only default.");
-    assert.equal(inheritedLanguages.versions[inheritedLanguages.currentVersion].canonicalRevision, changedRevision);
-    await service.startSourceOcr("sources/printed.png", "ocr", undefined, ["eng"]);
-    const restoredLanguages = await waitForSourceProcessing(root, "sources/printed.png");
-    assert.equal(restoredLanguages.versions[restoredLanguages.currentVersion].domains.extraction.status, "finished",
-      JSON.stringify(restoredLanguages.lastAttempt));
-    assert.equal(restoredLanguages.lastProcessed.ocrLanguages, "eng");
-    // Unavailable language data is a failed attempt, not permission to forget
-    // the requested language or silently rerun with project defaults.
-    await service.startSourceOcr("sources/printed.png", "ocr", undefined, ["zzz"]);
-    const missingLanguage = await waitForSourceProcessing(root, "sources/printed.png");
-    assert.equal(missingLanguage.versions[missingLanguage.currentVersion].domains.extraction.status, "failed");
-    assert.deepEqual(missingLanguage.ocrLanguageSelection, ["zzz"]);
-    assert.equal(missingLanguage.lastProcessed.canonicalTextSha256, restoredLanguages.lastProcessed.canonicalTextSha256);
-    await service.startSourceOcr("sources/printed.png", "ocr");
-    const retriedMissingLanguage = await waitForSourceProcessing(root, "sources/printed.png");
-    assert.equal(retriedMissingLanguage.versions[retriedMissingLanguage.currentVersion].domains.extraction.status, "failed");
-    assert.deepEqual(retriedMissingLanguage.ocrLanguageSelection, ["zzz"]);
-    await service.startSourceOcr("sources/printed.png", "ocr", undefined, ["eng"]);
-    const recoveredLanguage = await waitForSourceProcessing(root, "sources/printed.png");
-    assert.equal(recoveredLanguage.versions[recoveredLanguage.currentVersion].domains.extraction.status, "finished", JSON.stringify(recoveredLanguage.lastAttempt));
-    assert.deepEqual(await fs.readFile(path.join(root, "sources/printed.png")), originals[0]);
-    const engineFailure = `import importlib.util,sys
-from pathlib import Path
-root=Path(sys.argv[1]);tools=root/'.editorlm/tools';sys.path.insert(0,str(tools))
-spec=importlib.util.spec_from_file_location('ocr_transport',tools/'ocr-source.py');ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(ocr)
-output=root/'.editorlm/processed'/('failed-output-'+'x'*150)/'page'
-output.parent.mkdir(parents=True);assert len(str(output))>260
-for suffix in ('.txt','.tsv'): output.with_suffix(suffix).write_text('previous bytes',encoding='utf-8')
-command,tessdata,_=ocr.runtime_command()
-try:
-    ocr.run_tesseract(command,tessdata,[str(root/'sources/printed.png'),str(output),'--tessdata-dir',str(tessdata),'-l','eng','--psm','99','txt','tsv'],root)
-except RuntimeError as error:
-    assert 'Tesseract OCR failed' in str(error)
-else: raise AssertionError('Invalid engine arguments must fail')
-for suffix in ('.txt','.tsv'): assert output.with_suffix(suffix).read_text(encoding='utf-8')=='previous bytes'
-assert not list((root/'.editorlm/tmp').glob('ocr-*'))`;
-    await promisify(execFile)(runtime, ["-B", "-c", engineFailure, root], { windowsHide: true, timeout: 15000 });
-    assert.deepEqual((await fs.readdir(path.join(root, ".editorlm/tmp"))).filter(name => name.startsWith("ocr-")), [],
-      "Temporary engine inputs and outputs must be removed after OCR completes.");
-  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
+    assert.equal(providerCalls,2);
+    assert.equal(polls,2,'The queue must resume saved provider jobs instead of resubmitting');
+    const before=registry.sources['sources/printed.png']!.lastProcessed.canonicalTextSha256;
+    await service.startSourceOcr('sources/printed.png','ocr');
+    const reused=await waitForSourceProcessing(root,'sources/printed.png');
+    assert.equal(reused.lastProcessed.canonicalTextSha256,before);
+    assert.equal(providerCalls,2,'Unchanged OCR must not incur another provider request');
+    assert.deepEqual(locales,['en','en']);
+    await service.startSourceOcr('sources/printed.png','ocr',undefined,['auto']);
+    const automatic=await waitForSourceProcessing(root,'sources/printed.png');
+    assert.equal(automatic.lastProcessed.ocrLanguages,'auto');
+    assert.equal(automatic.lastProcessed.canonicalTextSha256,before);
+    assert.deepEqual(locales,['en','en',undefined],'Explicit auto must reach Azure without a forced locale');
+  } finally { configureAzureOcr(undefined); disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
 });
 
 test("a source replaced after dispatch cannot publish through the old owner and the latest request completes", async t => {

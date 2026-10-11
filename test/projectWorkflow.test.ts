@@ -317,6 +317,7 @@ async function runOcrSource(
   if (completeReview) args.push("--complete-review");
   if (agentVision) args.push("--agent-vision");
   if (agentVisionPages) args.push("--agent-vision-pages", agentVisionPages);
+  if (environment?.EDITORLM_OCR_TEST_FIXTURE) args.unshift(join(process.cwd(), "test/azure_ocr_workflow_fixture.py"));
   await execFileAsync("python", args, { env: environment });
 }
 
@@ -327,79 +328,15 @@ async function fakeOcrEnvironment(root: string, includePdfRenderer = false): Pro
   for (const language of ["eng", "heb", "osd"]) {
     await writeFile(join(tessdata, `${language}.traineddata`), "test fixture", "utf8");
   }
-  const fake = join(runtime, "fake-tesseract.py");
-  await writeFile(fake, `
-import os, sys
-from pathlib import Path
-
-args = sys.argv[1:]
-log = os.environ.get("FAKE_TESSERACT_LOG")
-if log:
-    with open(log, "a", encoding="utf-8") as handle:
-        handle.write(" ".join(args) + "\\n")
-if "--version" in args:
-    print("tesseract v5.5.3")
-elif "--list-langs" in args:
-    print("eng\\nheb\\nosd\\nfra")
-elif "--psm" in args and args[args.index("--psm") + 1] == "0":
-    print("Orientation in degrees: 0\\nRotate: 0")
-else:
-    output = Path(args[1])
-    output.with_suffix(".txt").write_text(os.environ.get("FAKE_OCR_TEXT", "Raw OCR evidence with uncertain wording.\\n"), encoding="utf-8")
-    output.with_suffix(".tsv").write_text(os.environ.get("FAKE_OCR_TSV",
-        "level\\tpage_num\\tblock_num\\tpar_num\\tline_num\\tword_num\\tleft\\ttop\\twidth\\theight\\tconf\\ttext\\n"
-        "5\\t1\\t1\\t1\\t1\\t1\\t10\\t20\\t90\\t20\\t55\\tuncertain\\n"
-        "5\\t1\\t1\\t1\\t1\\t2\\t105\\t20\\t80\\t20\\t96\\tevidence\\n"),
-        encoding="utf-8",
-    )
-`, "utf8");
   const testFixtureMarker = join(runtime, ".editorlm-ocr-test-fixture");
-  await writeFile(testFixtureMarker, "EditorLM automated OCR fixture\n", "utf8");
-
-  let pythonPath = process.env.PYTHONPATH;
-  if (includePdfRenderer) {
-    const modules = join(runtime, "modules");
-    await mkdir(modules, { recursive: true });
-    await writeFile(join(modules, "pypdfium2.py"), `
-from PIL import Image
-
-class Bitmap:
-    def close(self):
-        pass
-    def to_pil(self):
-        return Image.new("RGB", (400, 600), "white")
-
-class Page:
-    def close(self):
-        pass
-    def render(self, **kwargs):
-        return Bitmap()
-
-class PdfDocument:
-    def __init__(self, path):
-        from pypdf import PdfReader
-        self.path = path
-        self.count = len(PdfReader(path).pages)
-    def __len__(self):
-        return self.count
-    def __enter__(self):
-        return self
-    def __exit__(self, *args):
-        self.close()
-    def __getitem__(self, index):
-        return Page()
-    def close(self):
-        pass
-`, "utf8");
-    pythonPath = pythonPath ? `${modules}${process.platform === "win32" ? ";" : ":"}${pythonPath}` : modules;
-  }
+  await writeFile(testFixtureMarker, "Offline Azure workflow fixture\n", "utf8");
   return {
     ...process.env,
-    PYTHONPATH: pythonPath,
     EDITORLM_OCR_TEST_FIXTURE: testFixtureMarker,
-    EDITORLM_TESSERACT_COMMAND_JSON: JSON.stringify(["python", fake]),
     EDITORLM_TESSDATA_DIR: tessdata,
-    FAKE_TESSERACT_LOG: join(runtime, "calls.log"),
+    FAKE_AZURE_LOG: join(runtime, "calls.log"),
+    FAKE_OCR_TEXT: "Raw OCR evidence with uncertain wording.\n",
+    FAKE_OCR_TSV: fakeTsv([{ text: "uncertain", confidence: 55 }, { text: "evidence", confidence: 96 }]),
   };
 }
 
@@ -1283,7 +1220,7 @@ test("Stage 10 OCR retains mandatory review and reuses completed canonical text"
     const environment = await fakeOcrEnvironment(root);
     const unsupportedOverride = { ...environment };
     delete unsupportedOverride.EDITORLM_OCR_TEST_FIXTURE;
-    await assert.rejects(runOcrSource(root, "sources/scan.png", false, unsupportedOverride), /available only to EditorLM's automated OCR tests/);
+    await assert.rejects(runOcrSource(root, "sources/scan.png", false, unsupportedOverride), /Azure OCR requires the registered processing queue/);
 
     await runOcrSource(root, "sources/scan.png", false, environment);
 
@@ -1302,7 +1239,7 @@ test("Stage 10 OCR retains mandatory review and reuses completed canonical text"
       sourceBinding: unknown; items: Array<{ id: string; reasons: string[]; imagePath: string; lowConfidenceRegions: unknown[] }>;
     };
     assert.equal(queue.items[0].id, "page-0001");
-    assert.ok(queue.items[0].reasons.includes("low-confidence-rate"));
+    assert.ok(queue.items[0].reasons.includes("azure-low-confidence"));
     await stat(join(root, ...queue.items[0].imagePath.split("/")));
     const artifactRoot = pending.reviewQueuePath.split("/").slice(0, -2);
     await assert.rejects(stat(join(root, ...artifactRoot, "parsed-text.txt")));
@@ -1393,7 +1330,7 @@ test("user completion republishes immutable OCR text and shifted locations witho
   } finally { await rm(root, {recursive: true, force: true}); }
 });
 
-test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal quotes", async () => {
+test("Azure OCR retains literal quotes and high-confidence text with route protection", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-ocr-threshold-"));
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
@@ -1403,7 +1340,7 @@ test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal
     environment.FAKE_OCR_TEXT = "Ten OCR content tokens remain readable for exact threshold verification.\n";
     environment.FAKE_OCR_TSV = fakeTsv([
       { text: "alpha", confidence: 60 }, { text: "beta", confidence: 60 },
-      { text: "\"", confidence: 10 }, { text: "gamma", confidence: 95 },
+      { text: "\"", confidence: 95 }, { text: "gamma", confidence: 95 },
       { text: "delta", confidence: 95 }, { text: "epsilon", confidence: 95 },
       { text: "zeta", confidence: 95 }, { text: "eta", confidence: 95 },
       { text: "theta", confidence: 95 }, { text: "iota", confidence: 95 },
@@ -1420,7 +1357,7 @@ test("Stage 10 OCR uses an exact 20-percent content threshold and parses literal
     assert.deepEqual(queue.items, []);
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
     assert.equal(manifest.pages[0].wordCount, 11);
-    assert.equal(manifest.pages[0].ocrQuality.contentTokenCount, 10);
+    assert.equal(manifest.pages[0].ocrQuality.contentTokenCount, 11);
     assert.equal(manifest.pages[0].ocrQuality.lowContentTokenCount, 2);
 
     await runOcrSource(root, "sources/threshold.png", true, environment);
@@ -1490,7 +1427,7 @@ test("Stage 10 OCR does not route short high-confidence text", async () => {
   }
 });
 
-test("Stage 10 OCR passes relative paths to Tesseract in a Hebrew-named project", async () => {
+test("Azure OCR keeps source and artifact paths in a Hebrew-named project", async () => {
   const root = await mkdtemp(join(tmpdir(), "עורך-ocr-relative-"));
   try {
     await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
@@ -1500,21 +1437,12 @@ test("Stage 10 OCR passes relative paths to Tesseract in a Hebrew-named project"
 
     await runOcrSource(root, "sources/סריקה בעברית.png", false, environment);
 
-    const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
-    const ocrLine = log.split(/\r?\n/).find((line) => line.endsWith("txt tsv"))!;
-    const imageAndOutput = ocrLine.split(" --tessdata-dir")[0];
-    assert.doesNotMatch(imageAndOutput, new RegExp(root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     const registry = JSON.parse(await readFile(join(root, ".editorlm/state/source-registry.json"), "utf8"));
     const pending = registry.sources["sources/סריקה בעברית.png"].ocrPending;
     const manifest = JSON.parse(await readFile(join(root, pending.reviewQueuePath.replace(/review-queue\.json$/, "manifest.json")), "utf8"));
-    const staged = process.platform === "win32" && join(root, manifest.pages[0].imagePath).length >= 240;
-    if (staged) {
-      assert.equal(imageAndOutput, "input.png output");
-      assert.deepEqual((await readdir(join(root, ".editorlm/tmp"))).filter(name => name.startsWith("ocr-")), []);
-    } else {
-      assert.match(imageAndOutput, /\.editorlm[\\/]processed[\\/].*pages[\\/]page-0001\.png/);
-      assert.match(imageAndOutput, /\.editorlm[\\/]processed[\\/].*raw[\\/]page-0001/);
-    }
+    assert.equal(manifest.pages[0].provider, "azure-document-intelligence");
+    assert.equal(manifest.pages[0].rawTextPath.startsWith(".editorlm/"), true);
+    assert.equal((await readFile(environment.FAKE_AZURE_LOG!, "utf8")).trim(), "1");
     await stat(join(root, manifest.pages[0].imagePath));
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -1573,7 +1501,7 @@ test("Stage 10 agent vision renders without Tesseract and requires a complete pa
   }
 });
 
-test("Stage 10 OCR resumes unchanged pages and invalidates them when its runtime data changes", async () => {
+test("Azure OCR reuses unchanged pages independently of retired local language data", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-pdf-ocr-"));
   try {
     await initializeProject(root, { conversation: "English", artifact: "English" });
@@ -1586,12 +1514,12 @@ test("Stage 10 OCR resumes unchanged pages and invalidates them when its runtime
     await runOcrSource(root, "sources/scan.pdf", false, environment);
     await runOcrSource(root, "sources/scan.pdf", false, environment);
 
-    let log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
-    assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 1);
+    let log = await readFile(environment.FAKE_AZURE_LOG!, "utf8");
+    assert.equal(log.trim().split(/\r?\n/).length, 1);
     await writeFile(join(environment.EDITORLM_TESSDATA_DIR!, "eng.traineddata"), "changed test fixture", "utf8");
     await runOcrSource(root, "sources/scan.pdf", false, environment);
-    log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
-    assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 2);
+    log = await readFile(environment.FAKE_AZURE_LOG!, "utf8");
+    assert.equal(log.trim().split(/\r?\n/).length, 1);
     const registry = JSON.parse(await readFile(join(root, ".editorlm", "state", "source-registry.json"), "utf8")) as {
       sources: Record<string, { ocrPending: { ocrPageCount: number; reviewQueuePath: string } }>;
     };
@@ -1632,8 +1560,8 @@ test("Stage 10 OCR preserves usable PDF text and OCRs only the scanned page", as
     assert.match(await readFile(join(artifactRoot, "raw", "page-0001.txt"), "utf8"), /selectable evidence remains authoritative/);
     const queue = JSON.parse(await readFile(join(root, ...queuePath.split("/")), "utf8"));
     assert.equal(queue.items[0].page, 2);
-    const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
-    assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 1);
+    const log = await readFile(environment.FAKE_AZURE_LOG!, "utf8");
+    assert.equal(log.trim().split(/\r?\n/).length, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -1668,8 +1596,8 @@ test("Stage 10 routes individual scanned pages through OCR or agent vision in on
     const queue = JSON.parse(await readFile(join(root, ...queuePath.split("/")), "utf8"));
     assert.deepEqual(queue.items.map((item: { page: number }) => item.page), [2, 3]);
     assert.deepEqual(queue.items[0].reasons, ["agent-vision-transcription"]);
-    const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
-    assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 1, "the unchanged OCR page is reused on same-mode continuation");
+    const log = await readFile(environment.FAKE_AZURE_LOG!, "utf8");
+    assert.equal(log.trim().split(/\r?\n/).length, 1, "the unchanged OCR page is reused on same-mode continuation");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -1737,8 +1665,8 @@ test("explicit vision selection queues selectable pages and completed reviews re
     assert.match(canonical, /Previously reviewed page/);
     assert.match(canonical, /Verified readable portion/);
     assert.deepEqual(await readFile(sourcePath), original);
-    const log = await readFile(environment.FAKE_TESSERACT_LOG!, "utf8");
-    assert.equal((log.match(/ txt tsv$/gm) ?? []).length, 1, "unselected OCR is reused, not processed again");
+    const log = await readFile(environment.FAKE_AZURE_LOG!, "utf8");
+    assert.equal(log.trim().split(/\r?\n/).length, 1, "unselected OCR is reused, not processed again");
     await submitFixturePageReview(service, source, "page-0002", "corrected", "User-completed full page transcription.");
     await runOcrSource(root, source, true, environment);
     const republished = JSON.parse(await readFile(registryPath, "utf8")).sources[source].lastProcessed;
@@ -1748,7 +1676,7 @@ test("explicit vision selection queues selectable pages and completed reviews re
     assert.notEqual(republished.canonicalTextSha256, processed.canonicalTextSha256);
     assert.deepEqual(await service.getSourceUnresolvedPages(source), { source, items: [] });
     await assert.rejects(submitFixturePageReview(service, source, "page-0002", "corrected", "overwrite completed page"), /already submitted/);
-    assert.equal(await readFile(environment.FAKE_TESSERACT_LOG!, "utf8"), log, "resolution republishes without another OCR call");
+    assert.equal(await readFile(environment.FAKE_AZURE_LOG!, "utf8"), log, "resolution republishes without another OCR call");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
