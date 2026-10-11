@@ -1,0 +1,37 @@
+[Unit]
+Description=EditorLM skills on the isolated Azure billing host
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=editorlm-skill-service
+WorkingDirectory=/opt/editorlm-skills/current
+EnvironmentFile=/etc/editorlm-skills/service.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+# Keep request metadata out of access logs; only local ingress may reach this listener.
+ExecStart=/opt/editorlm-skills/venv/bin/python -B -m uvicorn app:app --host 127.0.0.1 --port 8101 --workers 1 --no-access-log --no-proxy-headers
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
