@@ -4,6 +4,7 @@ This folder holds approved implementation plans and committed maintenance that d
 
 | Work | Status / location |
 | --- | --- |
+| [Azure OCR replacement](Azure_OCR_Replacement_Plan_HE.md) | Owner-approved implementation on `codex/azure-ocr`; local integration under test. Activation depends on Billing 11, consent/region, service rollout and Linux acceptance. Azure superiority is already decided. |
 | [Cloud-only product decision](Cloud_Only_Product_Decision_2026-10-08_HE.md) | Approved current policy: desktop distribution retired; cloud remains active. Company-owned Azure deployment is discussion only. |
 | [Institutional Linux deployment](Institutional_Linux_Deployment_Plan_HE.md) | Requested design for client-hosted Linux, including non-Azure servers; central account/skills remain EditorLM services. Shares release/install/update components; implementation and customer deployment are not approved. |
 | [Cloud self-update rollout](Cloud_Self_Update_Rollout_Plan_HE.md) | Requested design revised after review: one manifest includes EditorLM/runtime, complementary persistent-update and reset/re-signup fresh-install test accounts, a global cross-channel release sequence, off-machine evidence, controller-mediated identity/download/reporting, CI signing/key rotation and bootstrap/fleet promotion. Not implemented or activated. |

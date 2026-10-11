@@ -15,6 +15,7 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
                        ('cloud-documents-trust.cjs', 'cloud-documents-trust.cjs'),
                        ('cloud-project-titlebar.cjs', 'cloud-project-titlebar.cjs'),
                        ('cloud-source-hover.cjs', 'cloud-source-hover.cjs'),
+                       ('cloud-source-spinner.cjs', 'cloud-source-spinner.cjs'),
                        ('cloud-codex-login.cjs', 'cloud-codex-login.cjs'),
                        ('cloud-claude-login.cjs', 'cloud-claude-login.cjs'),
                        ('install-cloud-codex-update.py', 'install-cloud-codex-update.py'),

@@ -9,6 +9,10 @@ import { readSourceRegistry } from "../sources/sourceRegistry.js";
 import { isFeedbackSource, projectSourceFeedback, sourceFeedbackTooltip, sourceFeedbackSummaryText,
   summarizeSourceFeedback, type ObservedSourceStats, type SourceFeedback, type SourceFeedbackSummary } from "../sources/sourceReadinessFeedback.js";
 
+// The cloud workbench animates this stable badge with CSS; changing the
+// decoration every frame recreates the native hover and prevents reading it.
+const conversionBadge = "◜";
+
 /** One read-only snapshot drives native Explorer badges, status bar and panel counts. */
 export class SourceReadinessFeedback implements vscode.FileDecorationProvider, vscode.Disposable {
   private readonly changes = new vscode.EventEmitter<vscode.Uri[] | undefined>();
@@ -26,6 +30,8 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   private pendingStats = new Set<string>();
   private rescan = true;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private reconcileTimer: ReturnType<typeof setTimeout> | undefined;
+  private metadataStamp: string | undefined;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
   private batchTimer: ReturnType<typeof setTimeout> | undefined;
   private batch = new Set<string>();
@@ -36,6 +42,8 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   private dirty = false;
   private disposed = false;
   private generation = 0;
+  private publishedDecorations = new Map<string, string>();
+  private publishedSummary: string | undefined;
   summary: SourceFeedbackSummary | undefined;
 
   constructor(private readonly getRoot: () => vscode.Uri | undefined, private readonly locale: () => string,
@@ -46,6 +54,31 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 20);
     this.status.name = "EditorLM source status";
     this.refresh();
+    this.scheduleReconciliation();
+  }
+
+  private scheduleReconciliation(): void {
+    if (this.disposed) return;
+    this.reconcileTimer = setTimeout(async () => {
+      this.reconcileTimer = undefined;
+      try {
+        const root = this.root, generation = this.generation;
+        if (!root) return;
+        let registry;
+        try { registry = await fs.stat(path.join(root, ".editorlm/state/source-registry.json")); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+        const index = await this.readIndexStamp(root);
+        const stamp = `${registry ? `${registry.ino}:${registry.size}:${registry.mtimeMs}:${registry.ctimeMs}` : "missing"}|${index}`;
+        if (this.disposed || generation !== this.generation || root !== this.root) return;
+        if (stamp !== this.metadataStamp) {
+          this.metadataStamp = stamp;
+          this.indexDirty = true;
+          this.refresh();
+        }
+      } catch {
+        // Retry transient filesystem failures on the next tick. Watcher updates remain primary.
+      } finally { this.scheduleReconciliation(); }
+    }, 5_000);
   }
 
   refresh(): void {
@@ -82,11 +115,12 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     this.generation++;
     this.reset();
     this.root = undefined;
+    this.publishVisibleChanges();
     this.refresh();
   }
 
   localeChanged(): void {
-    this.changes.fire(undefined);
+    this.publishVisibleChanges();
     this.renderStatus();
   }
 
@@ -105,7 +139,13 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     if (this.summary?.unavailable) return new vscode.FileDecoration("●", sourceFeedbackSummaryText(this.summary, this.locale() === "he"),
       new vscode.ThemeColor("editorlm.source.gray"));
     const source = this.sources.get(relative);
-    if (source) return new vscode.FileDecoration("●", sourceFeedbackTooltip(source, this.locale() === "he"), new vscode.ThemeColor(`editorlm.source.${source.color}`));
+    if (source) return new vscode.FileDecoration(this.converting(source) ? conversionBadge : "●",
+      sourceFeedbackTooltip(source, this.locale() === "he"), new vscode.ThemeColor(`editorlm.source.${source.color}`));
+  }
+
+  private converting(source: SourceFeedback): boolean {
+    return !source.textAvailable && source.automaticPending && !source.detail && source.color !== "red"
+      && (source.extraction === "pending" || source.extraction === "processing");
   }
 
   private async load(): Promise<void> {
@@ -117,10 +157,10 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
         this.dirty = false;
         const root = this.getRoot();
         if (!root || root.scheme !== "file" || !await projectMigrationReady(root.fsPath)) {
-          this.reset(); this.root = undefined; this.onChanged(); this.changes.fire(undefined); continue;
+          this.reset(); this.root = undefined; this.publishVisibleChanges(); continue;
         }
         try { await fs.access(path.join(root.fsPath, ".editorlm/PROJECT_MAP.md")); }
-        catch { this.reset(); this.root = undefined; this.onChanged(); this.changes.fire(undefined); continue; }
+        catch { this.reset(); this.root = undefined; this.publishVisibleChanges(); continue; }
         if (generation !== this.generation || this.disposed) break;
         if (this.root !== root.fsPath) { this.reset(); this.root = root.fsPath; }
         this.layout = await readProjectLayoutVersion(root.fsPath);
@@ -175,17 +215,35 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
         if (generation !== this.generation || this.disposed) break;
         this.checkBatchFinished();
         this.renderStatus();
-        this.changes.fire(undefined);
-        this.onChanged();
+        this.publishVisibleChanges();
       }
     } catch {
       if (!this.disposed && generation === this.generation) {
         this.summary = { ...(this.summary ?? summarizeSourceFeedback([])), unavailable: true };
-        this.renderStatus(); this.changes.fire(undefined); this.onChanged();
+        this.renderStatus(); this.publishVisibleChanges();
       }
     } finally {
       this.loading = false;
       if (this.dirty && !this.disposed) this.refresh();
+    }
+  }
+
+  /** Registry heartbeats are not visible changes; invalidation closes native hover. */
+  private publishVisibleChanges(): void {
+    const next = new Map<string, string>();
+    if (this.root) for (const relative of ["sources", ...this.paths]) {
+      const uri = vscode.Uri.file(path.join(this.root, relative));
+      const decoration = this.provideFileDecoration(uri);
+      if (decoration) next.set(uri.fsPath, JSON.stringify([decoration.badge, decoration.tooltip, decoration.color?.id]));
+    }
+    const changed = new Set([...this.publishedDecorations.keys(), ...next.keys()]);
+    const uris = [...changed].filter(file => this.publishedDecorations.get(file) !== next.get(file)).map(file => vscode.Uri.file(file));
+    this.publishedDecorations = next;
+    if (uris.length) this.changes.fire(uris);
+    const summary = JSON.stringify([this.root, this.locale(), this.summary]);
+    if (summary !== this.publishedSummary) {
+      this.publishedSummary = summary;
+      this.onChanged();
     }
   }
 
@@ -243,7 +301,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
 
   private reset(): void {
     this.paths.clear(); this.stats.clear(); this.sources.clear(); this.pendingStats.clear(); this.summary = undefined;
-    this.index.clear(); this.indexDirty = true; this.indexStamp = undefined;
+    this.index.clear(); this.indexDirty = true; this.indexStamp = undefined; this.metadataStamp = undefined;
     this.batch.clear(); this.batchFirstAt = 0; this.batchStarted = false; this.notice = undefined; this.rescan = true;
     if (this.batchTimer) clearTimeout(this.batchTimer);
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
@@ -254,6 +312,8 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   dispose(): void {
     this.disposed = true; this.generation++;
     if (this.timer) clearTimeout(this.timer);
+    if (this.reconcileTimer) clearTimeout(this.reconcileTimer);
+    this.reconcileTimer = undefined;
     this.reset(); this.registration?.dispose(); this.status?.dispose(); this.changes.dispose();
   }
 }

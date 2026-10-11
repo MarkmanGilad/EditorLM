@@ -6,7 +6,7 @@ export const pdfInventoryVersion = 4;
 export function pdfInventoryNeedsContinuation(inventory: any): boolean {
   return !inventory.scanComplete || inventory.gaps.some((gap: any) => gap.reason === "attachment_scan_time_limit");
 }
-const ocrReasons = new Set(["empty-output", "character-noise", "low-confidence-rate"]);
+const ocrReasons = new Set(["empty-output", "character-noise", "low-confidence-rate", "azure-low-confidence", "layout-association-review", "layout-overlap", "layout-column-order-review", "layout-merged-cells-review", "layout-image-alignment-review", "medication-status-review"]);
 
 type Point = [number, number];
 const area = (p: Point[]) => p.reduce((sum, a, i) => { const b = p[(i + 1) % p.length]!; return sum + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;

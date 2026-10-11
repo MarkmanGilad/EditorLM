@@ -121,9 +121,9 @@ class SkillStoreTests(unittest.TestCase):
                 if change["file"] == relative:
                     self.assertEqual(body.count(change["before"]), 1, relative)
                     body = body.replace(change["before"], change["after"])
-            # Owner-approved on-demand OCR review images; both evidence forms remain valid.
-            image_changes = json.loads((ROOT.parents[1] / "test/fixtures/ocrReviewImageGuidance.json").read_text(encoding="utf-8"))
-            for change in image_changes:
+            # Owner-approved Azure OCR replacement and managed-skill wording.
+            azure_changes = json.loads((ROOT.parents[1] / "test/fixtures/azureOcrGuidance.json").read_text(encoding="utf-8"))
+            for change in azure_changes:
                 if change["file"] == relative:
                     self.assertEqual(body.count(change["before"]), 1, relative)
                     body = body.replace(change["before"], change["after"])

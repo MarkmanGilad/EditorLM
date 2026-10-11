@@ -144,3 +144,23 @@ test("missing, partial and stale indexed revisions cannot be green or counted as
   indexed.sourceRevision = sourceRevision(record as any);
   assert.equal(projectFeedback(source, record, stats, false, indexed).color, "green");
 });
+
+
+test("hover ends with actionable OCR and budget diagnostics, never raw private errors", () => {
+  const record = fixture(), revision = sourceRevision(record as any);
+  publishDomainState(record as any, revision, "extraction", { status: "failed", note: "azure_ocr_allowance_required" });
+  const diagnostic = {stage:"quote",code:"allowance_exhausted",errorType:"Error",attempt:1,automaticRetry:false};
+  publishDomainState(record as any, revision, "embedding", { status: "pending", note: "Waiting for budget.\nEmbedding diagnostic: " + JSON.stringify(diagnostic) });
+  const feedback = sourceFeedback("sources/test.txt", record, stats);
+  const he = sourceFeedbackTooltip(feedback, true), en = sourceFeedbackTooltip(feedback, false);
+  assert.match(he, /פירוט השגיאה:[\s\S]*מכסת עמודים[\s\S]*יתרת הטוקנים/);
+  assert.match(en, /Error details:[\s\S]*page allowance[\s\S]*token allowance/);
+  assert.ok(he.endsWith("(allowance_exhausted)"));
+  assert.equal(sourceFeedback("sources/test.txt", record, {...stats,size:101}).errors, undefined);
+  publishDomainState(record as any, revision, "extraction", { status: "finished", note: "" });
+  publishDomainState(record as any, revision, "embedding", { status: "failed", note: "private token secret https://private.invalid/document" });
+  const unknown = sourceFeedbackTooltip(sourceFeedback("sources/test.txt", record, stats), true);
+  assert.match(unknown, /תקלה טכנית/);assert.doesNotMatch(unknown, /secret|private.invalid/);
+  publishDomainState(record as any, revision, "embedding", { status: "finished", note: "" });
+  assert.equal(sourceFeedback("sources/test.txt", record, stats).errors, undefined);
+});

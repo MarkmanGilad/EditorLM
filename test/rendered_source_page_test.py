@@ -337,6 +337,83 @@ class RenderTests(unittest.TestCase):
         with Image.open(self.root/result['imagePath']) as image:
             return image.copy()
 
+    def deferred(self, source, rotation=0, page=1):
+        from ocr_review_evidence import page_canvases
+        from image_rendering import image_frames
+        binding = source_content_binding(self.records[source])
+        frames = None if source.endswith('.pdf') else image_frames(self.root/source)
+        try:
+            canvas = page_canvases(self.root/source, [page], frames)[page]
+        finally:
+            for frame in frames or []: frame.close()
+        recipe = dict(kind='source-page', version=1, sourceBinding=binding, page=page,
+                      rotationApplied=rotation, canvas=canvas)
+        pointer = '.editorlm/processed/test/ocr/manifest.json'
+        manifest = dict(sourceBinding=binding, sourcePath=source, sourceFingerprint=binding['sourceSha256'],
+            pages=[dict(page=page, mode='ocr', rotationApplied=rotation, reviewImage=recipe)])
+        target = self.root/pointer; target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(manifest))
+        self.records[source]['lastProcessed'] = dict(ocrManifestPath=pointer); self.save()
+        return target
+
+    def test_deferred_pdf_rotation_crop_and_cache_leave_review_immutable(self):
+        for intrinsic in (0,90,180,270):
+            source = self.pdf(rotate=intrinsic)
+            for rotation in (0,90,180,270):
+                manifest = self.deferred(source, rotation)
+                before = manifest.read_bytes()
+                crop = dict(left=0, top=0, right=.5, bottom=.5)
+                expected = self.call(source, mode='current', rotation=rotation, crop=crop)[0]
+                actual = self.call(source, mode='review', crop=crop)[0]
+                self.assertEqual(actual['origin'], 'ocr_source_page')
+                self.assertEqual(actual['rotation'], rotation)
+                with self.pixels(expected) as a, self.pixels(actual) as b:
+                    self.assertEqual(a.tobytes(), b.tobytes())
+                with patch.object(r, 'render_region', side_effect=AssertionError('Cached view must not draw')):
+                    again = self.call(source, mode='review', crop=crop)[0]
+                self.assertEqual(actual['imagePath'], again['imagePath'])
+                self.assertEqual(manifest.read_bytes(), before)
+
+    def test_deferred_frame_rotates_once_and_selects_tiff_frame(self):
+        source = self.png()
+        second = Image.new('RGB',(600,400),'yellow')
+        with Image.open(self.root/source) as first:
+            output=io.BytesIO();first.save(output,format='TIFF',save_all=True,append_images=[second])
+        second.close()
+        source=self.register('frames.tiff',output.getvalue())
+        for page in (1,2):
+            for rotation in (0,90,180,270):
+                self.deferred(source,rotation,page)
+                expected=self.call(source,mode='current',page=page,rotation=rotation)[0]
+                actual=self.call(source,mode='review',page=page)[0]
+                with self.pixels(expected) as a,self.pixels(actual) as b:
+                    self.assertEqual(a.size,b.size);self.assertEqual(a.tobytes(),b.tobytes())
+
+    def test_deferred_rejects_changed_missing_and_invalid_evidence(self):
+        source=self.png();manifest=self.deferred(source)
+        original=(self.root/source).read_bytes();state=json.loads(manifest.read_text())
+        for alter in ('binding','page','rotation','canvas','kind','both'):
+            invalid=json.loads(json.dumps(state));entry=invalid['pages'][0];recipe=entry['reviewImage']
+            if alter=='binding':recipe['sourceBinding']['versionId']='v999'
+            if alter=='page':recipe['page']=2
+            if alter=='rotation':recipe['rotationApplied']=45
+            if alter=='canvas':recipe['canvas']['width']=-1
+            if alter=='kind':recipe['kind']='current'
+            if alter=='both':entry['imagePath']='.editorlm/processed/nonexistent.png'
+            manifest.write_text(json.dumps(invalid))
+            with self.assertRaises(r.RenderError):self.call(source,mode='review')
+        manifest.write_text(json.dumps(state))
+        (self.root/source).write_bytes(b'changed')
+        with self.assertRaisesRegex(r.RenderError,'unchanged'):self.call(source,mode='review')
+        (self.root/source).unlink()
+        with self.assertRaisesRegex(r.RenderError,'unchanged'):self.call(source,mode='review')
+        (self.root/source).write_bytes(original)
+        render=r.render_region
+        def mutate(*args):
+            result=render(*args);(self.root/source).write_bytes(b'changed while rendering');return result
+        with patch.object(r,'render_region',side_effect=mutate),self.assertRaisesRegex(r.RenderError,'changed during'):
+            self.call(source,mode='review')
+
     def test_current_without_ocr_and_no_state_changes(self):
         source = self.pdf()
         before = {p: p.read_bytes() for p in self.root.rglob('*') if p.is_file()}

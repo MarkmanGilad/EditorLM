@@ -400,9 +400,9 @@ test("OCR compatibility follows the Python declaration including a future proces
   const source = await fs.readFile(path.resolve("resources/project-shell/tools/ocr-source.py"), "utf8");
   const current = reusableOcrVersions(source);
   assert.ok(current.reusable.has(current.current));
-  const future = reusableOcrVersions(source.replace(/^PROCESSOR_VERSION\s*=.*$/m, "PROCESSOR_VERSION = 10"));
-  assert.equal(future.current, 10); assert.ok(future.reusable.has(10));
-  assert.throws(() => reusableOcrVersions(source.replace("{4, 5, 6, 7, 8, PROCESSOR_VERSION}", "{dynamic_versions()}")), /Unknown reusable/);
+  const future = reusableOcrVersions(source.replace(/^PROCESSOR_VERSION\s*=.*$/m, `PROCESSOR_VERSION = ${current.current + 1}`));
+  assert.equal(future.current, current.current + 1); assert.ok(future.reusable.has(current.current + 1));
+  assert.throws(() => reusableOcrVersions(source.replace(/^REUSABLE_OCR_PROCESSOR_VERSIONS\s*=.*$/m, "REUSABLE_OCR_PROCESSOR_VERSIONS = {dynamic_versions()}")), /Unknown reusable/);
 });
 
 test("recovery distinguishes an active owner from a recycled live process identifier", async () => {

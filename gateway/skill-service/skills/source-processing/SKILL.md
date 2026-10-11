@@ -9,7 +9,7 @@ EditorLM automatically converts every supported registered source. This skill co
 
 ## Approval
 
-- Automatic conversion does not give the agent permission to review a source, use agent vision, install an OCR language, or acquire external material. Those actions require the user's approval of the processing scope.
+- Automatic conversion does not give the agent permission to review a source, use agent vision, or acquire external material. Those actions require the user's approval of the processing scope.
 - Before Source Processing, the user approves the specific source files to process.
 - Before starting work, record the user's approved domains and source scope through `editorlm_update_source_record`. A source-completion request selects completion. Reuse an existing matching approval; do not ask again for approval already given.
 - User approval to process a source covers every missing item and required review. Do not sample pages, ask again for each item, or add other source files.
@@ -27,7 +27,7 @@ EditorLM automatically converts every supported registered source. This skill co
 - **Optional non-PDF visual review:** before proposing it, check whether a decision already exists.
 - **Handwriting:** load `handwriting.transcription` before completing it or leaving it unresolved.
 - **OCR review images:** use `editorlm_get_rendered_source_page` with the queue `viewRequest`, or `review` mode with the matching source, physical page and source hash. It returns an actual image from stored evidence or draws the unchanged original on demand. No separate image preparation or repeat OCR is needed. For `review_page_normalized` low-confidence regions, pass the returned crop together with the review rotation. Missing expected evidence is a technical gap; do not switch to a newer original.
-- **Missing OCR language:** offer `editorlm_add_ocr_language` for the source language and wait for native approval. The source language does not follow the conversation language.
+- **OCR language:** use `languages: ["auto"]` for multilingual Azure OCR; a single supported hint forces that language. No language download or local fallback. Conversation language is independent.
 - **Notebook:** never execute its cells.
 - **PPTX:** take text and table values from canonical extraction; use rendering only for visual relationships, because its fidelity is limited.
 - **Ambiguous legacy CSV encoding:** request an approved UTF-8 copy; do not guess an encoding or modify the original.
