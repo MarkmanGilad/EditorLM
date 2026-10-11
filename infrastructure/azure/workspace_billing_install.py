@@ -170,10 +170,12 @@ def isolated_health(_manifest):
 
 
 def install_guest(payload):
+    prepared = payload.get('prepared', False)
+    require(type(prepared) is bool, 'bootstrap_mode_invalid')
     configuration = dict(payload['configuration'], node='/opt/editorlm/code-server/lib/node', channel='sandbox')
     return install_stopped_release(payload['delivery'], configuration, payload['expected'],
         root='/opt/editorlm', home='/srv/editorlm/user', state='/srv/editorlm/.editorlm-system/releases',
-        runtime='/root/.editorlm-billing-release', activity=closed_admission,
+        runtime='/root/.editorlm-billing-release', activity=closed_admission, prepared=prepared,
         identity=inspect_identity, health=isolated_health,
         initialize=lambda: subprocess.run(['/usr/bin/python3', '/opt/editorlm/provision/profile.py'],
                                          check=True, capture_output=True, timeout=60))

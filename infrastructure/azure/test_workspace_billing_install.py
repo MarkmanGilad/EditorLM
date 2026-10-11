@@ -55,9 +55,14 @@ class InstallationTests(unittest.TestCase):
             if os.name == 'nt':
                 for entry, component in zip(expected['components'], f.manifest['components']):
                     entry['inventory'] = inventory_fingerprint(component['files'], posix=False)
-            install_stopped_release(payload['delivery'], dict(payload['configuration'], node=software.releases.NODE, channel='sandbox'),
-                expected, root=f.root, home=f.home, state=f.state, runtime=f.base / 'runtime-control',
-                activity=self.activity, identity=self.identity, health=self.health, initialize=self.initialize, session=self.http)
+            def native_install(delivery, configuration, actual_expected, **native):
+                self.assertEqual(actual_expected, payload['expected'])
+                return install_stopped_release(delivery, dict(configuration, node=software.releases.NODE),
+                    expected, root=f.root, home=f.home, state=f.state, runtime=f.base / 'runtime-control',
+                    activity=self.activity, identity=self.identity, health=self.health, initialize=self.initialize,
+                    session=self.http, prepared=native['prepared'])
+            with patch.object(guest, 'install_stopped_release', side_effect=native_install):
+                guest.install_guest(payload)
             if self.lost:
                 self.lost = False; raise TimeoutError('synthetic lost ARM reply')
             return 'EDITORLM_RELEASE_INSTALLED=' + ('old' if self.bad_nonce else payload['expected']['nonce'])
@@ -218,6 +223,40 @@ class PreparedInstallationTests(unittest.TestCase):
             return install_stopped_release(self.pointer,self.config,self.expected,prepared=True,
                 root=self.f.root,home=self.f.home,state=self.f.state,runtime=self.f.base/'prepared-runtime',
                 activity=self.i.activity,identity=self.i.identity,health=self.i.health,initialize=self.i.initialize)
+
+    def controller_install(self, *, prepared=True):
+        return self.s.provisioner.install_software(USER, EMAIL, AGENT, self.s.release_configuration,
+            self.s.raw, self.f.keyring, self.pointer if prepared else self.i.delivery, prepared=prepared)
+
+    def test_controller_prepared_install_reaches_guest_and_independent_inspection(self):
+        with patch.object(guest,'download_release',side_effect=AssertionError('prepared guest attempted network')):
+            self.assertEqual(self.controller_install(), {'action':'activate'})
+        self.assertEqual(self.i.guest_calls,1)
+        self.assertEqual(len(self.s.inspected),1)
+        self.assertEqual(self.s.store.read(USER)['billingSoftware']['trust'],self.trust)
+        self.assertFalse(self.s.store.read(USER)['bootstrapped'])
+        self.i.http.get.assert_not_called();self.i.personal_unchanged()
+
+    def test_prepared_retry_retains_mode_after_lost_guest_reply(self):
+        self.i.lost=True
+        with self.assertRaises(TimeoutError):self.controller_install()
+        record=self.s.store.read(USER)
+        self.assertIs(record['operation']['prepared'],True)
+        self.assertNotIn('billingSoftware',record)
+        with self.assertRaisesRegex(ReleaseError,'bootstrap_release_changed'):
+            self.controller_install(prepared=False)
+        self.assertEqual(self.i.guest_calls,1)
+        with patch.object(guest,'download_release',side_effect=AssertionError('prepared retry attempted network')):
+            self.assertEqual(self.controller_install(),{'action':'activate'})
+        self.i.health.assert_called_once();self.i.http.get.assert_not_called();self.i.personal_unchanged()
+
+    def test_missing_prepared_cache_cannot_commit_or_fall_back_to_download(self):
+        next(iter(self.paths.values())).unlink()
+        with self.assertRaisesRegex(ReleaseError,'release_cache_'):self.controller_install()
+        self.assertNotIn('billingSoftware',self.s.store.read(USER))
+        self.assertIs(self.s.store.read(USER)['operation']['prepared'],True)
+        self.i.http.get.assert_not_called();self.i.health.assert_not_called()
+        self.i.personal_unchanged()
 
     def test_prepared_install_uses_only_reverified_local_bytes_after_grant_expiry(self):
         self.pointer.update({key:self.trust[key] for key in ('keyringVersion','keyringSha256')})

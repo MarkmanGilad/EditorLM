@@ -60,13 +60,13 @@ class BillingProvisioner:
             self._record(user, email)
         return BillingSoftware(self.c, self.power, configuration).verify(user, agent_token, manifest, keyring)
 
-    def install_software(self, user, email, agent_token, configuration, manifest, keyring, delivery):
+    def install_software(self, user, email, agent_token, configuration, manifest, keyring, delivery, *, prepared=False):
         """Private worker: install assigned bytes, then independently inspect."""
         from workspace_billing_software import BillingSoftware
         with self.c.lock:
             self._record(user, email)
         return BillingSoftware(self.c, self.power, configuration).verify(
-            user, agent_token, manifest, keyring, delivery=delivery)
+            user, agent_token, manifest, keyring, delivery=delivery, prepared=prepared)
 
     def activate(self, user, email, agent_token, configuration, manifest, keyring):
         """Private worker continuation; external entry remains separately gated."""

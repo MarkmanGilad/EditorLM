@@ -68,8 +68,9 @@ def inspection_result(output, expected):
     return result
 
 
-def installation_script(expected, configuration, delivery):
+def installation_script(expected, configuration, delivery, *, prepared=False):
     """Reuse the authenticated overlay; verify its installer before importing it."""
+    require(type(prepared) is bool, 'bootstrap_mode_invalid')
     folder = Path(__file__).parent
     names = ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_release_download.py',
              'cloud_release_installer.py', 'cloud_release_generation.py', 'cloud_release_inspection.py',
@@ -78,6 +79,7 @@ def installation_script(expected, configuration, delivery):
     hashes['profile.py'] = hashlib.sha256((folder / 'workspace-profile.py').read_text(encoding='utf-8').encode()).hexdigest()
     payload = {'configuration': {key: configuration[key] for key in ('trustAnchor', 'base')},
                'delivery': delivery, 'expected': expected, 'hashes': hashes}
+    if prepared: payload['prepared'] = True
     raw = json.dumps(payload, separators=(',', ':')).encode()
     require(len(raw) <= 128 * 1024, 'release_delivery_invalid')
     encoded = base64.b64encode(raw).decode()
@@ -114,7 +116,8 @@ class BillingSoftware:
         self.configuration = deepcopy(configuration)
         self.bootstrap = BillingBootstrap(control, power)
 
-    def verify(self, user, agent_token, raw, keyring, *, delivery=None):
+    def verify(self, user, agent_token, raw, keyring, *, delivery=None, prepared=False):
+        require(type(prepared) is bool and (not prepared or delivery is not None), 'bootstrap_mode_invalid')
         decision = self.power.tick(user)
         if decision.get('allow_new_work') is not True: return decision
         with self.c.lock:
@@ -132,7 +135,8 @@ class BillingSoftware:
             channel='sandbox', base=self.configuration['base'], state=previous_trust)
         if operation is not None:
             require(operation.get('binding') == binding and operation.get('trust') == trust
-                    and operation.get('releaseId') == manifest['releaseId'], 'bootstrap_release_changed')
+                    and operation.get('releaseId') == manifest['releaseId']
+                    and operation.get('prepared', False) is prepared, 'bootstrap_release_changed')
         expected = expectations(manifest, trust, record, secrets.token_hex(32))
         with self.c.lock:
             current = self.bootstrap._record(user)
@@ -142,11 +146,12 @@ class BillingSoftware:
             if proof['power'] != 'running' or proof['infrastructure_terminal'] is not True: return {'action': 'wait'}
             intent = {'kind': 'billing-software', 'id': operation['id'] if operation else str(uuid4()),
                       'binding': binding, 'trust': trust, 'releaseId': manifest['releaseId'], 'nonce': expected['nonce']}
+            if prepared: intent['prepared'] = True
             current['operation'] = intent
             current['releaseTrust'] = trust
             self.c.save_billing_software(current, operation)
         if delivery is not None:
-            script = installation_script(expected, self.configuration, delivery)
+            script = installation_script(expected, self.configuration, delivery, prepared=prepared)
             output = self.c.azure.command(record['billingCompute']['vmName'], script)
             receipts = [line for line in str(output).splitlines() if line.startswith('EDITORLM_RELEASE_INSTALLED=')]
             require(receipts == ['EDITORLM_RELEASE_INSTALLED=' + expected['nonce']], 'release_installation_failed')
