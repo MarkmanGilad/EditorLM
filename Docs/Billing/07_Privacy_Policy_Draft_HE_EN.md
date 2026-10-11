@@ -1,11 +1,27 @@
 # 07 — טיוטת מדיניות פרטיות / Privacy Policy Draft
 
-**סטטוס:** הנוסח הציבורי בעברית ובאנגלית אושר לפרסום בידי המפעיל ב־2026-10-03. האישור הוא אישור בעלים; אינו חוות דעת משפטית או הוכחת קבלה טכנית. המסמכים פורסמו ב־2026-10-03 וכתובותיהם אומתו מול התוכן המאושר.
-**נערך:** 2026-10-03. **מזהה טיוטה:** trial-privacy-2026-10-03-draft3. אין להשתמש בו כגרסת מסמך ציבורי לפני אישור ופרסום.
+**סטטוס:** גרסה `trial-privacy-2026-10-03-v1` אושרה בידי הבעלים ופורסמה ב־2026-10-03; היא עדיין הגרסה המוגשת באתר. היא מתארת קבצים ״במחשב שלך״, אינה מזכירה את Microsoft Azure כמארח סביבת העבודה ואינה מתארת את שימור סביבת הענן ומחיקתה. **טיוטת v2 להלן (נערכה 2026-10-10) מתאימה את המדיניות למוצר ענן־בלבד וממתינה לאישור בעלים.** האישור הוא אישור בעלים; אינו חוות דעת משפטית או הוכחת קבלה טכנית. עד הפרסום, v1 נשארת בתוקף ואין לשנות את ה־HTML שלה, את מזהה ההסכמה שלה או את תצוגתה ההיסטורית.
+**נערך:** 2026-10-10. **מזהה טיוטה:** trial-privacy-2026-10-10-draft1. אין להשתמש בו כגרסת מסמך ציבורי לפני אישור ופרסום.
 
-**תצוגת הטיוטה שאושרה:** [HTML עם עברית מימין לשמאל ופרטי קשר בשורות נפרדות](07_Privacy_Policy_Preview_HE_EN.html).
+**תצוגת טיוטת v2 לסקירה:** [HTML עם עברית מימין לשמאל ופרטי קשר בשורות נפרדות](07_Privacy_Policy_Preview_v2_HE_EN.html). **תצוגת v1 שאושרה (היסטורית):** [07_Privacy_Policy_Preview_HE_EN.html](07_Privacy_Policy_Preview_HE_EN.html).
 
-**גרסת פרסום מאושרת:** `trial-privacy-2026-10-03-v1`; תאריך תחילה: 2026-10-03. כתובת ציבורית מאומתת: `https://app.editorlm.com/legal/trial-privacy-2026-10-03-v1`. רק חלקים א ו־B נכללים בעמוד הציבורי; ההערות הפנימיות והודעת מסך הכניסה נשארות בנפרד.
+**גרסת פרסום מוצעת:** `trial-privacy-2026-10-10-v2`; תאריך תחילה: ייקבע בעת הפרסום. כתובת ציבורית מתוכננת: `https://app.editorlm.com/legal/trial-privacy-2026-10-10-v2` (תיווצר רק עם הפרסום). רק חלקים א ו־B נכללים בעמוד הציבורי; ההערות הפנימיות והודעת מסך הכניסה נשארות בנפרד.
+
+**גרסה חיה כיום:** `trial-privacy-2026-10-03-v1`; `https://app.editorlm.com/legal/trial-privacy-2026-10-03-v1`.
+
+**תוספת הייצוא המנהלי מ־2026-10-09** (שהייתה בסעיף ה) שולבה בסעיף 7 של v2; סעיף ה נשאר למטה כתיעוד ההחלטה.
+
+## שינויים מ־v1 — לסקירת הבעלים
+
+| סעיף | v1 (מחשב הלקוח) | v2 (ענן) |
+| --- | --- | --- |
+| 1 | ״אין בכך מחיקה של הקבצים המקומיים״ | ״...של הקבצים בסביבת העבודה״ |
+| 2 | — | שורות חדשות: תוכן סביבת העבודה; מצב הסביבה ושימוש במשאבים; רישומי תפעול ובקרה של הסביבה |
+| 3 | ״הקבצים המקומיים״; ״נשמרים מקומית״; ״תיקייה מסונכרנת לענן״; ״מחוץ למחשב״ | ״סביבת העבודה בענן״; אחסון בדיסק מסמכים אישי ב־Microsoft Azure; הדפדפן אינו מקום האחסון; גבולות גישת התפעול לתוכן; כלי הסוכן מותקנים בסביבה ופועלים עם חשבונך אצל הספק |
+| 4 | Supabase, Render, Resend, Cloudflare, OpenAI | נוספו Microsoft Azure (אירוח סביבת העבודה) וספקי כלי הסוכן שבחרת; רשימת המדינות ללא ציון מדינת האירוח |
+| 5 | אתר בלבד | גם סביבת העבודה בדפדפן משתמשת בעוגיות ובאחסון |
+| 6 | ״קבצים מקומיים... בשליטתך״ | מחזור חיי סביבת העבודה: דיסק נשמר ביתרת אפס; ארכוב אחרי 48 שעות; מחיקת ניסיון שלא הומר אחרי 90 יום עם שתי הודעות; ניסיון ריק אחרי 7 ימים; מחיקת סביבה בסגירת חשבון לפי ההיקף שאושר; שמירת דיסק אינה גיבוי מאומת |
+| 7 | ״הגן על המחשב״ | ״הגן על הדפדפן והמכשירים״; נוסף מסלול מסירה לבקשה משפטית (החלטת 2026-10-09) |
 
 ## א. נוסח מוצע לפרסום בעברית
 
@@ -28,7 +44,7 @@ USA
 
 [gilad@markman.co.il](mailto:gilad@markman.co.il)
 
-מסירת מידע לצורך פתיחת חשבון היא לבחירתך ואינה חובה חוקית מצדך. ללא כתובת דואר מאומתת ונתוני האבטחה הנדרשים לא נוכל לפתוח חשבון או לספק שירותים המחייבים כניסה. בחירה שלא להעביר טקסט להטמעה מונעת את ההטמעה ואת החיפוש הסמנטי התלוי בה; אין בכך מחיקה של הקבצים המקומיים.
+מסירת מידע לצורך פתיחת חשבון היא לבחירתך ואינה חובה חוקית מצדך. ללא כתובת דואר מאומתת ונתוני האבטחה הנדרשים לא נוכל לפתוח חשבון או לספק שירותים המחייבים כניסה. בחירה שלא להעביר טקסט להטמעה מונעת את ההטמעה ואת החיפוש הסמנטי התלוי בה; אין בכך מחיקה של הקבצים בסביבת העבודה שלך.
 
 #### 2. איזה מידע מעובד ולשם מה
 
@@ -37,56 +53,68 @@ USA
 | כתובת דואר, מזהה חשבון ופרטי אימות וכניסה | פתיחת חשבון, אימות, ניהול גישה, הודעות שירות ותמיכה |
 | התוכנית, הזמנות וקודים שמומשו, תוקף גישה, יתרות ורישומי שימוש | הפעלת ההצעה, חישוב שימוש וטיפול בבקשות הארכה |
 | גרסת מסמכים שאושרו ומועד האישור | תיעוד ההסכמה לתנאי הניסיון |
+| המקורות, המסמכים, הטקסט המעובד והאינדקס שהעלית או יצרת בסביבת העבודה | אחסון ועיבוד בסביבת העבודה האישית שלך לצורך הפעולות שבחרת |
+| מצב סביבת העבודה: הפעלה, כיבוי, שימוש בחישוב ובאחסון, מועדי כניסה ועבודה פעילה | הקצאת משאבים, כיבוי אוטומטי, ניצול היתרה, שימור וארכוב הסביבה |
 | כתובת רשת, נתוני דפדפן, מועדי בקשות ואירועי תקלה ואבטחה | הגבלת קצב, מניעת שימוש לרעה, איתור תקלות והגנת השירות |
 | מזהה מוגן הנגזר מכתובת דואר מאומתת | מניעת ניצול חוזר של ניסיון, גם אחרי סגירת חשבון |
 | תוכן פנייה שנשלחה אלינו | מענה, טיפול בתקלה או בבקשת פרטיות |
 
 מזהה מניעת הניסיון החוזר נוצר באמצעות מפתח סודי. הוא מצמצם את החשיפה הישירה של כתובת הדואר, אך אינו מידע אנונימי ואינו הוכחה שמדובר באדם יחיד. ספקי התשתית עשויים לעבד כתובות רשת מלאות גם כאשר מנגנון מסוים של EditorLM שומר מזהה מוגן בלבד.
 
-#### 3. הקבצים המקומיים והעיבוד החיצוני
+#### 3. סביבת העבודה בענן והעיבוד החיצוני
 
-מקורות, טקסט מעובד, מסמכים ואינדקס החיפוש נשמרים מקומית בפרויקט שלך. בסיס נתוני החשבון של EditorLM אינו מאגר של מסמכי הפרויקט. אם בחרת תיקייה המסונכרנת לשירות ענן, אותו שירות פועל לפי ההגדרות והמדיניות שלו.
+EditorLM פועל בדפדפן בתוך סביבת עבודה אישית בענן. המקורות, הטקסט המעובד, המסמכים ואינדקס החיפוש שלך נשמרים בדיסק מסמכים אישי של אותה סביבה, המתארח אצל Microsoft Azure. הדפדפן הוא ממשק בלבד ואינו מקום האחסון. בסיס נתוני החשבון של EditorLM נפרד מסביבת העבודה ואינו מאגר של מסמכי הפרויקט שלך. המרה, זיהוי טקסט ואינדוקס מתבצעים בתוך סביבת העבודה.
 
-לצורך הטמעה, קטעי טקסט נשלחים דרך שער EditorLM ל־OpenAI; גם שאילתת חיפוש סמנטי חדשה עשויה להישלח. התוצאות המספריות חוזרות לאינדקס המקומי. אישור השימוש הרלוונטי מאפשר תחזוקה אוטומטית כאשר מקורות מתווספים או משתנים. שמירת הקבצים מקומית אינה מבטיחה שתוכנם לעולם אינו מועבר מחוץ למחשב.
+סביבת העבודה משויכת לחשבונך בלבד. גישת תפעול לסביבה מוגבלת לתחזוקה, אבטחה, מחזור החיים של הסביבה ובקשות שלך; איננו קוראים את תוכן המסמכים שלך למטרות אחרות, ואיננו משתמשים בו לפרסום או לאימון מודלים.
+
+לצורך הטמעה, קטעי טקסט נשלחים מסביבת העבודה דרך שער EditorLM ל־OpenAI; גם שאילתת חיפוש סמנטי חדשה עשויה להישלח. התוצאות המספריות חוזרות לאינדקס שבסביבת העבודה. אישור השימוש שניתן בעת הגדרת הפרויקט מאפשר תחזוקה אוטומטית כאשר מקורות מתווספים או משתנים.
 
 לפי [תיעוד OpenAI](https://developers.openai.com/api/docs/guides/your-data), נתוני API אינם משמשים לאימון כברירת מחדל, אך לוגים למניעת שימוש לרעה עשויים לכלול תוכן ולהישמר עד 30 יום, עם חריגים משפטיים ואבטחתיים. אין כאן התחייבות לאפס שמירה.
 
-כלי הסוכן שבחרת עשוי לשלוח טקסט ותמונות לספק שלו בהתאם להרשאותיך ולהגדרותיו. עיבוד זה כפוף גם לתנאי אותו ספק. לפני עיבוד מידע של אחרים או מידע רגיש, יש לוודא שיש לך סמכות מתאימה ולהתאים את ההרשאות ואת בחירת הכלים.
+כלי הסוכן המותקנים בסביבת העבודה, כגון Codex, Claude Code או GitHub Copilot, פועלים עם החשבון שלך אצל אותו ספק ועשויים לשלוח אליו טקסט ותמונות מהפרויקט בהתאם להרשאותיך ולהגדרותיך. עיבוד זה כפוף לתנאי אותו ספק ולמדיניות הפרטיות שלו, ואינו נעשה בשמנו. לפני עיבוד מידע של אחרים או מידע רגיש, יש לוודא שיש לך סמכות מתאימה ולהתאים את ההרשאות ואת בחירת הכלים.
 
 #### 4. ספקים ומקבלי מידע
 
 | ספק או מקבל | תפקיד והמידע הרלוונטי |
 | --- | --- |
+| Microsoft Azure | אירוח סביבת העבודה האישית: מכונה, דיסק המסמכים, רשת ואחסון העברות; קובצי הפרויקט, האינדקס ונתוני התפעול של הסביבה |
 | Supabase | אימות, בסיס נתוני חשבונות, זכאות ושימוש, ותשתית שער ההטמעה המעבירה את טקסט הבקשה |
 | Render | אירוח שירותי החשבון והכישורים; נתוני בקשות, חשבון ותפעול הדרושים לשירותים אלה |
 | Resend | מסירת הודעות כניסה ושירות; כתובת נמען, תוכן ההודעה ומידע על מסירתה |
 | Cloudflare | תשתית דומיין ובדיקת אדם באמצעות Turnstile; אותות דפדפן ורשת הנדרשים לבדיקה |
 | OpenAI | עיבוד טקסט שנשלח להטמעה ושאילתות התלויות בה |
-| אנשי תפעול ותמיכה מורשים | טיפול בחשבון, אבטחה ופניות, לפי הצורך בתפקידם |
+| ספק כלי הסוכן שבחרת (למשל OpenAI ל־Codex, Anthropic ל־Claude Code, GitHub ל־Copilot) | מקבל טקסט ותמונות ישירות מכלי הסוכן לפי החשבון וההרשאות שלך אצלו; איננו מוסרים לו מידע מצדנו |
+| אנשי תפעול ותמיכה מורשים | טיפול בחשבון, בסביבת העבודה, באבטחה ובפניות, לפי הצורך בתפקידם |
 
-[מדיניות Turnstile](https://www.cloudflare.com/turnstile-privacy-policy/) מתארת עיבוד של כתובת IP, נתוני דפדפן וחיבור ומקור האתר לצורך בדיקת תעבורה. Cloudflare מעבדת אותות גם לשיפור השירות בתפקיד עצמאי. אין מדובר רק בכפתור מקומי בדפדפן.
+[מדיניות Turnstile](https://www.cloudflare.com/turnstile-privacy-policy/) מתארת עיבוד של כתובת IP, נתוני דפדפן וחיבור ומקור האתר לצורך בדיקת תעבורה. Cloudflare מעבדת אותות גם לשיפור השירות בתפקיד עצמאי. אין מדובר רק בכפתור בדפדפן.
 
-מידע עשוי להיות מעובד במדינות שונות, לרבות ארצות הברית ובאירופה, בהתאם לספק ולהגדרותיו. אין התחייבות שכל העיבוד נשאר בישראל או במדינה אחת. נוכל למסור מידע גם כשנדרש לפי דין או לצורך טיפול באירוע אבטחה או הגנה על זכויות, במידה הנחוצה ובהתאם לדין.
+מידע עשוי להיות מעובד במדינות שונות, לרבות ארצות הברית ואירופה, בהתאם לספק ולהגדרותיו. אין התחייבות שכל העיבוד נשאר במדינה אחת. נוכל למסור מידע גם כשנדרש לפי דין או לצורך טיפול באירוע אבטחה או הגנה על זכויות, במידה הנחוצה ובהתאם לדין.
 
 #### 5. עוגיות ואחסון בדפדפן
 
-האתר משתמש במנגנוני כניסה, עוגיות או אחסון בדפדפן לצורך שמירת מצב ההתחברות, הגנה מפני בקשות מזויפות ואבטחת ההרשמה. רכיבי ספקים, ובהם בדיקת האדם, עשויים לעבד מידע בעת טעינתם. חסימת מנגנונים הכרחיים עשויה למנוע כניסה או הרשמה. אפשר לנהל את האחסון באמצעות הדפדפן; מחיקתו אינה מחיקת החשבון.
+האתר וסביבת העבודה משתמשים במנגנוני כניסה, עוגיות או אחסון בדפדפן לצורך שמירת מצב ההתחברות, קישור הדפדפן לסביבת העבודה שלך, הגנה מפני בקשות מזויפות ואבטחת ההרשמה. רכיבי ספקים, ובהם בדיקת האדם, עשויים לעבד מידע בעת טעינתם. חסימת מנגנונים הכרחיים עשויה למנוע כניסה, הרשמה או פתיחת סביבת העבודה. אפשר לנהל את האחסון באמצעות הדפדפן; מחיקתו אינה מחיקת החשבון או סביבת העבודה.
 
-#### 6. תקופות שמירה וסגירת חשבון
+#### 6. תקופות שמירה, סביבת העבודה וסגירת חשבון
 
 מידע החשבון והשימוש נשמר במהלך פעילות החשבון לצורך השירות, בירור שימוש ואבטחה. סיום ניסיון אינו סוגר או מוחק את החשבון אוטומטית.
 
-לאחר סגירת חשבון חינמי, רשומותיו נשמרות למשך שנה קלנדרית לפני שהן מיועדות למחיקה במסגרת נוהל המפעיל. מזהה מניעת הניסיון החוזר נשמר בנפרד למשך שנה ממועד הסגירה. המחיקה אינה בהכרח מיידית ביום פקיעת התקופה; היא מבוצעת בתהליכי התחזוקה. חובה משפטית, מחלוקת או אירוע שטרם הוכרע עשויים להצדיק שמירת מידע רלוונטי לזמן נוסף.
+דיסק המסמכים של סביבת העבודה נשמר כל עוד החשבון זכאי לשירות, וגם כשהיתרה אפס או שהניסיון הסתיים. סביבה שכבויה 48 שעות רצופות עשויה לעבור לארכוב: המכונה מוסרת ודיסק המסמכים נשמר ומחובר למכונה חדשה בכניסה הבאה. אם בתוך 90 יום מסיום ניסיון לא ניתנו לחשבון מנוי, רישיון או הארכה, דיסק המסמכים ושאר משאבי הסביבה נמחקים לאחר שתי הודעות דואר, כ־30 ימים וכ־7 ימים לפני המחיקה. סביבת ניסיון ריקה, שלא נוצר בה פרויקט ולא הועלה אליה מקור, נמחקת 7 ימים אחרי סיום הניסיון לאחר הודעה אחת. מנוי, רישיון או הארכה שניתנו לפני המחיקה מבטלים אותה. שמירת הדיסק אינה גיבוי מאומת, ועליך לשמור עותק משלך של מסמכים חשובים.
+
+סגירת חשבון ומחיקת סביבת העבודה הן פעולות נפרדות. בבקשת סגירה או מחיקה נפרט מה יוסר, ונמחק רק את ההיקף שאושר; עבודה שכבר החלה מסתיימת לפני המחיקה. הרשמה חדשה באותה כתובת דואר אינה מקבלת גישה לסביבת העבודה של החשבון הקודם.
+
+לאחר סגירת חשבון חינמי, רשומותיו נשמרות למשך שנה קלנדרית לפני שהן מיועדות למחיקה במסגרת נוהל המפעיל. מזהה מניעת הניסיון החוזר נשמר בנפרד למשך שנה ממועד הסגירה. המחיקה אינה בהכרח מיידית ביום פקיעת התקופה; היא מבוצעת בתהליכי התחזוקה. חובה משפטית, מחלוקת, בקשה פתוחה או אירוע שטרם הוכרע עשויים להצדיק שמירת מידע רלוונטי לזמן נוסף.
 
 רישומי ניהול מיועדים לניקוי לאחר שנה; רישומי תקריות לאחר שנה מסיום הטיפול. אמצעי אימות והגבלת קצב קצרי חיים כפופים לתוקף שלהם; חיבור שנשמר בדפדפן יכול להישאר פעיל עד פקיעתו או ביטולו. רישומים הדרושים למניעת ביצוע כפול של פעולות עשויים להישמר כל עוד הצורך קיים.
 
-עותקי גיבוי מוגבלים בגישה ומוחלפים או נמחקים לפי מחזור השמירה שלהם; בקשת מחיקה אינה מבטיחה מחיקה מיידית מכל גיבוי. תקופות השמירה אצל ספקים חיצוניים כפופות גם למדיניותם. קבצים מקומיים או עותקים ששמרת בשירות אחר נשארים בשליטתך.
+עותקי גיבוי מוגבלים בגישה ומוחלפים או נמחקים לפי מחזור השמירה שלהם; בקשת מחיקה אינה מבטיחה מחיקה מיידית מכל גיבוי. תקופות השמירה אצל ספקים חיצוניים כפופות גם למדיניותם. עותקים שהורדת או ששמרת בשירות אחר נשארים בשליטתך.
 
 #### 7. אבטחה וזכויות
 
-אנחנו משתמשים בבקרות גישה, אימות, הצפנה בתעבורה ובקרות למניעת שימוש לרעה. אין מערכת שמבטיחה חסינות מלאה. יש להגן גם על המחשב, הדואר, חשבונות הספקים והגיבויים שלך.
+אנחנו משתמשים בבקרות גישה, אימות, הצפנה בתעבורה, הפרדה בין סביבות העבודה של משתמשים שונים ובקרות למניעת שימוש לרעה. אין מערכת שמבטיחה חסינות מלאה. יש להגן גם על הדפדפן והמכשירים שלך, על הדואר, על חשבונות הספקים ועל העותקים שלך.
 
 אפשר לפנות אלינו לעיון במידע האישי ולבקשת תיקון, וכן לבקש סגירת חשבון או מחיקה. נטפל בבקשה בהתאם לדין החל ולחריגים החלים עליה; ייתכן שנבקש מידע מינימלי לאימות זהותך. זכויות נוספות עשויות לחול בהתאם למקום מגוריך ולדין הרלוונטי. אין לשלוח צילום תעודה או חומר רגיש שלא התבקש. לפניות: [gilad@markman.co.il](mailto:gilad@markman.co.il).
+
+אפשר לפנות אלינו בבקשה משפטית למסירת נתונים גם אם היתרה אפס או שהגישה הרגילה לשירות פקעה. מנהל מורשה יטפל בבקשה לאחר אימות זהות ובעלות ובחינת היקף הבקשה לפי הדין החל. הטיפול במסלול זה אינו מותנה ברכישת מנוי או בטעינת יתרה, ואינו מקנה גישה רגילה לסביבת העבודה. הנתונים שנקבעו למסירה יימסרו באופן מאובטח למבקש המאומת, תוך הגנה על מידע של אחרים ועל סודות אבטחה. נתעד את הטיפול ונשמור את המידע הדרוש לו בהתאם למדיניות השימור ולדין החל. אין בכך הבטחה לשחזור מידע שכבר נמחק כדין.
 
 #### 8. שינויים
 
@@ -102,7 +130,7 @@ USA
 
 G.O. Markman Holdings LLC, a company organized in Massachusetts, United States, operates EditorLM and is responsible for the account and service data processing described here. Our address is 93 Goodell Street, Belchertown, MA 01007, USA. Contact [gilad@markman.co.il](mailto:gilad@markman.co.il) for privacy inquiries, access, correction or deletion requests.
 
-Providing information to open an account is voluntary, not a legal obligation on your part. Without a verified email address and necessary security information, we cannot open an account or provide authenticated services. Choosing not to transmit text for embedding prevents embedding and dependent semantic searches; it does not delete local files.
+Providing information to open an account is voluntary, not a legal obligation on your part. Without a verified email address and necessary security information, we cannot open an account or provide authenticated services. Choosing not to transmit text for embedding prevents embedding and dependent semantic searches; it does not delete the files in your workspace.
 
 #### 2. Information and purposes
 
@@ -111,56 +139,68 @@ Providing information to open an account is voluntary, not a legal obligation on
 | Email address, account identifier and authentication/sign-in details | Account creation, verification, access, service messages and support |
 | Plan, redeemed invitations/codes, access period, balance and usage records | Delivering the offer, accounting for usage and handling extension requests |
 | Accepted document versions and acceptance time | Recording agreement to trial terms |
+| Sources, documents, processed text and indexes you upload to or create in the workspace | Storage and processing in your personal workspace for the operations you choose |
+| Workspace state: start, stop, compute and storage use, entry times and active work | Resource allocation, automatic stop, balance accounting, retention and archiving of the workspace |
 | Network address, browser data, request times, errors and security events | Rate limiting, abuse prevention, troubleshooting and service protection |
 | Protected identifier derived from a verified email address | Preventing repeat trial use, including after account closure |
 | Information you send in a support request | Responding to support or privacy requests |
 
 The repeat-trial identifier uses a secret key to reduce direct exposure of your email address. It is not anonymous information or proof of a unique person. Infrastructure providers may process full network addresses even where an EditorLM control retains only a protected identifier.
 
-#### 3. Local files and external processing
+#### 3. Cloud workspace and external processing
 
-Sources, processed text, documents and search indexes are stored locally in your project. EditorLM's account database is not a repository of your project documents. If you select a cloud-synchronized folder, that service operates under its own settings and policy.
+EditorLM runs in your browser inside a personal cloud workspace. Your sources, processed text, documents and search indexes are stored on that workspace's personal document disk, hosted on Microsoft Azure. The browser is only an interface, not the storage location. EditorLM's account database is separate from the workspace and is not a repository of your project documents. Conversion, text recognition and indexing run inside the workspace.
 
-Embedding sends text excerpts through the EditorLM gateway to OpenAI; a new semantic-search query may also be transmitted. Numerical results return to the local index. Relevant usage consent enables automatic maintenance when sources are added or changed. Local file storage does not mean content never leaves your computer.
+The workspace is bound to your account only. Operational access to it is limited to maintenance, security, the workspace lifecycle and your own requests; we do not read your document content for other purposes and do not use it for advertising or model training.
+
+Embedding sends text excerpts from the workspace through the EditorLM gateway to OpenAI; a new semantic-search query may also be transmitted. Numerical results return to the index in the workspace. The usage consent given during project setup enables automatic maintenance when sources are added or changed.
 
 According to [OpenAI's documentation](https://developers.openai.com/api/docs/guides/your-data), API data is not used for training by default, but abuse-monitoring logs may contain content and be kept for up to 30 days, subject to legal and security exceptions. We do not promise zero retention.
 
-Your selected agent tool may send text and images to its own provider according to your permissions and settings, under that provider's terms. Before processing sensitive information or information about others, ensure you have appropriate authority and configure tools and permissions accordingly.
+The agent tools installed in the workspace, such as Codex, Claude Code or GitHub Copilot, operate with your own account at that provider and may send project text and images to it according to your permissions and settings. That processing is subject to the provider's terms and privacy policy and is not performed on our behalf. Before processing sensitive information or information about others, ensure you have appropriate authority and configure tools and permissions accordingly.
 
 #### 4. Providers and recipients
 
 | Provider or recipient | Role and relevant information |
 | --- | --- |
+| Microsoft Azure | Hosting of the personal workspace: machine, document disk, network and transfer storage; project files, index and workspace operational data |
 | Supabase | Authentication, account/entitlement/usage database, and embedding gateway infrastructure transmitting request text |
 | Render | Account and skill-service hosting; request, account and operational data needed for those services |
 | Resend | Sign-in and service email delivery; recipient address, message content and delivery information |
 | Cloudflare | Domain infrastructure and Turnstile human verification; browser and network signals needed for verification |
 | OpenAI | Processing text submitted for embedding and dependent queries |
-| Authorized operations and support personnel | Account administration, security and support as needed for their roles |
+| The provider of your selected agent tool (for example OpenAI for Codex, Anthropic for Claude Code, GitHub for Copilot) | Receives text and images directly from the agent tool under your own account and permissions; we do not disclose information to it ourselves |
+| Authorized operations and support personnel | Account, workspace, security and support administration as needed for their roles |
 
-The [Turnstile policy](https://www.cloudflare.com/turnstile-privacy-policy/) describes processing of IP addresses, browser/connection signals and site origin for traffic checks. Cloudflare also processes signals independently to improve its service. This is not merely a local browser button.
+The [Turnstile policy](https://www.cloudflare.com/turnstile-privacy-policy/) describes processing of IP addresses, browser/connection signals and site origin for traffic checks. Cloudflare also processes signals independently to improve its service. This is not merely a browser button.
 
-Information may be processed in different countries, including the United States and Europe, depending on the provider and configuration. We do not promise processing exclusively in Israel or any single country. We may also disclose information where legally required or as necessary and lawful to address security incidents or protect rights.
+Information may be processed in different countries, including the United States and Europe, depending on the provider and configuration. We do not promise processing exclusively in any single country. We may also disclose information where legally required or as necessary and lawful to address security incidents or protect rights.
 
 #### 5. Cookies and browser storage
 
-The website uses sign-in mechanisms, cookies or browser storage to maintain login state, protect against forged requests and secure registration. Provider components, including human verification, may process information when loaded. Blocking essential mechanisms can prevent sign-in or registration. Browser controls let you manage storage; clearing it does not delete your account.
+The website and the workspace use sign-in mechanisms, cookies or browser storage to maintain login state, bind your browser to your workspace, protect against forged requests and secure registration. Provider components, including human verification, may process information when loaded. Blocking essential mechanisms can prevent sign-in, registration or opening the workspace. Browser controls let you manage storage; clearing it does not delete your account or workspace.
 
-#### 6. Retention and account closure
+#### 6. Retention, workspace and account closure
 
 Account and usage data is kept while the account operates for service delivery, usage inquiries and security. Trial expiry does not automatically close or delete an account.
 
-After a free account is closed, its records are retained for one calendar year before becoming due for deletion through the operator's procedure. A separate repeat-trial identifier is retained for one year from closure. Deletion is performed through maintenance processes and is not necessarily immediate on the expiry date. A legal obligation, dispute or unresolved incident may justify keeping relevant information longer.
+The workspace document disk is retained while the account is entitled to the service, including when the balance is zero or the trial has ended. A workspace stopped for 48 consecutive hours may be archived: the machine is removed and the document disk is kept and attached to a new machine on your next entry. If, within 90 days after a trial ends, the account has not received a subscription, licence or extension, the document disk and the remaining workspace resources are deleted after two email notices, about 30 days and about 7 days before deletion. An empty trial workspace, in which no project was created and no source was uploaded, is deleted 7 days after the trial ends, after one notice. A subscription, licence or extension granted before deletion cancels it. Retaining the disk is not a verified backup; keep your own copy of important documents.
+
+Account closure and workspace deletion are separate actions. On a closure or deletion request we state what will be removed and delete only the approved scope; work already in progress finishes before deletion. A new registration with the same email address does not receive access to the previous account's workspace.
+
+After a free account is closed, its records are retained for one calendar year before becoming due for deletion through the operator's procedure. A separate repeat-trial identifier is retained for one year from closure. Deletion is performed through maintenance processes and is not necessarily immediate on the expiry date. A legal obligation, dispute, open request or unresolved incident may justify keeping relevant information longer.
 
 Administrative logs become due for cleanup after one year; incident records after one year from resolution. Short-lived authentication and rate-limit records have their own expiry. A remembered browser session may remain active until expiry or revocation. Records needed to prevent duplicate operations may remain while that need persists.
 
-Access-restricted backups are replaced or deleted according to their retention cycle; a deletion request does not guarantee immediate removal from every backup. External providers also apply their own retention policies. Local files and copies you keep with another service remain under your control.
+Access-restricted backups are replaced or deleted according to their retention cycle; a deletion request does not guarantee immediate removal from every backup. External providers also apply their own retention policies. Copies you download or keep with another service remain under your control.
 
 #### 7. Security and rights
 
-We use access controls, authentication, encryption in transit and abuse-prevention controls. No system is completely immune from security risks. Protect your computer, email, provider accounts and backups too.
+We use access controls, authentication, encryption in transit, separation between different users' workspaces and abuse-prevention controls. No system is completely immune from security risks. Protect your browser and devices, email, provider accounts and your own copies too.
 
 You may request access to and correction of personal information, account closure or deletion. Requests are handled under applicable law and its exceptions; we may request minimal information to verify your identity. Additional rights may apply depending on your residence and relevant law. Do not send identity-document copies or sensitive material unless requested. Contact [gilad@markman.co.il](mailto:gilad@markman.co.il).
+
+You may submit a legal request for delivery of your data even if your balance is zero or your ordinary service access has expired. An authorized administrator handles the request after verifying identity and ownership and assessing its scope under applicable law. Handling through this route does not depend on purchasing a subscription or loading balance, and it does not grant ordinary workspace access. Data determined for delivery is delivered securely to the verified requester, protecting other people's information and security secrets. We record the handling and retain the information needed for it under our retention policy and applicable law. This is not a promise to recover data already lawfully deleted.
 
 #### 8. Updates
 
@@ -168,7 +208,7 @@ Policy updates will carry a new date and version. We will give appropriate notic
 
 ## ג. הודעה קצרה מוצעת למסך הזנת הדואר
 
-הנוסח שולב מקומית לפני שדות ההרשמה ורכיב בדיקת האדם, עם קישור למדיניות המלאה מהגדרות השרת. טופס חדש או שמור נחסם אם מדיניות אינה מוגדרת. טרם פורסם לייצור; פרסום הקישור והנוסחים עדיין דורש השלמת הבדיקות והאישור המפורטים להלן. הודעה זו אינה מחליפה את אישור תנאי ההצעה בעת הפעלת הניסיון.
+הנוסח משולב לפני שדות ההרשמה ורכיב בדיקת האדם, עם קישור למדיניות המלאה מהגדרות השרת. טופס חדש או שמור נחסם אם מדיניות אינה מוגדרת. ההודעה עוסקת בנתוני הכניסה בלבד ואינה משתנה ב־v2; עם פרסום v2 יש לעדכן רק את קישור המדיניות. הודעה זו אינה מחליפה את אישור תנאי ההצעה בעת הפעלת הניסיון.
 
 **עברית:** G.O. Markman Holdings LLC תעבד את כתובת הדואר ונתוני האבטחה שלך לצורך כניסה, ניהול חשבון ומניעת שימוש לרעה, בעזרת ספקי השירות המפורטים במדיניות הפרטיות, ובהם Supabase, Render, Resend ו־Cloudflare Turnstile. מסירת המידע לבחירתך; בלעדיו לא ניתן להשלים כניסה. לעיון במידע, תיקון ופניות פרטיות: gilad@markman.co.il. [מדיניות הפרטיות — יש לקשר לכתובת הציבורית המאושרת].
 
@@ -177,13 +217,19 @@ Policy updates will carry a new date and version. We will give appropriate notic
 ## ד. השלמות פנימיות לפני פרסום — אינן חלק מהמדיניות הציבורית
 
 1. **פרטי המפעיל והדין:** השם, הדואר, ההתאגדות במסצ׳וסטס והכתובת נמסרו בידי הבעלים ב־2026-10-02 ושולבו בנוסח; לא בוצע אימות רישום עצמאי. לבדוק עם ייעוץ מתאים את דרישות הדין לפי קהל ההשקה; אין להסיק תחולת דין או פטור ממנו ממספר EIN. אין כאן אישור משפטי, קביעה שאין חובת רישום/הודעה/ממונה, או הצהרת התאמה ל־GDPR.
-2. **ספקים והעברות:** לאמת לפני פתיחה לציבור את חוזי עיבוד המידע, אזורי השירות, הרשאות והעברות בין מדינות. Turnstile מתוכנן ונוסחו כלול לקראת ההפעלה; טרם אומת חיבור ייצור. לא אומת מסלול Zero Data Retention ב־OpenAI ואין להבטיח אותו.
-3. **ניטור ושמירה:** לתעד את תקופות לוגי האירוח, דואר התמיכה ויצואי הגיבוי המקומיים. גיבוי Supabase Pro מתוכנן למחזור של שבעה ימים; אין להסיק ממנו מחיקה של יצוא עצמאי. אין להסתפק בנוסח הציבורי הכללי במקום נוהל. ניקוי חשבונות סגורים ורישומים תפעוליים מחייב בעל תפקיד וביצוע; לא לטעון שכולו אוטומטי. לבחון קביעת תקופות קצרות יותר לרישומים שאינם נחוצים עוד.
-4. **בדיקת תעבורה בפועל:** לאמת העדר תוכן מקור בלוגים, רשימת עוגיות ורכיבי האתר, היעדר כלי פרסום/ניתוח נוספים והודעות השגיאה. אם יימצאו רכיבים נוספים, לעדכן את הגילוי וההסכמה לפני פרסום. עצם כתיבת המדיניות אינה בדיקת אבטחה.
-5. **הפעלה:** לקבל אישור מפעיל ובדיקה משפטית מתאימה, להשלים תאריך/גרסה/כתובות ציבוריות וקישור לתנאי השימוש, ולהציג את ההודעה הקצרה לפני איסוף הנתונים. הסכמה לתנאים, גילוי פרטיות ואישור התקנה/הטמעה הם פעולות נפרדות; אין להציג אישור אחד ככיסוי בלתי מוגבל לכולן.
+2. **ספקים והעברות:** לאמת לפני פתיחה לציבור את חוזי עיבוד המידע, אזורי השירות, הרשאות והעברות בין מדינות. Turnstile מתוכנן ונוסחו כלול לקראת ההפעלה; טרם אומת חיבור ייצור. לא אומת מסלול Zero Data Retention ב־OpenAI ואין להבטיח אותו. **ל־v2:** הבעלים הורה ב־2026-10-10 שלא לציין בנוסח הציבורי את אזור האירוח של Azure או את מדינתו; הנוסח מציין רק את הספק. האזור בפועל מוגדר ב־`infrastructure/azure/workspace_target.py`; משאב ה־OCR הניסיוני באזור אחר אינו חלק מהמוצר. אם יאושר OCR בענן של Azure, יש לעדכן את הטבלה לפני ההפעלה.
+3. **ניטור ושמירה:** לתעד את תקופות לוגי האירוח, דואר התמיכה ויצואי הגיבוי. גיבוי Supabase Pro מתוכנן למחזור של שבעה ימים; אין להסיק ממנו מחיקה של יצוא עצמאי. אין להסתפק בנוסח הציבורי הכללי במקום נוהל. ניקוי חשבונות סגורים ורישומים תפעוליים מחייב בעל תפקיד וביצוע; לא לטעון שכולו אוטומטי. לבחון קביעת תקופות קצרות יותר לרישומים שאינם נחוצים עוד.
+4. **בדיקת תעבורה בפועל:** לאמת העדר תוכן מקור בלוגים, רשימת עוגיות ורכיבי האתר וסביבת העבודה, היעדר כלי פרסום/ניתוח נוספים והודעות השגיאה. אם יימצאו רכיבים נוספים, לעדכן את הגילוי וההסכמה לפני פרסום. עצם כתיבת המדיניות אינה בדיקת אבטחה.
+5. **הפעלה:** לקבל אישור מפעיל ובדיקה משפטית מתאימה, להשלים תאריך/גרסה/כתובות ציבוריות וקישור לתנאי השימוש, ולהציג את ההודעה הקצרה לפני איסוף הנתונים. הסכמה לתנאים, גילוי פרטיות ואישור השימוש/הטמעה הם פעולות נפרדות; אין להציג אישור אחד ככיסוי בלתי מוגבל לכולן.
+6. **תנאי פרסום ייחודיים ל־v2 שהבעלים צריך לאשר במפורש:** (א) סעיף 6 מתחייב להודעות דואר לפני מחיקת ניסיון; מנגנון ההודעות והמחיקה לפי מסמך 12 טרם הופעל, ולכן אין למחוק בפועל לפני שההודעות קיימות, או שיש לרכך ל״נודיע מראש״. (ב) סעיף 3 מצהיר שתפעול אינו קורא תוכן מסמכים למטרות אחרות ואינו משתמש בו לאימון; זו התחייבות חדשה שיש לאשר, ויש לוודא שגישת התפעול והלוגים בפועל תואמים אותה. (ג) ציון Microsoft Azure כמארח, ללא אזור או מדינה (החלטת הבעלים 2026-10-10). (ד) ״הפרדה בין סביבות העבודה״ בסעיף 7 נסמכת על מכונה ודיסק נפרדים לכל חשבון; פרק 13 מציין שבידוד דיירים מלא עדיין לא הושלם, ולכן הנוסח נמנע מהבטחת בידוד מלא.
 
 ### בסיס עובדתי ומקורות לעורך
 
-- [תוכנית ההכנות](02_Preparation_Without_Development_HE.md), [מימוש הניסיון](05_Stage_3_Web_Trial_And_Release_HE.md), [כללי השמירה בקוד](../../gateway/supabase/baseline/006_manual_retention.sql), [זהות ניסיון ותפוגתה](../../gateway/supabase/baseline/011_trial_activation.sql), [כניסה לאתר](../../gateway/account-service/website_signin.py).
-- [OpenAI — Data controls](https://developers.openai.com/api/docs/guides/your-data) ו־[Cloudflare — Turnstile privacy policy](https://www.cloudflare.com/turnstile-privacy-policy/) נפתחו ונבדקו ב־2026-10-02 לצורך גילוי עיבוד הספקים. אין בכך אימות ההגדרות בחשבונות המפעיל.
+- [החלטת ענן־בלבד 2026-10-08](../Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md), [פרק 13 — מהדורת הענן](../Project_Book/13_Cloud_Edition.md) (סעיף Storage and privacy: הדיסק האישי, ״local״ פירושו סביבת העבודה, שמירת דיסק אינה גיבוי מאומת), [מסמך 12](12_Cloud_User_Administration_and_Resource_Lifecycle_HE.md) (יתרת אפס, ארכוב 48 שעות, מחיקת 90/7 ימים, סגירה ומחיקה נפרדות, ייצוא מנהלי), [מסמך 00](00_Billing_General_Plan_HE.md).
+- [תוכנית ההכנות](02_Preparation_Without_Development_HE.md), [מימוש הניסיון](05_Stage_3_Web_Trial_And_Release_HE.md), [כללי השמירה בקוד](../../gateway/supabase/baseline/006_manual_retention.sql), [זהות ניסיון ותפוגתה](../../gateway/supabase/baseline/011_trial_activation.sql), [כניסה לאתר](../../gateway/account-service/website_signin.py), [תשתית Azure](../../infrastructure/azure/workspace_target.py), [אירוח שירות החשבונות ב־Render](../../render-accounts.yaml).
+- [OpenAI — Data controls](https://developers.openai.com/api/docs/guides/your-data) ו־[Cloudflare — Turnstile privacy policy](https://www.cloudflare.com/turnstile-privacy-policy/) נפתחו ונבדקו ב־2026-10-02 לצורך גילוי עיבוד הספקים. אין בכך אימות ההגדרות בחשבונות המפעיל. לא נבדקו לצורך v2 מדיניות Microsoft Azure או מדיניות ספקי הסוכן; הנוסח מפנה אליהן בלי לתאר את תוכנן.
 - [הרשות להגנת הפרטיות — חובת יידוע](https://www.gov.il/BlobFolder/legalinfo/duty_to_notify/he/notify13.pdf): תוצאת החיפוש הרשמית שנבדקה ב־2026-10-02 מפרטת יידוע על רצוניות, מטרה, בעל שליטה, נמענים וזכויות עיון ותיקון. פתיחת קובץ המקור בכלי הגלישה נכשלה; אין להציג את המסמך המלא ככזה שנבדק או את הטיוטה כחוות דעת על תחולת הדין.
+
+## ה. תיעוד החלטה — ייצוא מנהלי, 2026-10-09
+
+**מעמד:** הבעלים אישר מסלול ייצוא ידני בידי מנהל לבקשה משפטית מתועדת גם ביתרת אפס, לאחר אימות זהות ובעלות. זהו אישור מדיניות מוצר; ההסדר טרם מומש ואינו קביעה משפטית. הנוסח שולב בסעיף 7 של טיוטת v2 לעיל, בשתי השפות, לאחר שהוחלף ״קרדיטים״ ב״יתרה״ ו״גישה רגילה לעורך״ ב״גישה רגילה לסביבת העבודה״. הגרסה שפורסמה (v1), מזהה ההסכמה שלה ותצוגת ה־HTML שלה אינם משתנים.

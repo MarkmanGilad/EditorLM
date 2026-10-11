@@ -2,14 +2,18 @@
 
 This folder contains only ideas whose implementation has not been decided. It is not the delivery backlog. Approved or ongoing work belongs in [Implementation Plans](../Implementation_Plans/README.md) or its topic folder; completed implementation plans belong in the archive. Partial approval of a principle does not authorize implementation of a proposal.
 
+Path-preservation exception: disposable workspace compute was explicitly approved for development in the new Azure environment on 2026-10-09. Its directly referenced source plan remains here; the [dedicated Azure implementation record](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) tracks implementation, deployment and unfinished acceptance. Location does not make this approved work undecided again.
+
 | Proposal | Open decision |
 | --- | --- |
+| [Office web: OneDrive first, CSPP second](Office_Web_Personal_Connection_Plan_HE.md) | Canonical-path exception: Phase A implementation is approved and underway on `codex/office-web-wopi`; old Azure first for all active users, independent of new billing, then the new environment. Local tests only; live setup/acceptance pending. CSPP remains conditional. |
 | [Detected text defects and visual review](Detected_Text_Defects_Visual_Review_Plan_HE.md) | Principle/order agreed; proposed corrective tool/publication changes are not yet approved for implementation. |
 | [Tabular and numeric source behavior](Tabular_Numeric_Source_Behavior_HE.md) | Behavior proposal; no implementation decision. |
 | [SharePoint integration](SharePoint_Integration_Initial_Ideas_HE.md) | Initial ideas and organizational questions only. |
+| [Disposable workspace compute and retained document disk](Disposable_Workspace_Compute_Plan_HE.md) | Development approved for the new Azure environment, including automatic archive, self-update and project copying. Local integration and private test infrastructure are in progress. Live acceptance remains open; no customer migration. Original path retained for the owner's direct reference. |
 | [Agent issue reporting](Agent_Issue_Reporting_Plan_HE.md) | Proposed reporting and aggregate download counts; not approved. |
 | [Open technical decisions](Open_Technical_Decisions.md) | Optional retrieval/evaluation, update UI, user-level skills, upstream-viewer choices and OCR path design. |
 | [Remaining skill proposals](Remaining_Skill_Proposals_HE.md) | Optional questions to reassess against current guidance, not the retired skill inventory. |
 | `AI_Tools_Data_Security_Plan.docx` | Retained external proposal in its original format; no implementation status inferred. |
 
-Billing and scale operations moved to `Docs/Billing/`; Mac parity is archived under `Docs/Archive/Installation/` after the cloud-only decision; the approved one-active-computer plan and conditional compatibility upkeep are in `Docs/Implementation_Plans/`. Email-code sign-in and PDF inventory repair plans moved to `Docs/Archive/Future_Plans/`; remaining acceptance is preserved in [Project Book chapter 9](../Project_Book/09_Future_Planning_and_Known_Gaps.md). The old skill inventory is archived; implemented skill restructuring is described in chapter 4.
+The container-workspace proposal (2026-10-10) moved to its own folder, [`Docs/Containers/`](../Containers/README.md), at the owner's request. Billing and scale operations moved to `Docs/Billing/`; Mac parity is archived under `Docs/Archive/Installation/` after the cloud-only decision; the approved one-active-computer plan and conditional compatibility upkeep are in `Docs/Implementation_Plans/`. Email-code sign-in and PDF inventory repair plans moved to `Docs/Archive/Future_Plans/`; remaining acceptance is preserved in [Project Book chapter 9](../Project_Book/09_Future_Planning_and_Known_Gaps.md). The old skill inventory is archived; implemented skill restructuring is described in chapter 4.

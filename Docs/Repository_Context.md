@@ -30,6 +30,7 @@ New Azure verification (2026-10-09): the [dedicated environment record](Implemen
 | `Docs/Future_Plans/` | Undecided future ideas only; no committed implementation backlog. |
 | `Docs/Implementation_Plans/` | Approved plans and committed maintenance without an existing topic folder; status and authorization remain explicit. |
 | `Docs/Billing/` | Billing policy, delivered free access, evidence, paid implementation and operations still to complete. |
+| `Docs/Containers/` | Owner-requested (2026-10-10) full plan to replace one VM per user with per-user containers on shared AKS nodes; awaiting decisions, nothing implemented. |
 | `Docs/Archive/` | Completed/superseded plans and historical evidence by origin; never the current implementation specification. Since 2026-10-08 this includes the closed `Installation/`, `Corrections/` and `Copilot/` topics and the historical sandbox receipt under `Implementation_Plans/`. |
 
 When implementation finishes, update the owning book chapter, archive the plan and retain unfinished acceptance in chapter 9 with evidence in chapter 11. Archive placement does not assert acceptance passed. Update this index when adding, moving, renaming or materially repurposing a Markdown document.
@@ -110,7 +111,16 @@ Owner deployment decision (2026-10-09): billing implementation targets the new A
 - [12 — ניהול משתמשים, זכאות ומשאבי ענן](Billing/12_Cloud_User_Administration_and_Resource_Lifecycle_HE.md)
 - [13 — תפעול ושימור נתונים](Billing/13_Operations_and_Retention.md)
 
+### Containers
+
+- [מפתח התיקייה](Containers/README.md)
+- [00 — תוכנית כללית: סביבות משתמש בקונטיינרים](Containers/00_Containers_General_Plan_HE.md): הצעה מלאה מ־2026-10-10 לבקשת הבעלים — קונטיינר לכל משתמש על מכונות משותפות ב־AKS עם דיסק אישי קבוע, במקום מכונה, ארכוב 48 שעות ועדכון עצמי לכל מכונה. כלכלה ורגישות לצפיפות, חלופות, שלבים, השפעה על עבודה פתוחה והחלטות. לא אושרו מימוש או הקפאה.
+- [01 — מדידת צפיפות](Containers/01_Density_Measurement_HE.md), [02 — תמונת קונטיינר](Containers/02_Container_Image_HE.md), [03 — אשכול, רשת ובידוד](Containers/03_AKS_Network_Isolation_HE.md), [04 — בקר, תבנית ודיסק](Containers/04_Controller_Template_Storage_HE.md), [05 — פעילות, עצירה ועדכון](Containers/05_Activity_Stop_Updates_HE.md), [07 — קבלה והעברה](Containers/07_Migration_Acceptance_HE.md): שלבי המימוש.
+- [06 — מה משתנה בגבייה](Containers/06_Billing_Impact_HE.md): המודל המסחרי נשמר; משתנים מקור מדידת השעות, משמעות הדרגה, העלות לשעה והארכוב. רשימת מסמכי Billing לעדכן רק אחרי החלטה.
+
 ### Future_Plans
+
+- [Office בדפדפן — OneDrive ובהמשך CSPP](Future_Plans/Office_Web_Personal_Connection_Plan_HE.md): מימוש OneDrive אושר ונמצא בענף `codex/office-web-wopi`; ההפעלה מיועדת תחילה לכל משתמש פעיל ב־Azure הישן, ללא המתנה ל־billing, ובהמשך לסביבה החדשה. הרישום, המאגר והקוד נפרסו במערכת הישנה; ניסוי קצר הופעל בחשבון הבדיקה של הבעלים לפני בדיקת שלושת העורכים ופתיחה לכולם. CSPP הוא שלב שני מותנה. נשמר הנתיב הקנוני לבקשת הבעלים, ללא תוכנית נפרדת לקודקס.
 
 - [תוכנית דיווח תקלות וספירת הורדות](Future_Plans/Agent_Issue_Reporting_Plan_HE.md)
 - [תוכנית קצרה — OCR ממוקד, בדיקה ויזואלית ושמירת התיקונים](Future_Plans/Detected_Text_Defects_Visual_Review_Plan_HE.md)
@@ -138,6 +148,7 @@ Owner deployment decision (2026-10-09): billing implementation targets the new A
 - [Copilot RTL maintained distribution](../vendor/copilot-rtl/README.md) and [provenance](../vendor/copilot-rtl/UPSTREAM.md).
 - `infrastructure/azure/`: cloud implementation and focused tests; detailed ownership map in chapter 13.
 - `resources/project-shell/` and `src/project/projectAssets.ts`: managed project assets; never initialize the development repository as a user project.
+- Development-root cleanup (2026-10-10): removed the installed `.agents/skills/editorlm-*/` copies and generated workflow appendices from root `AGENTS.md` / `CLAUDE.md`; retained their development guidance and the canonical templates/service skills. Removed installation-added read-only rules from `.vscode/settings.json`. No root `sources/`, `work/`, or `.editorlm/index.sqlite` was present. Preserved `.editorlm/ocr-experiment/`, test environments, conflict copies and historical releases; recovery copies and a hash manifest are local under ignored `output/cleanup-backups/2026-10-10-editorlm-shell/`.
 
 This reconciliation used local code and existing verification records. It did not rerun cloud deployment, submit quota requests, change accounts, publish installers or create a new migration.
 

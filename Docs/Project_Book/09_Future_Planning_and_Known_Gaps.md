@@ -196,3 +196,7 @@ The 14 approved skill corrections were implemented and checked for 2.4.1; see th
 ## Requested institutional Linux installation
 
 The [client-hosted Linux installation plan](../Implementation_Plans/Institutional_Linux_Deployment_Plan_HE.md) is requested design work, not implemented institutional support. Open work is a supported baseline, trusted site routing/enrollment, the non-Azure infrastructure profile, customer controller/worker installation, private-network reachability, isolation and recovery acceptance, and integration with the unimplemented self-update design. There is no authorization for customer deployment or migration.
+
+## Project transfer between accounts
+
+The [project transfer plan](../Implementation_Plans/Project_Transfer_Between_Users_Plan_HE.md) is implemented locally through stage 4, with owner-requested security and correctness review fixes on 2026-10-09 (section 15): stable recipient IDs, checked SQLite/project snapshots, exact reserved sizes, bounded expansion, nginx routing and persistent late-write cleanup. Open work is stage 5: storage/role provisioning, authenticated recipient RPC activation, controller configuration and route rollout, live SAS/ARM/uncommitted-block cleanup verification, cost assessment including transient SAS upload exposure and repeated cleanup, deployment and two-account acceptance. No deployment occurred. Recipient email notification still requires a separate provider decision.
