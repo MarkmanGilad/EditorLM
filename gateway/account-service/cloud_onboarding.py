@@ -1,8 +1,12 @@
 """Explicit cloud/usage approval in the existing encrypted account-owned store."""
+from datetime import datetime, timezone
 from secret_records import record_id
 from browser_sessions import BrowserFault
 
 DISCLOSURE_VERSION = "cloud-onboarding-2026-10-11"
+# The existing store requires expiry on every non-session record. Keep the
+# version-bound consent durable without changing its purpose or database schema.
+APPROVAL_EXPIRY = datetime(9999, 12, 31, tzinfo=timezone.utc).timestamp()
 
 
 def approval_value(context, configuration):
@@ -25,7 +29,7 @@ def approve(sessions, context, configuration, csrf, tools, costs):
         raise BrowserFault("request_not_allowed")
     with sessions.store.transaction() as tx:
         tx.put("website_trial", record_id("cloud-onboarding:" + context.user_id),
-               approval_value(context, configuration), None, account_id=context.user_id)
+               approval_value(context, configuration), APPROVAL_EXPIRY, account_id=context.user_id)
 
 
 def consent_fields(he=False):

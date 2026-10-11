@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 
@@ -78,7 +78,9 @@ class FlowTransaction:
 
     def put(self, purpose: str, identifier: str, value: dict, expires_at: float | None, *,
             account_id: str | None = None, replace: bool = True) -> None:
-        expiry = datetime.fromtimestamp(expires_at, timezone.utc) if expires_at is not None else None
+        # UTC arithmetic also supports durable dates beyond the Windows C-runtime
+        # timestamp range; PostgreSQL and Python datetime support these dates.
+        expiry = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=expires_at) if expires_at is not None else None
         sealed = self.cipher.seal(purpose, identifier, value)
         conflict = """on conflict(purpose,id) do update set sealed=excluded.sealed,
           expires_at=excluded.expires_at, account_id=excluded.account_id, updated_at=now()""" if replace else ""
