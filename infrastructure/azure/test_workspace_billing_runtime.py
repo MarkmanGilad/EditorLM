@@ -250,7 +250,8 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse((self.root / 'runtime/deployment.json').exists())
 
     def test_marker_atomic_write_does_not_truncate_an_existing_staging_link(self):
-        (self.root / 'runtime').mkdir(mode=0o700, parents=True)
+        self.root.mkdir(mode=0o700)
+        (self.root / 'runtime').mkdir(mode=0o700)
         victim = self.folder / 'preserved'; victim.write_bytes(b'preserve me')
         os.link(victim, self.root / 'runtime/deployment.next')
         self.make()
