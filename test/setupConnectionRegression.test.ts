@@ -48,7 +48,7 @@ test("background setup observations retain local check failures until setup comp
   let ready = false;
   let tick = () => {};
   const context = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, verificationAttempted: "operation",
-    completionRevealedFor: undefined, revealEditorLmSidebar: async () => {}, showInstalledAgents: async () => {}, context: {}, automaticSetupCheck: (_id: string, run: () => Promise<void>) => run(),
+    completionRevealedFor: undefined, showGettingStartedOnDone: false, documents: undefined, revealEditorLmSidebar: async () => {}, showInstalledAgents: async () => {}, context: {}, automaticSetupCheck: (_id: string, run: () => Promise<void>) => run(),
     verificationError: "Not yet verified: Codex.", operationStartedHere: true, locale: "he",
     setInterval: (fn: () => void) => { tick = fn; return 1; }, clearInterval: () => {},
     panel: { webview: { postMessage: (data: { error?: string }) => { messages.push(data); } } },
@@ -75,7 +75,7 @@ test("setup shows the failed installation step before historical effects and hid
   let state = "failed";
   const failures = [{ at: new Date().toISOString(), phase: "applying", step: "codex.registration", errorType: "Error", systemCode: "EPERM", syscall: "rename" }];
   const context = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, verificationAttempted: "operation",
-    completionRevealedFor: undefined, verificationError: undefined, revealEditorLmSidebar: async () => {}, showInstalledAgents: async () => {}, context: {}, automaticSetupCheck: (_id: string, run: () => Promise<void>) => run(), operationStartedHere: true, locale: "he",
+    completionRevealedFor: undefined, showGettingStartedOnDone: false, documents: undefined, verificationError: undefined, revealEditorLmSidebar: async () => {}, showInstalledAgents: async () => {}, context: {}, automaticSetupCheck: (_id: string, run: () => Promise<void>) => run(), operationStartedHere: true, locale: "he",
     setInterval: () => 1, clearInterval: () => {}, status: () => assert.fail("Observation failed"),
     panel: { webview: { postMessage: (data: { details?: string }) => { messages.push(data); } } },
     setupProgress_js_1: { readSetupProgress: async () => ({ state, hosts: [], failures, externalEffects: ["Historical step"] }) },
@@ -90,4 +90,25 @@ test("setup shows the failed installation step before historical effects and hid
   observe({}, "operation");
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(messages.at(-1)?.details, "Historical step");
+});
+
+test("verified cloud setup opens Explorer and the agent shortcuts once, without waiting for Done", async () => {
+  const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
+  const start = source.indexOf("function observe(service, id)"), end = source.indexOf("async function refresh(", start);
+  const calls: string[] = [];
+  let ready = false, tick = () => {};
+  const env = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, verificationAttempted: "op",
+    completionRevealedFor: undefined, showGettingStartedOnDone: true, documents: "/srv/editorlm/user/Documents", verificationError: undefined,
+    revealEditorLmSidebar: async () => {}, showInstalledAgents: async () => {}, context: {}, operationStartedHere: true, locale: "he",
+    setInterval: (fn: () => void) => { tick = fn; return 1; }, clearInterval() {}, status: (message: string) => assert.fail(message),
+    panel: { dispose: () => { calls.push("dispose"); }, webview: { postMessage() {} } },
+    vscode: { commands: { executeCommand: async (command: string) => { calls.push(command); } } },
+    setupProgress_js_1: { readSetupProgress: async () => ({ state: ready ? "completed" : "applying", hosts: [] }) },
+    capabilityMessages_js_1: { capabilityEffectMessage: (s: string) => s, capabilityMessage: (s: string) => s },
+  };
+  runInNewContext(`${source.slice(start, end)}; observe({}, 'op')`, env);
+  await new Promise(resolve => setImmediate(resolve));assert.deepEqual(calls, []);
+  ready = true;tick();await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["workbench.view.explorer", "workbench.files.action.focusFilesExplorer", "dispose", "editorlm.gettingStarted"]);
+  tick();await new Promise(resolve => setImmediate(resolve));assert.equal(calls.length, 4);
 });

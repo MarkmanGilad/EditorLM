@@ -40,3 +40,27 @@ test('the native startup hook is reversible and refuses an unknown bundle',()=>{
  assert.equal(strip(changed),source);assert.equal(patch(changed),changed);
  assert.throws(()=>patch('another bundle'),/Unknown pinned/);
 });
+
+test('nested folders outside Documents trust only their named top-level topic',async()=>{
+ const before=globalThis.location;
+ try {
+  globalThis.location={href:'https://personal.workspaces.editorlm.com/?folder='+encodeURIComponent('/srv/editorlm/user/Math/Year 3/Algebra')};
+  const f=fixture();assert.equal(await requestDocumentsTrust.call(f),true);
+  assert.equal(f.trusted[0].path,'/srv/editorlm/user/Math');
+  assert.match(f.prompts[0].detail,/\/srv\/editorlm\/user\/Math/);
+  globalThis.location={href:'https://personal.workspaces.editorlm.com/?folder='+encodeURIComponent('/srv/editorlm/user/Math/Year 4')};
+  assert.equal(await requestDocumentsTrust.call({...f,_editorlmDocumentsTrustPrompted:undefined}),false);
+  assert.equal(f.prompts.length,1);
+  assert.equal((await f.workspaceTrustManagementService.getUriTrustInfo(f.uri('/srv/editorlm/user/Documents'))).trusted,false);
+ } finally {if(before===undefined)delete globalThis.location;else globalThis.location=before;}
+});
+
+test('hidden, system and home workspace paths never expand the trust scope',async()=>{
+ const before=globalThis.location;
+ try {
+  for(const path of ['/srv/editorlm/user','/etc','/srv/editorlm/user/.codex','/srv/editorlm/user/Math/../.config','/srv/editorlm/user/Math/.secret']){
+   globalThis.location={href:'https://personal.workspaces.editorlm.com/?folder='+encodeURIComponent(path)};
+   const f=fixture();assert.equal(await requestDocumentsTrust.call(f),false);assert.equal(f.prompts.length,0);assert.deepEqual(f.trusted,[]);
+  }
+ } finally {if(before===undefined)delete globalThis.location;else globalThis.location=before;}
+});

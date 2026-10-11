@@ -9,103 +9,88 @@ const sourceHover = require('./cloud-source-hover.cjs');
 const marker = /\/\*EDITORLM-FOLDERS\*\/[\s\S]*?\/\*EDITORLM-FOLDERS-END\*\//g;
 // A folder-only native popup. It never exposes an editable filesystem path.
 async function pickProject(options) {
-  const root = this.trueHome.with({ path: '/srv/editorlm/user/Documents' });
+  const root = this.trueHome.with({ path: '/srv/editorlm/user' });
   const he = /[\u0590-\u05ff]/.test(options.title || options.openLabel || '');
   const t = (en, hebrew) => he ? hebrew : en;
-  const child = name => root.with({ path: root.path + '/' + name });
+  const locationMode = ['Select location', 'בחר מיקום'].includes(options.openLabel);
   const validName = name => typeof name === 'string' && !!name.trim() && name === name.trim()
     && name.length <= 200 && !name.startsWith('.') && !/[\\/\x00-\x1f]/.test(name);
-  const isChild = uri => uri?.scheme === root.scheme && uri.authority === root.authority
-    && uri.path.startsWith(root.path + '/') && validName(uri.path.slice(root.path.length + 1));
-  const projectMarkers = ['PROJECT_MAP.md', 'PROJECT_SETTINGS.md', 'state/capabilities.json', 'state/source-registry.json'];
+  const inside = uri => uri?.scheme === root.scheme && uri.authority === root.authority
+    && (uri.path === root.path || uri.path.startsWith(root.path + '/') && uri.path.slice(root.path.length + 1).split('/').every(validName));
   const hasShell = async uri => {
-    for (const marker of projectMarkers)
+    for (const marker of ['PROJECT_MAP.md', 'PROJECT_SETTINGS.md', 'state/capabilities.json', 'state/source-registry.json'])
       if (await this.fileService.exists(uri.with({ path: uri.path + '/.editorlm/' + marker }))) return true;
     return false;
   };
   const physicalFolder = async uri => {
-    if (!isChild(uri)) return false;
-    const stat = await this.fileService.stat(uri);
-    return stat.isDirectory && !stat.isSymbolicLink;
+    if (!inside(uri)) return false;
+    const parts = uri.path.slice(root.path.length).split('/').filter(Boolean);
+    let current = root;
+    for (let i = 0; i <= parts.length; i++) {
+      const stat = await this.fileService.stat(current);
+      if (!stat.isDirectory || stat.isSymbolicLink) return false;
+      if (i < parts.length) {
+        if (current.path !== root.path && current.path !== root.path + '/Documents' && await hasShell(current)) return false;
+        current = current.with({path: current.path + '/' + parts[i]});
+      }
+    }
+    return true;
   };
-  const choose = items => new Promise(resolve => {
-    const picker = this.quickInputService.createQuickPick();
-    const subscriptions = [];
+  let current = inside(options.defaultUri) ? options.defaultUri : root.with({path: root.path + '/Documents'});
+  const choose = (items, canChoose, canCreate) => new Promise(resolve => {
+    const picker = this.quickInputService.createQuickPick(), subscriptions = [];
     let finished = false;
-    const finish = result => {
-      if (finished) return;
-      finished = true;
-      for (const subscription of subscriptions) subscription.dispose();
-      picker.hide(); picker.dispose(); resolve(result);
-    };
-    picker.title = t('Documents — Open project', 'Documents — פתיחת פרויקט');
-    picker.hideInput = true;
-    picker.canSelectMany = false;
-    picker.sortByLabel = false;
-    picker.ignoreFocusOut = false;
-    picker.ok = true;
-    picker.okLabel = t('Open', 'פתיחה');
-    picker.customButton = true;
-    picker.customButtonSecondary = true;
-    picker.customLabel = t('New Project', 'פרויקט חדש');
-    picker.customHover = t('Create a project folder in Documents', 'יצירת תיקיית פרויקט בתוך Documents');
-    picker.description = items.length ? undefined : t('No projects yet. Choose New Project to begin.', 'אין עדיין פרויקטים. ליצירת פרויקט בחר ״פרויקט חדש״.');
-    picker.items = items;
-    const refresh = { iconClass: 'codicon codicon-refresh', tooltip: t('Refresh', 'רענון'), alwaysVisible: true };
-    picker.buttons = [refresh];
-    subscriptions.push(picker.onDidAccept(() => {
-      const item = picker.selectedItems[0] || picker.activeItems[0];
-      if (item?.uri) finish({ kind: 'open', uri: item.uri });
-    }), picker.onDidCustom(() => finish({ kind: 'create' })),
-    picker.onDidTriggerButton(button => { if (button === refresh) finish({ kind: 'refresh' }); }),
-    picker.onDidHide(() => finish(undefined)));
+    const finish = result => { if (finished) return; finished = true; for (const s of subscriptions) s.dispose(); picker.hide(); picker.dispose(); resolve(result); };
+    picker.title = t('My files', 'הקבצים שלי') + current.path.slice(root.path.length);
+    picker.hideInput = true; picker.canSelectMany = false; picker.sortByLabel = false;
+    picker.ignoreFocusOut = false; picker.ok = true; picker.okLabel = t('Continue', 'המשך');
+    picker.customButton = canCreate; picker.customButtonSecondary = true;
+    picker.customLabel = t('New folder', 'תיקייה חדשה'); picker.customHover = picker.customLabel;
+    const select = {label: t('Select this folder', 'בחר תיקייה זו'), kind: 'select', iconClasses:['codicon','codicon-check']};
+    const parent = {label: t('Parent folder', 'תיקיית האב'), kind:'parent', iconClasses:['codicon','codicon-arrow-up']};
+    picker.items = [...(canChoose ? [select] : []), ...(current.path !== root.path ? [parent] : []), ...items];
+    picker.description = t('Enter a folder, or select the current location.', 'היכנס לתיקייה, או בחר את המיקום הנוכחי.');
+    const refresh = {iconClass:'codicon codicon-refresh',tooltip:t('Refresh','רענון'),alwaysVisible:true};picker.buttons=[refresh];
+    subscriptions.push(picker.onDidAccept(() => { const item=picker.selectedItems[0]||picker.activeItems[0]; if(item)finish(item); }),
+      picker.onDidCustom(()=>finish({kind:'create'})), picker.onDidTriggerButton(()=>finish({kind:'refresh'})), picker.onDidHide(()=>finish(undefined)));
     picker.show();
   });
   try {
     while (true) {
-      const library = await this.fileService.resolve(root);
-      if (!library.isDirectory || library.isSymbolicLink) throw Error('project_folder_protected');
-      const libraryShell = await hasShell(root);
+      if (!await physicalFolder(current)) throw Error('project_folder_protected');
+      const library = await this.fileService.resolve(current), shell = await hasShell(current);
+      const container = current.path === root.path || current.path === root.path + '/Documents';
       const folders = [];
-      for (const entry of library.children || []) {
-        if (!entry.isDirectory || entry.isSymbolicLink || !isChild(entry.resource)) continue;
-        if (libraryShell && ['sources', 'work', 'user Skills', 'base', 'examples', 'templates'].includes(entry.name)
-          && !await hasShell(entry.resource)) continue;
-        folders.push({ label: entry.name, iconClasses: ['codicon', 'codicon-folder'], uri: entry.resource });
+      if (!shell || container) for (const entry of library.children || []) {
+        if (!entry.isDirectory || entry.isSymbolicLink || !validName(entry.name) || !inside(entry.resource)
+          || entry.resource.path !== current.path + '/' + entry.name) continue;
+        if (shell && ['sources','work','user Skills','base','examples','templates'].includes(entry.name) && !await hasShell(entry.resource)) continue;
+        folders.push({label:entry.name,kind:'enter',iconClasses:['codicon','codicon-folder'],uri:entry.resource});
       }
-      folders.sort((a, b) => a.label.localeCompare(b.label, he ? 'he' : 'en'));
-      const result = await choose(folders);
+      folders.sort((a,b)=>a.label.localeCompare(b.label,he?'he':'en'));
+      const result = await choose(folders, locationMode ? !shell || container : !container, !shell || container);
       if (!result) return undefined;
       if (result.kind === 'refresh') continue;
-      if (result.kind === 'open') {
-        // Recheck after selection: a stale entry must not open a replaced symlink.
-        if (!await physicalFolder(result.uri)) throw Error('project_folder_protected');
-        return [result.uri];
+      if (result.kind === 'parent') {current=current.with({path:current.path.slice(0,current.path.lastIndexOf('/'))});continue;}
+      if (result.kind === 'enter') {current=result.uri;continue;}
+      if (result.kind === 'select') {
+        if (!await physicalFolder(current)) throw Error('project_folder_protected');
+        return [current];
       }
-      const validate = async name => {
-        if (!validName(name)) return t('Enter a folder name without slashes or a leading dot.', 'הזן שם תיקייה ללא לוכסנים וללא נקודה בתחילתו.');
-        if (await this.fileService.exists(child(name))) return t('A folder or file with this name already exists.', 'כבר קיימים תיקייה או קובץ בשם זה.');
-        return undefined;
-      };
-      const name = await this.quickInputService.input({
-        title: t('New Project', 'פרויקט חדש'),
-        prompt: t('Project name', 'שם הפרויקט'),
-        placeHolder: t('For example: Research', 'לדוגמה: עבודת מחקר'),
-        validateInput: validate,
-      });
+      const validate = async name => !validName(name) ? t('Enter a name without slashes or a leading dot.','הזן שם ללא לוכסנים וללא נקודה בתחילתו.')
+        : await this.fileService.exists(current.with({path:current.path+'/'+name})) ? t('This name already exists.','השם הזה כבר קיים.') : undefined;
+      const name = await this.quickInputService.input({title:t('New folder','תיקייה חדשה'),prompt:t('Folder name','שם התיקייה'),validateInput:validate});
       if (name === undefined) continue;
-      const error = await validate(name);
-      if (error) { this.notificationService.error(error); continue; }
-      const uri = child(name);
-      await this.fileService.createFolder(uri);
-      if (!await physicalFolder(uri)) throw Error('project_folder_protected');
-      return [uri];
+      const error = await validate(name); if(error){this.notificationService.error(error);continue;}
+      if (!await physicalFolder(current)) throw Error('project_folder_protected');
+      const next=current.with({path:current.path+'/'+name});await this.fileService.createFolder(next);current=next;
     }
   } catch {
-    this.notificationService.error(t('The project folder could not be opened. Refresh the project list and try again.', 'לא ניתן לפתוח את תיקיית הפרויקט. רענן את רשימת הפרויקטים ונסה שוב.'));
+    this.notificationService.error(t('The folder could not be opened. Refresh and try again.','לא ניתן לפתוח את התיקייה. רענן ונסה שוב.'));
     return undefined;
   }
 }
+
 function configure(options) {
   const rootPath = '/srv/editorlm/user/Documents';
   const normalize = value => {

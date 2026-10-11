@@ -75,6 +75,9 @@ class AutomaticWorkspaceTests(unittest.TestCase):
         self.status = 'active'
         context = SimpleNamespace(user_id=USER, email='owner@example.invalid', access_token='private-token', locale='en', csrf='csrf')
         sessions = SimpleNamespace(read=Mock(return_value=context), store=MemoryStore(time.time), clock=time.time)
+        from cloud_onboarding import approve
+        sessions.csrf_matches = lambda c,v: c.csrf == v
+        approve(sessions,context,configuration,context.csrf,"yes","yes")
         self.sessions = sessions
         app = FastAPI()
         app.add_middleware(SafeRequests, origin='https://app.editorlm.com')
@@ -89,7 +92,7 @@ class AutomaticWorkspaceTests(unittest.TestCase):
             response = self.client.get('/cloud/open')
         self.assertEqual(response.status_code, 200)
         self.assertIn('Preparing your editor', response.text)
-        self.assertIn('First-time setup can take a few minutes.', response.text)
+        self.assertIn('First-time setup, or starting again after a long period of inactivity, can take a few minutes.', response.text)
         self.assertIn('class="cloud-spinner" aria-hidden="true"', response.text)
         self.assertIn('role="status"', response.text)
         self.assertEqual(response.headers['Refresh'], '15')
@@ -108,7 +111,7 @@ class AutomaticWorkspaceTests(unittest.TestCase):
         pending['status'] = 'pending'
         with patch('cloud_access.prepare_workspace', return_value=pending):
             response = self.client.get('/cloud/workspaces')
-        self.assertIn('הקמת הסביבה בפעם הראשונה יכולה להימשך מספר דקות.', response.text)
+        self.assertIn('הפעלה ראשונה, או חזרה לאחר הפסקה ארוכה בשימוש, עשויות להימשך כמה דקות.', response.text)
         self.assertIn('מכינים את הסביבה ברקע…', response.text)
         self.assertIn('dir="rtl"', response.text)
         self.assertIn('cloud-spinner', response.text)

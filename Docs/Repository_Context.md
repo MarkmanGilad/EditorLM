@@ -118,3 +118,8 @@ Self-update review correction (2026-10-08): the plan now treats the deleted Gmai
 Second self-update review (2026-10-08): the two-account model is preserved—persistent office update testing and full Gmail reset/re-signup for fresh provisioning, using the existing reset path rather than a new account-preserving rebuild operation. The plan now uses one global release sequence across channels, rejects downgrade-by-channel-switch, and anonymizes the unrelated user deployment reference. Existing Billing 12 wording matches the current Gmail-only interactive launcher. This revision changed no reset tool or cloud environment.
 
 Documentation archive pass (2026-10-08): at the owner's request the `Installation`, `Corrections` and `Copilot` topic folders were closed and moved under `Archive/`, together with the historical cloud sandbox runbook and release JSON. Active folders are now the Project Book, `Future_Plans/`, `Implementation_Plans/` and `Billing/`. Correction 11 remains an unimplemented open gap in chapter 9. This was document organization only; no code, skill, environment or deployment change.
+
+## הליך כניסה מקוצר בענן הקיים
+
+- [מימוש ושחרור שלושת המסכים](Implementation_Plans/Onboarding_Three_Screens_Implementation_HE.md): כניסה, ניסיון והקמת פרויקט; משתמש קיים ממשיך ב־Explorer ומנהל פתיחה ויצירה בפאנל הפרויקטים.
+- [מסמך העבודה עם צילומי המקור](Future_Plans/Onboarding_Simplification_HE.md) ו[הדמיה בעברית](Future_Plans/Onboarding_Three_Screens_HE.html). תוכניות בתשלום הן הצעה עתידית בלבד.

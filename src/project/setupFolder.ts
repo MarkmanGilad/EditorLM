@@ -1,6 +1,8 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
+export interface SetupFolderChoice { path?: string; parent?: string; name?: string }
+
 /** Existing EditorLM data belongs to the selected project, not to onboarding. */
 export async function hasExistingEditorLmProject(root: string): Promise<boolean> {
   for (const marker of ["PROJECT_MAP.md", "PROJECT_SETTINGS.md", "state/capabilities.json", "state/source-registry.json"]) {
@@ -23,11 +25,26 @@ export async function prepareSetupFolder(value: unknown, protectedPaths: string[
   if (allowedRoot) {
     if (!(await fs.lstat(allowedRoot)).isDirectory()) throw Error("project_folder_protected");
     allowed = await fs.realpath(allowedRoot);
-    if (path.dirname(target) !== path.resolve(allowedRoot)) throw Error("project_folder_protected");
+    const relative = path.relative(path.resolve(allowedRoot), target);
+    if (!relative || !inside(path.resolve(allowedRoot), target)
+      || relative.split(path.sep).some(part => part.startsWith("."))) throw Error("project_folder_protected");
+    // Check every existing ancestor, not just the final directory. A symlink
+    // inside the personal volume must never expose another account or runtime.
+    let cursor = path.resolve(allowedRoot);
+    for (const segment of relative.split(path.sep)) {
+      if (cursor !== path.resolve(allowedRoot) && cursor !== path.join(home, "Documents")
+        && await hasExistingEditorLmProject(cursor)) throw Error("project_folder_protected");
+      cursor = path.join(cursor, segment);
+      try {
+        const stat = await fs.lstat(cursor);
+        if (stat.isSymbolicLink() || !stat.isDirectory()) throw Error("project_folder_protected");
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    }
   }
   const forbidden = (candidate: string) => candidate === path.parse(candidate).root
     || inside(candidate, path.resolve(home))
-    || Boolean(allowed && path.dirname(candidate) !== allowed)
+    || Boolean(allowed && (!inside(allowed, candidate) || candidate === allowed))
+    || Boolean(allowedRoot && path.resolve(allowedRoot) === path.resolve(home) && candidate === path.join(home, "Documents"))
     || protectedPaths.some(base => inside(path.resolve(base), candidate) || inside(candidate, path.resolve(base)));
   if (forbidden(target)) throw Error("project_folder_protected");
   let ancestor = target;
@@ -64,4 +81,9 @@ export async function prepareSetupFolder(value: unknown, protectedPaths: string[
 
 export function cloudDocumentsRoot(platform: string, browser: boolean, home: string): string | undefined {
   return platform === "linux" && browser && home === "/srv/editorlm/user" ? path.join(home, "Documents") : undefined;
+}
+
+/** Cloud detection stays separate from the selectable personal storage scope. */
+export function cloudProjectRoot(platform: string, browser: boolean, home: string): string | undefined {
+  return cloudDocumentsRoot(platform, browser, home) ? home : undefined;
 }

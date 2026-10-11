@@ -51,7 +51,8 @@ export class CloudProjectTree implements vscode.TreeDataProvider<string>, vscode
     return element === undefined ? listCloudProjects(this.documents, this.home) : [];
   }
   getTreeItem(name: string): vscode.TreeItem {
-    const item = new vscode.TreeItem(name, vscode.TreeItemCollapsibleState.None);
+    const label = path.relative(this.home, path.join(this.documents, name));
+    const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.None);
     item.id = name;
     item.contextValue = "editorlmProject";
     item.iconPath = new vscode.ThemeIcon("folder");

@@ -27,14 +27,14 @@ async function harness(f, options={}) {
   workspace:{workspaceFolders:options.roots??[],fs:{
    rename:async(from,to,opts)=>{calls.push(['rename',from.fsPath,to.fsPath,opts]);},
    delete:async(uri,opts)=>{calls.push(['delete',uri.fsPath,opts]);}}},
-  window:{createTreeView:(id,options)=>{treeProvider=options.treeDataProvider;calls.push(["tree",id]);return treeView;},createStatusBarItem:(id,alignment)=>{status.id=id;status.alignment=alignment;return status;},showQuickPick:async(items)=>{calls.push(['pick',items]);const answer=picks.shift();return items.find(row=>row.label===answer||row.action===answer);},
+  window:{showOpenDialog:async optionsDialog=>{calls.push(['dialog',optionsDialog]);return options.folderSelection?[{scheme:'file',fsPath:options.folderSelection}]:undefined;},createTreeView:(id,options)=>{treeProvider=options.treeDataProvider;calls.push(["tree",id]);return treeView;},createStatusBarItem:(id,alignment)=>{status.id=id;status.alignment=alignment;return status;},showQuickPick:async(items)=>{calls.push(['pick',items]);const answer=picks.shift();return items.find(row=>row.label===answer||row.action===answer);},
    showInputBox:async input=>{inputOptions=input;return options.name;},showWarningMessage:async(...args)=>{calls.push(['confirm',...args]);return options.confirm;},showErrorMessage:message=>errors.push(message)}
  };
  const treeExports={};
  vm.runInNewContext(await fs.readFile(path.resolve('out/src/ui/cloudProjectTree.js'),'utf8'),{exports:treeExports,Date,require:id=>id==='vscode'?vscode:id==='./interfaceLocale.js'?{getInterfaceLocale:()=>locale}:realRequire(id)});
  vm.runInNewContext(source,{exports,process:{platform:'linux'},console,Date,setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){},
- require:id=>id==='vscode'?vscode:id==='./cloudProjectTree.js'?treeExports:id==='node:os'?{homedir:()=>f.home}:id==='../project/setupFolder.js'?{...setup,cloudDocumentsRoot:()=>options.cloud===false?undefined:f.documents}:id==='./interfaceLocale.js'?{getInterfaceLocale:()=>locale,onInterfaceLocaleChanged:fn=>{localeChanged=fn;return {dispose(){}};}}:realRequire(id)});
- const stopped=exports.registerCloudProjectManagement({subscriptions,globalState:{get:key=>state.get(key),update:async(key,value)=>{state.set(key,value);}}});
+ require:id=>id==='vscode'?vscode:id==='./cloudProjectTree.js'?treeExports:id==='node:os'?{homedir:()=>f.home}:id==='../project/setupFolder.js'?{...setup,cloudProjectRoot:()=>f.home,cloudDocumentsRoot:()=>options.cloud===false?undefined:f.documents}:id==='./interfaceLocale.js'?{getInterfaceLocale:()=>locale,onInterfaceLocaleChanged:fn=>{localeChanged=fn;return {dispose(){}};}}:realRequire(id)});
+ const stopped=await exports.registerCloudProjectManagement({subscriptions,globalState:{get:key=>state.get(key),update:async(key,value)=>{state.set(key,value);}}});
  const settle=async()=>{for(let i=0;i<30;i++)await new Promise(resolve=>setTimeout(resolve,2));};
  return {stopped,calls,errors,state,timers,status,get inputOptions(){return inputOptions;},changeLocale:value=>{locale=value;localeChanged();},tree:()=>treeProvider,view:treeView,command:(id,name)=>commands.get(id)(name),run:()=>{
    if(options.picks?.[0]==='create')return commands.get('editorlm.project.create')();
@@ -59,6 +59,29 @@ test('stale Documents workspace closes before normal extension startup without o
  assert.equal(h.stopped,true);assert.ok(h.calls.some(row=>row[0]==='workbench.action.closeFolder'));
  assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'));assert.ok(h.state.get('editorlm.projectManagement'));
  h.timers.forEach(fn=>fn());await h.settle();assert.equal(h.state.get('editorlm.projectManagement'),undefined);
+ }finally{await f.remove();}
+});
+
+test('nested personal projects stay visible and rename within their chosen topic folder',async()=>{
+ const f=await fixture();try{
+  const nested=path.join(f.home,'Math','Year 3','Algebra');
+  await fs.mkdir(path.join(nested,'.editorlm'),{recursive:true});
+  await fs.writeFile(path.join(nested,'.editorlm','PROJECT_MAP.md'),'project');
+  await fs.mkdir(path.join(nested,'sources'));await fs.mkdir(path.join(nested,'work'));
+  const name=path.relative(f.documents,nested);
+  assert.deepEqual(await listCloudProjects(f.documents,f.home),[name,'Project'].sort((a,b)=>a.localeCompare(b)));
+  const h=await harness(f,{picks:[name,'rename'],name:'Analysis'});await h.run();
+  assert.equal(h.errors.length,0);assert.equal(h.calls.find(row=>row[0]==='rename')[2],path.join(path.dirname(nested),'Analysis'));
+  assert.equal(h.tree().getTreeItem(name).label,path.join('Math','Year 3','Algebra'));
+ }finally{await f.remove();}
+});
+
+test('a stale workspace through a symlink is closed before any normal initialization',async()=>{
+ const f=await fixture();try{
+  const alias=path.join(f.home,'Alias');await fs.symlink(f.documents,alias,process.platform==='win32'?'junction':'dir');
+  const h=await harness(f,{roots:[{uri:{scheme:'file',fsPath:path.join(alias,'Project')}}]});
+  assert.equal(h.stopped,true);assert.ok(h.calls.some(row=>row[0]==='workbench.action.closeFolder'));
+  assert.ok(!h.calls.some(row=>row[0]==='editorlm.projects.focus'));
  }finally{await f.remove();}
 });
 test('list opens the selected project and preserves profile; cancelled list does nothing',async()=>{
@@ -98,79 +121,22 @@ test('native title-bar visibility and locale contexts update without creating a 
  }finally{await f.remove();}
 });
 
-test('New Project is available in an empty library and hands a new folder to existing setup',async()=>{
+test('New Project opens the shared project form without creating or closing any folder',async()=>{
  const f=await fixture();try{
- await fs.rm(f.project,{recursive:true});
- const h=await harness(f,{picks:['create'],name:'פרויקט חדש'});await h.run();
- assert.equal(h.errors.length,0);
- const target=path.join(f.documents,'פרויקט חדש');assert.deepEqual(await fs.readdir(target),[]);
- assert.deepEqual(h.calls.find(row=>row[0]==='editorlm.openProjectFolder'),['editorlm.openProjectFolder',target]);
- assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'||row[0]==='workbench.action.closeFolder'));
- assert.deepEqual(await fs.readdir(f.documents),['פרויקט חדש']);
- assert.equal(await h.inputOptions.validateInput('Available'),undefined);
- assert.match(await h.inputOptions.validateInput('פרויקט חדש'),/already exists/);
- assert.match(await h.inputOptions.validateInput('../escape'),/folder name/);
+  const h=await harness(f,{roots:[{uri:{scheme:'file',fsPath:f.project}}],picks:['create']});await h.run();
+  assert.equal(h.errors.length,0);assert.ok(h.calls.some(row=>row[0]==='editorlm.newProject'));
+  assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'||row[0]==='workbench.action.closeFolder'));
+  assert.deepEqual(await fs.readdir(f.documents),['Project']);
  }finally{await f.remove();}
 });
-test('setup selects through the existing Explorer tree without opening before the setup handoff',async()=>{
+test('folder selection reuses the native dialog and cancellation does not open a workspace',async()=>{
  const f=await fixture();try{
-  const h=await harness(f);
-  const chosen=h.command('editorlm.selectProjectFolder');
-  await h.settle();
-  assert.ok(h.calls.some(row=>row[0]==='editorlm.projects.focus'));
-  assert.match(h.view.message,/Double-click/);
-  await h.command('editorlm.project.open','Project');
-  assert.equal(await chosen,f.project);
-  assert.equal(h.view.message,undefined);
-  assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'||row[0]==='editorlm.openProjectFolder'));
+  const h=await harness(f,{folderSelection:f.project});assert.equal(await h.command('editorlm.selectProjectFolder'),f.project);
+  assert.ok(h.calls.some(row=>row[0]==='dialog'));assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'));
+  const cancelled=await harness(f);assert.equal(await cancelled.command('editorlm.selectProjectFolder'),undefined);
  }finally{await f.remove();}
 });
-test('setup creates in an empty Explorer library and returns to the waiting setup exactly once',async()=>{
- const f=await fixture();try{
-  await fs.rm(f.project,{recursive:true});
-  const h=await harness(f,{name:'New'});
-  const chosen=h.command('editorlm.selectProjectFolder');
-  await h.settle();
-  await h.command('editorlm.project.create');
-  assert.equal(await chosen,path.join(f.documents,'New'));
-  assert.deepEqual(await fs.readdir(path.join(f.documents,'New')),[]);
-  assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'||row[0]==='editorlm.openProjectFolder'));
- }finally{await f.remove();}
-});
-test('closing, replacing or disposing the Explorer selection cancels the waiting setup',async()=>{
- const f=await fixture();try{
-  const h=await harness(f);
-  const first=h.command('editorlm.selectProjectFolder');await h.settle();
-  const second=h.command('editorlm.selectProjectFolder');
-  assert.equal(await first,undefined);await h.settle();
-  await h.command('editorlm.project.hide');assert.equal(await second,undefined);
-  const third=h.command('editorlm.selectProjectFolder');await h.settle();
-  h.tree().dispose();assert.equal(await third,undefined);
-  assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'));
- }finally{await f.remove();}
-});
-test('unavailable project selection retains the picker for retry and cannot bypass folder protection',async()=>{
- const f=await fixture();try{
-  const h=await harness(f);
-  const chosen=h.command('editorlm.selectProjectFolder');await h.settle();
-  await h.command('editorlm.project.open','../escape');
-  assert.equal(h.errors.length,1);assert.match(h.view.message,/Double-click/);
-  await h.command('editorlm.project.open','Project');assert.equal(await chosen,f.project);
-  assert.ok(!h.calls.some(row=>row[0]==='vscode.openFolder'));
- }finally{await f.remove();}
-});
-test('cancelled, invalid and colliding new-project names never reuse or modify existing folders',async()=>{
- const f=await fixture();try{
- await fs.mkdir(path.join(f.documents,'Empty'));
- for(const name of [undefined,'../escape','.hidden','','Project','Empty']){
-  const h=await harness(f,{picks:['create'],name});await h.run();
-  assert.ok(!h.calls.some(row=>row[0]==='editorlm.openProjectFolder'));
-  assert.equal(h.errors.length,name===undefined?0:1);
- }
- assert.deepEqual((await fs.readdir(f.documents)).sort(),['Empty','Project']);
- assert.equal(await fs.readFile(path.join(f.project,'keep.txt'),'utf8'),'user content');
- }finally{await f.remove();}
-});
+
 test('a supplied new-project path uses the same validated folder-opening handoff without another picker',async()=>{
  const f=await fixture();try{
  const source=await fs.readFile('out/src/extension.js','utf8');
@@ -179,7 +145,7 @@ test('a supplied new-project path uses the same validated folder-opening handoff
  const open=vm.runInNewContext('('+source.slice(start,end).trim()+')',{
   process:{platform:'linux',env:{}},path,__dirname:path.join(f.root,'extension','out','src'),
   node_os_1:{homedir:()=>f.home},interfaceLocale_js_1:{getInterfaceLocale:()=> 'en'},
-  setupFolder_js_1:{...setup,cloudDocumentsRoot:()=>f.documents},usageConsent_js_1:{editorLmApplicationDataRoot:()=>path.join(f.root,'app-data')},
+  setupFolder_js_1:{...setup,cloudProjectRoot:()=>f.home,cloudDocumentsRoot:()=>f.documents},usageConsent_js_1:{editorLmApplicationDataRoot:()=>path.join(f.root,'app-data')},
   editorLmProfile_js_1:require('../out/src/core/editorLmProfile.js'),
   vscode:{Uri:{file:fsPath=>({scheme:'file',fsPath})},window:{showOpenDialog:()=>assert.fail('Must not show a second picker')},commands:{executeCommand:async(...args)=>calls.push(args)}}
  });
@@ -190,7 +156,7 @@ test('a supplied new-project path uses the same validated folder-opening handoff
  }finally{await f.remove();}
 });
 
-test('cloud setup uses Explorer selection, retains beforeOpen and leaves cancellation untouched',async()=>{
+test('cloud setup uses native folder selection, retains beforeOpen and leaves cancellation untouched',async()=>{
  const f=await fixture();try{
   const source=await fs.readFile('out/src/extension.js','utf8');
   const start=source.indexOf('async function openEditorLmProjectFolder('),end=source.indexOf('async function discoverSourceInventory(',start);
@@ -198,20 +164,20 @@ test('cloud setup uses Explorer selection, retains beforeOpen and leaves cancell
   const open=vm.runInNewContext('('+source.slice(start,end).trim()+')',{
    process:{platform:'linux',env:{}},path,__dirname:path.join(f.root,'extension','out','src'),
    node_os_1:{homedir:()=>f.home},interfaceLocale_js_1:{getInterfaceLocale:()=> 'en'},
-   setupFolder_js_1:{...setup,cloudDocumentsRoot:()=>f.documents},usageConsent_js_1:{editorLmApplicationDataRoot:()=>path.join(f.root,'app-data')},
+   setupFolder_js_1:{...setup,cloudProjectRoot:()=>f.home,cloudDocumentsRoot:()=>f.documents},usageConsent_js_1:{editorLmApplicationDataRoot:()=>path.join(f.root,'app-data')},
    editorLmProfile_js_1:require('../out/src/core/editorLmProfile.js'),
-   vscode:{Uri:{file:fsPath=>({scheme:'file',fsPath})},window:{showOpenDialog:()=>assert.fail('Cloud selection must use Explorer')},
+   vscode:{Uri:{file:fsPath=>({scheme:'file',fsPath})},window:{showOpenDialog:async()=>{calls.push(['dialog']);return selected?[{scheme:'file',fsPath:selected}]:undefined;}},
     commands:{executeCommand:async(...args)=>{calls.push(args);if(args[0]==='editorlm.selectProjectFolder')return selected;}}}
   });
   assert.equal(await open(async target=>calls.push(['setup',target])),true);
-  assert.deepEqual(calls.map(row=>row[0]),['editorlm.selectProjectFolder','setup','vscode.openFolder']);
+  assert.deepEqual(calls.map(row=>row[0]),['dialog','setup','vscode.openFolder']);
   assert.equal(calls[1][1],f.project);
   calls.length=0;selected=undefined;
   assert.equal(await open(async()=>assert.fail('Cancelled selection must not enter setup')),false);
-  assert.deepEqual(calls.map(row=>row[0]),['editorlm.selectProjectFolder']);
+  assert.deepEqual(calls.map(row=>row[0]),['dialog']);
   calls.length=0;selected=f.documents;
   await assert.rejects(open(async()=>assert.fail('Documents must not enter setup')),/protected/);
-  assert.deepEqual(calls.map(row=>row[0]),['editorlm.selectProjectFolder']);
+  assert.deepEqual(calls.map(row=>row[0]),['dialog']);
  }finally{await f.remove();}
 });
 

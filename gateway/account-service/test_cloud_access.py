@@ -4,6 +4,10 @@ import copy
 import json
 from types import SimpleNamespace
 import unittest
+import time
+from test_auth import MemoryStore
+from cloud_onboarding import approve, has_approval
+from secret_records import record_id
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI
@@ -33,7 +37,9 @@ class CloudAccessTests(unittest.TestCase):
         self.details = {"client": {"id": CLIENT}, "user": {"id": USER},
                         "redirect_uri": CONFIG.callback, "scope": "openid profile email"}
         self.redirect = CONFIG.callback + "?code=opaque-code&state=opaque-state"
-        sessions = SimpleNamespace(read=self.read_session, csrf_matches=lambda c, v: c.csrf == v)
+        sessions = SimpleNamespace(read=self.read_session, csrf_matches=lambda c, v: c.csrf == v, store=MemoryStore(time.time), clock=time.time)
+        self.sessions = sessions
+        approve(sessions, self.context, configuration, self.context.csrf, "yes", "yes")
         provider = SimpleNamespace(oauth_authorization_details=lambda *_: copy.deepcopy(self.details),
                                    oauth_authorization_decision=self.decision,
                                    verified_user=lambda _: {"id": self.context.user_id, "user_metadata": copy.deepcopy(self.metadata)},
@@ -77,6 +83,7 @@ class CloudAccessTests(unittest.TestCase):
         # Register a complete fixture with the same production route checks.
         sessions = SimpleNamespace(read=self.read_session, csrf_matches=lambda c, v: c.csrf == v,
                                    store=MemoryStore(time.time), clock=time.time)
+        approve(sessions, self.context, config, self.context.csrf, "yes", "yes")
         provider = SimpleNamespace(create_browser_session=lambda token: AuthSession("new-access", "new-refresh", 3600, USER))
         app = FastAPI(); app.add_middleware(SafeRequests, origin=ORIGIN)
         register_cloud_routes(app, sessions, provider, SimpleNamespace(billing=lambda _: {"overview": {"status": self.status}}), ORIGIN, page, config)
@@ -149,27 +156,17 @@ class CloudAccessTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cloud_configuration(dict(environment, EDITORLM_CLOUD_USER_EDITORS=json.dumps({USER: url})))
 
-    def test_entry_requires_account_choice_even_with_a_remembered_session(self):
+    def test_entry_continues_authenticated_account_without_an_extra_screen(self):
         response = self.client.get('/cloud')
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('owner@example.invalid', response.text)
-        self.assertIn('href="/cloud/workspaces"', response.text)
-        self.assertIn('href="/sign-in"', response.text)
-        self.assertNotIn('href="/cloud/new"', response.text)
-        self.assertNotIn(CONFIG.origin + '/workspaces', response.text)
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers['location'], '/cloud/workspaces')
         self.assertEqual(self.decisions, [])
-        self.assertEqual(self.saves, [])
-        self.context.email = '<script>@example.invalid'
-        self.assertNotIn('<script>', self.client.get('/cloud').text)
 
-    def test_guest_entry_offers_sign_in_but_workspace_routes_still_require_authentication(self):
+    def test_guest_entry_uses_unified_signin_and_workspace_stays_protected(self):
         self.signed_in = False
         response = self.client.get('/cloud')
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('Log in to EditorLM', response.text)
-        self.assertIn('href="/register"', response.text)
-        self.assertNotIn('owner@example.invalid', response.text)
-        self.assertNotIn('/cloud/new', response.text)
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers['location'], '/sign-in')
         for path in ['/cloud/workspaces', '/cloud/new', '/cloud/open', '/cloud/preferences']:
             self.assertEqual(self.client.get(path).status_code, 401)
 
@@ -228,6 +225,7 @@ class CloudAccessTests(unittest.TestCase):
         return self.client.post("/oauth/consent", data=fields, headers={"Origin": ORIGIN})
 
     def test_explicit_consent_issues_only_provider_redirect_and_no_credentials_in_html(self):
+        self.sessions.store.records.clear()
         response = self.get()
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("private-token", response.text)
@@ -246,6 +244,7 @@ class CloudAccessTests(unittest.TestCase):
         self.assertEqual(self.decisions, [])
 
     def test_current_account_status_and_oidc_identity_checked_on_every_request(self):
+        self.sessions.store.records.clear()
         self.assertEqual(self.get().status_code, 200)
         self.status = "suspended"
         self.assertEqual(self.post().status_code, 403)
@@ -299,6 +298,32 @@ class CloudAccessTests(unittest.TestCase):
         self.decisions.clear()
         self.assertEqual(self.post(authorization_id="../../token").status_code, 503)
         self.assertEqual(self.decisions, [])
+
+    def test_combined_approval_skips_only_matching_cloud_consent(self):
+        self.assertEqual(self.navigation_target(self.get()), self.redirect)
+        self.assertEqual(self.decisions, [("private-token", AUTHORIZATION, "approve")])
+        self.decisions.clear()
+        key = ('website_trial', record_id('cloud-onboarding:' + USER))
+        expiry, approval = self.sessions.store.records[key]
+        approval['client_id'] = OTHER
+        self.sessions.store.records[key] = (expiry, approval)
+        self.assertIn('action="/oauth/consent"', self.get().text)
+        self.assertEqual(self.decisions, [])
+
+    def test_usage_approval_requires_csrf_origin_and_both_explicit_choices(self):
+        self.sessions.store.records.clear()
+        response = self.client.get('/cloud/workspaces')
+        self.assertIn('name="tools_consent"', response.text)
+        fields = {'csrf': self.context.csrf, 'tools_consent':'yes', 'costs_consent':'yes'}
+        for changes in [{'csrf':'wrong'}, {'tools_consent':'no'}, {'costs_consent':'no'}]:
+            response = self.client.post('/cloud/activate', data={**fields,**changes}, headers={'Origin':ORIGIN})
+            self.assertEqual(response.status_code,403)
+            self.assertFalse(has_approval(self.sessions,self.context,CONFIG))
+        self.assertEqual(self.client.post('/cloud/activate',data=fields,headers={'Origin':'https://evil.invalid'}).status_code,403)
+        self.assertEqual(self.client.post('/cloud/activate',data=fields,headers={'Origin':ORIGIN}).status_code,303)
+        self.assertTrue(has_approval(self.sessions,self.context,CONFIG))
+        self.context.user_id=OTHER
+        self.assertFalse(has_approval(self.sessions,self.context,CONFIG))
 
     def test_disabled_feature_registers_no_routes_and_config_caps_pilot_at_twenty(self):
         self.assertIsNone(cloud_configuration({}))

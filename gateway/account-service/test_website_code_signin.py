@@ -223,14 +223,14 @@ class CodeSignInTests(unittest.TestCase):
         self.assertEqual(self.code().status_code, 410)
         self.assertEqual(len(self.provider.code_checks), 1)
 
-    def test_login_and_registration_have_clear_separate_entries(self):
+    def test_login_and_registration_share_one_entry(self):
         page = self.form()
         self.assertIn("Log in to EditorLM", page.text)
-        self.assertIn('href="/register"', page.text)
+        self.assertNotIn('href="/register"', page.text)
         self.assertEqual(self.client.get('/register').status_code, 303)
         page = self.client.get('/auth/website')
-        self.assertIn("Register with EditorLM", page.text)
-        self.assertIn("Already registered? Log in", page.text)
+        self.assertIn("Log in to EditorLM", page.text)
+        self.assertNotIn("Already registered? Log in", page.text)
         self.assertEqual(self.provider.sent, [])
 
     def test_entered_email_replaces_a_different_valid_remembered_account(self):
@@ -280,8 +280,8 @@ class CodeSignInTests(unittest.TestCase):
         self.assertIn('aria-describedby="signin-feedback" aria-invalid="true"', page.text)
         self.assertIn("The code is incorrect or expired", page.text)
         self.assertIn("this email address is not registered", page.text)
-        self.assertIn("If you do not have an account yet, register first", page.text)
-        self.assertIn('href="/register"', page.text)
+        self.assertIn("Request a new code to sign in or register", page.text)
+        self.assertNotIn('href="/register"', page.text)
         self.assertNotIn("99999999", page.text)
         resent = self.client.get("/auth/website?notice=resent")
         self.assertIn('role="status"', resent.text)

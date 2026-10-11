@@ -26,12 +26,12 @@ test("cloud session goes only to the fixed HTTPS endpoint and validates workspac
   assert.equal(await redeemCloudAccount(binding, async () => new Response(null, { status: 202 })), undefined);
 });
 
-async function fixture(reply: () => Promise<unknown>, current?: string, options: { uiKind?: number; bound?: boolean; missingLockOnce?: boolean } = {}) {
+async function fixture(reply: () => Promise<unknown>, current?: string, options: { uiKind?: number; bound?: boolean; missingLockOnce?: boolean; consent?: boolean } = {}) {
   const filename = join(__dirname, "../src/gateway/accountService.js");
   const realRequire = createRequire(filename), exports: Record<string, any> = {};
   const secrets = new Map<string, string>();
   if (current) secrets.set("editorlm.accountSession", current);
-  let locks = 0, refreshes = 0;
+  let locks = 0, refreshes = 0, approvals = 0;
   let redeemed = 0, change: ((e: { key: string }) => void) | undefined;
   runInNewContext(await readFile(filename, "utf8"), { exports, Error, Date, URL, setTimeout,
     require: (name: string) => name === "vscode" ? {
@@ -43,7 +43,7 @@ async function fixture(reply: () => Promise<unknown>, current?: string, options:
         readCloudAccountBinding: async () => options.bound === false ? undefined : binding,
         redeemCloudAccount: async () => { redeemed++; return reply(); },
       } : name === "node:fs/promises" ? { mkdir: async () => {} }
-      : name === "../core/usageConsent.js" ? { editorLmApplicationDataRoot: () => "unused-fixture" }
+      : name === "../core/usageConsent.js" ? { editorLmApplicationDataRoot: () => "unused-fixture", hasUsageConsent: async () => Boolean(options.consent), acceptUsageConsent: async () => { approvals++; } }
       : name === "../shared/ownedFileLock.js" ? { acquireOwnedFileLock: async (file: string) => {
         locks++;
         if (options.missingLockOnce && locks === 1)
@@ -62,8 +62,20 @@ async function fixture(reply: () => Promise<unknown>, current?: string, options:
     delete: async (key: string) => { secrets.delete(key); change?.({ key }); },
     onDidChange: (fn: typeof change) => { change = fn; return { dispose() {} }; },
   });
-  return { service, secrets, get redeemed() { return redeemed; }, get locks() { return locks; }, get refreshes() { return refreshes; } };
+  return { service, secrets, get redeemed() { return redeemed; }, get locks() { return locks; }, get refreshes() { return refreshes; }, get approvals() { return approvals; } };
 }
+
+test("cloud usage approval is adopted only from an explicit complete receipt and preserves existing host consent", async () => {
+  const receipt = {schemaVersion: 3, localToolsAccepted: true, editorLmTokenCostsAccepted: true};
+  for (const usageConsent of [undefined, {}, {...receipt, schemaVersion: 2}, {...receipt, localToolsAccepted: false}, {...receipt, editorLmTokenCostsAccepted: false}, receipt]) {
+    const f = await fixture(async () => ({...session, usageConsent}));
+    await f.service.connectCloudAccount();
+    assert.equal(f.approvals, usageConsent === receipt ? 1 : 0);
+    f.service.dispose();
+  }
+  const existing = await fixture(async () => ({...session, usageConsent: receipt}), undefined, {consent: true});
+  await existing.service.connectCloudAccount();assert.equal(existing.approvals, 0);existing.service.dispose();
+});
 
 test("automatic connection stores one independently rotating session without browser prompts", async () => {
   const f = await fixture(async () => session);
