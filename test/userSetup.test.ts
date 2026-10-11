@@ -32,7 +32,7 @@ test("unchanged approved settings can be reused, while new choices and versions 
   assert.equal(saved.approval, undefined);
 });
 test("returning users can open a folder directly and still change saved settings", () => {
-  for (const workspaceOpen of [false, true]) {
+  for (const workspaceOpen of [false]) {
     const html = getWelcomeHtml({ workspaceOpen, workspaceTrusted: true, initialized: false, accountState: "active", savedSetup: true });
     assert.match(html, /data-command="guide-open-folder">Open a folder/);
     assert.match(html, /data-command="open-setup">Change settings/);
@@ -40,6 +40,19 @@ test("returning users can open a folder directly and still change saved settings
   }
   const html = getWelcomeHtml({ workspaceOpen: true, initialized: false, accountState: "active" });
   assert.match(html, /Open another folder/);
+});
+test("saved choices cannot hide unfinished setup or folder trust behind a ready screen", () => {
+  for (const workspaceTrusted of [true, false]) for (const incompleteSetup of [true, false]) {
+    const html = getWelcomeHtml({ workspaceOpen: true, workspaceTrusted, incompleteSetup,
+      initialized: false, accountState: "active", savedSetup: true });
+    assert.doesNotMatch(html, /Ready to work|>Change settings</);
+    assert.match(html, /data-command="open-setup"/);
+    if (!workspaceTrusted) assert.match(html, /disabled aria-describedby="trust-heading"/);
+    else assert.match(html, incompleteSetup ? /Complete setup/ : /this folder has not been initialized/);
+  }
+  const initialized = getWelcomeHtml({ workspaceOpen: true, initialized: true, savedSetup: true, accountState: "active" });
+  assert.match(initialized, /Ask the agent how to continue/);
+  assert.doesNotMatch(initialized, /Set up this folder|Your settings are saved/);
 });
 test("cloud folder opening preserves the user's current profile and saved defaults", () => {
   assert.deepEqual(getEditorLmOpenFolderCommand("folder", true).options, { forceReuseWindow: true });

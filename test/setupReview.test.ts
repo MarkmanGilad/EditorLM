@@ -5,6 +5,37 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import test from "node:test";
 import { createPendingCapabilitySetup } from "../src/capabilities/setupDraft.js";
+import * as userSetup from "../src/capabilities/userSetup.js";
+
+test("native folder opening restores unapproved choices for review only in a new account-matching project", async () => {
+  const source = await readFile(resolve("out/src/integrations/capabilityIntegration.js"), "utf8");
+  const start = source.indexOf("async function hasPendingCapabilitySetup(");
+  const end = source.indexOf("async function consumeExistingProjectHandoff(", start);
+  const project = resolve(".test-runtime/native-open-project");
+  for (const scenario of ["new", "existing", "partial", "other-account", "multiple", "outside-root"]) {
+    const values = new Map<string, unknown>();
+    values.set(userSetup.userSetupKey("account-1"), userSetup.createUserSetup({ accountSubject: scenario === "other-account" ? "account-2" : "account-1",
+      locale: "he", ids: ["editorlm.core", "provider.codex"], hosts: ["codex"], conversation: "Hebrew", artifact: "French" }));
+    const folder = { uri: { scheme: "file", fsPath: project } };
+    const resume = runInNewContext(source.slice(start, end) + ";hasPendingCapabilitySetup", {
+      vscode: { workspace: { workspaceFolders: scenario === "multiple" ? [folder, folder] : [folder] } },
+      process, pendingSetupKey: "pending", node_os_1: { homedir: () => resolve(".test-runtime") },
+      accountIdentity_js_1: { accessTokenSubject: () => "account-1" }, userSetup_js_1: userSetup,
+      setupDraft_js_1: { readPendingCapabilitySetup: () => undefined, createPendingCapabilitySetup },
+      setupFolder_js_1: { cloudDocumentsRoot: () => resolve(".test-runtime"), prepareSetupFolder: async () => {
+        if (scenario === "outside-root") throw Error("project_folder_invalid");
+      } },
+      setupDefaults_js_1: { readCapabilitySetupDefaults: async () => ({ firstRun: scenario !== "existing", incompleteSetup: scenario === "partial" }) },
+    });
+    const run = () => resume({ globalState: { get: (key: string) => values.get(key), update: async (key: string, value: unknown) => { values.set(key, value); } } },
+      { state: async () => "active", getActiveAccessToken: async () => "fixture" });
+    if (scenario === "outside-root") await assert.rejects(run, /project_folder_invalid/);
+    else assert.equal(await run(), scenario === "new", scenario);
+    const pending = values.get("pending") as ReturnType<typeof createPendingCapabilitySetup> | undefined;
+    assert.equal(Boolean(pending), scenario === "new");
+    if (pending) { assert.equal(pending.targetProject, project); assert.equal(pending.conversation, "Hebrew"); assert.equal("approval" in pending, false); }
+  }
+});
 
 async function harness(options: { previous?: boolean; expired?: boolean; firstRun?: boolean; missing?: boolean; preProject?: boolean; existingTarget?: boolean } = {}) {
   const file = resolve("out/src/integrations/capabilityIntegration.js");

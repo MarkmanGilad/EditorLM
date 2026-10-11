@@ -115,7 +115,7 @@ Owner deployment decision (2026-10-09): billing implementation targets the new A
 - [09 נוהל תמיכה ועצירת הרשמה לניסיון](Billing/09_Trial_Operator_Runbook_HE.md)
 - [10 — מחוון משתמשים למנהל המערכת](Billing/10_Admin_User_Dashboard_HE.md)
 - [11 — מימוש גבייה לצד רישיונות חינם](Billing/11_Paid_Billing_Implementation_HE.md): המימוש והפריסה מיועדים ל־Azure החדש בלבד. השרת הישן נשאר פעיל עד קבלה משולבת ואישור מעבר נפרד; CI ושירותים משותפים חייבים להיות מבודדים לפני פריסת הגבייה.
-- [12 — ניהול משתמשים, זכאות ומשאבי ענן](Billing/12_Cloud_User_Administration_and_Resource_Lifecycle_HE.md)
+- [12 — ניהול משתמשים, זכאות ומשאבי ענן](Billing/12_Cloud_User_Administration_and_Resource_Lifecycle_HE.md) — כולל חוזה איפוס שני חשבונות הבדיקה, הרשמות קודמות וזכאות ניסיון.
 - [13 — תפעול ושימור נתונים](Billing/13_Operations_and_Retention.md)
 
 ### Containers

@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sqlite3
 import sys
 import time
 
@@ -18,6 +19,62 @@ EMAILS = {'markman.gilad@gmail.com', 'markman@mt-law.co.il'}
 ROOT = Path('/srv/editorlm/control-workspaces')
 PROOFS = Path('/root/editorlm-local-reset-bindings')
 UNIT = 'editorlm-workspace-control'
+OCR_CONFIG = Path('/etc/editorlm-ocr-trial/config.json')
+OCR_STATE = Path('/srv/editorlm/ocr-trial')
+
+
+def ocr_account_data(ids, delete=False):
+    """Remove only reviewed, settled OCR identities; never contact the provider."""
+    for account in ids: checked_uuid(account)
+    slots = ','.join('?' for _ in ids)
+    if not OCR_CONFIG.exists():
+        check(not OCR_STATE.exists(), 'ocr_configuration_missing_review_required')
+        return
+    config = read(OCR_CONFIG)
+    check(Path(config['stateDirectory']).resolve() == OCR_STATE.resolve()
+          and not OCR_STATE.is_symlink(), 'ocr_state_path_invalid')
+    remaining_accounts = [account for account in config['accounts'] if account not in ids]
+    check(remaining_accounts, 'ocr_last_account_requires_operator_shutdown')
+    databases = [('jobs.sqlite', [('jobs', "state not in ('acknowledged','delivered','failed')")]),
+                 ('trial.sqlite', [('trial_pages', "state not in ('completed','released')"), ('trial_consent', None)])]
+    # Preflight both databases before any write. Recheck under each write lock.
+    for mutate in ([False, True] if delete else [False]):
+        for filename, tables in databases:
+            path = OCR_STATE / filename
+            if not path.exists():
+                continue
+            check(not path.is_symlink(), 'ocr_state_path_invalid')
+            db = sqlite3.connect('file:' + str(path) + ('?mode=rw' if mutate else '?mode=ro'), uri=True, timeout=10)
+            try:
+                db.execute('BEGIN IMMEDIATE' if mutate else 'BEGIN')
+                for table, unsettled in tables:
+                    if unsettled:
+                        check(not db.execute(f'SELECT 1 FROM {table} WHERE owner IN ({slots}) AND ({unsettled}) LIMIT 1',ids).fetchone(),
+                              'ocr_work_unsettled_no_reset')
+                if mutate:
+                    for table, _ in tables:
+                        db.execute(f'DELETE FROM {table} WHERE owner IN ({slots})',ids)
+                        check(not db.execute(f'SELECT 1 FROM {table} WHERE owner IN ({slots}) LIMIT 1',ids).fetchone(),
+                              'ocr_cleanup_not_verified')
+                db.commit()
+            finally: db.close()
+    if delete:
+        limits = {key:value for key,value in config.get('accountPageLimits', {}).items() if key not in ids}
+        changed = remaining_accounts != config['accounts'] or limits != config.get('accountPageLimits', {})
+        if changed:
+            check(read(OCR_CONFIG) == config, 'ocr_configuration_changed_retry_review')
+            info = OCR_CONFIG.stat(); config['accounts'] = remaining_accounts
+            if 'accountPageLimits' in config: config['accountPageLimits'] = limits
+            temp = OCR_CONFIG.with_suffix('.reset-new')
+            with temp.open('x') as stream:
+                os.fchmod(stream.fileno(), info.st_mode & 0o777)
+                os.fchown(stream.fileno(), info.st_uid, info.st_gid)
+                json.dump(config,stream); stream.flush(); os.fsync(stream.fileno())
+            os.replace(temp,OCR_CONFIG)
+        # Retry the reload after an uncertain response even if config was saved.
+        if subprocess.run(['systemctl','is-active','--quiet','editorlm-ocr-trial'],capture_output=True).returncode == 0:
+            check(subprocess.run(['systemctl','kill','--kill-who=main','--signal=HUP','editorlm-ocr-trial'],capture_output=True).returncode == 0,
+                  'ocr_configuration_reload_pending')
 
 
 def check(value, message):
@@ -136,11 +193,45 @@ def metadata(uid, email):
     return result
 
 
-def run(operation, uid, email):
+def verified_history(ids, email, *, allow_forgotten=False):
+    for account in ids:
+        checked_uuid(account)
+        check(not (ROOT / (account + '.json')).exists(), 'historical_workspace_still_bound')
+        path = PROOFS / (account + '.json')
+        if allow_forgotten and not path.exists():
+            continue
+        proof = read(path)
+        check(proof['account'] == account and proof['email'] == email, 'historical_binding_identity_invalid')
+        check((proof['workspace'] is None or proof.get('workspaceAbsent'))
+              and (proof['coderUser'] is None or proof.get('userAbsent')), 'historical_cloud_cleanup_unverified')
+
+
+def run(operation, uid, email, previous=None):
     checked_uuid(uid); check(email in EMAILS, 'email_not_approved')
+    previous = previous or []
+    check(isinstance(previous, list) and len(previous) < 100 and len(set(previous)) == len(previous)
+          and uid not in previous, 'historical_identity_scope_invalid')
+    for account in previous: checked_uuid(account)
     check(os.getuid() == 0, 'private_control_operator_required')
     os.umask(0o077)
     PROOFS.mkdir(mode=0o700, exist_ok=True); check(not PROOFS.is_symlink(), 'private_path_invalid')
+    if operation == 'verify-history':
+        verified_history(previous, email)
+        ocr_account_data([uid, *previous])
+        return {'verified': True}
+    if operation == 'purge-history-data':
+        verified_history([uid, *previous], email)
+        ocr_account_data([uid, *previous], delete=True)
+        return {'purged': True}
+    if operation == 'forget-history':
+        check(active() and not (PROOFS / 'maintenance.json').exists(), 'controller_restore_required')
+        ids = [uid, *previous]
+        verified_history(ids, email, allow_forgotten=True)
+        for account in ids:
+            path = PROOFS / (account + '.json')
+            check(not path.is_symlink(), 'private_path_invalid')
+            path.unlink(missing_ok=True)
+        return {'forgotten': True}
     if operation == 'metadata':
         return metadata(uid, email)
     proof = read(PROOFS / (uid + '.json'))

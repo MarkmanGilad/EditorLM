@@ -22,7 +22,7 @@ def account():
 def receipt():
     plan = dict(account=UID, email=r.EMAIL, workspace=WID, coderUser=OWNER, template=WID,
                 resources=[dict(id='reviewed-resource', instance='reviewed-instance', kind='vm')],
-                balance=100, licenses=1, operator=ACTOR)
+                balance=100, licenses=1, operator=ACTOR, resetContract=r.RESET_CONTRACT, previousAccounts=[])
     return dict(plan=plan, action=WID, review=r.fingerprint(plan), state='reviewed')
 
 
@@ -47,8 +47,10 @@ class FakeBackend:
     def park(self, plan): self.calls.append('park-reviewed-test-vm')
     def require_delete_authority(self, plan): self.calls.append('authority-verified')
     def verify_coder(self, plan): self.calls.append('verify-coder')
+    def verify_history(self, previous): self.calls.append('verify-history')
+    def purge_history_data(self, previous): self.calls.append('purge-history-data')
     def inventory(self, uid):
-        return {key: value for key, value in self.plan.items() if key not in ('balance', 'licenses', 'operator')}
+        return {key: value for key, value in self.plan.items() if key not in ('balance', 'licenses', 'operator', 'resetContract', 'previousAccounts')}
     def sql(self, text):
         self.calls.append(text)
         if text == r.account_query(): return [self.row]
@@ -74,10 +76,10 @@ class GuardTests(unittest.TestCase):
         self.assertNotIn('lifecycle',row)
         for change in (dict(status='pending'),dict(bootstrapped=False),dict(lifecycle='starting')):
             self.assertFalse(r.stable_record({**row,**change},UID))
-    def test_second_approved_account_preserves_repeat_trial_protection(self):
+    def test_both_approved_test_accounts_reset_repeat_trial_protection(self):
         with patch.object(r, 'EMAIL', 'markman@mt-law.co.il'):
             sql = r.finalize_sql(UID, ACTOR)
-            self.assertNotIn('delete from editorlm_private.trial_redemptions', sql)
+            self.assertIn('delete from editorlm_private.trial_redemptions', sql)
             r.validate_account({**account(), 'email': 'markman@mt-law.co.il'})
         self.assertNotIn('gilad@markman.co.il', r.APPROVED_EMAILS)
 
@@ -116,6 +118,18 @@ class GuardTests(unittest.TestCase):
         self.assertIn("a.status='deleted' and a.auth_user_id is null", sql)
         self.assertIn('insert into public.editorlm_admin_audit', sql)
 
+    def test_final_purge_removes_account_history_and_checks_unknown_references(self):
+        sql = r.purge_account_sql(UID, ACTOR, [OWNER])
+        for table in ('public.editorlm_accounts', 'public.credit_ledger', 'public.embedding_requests',
+                      'public.editorlm_admin_audit', 'editorlm_private.trial_redemptions', 'editorlm_office.records'):
+            self.assertIn('delete from ' + table, sql)
+        self.assertIn('test_reset_account_reference_remains', sql)
+        self.assertIn('test_reset_cross_account_reference', sql)
+        self.assertNotIn('delete from auth.users', sql)
+        self.assertNotIn('disable trigger', sql.lower())
+        for previous in ([ACTOR], [UID], [OWNER, OWNER], ['invalid']):
+            with self.assertRaises(r.Refused): r.purge_account_sql(UID, ACTOR, previous)
+
     def test_fingerprint_changes_for_another_disk_or_account(self):
         original = receipt()['plan']
         for change in (dict(account=ACTOR), dict(resources=[]), dict(balance=99)):
@@ -137,6 +151,45 @@ class ResetTests(unittest.TestCase):
         self.assertLess(backend.calls.index('auth-DELETE'), backend.calls.index(r.finalize_sql(UID, ACTOR)))
         self.assertEqual(backend.calls[-1], 'start')
         self.assertLess(backend.calls.index(r.freeze_sql(UID, ACTOR)), backend.calls.index('park-reviewed-test-vm'))
+        self.assertLess(backend.calls.index('persist:cloud-cleaned'), backend.calls.index(r.purge_account_sql(UID, ACTOR)))
+
+    def test_old_partial_receipt_cannot_silently_authorize_broader_deletion(self):
+        backend, value = FakeBackend(), receipt()
+        del value['plan']['resetContract']
+        with self.assertRaisesRegex(r.Refused, 'full_reset_requires_new_preview'):
+            self.run_reset(backend, value)
+        self.assertEqual(backend.calls, [])
+
+    def test_lost_purge_response_retries_without_reclosing_missing_account(self):
+        backend, value = FakeBackend(), receipt()
+        value['state'] = 'cloud-cleaned'
+        backend.row = None
+        self.run_reset(backend, value)
+        self.assertEqual(value['state'], 'complete')
+        self.assertIn(r.purge_account_sql(UID, ACTOR), backend.calls)
+        self.assertNotIn('stop', backend.calls)
+        self.assertNotIn(r.freeze_sql(UID, ACTOR), backend.calls)
+
+    def test_purge_failure_keeps_checkpoint_and_restores_controller(self):
+        backend, value = FakeBackend(), receipt()
+        original_sql = backend.sql
+        def sql(text):
+            if text == r.purge_account_sql(UID, ACTOR):
+                raise r.Refused('purge_result_unknown')
+            return original_sql(text)
+        backend.sql = sql
+        with self.assertRaisesRegex(r.Refused, 'purge_result_unknown'):
+            self.run_reset(backend, value)
+        self.assertEqual(value['state'], 'cloud-cleaned')
+        self.assertTrue(backend.active)
+        self.assertEqual(backend.calls[-1], 'start')
+
+    def test_complete_receipt_does_not_repeat_purge_after_proofs_are_forgotten(self):
+        backend, value = FakeBackend(), receipt()
+        value['state'] = 'complete'
+        backend.purge_history_data = Mock(side_effect=AssertionError('Proofs already removed'))
+        self.run_reset(backend, value)
+        self.assertEqual(backend.calls, ['is-active'])
 
     def test_account_without_environment_does_not_call_coder_delete(self):
         backend, value = FakeBackend(), receipt()

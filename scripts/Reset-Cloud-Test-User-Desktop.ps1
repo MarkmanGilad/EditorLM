@@ -62,6 +62,7 @@ Write-Host '--- Review ---' -ForegroundColor Cyan
 Write-Host "Account ID : $accountId"
 Write-Host "Review     : $review"
 Write-Host "Balance    : $($plan.balance) tokens; licenses: $($plan.licenses)"
+Write-Host "Prior closed registrations to purge: $($plan.previousAccounts -join ', ')"
 if ($null -eq $plan.workspace) {
     Write-Host 'Environment: none bound. Only the account, license and trial eligibility will be reset.'
 } else {
@@ -74,8 +75,8 @@ if ($null -eq $plan.workspace) {
     }
 }
 Write-Host ''
-Write-Host 'Step 2 permanently deletes this account, its license and its cloud machine with both disks.' -ForegroundColor Yellow
-Write-Host 'The control service pauses briefly; other running environments are not stopped.'
+Write-Host 'Step 2 permanently deletes application account history, trial eligibility and the cloud machine with both disks.' -ForegroundColor Yellow
+Write-Host 'The control service pauses briefly; OCR configuration may reload. Other running environments are not stopped.'
 Write-Host ''
 
 $typedEmail = Read-Host 'Type the account email exactly to continue, or press Enter to cancel'
@@ -95,7 +96,8 @@ try {
     & $tool -Email $Email -Apply -AccountId $accountId -Review $review -ConfirmDataDeletion -ConfirmControllerMaintenance
 } catch {
     Write-Host ''
-    Write-Host 'Reset did not complete. Do not delete the receipt; rerun this launcher to resume with the same identifiers.' -ForegroundColor Yellow
+    Write-Host 'Reset did not complete. Keep the receipt and resume with the main launcher and these exact arguments:' -ForegroundColor Yellow
+    Write-Host ".\Reset-Cloud-Test-User.ps1 -Email $Email -Apply -AccountId $accountId -Review $review -ConfirmDataDeletion -ConfirmControllerMaintenance"
     Pause-Exit 1
 }
 Write-Host ''

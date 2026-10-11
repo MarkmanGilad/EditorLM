@@ -141,7 +141,9 @@ export async function hasPendingCapabilitySetup(context: vscode.ExtensionContext
   const project = vscode.workspace.workspaceFolders?.[0]?.uri;
   const root = cloudDocumentsRoot(process.platform, true, homedir());
   const saved = readUserSetup(context.globalState.get(userSetupKey(subject)), subject);
-  if (!saved?.approval || !root || project?.scheme !== "file") return false;
+  // Opening through native VS Code can bypass the folder-selection handoff.
+  // Restore choices for review; installation still requires its own approval.
+  if (!saved || !root || project?.scheme !== "file" || vscode.workspace.workspaceFolders?.length !== 1) return false;
   await prepareSetupFolder(project.fsPath, [], homedir(), true, root);
   const model = await readCapabilitySetupDefaults(project.fsPath, subject);
   if (!model.firstRun || model.incompleteSetup) return false;
