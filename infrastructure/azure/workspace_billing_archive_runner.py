@@ -111,6 +111,10 @@ class ArchiveRunner:
         record=self._fence(user,journal)
         record.update(operation=None,lifecycle='archived',status='pending',bootstrapped=False,vmName=None,computeReserved=False)
         record.pop('billingAdmission',None)
+        # Only verified archive completion ends this boot's release assignment.
+        # The next build pins the current signed channel before provisioning;
+        # retained releaseTrust still rejects replay and conflicting sequences.
+        record.pop('billingRelease',None)
         self.c._write_record(record)
         return {'action':'archived'}
 

@@ -50,6 +50,9 @@ class BillingRelease:
     def select(self, user):
         with self.c.lock:
             record = self._record(user)
+            require(record.get('lifecycle') != 'archiving'
+                    and (record.get('operation') or {}).get('kind') != 'billing-archive',
+                    'release_assignment_pending')
             assignment = record.get('billingRelease')
         pointer = assignment['pointer'] if assignment is not None else parse(self.storage.read('channels/sandbox.json'))
         selected = self._checked(pointer, record.get('releaseTrust'))
@@ -58,12 +61,14 @@ class BillingRelease:
                     'release_assignment_mismatch')
         with self.c.lock:
             current = self._record(user)
-            require(current.get('email') == record.get('email') and current.get('releaseTrust') == record.get('releaseTrust'),
+            require(all(current.get(key) == record.get(key) for key in
+                        ('email', 'releaseTrust', 'generation', 'lifecycle', 'operation', 'billingCompute', 'billingArchive')),
                     'release_assignment_changed')
             persisted = current.get('billingRelease')
             candidate = {'schemaVersion': 1, 'pointer': pointer, 'trust': selected['trust']}
-            # Selection is immutable until an explicit release-update workflow
-            # replaces it. A channel promotion cannot alter an interrupted boot.
+            # Selection is immutable for the current boot, including retries
+            # and ordinary wake. Verified archival or an explicit update owns
+            # its replacement; a promotion cannot alter an interrupted boot.
             if persisted is None:
                 current['billingRelease'] = deepcopy(candidate)
                 self.c._write_record(current)

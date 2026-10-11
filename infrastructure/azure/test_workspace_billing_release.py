@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 import test_workspace_billing_install as installation
+import test_workspace_billing_archive_runner as archiving
 from test_workspace_billing import USER, WORKSPACE
 from test_workspace_billing_provisioning import EMAIL
 from test_workspace_registration import OWNER
@@ -141,6 +142,102 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(self.s.provisioner, 'launch') as launch:
             with self.assertRaisesRegex(ReleaseError, 'credit_core_release_required'): entry.advance(USER, EMAIL, OWNER)
         launch.assert_not_called(); self.storage.read_link.assert_not_called()
+
+
+    def archived_release_fixture(self):
+        selected = self.broker.select(USER)
+        archive = archiving.ArchiveRunnerTests(); archive.setUp()
+        self.addCleanup(archive.doCleanups)
+        record = archive.c.read(USER)
+        record.update(billingEntry=True, billingRelease=deepcopy(self.store.read(USER)['billingRelease']),
+                      releaseTrust=deepcopy(selected['trust']))
+        archive.c._write_record(record)
+        broker = BillingRelease(archive.c, self.s.release_configuration, storage=self.storage, clock=lambda: self.now)
+        return archive, broker, selected
+
+    def promote(self, sequence=None):
+        manifest = deepcopy(self.s.f.manifest)
+        manifest['sequence'] = sequence if sequence is not None else manifest['sequence'] + 1
+        manifest['releaseId'] += '-next'
+        self.pointer['highestSequence'] = manifest['sequence']
+        self.publish_raw(self.s.f.sign(manifest))
+        return manifest
+
+    def test_completed_archive_reselects_signed_channel_without_resetting_trust(self):
+        archive, broker, selected = self.archived_release_fixture()
+        before = archive.c.read(USER)
+        promoted = self.promote()
+        # An ordinary retained-VM wake still uses the pinned assignment.
+        self.assertEqual(broker.select(USER), selected)
+        archive.step()
+        self.assertEqual(archive.c.read(USER)['billingRelease'], before['billingRelease'])
+        with self.assertRaisesRegex(ReleaseError, 'assignment_pending'): broker.select(USER)
+        archive.complete()
+        archived = archive.c.read(USER)
+        self.assertNotIn('billingRelease', archived)
+        for key in ('releaseTrust', 'diskId', 'diskUniqueId', 'filesystemUuid', 'workspaceId', 'generation'):
+            self.assertEqual(archived.get(key), before.get(key))
+        archive.c.save(before)
+        self.assertEqual(archive.c.read(USER), archived)
+        next_release = broker.select(USER)
+        self.assertEqual(next_release['checked'], promoted)
+        self.assertEqual(archive.c.read(USER)['releaseTrust'], selected['trust'])
+        self.assertEqual(archive.c.read(USER)['billingRelease']['trust'], next_release['trust'])
+        # Replaying a completed archive must not clear the next build's pin.
+        pinned = archive.c.read(USER)
+        archive.complete()
+        self.assertEqual(archive.c.read(USER), pinned)
+        # A second promotion or controller restart cannot alter this new boot.
+        self.i.objects['/releases/channels/sandbox.json'] = b'{}'
+        restarted = BillingRelease(archive.c, self.s.release_configuration, storage=self.storage, clock=lambda: self.now)
+        self.assertEqual(restarted.select(USER), next_release)
+        self.storage.read_link.assert_not_called()
+
+    def test_archive_during_signature_fetch_cannot_restore_the_retired_assignment(self):
+        archive, broker, _ = self.archived_release_fixture()
+        read = self.storage.read.side_effect
+        def completing(name):
+            if name.startswith('manifests/'):
+                self.storage.read.side_effect = read
+                archive.complete()
+            return read(name)
+        self.storage.read.side_effect = completing
+        with self.assertRaisesRegex(ReleaseError, 'assignment_changed'): broker.select(USER)
+        self.assertEqual(archive.c.read(USER)['lifecycle'], 'archived')
+        self.assertNotIn('billingRelease', archive.c.read(USER))
+
+    def test_archive_failure_keeps_assignment_until_final_durable_write(self):
+        archive, broker, selected = self.archived_release_fixture()
+        before = archive.c.read(USER)
+        write = archive.c._write_record
+        def fail_finish(record):
+            if record.get('lifecycle') == 'archived': raise OSError('synthetic archive completion failure')
+            write(record)
+        with patch.object(archive.c, '_write_record', side_effect=fail_finish):
+            with self.assertRaises(OSError): archive.complete()
+        record = archive.c.read(USER)
+        self.assertEqual(record['billingRelease'], before['billingRelease'])
+        self.assertEqual(record['releaseTrust'], selected['trust'])
+        with self.assertRaisesRegex(ReleaseError, 'assignment_pending'): broker.select(USER)
+        archive.complete()
+        self.assertNotIn('billingRelease', archive.c.read(USER))
+
+    def test_archived_rebuild_rejects_replay_and_same_sequence_substitution(self):
+        original_pointer = deepcopy(self.pointer)
+        self.promote()
+        archive, broker, selected = self.archived_release_fixture()
+        archive.complete()
+        self.i.objects['/releases/channels/sandbox.json'] = json.dumps(original_pointer).encode()
+        with self.assertRaisesRegex(ReleaseError, 'release_replay'): broker.select(USER)
+        self.assertNotIn('billingRelease', archive.c.read(USER))
+        conflicting = deepcopy(self.s.f.manifest)
+        conflicting['sequence'] = selected['trust']['highestSequence']
+        conflicting['releaseId'] += '-conflicting'
+        self.publish_raw(self.s.f.sign(conflicting))
+        with self.assertRaisesRegex(ReleaseError, 'sequence_conflict'): broker.select(USER)
+        self.assertEqual(archive.c.read(USER)['releaseTrust'], selected['trust'])
+        self.assertNotIn('billingRelease', archive.c.read(USER))
+        self.storage.read_link.assert_not_called()
 
 
 class StorageTests(unittest.TestCase):
