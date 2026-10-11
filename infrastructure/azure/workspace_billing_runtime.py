@@ -37,21 +37,23 @@ def checked_configuration(value):
     required = {'deploymentTarget', 'accountDeployment', 'publishableKey', 'skillsOrigin', 'billingControllerId',
                 'billingMachineSizes', 'templateId', 'imageVersionId', 'sshPublicKey', 'overlayHash', 'assets',
                 'idleEnabled', 'releaseBroker', 'activeLimit'}
-    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers'})
+    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers'})
     result = deepcopy(value)
     if 'allowedEmails' in result:
         emails = result['allowedEmails']
         require(isinstance(emails, list) and 1 <= len(emails) <= 50
                 and all(isinstance(email, str) and re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+', email) for email in emails)
                 and len({email.casefold() for email in emails}) == len(emails))
-    if 'updateTestUsers' in result:
-        users = result['updateTestUsers']
-        require(isinstance(users, list) and len(users) <= 50
+    for field,limit in (('updateTestUsers',50),('updateActivationTestUsers',5)):
+        if field not in result:continue
+        users = result[field]
+        require(isinstance(users, list) and len(users) <= limit
                 and all(isinstance(user, str) for user in users) and len(users) == len(set(users)))
         try:
             for user in users: identifier(user)
         except BillingStateError:
             raise ValueError('workspace_billing_configuration_invalid') from None
+    require(set(result.get('updateActivationTestUsers',[])) <= set(result.get('updateTestUsers',[])))
     identity_target(result); bootstrap_manifest(result); machine_sizes(result)
     identifier(result['billingControllerId']); identifier(result['templateId'])
     selected = target(result)

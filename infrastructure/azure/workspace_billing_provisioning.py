@@ -53,12 +53,12 @@ class BillingProvisioner:
             self._record(user, email)
         return BillingBootstrap(self.c, self.power).advance(user, agent_token)
 
-    def verify_software(self, user, email, agent_token, configuration, manifest, keyring):
+    def verify_software(self, user, email, agent_token, configuration, manifest, keyring, *, prepared=False):
         """Private continuation with operator-selected signed release metadata."""
         from workspace_billing_software import BillingSoftware
         with self.c.lock:
             self._record(user, email)
-        return BillingSoftware(self.c, self.power, configuration).verify(user, agent_token, manifest, keyring)
+        return BillingSoftware(self.c, self.power, configuration).verify(user, agent_token, manifest, keyring, prepared=prepared)
 
     def install_software(self, user, email, agent_token, configuration, manifest, keyring, delivery, *, prepared=False):
         """Private worker: install assigned bytes, then independently inspect."""

@@ -115,6 +115,13 @@ class ArchiveRunner:
         # The next build pins the current signed channel before provisioning;
         # retained releaseTrust still rejects replay and conflicting sequences.
         record.pop('billingRelease',None)
+        # A discarded OS cannot resume a software transaction or admit a
+        # restored inventory from that machine. Retain its receipts as history.
+        for field,history in (('billingPreparedUpdate','billingPreparedUpdateHistory'),
+                              ('billingRecovery','billingRecoveryHistory')):
+            if field in record:
+                entries=record.setdefault(history,[]);require(isinstance(entries,list))
+                entries.append(deepcopy(record.pop(field)))
         self.c._write_record(record)
         return {'action':'archived'}
 

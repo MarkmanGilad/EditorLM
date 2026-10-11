@@ -15,7 +15,7 @@ from workspace_release_broker import ReleaseBroker
 from workspace_updates import Updates
 
 BOUND = ('userId','email','workspaceId','generation','billingCompute','billingBootstrap',
-         'billingSoftware','billingActivation','billingRecovery','releaseTrust','diskId','diskUniqueId',
+         'billingSoftware','billingActivation','billingRecovery','billingPreparedUpdate','releaseTrust','diskId','diskUniqueId',
          'filesystemUuid','diskContract','bootstrapped','lifecycle','operation')
 
 
@@ -25,7 +25,8 @@ def binding(record):
 
 
 def eligible(control, record):
-    if not Rebuild(control).eligible(record) or record.get('billingEntry') is not True:
+    if (not Rebuild(control).eligible(record) or record.get('billingEntry') is not True
+            or (record.get('billingPreparedUpdate') or {}).get('phase') in ('installing','recovering','installed','recovered')):
         return False
     software=record.get('billingSoftware') or {}; installed=software.get('binding')
     trust=record.get('releaseTrust')

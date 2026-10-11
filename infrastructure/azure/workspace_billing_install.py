@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import socket
+import shutil
+from uuid import UUID
 import subprocess
 import tempfile
 import time
@@ -15,7 +17,7 @@ import time
 from cloud_release_contract import PROFILES, require, verify_release
 from cloud_release_download import cached_release, download_release
 from cloud_release_generation import install_generation, recover_generation
-from cloud_release_installer import fingerprints, idle, locked, plain
+from cloud_release_installer import archive_files, fingerprints, idle, locked, plain, software_space
 from cloud_release_inspection import inspect_identity, inspect_installation, stopped_services
 
 PERMIT = '/run/editorlm-admission/permit'
@@ -105,6 +107,85 @@ def install_stopped_release(delivery, configuration, expected, *, root, home, st
         evidence = inspect_installation(expected, root=root, home=home, state=state)
         require(fingerprints(home) == before, 'protected_settings_changed')
         return dict(evidence, releaseId=result['releaseId'], activationState='stopped')
+
+
+def wake_identity():
+    value = Path('/proc/sys/kernel/random/boot_id').read_text(encoding='ascii').strip()
+    require(str(UUID(value)) == value, 'update_boot_invalid')
+    return value
+
+
+def preflight_prepared_release(pointer, configuration, expected, previous, previous_boot, *,
+                               root, home, state, runtime, activity, identity, boot, free_space=shutil.disk_usage):
+    """Read-only release and normal-wake evidence before controller assignment."""
+    root, home, state, runtime = (plain(Path(p)).resolve() for p in (root, home, state, runtime))
+    require(not runtime.is_relative_to(root) and not runtime.is_relative_to(home)
+            and not runtime.is_relative_to(state), 'bootstrap_runtime_scope_invalid')
+    require(str(UUID(previous_boot)) == previous_boot, 'update_boot_invalid')
+    require(all(expected.get(k) == previous.get(k) for k in ('generation','vmId','diskBinding')),
+            'update_binding_changed')
+    with locked(runtime):
+        idle(activity); identity(expected)
+        current_boot = boot()
+        require(str(UUID(current_boot)) == current_boot and current_boot != previous_boot, 'update_requires_normal_wake')
+        inspect_installation(previous, root=root, home=home, state=state, recovery=previous.get('recovery'))
+        watermark = plain(state / 'watermark.json')
+        retained = json.loads(watermark.read_bytes())
+        raw, ring, artifacts, trust = cached_release(pointer, configuration, root / '.release-cache',
+            software_root=root, state=retained)
+        manifest, accepted = verify_release(raw, ring, configuration['trustAnchor'], configuration['node'],
+            channel='sandbox', base=configuration['base'], state=expected['trust'])
+        require(trust == accepted == expected['trust'] and manifest['releaseId'] == expected['releaseId'],
+                'bootstrap_release_changed')
+        for component in manifest['components']:
+            archive_files(component, artifacts[component['id']])
+        require(free_space(root).free >= software_space(manifest), 'disk_space_insufficient')
+        idle(activity); identity(expected)
+        require(boot() == current_boot and json.loads(watermark.read_bytes()) == retained, 'update_binding_changed')
+        return dict(nonce=expected['nonce'], generation=expected['generation'], vmId=expected['vmId'],
+                    bootId=current_boot, releaseId=manifest['releaseId'], manifestSha256=trust['manifestSha256'],
+                    previousManifestSha256=previous['trust']['manifestSha256'], activationState='prepared')
+
+
+def recover_stopped_release(expected, *, root, home, state, runtime, activity, identity, health):
+    """Restore managed software and freshly inspect it; never admit an editor."""
+    root, home, state, runtime = (plain(Path(p)).resolve() for p in (root, home, state, runtime))
+    require(not runtime.is_relative_to(root) and not runtime.is_relative_to(home)
+            and not runtime.is_relative_to(state), 'bootstrap_runtime_scope_invalid')
+    proof = expected.get('recovery')
+    require(isinstance(proof, dict) and proof.get('restored') ==
+            {'releaseId': expected['releaseId'], 'trust': expected['trust']}, 'recovery_authority_invalid')
+    with locked(runtime):
+        idle(activity); identity(expected)
+        watermark = plain(state / 'watermark.json')
+        floor = dict(proof['failed']['trust'], generation=expected['generation'])
+        require(json.loads(watermark.read_bytes()) == floor, 'recovery_trust_mismatch')
+        transaction = plain(state / 'generations' / str(expected['generation']) / 'transaction.json')
+        journal = json.loads(transaction.read_bytes())
+        require(journal.get('releaseId') == proof['failed']['releaseId']
+                and journal.get('phase') in ('applying','needs_recovery','rolled_back'), 'recovery_transaction_mismatch')
+        recover_generation(generation=expected['generation'], state_dir=state, root=root, home=home,
+                           activity=activity, health=lambda: health(None))
+        idle(activity); identity(expected)
+        counts = inspect_installation(expected, root=root, home=home, state=state, recovery=proof)
+        require(json.loads(watermark.read_bytes()) == floor, 'recovery_trust_mismatch')
+        return dict(counts, nonce=expected['nonce'], generation=expected['generation'], vmId=expected['vmId'],
+                    releaseId=expected['releaseId'], manifestSha256=expected['trust']['manifestSha256'],
+                    failedManifestSha256=proof['failed']['trust']['manifestSha256'], activationState='restored')
+
+
+def preflight_guest(payload):
+    configuration = dict(payload['configuration'], node='/opt/editorlm/code-server/lib/node', channel='sandbox')
+    return preflight_prepared_release(payload['delivery'], configuration, payload['expected'],
+        payload['previous'], payload['previousBootId'], root='/opt/editorlm', home='/srv/editorlm/user',
+        state='/srv/editorlm/.editorlm-system/releases', runtime='/root/.editorlm-billing-release',
+        activity=closed_admission, identity=inspect_identity, boot=wake_identity)
+
+
+def recover_guest(payload):
+    return recover_stopped_release(payload['expected'], root='/opt/editorlm', home='/srv/editorlm/user',
+        state='/srv/editorlm/.editorlm-system/releases', runtime='/root/.editorlm-billing-release',
+        activity=closed_admission, identity=inspect_identity, health=isolated_health)
 
 
 def isolated_health(_manifest):

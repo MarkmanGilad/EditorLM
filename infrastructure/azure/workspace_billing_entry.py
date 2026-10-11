@@ -19,6 +19,8 @@ class BillingEntry:
         require(type(control.active_limit) is int and 1 <= control.active_limit <= 20)
         from workspace_billing_release import BillingRelease
         self.releases = release if isinstance(release, BillingRelease) else None
+        from workspace_billing_prepared_update import BillingPreparedUpdate
+        self.prepared_updates = BillingPreparedUpdate(control, provisioner, self.releases) if self.releases is not None else None
         if self.releases is not None:
             require(self.releases.c is control)
             self.release = None
@@ -142,6 +144,8 @@ class BillingEntry:
             record = self._record(user, email)
         ready = (record.get('computeReserved') is True and record.get('bootstrapped') is True
                  and record.get('operation') is None and self.p.ready(user, email))
+        if ready and self.prepared_updates is not None:
+            self.prepared_updates.finish(user)
         with self.c.lock:
             current = self._record(user, email)
             ready = ready and admission_current(current, self.p.power.meter.clock())
@@ -174,6 +178,7 @@ class BillingEntry:
             require(record.get('computeReserved') is True)
             if (record.get('operation') or {}).get('kind') == 'billing-idle': return {'action': 'wait'}
         if record.get('bootstrapped') is True and record.get('operation') is None and self.p.ready(user, email):
+            if self.prepared_updates is not None:self.prepared_updates.finish(user)
             return {'action': 'ready'}
         release = self.releases.select(user) if self.releases is not None else self.release
         result = self.p.launch(user, email, token)
@@ -191,6 +196,12 @@ class BillingEntry:
             elif action == 'bootstrap':
                 decision = self.p.configure(user, email, agent)
             elif action == 'verify-software':
+                if self.prepared_updates is not None:
+                    updated = self.prepared_updates.advance(user, agent)
+                    if updated is not None:
+                        decision, selected = updated
+                        if selected is not None:release = selected
+                        continue
                 with self.c.lock:
                     current = self._record(user, email)
                     software = current.get('billingSoftware') or {}
@@ -209,4 +220,6 @@ class BillingEntry:
                         release['manifest'], release['keyring'], delivery)
             else:
                 decision = self.p.activate(user, email, agent, release['configuration'], release['manifest'], release['keyring'])
+                if decision.get('action') == 'ready' and self.prepared_updates is not None:
+                    self.prepared_updates.finish(user)
         return decision

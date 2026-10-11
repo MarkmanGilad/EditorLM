@@ -222,6 +222,23 @@ class ReleaseTests(unittest.TestCase):
         archive.complete()
         self.assertNotIn('billingRelease', archive.c.read(USER))
 
+    def test_verified_archive_retires_os_update_receipts_but_keeps_their_history_and_floor(self):
+        archive,broker,selected=self.archived_release_fixture()
+        record=archive.c.read(USER)
+        # Archive retirement is independent of update execution. These opaque
+        # receipts represent an unresolved old-OS attempt; they grant no access.
+        update={'id':'retained-attempt','phase':'recovering','generation':record['generation']}
+        recovery={'updateId':'retained-attempt','evidence':{'vmId':'discarded-os'}}
+        record.update(billingPreparedUpdate=deepcopy(update),billingRecovery=deepcopy(recovery))
+        archive.c._write_record(record);stale=deepcopy(record)
+        archive.complete();after=archive.c.read(USER)
+        self.assertNotIn('billingPreparedUpdate',after);self.assertNotIn('billingRecovery',after)
+        self.assertEqual(after['billingPreparedUpdateHistory'],[update])
+        self.assertEqual(after['billingRecoveryHistory'],[recovery])
+        self.assertEqual(after['releaseTrust'],selected['trust'])
+        archive.c.save(stale);self.assertEqual(archive.c.read(USER),after)
+        self.assertIsNotNone(broker.select(USER))
+
     def test_archived_rebuild_rejects_replay_and_same_sequence_substitution(self):
         original_pointer = deepcopy(self.pointer)
         self.promote()

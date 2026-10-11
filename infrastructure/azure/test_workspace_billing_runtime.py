@@ -54,6 +54,18 @@ class RuntimeTests(unittest.TestCase):
             with self.subTest(users=users),self.assertRaises(ValueError):
                 checked_configuration({**self.config,'updateTestUsers':users})
 
+    def test_update_activation_is_separately_allowlisted_and_limited_to_initial_wave(self):
+        self.assertNotIn('updateActivationTestUsers',checked_configuration(self.config))
+        config={**self.config,'updateTestUsers':[USER]}
+        self.assertEqual(checked_configuration({**config,'updateActivationTestUsers':[USER]})['updateActivationTestUsers'],[USER])
+        for users in (None,USER,[USER,USER],['invalid'],[True]):
+            with self.subTest(users=users),self.assertRaises(ValueError):
+                checked_configuration({**config,'updateActivationTestUsers':users})
+        with self.assertRaises(ValueError):checked_configuration({**self.config,'updateActivationTestUsers':[USER]})
+        from uuid import uuid4
+        users=[str(uuid4()) for _ in range(6)]
+        with self.assertRaises(ValueError):checked_configuration({**self.config,'updateTestUsers':users,'updateActivationTestUsers':users})
+
     def make(self, **changes):
         args = dict(verifier=self.verify, azure=self.azure, coder=self.coder,
                     client=self.client, storage=self.storage)
