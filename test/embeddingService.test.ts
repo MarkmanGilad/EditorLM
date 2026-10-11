@@ -1,5 +1,7 @@
+import type { TokenAllowanceSnapshot, CreditAllowanceSnapshot } from "../src/gateway/accountSnapshot.js";
 import { readEmbeddingFailure } from "../src/embedding/embeddingFailure.js";
 import { SourceEmbeddingMaintenance } from "../src/embedding/sourceEmbeddingMaintenance.js";
+import { FundingWorkAdmission, StorageWorkAdmission } from "../src/core/automaticWorkAdmission.js";
 import { applyManagedSourceDescription } from "../src/sources/regulationsDescription.js";
 import { publishFixtureCoverage } from "./coverageFixture.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
@@ -115,7 +117,7 @@ for (const storedVersion of [undefined, "large-passages-v0"]) test(`unchanged pa
 
 class FakeBridge implements EmbeddingBridge {
   calls: Array<{ requestId: string; chunks: string[]; recoveryOfRequestId?: string }> = [];
-  readonly snapshot: AccountAllowanceSnapshot = {
+  readonly snapshot: TokenAllowanceSnapshot = {
     schemaVersion: 1, fetchedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
     accountStatus: "active", allowanceTokens: 100_000, usedTokens: 0, reservedTokens: 0,
     model: "text-embedding-3-large", pricingVersion: "test-v1", inputMicrousdPerMillionTokens: 130_000,
@@ -129,6 +131,167 @@ class FakeBridge implements EmbeddingBridge {
     };
   }
 }
+
+for (const gateKind of ["funding", "storage"]) test(`automatic embedding commits an admitted result after ${gateKind} limit and defers other sources until admission returns`, async () => {
+  const root = await createProject(), bridge = new FakeBridge();
+  let state = "unknown", active = 0, releaseResult!: () => void, entered!: () => void, first = true;
+  const waiting = new Promise<void>(resolve => { releaseResult = resolve; });
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  const original = bridge.embed.bind(bridge);
+  bridge.embed = async (...args) => {
+    if (first) { first = false; state = "draining"; entered(); await waiting; }
+    return original(...args);
+  };
+  const service = new EditorLmEmbeddingService(root, bridge), errors: unknown[] = [];
+  const funded = new FundingWorkAdmission(() => ({ state:gateKind==="funding"?state:"funded" }), () => { active++; return () => { active--; }; });
+  const gate = gateKind==="storage"?new StorageWorkAdmission(funded,()=>({state:["funded","grace"].includes(state)?"available":"full"})):funded;
+  const maintenance = new SourceEmbeddingMaintenance(root, async () => true,
+    (source, enabled) => service.maintainSourceEmbedding(source, enabled), error => errors.push(error),
+    new MaintenanceTestClock(), gate);
+  let pumping: Promise<void> | undefined;
+  try {
+    await maintenance.wake(); assert.equal(bridge.calls.length, 0); assert.equal(active, 0);
+    assert.equal(maintenance.hasPendingWork, false);
+    state = "funded"; pumping = maintenance.wake(); await started;
+    assert.equal(active, 1); assert.equal(maintenance.hasPendingWork, true);
+    releaseResult(); await pumping;
+    assert.equal(active, 0); assert.equal(bridge.calls.length, 1);
+    assert.equal((await service.embeddingStatus()).indexedSources, 1, "Already accepted provider result is committed");
+    await maintenance.wake(); assert.equal(bridge.calls.length, 1); assert.equal(maintenance.hasPendingWork, false);
+    state = "grace"; await maintenance.wake();
+    assert.equal((await service.embeddingStatus()).indexedSources, 2);
+    assert.equal(bridge.calls.length, 2, "Funded resumption must not repeat the first paid source");
+    assert.deepEqual(errors, []);
+  } finally { releaseResult(); await pumping; maintenance.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+for (const deniedState of ["full", "unknown", "unexpected", "throw"]) test(`manual embedding with ${deniedState} storage creates no request and resumes the same quote after capacity returns`, async () => {
+  const root=await createProject(), bridge=new FakeBridge();let state=deniedState;
+  const service=new EditorLmEmbeddingService(root,bridge,()=>{
+    if(state==="throw")throw Error("private storage metadata error");return {state};
+  });
+  try {
+    await service.projectStatus();
+    const quote=await service.quoteEmbedding(["sources/alpha.md"]);
+    for(let attempt=0;attempt<2;attempt++) {
+      await assert.rejects(service.embedSources(quote.quoteId),(error:unknown)=>error instanceof EmbeddingBridgeError
+        && error.code===(deniedState==="full"?"storage_quota_exceeded":"storage_policy_unavailable"));
+      assert.equal(bridge.calls.length,0);
+      const store=new EmbeddingIndexStore(root);
+      try {assert.equal(store.loadJobBatch(quote.quoteId,0),undefined);assert.equal(store.unsettledInputs().length,0);}
+      finally {store.close();}
+      const record=(await readSourceRegistry(root)).sources["sources/alpha.md"]!;
+      assert.equal(record.activeOperations?.embedding,undefined);
+      assert.equal(record.versions[record.currentVersion]!.domains.embedding.status,"pending");
+      assert.doesNotMatch(record.versions[record.currentVersion]!.domains.embedding.note??"",/private storage metadata/);
+    }
+    state="available";await service.embedSources(quote.quoteId);
+    assert.equal(bridge.calls.length,1);assert.equal((await service.embeddingStatus()).indexedSources,1);
+  } finally {await rm(root,{recursive:true,force:true});}
+});
+
+test("full storage preserves existing vectors and semantic search without admitting new source material", async()=>{
+  const root=await createProject(),bridge=new FakeBridge();let state="available";
+  const service=new EditorLmEmbeddingService(root,bridge,()=>({state}));
+  try {
+    await service.projectStatus();
+    await service.embedSources((await service.quoteEmbedding(["sources/alpha.md"])).quoteId);
+    const before=bridge.calls.length;state="full";
+    const reused=await service.embedSources((await service.quoteEmbedding(["sources/alpha.md"])).quoteId);
+    assert.equal(reused.embeddedChunks,0);assert.ok(reused.reusedChunks>0);assert.equal(bridge.calls.length,before);
+    assert.ok((await service.semanticSearch("alpha",["sources/alpha.md"])).results.length);
+    const queryCount=bridge.calls.length;
+    await assert.rejects(service.embedSources((await service.quoteEmbedding(["sources/beta.md"])).quoteId),
+      (error:unknown)=>error instanceof EmbeddingBridgeError&&error.code==="storage_quota_exceeded");
+    assert.equal(bridge.calls.length,queryCount);assert.equal((await service.embeddingStatus()).indexedSources,1);
+  } finally {await rm(root,{recursive:true,force:true});}
+});
+
+test("manual storage admission lets an active multi-batch invocation finish but does not admit a later source", async()=>{
+  const root=await createProject(),bridge=new FakeBridge();let state="available",reads=0;
+  bridge.snapshot.allowanceTokens=1_000_000;
+  const service=new EditorLmEmbeddingService(root,bridge,()=>{reads++;return {state};});
+  try {
+    await updateRegisteredSource(root,"sources/alpha.md",Array.from({length:12},(_,i)=>`Alpha ${i} ${"x".repeat(5900)}`).join("\n\n"));
+    await service.projectStatus();
+    const original=bridge.embed.bind(bridge);
+    bridge.embed=async(...args)=>{state="full";return original(...args);};
+    const quote=await service.quoteEmbedding(["sources/alpha.md"]);
+    await service.embedSources(quote.quoteId);
+    assert.ok(bridge.calls.length>1);assert.equal(reads,1);
+    const before=bridge.calls.length;
+    await assert.rejects(service.embedSources((await service.quoteEmbedding(["sources/beta.md"])).quoteId),
+      (error:unknown)=>error instanceof EmbeddingBridgeError&&error.code==="storage_quota_exceeded");
+    assert.equal(bridge.calls.length,before);
+  } finally {await rm(root,{recursive:true,force:true});}
+});
+
+test("over-quota expanded quote recovers old paid inputs but cannot turn that recovery into new material admission", async()=>{
+  const root=await createProject(),bridge=new FakeBridge();let state="available",attempts=0;
+  const service=new EditorLmEmbeddingService(root,bridge,()=>({state}));
+  try {
+    await service.projectStatus();
+    const original=bridge.embed.bind(bridge);
+    bridge.embed=async(project,request)=>{
+      attempts++;
+      if(attempts<=2) {
+        bridge.calls.push(request);
+        if(attempts===1)throw Error("synthetic lost paid reply");
+        throw new EmbeddingBridgeError("request_already_completed","Already paid.");
+      }
+      return original(project,request);
+    };
+    await assert.rejects(service.embedSources((await service.quoteEmbedding(["sources/alpha.md"])).quoteId),/synthetic lost paid reply/);
+    state="full";
+    const expanded=await service.quoteEmbedding(["sources/alpha.md","sources/beta.md"]);
+    await assert.rejects(service.embedSources(expanded.quoteId),(error:unknown)=>error instanceof EmbeddingBridgeError&&error.code==="storage_quota_exceeded");
+    assert.equal(bridge.calls.length,3);
+    assert.equal(bridge.calls[1]!.requestId,bridge.calls[0]!.requestId);
+    assert.equal(bridge.calls[2]!.recoveryOfRequestId,bridge.calls[0]!.requestId);
+    assert.deepEqual(bridge.calls[2]!.chunks,bridge.calls[0]!.chunks);
+    const store=new EmbeddingIndexStore(root);
+    try {assert.equal(store.loadJobBatch(expanded.quoteId,0),undefined);}finally{store.close();}
+    state="available";await service.embedSources(expanded.quoteId);
+    assert.equal(bridge.calls.length,4);assert.equal(bridge.calls[3]!.chunks.length,1);
+    assert.ok(!bridge.calls[0]!.chunks.includes(bridge.calls[3]!.chunks[0]!));
+    assert.equal((await service.embeddingStatus()).indexedSources,2);
+  } finally {await rm(root,{recursive:true,force:true});}
+});
+
+test("credit quotes round-trip exact available units without subtracting token counts", async () => {
+  const root = await createProject(), original = new FakeBridge();
+  const snapshot: CreditAllowanceSnapshot = {
+    schemaVersion: 1, fetchedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 300000).toISOString(),
+    accountStatus: "active", balanceUnit: "microcredits", allowanceCreditUnits: "9223372036854775807",
+    usedCreditUnits: "1", reservedCreditUnits: "1", model: "text-embedding-3-large", pricingVersion: "fixture",
+    inputMicrousdPerMillionTokens: 130000,
+  };
+  const bridge: EmbeddingBridge = { accountSnapshot: async () => snapshot, embed: original.embed.bind(original) };
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    await service.projectStatus();
+    const quote = await service.quoteEmbedding();
+    assert.ok(quote.inputTokens > 0);
+    assert.equal(quote.availableCreditUnits, "9223372036854775805");
+    assert.equal(quote.allowanceRemainingBefore, undefined);
+    assert.equal(quote.allowanceRemainingAfterMaximum, undefined);
+    const store = new EmbeddingIndexStore(root);
+    try {
+      const restored = store.loadQuote(quote.quoteId)!.quote;
+      assert.equal(restored.balanceUnit, "microcredits");
+      assert.equal(restored.availableCreditUnits, quote.availableCreditUnits);
+      assert.equal(restored.allowanceRemainingAfterMaximum, undefined);
+    } finally { store.close(); }
+    snapshot.allowanceCreditUnits = "3";
+    await service.projectStatus();
+    const tiny = await service.quoteEmbedding();
+    assert.equal(tiny.availableCreditUnits, "1", "server reservation determines credit cost, not input-token subtraction");
+    snapshot.allowanceCreditUnits = "2";
+    await service.projectStatus();
+    await assert.rejects(service.quoteEmbedding(), /allowance|credit|balance/i);
+    assert.equal(original.calls.length, 0, "quoting and rejecting exhausted balances do not buy embeddings");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("PDF vector proposals travel with eligible search results and deferred proposals stay unreviewed", async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'editorlm-vector-search-')), source = 'sources/targeted.pdf';
@@ -1329,10 +1492,11 @@ test("both MCP status services expose physical NFC collisions, including scoped 
 });
 
 
-test("a renewed quote reuses an unsettled identical request and its funded recovery", async () => {
+for(const storageLimit of [false,true]) test(`a renewed quote reuses an unsettled identical request and its funded recovery${storageLimit?" while storage is full":""}`, async () => {
   const root = await createProject();
   const bridge = new FakeBridge();
-  const service = new EditorLmEmbeddingService(root, bridge);
+  let storage="available";
+  const service = new EditorLmEmbeddingService(root, bridge,()=>({state:storage}));
   try {
     await service.projectStatus();
     const firstQuote = await service.quoteEmbedding(["sources/alpha.md"]);
@@ -1348,6 +1512,7 @@ test("a renewed quote reuses an unsettled identical request and its funded recov
       return actual(projectRoot, request);
     };
     await assert.rejects(service.embedSources(firstQuote.quoteId), /lost completed response/);
+    if(storageLimit)storage="full";
     const index = new EmbeddingIndexStore(root);
     try {
       const saved = index.loadQuote(firstQuote.quoteId)!;
@@ -1539,6 +1704,7 @@ test("rate-limited maintenance resumes automatically, pauses other sources and r
     };
     await coordinator.wake();
     assert.equal(attempts, 2);
+    assert.equal(coordinator.hasPendingWork, true, "A deferred paid retry must prevent idle shutdown");
     assert.equal(bridge.calls.length, 1);
     const record = (await readSourceRegistry(root)).sources[source]!;
     assert.equal(record.versions[record.currentVersion].domains.embedding.status, "pending");
@@ -1550,6 +1716,7 @@ test("rate-limited maintenance resumes automatically, pauses other sources and r
     assert.equal(attempts, 2, "Publication/account events must not bypass the account cooldown");
     clock.tick(1);
     await coordinator.wake(); // Drain the timer-triggered run, too.
+    assert.equal(coordinator.hasPendingWork, false);
     assert.equal((await service.embeddingStatus()).indexedSources, 2);
     assert.equal(bridge.calls[1]!.requestId, rejected!.requestId);
     assert.deepEqual(bridge.calls[1]!.chunks, rejected!.chunks);
@@ -1672,10 +1839,13 @@ test("maintenance shutdown during provider work preserves paid inputs without pu
     const actual = bridge.embed.bind(bridge);
     bridge.embed = async (projectRoot, request) => {
       const result = await actual(projectRoot, request);
+      assert.equal(coordinator.hasPendingWork, true);
       coordinator.dispose();
+      assert.equal(coordinator.hasPendingWork, true, "Disposal is not completion of in-flight provider work");
       return result;
     };
     await coordinator.wake();
+    assert.equal(coordinator.hasPendingWork, false);
     assert.equal((await service.embeddingStatus()).indexedSources, 0);
     const record = (await readSourceRegistry(root)).sources[source]!;
     assert.equal(record.activeOperations, undefined);

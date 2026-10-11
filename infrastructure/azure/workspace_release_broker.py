@@ -1,57 +1,17 @@
 """Signed, assigned release delivery. No user token, arbitrary blob or signing key access."""
 import base64
 import hashlib
-import hmac
 import json
 from pathlib import Path
 import re
 import secrets
-from urllib.parse import urlencode
 
-from cloud_release_contract import MAX_MANIFEST_ENVELOPE, parse, require, verify_release
-from workspace_http import Fault, Http
-from workspace_transfers import Storage, STORAGE_VERSION, stamp
+from cloud_release_contract import parse, require, verify_release
+from workspace_http import Fault
+from workspace_release_storage import ReleaseStorage, object_name
 from cloud_release_contract import PROFILES
 from cloud_release_installer import directory, plain, save_json
 from cloud_release_inspection import inventory_fingerprint
-
-
-def object_name(name):
-    require(isinstance(name, str) and re.fullmatch(
-        r'(artifacts/[a-f0-9]{64}|(?:manifests|keyrings)/[a-f0-9]{64}\.json)', name), 'release_object_invalid')
-    return name
-
-
-class ReleaseStorage(Storage):
-    """Separate fixed test container; read capabilities expire in five minutes."""
-    def __init__(self, **options):
-        if options.get('http') is None:
-            options['http'] = Http(max_bytes=MAX_MANIFEST_ENVELOPE)
-        super().__init__('steditorlmtestc05ec920', **options)
-
-    def read(self, name):
-        if name != 'channels/sandbox.json':
-            object_name(name)
-        status, _, raw = self.request('GET', self.origin + '/releases/' + name)
-        limit = MAX_MANIFEST_ENVELOPE if name.startswith('manifests/') else 3 * 1024 * 1024
-        if status != 200 or not isinstance(raw, bytes) or len(raw) > limit:
-            raise Fault('release_unavailable')
-        return raw
-
-    def read_link(self, name, seconds):
-        object_name(name)
-        require(type(seconds) is int and 1 <= seconds <= 300, 'release_link_invalid')
-        key = self.current_key(); now = self.clock()
-        start, expiry = stamp(now - 300), stamp(now + seconds)
-        resource = '/blob/' + self.account + '/releases/' + name
-        fields = ['r', start, expiry, resource, key['SignedOid'], key['SignedTid'], key['SignedStart'],
-                  key['SignedExpiry'], key['SignedService'], key['SignedVersion'], '', '', '', '', 'https',
-                  STORAGE_VERSION, 'b', '', '', '', '', '', '', '']
-        signature = base64.b64encode(hmac.new(base64.b64decode(key['Value']), '\n'.join(fields).encode(), hashlib.sha256).digest()).decode()
-        query = [('sp','r'), ('st',start), ('se',expiry), ('skoid',key['SignedOid']), ('sktid',key['SignedTid']),
-                 ('skt',key['SignedStart']), ('ske',key['SignedExpiry']), ('sks',key['SignedService']),
-                 ('skv',key['SignedVersion']), ('spr','https'), ('sv',STORAGE_VERSION), ('sr','b'), ('sig',signature)]
-        return self.origin + '/releases/' + name + '?' + urlencode(query)
 
 
 class ReleaseBroker:

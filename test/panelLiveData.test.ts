@@ -19,7 +19,7 @@ function fixture(): panel.EditorLmPanelState {
 
 test("routine source/balance data changes keep the layout; real transitions still replace it", () => {
   const state = fixture(), key = panel.getPanelLayoutKey(state, 0);
-  state.accountDisplay!.snapshot!.usedTokens = 500;
+  tokenSnapshot(state).usedTokens = 500;
   state.accountDisplay!.snapshot!.fetchedAt = new Date().toISOString();
   state.basicProcessing!.registered = 1;
   state.sourceInventory!.unprocessed.push({ path: "sources/another.pdf" });
@@ -31,7 +31,7 @@ test("routine source/balance data changes keep the layout; real transitions stil
     assert.notEqual(panel.getPanelLayoutKey({ ...state, ...transition }, 0), key);
   }
   assert.notEqual(panel.getPanelLayoutKey(state, 1), key, "Sign-in form transitions still render");
-  state.accountDisplay!.snapshot!.usedTokens = 1999950;
+  tokenSnapshot(state).usedTokens = 1999950;
   assert.notEqual(panel.getPanelLayoutKey(state, 0), key, "Empty-balance guidance must appear");
 });
 
@@ -65,7 +65,7 @@ test("webview patches only text, rejects old documents, and rearms one expiry ti
   receive({ data: { type: "panel-data", documentId: 6, ...panel.getPanelData(state) } });
   assert.equal(nodes[0].textContent, "old");
   for (let i = 0; i < 20; i++) {
-    state.accountDisplay!.snapshot!.usedTokens = i;
+    tokenSnapshot(state).usedTokens = i;
     receive({ data: { type: "panel-data", documentId: 7, ...panel.getPanelData(state) } });
   }
   assert.equal(nodes.find(n => n.dataset.panelText === "used")!.textContent, "Used: 19");
@@ -102,7 +102,7 @@ test("provider posts live data without assigning html and recovers latest data o
   provider.resolveWebviewView(view);
   await provider.render();
   assert.equal(writes, 1);
-  state.accountDisplay!.snapshot!.usedTokens = 400;
+  tokenSnapshot(state).usedTokens = 400;
   state.basicProcessing!.registered = 1;
   await provider.render();
   assert.equal(writes, 1);
@@ -235,3 +235,9 @@ test("startup reveals old-project panel before account access and offers explici
   assert.equal(await show({ refresh: () => {} }), false);
   assert.deepEqual(calls, []);
 });
+
+function tokenSnapshot(state: panel.EditorLmPanelState) {
+  const snapshot = state.accountDisplay!.snapshot!;
+  assert(snapshot.balanceUnit !== "microcredits");
+  return snapshot;
+}

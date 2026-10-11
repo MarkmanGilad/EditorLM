@@ -1,0 +1,7 @@
+{
+  "EDITORLM_ACCOUNT_DEPLOYMENT": "credits-new-azure",
+  "SUPABASE_URL": "https://NEW_PROJECT_REF.supabase.co",
+  "EDITORLM_ACCOUNT_ORIGIN": "https://NEW_ACCOUNT_HOST.editorlm.com",
+  "EDITORLM_PAYMENT_DATABASE_URL": "host=db.NEW_PROJECT_REF.supabase.co dbname=postgres user=NEW_WORKER_LOGIN password=SET_PRIVATELY sslmode=verify-full sslrootcert=/etc/ssl/certs/ca-certificates.crt",
+  "EDITORLM_PADDLE_CONFIGURATION": "{\"environment\":\"sandbox\",\"api_key\":\"SET_WORKER_KEY_PRIVATELY\"}"
+}

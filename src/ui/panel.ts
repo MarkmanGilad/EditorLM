@@ -1,3 +1,4 @@
+import { snapshotUnits, formatSnapshotAmount } from "../gateway/accountSnapshot.js";
 import { randomBytes } from "node:crypto";
 
 import type { SourceInventory } from "../sources/sourceDiscovery.js";
@@ -33,9 +34,9 @@ export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision:
   return JSON.stringify({ ...state, signInForm: undefined, signInFormRevision,
     sourceInventory: Boolean(state.sourceInventory), basicProcessing: undefined, sourceFeedback: Boolean(state.sourceFeedback),
     accountDisplay: display && { state: display.state, stale: display.stale, snapshot: Boolean(snapshot),
-      planName: snapshot?.planName, planStatus: snapshot?.planStatus, planEndsAt: snapshot?.planEndsAt,
+      balanceUnit: snapshot?.balanceUnit, planName: snapshot?.planName, planStatus: snapshot?.planStatus, planEndsAt: snapshot?.planEndsAt,
       planActive: snapshot?.planActive, managedSkillsAllowed: snapshot?.managedSkillsAllowed,
-      empty: snapshot ? snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens === 0 : false } });
+      empty: snapshot ? snapshotUnits(snapshot, "available") === 0n : false } });
 }
 
 export function getPanelData(state: EditorLmPanelState) {
@@ -43,9 +44,9 @@ export function getPanelData(state: EditorLmPanelState) {
   const texts: Record<string, string> = {};
   if (snapshot) {
     const updated = new Date(snapshot.fetchedAt).toLocaleString(he ? "he-IL" : "en-US");
-    texts.available = (snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens).toLocaleString("en-US");
-    texts.used = `${he ? "נוצלו" : "Used"}: ${snapshot.usedTokens.toLocaleString("en-US")}`;
-    texts.reserved = `${he ? "שמורים לעבודה בתהליך" : "Reserved for work in progress"}: ${snapshot.reservedTokens.toLocaleString("en-US")}`;
+    texts.available = formatSnapshotAmount(snapshot, "available");
+    texts.used = `${he ? "נוצלו" : "Used"}: ${formatSnapshotAmount(snapshot, "used")}`;
+    texts.reserved = `${he ? "שמורים לעבודה בתהליך" : "Reserved for work in progress"}: ${formatSnapshotAmount(snapshot, "reserved")}`;
     texts.updated = `${he ? "עודכן" : "Updated"}: ${updated}`;
     texts.staleUpdated = `${he ? "עדכון אחרון" : "Last updated"}: ${updated}`;
   }
@@ -217,22 +218,25 @@ function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): st
   if (!display || display.state === "signed-out" || display.state === "unconfigured" || display.state === "missing") return "";
   const snapshot = display.snapshot;
   if (!snapshot) return `<p class="account-time">${t("Embedding balance unavailable. Open My Account or retry.", "יתרת טוקני ההטמעה אינה זמינה. פתח את החשבון שלי או נסה שוב.")}</p>`;
-  const available = snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens;
+  const available = snapshotUnits(snapshot, "available");
   const updated = escapeHtml(new Date(snapshot.fetchedAt).toLocaleString(he ? "he-IL" : "en-US"));
   return `<section class="account-balance" aria-label="${t("Embedding tokens", "טוקני הטמעה")}">
     ${display.stale ? `<p class="warning">${t("Last known balance — not refreshed.", "היתרה האחרונה הידועה — לא רועננה.")}</p>` : ""}
     ${snapshot.planStatus === "administrator" ? `<p><strong>${t("Administrator account", "חשבון מנהל")}</strong></p>` : ""}
-    ${snapshot.planName ? `<p><strong>${escapeHtml(snapshot.planName)}</strong> · ${({ active: t("Active", "בתוקף"), scheduled: t("Scheduled", "טרם התחילה"), expired: t("Expired", "הסתיימה"), revoked: t("Ended", "בוטלה"), none: "", legacy: "", administrator: "" })[snapshot.planStatus ?? "none"]}</p>` : ""}
-    ${snapshot.planEndsAt ? `<p>${t("Ends (UTC)", "תאריך סיום (UTC)")}: <bdi>${escapeHtml(new Date(snapshot.planEndsAt).toISOString().replace("T", " ").slice(0, 16))}</bdi></p>` : ""}
-    ${!display.stale && display.state === "active" && snapshot.planActive === false ? `<p class="notice">${t("No active plan. New embedding, semantic searches needing a new query vector and managed skill delivery are unavailable. Local files, editing, text search and cached results remain. Open My Account for extension guidance.", "אין תוכנית בתוקף. הטמעה חדשה, חיפוש סמנטי שדורש וקטור חדש ומסירת כישורים מנוהלים אינם זמינים. הקבצים, העריכה, חיפוש הטקסט והתוצאות שבמטמון נשמרים. פתח את החשבון שלי להנחיות לבקשת הארכה.")}</p>` : ""}
-    <p>${t("Available embedding tokens", "טוקני הטמעה זמינים")}</p><strong data-panel-text="available">${available.toLocaleString("en-US")}</strong>
+    ${snapshot.planName ? `<p><strong>${escapeHtml(snapshot.planName)}</strong> · ${({ active: t("Active", "בתוקף"), scheduled: t("Scheduled", "טרם התחילה"), expired: t("Expired", "הסתיימה"), revoked: t("Ended", "בוטלה"), retrying: t("Payment retry in progress", "ניסיון גבייה בתהליך"), none: "", legacy: "", administrator: "" })[snapshot.planStatus ?? "none"]}</p>` : ""}
+    ${snapshot.planEndsAt ? `<p>${snapshot.planStatus === "retrying" ? t("Paid through (UTC)", "שולם עד (UTC)") : t("Ends (UTC)", "תאריך סיום (UTC)")}: <bdi>${escapeHtml(new Date(snapshot.planEndsAt).toISOString().replace("T", " ").slice(0, 16))}</bdi></p>` : ""}
+    ${snapshot.planStatus === "retrying" ? `<p>${t("Plan access and purchased credits are retained during payment retries. New monthly credits require successful payment.", "הגישה לפי התוכנית ויתרת הטעינות נשמרות בזמן ניסיונות הגבייה. מכסה חודשית חדשה דורשת תשלום מוצלח.")}</p>` : ""}
+    ${!display.stale && display.state === "active" && snapshot.planActive === false ? `<p class="notice">${snapshot.balanceUnit === "microcredits"
+      ? t("Cloud access requires an active plan and available credits. Open My Account to renew access.", "הגישה לענן דורשת תוכנית בתוקף ויתרת קרדיטים זמינה. פתח את החשבון שלי לחידוש הגישה.")
+      : t("No active plan. New embedding, semantic searches needing a new query vector and managed skill delivery are unavailable. Local files, editing, text search and cached results remain. Open My Account for extension guidance.", "אין תוכנית בתוקף. הטמעה חדשה, חיפוש סמנטי שדורש וקטור חדש ומסירת כישורים מנוהלים אינם זמינים. הקבצים, העריכה, חיפוש הטקסט והתוצאות שבמטמון נשמרים. פתח את החשבון שלי להנחיות לבקשת הארכה.")}</p>` : ""}
+    <p>${snapshot.balanceUnit === "microcredits" ? t("Available credits", "קרדיטים זמינים") : t("Available embedding tokens", "טוקני הטמעה זמינים")}</p><strong data-panel-text="available">${formatSnapshotAmount(snapshot, "available")}</strong>
     <details data-disclosure="balance-details"><summary>${t("Balance details", "פירוט היתרה")}</summary>
-      <p data-panel-text="used">${t("Used", "נוצלו")}: ${snapshot.usedTokens.toLocaleString("en-US")}</p>
-      <p data-panel-text="reserved">${t("Reserved for work in progress", "שמורים לעבודה בתהליך")}: ${snapshot.reservedTokens.toLocaleString("en-US")}</p>
+      <p data-panel-text="used">${t("Used", "נוצלו")}: ${formatSnapshotAmount(snapshot, "used")}</p>
+      <p data-panel-text="reserved">${t("Reserved for work in progress", "שמורים לעבודה בתהליך")}: ${formatSnapshotAmount(snapshot, "reserved")}</p>
       <p class="account-time" data-panel-text="updated">${t("Updated", "עודכן")}: ${updated}</p>
     </details>
     ${display.stale ? `<p class="account-time" data-panel-text="staleUpdated">${t("Last updated", "עדכון אחרון")}: ${updated}</p>` : ""}
-    ${!display.stale && display.state === "active" && snapshot.planActive !== false && available === 0 ? `<p class="notice">${t("No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.", "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הסקילים המנוהלים נשארים זמינים גם ללא יתרת טוקנים.")}</p>` : ""}
+    ${!display.stale && display.state === "active" && snapshot.planActive !== false && available === 0n ? `<p class="notice">${snapshot.balanceUnit === "microcredits" ? t("No credits available. Open My Account to add credits.", "אין קרדיטים זמינים. פתח את החשבון שלי להוספת קרדיטים.") : t("No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.", "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הסקילים המנוהלים נשארים זמינים גם ללא יתרת טוקנים.")}</p>` : ""}
   </section>`;
 }
 

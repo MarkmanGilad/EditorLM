@@ -149,8 +149,10 @@ class RebuildTests(unittest.TestCase):
         self.assertFalse(self.c.rebuild.archive(USER)); self.azure.vm.assert_not_called()
 
     def test_retained_disk_guard_requires_persisted_identity_without_empty_documents(self):
-        script = disk_binding_script(self.r, restore=True)
-        self.assertIn("assert path.is_file()", script)
+        record = {**self.r, 'diskId': self.azure.scope + '/providers/Microsoft.Compute/disks/editorlm-ws-' + OTHER[:8] + '-data'}
+        script = disk_binding_script(record, restore=True)
+        self.assertIn('private_file(path)', script)
+        self.assertIn('stat.S_ISREG(info.st_mode)', script)
         self.assertIn('filesystemUuid', script)
         self.assertNotIn('rm ', script); self.assertNotIn('mkfs', script)
 

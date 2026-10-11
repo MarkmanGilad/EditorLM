@@ -17,6 +17,7 @@ test("Account page opens locally, reuses its tab and routes the existing actions
       const pages: any[] = [];
       let refreshed = 0, reveals = 0;
       const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+        accountBilling_js_1: { attachAccountBilling: () => ({ dispose() {} }) },
         interfaceLocale_js_1: interfaceLocale,
         accountPage_js_1: { accountPageHtml: (language: string) => { assert.equal(language, locale); return "account page"; } },
         usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
@@ -73,6 +74,7 @@ test("account page rejects stale email reads after account changes and closes cl
     postMessage: (value: unknown) => { messages.push(value); } },
     onDidDispose: (cb: () => void) => { disposePage = cb; } };
   const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+        accountBilling_js_1: { attachAccountBilling: () => ({ dispose() {} }) },
     interfaceLocale_js_1: interfaceLocale,
     accountPage_js_1: { accountPageHtml: () => "local account page" },
     usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
@@ -110,6 +112,7 @@ test("open account follows interface changes, preserves pending actions and deta
   const page = { title: "", webview: { html: "", onDidReceiveMessage: (cb: any) => { receive = cb; },
     postMessage: (message: any) => { messages.push(message); } }, onDidDispose: (cb: any) => { dispose = cb; }, reveal() {} };
   const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+        accountBilling_js_1: { attachAccountBilling: () => ({ dispose() {} }) },
     interfaceLocale_js_1: interfaceLocale, accountPage_js_1: { accountPageHtml },
     usageService_js_1: { attachAccountUsage: () => { usageAttachments++; return { dispose() {} }; } }, getUsageWorkspaceRoot: () => undefined,
     vscode: { ViewColumn: { Active: 1 }, window: { createWebviewPanel: () => { creates++; return page; } },
@@ -124,7 +127,7 @@ test("open account follows interface changes, preserves pending actions and deta
     const action = receive({ command: "my-account" });
     interfaceLocale.setInterfaceLocale("en");
     assert.match(page.webview.html, /<h1>Your account<\/h1>/);
-    assert.doesNotMatch(page.webview.html, /[\u0590-\u05ff]/);
+    assert.doesNotMatch(page.webview.html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ""), /[\u0590-\u05ff]/);
     assert.equal(page.title, "EditorLM · Account");
     assert.match(page.webview.html, /data-action="my-account" disabled/);
     await receive({ command: "my-account" });
@@ -211,6 +214,7 @@ test("Account page offers the administrator dashboard only to administrator acco
   for (const status of ["administrator", "active", undefined]) {
     const commands: string[] = [], rendered: boolean[] = [], pages: any[] = [];
     const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+        accountBilling_js_1: { attachAccountBilling: () => ({ dispose() {} }) },
       interfaceLocale_js_1: interfaceLocale,
       accountPage_js_1: { accountPageHtml: (_: string, __: boolean, administrator: boolean) => { rendered.push(administrator); return "account page"; } },
       usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
@@ -244,6 +248,7 @@ test("Account page discards stale administrator replies and applies role changes
   const page = { webview: { html: "", postMessage() {}, onDidReceiveMessage: (callback: typeof receive) => { receive = callback; } },
     onDidDispose: (callback: () => void) => { dispose = callback; }, reveal() {} };
   const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
+        accountBilling_js_1: { attachAccountBilling: () => ({ dispose() {} }) },
     interfaceLocale_js_1: interfaceLocale,
     accountPage_js_1: { accountPageHtml: (_locale: string, _busy: boolean, admin: boolean) => { rendered.push(admin); return "fixture"; } },
     usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,

@@ -1,3 +1,4 @@
+import re
 """Native Coder routing with separate production wake and test maintenance gates."""
 
 
@@ -13,7 +14,9 @@ def dedicated_test_maintenance(original):
     section = original[start:end]
     if marker in original:
         if (marker not in section or section.count('auth_request /_editorlm_admission;') != 1
-                or 'proxy_pass http://127.0.0.1:3901/internal/editor-admission;' not in section):
+                or 'proxy_pass http://127.0.0.1:3901/internal/editor-admission;' not in section
+                or len(re.findall(r'(?m)^\s*location\b', section)) != 3
+                or '    location / {\n        auth_request /_editorlm_admission;' not in section):
             raise ValueError('test_maintenance_configuration_conflict')
         return original
     if section.count('    location ') != 1 or '    location / {' not in section:
@@ -162,3 +165,59 @@ def configuration(original):
     }
 """
     return updated[:at] + gate + proxy + '\n' + updated[at:]
+
+def dedicated_billing_api(original):
+    """Render the fixed new-controller API routes; never write/reload nginx.
+
+    Only the dedicated TLS control virtual host is changed. The old host and
+    editor wildcard are preserved. An existing conflicting route requires
+    review, rather than silently routing credentials to another service.
+    """
+    marker='    # editorlm-dedicated-billing-api'
+    zone='limit_req_zone $binary_remote_addr zone=editorlm_billing_api:10m rate=10r/s;\n'
+    routes=[('/api/editorlm/workspace','POST'),('/api/editorlm/workspace/assets','GET'),
+        ('/api/editorlm/workspace/idle-ready','POST'),('/api/editorlm/workspace/closure-inventory','POST'),
+        ('/api/editorlm/workspace/closure-execute','POST'),('/api/editorlm/workspace/storage-status','POST'),
+        ('/api/editorlm/workspace/billing-status','POST'),('/api/editorlm/workspace/owner-stop','POST'),
+        ('/api/editorlm/transfers/','POST')]
+    block=marker+'\n'
+    for route,method in routes:
+        block+='''    location __MATCH__ __ROUTE__ {
+        limit_except __METHOD__ { deny all; }
+        limit_req zone=editorlm_billing_api burst=10 nodelay;
+        access_log off;
+        client_max_body_size 4k;
+        add_header Cache-Control "no-store" always;
+        proxy_pass http://127.0.0.1:3901;
+        proxy_http_version 1.1;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 35s;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization $http_authorization;
+    }
+'''.replace('__MATCH__','^~' if route.endswith('/') else '=').replace('__ROUTE__',route).replace('__METHOD__',method)
+    starts=[m.start() for m in re.finditer(r'(?m)^server \{',original)]
+    candidates=[]
+    for start,end in zip(starts,starts[1:]+[len(original)]):
+        section=original[start:end]
+        if ('    server_name test-cloud.editorlm.com;' in section and '    listen 443 ssl;' in section):
+            candidates.append((start,end,section))
+    if len(candidates)!=1:raise ValueError('billing_nginx_target_invalid')
+    start,end,section=candidates[0]
+    if section.count('server_name ')!=1 or section.count('    location / {')!=1:
+        raise ValueError('billing_nginx_proxy_unknown')
+    if marker in original:
+        if (original.count(marker)!=1 or section.count(block)!=1 or original.count(zone)!=1
+                or 'editorlm_billing_api' in original.replace(block,'').replace(zone,'')):
+            raise ValueError('billing_nginx_conflict')
+        remainder=section.replace(block,'')
+        if any(route in remainder for route,_ in routes):raise ValueError('billing_nginx_conflict')
+        return original
+    if 'editorlm_billing_api' in original or any(route in section for route,_ in routes):
+        raise ValueError('billing_nginx_conflict')
+    at=start+section.index('    location / {')
+    return zone+original[:at]+block+original[at:]
+
+def dedicated_billing_configuration(original):
+    """Offline complete API routing plus the existing editor admission gate."""
+    return dedicated_test_maintenance(dedicated_billing_api(original))

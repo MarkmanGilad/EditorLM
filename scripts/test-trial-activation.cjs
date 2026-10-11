@@ -61,6 +61,28 @@ async function testTrialActivation({ sql, asRole, check, database, postgresTool,
       assert.equal(await amount(fresh), '0');
       assert.equal(await sql(`select status from public.editorlm_accounts where id='${fresh}'`), 'invited');
     });
+    await check('free-trial administration stays independent of checkout and unrelated operations preserve it', async () => {
+      // Synthetic checkout state only: no provider, checkout endpoint or live money.
+      await sql('update public.embedding_service_config set checkout_enabled=true');
+      const operation = next();
+      const enable = `select public.admin_enable_editorlm_web_trials('terms-v1','privacy-v1','${operation}','Free access beside checkout')`;
+      assert.equal(await call(enable), await call(enable));
+      const configure = (changes, action = next()) => sql(`select editorlm_private.configure_editorlm_operations(
+        '${admin}','${action}','${JSON.stringify(changes)}'::jsonb,'Independent flags fixture')`);
+      const beforeAccount = await sql(`select to_jsonb(e) from public.embedding_entitlements e where account_id='${admin}'`);
+      await configure({ provider_paused: true });
+      assert.equal(await sql('select checkout_enabled from public.embedding_service_config'), 't');
+      await configure({ signup_enabled: false });
+      assert.equal(await sql('select checkout_enabled from public.embedding_service_config'), 't');
+      await configure({ signup_enabled: true });
+      assert.equal(await call(enable), await call(enable));
+      assert.equal(await sql(`select to_jsonb(e) from public.embedding_entitlements e where account_id='${admin}'`), beforeAccount);
+      await configure({ checkout_enabled: false });
+      assert.equal(await sql('select web_trial_mode and signup_enabled and grants_enabled and not checkout_enabled from public.embedding_service_config'), 't');
+      // Never enable a real checkout just by separating the flags.
+      await assert.rejects(configure({ checkout_enabled: true }), /paid_checkout_not_implemented/);
+      await sql(`update public.embedding_service_config set provider_paused=${before.provider_paused}`);
+    });
     let first;
     await check('only the narrow account-web role may activate; forged identities and missing terms cannot mint credit', async () => {
       first = await create('first-trial@example.invalid');

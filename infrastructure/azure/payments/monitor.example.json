@@ -1,0 +1,11 @@
+{
+  "EDITORLM_ACCOUNT_DEPLOYMENT": "credits-new-azure",
+  "SUPABASE_URL": "https://NEW_PROJECT_REF.supabase.co",
+  "EDITORLM_ACCOUNT_ORIGIN": "https://NEW_ACCOUNT_HOST.editorlm.com",
+  "EDITORLM_MONITOR_DATABASE_URL": "host=db.NEW_PROJECT_REF.supabase.co dbname=postgres user=NEW_MONITOR_LOGIN password=SET_PRIVATELY sslmode=verify-full sslrootcert=/etc/ssl/certs/ca-certificates.crt",
+  "EDITORLM_PAYMENT_ENVIRONMENT": "sandbox",
+  "EDITORLM_ALERT_RESEND_KEY": "SET_SENDING_KEY_PRIVATELY",
+  "EDITORLM_ALERT_FROM": "alerts@example.invalid",
+  "EDITORLM_ALERT_RECIPIENT": "operator@example.invalid",
+  "EDITORLM_ALERT_REPLY_TO": "support@example.invalid"
+}

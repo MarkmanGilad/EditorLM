@@ -1,15 +1,21 @@
 import { isAgentHost, type AgentHost } from "../core/agentHosts.js";
 import { managedReadSignal } from "./managedReadDeadline.js";
+import { serviceDeployment, type ServiceKind } from "./serviceDeployment.js";
 
 /** Production credentials may only leave for these product-owned origins.
  * Tests may inject a transport, but workspace settings cannot opt out. */
 export function trustedServiceUrl(value: string, kind: "account" | "skills" | "account-web", injectedTransport = false): URL {
   const url = new URL(value);
-  const expected = kind === "account" ? "https://kggaqypblwbpttlovtns.supabase.co"
-    : kind === "account-web" ? "https://app.editorlm.com" : "https://skills.editorlm.com";
+  const expected = injectedTransport ? undefined : serviceDeployment().origins[kind];
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || url.pathname !== "/"
     || (!injectedTransport && url.origin !== expected)) throw Error("editorlm_service_origin_invalid");
   return url;
+}
+
+/** Protected cloud configuration overrides workspace-supplied endpoints. */
+export function configuredServiceUrl(value: string, kind: ServiceKind, injectedTransport = false): URL {
+  const operator = injectedTransport ? undefined : serviceDeployment();
+  return trustedServiceUrl(operator?.name === "credits-new-azure" ? operator.origins[kind] : value, kind, injectedTransport);
 }
 
 export function transportOptions(timeoutMs = 120_000): Pick<RequestInit, "redirect" | "signal"> {

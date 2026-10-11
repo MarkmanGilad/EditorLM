@@ -1,4 +1,4 @@
-import { trustedServiceUrl, transportOptions, requireFreshManagedBody } from "./transportPolicy.js";
+import { configuredServiceUrl, transportOptions, requireFreshManagedBody } from "./transportPolicy.js";
 import { managedContentFetch, managedContentJson } from "./managedServiceTransport.js";
 import { createHash } from "node:crypto";
 import { requireCompatibleManagedContent } from "./managedContentCompatibility.js";
@@ -57,7 +57,7 @@ export class SkillGatewayClient {
     fetchImplementation?: typeof fetch;
   }) {
     if (!options.serviceUrl.trim()) throw new Error("The EditorLM skill service is not configured yet.");
-    const serviceUrl = trustedServiceUrl(options.serviceUrl, "skills", Boolean(options.fetchImplementation));
+    const serviceUrl = configuredServiceUrl(options.serviceUrl, "skills", Boolean(options.fetchImplementation));
     this.endpoint = `${serviceUrl.toString().replace(/\/$/, "")}/v1/skills/get`;
     this.fetchImplementation = options.fetchImplementation ?? fetch;
   }

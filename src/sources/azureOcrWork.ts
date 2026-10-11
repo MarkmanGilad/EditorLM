@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { safeProjectFile } from "./sourceRegistry.js";
 import { OcrGatewayError, azureOcrLocales, type OcrGateway } from "../gateway/ocrGatewayClient.js";
 import type { SourceProcessingRequest } from "./sourceProcessingRequests.js";
+import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
 
 let gateway: OcrGateway | undefined;
 export function configureAzureOcr(value: OcrGateway | undefined): void { gateway = value; }
@@ -58,8 +59,24 @@ export function ocrRequestDirectory(root: string, request: SourceProcessingReque
 
 /** One bounded step per wake. Provider jobs persist across extension lifetimes. */
 export async function advanceAzureOcr(root: string, request: SourceProcessingRequest, signal: AbortSignal,
-  service: OcrGateway | undefined = gateway): Promise<void> {
+  service: OcrGateway | undefined = gateway, canSubmit: () => boolean = automaticCloudWork.canStart): Promise<void> {
   if (!service) throw new OcrGatewayError("azure_ocr_unavailable");
+  return runAzureOcr(root, request, signal, { kind: "funded", service, canSubmit });
+}
+
+/** Recover only existing work. The supplied capability deliberately has no
+ * submit method: loss of funding must never turn a restart into a new upload.
+ * Source ownership and the native save/stop fence are held by the caller. */
+export async function recoverAzureOcr(root: string, request: SourceProcessingRequest, signal: AbortSignal,
+  service: Pick<OcrGateway, "poll" | "acknowledge"> | undefined = gateway): Promise<void> {
+  if (!service) throw new OcrGatewayError("azure_ocr_unavailable");
+  return runAzureOcr(root, request, signal, { kind: "recovery", service });
+}
+
+type OcrWork = { kind: "funded"; service: OcrGateway; canSubmit: () => boolean }
+  | { kind: "recovery"; service: Pick<OcrGateway, "poll" | "acknowledge"> };
+
+async function requestState(root: string, request: SourceProcessingRequest) {
   const prefix = `.editorlm/ocr-jobs/${request.id}/`;
   ocrRequestDirectory(root, request);
   const output = async (name: string): Promise<string> => {
@@ -91,7 +108,38 @@ export async function advanceAzureOcr(root: string, request: SourceProcessingReq
     }
   }
   if (JSON.stringify([...seen].sort((a,b)=>a-b)) !== JSON.stringify(descriptor.pages)) throw new OcrGatewayError("azure_ocr_request_invalid");
-  for (const b of descriptor.batches as Batch[]) {
+  return { prefix, output, read, descriptor };
+}
+
+function validJournal(job: Journal): void {
+  if (!job || !/^[a-f0-9-]{36}$/.test(job.id) || !["submitting", "running", "saved", "acknowledged"].includes(job.phase)
+    || !Number.isSafeInteger(job.failures) || job.failures < 0 || !Number.isFinite(job.retryAt) || job.retryAt < 0
+    || (["saved", "acknowledged"].includes(job.phase) && !/^[a-f0-9]{64}$/.test(job.resultSha256 ?? ""))) throw new OcrGatewayError("azure_ocr_request_invalid");
+}
+
+/** Read existing request/journal metadata only, before claiming recovery work.
+ * Absence means no recovery; corrupt or foreign metadata must fail closed. */
+export async function hasRecoverableAzureOcr(root: string, request: SourceProcessingRequest): Promise<boolean> {
+  if (["extract", "pdf_inventory"].includes(request.processor ?? "") || request.mode === "agent_vision") return false;
+  let state: Awaited<ReturnType<typeof requestState>>;
+  try { state = await requestState(root, request); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
+  let found = false;
+  for (const batch of state.descriptor.batches as Batch[]) {
+    let job: Journal;
+    try { job = await state.read(`batch-${String(batch.index).padStart(4,"0")}.job.json`); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") continue; throw error; }
+    validJournal(job); found = true;
+  }
+  return found;
+}
+
+async function runAzureOcr(root: string, request: SourceProcessingRequest, signal: AbortSignal,
+  work: OcrWork): Promise<void> {
+  const service = work.service;
+  const { prefix, output, read, descriptor } = await requestState(root, request);
+  const locale = descriptor.languageSelection?.locale ?? undefined;
+  const step = async (b: Batch): Promise<void> => {
     signal.throwIfAborted();
     const name = `batch-${String(b.index).padStart(4,"0")}.job.json`;
     const journalPath = await output(name);
@@ -99,27 +147,37 @@ export async function advanceAzureOcr(root: string, request: SourceProcessingReq
     try { job = await read(name); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (work.kind === "recovery" || !work.canSubmit()) throw new SourceProcessingDeferred(Date.now() + 5000);
       job = { id: randomUUID(), phase: "submitting", failures: 0, retryAt: 0 };
       await atomicWrite(journalPath, JSON.stringify(job));
     }
-    if (!/^[a-f0-9-]{36}$/.test(job.id) || !["submitting", "running", "saved", "acknowledged"].includes(job.phase)
-      || !Number.isSafeInteger(job.failures) || !Number.isFinite(job.retryAt)) throw new OcrGatewayError("azure_ocr_request_invalid");
+    validJournal(job);
     if (job.retryAt > Date.now()) throw new SourceProcessingDeferred(job.retryAt);
     if (job.phase === "acknowledged") {
       const result = await fs.readFile(await safeProjectFile(root, prefix+b.result), "utf8");
       if (sha(result) !== job.resultSha256) throw new OcrGatewayError("azure_ocr_result_invalid");
-      continue;
+      return;
     }
     try {
       if (job.phase !== "saved") {
-        const payload = await safeProjectFile(root, prefix+b.payload);
-        if ((await fs.stat(payload)).size !== b.bytes) throw new OcrGatewayError("azure_ocr_request_invalid");
-        const data = await fs.readFile(payload);
-        if (data.length !== b.bytes || sha(data) !== b.sha256) throw new OcrGatewayError("azure_ocr_request_invalid");
-        const response = job.phase === "submitting"
-          ? await service.submit(job.id, data, b.sha256, b.pages.length, b.contentType, signal, locale)
-          : await service.poll(job.id, signal);
-        job.phase = "running";
+        let response;
+        if (job.phase === "submitting" && work.kind === "funded") {
+          if (!work.canSubmit()) throw new SourceProcessingDeferred(Date.now() + 5000);
+          const payload = await safeProjectFile(root, prefix+b.payload);
+          if ((await fs.stat(payload)).size !== b.bytes) throw new OcrGatewayError("azure_ocr_request_invalid");
+          const data = await fs.readFile(payload);
+          if (data.length !== b.bytes || sha(data) !== b.sha256) throw new OcrGatewayError("azure_ocr_request_invalid");
+          signal.throwIfAborted();
+          if (!work.canSubmit()) throw new SourceProcessingDeferred(Date.now() + 5000);
+          response = await work.service.submit(job.id, data, b.sha256, b.pages.length, b.contentType, signal, locale);
+          job.phase = "running";
+        } else {
+          // A submitting journal may predate the upload, or its reply may have
+          // been lost. Poll that exact id without reading/uploading the payload.
+          // Keep submitting until success: the server's running reply can also
+          // mean a reservation awaiting a later, funded submission.
+          response = await service.poll(job.id, signal);
+        }
         job.failures = 0;
         if (response.status !== "succeeded") {
           if (response.status !== "running") throw new OcrGatewayError("azure_ocr_result_invalid");
@@ -146,6 +204,12 @@ export async function advanceAzureOcr(root: string, request: SourceProcessingReq
       job.phase = "acknowledged"; job.retryAt = 0;
       await atomicWrite(journalPath, JSON.stringify(job));
     } catch (error) {
+      if (work.kind === "recovery" && job.phase === "submitting"
+        && error instanceof OcrGatewayError && error.code === "azure_ocr_request_not_found") {
+        job.retryAt = Date.now() + 5000;
+        await atomicWrite(journalPath, JSON.stringify(job));
+        throw new SourceProcessingDeferred(job.retryAt);
+      }
       if (!(error instanceof OcrGatewayError) || !error.retryable) throw error;
       job.failures++;
       job.retryAt = Date.now()+Math.max(error.retryAfterMs,Math.min(300_000,5000*2**Math.min(job.failures,6)))+Math.floor(Math.random()*1000);
@@ -153,5 +217,21 @@ export async function advanceAzureOcr(root: string, request: SourceProcessingReq
       if (job.failures >= 8) throw new OcrGatewayError("azure_ocr_retry_exhausted");
       throw new SourceProcessingDeferred(job.retryAt);
     }
+  };
+  let retryAt = Infinity;
+  let failure: unknown;
+  for (const b of descriptor.batches as Batch[]) {
+    signal.throwIfAborted();
+    try { await step(b); }
+    catch (error) {
+      if (work.kind !== "recovery") throw error;
+      signal.throwIfAborted();
+      // An unstarted or delayed batch must not strand results from other jobs.
+      // Publication is still barred until every batch has been acknowledged.
+      if (error instanceof SourceProcessingDeferred) retryAt = Math.min(retryAt, error.retryAt);
+      else failure ??= error;
+    }
   }
+  if (failure !== undefined) throw failure;
+  if (Number.isFinite(retryAt)) throw new SourceProcessingDeferred(retryAt);
 }

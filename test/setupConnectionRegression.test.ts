@@ -16,7 +16,7 @@ test("tool discovery is authenticated but never records an assistant connection 
   const workspace = { isTrusted: true, workspaceFolders: [{ uri: { fsPath: project } }] };
   const state = { hosts: ["codex", "claude-code"], enabled: { "provider.codex": { operationId: "codex-operation" }, "provider.claude-code": { operationId: "claude-operation" } } };
   let consent = true;
-  const context = { path, vscode: { workspace },
+  const context = { cloudIdleSession_js_1: { cloudIdleSession: () => undefined }, path, vscode: { workspace },
     bridgeSecurity_js_1: { secureSecretMatch }, codedError: (code: string) => Error(code),
     workspaceIdentity_js_1: { sameWorkspace: (a: string, b: string) => a === b },
     projectState_js_1: { readProjectCapabilities: async () => state },

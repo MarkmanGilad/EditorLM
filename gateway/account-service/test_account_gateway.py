@@ -28,6 +28,48 @@ def billing_snapshot(overview):
 
 
 class AccountTests(unittest.TestCase):
+    def test_credit_rate_wire_values_are_exact_and_unknown_shapes_are_rejected(self):
+        row = {"kind": "machine", "resource": "standard", "revision": 1, "credits": "9223372036854.775807", "enabled": True, "per": "hour"}
+        payload = {key: row[key] for key in ("kind", "resource", "credits", "enabled")} | {"expected_revision": 0}
+        calls = []
+        gateway = self.gateway(lambda request: calls.append(request) or httpx.Response(200, json=row))
+        self.assertEqual(gateway.admin_plan_action('fixture-access', 'credit_rate', payload, USER, 'Price review'), row)
+        self.assertEqual(json.loads(calls[0].content)['p_credits'], row['credits'])
+        for changes in [{'credits': 30.1}, {'credits': '9223372036854.775808'}, {'credits': 'NaN'}, {'credits': '-1'},
+                        {'credits': '0'}, {'credits': '0.0000001'}, {'enabled': 1}, {'expected_revision': True}]:
+            with self.assertRaises(AccountFault):
+                gateway.admin_plan_action('fixture-access', 'credit_rate', payload | changes, USER, 'Price review')
+        self.assertEqual(len(calls), 1)
+        for changes in [{'credits': '40'}, {'enabled': False}, {'revision': 2}, {'per': 'million_tokens'}, {'resource': 'other'}]:
+            bad = self.gateway(lambda request, result=row | changes: httpx.Response(200, json=result))
+            with self.assertRaisesRegex(AccountFault, 'account_response_invalid'):
+                bad.admin_plan_action('fixture-access', 'credit_rate', payload, USER, 'Price review')
+
+    def test_credit_rate_pages_validate_precision_order_and_pagination(self):
+        row = {"kind": "machine", "resource": "standard", "revision": 1, "credits": "40", "enabled": True, "per": "hour"}
+        good = {'rows': [row], 'total': 1, 'offset': 0, 'limit': 50}
+        self.assertEqual(self.gateway(lambda request: httpx.Response(200, json=good)).admin_credit_rates('fixture-access'), good)
+        for invalid in [good | {'rows': [row | {'credits': 40}]}, good | {'total': 0}, good | {'offset': True},
+                        good | {'rows': [row | {'per': 'million_tokens'}]}, good | {'rows': []},
+                        good | {'rows': [row, row], 'total': 2}]:
+            with self.assertRaisesRegex(AccountFault, 'account_response_invalid'):
+                self.gateway(lambda request, result=invalid: httpx.Response(200, json=result)).admin_credit_rates('fixture-access')
+
+    def test_credit_price_recovery_binds_the_proposal_and_validates_the_committed_result(self):
+        payload = {"kind": "machine", "resource": "standard", "credits": "40", "enabled": True, "expected_revision": 3}
+        result = {key: payload[key] for key in ('kind', 'resource', 'credits', 'enabled')} | {'revision': 4, 'per': 'hour'}
+        calls = []
+        gateway = self.gateway(lambda request: calls.append(request) or httpx.Response(200, json={'state': 'committed', 'result': result}))
+        self.assertEqual(gateway.admin_credit_rate_operation('fixture-access', payload, USER, 'Price review')['state'], 'committed')
+        self.assertEqual(calls[0].url.path, '/rest/v1/rpc/admin_get_editorlm_credit_rate_operation')
+        self.assertEqual(json.loads(calls[0].content), {'p_' + key: value for key, value in payload.items()}
+                         | {'p_action_id': USER, 'p_reason': 'Price review'})
+        for invalid in [{'state': 'committed'}, {'state': 'committed', 'result': result | {'credits': '41'}},
+                        {'state': 'committed', 'result': result | {'revision': 5}}, {'state': 'unknown'}]:
+            with self.assertRaisesRegex(AccountFault, 'account_response_invalid'):
+                self.gateway(lambda request, value=invalid: httpx.Response(200, json=value)).admin_credit_rate_operation(
+                    'fixture-access', payload, USER, 'Price review')
+
     def test_billing_reads_one_snapshot_and_rejects_invalid_balances_or_boundaries(self):
         calls = []
         data = billing_snapshot(SNAPSHOT)

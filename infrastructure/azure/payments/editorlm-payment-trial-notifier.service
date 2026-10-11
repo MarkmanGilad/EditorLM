@@ -1,0 +1,30 @@
+[Unit]
+Description=EditorLM trial retention notification batch
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=editorlm-trial-notifier
+DynamicUser=yes
+WorkingDirectory=/opt/editorlm-payments/current/trial-notifier
+LoadCredential=settings.json:/etc/editorlm-payments/trial-notifier.json
+Environment=EDITORLM_PAYMENT_CONFIG=credential
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/editorlm-payments/venv/bin/python -B /opt/editorlm-payments/current/trial-notifier/trial_retention_main.py
+TimeoutStartSec=240
+TimeoutStopSec=15
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=yes

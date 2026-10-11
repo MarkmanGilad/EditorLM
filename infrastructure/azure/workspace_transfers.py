@@ -195,12 +195,20 @@ class Storage:
 
 
 class Transfers:
-    def __init__(self, root, verify, storage, *, clock=time.time):
+    def __init__(self, root, verify, storage, *, clock=time.time, account_target=None):
         self.root = Path(root)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.root.is_symlink():
             raise ValueError('transfer_storage_invalid')
         self.verify, self.storage, self.clock = verify, storage, clock
+        self.recipient_url, self.admin_url = RECIPIENT, ADMIN
+        if account_target is not None:
+            from workspace_billing_identity import BillingIdentityTarget
+            if not isinstance(account_target, BillingIdentityTarget):
+                raise ValueError('transfer_account_target_invalid')
+            prefix = 'https://' + account_target.project_ref + '.supabase.co/rest/v1/rpc/'
+            self.recipient_url = prefix + 'resolve_editorlm_transfer_recipient'
+            self.admin_url = prefix + 'get_editorlm_admin_context'
         self.lock = threading.RLock()
         self.shutdown = threading.Event()
         self.thread = None
@@ -214,6 +222,11 @@ class Transfers:
                     print('Transfer expiry sweep deferred safely.', flush=True)
         self.thread = threading.Thread(target=loop, daemon=True)
         self.thread.start()
+
+    def close(self):
+        self.shutdown.set()
+        if self.thread is not None:
+            self.thread.join()
 
     # --- records -----------------------------------------------------------
 
@@ -312,7 +325,7 @@ class Transfers:
         # The RPC separately requires an active, verified caller and returns a stable ID.
         http = self.verify.http or Http(timeout=(3, 12))
         try:
-            status, _, result = http.call('POST', RECIPIENT, headers={
+            status, _, result = http.call('POST', self.recipient_url, headers={
                 'apikey': self.verify.key, 'Authorization': 'Bearer ' + token}, body={'p_email': email})
         finally:
             if self.verify.http is None:
@@ -332,7 +345,7 @@ class Transfers:
         user_id, email = self.verify.identity(token)
         http = self.verify.http or Http(timeout=(3, 12))
         try:
-            status, _, result = http.call('POST', ADMIN, headers={'apikey': self.verify.key, 'Authorization': 'Bearer ' + token}, body={})
+            status, _, result = http.call('POST', self.admin_url, headers={'apikey': self.verify.key, 'Authorization': 'Bearer ' + token}, body={})
         finally:
             if self.verify.http is None:
                 http.session.close()

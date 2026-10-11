@@ -1,7 +1,39 @@
 # 08 מדריך לניסיון החינמי של EditorLM
 
-**סטטוס:** מדריך לניסיון הפעיל באתר. מתקיני 2.6.37 פורסמו; קבלת התקנה טבעית והבדיקות שנותרו מפורטות במסמך 05. המסמך אינו מעיד שכל תנאי ההפצה הושלמו.
-**נערך:** 2026-10-03.
+**סטטוס:** טיוטת מדריך למודל הקרדיטים בשרת Azure החדש; טרם פורסמה או נבדקה מול הפעלה חיה. הנוסח ההיסטורי למודל הטוקנים נשמר בהמשך לצורך עקיבות ואינו מדריך ההשקה החדשה.
+**נערך:** 2026-10-11.
+
+## מדריך הענן החדש — עברית
+
+היכנסו לאתר החשבון, אמתו את כתובת הדואר ופעלו לפי הוראות הכניסה. לפני הפעלת הניסיון בדקו את משכו, מספר הקרדיטים והחבילות המוצעים, וקראו ואשרו את הגרסאות החדשות של תנאי הניסיון ומדיניות הפרטיות. ההצעה המוצגת היא הקובעת; הקרדיטים משותפים לשעות המכונה, להטמעה ולפעולות OCR בתשלום ואינם מבטיחים מספר שעות. אין צורך בכרטיס ואין מעבר אוטומטי לתשלום.
+
+בחשבון מוצגים יתרה, קרדיטים שמורים לפעולות ותאריך סיום. באתר ובסביבה מוצגים מצב המכונה, צריכה לשעה וכפתור כיבוי בטוח. לשונית פתוחה אינה עוצרת את חיוב המכונה. אחרי 30 דקות ללא עבודה מוצגת התראה, ואחרי 45 דקות בסך הכול הסשן מנותק ונעשה כיבוי בטוח, בכפוף לשמירת עריכות ולהיעדר עבודת רקע. חזרה לעבודה מאפסת את הספירה. הודעת תקלה בשירות אינה אומרת שהיתרה אפס.
+
+ביתרת אפס או בסיום הזכאות אין גישה רגילה לסביבת הענן. הארכה ומתנת מנהל כפופות לאישור; טעינה בתשלום דורשת מנוי מתאים ונגבית דרך Paddle. יתרת ניסיון פוקעת בסיומו. בקשה משפטית מתועדת למסירת נתונים יכולה להישלח למנהל גם ללא יתרה, לאחר אימות זהות ובעלות.
+
+המכונה ודיסק המערכת נמחקים אחרי 48 שעות רצופות של כיבוי ושחרור משאבי מחשוב מאומתים; המסמכים ומצב העבודה נשמרים בדיסק האישי, והחזרה עשויה לדרוש הקמת מכונה. לניסיון שלא הומר למנוי ולא קיבל רישיון חינם, הנתונים מיועדים למחיקה 90 יום אחרי סיומו, בהתראות 30 ו־7 ימים לפני; ניסיון ריק, ללא פרויקט וללא מקור שהועלה, אחרי 7 ימים מסיום הניסיון בהתראה אחת. לתמיכה: [gilad@markman.co.il](mailto:gilad@markman.co.il). אין לשלוח סיסמאות, קודי אימות או מסמכים רגישים שלא התבקשו.
+
+## New cloud guide — English
+
+Sign in on the account website, verify your email and follow its instructions. Before activation, review the offered duration, credits and packages and accept the new trial terms and privacy-policy versions. Your displayed offer governs the allowance. Machine time, embedding and paid OCR operations share the credits; there is no guaranteed number of hours. No card is needed and the trial does not automatically become a paid subscription.
+
+Your account shows available and reserved credits and expiry. The website and workspace show machine state, hourly consumption and safe shutdown. An open tab does not stop machine billing. After 30 minutes without work a warning appears; after 45 minutes total the session disconnects and safe shutdown begins, subject to saved edits and no background work. Resuming work resets the timer. A service error does not mean a zero balance.
+
+Zero credits or expired entitlement prevents ordinary cloud access. Extensions and gifts require administrator approval; paid top-ups require an eligible subscription and use Paddle. Unused trial credits expire. An administrator may handle documented legal data-delivery requests even with zero credits after verifying identity and ownership.
+
+After 48 continuous hours of verified deallocation the VM and system disk are deleted; documents and work state remain on the personal disk, and returning may require a new VM. Trial data is scheduled for deletion 90 days after expiry unless a paid subscription or free license was granted, with notices 30 and 7 days beforehand; an empty trial, with no project or uploaded source, after 7 days from expiry with one notice. Support: [gilad@markman.co.il](mailto:gilad@markman.co.il). Do not send passwords, verification codes or unrequested sensitive documents.
+
+**מסירה / Delivery:** גרסה חדשה של המדריך תימסר רק אחרי בדיקת המסכים וההתנהגות בשרת החדש, יחד עם תנאי הניסיון והפרטיות החדשים והסכמה מחודשת לתנאים. The guide itself is not a separate consent contract. Existing published terms and prior acceptance records remain unchanged.
+
+## בדיקות מסירה פנימיות לגרסת הענן — לא לפרסום
+
+- לפרסום נמסרים רק שני חלקי מדריך הענן לעיל, ללא הנוסח ההיסטורי או הערות המפעיל. אין הבטחה לעשר שעות או הקשחת 400 קרדיטים: מספר הקרדיטים, משך הניסיון והחבילות מגיעים מההצעה הפעילה שנקבעה באדמין.
+- במסמכים 06 ו־07 יש נוסחי HTML מלאים מועמדים לגרסת הענן. יש לאשר את התוכן, לבחור מזהי גרסה ומועדי תחילה חדשים, ולבדוק את הכתובות המוגשות לפני הגדרת ההרשמה. `legal_documents.py` דוחה מזהים היסטוריים, טיוטות וכתובות מועמדות; מעבר בדיקה אינו אישור משפטי או אישור פרסום. מסמך 08 הוא מדריך, לא חוזה הסכמה שלישי.
+- קבלה בשרת החדש תוודא שההרשמה מציגה ושומרת את גרסאות 06/07 וההצעה שהמשתמש אישר, וששינוי תנאים מחייב קריאה ואישור חדשים לפני הפעולה התלויה בהם. אין לשכתב קבלות ישנות או להחיל מודל קרדיטים על נתוני טוקנים קיימים במסגרת מסירה זו.
+- לבדוק את המסכים בשתי השפות: סכום ופקיעת הקרדיטים, שמירות לשימוש, התראת 30 דקות וניתוק בטוח אחרי 45 דקות, כיבוי, הסבר השחזור מהדיסק האישי והודעות השימור. לאשר התאמה להגדרות הפעילות באדמין לפני הצגת מספרי מדיניות אלה למשתמש.
+- בקשת ייצוא משפטי מופנית לתמיכה ואינה כפתור גישה לעורך. נוהל המפעיל, החזקת שימור עם MFA וקבלת המסירה מחשבון ביתרת אפס או מארכיון מפורטים ב[מסמך 13](13_Operations_and_Retention.md#manual-legal-data-delivery-including-zero-balance-and-archived-workspaces). הקבלה החיה והמסירה בפועל טרם בוצעו.
+
+## נוסח היסטורי מ־2026-10-03 — מודל הטוקנים והפצת שולחן העבודה
 
 ## עברית
 

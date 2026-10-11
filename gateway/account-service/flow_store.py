@@ -5,13 +5,17 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from secret_records import RecordCipher
 
 
 class FlowStore:
-    def __init__(self, dsn: str, cipher: RecordCipher):
+    def __init__(self, dsn: str, cipher: RecordCipher, *, ledger_unit="tokens"):
+        if ledger_unit not in {"tokens", "microcredits"}:
+            raise ValueError("account_ledger_unit_invalid")
         self.dsn, self.cipher = dsn, cipher
+        self.ledger_unit = ledger_unit
 
     @contextmanager
     def transaction(self):
@@ -21,6 +25,43 @@ class FlowStore:
             yield FlowTransaction(connection, self.cipher)
 
     def verify_authority(self) -> None:
+        trial = "credit_trial" if self.ledger_unit == "microcredits" else "trial"
+        functions = [
+            f"editorlm_web.preview_{trial}(uuid,text,text,boolean)",
+            "editorlm_web.signin_policy(text)",
+            "editorlm_web.report_trial_identity_failure(text)",
+            f"editorlm_web.transfer_{trial}(uuid,text,uuid,text,text,uuid,integer,jsonb,text,text,timestamp with time zone)",
+            f"editorlm_web.activate_{trial}(uuid,text,uuid,text,text,uuid,integer,text,text,timestamp with time zone,jsonb,text)",
+        ]
+        if self.ledger_unit == "microcredits":
+            functions.extend([
+                "editorlm_web.credit_accounting_contract()",
+                "editorlm_web.payment_monitor_health(jsonb)",
+                "editorlm_web.trial_notifier_health(jsonb)",
+                "editorlm_web.reserve_machine_credit_hour(uuid,uuid,uuid,uuid,uuid,uuid,integer,text)",
+                "editorlm_web.finish_machine_credit_hour(uuid,uuid,uuid,bigint,boolean)",
+                "editorlm_web.admit_machine_start(uuid,uuid,uuid)",
+                "editorlm_web.machine_cloud_retention_policy(uuid,uuid,uuid,uuid,bigint)",
+                "editorlm_web.machine_idle_policy(uuid,uuid,uuid,uuid)",
+                "editorlm_web.machine_grace_policy(uuid,uuid,uuid,uuid)",
+                "editorlm_web.machine_credit_warning_policy(uuid,uuid,uuid,uuid)",
+                "editorlm_web.machine_storage_policy(uuid,uuid,uuid,uuid,integer)",
+                "editorlm_web.record_machine_disk_observation(uuid,uuid,uuid,uuid,integer,text,uuid,integer)",
+                "editorlm_web.record_resource_cost_sample(uuid,text)",
+                "editorlm_web.machine_provisioning_offer(text,text)",
+                "editorlm_web.bind_machine_workspace(text,text)",
+                "editorlm_web.record_credit_closure_inventory(text,text,text)",
+                "editorlm_web.record_credit_closure_resources(text,text,text)",
+                "editorlm_web.trial_resource_operation(text,text,text)",
+                "editorlm_web.ocr_credit_operation(uuid,text,text,jsonb)",
+                "editorlm_web.receive_paddle_event(jsonb,jsonb)",
+                "editorlm_web.paddle_checkout(jsonb,uuid,uuid,text,jsonb)",
+                "editorlm_web.subscription_upgrade(jsonb,uuid,uuid,text,jsonb)",
+                "editorlm_web.renewal_change(jsonb,uuid,uuid,text,jsonb)",
+                "editorlm_web.addon_change(jsonb,uuid,uuid,text,jsonb)",
+                "editorlm_web.catalog_sync(jsonb,uuid,uuid,text,jsonb)",
+                "editorlm_web.checkout_readiness(jsonb,uuid,uuid,text,jsonb)",
+            ])
         with self.transaction() as tx:
             row = tx.connection.execute("""select
               current_user = session_user
@@ -47,23 +88,121 @@ class FlowStore:
                   where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e')
                   and has_function_privilege(current_user, p.oid, 'EXECUTE'))
               and has_schema_privilege(current_user, 'editorlm_web', 'USAGE')
-              -- The website may preview/activate a verified trial, but cannot
-              -- inherit arbitrary future definer functions in its state schema.
+              -- Only reviewed trial, scoped controller and OCR metadata functions belong
+              -- here; future definer functions are never inherited implicitly.
               and not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
                 where n.nspname='editorlm_web' and has_function_privilege(current_user,p.oid,'EXECUTE')
-                  and p.oid::regprocedure::text not in (
-                    'editorlm_web.preview_trial(uuid,text,text,boolean)',
-                    'editorlm_web.signin_policy(text)',
-                    'editorlm_web.report_trial_identity_failure(text)',
-                    'editorlm_web.transfer_trial(uuid,text,uuid,text,text,uuid,integer,jsonb,text,text,timestamp with time zone)',
-                    'editorlm_web.activate_trial(uuid,text,uuid,text,text,uuid,integer,text,text,timestamp with time zone,jsonb,text)'))
+                  and p.oid::regprocedure::text <> all(%s::text[]))
+              and not exists(select 1 from unnest(%s::text[]) as required(signature)
+                where to_regprocedure(signature) is null
+                  or not has_function_privilege(current_user,to_regprocedure(signature),'EXECUTE'))
               and not exists(select 1 from
                 (values ('editorlm_web.records'), ('editorlm_web.rate_limits')) as t(name)
                 cross join unnest(array['SELECT','INSERT','UPDATE','DELETE']) as rights(privilege)
                 where not has_table_privilege(current_user, t.name, rights.privilege))
-            """).fetchone()
+            """, (functions, functions)).fetchone()
             if row != (True,):
                 raise RuntimeError("account_web_database_authority_invalid")
+            if self.ledger_unit == "microcredits":
+                contract = tx.connection.execute("select editorlm_web.credit_accounting_contract()").fetchone()
+                if contract != ({"balance_unit": "microcredits", "units_per_credit": "1000000"},):
+                    raise RuntimeError("account_web_database_contract_invalid")
+
+    def payment_monitor_health(self, target):
+        if self.ledger_unit != "microcredits":
+            raise ValueError("accounting_contract_mismatch")
+        with psycopg.connect(self.dsn, connect_timeout=2,
+                             options="-c statement_timeout=2000 -c lock_timeout=1000") as connection:
+            row = connection.execute("select editorlm_web.payment_monitor_health(%s)", (Jsonb(target),)).fetchone()
+        if not row or len(row) != 1:
+            raise RuntimeError("payment_health_receipt_invalid")
+        return row[0]
+
+    def trial_notifier_health(self, target):
+        if self.ledger_unit != "microcredits":
+            raise ValueError("accounting_contract_mismatch")
+        with psycopg.connect(self.dsn, connect_timeout=2,
+                             options="-c statement_timeout=2000 -c lock_timeout=1000") as connection:
+            row = connection.execute("select editorlm_web.trial_notifier_health(%s)", (Jsonb(target),)).fetchone()
+        if not row or len(row) != 1:
+            raise RuntimeError("trial_health_receipt_invalid")
+        return row[0]
+
+    def receive_paddle_event(self, target, event):
+        if self.ledger_unit != "microcredits":
+            raise ValueError("accounting_contract_mismatch")
+        # Acknowledge only after commit. Short timeouts leave delivery retries
+        # to Paddle and do not invoke the slower Auth/registration transaction.
+        with psycopg.connect(self.dsn, connect_timeout=2,
+                             options="-c statement_timeout=2000 -c lock_timeout=1000") as connection:
+            row = connection.execute("select editorlm_web.receive_paddle_event(%s,%s)",
+                                     (Jsonb(target), Jsonb(event))).fetchone()
+        if not row or len(row) != 1:
+            raise RuntimeError("paddle_inbox_receipt_invalid")
+        return row[0]
+
+    def checkout_readiness(self, target, actor, request, action, data):
+        if self.ledger_unit != "microcredits":
+            raise ValueError("accounting_contract_mismatch")
+        with self.transaction() as tx:
+            row = tx.connection.execute("select editorlm_web.checkout_readiness(%s,%s,%s,%s,%s)",
+                (Jsonb(target), actor, request, action, Jsonb(data))).fetchone()
+        if not row or len(row) != 1:
+            raise RuntimeError("checkout_control_receipt_invalid")
+        return row[0]
+
+    def catalog_sync(self, target, actor, operation, action, data):
+        if self.ledger_unit != "microcredits":
+            raise ValueError("accounting_contract_mismatch")
+        with self.transaction() as tx:
+            row = tx.connection.execute("select editorlm_web.catalog_sync(%s,%s,%s,%s,%s)",
+                (Jsonb(target), actor, operation, action, Jsonb(data))).fetchone()
+        if not row or len(row) != 1:
+            raise RuntimeError("catalog_sync_receipt_invalid")
+        return row[0]
+
+    def paddle_checkout(self, target, owner, intent, action, data):
+        if self.ledger_unit != "microcredits":
+            raise ValueError("accounting_contract_mismatch")
+        with self.transaction() as tx:
+            row = tx.connection.execute("select editorlm_web.paddle_checkout(%s,%s,%s,%s,%s)",
+                (Jsonb(target), owner, intent, action, Jsonb(data))).fetchone()
+        if not row or len(row) != 1:
+            raise RuntimeError("paddle_checkout_receipt_invalid")
+        return row[0]
+
+
+    def subscription_upgrade(self, target, owner, operation, action, data):
+        if self.ledger_unit != "microcredits":
+            raise ValueError("accounting_contract_mismatch")
+        with self.transaction() as tx:
+            row = tx.connection.execute("select editorlm_web.subscription_upgrade(%s,%s,%s,%s,%s)",
+                (Jsonb(target), owner, operation, action, Jsonb(data))).fetchone()
+        if not row or len(row) != 1:
+            raise RuntimeError("subscription_upgrade_receipt_invalid")
+        return row[0]
+
+
+    def renewal_change(self, target, owner, operation, action, data):
+        if self.ledger_unit != "microcredits":
+            raise ValueError("accounting_contract_mismatch")
+        with self.transaction() as tx:
+            row = tx.connection.execute("select editorlm_web.renewal_change(%s,%s,%s,%s,%s)",
+                (Jsonb(target), owner, operation, action, Jsonb(data))).fetchone()
+        if not row or len(row) != 1:
+            raise RuntimeError("renewal_change_receipt_invalid")
+        return row[0]
+
+
+    def addon_change(self, target, owner, operation, action, data):
+        if self.ledger_unit != "microcredits":
+            raise ValueError("accounting_contract_mismatch")
+        with self.transaction() as tx:
+            row = tx.connection.execute("select editorlm_web.addon_change(%s,%s,%s,%s,%s)",
+                (Jsonb(target), owner, operation, action, Jsonb(data))).fetchone()
+        if not row or len(row) != 1:
+            raise RuntimeError("addon_change_receipt_invalid")
+        return row[0]
 
 
 class FlowTransaction:

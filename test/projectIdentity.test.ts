@@ -176,7 +176,7 @@ test("identity creation during first collection does not defeat worker coalescin
   const exports: any = {};
   runInNewContext(fs.readFileSync(path.resolve("out/src/usage/usageService.js"), "utf8"), {
     exports, __dirname: path.resolve("out/src/usage"), process, setTimeout, clearTimeout, setInterval, clearInterval,
-    require: (name: string) => name === "node:worker_threads" ? { Worker: FakeWorker } : name === "../project/projectMigrationGate.js" ? { projectMigrationReady: async () => true } : require(name),
+    require: (name: string) => name === "../ui/accountStorage.js" ? { accountStorageData: async () => undefined } : name === "node:worker_threads" ? { Worker: FakeWorker } : name === "../project/projectMigrationGate.js" ? { projectMigrationReady: async () => true } : require(name),
   });
   const first = exports.refreshProjectUsage(f.root);
   ensureProjectIdentity(f.root); // Simulates the first worker creating the marker.

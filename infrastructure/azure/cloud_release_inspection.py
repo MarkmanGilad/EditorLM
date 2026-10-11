@@ -107,8 +107,15 @@ def inspect_installation(expected, *, root, home, state):
     return {'componentsVerified': len(expected['components']), 'filesVerified': count}
 
 
-def inspect_guest(expected):
-    """Fixed dedicated-test guest paths; no state changes or provider credentials."""
+def stopped_services():
+    for name in ('editorlm-editor', 'editorlm-agent'):
+        service = subprocess.run(['systemctl', 'show', '-p', 'ActiveState', '--value', name],
+                                 capture_output=True, text=True, timeout=15)
+        check(service.returncode == 0 and service.stdout.strip() == 'inactive')
+
+
+def inspect_identity(expected):
+    """Check the mounted personal disk and physical VM before any guest mutation."""
     check(os.geteuid() == 0)
     connection = http.client.HTTPConnection('169.254.169.254', timeout=5)
     try:
@@ -124,8 +131,21 @@ def inspect_guest(expected):
     mounted = subprocess.run(['findmnt', '-n', '-o', 'UUID', '--mountpoint', '/srv/editorlm'],
                              capture_output=True, text=True, timeout=10)
     check(mounted.returncode == 0 and mounted.stdout.strip() == expected['diskBinding']['filesystemUuid'])
+    return system
+
+
+def inspect_guest(expected, *, require_running=True):
+    """Fixed dedicated-test guest paths; no state changes or provider credentials."""
+    check(type(require_running) is bool)
+    if not require_running:
+        stopped_services()
+    system = inspect_identity(expected)
     result = inspect_installation(expected, root=Path('/opt/editorlm'), home=Path('/srv/editorlm/user'),
                                   state=system / 'releases')
+    if not require_running:
+        stopped_services()
+        return dict(result, nonce=expected['nonce'], generation=expected['generation'], vmId=expected['vmId'],
+                    manifestSha256=expected['trust']['manifestSha256'], releaseId=expected['releaseId'], activationState='stopped')
     for name in ('editorlm-editor', 'editorlm-agent'):
         service = subprocess.run(['systemctl', 'is-active', '--quiet', name], capture_output=True, timeout=15)
         check(service.returncode == 0)

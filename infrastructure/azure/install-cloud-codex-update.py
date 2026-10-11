@@ -87,7 +87,13 @@ def install(root, home, archive, release, apply_patch=True, *,
     old_link, new_link = user_extensions / old['directory'], user_extensions / destination.name
     if old_link.exists() or old_link.is_symlink():
         assert old_link.is_symlink() and old_link.resolve() == (root / 'extensions' / old['directory']).resolve()
-    assert not new_link.exists() and not new_link.is_symlink()
+    # A replaced OS leaves the personal disk's managed symlink dangling. Only
+    # the signed installer may retain that exact link to this destination.
+    retained_new = os.readlink(new_link) if new_link.is_symlink() else None
+    if retained_new is not None:
+        assert prepared_files is not None and new_link.resolve() == destination
+    else:
+        assert not new_link.exists()
     staging = Path(tempfile.mkdtemp(dir=destination.parent, prefix='.editorlm-codex-stage-'))
     committed = False
     old_target = os.readlink(old_link) if old_link.is_symlink() else None
@@ -137,8 +143,9 @@ def install(root, home, archive, release, apply_patch=True, *,
                             location=dict(item['location'], path=str(new_link)))
             changed_registrations.append(item)
         user_extensions.mkdir(parents=True, exist_ok=True)
-        new_link.symlink_to(destination, target_is_directory=True)
-        if old_target is not None:
+        if retained_new is None:
+            new_link.symlink_to(destination, target_is_directory=True)
+        if old_target is not None and old_link != new_link:
             old_link.unlink()  # Only the validated managed symlink; retain all old root assets.
         atomic(registry, json.dumps(new_entries).encode())
         atomic(manifest, json.dumps(new_assets).encode())
@@ -156,7 +163,7 @@ def install(root, home, archive, release, apply_patch=True, *,
             atomic(manifest, original_manifest)
             if previous_user is not None:
                 atomic(user_registry, previous_user, stat.S_IMODE(user_registry.stat().st_mode))
-            if new_link.is_symlink():
+            if retained_new is None and new_link.is_symlink():
                 new_link.unlink()
             if old_target is not None and not old_link.is_symlink():
                 old_link.symlink_to(old_target, target_is_directory=True)

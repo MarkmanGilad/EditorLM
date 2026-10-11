@@ -1,5 +1,5 @@
-# One process and journal, bounded request concurrency. No access/body/token logs.
-bind = "127.0.0.1:3912"
+# One host/process/journal; preserve the native per-job cross-process locks.
+bind = "127.0.0.1:3913"
 workers = 1
 worker_class = "gthread"
 threads = 4

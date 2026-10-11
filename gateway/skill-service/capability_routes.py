@@ -45,7 +45,7 @@ async def resolve(payload: ResolveRequest, response: Response,
                   authorization: str | None = Header(default=None),
                   client_version: str | None = Header(default=None, alias="X-EditorLM-Client-Version"),
                   request_id: str | None = Header(default=None, alias="X-Client-Request-Id")) -> dict:
-    token = await validate(authorization, client_version, request_id)
+    token = await validate(authorization, client_version, request_id, "capability_resolve")
     rows = await rpc(token, "list_capability_releases", {})
     try:
         result = resolve_releases(rows, [item.model_dump() for item in payload.releases], client_version or "", payload.os, payload.arch)
@@ -75,10 +75,10 @@ async def rpc(authorization: str, function: str, body: dict) -> object:
         raise HTTPException(503, "capability_authorization_unavailable") from None
 
 
-async def validate(authorization: str | None, client_version: str | None, request_id: str | None) -> str:
-    from app import authorize_capability_transport_request, validate_managed_request
+async def validate(authorization: str | None, client_version: str | None, request_id: str | None, operation: str) -> str:
+    from app import authorize_managed_request, validate_managed_request
     validate_managed_request(authorization, client_version, request_id)
-    await authorize_capability_transport_request(authorization or "")
+    await authorize_managed_request(authorization or "", operation, client_version or "")
     return authorization or ""
 
 
@@ -91,7 +91,7 @@ async def catalog(response: Response,
                   authorization: str | None = Header(default=None),
                   client_version: str | None = Header(default=None, alias="X-EditorLM-Client-Version"),
                   request_id: str | None = Header(default=None, alias="X-Client-Request-Id")) -> dict:
-    token = await validate(authorization, client_version, request_id)
+    token = await validate(authorization, client_version, request_id, "capability_catalog")
     rows = await rpc(token, "list_capability_releases", {})
     try:
         result = catalog_response(rows, category=category, os=os, arch=arch)
@@ -107,7 +107,7 @@ async def authorize(payload: AuthorizeRequest, response: Response,
                     authorization: str | None = Header(default=None),
                     client_version: str | None = Header(default=None, alias="X-EditorLM-Client-Version"),
                     request_id: str | None = Header(default=None, alias="X-Client-Request-Id")) -> dict:
-    token = await validate(authorization, client_version, request_id)
+    token = await validate(authorization, client_version, request_id, "capability_authorize")
     seen = set()
     for release in payload.releases:
         identity = release.id, release.version
@@ -133,7 +133,7 @@ async def download_asset(identity: str, release_version: str, asset_name: str,
                          client_version: str | None = Header(default=None, alias="X-EditorLM-Client-Version"),
                          request_id: str | None = Header(default=None, alias="X-Client-Request-Id")):
     from app import required_environment
-    token = await validate(authorization, client_version, request_id)
+    token = await validate(authorization, client_version, request_id, "capability_asset")
     decision = await rpc(token, "authorize_capability_request", {"requested_capability_id": identity, "requested_version": release_version})
     if decision != "allowed":
         raise HTTPException(403, "capability_asset_not_authorized")

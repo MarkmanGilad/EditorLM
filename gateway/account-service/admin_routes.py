@@ -11,6 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 
 from account_gateway import AccountFault, identifier
+from credit_values import format_credit_units
 from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
 from site_layout import admin_shell, card, empty_state, entity_header, identity_chip, pill, stat_tiles
@@ -35,6 +36,7 @@ def hidden(name, value):
 
 
 def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_alert=None):
+    credits = getattr(gateway, "ledger_unit", None) == "microcredits"
     def text(context, en, he):
         return he if context.locale == "he" else en
 
@@ -63,6 +65,8 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
         actions = [("", "Choose an action", "בחר פעולה"), ("remove_credit", "Remove tokens", "הפחתת טוקנים"),
                    ("suspend", "Pause account", "השהיית חשבון"), ("reactivate", "Reactivate account", "הפעלת חשבון"),
                    ("disable_skills", "Disable managed skills", "השבתת סקילים מנוהלים"), ("enable_skills", "Enable managed skills", "הפעלת סקילים מנוהלים")]
+        if credits:
+            actions[1] = ("remove_credit", "Remove credits", "הפחתת קרדיטים")
         cleanup = target.get("status") == "deleted" or values.get("action") == "record_auth_cleanup"
         if cleanup:
             actions = [("record_auth_cleanup", "Record completed Auth deletion", "אישור מחיקת זהות שהושלמה")]
@@ -74,6 +78,9 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
         content += '</select></div>'
         if cleanup:
             content += hidden("amount", "") + '</div>'
+        elif credits:
+            content += '<div><label for="amount">' + text(context, "Credits to remove (up to 6 decimal places)", "קרדיטים להפחתה (עד 6 ספרות אחרי הנקודה)") + '</label>'
+            content += f'<input id="amount" name="amount" inputmode="decimal" maxlength="30" value="{escaped(values.get("amount", ""))}"></div></div>'
         else:
             content += '<div><label for="amount">' + text(context, "Token amount (for credit changes)", "כמות טוקנים (לשינוי יתרה)") + '</label>'
             content += f'<input id="amount" name="amount" inputmode="numeric" pattern="[0-9]*" maxlength="19" value="{escaped(values.get("amount", ""))}"></div></div>'
@@ -94,6 +101,9 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
                  ("/admin/plans", "plans", "Plans and trials", "תוכניות וניסיון", "Tracks, trial plans, defaults and launch settings.", "מסלולים, תוכניות ניסיון, ברירות מחדל והגדרות השקה."),
                  ("/admin/offers", "offers", "Invitations and groups", "הזמנות וקבוצות", "Personal invitations and group codes with limits.", "הזמנות אישיות וקודי קבוצה עם מכסות."),
                  ("/admin/requests", "requests", "Access requests", "בקשות גישה", "Pending trial access and extension requests.", "בקשות ממתינות לגישה לניסיון או להארכה.")]
+        if credits:
+            items.append(("/admin/cost-prices", "plans", "Provider cost prices", "מחירי עלות ספקים",
+                          "Versioned cost evidence with its source and date.", "מחירי עלות עם גרסה, מקור ותאריך."))
         content = '<div class="nav-cards">'
         for href, icon, en, he, en_text, he_text in items:
             content += (f'<a class="nav-card" href="{href}"><span class="icon">{ICONS[icon]}</span><h3>{text(context, en, he)}</h3>'
@@ -113,9 +123,16 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
         if target.get("auth_cleanup_pending"):
             pills += pill(text(context, "Auth cleanup pending", "ממתין לניקוי זהות"), "warn")
         actions = ('<a class="button secondary small" href="/admin/plans?account=' + escaped(target["id"]) + '">'
-                   + text(context, "Plan, token gifts and expiry", "תוכנית, מתנות טוקנים ותוקף") + '</a>')
+                   + (text(context, "Plan, credit gifts and expiry", "תוכנית, מתנות קרדיטים ותוקף") if credits else
+                      text(context, "Plan, token gifts and expiry", "תוכנית, מתנות טוקנים ותוקף")) + '</a>')
+        if credits:
+            actions += '<a class="button secondary small" href="/admin/service-usage?account=' + escaped(target["id"]) + '">' + text(context, 'Service calls', 'קריאות שירות') + '</a>'
         body = entity_header(target.get("email"), target["id"], pills=pills, actions=actions)
-        if "allowance_tokens" in target:
+        if credits and "available_credit_units" in target:
+            body += stat_tiles([(text(context, "Available credits", "קרדיטים זמינים"), format_credit_units(target["available_credit_units"]), "primary"),
+                                (text(context, "Credits used", "קרדיטים שנוצלו"), format_credit_units(target["used_credit_units"])),
+                                (text(context, "Credits reserved for ongoing work", "קרדיטים שמורים לעבודה בתהליך"), format_credit_units(target["reserved_credit_units"]))])
+        elif "allowance_tokens" in target:
             available = target["allowance_tokens"] - target["used_tokens"] - target["reserved_tokens"]
             body += stat_tiles([(text(context, "Available tokens", "טוקנים זמינים"), f"{available:,}", "primary"),
                                 (text(context, "Allowance", "הקצאה כוללת"), f'{target["allowance_tokens"]:,}'),
@@ -124,8 +141,10 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
         content = card(body, classes="entity-card")
         if target.get("status") != "closing" and (target.get("status") != "deleted" or target.get("auth_cleanup_pending")):
             content += card(action_form(context, target, retry), title=text(context, "Apply one change", "ביצוע שינוי אחד"),
-                            intro=text(context, "Every change is recorded with your reason. Token gifts, plan assignments and trial extensions are managed on the plan page.",
-                                       "כל שינוי נרשם עם הסיבה שלך. מתנות טוקנים, הקצאת תוכניות והארכת ניסיון מנוהלות בעמוד התוכנית."))
+                            intro=(text(context, "Every change is recorded with your reason. Credit gifts, plan assignments and trial extensions are managed on the plan page. Removing credits does not refund a payment.",
+                                        "כל שינוי נרשם עם הסיבה שלך. מתנות קרדיטים, הקצאת תוכניות והארכת ניסיון מנוהלות בעמוד התוכנית. הפחתת קרדיטים אינה החזר תשלום.") if credits else
+                                   text(context, "Every change is recorded with your reason. Token gifts, plan assignments and trial extensions are managed on the plan page.",
+                                        "כל שינוי נרשם עם הסיבה שלך. מתנות טוקנים, הקצאת תוכניות והארכת ניסיון מנוהלות בעמוד התוכנית.")))
         else:
             content += card(empty_state(text(context, "No further changes are available for this account in its current state.",
                                              "אין שינויים נוספים זמינים לחשבון זה במצבו הנוכחי.")))
@@ -141,6 +160,13 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
                             "Emergency blocking is active." if alert["emergency"] else "Customers remain subject to account and network limits.",
                             "חסימת החירום פעילה." if alert["emergency"] else "מגבלות החשבון והרשת ממשיכות לפעול.") + '</p></div>')
         body += nav_cards(context)
+        if credits:
+            body += '<p><a href="/admin/ocr">' + text(context, 'OCR investigation', 'בירור OCR') + '</a></p>'
+            body += '<p><a href="/admin/payment-upgrades">' + text(context, 'Pending subscription upgrades', 'שדרוגי מנוי לבירור') + '</a></p>'
+            body += '<p><a href="/admin/payment-addons">' + text(context, 'Pending add-on purchases', 'רכישות תוספות לבירור') + '</a></p>'
+            body += '<p><a href="/admin/payment-renewal-changes">' + text(context, 'Pending renewal changes', 'שינויים בחידוש לבירור') + '</a></p>'
+            body += '<p><a href="/admin/payment-renewal-reviews">' + text(context, 'Payments awaiting financial review', 'תשלומים הממתינים לבירור כספי') + '</a></p>'
+            body += '<p><a href="/admin/payment-refunds">' + text(context, 'Refund credit decisions', 'קרדיטים בעקבות החזר') + '</a></p>'
         if message:
             body += f'<div class="banner notice" role="status"><p>{escaped(message)}</p></div>'
         body += card(lookup_form(context), title=text(context, "Find an account", "חיפוש חשבון"),
@@ -234,10 +260,16 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
             return RedirectResponse("/admin/mfa", 303)
         target_id = identifier(fields["account_id"])
         try:
-            if fields["amount"] and not re.fullmatch(r"[1-9][0-9]{0,18}", fields["amount"]):
+            if credits:
+                if fields["action"] not in {"remove_credit", "add_credit"} and fields["amount"]:
+                    raise AccountFault("invalid_admin_action")
+                amount = fields["amount"]
+            elif fields["amount"] and not re.fullmatch(r"[1-9][0-9]{0,18}", fields["amount"]):
                 raise AccountFault("invalid_credit_operation")
+            else:
+                amount = int(fields["amount"] or "0")
             await run_in_threadpool(gateway.admin_action, context.access_token, target_id, fields["action_id"], fields["action"],
-                                    fields["reason"], int(fields["amount"] or "0"), fields["confirmation"])
+                                    fields["reason"], amount, fields["confirmation"])
         except AccountFault as error:
             if error.code in {"admin_required", "admin_mfa_required", "browser_sign_in_required"}:
                 raise
@@ -248,6 +280,7 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
                     raise
                 target = {"id": target_id}  # Submitted identity only; no fabricated balance or status.
             messages = {
+                "payment_dispute_review_required": text(context, "A payment dispute must be resolved before reactivating this account.", "יש להשלים את בירור מחלוקת התשלום לפני הפעלת החשבון מחדש."),
                 "invalid_admin_action": text(context, "Choose an available action and add a reason.", "בחר פעולה זמינה והוסף סיבה."),
                 "insufficient_available_credit": text(context, "The amount exceeds available tokens. Reduce it and try again.", "הכמות גדולה מהיתרה הזמינה. הקטן אותה ונסה שוב."),
                 "auth_cleanup_pending": text(context, "The Auth identity still exists. Complete the provider-dashboard deletion first.", "זהות ההתחברות עדיין קיימת. השלם תחילה את המחיקה בלוח הספק."),
@@ -255,6 +288,13 @@ def register_admin_routes(app, sessions, gateway, origin, page, *, group_code_al
                 "invalid_credit_operation": text(context, "Enter a positive whole token amount and a reason.", "הזן כמות טוקנים שלמה וחיובית וסיבה."),
                 "expiring_grant_required": text(context, "New token gifts require an expiry. Open Manage this account plan and token gifts with expiry above.", "מתנות טוקנים חדשות דורשות תוקף. פתח את ניהול תוכנית החשבון ומתנות הטוקנים בקישור למעלה."),
             }
+            if credits:
+                messages.update({
+                    "insufficient_available_credit": text(context, "The amount exceeds available credits. Reserved work and future allocations cannot be removed.", "הכמות גדולה מהקרדיטים הזמינים. אי אפשר להפחית קרדיטים השמורים לעבודה או הקצאות עתידיות."),
+                    "invalid_credit_amount": text(context, "Enter a positive credit amount with up to 6 decimal places and a reason.", "הזן כמות קרדיטים חיובית עם עד 6 ספרות אחרי הנקודה וסיבה."),
+                    "invalid_credit_operation": text(context, "Enter a positive credit amount and a reason.", "הזן כמות קרדיטים חיובית וסיבה."),
+                    "expiring_grant_required": text(context, "New credit gifts require an expiry. Use the plan page above.", "מתנות קרדיטים חדשות דורשות תוקף. השתמש בעמוד התוכנית שבקישור למעלה."),
+                })
             message = messages.get(error.code, text(context, "The change could not be confirmed. Check the account before retrying this same action.",
                                   "לא ניתן לאשר את השינוי. בדוק את החשבון לפני ניסיון חוזר של אותה פעולה."))
             return view(context, target, message, fields, 400 if error.code in messages else 503)

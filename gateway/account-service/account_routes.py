@@ -13,12 +13,20 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 
 from account_gateway import AccountFault
+from credit_values import format_credit_units
 from browser_routes import SESSION_COOKIE, form_fields, set_session_cookie
 from browser_sessions import BrowserFault
 from site_layout import account_shell
 
 
-def register_account_routes(app, sessions, gateway, origin, page, *, plan_changes=False, office_enabled=None):
+def register_account_routes(app, sessions, gateway, origin, page, *, plan_changes=False, purchases=False, portal=False, storage_status=False, office_enabled=None):
+    credits = getattr(gateway, "ledger_unit", "tokens") == "microcredits"
+    def amount_key(name):
+        return name + ("_credit_units" if credits else "_tokens")
+
+    def amount(value, *, signed=False):
+        return format_credit_units(value, signed=signed) if credits else format(value, "+," if signed else ",")
+
     def sign_in_page():
         if plan_changes:
             return RedirectResponse("/sign-in", 303)
@@ -34,7 +42,7 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
                     locale=context.locale, form=form, status=503, nav=account_shell(context, None))
 
     def credit_form(context, action_id):
-        label = "בקשת תוספת" if context.locale == "he" else "Request more tokens"
+        label = "בקשת תוספת" if context.locale == "he" else "Request more credits" if credits else "Request more tokens"
         return (f'<form method="post" action="/account/request-credit"><input type="hidden" name="csrf" value="{context.csrf}">'
                 f'<input type="hidden" name="action_id" value="{html.escape(action_id, quote=True)}"><button>{label}</button></form>')
 
@@ -66,39 +74,56 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             return hebrew if he else en
         notices = {
             "invited": text("Your account is awaiting activation.", "החשבון ממתין להפעלה."),
-            "suspended": text("Your account is paused. Your remaining tokens are kept.", "החשבון הושהה. היתרה נשמרה."),
+            "suspended": text("Your account is paused. Your remaining balance is kept.", "החשבון הושהה. היתרה נשמרה."),
             "closing": text("Account closure is in progress.", "סגירת החשבון בתהליך."),
             "deleted": text("This account is closed.", "החשבון נסגר."),
         }
         content = ''
         if office_enabled and office_enabled(context.user_id):
             content += '<p><a href="/account/office">' + text('Microsoft Office connection', 'חיבור Microsoft Office') + '</a></p>'
+        if credits and overview['status']=='active':
+            from credit_usage_warnings import CreditUsageWarnings, monthly_notices, machine_balance_notice
+            try:
+                warnings = CreditUsageWarnings(gateway).read(context.access_token)
+                content += monthly_notices(warnings, context.locale) + machine_balance_notice(warnings, context.locale)
+            except AccountFault:
+                content += '<p role="status">' + text('Credit usage warnings are temporarily unavailable.',
+                    'התראות ניצול הקרדיטים אינן זמינות כרגע.') + '</p>'
         assignment = billing["plan"]["assignment"]
         if billing["plan"]["administrator_access"]:
             content += '<section class="account-plan"><h2>' + text("Administrator account", "חשבון מנהל") + '</h2></section>'
         elif assignment:
             statuses = {"active": text("Active", "בתוקף"), "expired": text("Expired", "הסתיימה"),
-                        "scheduled": text("Scheduled", "טרם התחילה"), "revoked": text("Ended", "בוטלה")}
+                        "scheduled": text("Scheduled", "טרם התחילה"), "revoked": text("Ended", "בוטלה"),
+                        "retrying": text("Payment retry in progress", "ניסיון גבייה בתהליך")}
             end = datetime.fromisoformat(assignment["ends_at"].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-            content += '<section class="account-plan"><h2>' + html.escape(assignment["name"]) + '</h2><p>' + statuses[assignment["status"]] + '</p><p>' + text("Ends", "תאריך סיום") + f': <bdi>{end}</bdi></p></section>'
+            end_label = text("Paid through", "שולם עד") if assignment["status"] == "retrying" else text("Ends", "תאריך סיום")
+            content += '<section class="account-plan"><h2>' + html.escape(assignment["name"]) + '</h2><p>' + statuses[assignment["status"]] + '</p><p>' + end_label + f': <bdi>{end}</bdi></p></section>'
+            if assignment["status"] == "retrying":
+                content += '<p>' + text("Your plan access and purchased credit balance are retained during payment retries. No new monthly credits are added until payment succeeds.",
+                    "הגישה לפי התוכנית ויתרת הטעינות נשמרות בזמן ניסיונות הגבייה. מכסה חודשית חדשה תינתן רק לאחר שהתשלום יצליח.") + '</p>'
         elif billing["plan"]["legacy_fallback"]:
             content += '<p>' + text("Existing account access", "גישת חשבון קיימת") + '</p>'
         if overview["status"] == "active" and not billing["plan_active"]:
-            content += '<p role="status">' + text(
+            content += '<p role="status">' + (text(
+                "No active plan. Cloud workspace and file access require an active entitlement and an available credit balance. Contact support to request access; adding credits alone does not renew it.",
+                "אין תוכנית בתוקף. גישה לסביבת הענן ולקבצים דורשת זכאות בתוקף ויתרת קרדיטים זמינה. אפשר לפנות לתמיכה לבקשת גישה; תוספת קרדיטים לבדה אינה מחדשת אותה.") if credits else text(
                 "No active plan. New embedding, semantic searches that need a new query vector, and managed skill delivery are unavailable. Local files, editing, text search and cached results remain. Contact support to request an extension; adding tokens alone does not renew access.",
-                "אין תוכנית בתוקף. הטמעה חדשה, חיפוש סמנטי שדורש וקטור שאילתה חדש ומסירת כישורים מנוהלים אינם זמינים. הקבצים, העריכה, חיפוש טקסט ותוצאות שבמטמון נשמרים. אפשר לפנות לתמיכה לבקשת הארכה; תוספת טוקנים לבדה אינה מחדשת גישה.") + '</p>'
-        elif overview["status"] == "active" and overview["available_tokens"] == 0:
-            content += '<p role="status">' + text(
+                "אין תוכנית בתוקף. הטמעה חדשה, חיפוש סמנטי שדורש וקטור שאילתה חדש ומסירת כישורים מנוהלים אינם זמינים. הקבצים, העריכה, חיפוש טקסט ותוצאות שבמטמון נשמרים. אפשר לפנות לתמיכה לבקשת הארכה; תוספת טוקנים לבדה אינה מחדשת גישה.")) + '</p>'
+        elif overview["status"] == "active" and overview[amount_key("available")] == 0:
+            content += '<p role="status">' + (text(
+                "No credits are currently available. New cloud work and ordinary file access require available credits and an active entitlement. You can request more credits below.",
+                "אין כרגע קרדיטים זמינים. עבודה חדשה בענן וגישה רגילה לקבצים דורשות קרדיטים זמינים וזכאות בתוקף. אפשר לבקש תוספת בהמשך העמוד.") if credits else text(
                 "No embedding tokens remain. Your plan is still active; running out of tokens does not disable its managed skills. You can request more tokens below.",
-                "טוקני ההטמעה נגמרו. התוכנית עדיין בתוקף; אפס יתרה אינו מבטל את הכישורים הכלולים בה. אפשר לבקש תוספת בהמשך העמוד.") + '</p>'
+                "טוקני ההטמעה נגמרו. התוכנית עדיין בתוקף; אפס יתרה אינו מבטל את הכישורים הכלולים בה. אפשר לבקש תוספת בהמשך העמוד.")) + '</p>'
         if overview["status"] in notices:
             content += f'<p role="status">{notices[overview["status"]]}</p>'
         if overview["provider_paused"] and overview["status"] == "active":
             content += '<p role="status">' + text("New embedding requests are temporarily paused.", "בקשות הטמעה חדשות הושהו זמנית.") + '</p>'
         content += '<dl class="balances">'
-        for key, label in [("available_tokens", text("Available tokens", "טוקנים זמינים")),
-                           ("reserved_tokens", text("Reserved", "בשימוש בתהליך")), ("used_tokens", text("Used", "נוצלו"))]:
-            content += f'<div><dt>{label}</dt><dd dir="ltr">{overview[key]:,}</dd></div>'
+        for key, label in [("available", text("Available credits", "קרדיטים זמינים") if credits else text("Available tokens", "טוקנים זמינים")),
+                           ("reserved", text("Reserved", "בשימוש בתהליך")), ("used", text("Used", "נוצלו"))]:
+            content += f'<div><dt>{label}</dt><dd dir="ltr">{amount(overview[amount_key(key)])}</dd></div>'
         updated = datetime.fromisoformat(overview["as_of"].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         content += '</dl><p class="small">' + text("Updated", "עודכן") + f' <bdi>{updated}</bdi></p>'
         if overview["status"] == "active":
@@ -107,12 +132,12 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             if not billing["plan"]["administrator_access"]:
                 content += '<p><a href="/account/access-request">' + text("Request trial access or an extension", "בקשת גישה לניסיון או הארכה") + '</a></p>'
             if overview["credit_request_pending"]:
-                content += '<p role="status">' + text("Your request for more tokens is pending.", "בקשת התוספת ממתינה לטיפול.") + '</p>'
+                content += '<p role="status">' + text("Your request for more credits is pending." if credits else "Your request for more tokens is pending.", "בקשת התוספת ממתינה לטיפול.") + '</p>'
             else:
                 content += credit_form(context, str(uuid4()))
-        content += '<h2>' + text("Token history", "היסטוריית טוקנים") + '</h2><ul class="history">'
+        content += '<h2>' + (text("Credit history", "היסטוריית קרדיטים") if credits else text("Token history", "היסטוריית טוקנים")) + '</h2><ul class="history">'
         for row in history:
-            content += (f'<li><span>{html.escape(row["reason"])}</span><strong dir="ltr">{row["delta_tokens"]:+,}</strong>'
+            content += (f'<li><span>{html.escape(row["reason"])}</span><strong dir="ltr">{amount(row[amount_key("delta")], signed=True)}</strong>'
                         f'<time datetime="{html.escape(row["created_at"], quote=True)}">{html.escape(row["created_at"][:10])}</time></li>')
         content += '</ul>'
         if not history:
@@ -121,6 +146,13 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             content += f'<a href="/account?before={history[-1]["id"]}">' + text("Older activity", "פעילות קודמת") + '</a>'
         content += '<p><a href="/account/usage">' + text("Embedding usage details", "פירוט שימוש בהטמעה") + '</a></p>'
         content += '<nav><a href="/account">' + text("Refresh", "רענון") + '</a>'
+        if purchases and credits:
+            content += '<a href="/account/purchases">' + text("Plans and credits", "מנויים וקרדיטים") + '</a>'
+        if storage_status and credits:
+            content += '<a href="/cloud/status">' + text("Environment status", "מצב הסביבה") + '</a>'
+            content += '<a href="/cloud/storage">' + text("Storage expansion status", "מצב הרחבת האחסון") + '</a>'
+        if portal and credits:
+            content += '<a href="/account/payments">' + text("Payments and subscriptions", "תשלומים ומנויים") + '</a>'
         if overview["admin_available"]:
             content += '<a href="/admin">' + text("Administration", "ניהול חשבונות") + '</a>'
         if overview["status"] in {"active", "closing", "deleted"}:
@@ -172,6 +204,10 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             title = text("Recovery — no charge", "שחזור — ללא חיוב") if row["is_recovery"] else text("Embedding", "הטמעה")
             charge = text("No charge", "ללא חיוב") if row["charged_tokens"] == 0 else text(
                 f'{row["charged_tokens"]:,} tokens charged', f'נוכו {row["charged_tokens"]:,} טוקנים')
+            if credits:
+                charged = row["charged_credit_units"]
+                charge = text("No charge", "ללא חיוב") if charged == 0 else text(
+                    f'{amount(charged)} credits charged', f'נוכו {amount(charged)} קרדיטים')
             basis = text("Provider usage not reported", "הספק לא דיווח על היקף השימוש") if row["usage_basis"] == "unknown" else text(
                 f'Provider-reported usage: {row["actual_tokens"]:,} tokens', f'שימוש לפי דיווח הספק: {row["actual_tokens"]:,} טוקנים')
             with localcontext() as decimal_context:

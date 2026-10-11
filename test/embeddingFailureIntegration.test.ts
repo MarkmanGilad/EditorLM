@@ -15,7 +15,7 @@ test("automatic native bridge preserves safe gateway status and diagnostics, and
   let trusted = true, active = true, calls = 0;
   let failure: Error = new EditorLmEmbeddingGatewayHttpError(502, "embedding_unavailable", "safe failure",
     { stage: "provider_request", providerStatus: 401 });
-  const context = {
+  const context = { cloudIdleSession_js_1: { cloudIdleSession: () => undefined },
     Error, // Match the extension host realm for its instanceof Error check.
     vscode: { workspace: { get isTrusted() { return trusted; } } },
     getLocalWorkspaceMatch: () => active,

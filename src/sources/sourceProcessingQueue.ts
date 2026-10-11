@@ -1,5 +1,7 @@
-import { SourceProcessingDeferred } from "./azureOcrWork.js";
 import { assertSourceMigrationReady, projectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
+import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
+import type { AutomaticWorkAdmission } from "../core/automaticWorkAdmission.js";
+import { hasRecoverableAzureOcr, SourceProcessingDeferred } from "./azureOcrWork.js";
 import { observeStableSource, SourceFileUnstableError, maximumSourceStabilityAttempts } from "./sourceFileStability.js";
 import { randomUUID } from "node:crypto";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
@@ -8,6 +10,7 @@ import { readSourceRegistry } from "./sourceRegistry.js";
 import { acquireRegisteredSourceOperation, finishRegisteredSourceOperation, recoverInterruptedSourceOperations } from "./sourceOperationRegistry.js";
 import { failQueuedProcessingRequest, enqueueSourceProcessingRequest, registeredProcessingRequest, type SourceProcessingRequest, type SourceProcessingRequestInput } from "./sourceProcessingRequests.js";
 
+type SourceWorkMode = "funded" | "recovery";
 export type SourceWorker = (source: string, request: SourceProcessingRequest, operation: SourceOperation, signal: AbortSignal) => Promise<void>;
 
 /** Scheduling only. Registry ownership is authoritative across windows; the
@@ -17,12 +20,21 @@ export class SourceProcessingQueue {
   private serial: Promise<unknown> = Promise.resolve();
   private timer?: ReturnType<typeof setTimeout>;
   private stopped = false;
-  private readonly deferred = new Map<string, number>();
+  private queuedPumps = 0;
+  private waitingForFunding = false;
+  get hasPendingWork(): boolean {
+    return this.workers.size > 0 || !this.waitingForFunding && (this.queuedPumps > 0 || !!this.timer);
+  }
   private readonly workers = new Map<AbortController, { source: string; operation: SourceOperation }>();
   private readonly errors = new Set<string>();
   private readonly stabilityAttempts = new Map<string, number>();
+  private readonly deferredUntil = new Map<string, number>();
   constructor(private readonly root: string, private readonly run: SourceWorker,
-    private readonly report: (error: unknown) => void, private readonly retryMs = 2000) {}
+    private readonly report: (error: unknown) => void, private readonly retryMs = 2000,
+    private readonly admission: AutomaticWorkAdmission = automaticCloudWork,
+    // Recovery is a separate, explicit capability. An ordinary worker must
+    // never receive recovery admission just because it ignores a mode argument.
+    private readonly recover?: SourceWorker) {}
 
   async submit(source: string, input: SourceProcessingRequestInput): Promise<{ status: "queued" | "started"; source: string; requestId: string }> {
     await assertSourceMigrationReady(this.root, source);
@@ -37,7 +49,13 @@ export class SourceProcessingQueue {
   }
 
   wake(): Promise<Set<string>> {
-    const work = this.serial.then(() => this.pump());
+    // An explicit wake supersedes a scheduled retry. Keep active workers in
+    // the inventory, but do not leave a redundant timer pretending work is
+    // pending after the current registry has already been reconciled.
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.queuedPumps++;
+    const work = this.serial.then(() => this.pump()).finally(() => { this.queuedPumps--; });
     this.serial = work.catch(() => undefined);
     return work;
   }
@@ -76,15 +94,23 @@ export class SourceProcessingQueue {
       const request = registeredProcessingRequest(record);
       return request ? [{ source, record, request }] : [];
     }).sort((a, b) => a.request.requestedAt.localeCompare(b.request.requestedAt) || a.request.id.localeCompare(b.request.id));
+    const currentRequests = new Set(candidates.map(candidate => candidate.request.id));
+    for (const id of this.deferredUntil.keys()) if (!currentRequests.has(id)) this.deferredUntil.delete(id);
     let waiting = false;
+    this.waitingForFunding = false;
     for (const { source, record, request } of candidates) {
-      if ((this.deferred.get(request.id) ?? 0) > Date.now()) { waiting = true; continue; }
-      this.deferred.delete(request.id);
       if (this.stopped) break;
       const revision = sourceRevision(record as SourceLifecycle);
       if (request.sourceId !== revision.sourceId || request.versionId !== revision.versionId || request.sourceSha256 !== revision.sourceSha256) continue;
       try {
         if (record.activeOperations?.extraction || record.activeOperations?.completion) { waiting = true; continue; }
+        if ((this.deferredUntil.get(request.id) ?? 0) > Date.now()) { waiting = true; continue; }
+        let mode: SourceWorkMode = "funded";
+        if (!this.admission.canStart()) {
+          this.waitingForFunding = true; waiting = true;
+          if (!this.recover || !await hasRecoverableAzureOcr(this.root, request)) continue;
+          mode = "recovery";
+        }
         await assertSourceMigrationReady(this.root, source);
         await observeStableSource(this.root, source, request.sourceSha256);
         if (this.stopped) break;
@@ -94,10 +120,30 @@ export class SourceProcessingQueue {
           await finishRegisteredSourceOperation(this.root, "extraction", operation, undefined, true);
           break;
         }
+        // Recheck after async identity/ownership reads. Once admitted, this
+        // exact worker keeps its fence until finalization; funding changes do
+        // not abort its conversion, OCR result or publication.
+        let release: (() => void) | undefined;
+        try {
+          release = mode === "funded" ? this.admission.begin() : this.admission.beginRecovery?.();
+          if (!release && mode === "funded" && this.recover && !this.admission.canStart()
+            && await hasRecoverableAzureOcr(this.root, request)) {
+            mode = "recovery";
+            release = this.admission.beginRecovery?.();
+          }
+        } catch (error) {
+          await finishRegisteredSourceOperation(this.root, "extraction", operation, undefined, true);
+          throw error;
+        }
+        if (!release) {
+          await finishRegisteredSourceOperation(this.root, "extraction", operation, undefined, true);
+          this.waitingForFunding = true; waiting = true; continue;
+        }
         this.errors.delete(request.id);
         this.stabilityAttempts.delete(request.id);
+        this.deferredUntil.delete(request.id);
         started.add(request.id);
-        void this.execute(source, request, operation);
+        void this.execute(source, request, operation, release, mode);
       } catch (error) {
         if (error instanceof SourceFileUnstableError) {
           const attempts = (this.stabilityAttempts.get(request.id) ?? 0) + 1;
@@ -115,25 +161,31 @@ export class SourceProcessingQueue {
     return started;
   }
 
-  private async execute(source: string, request: SourceProcessingRequest, operation: SourceOperation): Promise<void> {
+  private async execute(source: string, request: SourceProcessingRequest, operation: SourceOperation, release: () => void, mode: SourceWorkMode): Promise<void> {
     let failure: string | undefined;
-    let deferred = false;
     let failureCode: string | undefined;
+    let deferred = false;
     const controller = new AbortController();
     this.workers.set(controller, { source, operation });
-    try { await this.run(source, request, operation, controller.signal); }
+    try {
+      const worker = mode === "recovery" ? this.recover : this.run;
+      if (!worker) throw new Error("source_recovery_worker_required");
+      await worker(source, request, operation, controller.signal);
+    }
     catch (error) {
-      if (error instanceof SourceProcessingDeferred) {
+      if (error instanceof SourceProcessingDeferred && Number.isFinite(error.retryAt)) {
         deferred = true;
-        this.deferred.set(request.id, error.retryAt);
-      } else failure = error instanceof Error ? error.message : String(error);
-      const code = (error as { code?: unknown } | null)?.code;
-      if (typeof code === "string" && /^[a-z][a-z0-9_]{1,79}$/.test(code)) failureCode = code;
+        this.deferredUntil.set(request.id, Math.max(Date.now() + this.retryMs, error.retryAt));
+      } else {
+        failure = error instanceof Error ? error.message : String(error);
+        const code = (error as { code?: unknown } | null)?.code;
+        if (typeof code === "string" && /^[a-z][a-z0-9_]{1,79}$/.test(code)) failureCode = code;
+      }
     }
     try {
-      await finishRegisteredSourceOperation(this.root, "extraction", operation, controller.signal.aborted || deferred ? undefined : failure, controller.signal.aborted || deferred, failureCode);
+      await finishRegisteredSourceOperation(this.root, "extraction", operation, controller.signal.aborted ? undefined : failure, controller.signal.aborted || deferred, failureCode);
       if (!this.stopped) await this.wake();
     } catch (error) { this.report(error); }
-    finally { this.workers.delete(controller); }
+    finally { this.workers.delete(controller); release(); }
   }
 }

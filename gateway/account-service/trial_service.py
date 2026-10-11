@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 from auth_provider import AuthFault
 from secret_records import record_id
 from trial_identity import TrialFault, TrialIdentity, group_code_hash, normalized_email
+from credit_values import credit_units
 
 
 TRIAL_ERRORS = {"account_unverified", "account_inactive", "trial_signup_closed", "trial_terms_required",
@@ -33,7 +34,12 @@ def _version(value):
     return value
 
 
-def _offer(value):
+def _offer(value, *, credits=False):
+    original = value
+    if credits:
+        if not isinstance(value, dict) or "tokens" in value:
+            raise ValueError()
+        value = value | {"tokens": credit_units(value.get("credit_units"))}
     if (not isinstance(value, dict) or type(value.get("revision")) is not int or value["revision"] < 1
             or value.get("selection") not in {"default", "invitation", "group"}
             or type(value.get("tokens")) is not int or not 0 <= value["tokens"] <= 1000000000000
@@ -44,7 +50,7 @@ def _offer(value):
     _uuid(value.get("plan_id")); _version(value.get("name"))
     if value.get("offer_id") is not None:
         _uuid(value["offer_id"])
-    return value
+    return original
 
 
 def _transfer_context(value):
@@ -62,9 +68,25 @@ def _transfer_context(value):
 
 
 class TrialService:
-    def __init__(self, store, provider, identity: TrialIdentity | None, *, rate_key=None):
+    def __init__(self, store, provider, identity: TrialIdentity | None, *, rate_key=None, ledger_unit="tokens"):
+        if ledger_unit not in {"tokens", "microcredits"}:
+            raise ValueError("invalid_accounting_contract")
+        self.ledger_unit = ledger_unit
         self.store, self.provider, self.identity = store, provider, identity
         self.rate_key = rate_key
+
+    def _trial_query(self, action, count):
+        name = {"preview": "preview_trial", "activate": "activate_trial", "transfer": "transfer_trial"}[action]
+        if self.ledger_unit == "microcredits":
+            name = name.replace("_trial", "_credit_trial")
+        return "select editorlm_web." + name + "(" + ",".join(["%s"] * count) + ")"
+
+    def _trial_result(self, result):
+        if self.ledger_unit == "microcredits" and (
+                not isinstance(result, dict) or result.get("balance_unit") != "microcredits"
+                or result.get("units_per_credit") != "1000000" or "tokens" in result):
+            raise TrialFault()
+        return result
 
     def _user(self, access_token):
         try:
@@ -160,8 +182,8 @@ class TrialService:
         user = self._user(access_token)
         if type(general) is not bool:
             raise TrialFault("trial_choice_required")
-        result = self._checked_call(user, group_code, source, "select editorlm_web.preview_trial(%s,%s,%s,%s)",
-                            (user["id"], user["email"], None, general), 2)
+        result = self._trial_result(self._checked_call(user, group_code, source, self._trial_query("preview", 4),
+                            (user["id"], user["email"], None, general), 2))
         if result.get("state") == "existing_account":
             return {"state": "existing_account"}
         try:
@@ -170,7 +192,7 @@ class TrialService:
                     or result["choice_required"] != (len(result["offers"]) > 1)):
                 raise ValueError()
             for offer in result["offers"]:
-                _offer(offer)
+                _offer(offer, credits=self.ledger_unit == "microcredits")
             if result["state"] == "trial_transfer_available":
                 _transfer_context(result.get("current"))
                 if any(offer["selection"] == "default" for offer in result["offers"]):
@@ -183,7 +205,7 @@ class TrialService:
     def transfer(self, access_token, *, action_id, offer, current, terms_version, privacy_version, accepted_at, group_code=None, source=None):
         user = self._user(access_token)
         try:
-            _uuid(action_id); _offer(offer); _transfer_context(current)
+            _uuid(action_id); _offer(offer, credits=self.ledger_unit == "microcredits"); _transfer_context(current)
             _version(terms_version); _version(privacy_version)
             if offer["selection"] not in {"invitation", "group"} or not isinstance(accepted_at, datetime) or accepted_at.tzinfo is None:
                 raise ValueError()
@@ -191,10 +213,14 @@ class TrialService:
             raise TrialFault("trial_terms_required") from None
         # No eligibility secret or new grant: only a still-current, explicitly
         # approved trial assignment can change its professional access.
-        result = self._checked_call(user, group_code, source, "select editorlm_web.transfer_trial(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        result = self._trial_result(self._checked_call(user, group_code, source, self._trial_query("transfer", 11),
             (user["id"], user["email"], action_id, offer["selection"], None, offer["plan_id"],
-             offer["revision"], Jsonb(current), terms_version, privacy_version, accepted_at.astimezone(timezone.utc)), 4)
-        if (result.get("state") != "trial_transferred" or type(result.get("tokens")) is not int or result["tokens"] != 0
+             offer["revision"], Jsonb(current), terms_version, privacy_version, accepted_at.astimezone(timezone.utc)), 4))
+        try:
+            granted = credit_units(result.get("credit_units")) if self.ledger_unit == "microcredits" else result.get("tokens")
+        except ValueError:
+            raise TrialFault() from None
+        if (result.get("state") != "trial_transferred" or type(granted) is not int or granted != 0
             or result.get("assignment_id") != current["assignment_id"] or result.get("plan_id") != offer["plan_id"]
             or type(result.get("revision")) is not int or result.get("revision") != offer["revision"] or result.get("starts_at") != current["starts_at"]
             or result.get("ends_at") != current["ends_at"]):
@@ -204,6 +230,8 @@ class TrialService:
     def activate(self, access_token, *, action_id, offer, terms_version, privacy_version, accepted_at, group_code=None, source=None):
         user = self._user(access_token)
         try:
+            if self.ledger_unit == "microcredits":
+                _offer(offer, credits=True)
             action_id = str(UUID(action_id))
             plan_id = str(UUID(offer["plan_id"]))
             revision = offer["revision"]
@@ -221,13 +249,17 @@ class TrialService:
             self._report_identity_failure("trial_identity_unavailable")
             raise TrialFault("trial_identity_unavailable")
         identities = self.identity.verified_identity(user["email"])
-        result = self._checked_call(user, group_code, source, "select editorlm_web.activate_trial(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        result = self._trial_result(self._checked_call(user, group_code, source, self._trial_query("activate", 12),
                             (user["id"], user["email"], action_id, offer["selection"], None, plan_id,
-                             revision, terms_version, privacy_version, accepted_at.astimezone(timezone.utc), Jsonb(identities), self.identity.active_key), 4)
+                             revision, terms_version, privacy_version, accepted_at.astimezone(timezone.utc), Jsonb(identities), self.identity.active_key), 4))
         if result.get("state") in {"existing_account", "trial_already_used", "trial_not_available"}:
             return {"state": result["state"]}
         try:
-            if result.get("state") != "trial_activated" or type(result.get("tokens")) is not int or result["tokens"] < 0:
+            granted = credit_units(result.get("credit_units")) if self.ledger_unit == "microcredits" else result.get("tokens")
+            if result.get("state") != "trial_activated" or type(granted) is not int or granted < 0:
+                raise ValueError()
+            if self.ledger_unit == "microcredits" and (granted != credit_units(offer["credit_units"])
+                    or result.get("plan_id") != plan_id or result.get("revision") != revision):
                 raise ValueError()
             _uuid(result.get("assignment_id")); _uuid(result.get("plan_id"))
             if type(result.get("revision")) is not int or result["revision"] < 1:

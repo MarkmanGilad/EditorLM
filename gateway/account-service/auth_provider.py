@@ -12,6 +12,7 @@ from uuid import UUID
 
 import httpx
 from totp_qr import pack_qr
+from account_deployment import AccountDeployment
 
 
 class AuthFault(Exception):
@@ -56,10 +57,14 @@ def validate_publishable_key(key: str) -> None:
 class AuthProvider:
     def __init__(self, auth_url: str, publishable_key: str, web_origin: str,
                  oauth_client_id: str, oauth_client_secret: str, *,
-                 transport: httpx.BaseTransport | None = None, local_test: bool = False):
+                 transport: httpx.BaseTransport | None = None, local_test: bool = False,
+                 deployment: AccountDeployment | None = None):
         auth = urlsplit(auth_url)
         web = urlsplit(web_origin)
-        if local_test:
+        if deployment is not None:
+            valid_origins = (isinstance(deployment, AccountDeployment) and not local_test
+                             and auth_url == deployment.supabase_origin + "/auth/v1" and web_origin == deployment.web_origin)
+        elif local_test:
             valid_origins = all(url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1"}
                                 for url in (auth, web))
         else:

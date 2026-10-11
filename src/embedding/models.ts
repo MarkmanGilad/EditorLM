@@ -80,8 +80,10 @@ export interface EmbeddingQuote {
   changedChunkCount: number;
   reusedChunkCount: number;
   inputTokens: number;
-  allowanceRemainingBefore: number;
-  allowanceRemainingAfterMaximum: number;
+  allowanceRemainingBefore?: number;
+  allowanceRemainingAfterMaximum?: number;
+  balanceUnit?: "microcredits";
+  availableCreditUnits?: string;
   model: string;
   pricingVersion: string;
   estimatedProviderMicrousd?: number;

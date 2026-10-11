@@ -19,6 +19,7 @@ render*.yaml
 supabase/**
 Docs/**
 gateway/**
+infrastructure/**
 node_modules/**
 package-lock.json
 .pnpm-store/**

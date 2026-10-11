@@ -29,11 +29,13 @@ let assertions = 0;
 function sql(statement, db = database) {
   return new Promise((accept, reject) => {
     const child = spawn(psql, ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', String(port), '-U', 'postgres', '-d', db], {
-      windowsHide: true, cwd: root, env: { ...process.env, PGCLIENTENCODING: 'UTF8', PGCONNECT_TIMEOUT: '5', PGPASSWORD: '' },
+      windowsHide: true, cwd: root, env: { ...process.env, PGCLIENTENCODING: 'UTF8', PGCONNECT_TIMEOUT: '15', PGPASSWORD: '' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let stdout = '', stderr = '';
-    const timeout = setTimeout(() => child.kill(), 20000);
+    // Windows backend startup can occasionally exceed five seconds. Bound the
+    // wait, but never replay a SQL transaction whose outcome may be uncertain.
+    const timeout = setTimeout(() => child.kill(), 40000);
     child.stdout.on('data', chunk => stdout += chunk);
     child.stderr.on('data', chunk => stderr += chunk);
     // A rejected preflight closes psql before a large bundle finishes writing.
@@ -58,7 +60,9 @@ function postgresTool(binary, args) {
   return new Promise((accept, reject) => {
     const child = spawn(binary, ['--no-password', '--host=127.0.0.1', `--port=${port}`, '--username=postgres', ...args], {
       cwd: root, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
-      env: { ...process.env, PGPASSWORD: '', PGOPTIONS: '', PGCONNECT_TIMEOUT: '5' },
+      // The same local backend startup allowance as psql; never retry a dump
+      // or restore whose outcome could be uncertain.
+      env: { ...process.env, PGPASSWORD: '', PGOPTIONS: '', PGCONNECT_TIMEOUT: '15' },
     });
     let stderr = '';
     const timer = setTimeout(() => child.kill(), 60000);
@@ -84,6 +88,8 @@ async function main() {
     const baseline = await prepareBaseline(root);
     if (billingOnly) {
       await sql(baseline.sql);
+      await require('./test-credit-rates.cjs').testCreditRates({ sql, asRole, check });
+      await require('./test-credit-accounting.cjs').testCreditAccounting({ sql, database, check });
       await require('./test-billing-schema.cjs').testBillingSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
       await require('./test-administrator-schema.cjs').testAdministratorSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
       await require('./test-admin-user-dashboard-schema.cjs').testAdminUserDashboardSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
@@ -1131,6 +1137,8 @@ async function main() {
         rmSync(backupDirectory, { recursive: true, force: true });
       }
     });
+    await require('./test-credit-rates.cjs').testCreditRates({ sql, asRole, check });
+    await require('./test-credit-accounting.cjs').testCreditAccounting({ sql, database, check });
     await require('./test-billing-schema.cjs').testBillingSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
     await require('./test-administrator-schema.cjs').testAdministratorSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
     await require('./test-admin-user-dashboard-schema.cjs').testAdminUserDashboardSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });

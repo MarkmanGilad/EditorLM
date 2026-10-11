@@ -163,7 +163,7 @@ test("only non-billable read methods acquire the shared deadline and IPC leaves 
   for (const method of ["lookup_impairment_schedule", "extract_law_provision"]) assert.equal(managedReadOperation(method), "schedule");
   for (const method of ["embed", "managed_tool", "manage_capabilities", "account_snapshot", undefined]) assert.equal(managedReadOperation(method), undefined);
   const bridge = await readFile("src/integrations/editorLmBridge.ts", "utf8");
-  assert.match(bridge, /return operation \? withManagedReadDeadline\(operation, run\) : run\(\)/);
+  assert.match(bridge, /return await \(operation \? withManagedReadDeadline\(operation, run\) : run\(\)\)/);
   const client = await readFile("src/mcp/bridgeClient.ts", "utf8");
   assert.match(client, /managedReadOperation\(method\) \? MANAGED_READ_BRIDGE_TIMEOUT_MS/);
 });

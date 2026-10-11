@@ -148,5 +148,40 @@
     "file": "src/integrations/claudePortableLauncher.ts",
     "line": "const mcp = [config.node, join(dirname(config.loader), \"server.js\"), \"--bridge-registry\", config.registry, \"--agent-host\", \"claude-code\", \"--project-root\", config.project].map(quote).join(\" \");",
     "reason": "Claude-only portable launcher fixes the host identity passed to its own MCP adapter."
+  },
+  {
+    "file": "src/core/cloudIdleSession.ts",
+    "line": "export type IdleAgentProvider = \"claude\" | \"codex\";",
+    "reason": "Pinned root-guard process evidence uses the native adapter protocol provider IDs, separately from managed workflow host selection."
+  },
+  {
+    "file": "src/core/cloudIdleSession.ts",
+    "line": "export type IdleAgentProcess = ({ provider: \"claude\"; version: \"2.1.292\" } | { provider: \"codex\"; version: \"26.1002.51308\" }) & { pid: number; start: string };",
+    "reason": "Pinned root-guard process evidence uses the native adapter protocol provider IDs, separately from managed workflow host selection."
+  },
+  {
+    "file": "src/core/cloudIdleSession.ts",
+    "line": "&& agents.fenceProviders.every(provider => provider === \"claude\" || provider === \"codex\")",
+    "reason": "Pinned root-guard process evidence uses the native adapter protocol provider IDs, separately from managed workflow host selection."
+  },
+  {
+    "file": "src/core/cloudIdleSession.ts",
+    "line": "&& (p.provider === \"claude\" && p.version === \"2.1.292\" || p.provider === \"codex\" && p.version === \"26.1002.51308\")",
+    "reason": "Pinned root-guard process evidence uses the native adapter protocol provider IDs, separately from managed workflow host selection."
+  },
+  {
+    "file": "src/integrations/cloudClaudeActivity.ts",
+    "line": "return nativeActivity(\"openai.chatgpt\", \"26.1002.51308\", \"codex\", hold);",
+    "reason": "The pinned Codex extension activity adapter supplies root-guard evidence using its native protocol identifier."
+  },
+  {
+    "file": "src/integrations/cloudIdleSession.ts",
+    "line": "if (hold && results[1].fenced) fenceProviders.push(\"codex\");",
+    "reason": "Native Codex fence evidence must retain its pinned provider identifier when composing the root-guard idle response."
+  },
+  {
+    "file": "src/integrations/cloudIdleSession.ts",
+    "line": "...results[1].processes.map(p => ({ ...p, provider: \"codex\" as const, version: \"26.1002.51308\" as const })),",
+    "reason": "Native Codex fence evidence must retain its pinned provider identifier when composing the root-guard idle response."
   }
 ]

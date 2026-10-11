@@ -2,8 +2,12 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.6.49",
+  "version": "2.6.51",
   "publisher": "editorlm",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MarkmanGilad/EditorLM.git"
+  },
   "author": "Gilad Markman",
   "private": true,
   "engines": {

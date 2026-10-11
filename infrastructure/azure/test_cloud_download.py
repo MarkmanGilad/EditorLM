@@ -1,8 +1,8 @@
 import base64,hashlib,json,time,unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 import test_cloud_release as fixtures
-from cloud_release_download import download_release,ORIGIN
+from cloud_release_download import DirectSession,download_release,ORIGIN
 from cloud_release_contract import ReleaseError
 
 class DownloadTests(unittest.TestCase):
@@ -92,5 +92,28 @@ class DownloadTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError,'release_download_oversize'):self.download()
         self.assertEqual(p.read_bytes(),b'old-invalid-cache')
         self.assertFalse(list(p.parent.glob('*.part')))
+
+    def test_default_transport_has_no_proxy_redirect_or_optional_package_dependency(self):
+        response=Mock(status=302);response.getheader.return_value='identity'
+        response.read.side_effect=[b'first',b'last',b'']
+        connection=Mock();connection.getresponse.return_value=response
+        with patch('cloud_release_download.http.client.HTTPSConnection',return_value=connection) as create:
+            with DirectSession().get('https://'+ORIGIN+'/releases/x?sig=fixture',
+                    timeout=(5,60),allow_redirects=False,stream=True) as stream:
+                self.assertEqual(stream.status_code,302)
+                self.assertEqual(list(stream.iter_content(100)),[b'first',b'last'])
+            create.assert_called_once_with(ORIGIN,timeout=5)
+            connection.request.assert_called_once_with('GET','/releases/x?sig=fixture',headers={'Accept-Encoding':'identity'})
+            connection.sock.settimeout.assert_called_once_with(60)
+            connection.close.assert_called_once()
+
+    def test_default_transport_closes_failed_handshake_without_following_another_origin(self):
+        connection=Mock();connection.request.side_effect=OSError('synthetic offline')
+        with patch('cloud_release_download.http.client.HTTPSConnection',return_value=connection):
+            with self.assertRaises(OSError):
+                DirectSession().get('https://'+ORIGIN+'/releases/x',timeout=(5,60),allow_redirects=False,stream=True)
+            connection.close.assert_called_once()
+            with self.assertRaises(ReleaseError):
+                DirectSession().get('https://example.com/releases/x',timeout=(5,60),allow_redirects=False,stream=True)
 
 if __name__=='__main__':unittest.main()

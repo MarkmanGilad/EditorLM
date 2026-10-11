@@ -1,5 +1,6 @@
 """Bounded private release download. Signed metadata is checked before artifact bytes."""
 import hashlib
+import http.client
 import os
 from pathlib import Path
 import re
@@ -8,11 +9,36 @@ import shutil
 import time
 from urllib.parse import parse_qs,urlsplit
 
-import requests
 from cloud_release_contract import MAX_MANIFEST_ENVELOPE, fields,require,verify_release
 from cloud_release_installer import plain, software_space
 
 ORIGIN='steditorlmtestc05ec920.blob.core.windows.net'
+
+
+class DirectSession:
+    """Guest image needs only stdlib: fixed HTTPS origin, no proxy or redirects."""
+    def get(self, url, *, timeout, allow_redirects, stream):
+        require(allow_redirects is False and stream is True, 'release_transport_invalid')
+        parsed = urlsplit(url)
+        require(parsed.scheme == 'https' and parsed.netloc == ORIGIN, 'release_locator_invalid')
+        connection = http.client.HTTPSConnection(ORIGIN, timeout=timeout[0])
+        try:
+            connection.request('GET', parsed.path + '?' + parsed.query, headers={'Accept-Encoding': 'identity'})
+            connection.sock.settimeout(timeout[1])
+            response = connection.getresponse()
+        except BaseException:
+            connection.close()
+            raise
+        class Stream:
+            status_code = response.status
+            headers = {'Content-Encoding': response.getheader('Content-Encoding', 'identity')}
+            def __enter__(self): return self
+            def __exit__(self, *args): connection.close()
+            def iter_content(self, size):
+                while chunk := response.read(size): yield chunk
+        return Stream()
+
+    def close(self): pass
 
 
 def checked_url(value, name):
@@ -41,7 +67,7 @@ def fetch_to(url,path,limit,sha,*,session,exact=None):
                 stream.flush();os.fsync(stream.fileno())
             require(digest.hexdigest()==sha and (exact is None or size==exact),'release_download_hash_mismatch')
         temporary.chmod(0o600);os.replace(temporary,path)
-    except requests.RequestException:
+    except (OSError, http.client.HTTPException):
         raise ValueError('release_download_unavailable') from None
     finally:
         temporary.unlink(missing_ok=True)
@@ -65,7 +91,7 @@ def download_release(delivery,configuration,folder,*,generation,software_root,st
     folder.mkdir(mode=0o700,parents=True,exist_ok=True)
     require(folder.stat().st_dev==root.stat().st_dev,'release_cache_scope_invalid')
     own=session is None
-    if own:session=requests.Session();session.trust_env=False
+    if own:session=DirectSession()
     try:
         metadata={}
         for kind,prefix in [('manifest','manifests'),('keyring','keyrings')]:

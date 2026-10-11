@@ -3,7 +3,7 @@ import { CapabilityContractError, isCapabilityId, record, requireContract, versi
 import { resolveCapabilityReleases, type CapabilityTarget } from "../capabilities/resolver.js";
 import { verifyCapabilityRelease } from "../capabilities/signatures.js";
 import type { SkillGatewaySessionProvider } from "./skillGatewayClient.js";
-import { trustedServiceUrl, transportOptions } from "./transportPolicy.js";
+import { configuredServiceUrl, transportOptions } from "./transportPolicy.js";
 
 /** Distinguish actual unavailable transport from arbitrary server error strings. */
 export class CapabilityServiceUnavailableError extends CapabilityContractError {
@@ -45,7 +45,7 @@ export class CapabilityGatewayClient {
     trustedKeys: ReadonlyMap<string, string | KeyObject>;
     fetchImplementation?: typeof fetch;
   }) {
-    this.base = trustedServiceUrl(options.serviceUrl, "skills", Boolean(options.fetchImplementation));
+    this.base = configuredServiceUrl(options.serviceUrl, "skills", Boolean(options.fetchImplementation));
     requireContract(this.base.protocol === "https:" && !this.base.username && !this.base.password
       && !this.base.search && !this.base.hash && this.base.pathname === "/", "capability_service_invalid");
     versionParts(options.target.clientVersion);

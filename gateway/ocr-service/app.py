@@ -31,42 +31,35 @@ def validate_payload(data, media, expected):
 
 
 class Application:
-    def __init__(self, database, provider, policy):
+    def __init__(self, database, provider, policy, *, operator_confirmation_seconds=None):
         if policy is None: raise ValueError('An authoritative OCR admission and settlement policy is required')
         self.policy = policy
         self.service = Service(database, provider, policy)
+        self.operator=None
+        if operator_confirmation_seconds is not None:
+            from operator_actions import OperatorActions
+            from operator_http import OperatorApplication
+            self.operator=OperatorApplication(OperatorActions(self.service,confirmation_seconds=operator_confirmation_seconds))
 
     def __call__(self, env, start_response):
+        if self.operator is not None and env.get('PATH_INFO','').startswith('/internal/ocr-operator/'):
+            return self.operator(env,start_response)
         status = 200
         extra_headers=[]
         try:
             match = re.fullmatch(r'/v1/jobs/([a-f0-9-]{36})(/ack|/admission)?', env.get('PATH_INFO',''))
             method = env.get('REQUEST_METHOD')
-            trial_path = env.get('PATH_INFO') in ('/v1/trial/status','/v1/trial/consent') and hasattr(self.policy,'consent')
-            if (not match and not trial_path) or env.get('QUERY_STRING') or method not in ('PUT','GET','POST'):
+            if not match or env.get('QUERY_STRING') or method not in ('PUT','GET','POST'):
                 raise Fault('azure_ocr_request_invalid',404)
             auth = env.get('HTTP_AUTHORIZATION','')
             if not re.fullmatch(r'Bearer [^\s\x00-\x1f]{1,16384}', auth):
                 raise Fault('azure_ocr_authentication_required',401)
             # Authentication must be provider-verified, never decoded JWT claims.
             owner = identifier(self.policy.authenticate(auth[7:]))
-            job, ack = match.groups() if match else (None,None)
+            job, ack = match.groups()
             if env.get('HTTP_TRANSFER_ENCODING'): raise Fault('azure_ocr_request_invalid')
-            if trial_path:
-                if env['PATH_INFO']=='/v1/trial/status' and method=='GET':
-                    result=self.policy.status(owner)
-                elif env['PATH_INFO']=='/v1/trial/consent' and method=='POST':
-                    if env.get('CONTENT_TYPE')!='application/json': raise Fault('azure_ocr_request_invalid')
-                    size=int(env.get('CONTENT_LENGTH','0'))
-                    if not 0<size<=256: raise Fault('azure_ocr_request_invalid')
-                    raw=env['wsgi.input'].read(size)
-                    if len(raw)!=size: raise Fault('azure_ocr_request_invalid')
-                    value=json.loads(raw)
-                    if not isinstance(value,dict) or set(value)!={'version'}: raise Fault('azure_ocr_request_invalid')
-                    result=self.policy.consent(owner,value['version'])
-                else: raise Fault('azure_ocr_request_invalid',405)
-            elif method == 'POST' and ack == '/admission':
-                self.policy.admit(owner)
+            if method == 'POST' and ack == '/admission':
+                self.policy.admit(owner,job)
                 result = dict(status='admitted')
             elif method == 'GET' and not ack:
                 result = self.service.poll(owner,job)
@@ -75,7 +68,7 @@ class Application:
                 try: size = int(env.get('CONTENT_LENGTH',''))
                 except (ValueError,TypeError): raise Fault('azure_ocr_request_invalid') from None
                 if not 0 < size <= bound: raise Fault('azure_ocr_request_invalid',413)
-                if method == 'PUT' and not ack: self.policy.admit(owner)
+                if method == 'PUT' and not ack: self.policy.admit(owner,job)
                 data = env['wsgi.input'].read(size)
                 if len(data) != size: raise Fault('azure_ocr_request_invalid')
                 if method == 'POST' and ack == '/ack':

@@ -7,10 +7,11 @@
     "outDir": "out",
     "rootDir": ".",
     "strict": true,
+    "allowJs": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"],
+  "include": ["src/**/*.ts", "src/gateway/cloudFundingReader.js", "src/gateway/cloudStorageReader.js", "test/**/*.ts"],
   "exclude": ["**/*conflicted copy*"]
 }

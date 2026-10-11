@@ -13,11 +13,32 @@ import type { Dirent } from "node:fs";
 import { textLines } from "../shared/textLines.js";
 import { readManagedSourceIdentities, type SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
 import { applyManagedSourceDescription, type ManagedSourceIdentity } from "./regulationsDescription.js";
+import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
+import type { AutomaticWorkAdmission } from "../core/automaticWorkAdmission.js";
 
 import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
 import { canonicalEvidenceSourcePath, isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 
-export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable" | "identity-unresolved";
+export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable" | "identity-unresolved" | "deferred";
+
+// A retry hint, not another work queue. The next funded scan reads the current
+// filesystem and registry; no source bytes or stale watcher operations are kept.
+const deferredRegistrations = new Map<string, symbol>();
+export function sourceRegistrationNeedsRetry(projectRoot: string): boolean {
+  return deferredRegistrations.has(path.resolve(projectRoot));
+}
+function deferRegistration(projectRoot: string, relativePath: string): BasicProcessingResult {
+  const root = path.resolve(projectRoot);
+  deferredRegistrations.set(root, Symbol());
+  return { outcome: "deferred", relativePath };
+}
+async function admittedRegistration<T>(admission: AutomaticWorkAdmission,
+  deferred: () => T, work: () => Promise<T>): Promise<T> {
+  const release = admission.begin();
+  if (!release) return deferred();
+  try { return await work(); }
+  finally { release(); }
+}
 
 export interface BasicProcessingResult {
   outcome: BasicProcessingOutcome;
@@ -81,10 +102,14 @@ export async function processBasicTextSource(
   projectRoot: string,
   relativePath: string,
   options?: SourceRegistrationOptions,
+  admission: AutomaticWorkAdmission = automaticCloudWork,
 ): Promise<BasicProcessingResult> {
-  await assertProjectMigrationReady(projectRoot);
-  await reconcileCurrentSourceIdentities(projectRoot);
-  return processBasicTextSourceWithIdentities(projectRoot, relativePath, await readManagedSourceIdentities(projectRoot, options));
+  return admittedRegistration(admission, () => deferRegistration(projectRoot, relativePath), async () => {
+    await assertProjectMigrationReady(projectRoot);
+    await reconcileCurrentSourceIdentities(projectRoot);
+    if (!admission.canStart()) return deferRegistration(projectRoot, relativePath);
+    return processBasicTextSourceWithIdentities(projectRoot, relativePath, await readManagedSourceIdentities(projectRoot, options));
+  });
 }
 
 async function processBasicTextSourceWithIdentities(
@@ -301,12 +326,20 @@ async function processBasicTextSourceAttempt(
   });
 }
 
-export async function processExistingBasicTextSources(projectRoot: string, options?: SourceRegistrationOptions): Promise<BasicProcessingResult[]> {
-  const layoutVersion = await readProjectLayoutVersion(projectRoot);
-  const sourcesDirectory = path.join(projectRoot, "sources");
-  const relativePaths = await collectSupportedSourcePaths(sourcesDirectory, "sources", layoutVersion);
-  await reconcileSourceIdentities(projectRoot, relativePaths);
-  return processBasicSourcePaths(projectRoot, relativePaths, options);
+export async function processExistingBasicTextSources(projectRoot: string, options?: SourceRegistrationOptions,
+  admission: AutomaticWorkAdmission = automaticCloudWork): Promise<BasicProcessingResult[]> {
+  return admittedRegistration(admission, () => [deferRegistration(projectRoot, "sources")], async () => {
+    const root = path.resolve(projectRoot), retryVersion = deferredRegistrations.get(root);
+    const layoutVersion = await readProjectLayoutVersion(projectRoot);
+    const sourcesDirectory = path.join(projectRoot, "sources");
+    const relativePaths = await collectSupportedSourcePaths(sourcesDirectory, "sources", layoutVersion);
+    await reconcileSourceIdentities(projectRoot, relativePaths);
+    const results = await processBasicSourcePaths(projectRoot, relativePaths, options, admission);
+    // A concurrent denied registration must survive even a successful full scan.
+    if (!results.some(result => result.outcome === "deferred") && deferredRegistrations.get(root) === retryVersion)
+      deferredRegistrations.delete(root);
+    return results;
+  });
 }
 
 /** Fast metadata registration for a watcher batch. Structural changes use one
@@ -316,7 +349,9 @@ export async function processWatchedSourceChanges(
   changes: ReadonlyMap<string, "upsert" | "remove">,
   absence: SourceAbsenceWindow,
   options?: SourceRegistrationOptions,
+  admission: AutomaticWorkAdmission = automaticCloudWork,
 ): Promise<BasicProcessingResult[]> {
+  return admittedRegistration(admission, () => [deferRegistration(projectRoot, "sources")], async () => {
   const registry = await readSourceRegistry(projectRoot);
   const paths = [...changes.keys()];
   let structural = paths.length === 0 && absence.missingSince.size > 0
@@ -327,20 +362,23 @@ export async function processWatchedSourceChanges(
   }
   if (!structural) {
     for (const source of paths) absence.missingSince.delete(source);
-    return processBasicSourcePaths(projectRoot, paths, options);
+    return processBasicSourcePaths(projectRoot, paths, options, admission);
   }
   const layout = await readProjectLayoutVersion(projectRoot);
   const observed = await collectSupportedSourcePaths(path.join(projectRoot, "sources"), "sources", layout);
   await reconcileSourceIdentities(projectRoot, observed, absence);
   const targets = observed.filter(source => !registry.sources[source] || paths.some(hint => source === hint || source.startsWith(hint + "/")));
-  return processBasicSourcePaths(projectRoot, targets, options);
+  return processBasicSourcePaths(projectRoot, targets, options, admission);
+  });
 }
 
 export async function processBasicSourcePath(
   projectRoot: string,
   relativePath: string,
   options?: SourceRegistrationOptions,
+  admission: AutomaticWorkAdmission = automaticCloudWork,
 ): Promise<BasicProcessingResult[]> {
+  return admittedRegistration(admission, () => [deferRegistration(projectRoot, relativePath)], async () => {
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
   const normalizedPath = relativePath === "sources"
     ? relativePath
@@ -363,7 +401,7 @@ export async function processBasicSourcePath(
 
   if (sourceStats.isFile()) {
     return isRegisterableSourcePath(normalizedPath)
-      ? [await processBasicTextSource(projectRoot, normalizedPath, options)]
+      ? await processBasicSourcePathsAfterReconciliation(projectRoot, [normalizedPath], options, admission)
       : [];
   }
   if (!sourceStats.isDirectory()) {
@@ -371,9 +409,15 @@ export async function processBasicSourcePath(
   }
 
   const relativePaths = await collectSupportedSourcePaths(absolutePath, normalizedPath, layoutVersion);
+  return processBasicSourcePathsAfterReconciliation(projectRoot, relativePaths, options, admission);
+  });
+}
+
+async function processBasicSourcePathsAfterReconciliation(projectRoot: string, paths: readonly string[],
+  options: SourceRegistrationOptions | undefined, admission: AutomaticWorkAdmission): Promise<BasicProcessingResult[]> {
   await assertProjectMigrationReady(projectRoot);
   await reconcileCurrentSourceIdentities(projectRoot);
-  return processBasicSourcePaths(projectRoot, relativePaths, options);
+  return processBasicSourcePaths(projectRoot, paths, options, admission);
 }
 
 async function reconcileCurrentSourceIdentities(projectRoot: string): Promise<void> {
@@ -403,10 +447,15 @@ async function processBasicSourcePaths(
   projectRoot: string,
   relativePaths: readonly string[],
   options?: SourceRegistrationOptions,
+  admission: AutomaticWorkAdmission = automaticCloudWork,
 ): Promise<BasicProcessingResult[]> {
   const results: BasicProcessingResult[] = [];
   const identities = relativePaths.length ? await readManagedSourceIdentities(projectRoot, options) : [];
   for (const relativePath of relativePaths) {
+    if (!admission.canStart()) {
+      results.push(deferRegistration(projectRoot, relativePath));
+      continue;
+    }
     results.push(await processBasicTextSourceWithIdentities(projectRoot, relativePath, identities));
   }
   return results;

@@ -1,0 +1,211 @@
+"""Authenticated credit entry and bounded worker continuation, without runtime startup."""
+from copy import deepcopy
+import hashlib
+import re
+import secrets
+
+from workspace_billing import BillingStateError, admission_current, identifier, integer
+from workspace_billing_identity import identity_target
+
+
+def require(value):
+    if not value: raise BillingStateError('billing_entry_invalid')
+
+
+class BillingEntry:
+    def __init__(self, control, provisioner, release):
+        self.c, self.p = control, provisioner
+        require(provisioner.c is control and provisioner.identity == identity_target(control.configuration))
+        require(type(control.active_limit) is int and 1 <= control.active_limit <= 20)
+        from workspace_billing_release import BillingRelease
+        self.releases = release if isinstance(release, BillingRelease) else None
+        if self.releases is not None:
+            require(self.releases.c is control)
+            self.release = None
+            return
+        require(isinstance(release, dict) and set(release) == {'configuration', 'manifest', 'keyring', 'delivery'})
+        # Only the operator supplies this assignment; no request field selects
+        # release bytes, trust, download origin or execution commands.
+        self.release = deepcopy(release)
+        configuration = self.release['configuration']
+        require(isinstance(configuration, dict) and set(configuration) == {'trustAnchor', 'base', 'node'})
+        from cloud_release_contract import verify_release
+        verify_release(self.release['manifest'], self.release['keyring'], configuration['trustAnchor'], configuration['node'],
+                       channel='sandbox', base=configuration['base'])
+
+    def _record(self, user, email):
+        record = self.c.read(identifier(user))
+        require(isinstance(record, dict) and record.get('email') == email and record.get('userId') == user)
+        require((record.get('operation') or {}).get('kind')!='billing-closure')
+        return record
+
+    def request(self, user, email):
+        with self.c.lock:
+            record = self.c.read(identifier(user))
+            require(record is None or (record.get('operation') or {}).get('kind')!='billing-closure')
+            if record is None:
+                if len(self.c.records()) >= 50:
+                    from workspace_control import Fault
+                    raise Fault('workspace_capacity_reached', 409)
+                key = secrets.token_urlsafe(32)
+                record = {'userId': user, 'email': email, 'key': key, 'bridgeKeyHash': hashlib.sha256(key.encode()).hexdigest(),
+                          'status': 'pending', 'computeReserved': False, 'lifecycle': 'pending', 'bootstrapped': False}
+            else:
+                require(record.get('email') == email and record.get('userId') == user)
+                key = record.get('key')
+                require(isinstance(key, str) and re.fullmatch(r'[A-Za-z0-9_-]{43}', key)
+                        and record.get('bridgeKeyHash') == hashlib.sha256(key.encode()).hexdigest())
+            now = integer(self.p.power.meter.clock()) / 1000000
+            record['billingEntry'] = True
+            record['requestedAt'] = max(now, record.get('requestedAt', 0))
+            operation = record.get('operation') or {}
+            if not operation:
+                # An owner returning before archive claims its fence gets the
+                # normal admission/start attempt first. Do not erase a fenced
+                # executor's interval when a request arrives after that point.
+                record.pop('billingDeallocation',None)
+            if operation.get('kind') == 'billing-idle':
+                if operation['phase'] == 'holding': record['idleTicketCancelled'] = True
+                else: record['wakeRequested'] = True
+            self.c._write_record(record)
+            return record
+
+    def reserve(self, user, email):
+        with self.c.lock:
+            record = self._record(user, email)
+            operation = record.get('operation') or {}
+            if operation.get('kind') not in {None, 'billing-identity', 'billing-power', 'billing-disk', 'billing-disk-grow', 'billing-compute-change',
+                                           'billing-bootstrap', 'billing-software', 'billing-activation'}:
+                return False
+            reserved = record.get('computeReserved', bool(record.get('vmName')))
+            require(type(reserved) is bool)
+            if not reserved:
+                occupied = sum(bool(item.get('computeReserved', bool(item.get('vmName')))) for item in self.c.records())
+                if occupied >= self.c.active_limit:
+                    record['capacityWaiting'] = True; self.c._write_record(record)
+                    return False
+            record['computeReserved'] = True
+            record.pop('capacityWaiting', None)
+            record['wakeRequested'] = False
+            # Preserve the retained-disk restore contract and healthy sessions.
+            if record.get('lifecycle') not in {'active', 'archived', 'restoring'}: record['lifecycle'] = 'starting'
+            self.c._write_record(record)
+            return True
+
+    def release_unused(self, user, email):
+        """Free a rejected/unstarted slot only after uncertainty is resolved."""
+        with self.c.lock:
+            record = self._record(user, email)
+            if record.get('operation') is not None: return False
+            if 'billingCompute' in record:
+                self.p.power.tick(user)
+                record = self._record(user, email)
+                if (record.get('billing') or {}).get('phase') not in {None, 'closed'}: return False
+                proof = self.p.power.observer(record)
+                if proof['power'] not in {'absent', 'deallocated'} or proof['operation_terminal'] is not True: return False
+            record['computeReserved'] = False
+            if record.get('lifecycle') not in {'archived', 'restoring'}:
+                record['lifecycle'] = 'sleeping' if record.get('billingCompute') else 'pending'
+            record.update(bootstrapped=False, status='pending')
+            record.pop('billingAdmission', None)
+            self.c._write_record(record)
+            return True
+
+    def storage_status(self, token):
+        from workspace_storage_status import read_status
+        return read_status(self,token)
+
+    def billing_status(self, token):
+        from workspace_billing_status import read_status
+        return read_status(self,token)
+
+    def owner_stop(self, token):
+        user,email=self.c.verify.identity(token)
+        with self.c.lock:
+            self._record(user,email)
+            manager=self.c.lifecycle_manager
+            require(manager.c is self.c)
+            result=manager.request_owner_stop(user)
+            return dict(schemaVersion=1,userId=user,**result)
+
+    def prepare(self, token):
+        user, email = self.c.verify.identity(token)
+        record = self.request(user, email)
+        if ((record.get('operation') or {}).get('kind') == 'billing-trial-removal'
+                and (record.get('billingTrialRemoval') or {}).get('recorded') is True):
+            from workspace_trial_resource_runner import TrialResourceRunner
+            from workspace_billing import BillingDenied, BillingUnavailable
+            try:
+                TrialResourceRunner(self.c, self.p.power).reenter(user, token)
+            except (BillingDenied, BillingUnavailable):
+                pass  # Keep the completed-removal fence; the account page can retry.
+            record = self._record(user, email)
+        ready = (record.get('computeReserved') is True and record.get('bootstrapped') is True
+                 and record.get('operation') is None and self.p.ready(user, email))
+        with self.c.lock:
+            current = self._record(user, email)
+            ready = ready and admission_current(current, self.p.power.meter.clock())
+            if not ready:
+                job = self.c.jobs.get(user)
+                if (not job or job.done()) and self.reserve(user, email):
+                    self.c.jobs[user] = self.c.executor.submit(self.run, user, email, token)
+                current = self._record(user, email)
+            result = {'schemaVersion': 1, 'userId': user, 'status': 'ready' if ready else 'pending',
+                      'bridgeKeyHash': current['bridgeKeyHash']}
+            if ready: result['url'] = current['url']
+            elif current.get('capacityWaiting'): result['reason'] = 'capacity'
+            return result
+
+    def run(self, user, email, token):
+        try:
+            return self.advance(user, email, token)
+        except Exception:
+            # Never persist/log bearer or agent credentials, provider payloads,
+            # download grants, source paths or exception messages.
+            print('Credit workspace entry pending reconciliation.', flush=True)
+            try: self.release_unused(user, email)
+            except Exception: pass
+            return {'action': 'wait'}
+
+    def advance(self, user, email, token):
+        require(self.c.verify.identity(token) == (user, email))
+        with self.c.lock:
+            record = self._record(user, email)
+            require(record.get('computeReserved') is True)
+            if (record.get('operation') or {}).get('kind') == 'billing-idle': return {'action': 'wait'}
+        if record.get('bootstrapped') is True and record.get('operation') is None and self.p.ready(user, email):
+            return {'action': 'ready'}
+        release = self.releases.select(user) if self.releases is not None else self.release
+        result = self.p.launch(user, email, token)
+        decision, agent = result.decision, result.agent_token
+        for _ in range(8):
+            require(self.c.verify.identity(token) == (user, email))
+            action = decision.get('action')
+            if action not in {'continue', 'bootstrap', 'verify-software', 'activate'}:
+                if action in {'denied', 'closed'}: self.release_unused(user, email)
+                return decision
+            if agent is None: agent = self.p.credentials(user, email, token).agent_token
+            if action == 'continue':
+                decision = self.p.capture_disk(user, email)
+                if decision.get('action') == 'continue': decision = {'action': 'bootstrap'}
+            elif action == 'bootstrap':
+                decision = self.p.configure(user, email, agent)
+            elif action == 'verify-software':
+                with self.c.lock:
+                    current = self._record(user, email)
+                    software = current.get('billingSoftware') or {}
+                    already_verified = (current.get('operation') is None and software.get('binding') is not None
+                        and software.get('binding') == (current.get('billingBootstrap') or {}).get('binding')
+                        and software.get('trust') == current.get('releaseTrust'))
+                if already_verified:
+                    # Activation verifies the assigned signed release and actual
+                    # bytes again; don't run the stopped-software installer on a
+                    # previously activated workspace merely because it woke.
+                    decision = {'action': 'activate'}
+                else:
+                    delivery = self.releases.delivery(user, release) if self.releases is not None else release['delivery']
+                    decision = self.p.install_software(user, email, agent, release['configuration'],
+                        release['manifest'], release['keyring'], delivery)
+            else:
+                decision = self.p.activate(user, email, agent, release['configuration'], release['manifest'], release['keyring'])
+        return decision

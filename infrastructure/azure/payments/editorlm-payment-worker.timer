@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the isolated EditorLM payment batch each minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+Persistent=yes
+Unit=editorlm-payment-worker.service
+
+[Install]
+WantedBy=timers.target

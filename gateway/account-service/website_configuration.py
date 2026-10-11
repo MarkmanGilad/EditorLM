@@ -6,9 +6,18 @@ import logging
 from urllib.parse import urlsplit
 
 from trial_identity import TrialIdentity
+from account_deployment import AccountDeployment
+from legal_documents import credit_document_ready
 
 
-def website_configuration(environment):
+def website_configuration(environment, *, deployment=None):
+    legal_hosts = {"editorlm.com", "www.editorlm.com", "app.editorlm.com"}
+    if deployment is not None:
+        if not isinstance(deployment, AccountDeployment):
+            raise ValueError("account_deployment_invalid")
+        if deployment.ledger_unit == "microcredits":
+            legal_hosts.remove("app.editorlm.com")
+        legal_hosts.add(urlsplit(deployment.web_origin).hostname)
     identity = None
     try:
         keys = json.loads(environment.get("EDITORLM_TRIAL_IDENTITY_KEYS", "{}"))
@@ -23,8 +32,10 @@ def website_configuration(environment):
             item = values[kind]
             url = urlsplit(item["url"])
             if (not isinstance(item["version"], str) or not 1 <= len(item["version"]) <= 120
-                    or url.scheme != "https" or url.hostname not in {"editorlm.com", "www.editorlm.com", "app.editorlm.com"}
+                    or url.scheme != "https" or url.hostname not in legal_hosts
                     or url.username or url.password or url.port not in {None, 443} or url.fragment or not url.path.startswith("/")):
+                raise ValueError()
+            if deployment is not None and deployment.ledger_unit == "microcredits" and not credit_document_ready(item):
                 raise ValueError()
         legal = values
     except Exception:

@@ -15,6 +15,11 @@ from site_layout import account_shell
 
 
 def register_closure_routes(app, sessions, gateway, origin, page, *, office=None):
+    if gateway is not None and getattr(gateway, 'ledger_unit', 'tokens') == 'microcredits':
+        from credit_closure_routes import register_credit_closure_routes
+        register_credit_closure_routes(app, sessions, gateway, origin, page)
+        return
+
     def text(context, en, he):
         return he if context.locale == "he" else en
 

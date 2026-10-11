@@ -1,4 +1,4 @@
-import { trustedServiceUrl, transportOptions } from "./transportPolicy.js";
+import { configuredServiceUrl, transportOptions } from "./transportPolicy.js";
 import { managedContentFetch, managedContentJson } from "./managedServiceTransport.js";
 export interface ImpairmentScheduleSessionProvider {
   getActiveAccessToken(forceRefresh?: boolean): Promise<string>;
@@ -56,7 +56,7 @@ export class ImpairmentScheduleGatewayClient {
     fetchImplementation?: typeof fetch;
   }) {
     if (!options.serviceUrl.trim()) throw new Error("The EditorLM managed service is not configured yet.");
-    const serviceUrl = trustedServiceUrl(options.serviceUrl, "skills", Boolean(options.fetchImplementation));
+    const serviceUrl = configuredServiceUrl(options.serviceUrl, "skills", Boolean(options.fetchImplementation));
     this.endpoint = `${serviceUrl.toString().replace(/\/$/, "")}/v1/impairment-schedule/lookup`;
     this.fetchImplementation = options.fetchImplementation ?? fetch;
   }

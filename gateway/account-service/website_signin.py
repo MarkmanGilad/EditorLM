@@ -19,6 +19,7 @@ from browser_sessions import valid_cookie
 from email_signin import SignInFault
 from secret_records import opaque_token, record_id
 from trial_identity import TrialFault, normalized_email
+from legal_documents import credit_document_ready
 
 
 # Email-code entry. One flow allows a few guesses; resend never resets them.
@@ -77,6 +78,8 @@ class WebsiteSignIn:
     def privacy_document(self):
         document = self.legal.get("privacy")
         if not isinstance(document, dict) or not document.get("url") or not document.get("version"):
+            raise SignInFault("sign_in_unavailable")
+        if getattr(self.trials, "ledger_unit", "tokens") == "microcredits" and not credit_document_ready(document):
             raise SignInFault("sign_in_unavailable")
         return document
 
@@ -412,7 +415,9 @@ class WebsiteSignIn:
         # Legal URLs point to the exact approved versions; absent/stale content
         # must not be represented as consent. Existing login needs no new consent.
         for kind in ("terms", "privacy"):
-            if self.legal.get(kind, {}).get("version") != preview[kind + "_version"]:
+            if (self.legal.get(kind, {}).get("version") != preview[kind + "_version"]
+                    or getattr(self.trials, "ledger_unit", "tokens") == "microcredits"
+                    and not credit_document_ready(self.legal.get(kind))):
                 raise TrialFault("trial_terms_unavailable")
         preview = {**preview, "legal": {kind: dict(self.legal[kind]) for kind in ("terms", "privacy")}}
         with self.store.transaction() as tx:
@@ -463,6 +468,17 @@ class WebsiteSignIn:
                 raise TrialFault("trial_terms_required")
             if current.get("result"):
                 return current["result"]
+            if getattr(self.trials, "ledger_unit", "tokens") == "microcredits":
+                documents = current["preview"].get("legal", {})
+                if any(not credit_document_ready(documents.get(kind))
+                       or documents[kind]["version"] != current["preview"][kind + "_version"]
+                       for kind in ("terms", "privacy")):
+                    raise TrialFault("trial_terms_unavailable")
+                # A first submission must still match the documents reviewed.
+                # Preserve accepted consent on an uncertain activation retry.
+                if not current.get("accepted_at") and any(
+                        documents[kind] != self.legal.get(kind) for kind in ("terms", "privacy")):
+                    raise TrialFault("trial_terms_unavailable")
             if plan_change and (current["preview"]["state"] != "trial_transfer_available" or selection != "group"):
                 raise TrialFault("trial_plan_change_unavailable")
             offers = current["preview"]["offers"]

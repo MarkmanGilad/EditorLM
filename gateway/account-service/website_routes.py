@@ -21,6 +21,7 @@ from desktop_routes import CONNECT_COOKIE, desktop_handoff_response
 from desktop_signin import DesktopFault
 from cloud_access import cloud_return_response
 from cloud_onboarding import approve, consent_fields
+from credit_values import credit_units, format_credit_units
 
 WEBSITE_COOKIE = "__Host-editorlm-signin"
 
@@ -66,6 +67,7 @@ def source_address(request, trusted_proxies=(), *, mode="proxy-chain"):
 
 
 def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None, cloud_enabled=False, cloud_configuration=None):
+    credit_mode = getattr(website.trials, "ledger_unit", "tokens") == "microcredits"
     def connection(request, locale="en"):
         cookie = request.cookies.get(CONNECT_COOKIE, "")
         if not cookie or desktop is None:
@@ -238,13 +240,14 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         if current["phase"] != "form":
             return website_error("sign_in_expired", current["locale"])
         privacy = website.privacy_document()
+        account_host = "Microsoft Azure" if credit_mode else "Render"
         notice = (
             "G.O. Markman Holdings LLC תעבד את כתובת הדואר ונתוני האבטחה שלך לצורך כניסה, ניהול חשבון ומניעת שימוש לרעה, "
-            "בעזרת ספקי השירות המפורטים במדיניות הפרטיות, ובהם Supabase, Render, Resend ו־Cloudflare Turnstile. "
+            f"בעזרת ספקי השירות המפורטים במדיניות הפרטיות, ובהם Supabase, {account_host}, Resend ו־Cloudflare Turnstile. "
             "מסירת המידע לבחירתך; בלעדיו לא ניתן להשלים כניסה. לעיון במידע, תיקון ופניות פרטיות: "
             if he else
             "G.O. Markman Holdings LLC processes your email and security information for sign-in, account administration "
-            "and abuse prevention with the providers described in our Privacy Policy, including Supabase, Render, Resend "
+            f"and abuse prevention with the providers described in our Privacy Policy, including Supabase, {account_host}, Resend "
             "and Cloudflare Turnstile. Providing this information is voluntary; without it, sign-in cannot be completed. "
             "For access, correction and privacy inquiries, contact "
         )
@@ -384,7 +387,10 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             return group_rate_problem(context, error, form)
         if error.code == "trial_transfer_conflict":
             message = "תנאי הניסיון השתנו מאז שהוצגו. הבקשה הזו לא שינתה את התוכנית. בדוק ואשר מחדש את התנאים העדכניים." if he else "The trial terms changed after this page was shown. This request did not change the plan. Review and approve the current terms."
-        return page("הפעלת ניסיון" if he else "Activate a trial", message, locale=context.locale, form=form, status=409 if choice else 503)
+        consent_problem = credit_mode and error.code == "trial_terms_required"
+        if consent_problem:
+            message = "נדרשת הסכמה להצעה העדכנית. פתח את ההצעה ובדוק אותה לפני אישור." if he else "Consent to the current offer is required. Open and review the offer before confirming."
+        return page("הפעלת ניסיון" if he else "Activate a trial", message, locale=context.locale, form=form, status=409 if choice or consent_problem else 503)
 
     def trial_view(request, context, result, *, plan_change=False):
         he = context.locale == "he"
@@ -402,12 +408,16 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                         "Your account is ready without an active trial because a trial was already used or is unavailable for this address. Contact support to request access."))
             if transferred:
                 message = "התוכנית שונתה. תקופת הניסיון והיתרה נשמרו; לא הוענקו טוקנים נוספים." if he else "Your plan changed. The trial period and balance are preserved; no additional tokens were granted."
+                if credit_mode:
+                    message = "התוכנית שונתה. תקופת הניסיון והיתרה נשמרו; לא הוענקו קרדיטים נוספים." if he else "Your plan changed. The trial period and balance are preserved; no additional credits were granted."
             detail = ''
             if success:
-                detail = '<p>' + html.escape(result["plan_name"]) + ' — ' + f'{result["tokens"]:,} ' + (
-                    "טוקנים הוענקו." if he else "tokens granted.") + '</p>'
                 if transferred:
                     detail = '<p>' + html.escape(result["plan_name"]) + '</p>'
+                else:
+                    amount = format_credit_units(credit_units(result["credit_units"])) if credit_mode else f'{result["tokens"]:,}'
+                    unit = ("קרדיטים הוענקו." if he else "credits granted.") if credit_mode else ("טוקנים הוענקו." if he else "tokens granted.")
+                    detail = '<p>' + html.escape(result["plan_name"]) + ' — ' + amount + ' ' + unit + '</p>'
                 if result.get("ends_at"):
                     detail += '<p>' + ("סיום הניסיון (UTC): " if he else "Trial ends (UTC): ") + '<bdi>' + html.escape(result["ends_at"]) + '</bdi></p>'
             if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False):
@@ -428,6 +438,9 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             form += '<p>' + ("תקופת הניסיון נשמרת (UTC): " if he else "The trial period is preserved (UTC): ") + '<bdi>' + html.escape(current["starts_at"]) + ' — ' + html.escape(current["ends_at"]) + '</bdi></p>'
             form += '<p>' + ("המעבר יחול מיד אחרי האישור וללא תשלום או חידוש בתשלום. היתרה הקיימת נשמרת לפי תוקפה, בכפוף לשימוש רגיל; לא ניתן מענק נוסף. חבילות התוכנית יוחלפו כמפורט להלן; מתנות חבילה נפרדות נשמרות." if he else
                 "The change takes effect immediately after approval, with no payment or paid renewal. Existing credit keeps its expiry and remains subject to normal usage; no new grant is added. Plan packages will change as shown below; separate package gifts remain.") + '</p>'
+        elif credit_mode:
+            form += '<p>' + ("הניסיון מתחיל לאחר האישור וההפעלה המוצלחת, בכמות הקרדיטים ולמשך הזמן המוצגים להלן. שעות מכונה והטמעה צורכות מאותה יתרה; אין הבטחה למספר שעות. אין חיוב אוטומטי בסיום הניסיון. הקרדיטים שלא נוצלו פוקעים. גישה רגילה לסביבת הענן ולקבצים דורשת זכאות בתוקף ויתרה זמינה. אפשר לבקש הארכה דרך החשבון; אישורה אינו מובטח." if he else
+                "The trial starts after approval and successful activation with the credits and duration shown below. Machine time and embedding use the same balance; no number of hours is promised. There is no automatic charge when the trial ends. Unused trial credits expire. Ordinary cloud workspace and file access require an active entitlement and an available balance. You may request an extension through My Account; approval is not guaranteed.") + '</p>'
         else:
             form += '<p>' + ("הניסיון מתחיל לאחר האישור וההפעלה המוצלחת, ומוגבל בזמן ובטוקנים כמפורט להלן. אין חיוב אוטומטי בסיומו. טוקני הניסיון שלא נוצלו פוקעים, וגישה חדשה להטמעה, לחיפוש המחייב הטמעת שאילתה ולכישורים המנוהלים נעצרת. הקבצים, העריכה וחיפוש הטקסט המקומיים נשארים זמינים. אפשר לבקש הארכה דרך החשבון; אישורה אינו מובטח." if he else
                 "The trial starts after approval and successful activation, with the time and token limits shown below. There is no automatic charge when it ends. Unused trial tokens expire, and new embedding, searches requiring a new query embedding and managed skills stop. Local files, editing and text search remain available. You may request an extension through My Account; approval is not guaranteed.") + '</p>'
@@ -442,7 +455,9 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             checked = ' checked' if len(result["offers"]) == 1 else ''
             form += f'<div class="plan-option"><label><input type="radio" name="selection" value="{offer["selection"]}" required{checked}> {name}'
             if not transfer:
-                form += f' — {offer["tokens"]:,} ' + ("טוקנים" if he else "tokens") + f'; {offer["duration_count"]} {unit}'
+                amount = format_credit_units(credit_units(offer["credit_units"])) if credit_mode else f'{offer["tokens"]:,}'
+                balance_unit = ("קרדיטים" if he else "credits") if credit_mode else ("טוקנים" if he else "tokens")
+                form += ' — ' + amount + ' ' + balance_unit + f'; {offer["duration_count"]} {unit}'
             form += '</label>'
             if offer["capability_ids"]:
                 form += '<p>' + ("חבילות מקצועיות: " if he else "Professional packages: ") + html.escape(', '.join(offer["capability_ids"])) + '</p>'
@@ -473,6 +488,9 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         return clear_connection(trial_view(request, context, result), request)
 
     def plan_text(context, en, he):
+        if credit_mode and en.endswith("It does not start a new trial or add tokens."):
+            en = en.removesuffix("tokens.") + "credits."
+            he = he.removesuffix("טוקנים.") + "קרדיטים."
         return he if context.locale == "he" else en
 
     def plan_change_form(context, message="", status=200, *, pending=False):

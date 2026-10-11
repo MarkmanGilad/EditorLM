@@ -10,7 +10,7 @@ create type public.editorlm_account_status as enum ('invited', 'active', 'suspen
 create type public.embedding_request_state as enum ('reserved', 'dispatched', 'reconciliation_pending', 'completed', 'released', 'anomaly');
 create type public.editorlm_credit_kind as enum (
   'signup_free_grant', 'admin_manual_grant', 'monthly_subscription_grant',
-  'paid_topup', 'embedding_usage', 'adjustment'
+  'paid_topup', 'embedding_usage', 'machine_usage', 'ocr_usage', 'adjustment'
 );
 
 create table public.editorlm_accounts (
@@ -172,8 +172,8 @@ create table public.credit_ledger (
   actor_id uuid,
   related_entry_id bigint references public.credit_ledger(id) on delete restrict,
   created_at timestamptz not null default now(),
-  check ((kind = 'embedding_usage' and delta_tokens < 0) or kind = 'adjustment'
-    or (kind not in ('embedding_usage', 'adjustment') and delta_tokens > 0))
+  check ((kind in ('embedding_usage','machine_usage','ocr_usage') and delta_tokens < 0) or kind = 'adjustment'
+    or (kind not in ('embedding_usage','machine_usage','ocr_usage', 'adjustment') and delta_tokens > 0))
 );
 create unique index credit_ledger_signup_once on public.credit_ledger(account_id) where kind = 'signup_free_grant';
 create index credit_ledger_account_history on public.credit_ledger(account_id, created_at desc, id desc);
@@ -211,9 +211,9 @@ begin
     return existing.id;
   end if;
   if account_row.status = 'deleted' then raise exception 'account_closed'; end if;
-  if account_row.status = 'closing' and p_kind <> 'embedding_usage'
+  if account_row.status = 'closing' and p_kind not in ('embedding_usage','machine_usage','ocr_usage')
     and p_operation_key <> 'account-closure:' || p_account_id::text then raise exception 'account_closing'; end if;
-  if p_kind = 'embedding_usage' then
+  if p_kind in ('embedding_usage','machine_usage','ocr_usage') then
     if p_delta >= 0 or entitlement.allowance_tokens - entitlement.used_tokens - entitlement.reserved_tokens < -p_delta then
       raise exception 'insufficient_available_credit';
     end if;

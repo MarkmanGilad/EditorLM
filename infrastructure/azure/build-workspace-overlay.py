@@ -1,13 +1,24 @@
 """Small source/runtime bootstrap overlay for the verified cloud image builder."""
+import argparse
+import gzip
 import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import tarfile
 
 root = Path(__file__).resolve().parents[2]
-destination = root / '.test-runtime/cloud-editor-poc-20261007/workspace-overlay.tar.gz'
-core = 'extensions/editorlm.editorlm-2.6.48'
+parser = argparse.ArgumentParser(description='Build a local workspace overlay; never deploy or replace an archive')
+parser.add_argument('--output', required=True, type=Path)
+destination = parser.parse_args().output.absolute()
+receipt_path = destination.with_suffix('.receipt.json')
+if destination.exists() or destination.is_symlink() or receipt_path.exists() or receipt_path.is_symlink():
+    raise ValueError('overlay_output_already_exists')
+version = json.loads((root / 'package.json').read_text(encoding='utf-8'))['version']
+if not isinstance(version, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+    raise ValueError('overlay_version_invalid')
+core = 'extensions/editorlm.editorlm-' + version
 sources = [(root/'out/src', core+'/out/src'), (root/'package.json', core+'/package.json')]
 for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py', 'profile.py'),
                        ('workspace-editor.sh', 'editor.sh'), ('workspace-editor.service', 'editor.service'),
@@ -18,21 +29,39 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
                        ('cloud-source-spinner.cjs', 'cloud-source-spinner.cjs'),
                        ('cloud-codex-login.cjs', 'cloud-codex-login.cjs'),
                        ('cloud-claude-login.cjs', 'cloud-claude-login.cjs'),
+                       ('cloud-claude-activity.cjs', 'cloud-claude-activity.cjs'),
                        ('install-cloud-codex-update.py', 'install-cloud-codex-update.py'),
                        ('install-cloud-html-preview.sh', 'install-cloud-html-preview.sh'),
                        ('codex-cloud-release.json', 'codex-cloud-release.json')]:
     sources.append((root/'infrastructure/azure'/source, 'provision/'+target))
 # Retain the approved PDF repair in fresh workspaces, as well as existing ones.
+for name in ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_release_download.py',
+             'cloud_release_installer.py', 'cloud_release_generation.py', 'cloud_release_inspection.py',
+             'workspace_billing_install.py', 'workspace_billing_activation_guest.py', 'workspace_billing_editor.py',
+             'workspace_billing_funding.py', 'workspace_billing_storage.py', 'workspace_disk_usage.py', 'workspace_filesystem_growth.py',
+             'workspace_trial_history.py', 'workspace_trial_history_guest.py', 'workspace_trial_history_service.py',
+             'workspace_trial_history_lifecycle.py', 'workspace_rebuild.py', 'workspace_target.py']:
+    sources.append((root/'infrastructure/azure'/name, 'provision/'+name))
 for name in ['pdf_reader.py', 'pdf_source.py', 'pdf_inventory.py', 'extract-source.py', 'ocr-source.py']:
     sources.append((root/'resources/project-shell/tools'/name, core+'/resources/project-shell/tools/'+name))
 manifest = []
-with tarfile.open(destination, 'w:gz') as archive:
+for source, _ in sources:
+    if source.is_symlink() or not source.exists():
+        raise ValueError('overlay_source_missing_or_linked')
+if not any((root / 'out/src').glob('*.js')):
+    raise ValueError('overlay_compiled_source_required')
+with destination.open('xb') as output, gzip.GzipFile(filename='', mode='wb', fileobj=output, mtime=0) as compressed, tarfile.open(fileobj=compressed, mode='w') as archive:
     for source, target in sources:
         files = sorted(source.rglob('*')) if source.is_dir() else [source]
         for path in files:
+            # Match the core VSIX boundary: medical capability code is delivered
+            # separately and must not return through the cloud overlay.
+            if source == root / 'out/src' and path.relative_to(source).parts[0] == 'impairmentSchedule':
+                continue
+            if path.is_symlink():
+                raise ValueError('overlay_source_linked')
             if not path.is_file():
                 continue
-            assert not path.is_symlink()
             name = target+'/'+path.relative_to(source).as_posix() if source.is_dir() else target
             content = path.read_bytes()
             if name.startswith('provision/'):
@@ -48,5 +77,6 @@ with tarfile.open(destination, 'w:gz') as archive:
     archive.addfile(entry, io.BytesIO(content))
 result = {'file': destination.name, 'sha256': hashlib.sha256(destination.read_bytes()).hexdigest(),
           'bytes': destination.stat().st_size, 'entries': len(manifest)}
-destination.with_suffix('.receipt.json').write_text(json.dumps(result))
+with receipt_path.open('x', encoding='utf-8') as receipt:
+    receipt.write(json.dumps(result))
 print(json.dumps(result))

@@ -4,7 +4,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
-import { advanceAzureOcr, SourceProcessingDeferred } from '../src/sources/azureOcrWork.js';
+import { advanceAzureOcr, recoverAzureOcr, hasRecoverableAzureOcr, SourceProcessingDeferred } from '../src/sources/azureOcrWork.js';
 import { OcrGatewayClient, OcrGatewayError, type OcrGateway, type OcrReply } from '../src/gateway/ocrGatewayClient.js';
 import type { SourceProcessingRequest } from '../src/sources/sourceProcessingRequests.js';
 import { validateOcrLanguages } from '../src/core/languages.js';
@@ -75,39 +75,172 @@ test('automatic recognition is explicit and language hints reach the dedicated g
   assert.equal((calls[1]!.headers as Record<string,string>)['X-OCR-Locale'],'ar');
 });
 
+const journalFile = (dir: string, index = 0) => path.join(dir, `batch-${String(index).padStart(4,'0')}.job.json`);
+async function saveJob(dir: string, phase: string, index = 0, retryAt = 0): Promise<string> {
+  const id = randomUUID();
+  await fs.writeFile(journalFile(dir,index), JSON.stringify({id,phase,failures:0,retryAt,
+    ...(['saved','acknowledged'].includes(phase) ? {resultSha256:sha(raw)} : {})}));
+  if (['saved','acknowledged'].includes(phase)) {
+    await fs.writeFile(path.join(dir,`batch-${String(index).padStart(4,'0')}.result.json`),raw);
+  }
+  return id;
+}
+async function addBatch(dir: string): Promise<void> {
+  const file=path.join(dir,'request.json'), descriptor=JSON.parse(await fs.readFile(file,'utf8'));
+  const index=descriptor.batches.length, stem=`batch-${String(index).padStart(4,'0')}`;
+  descriptor.batches.push({...descriptor.batches[0],index,pages:[index+3],payload:`${stem}.payload`,result:`${stem}.result.json`});
+  descriptor.pages.push(index+3);
+  await fs.writeFile(file,JSON.stringify(descriptor));
+}
+const forbidden = async (): Promise<never> => { throw Error('Recovery must not call this operation'); };
 
-test('trial consent precedes upload and concurrent requests share one session-bound prompt', async()=>{
-  let prompts=0, consented=false, uploads=0, accepted!:()=>void;
-  const gate=new Promise<void>(r=>accepted=r);
-  const client=new OcrGatewayClient({getActiveAccessToken:async()=> 'account-a'},async(url,init)=>{
-    if(String(url).endsWith('/consent')) { consented=true; return Response.json({consented:true,consentVersion:'ocr-trial-2026-10-10'}); }
-    if(!consented) return Response.json({code:'azure_ocr_consent_required'},{status:403});
-    if(init?.method==='PUT') { uploads++;return Response.json({status:'running'}); }
-    return Response.json({status:'admitted'});
-  },async()=>{prompts++;await gate;return true;});
-  const submit=()=>client.submit(randomUUID(),Buffer.from('synthetic'),sha('synthetic'),1,'application/pdf',signal());
-  const first=submit(),second=submit();
-  await new Promise(r=>setImmediate(r));assert.equal(prompts,1);assert.equal(uploads,0);
-  accepted();await Promise.all([first,second]);assert.equal(uploads,2);
+test('recovery never creates a journal or uploads an unstarted batch',async()=>fixture(async(root,dir,request)=>{
+  await fs.unlink(path.join(dir,'batch-0000.payload'));
+  await assert.rejects(recoverAzureOcr(root,request,signal(),{poll:forbidden,acknowledge:forbidden}),SourceProcessingDeferred);
+  await assert.rejects(fs.access(journalFile(dir)),{code:'ENOENT'});
+}));
+
+test('restart recovers both a lost submission reply and a running job without payload files',async()=>{
+  for (const phase of ['submitting','running']) await fixture(async(root,dir,request)=>{
+    const id=await saveJob(dir,phase), calls:string[]=[];
+    await fs.unlink(path.join(dir,'batch-0000.payload'));
+    const service:Pick<OcrGateway,'poll'|'acknowledge'>={
+      async poll(job){assert.equal(job,id);calls.push('poll');return success;},
+      async acknowledge(job,hash){assert.equal(job,id);assert.equal(hash,sha(raw));
+        assert.equal(await fs.readFile(path.join(dir,'batch-0000.result.json'),'utf8'),raw);
+        assert.equal(JSON.parse(await fs.readFile(journalFile(dir),'utf8')).phase,'saved');
+        calls.push('ack');return {status:'acknowledged'};}
+    };
+    await recoverAzureOcr(root,request,signal(),service);
+    await recoverAzureOcr(root,request,signal(),service);
+    assert.deepEqual(calls,['poll','ack']);
+    assert.equal(JSON.parse(await fs.readFile(journalFile(dir),'utf8')).phase,'acknowledged');
+  });
 });
 
-test('declined trial and changed session never upload or inherit another account consent',async()=>{
-  let token='a',prompts=0;const grants:string[]=[];let accept=false;
-  const client=new OcrGatewayClient({getActiveAccessToken:async()=>token},async(url,init)=>{
-    assert.notEqual(init?.method,'PUT');
-    if(String(url).endsWith('/consent')) {grants.push((init!.headers as Record<string,string>).Authorization);return Response.json({consented:true,consentVersion:'ocr-trial-2026-10-10'});}
-    return Response.json({code:'azure_ocr_consent_required'},{status:403});
-  },async()=>{prompts++;if(accept)token='b';return accept;});
-  const submit=()=>client.submit(randomUUID(),Buffer.from('private'),sha('private'),1,'application/pdf',signal());
-  await assert.rejects(submit(),/consent_required/);assert.deepEqual(grants,[]);
-  accept=true;await assert.rejects(submit(),/consent_required/);assert.deepEqual(grants,['Bearer a']);
-  accept=false;await assert.rejects(submit(),/consent_required/);assert.equal(prompts,3);
+test('not-found submission stays recoverable and resumes with the same id only through funded admission',async()=>fixture(async(root,dir,request)=>{
+  const id=await saveJob(dir,'submitting');
+  await assert.rejects(recoverAzureOcr(root,request,signal(),{
+    async poll(job){assert.equal(job,id);throw new OcrGatewayError('azure_ocr_request_not_found');},acknowledge:forbidden
+  }),SourceProcessingDeferred);
+  const job=JSON.parse(await fs.readFile(journalFile(dir),'utf8'));
+  assert.equal(job.id,id);assert.equal(job.phase,'submitting');assert.equal(job.failures,0);
+  assert.ok(job.retryAt>Date.now());job.retryAt=0;
+  await fs.writeFile(journalFile(dir),JSON.stringify(job));
+  let uploads=0;
+  await advanceAzureOcr(root,request,signal(),{
+    async submit(received,data){assert.equal(received,id);assert.equal(data.toString(),'synthetic');uploads++;return success;},
+    poll:forbidden,async acknowledge(received){assert.equal(received,id);return {status:'acknowledged'};}
+  });
+  assert.equal(uploads,1);
+}));
+
+test('polling an ambiguous submission never erases its ability to resume a pending server reservation',async()=>fixture(async(root,dir,request)=>{
+  const id=await saveJob(dir,'submitting');
+  await assert.rejects(recoverAzureOcr(root,request,signal(),{
+    async poll(job){assert.equal(job,id);return {status:'running'};},acknowledge:forbidden
+  }),SourceProcessingDeferred);
+  const job=JSON.parse(await fs.readFile(journalFile(dir),'utf8'));
+  assert.equal(job.phase,'submitting');assert.equal(job.id,id);
+}));
+
+test('unstarted and delayed batches do not strand an already saved result, but still block publication',async()=>fixture(async(root,dir,request)=>{
+  await addBatch(dir);await addBatch(dir);
+  const delayed=await saveJob(dir,'running',1,Date.now()+60_000);
+  const saved=await saveJob(dir,'saved',2), calls:string[]=[];
+  await assert.rejects(recoverAzureOcr(root,request,signal(),{poll:forbidden,
+    async acknowledge(id,hash){calls.push(id);assert.equal(hash,sha(raw));return {status:'acknowledged'};}
+  }),SourceProcessingDeferred);
+  assert.deepEqual(calls,[saved]);
+  await assert.rejects(fs.access(journalFile(dir)),{code:'ENOENT'});
+  assert.equal(JSON.parse(await fs.readFile(journalFile(dir,1),'utf8')).id,delayed);
+  assert.equal(JSON.parse(await fs.readFile(journalFile(dir,1),'utf8')).phase,'running');
+  assert.equal(JSON.parse(await fs.readFile(journalFile(dir,2),'utf8')).phase,'acknowledged');
+}));
+
+test('a failed remote job does not lose a later result and never permits complete publication',async()=>fixture(async(root,dir,request)=>{
+  await addBatch(dir);
+  const failed=await saveJob(dir,'running'), running=await saveJob(dir,'running',1), acks:string[]=[];
+  await assert.rejects(recoverAzureOcr(root,request,signal(),{
+    async poll(id){if(id===failed)throw new OcrGatewayError('azure_ocr_provider_failed');assert.equal(id,running);return success;},
+    async acknowledge(id){acks.push(id);return {status:'acknowledged'};}
+  }),/azure_ocr_provider_failed/);
+  assert.deepEqual(acks,[running]);
+  assert.equal(JSON.parse(await fs.readFile(journalFile(dir),'utf8')).phase,'running');
+  assert.equal(JSON.parse(await fs.readFile(journalFile(dir,1),'utf8')).phase,'acknowledged');
+}));
+
+test('recovery persists a saved result across a failed acknowledgement and retries only its receipt',async()=>fixture(async(root,dir,request)=>{
+  const id=await saveJob(dir,'saved');
+  await fs.unlink(path.join(dir,'batch-0000.payload'));
+  await assert.rejects(recoverAzureOcr(root,request,signal(),{poll:forbidden,
+    async acknowledge(job){assert.equal(job,id);throw new OcrGatewayError('azure_ocr_unavailable',true);}
+  }),SourceProcessingDeferred);
+  const job=JSON.parse(await fs.readFile(journalFile(dir),'utf8'));
+  assert.equal(job.phase,'saved');assert.equal(job.failures,1);assert.ok(job.retryAt>Date.now());
+  assert.equal(await fs.readFile(path.join(dir,'batch-0000.result.json'),'utf8'),raw);
+  job.retryAt=0;await fs.writeFile(journalFile(dir),JSON.stringify(job));
+  await recoverAzureOcr(root,request,signal(),{poll:forbidden,
+    async acknowledge(received,hash){assert.equal(received,id);assert.equal(hash,sha(raw));return {status:'acknowledged'};}
+  });
+  assert.equal(JSON.parse(await fs.readFile(journalFile(dir),'utf8')).phase,'acknowledged');
+}));
+
+test('recovery refuses stale bindings, corrupt results and invalid journal counters before acknowledgement',async()=>fixture(async(root,dir,request)=>{
+  await saveJob(dir,'saved');
+  const service={poll:forbidden,acknowledge:forbidden};
+  await assert.rejects(recoverAzureOcr(root,{...request,sourceSha256:sha('different')},signal(),service),/azure_ocr_request_invalid/);
+  await fs.writeFile(path.join(dir,'batch-0000.result.json'),'damaged');
+  await assert.rejects(recoverAzureOcr(root,request,signal(),service),/azure_ocr_result_invalid/);
+  await saveJob(dir,'saved');
+  const job=JSON.parse(await fs.readFile(journalFile(dir),'utf8'));job.failures=-1;
+  await fs.writeFile(journalFile(dir),JSON.stringify(job));
+  await assert.rejects(recoverAzureOcr(root,request,signal(),service),/azure_ocr_request_invalid/);
+}));
+
+test('recovery honors cancellation before polling existing jobs',async()=>fixture(async(root,dir,request)=>{
+  await saveJob(dir,'running');const controller=new AbortController();controller.abort();
+  await assert.rejects(recoverAzureOcr(root,request,controller.signal,{poll:forbidden,acknowledge:forbidden}),{name:'AbortError'});
+}));
+
+test('gateway preserves not-found classification for recovery without exposing private error text',async()=>{
+  const calls:RequestInit[]=[];
+  const transport:typeof fetch=async(_url,init)=>{calls.push(init!);return new Response(JSON.stringify({code:'azure_ocr_request_not_found',message:'private server detail'}),{status:404});};
+  const client=new OcrGatewayClient({getActiveAccessToken:async()=> 'synthetic-token'},transport);
+  await assert.rejects(client.poll(randomUUID(),signal()),error=>error instanceof OcrGatewayError
+    && error.code==='azure_ocr_request_not_found' && error.message==='azure_ocr_request_not_found' && !error.retryable);
+  assert.equal(calls.length,1);assert.equal(calls[0]!.method,'GET');assert.equal(calls[0]!.body,undefined);
 });
 
-test('exhausted trial allowance is a terminal denial before upload',async()=>{
-  const client=new OcrGatewayClient({getActiveAccessToken:async()=> 'synthetic'},async(_url,init)=>{
-    assert.equal(init?.body,undefined);return Response.json({code:'azure_ocr_allowance_required'},{status:403});
-  },async()=>{throw Error('Must not prompt');});
-  await assert.rejects(client.submit(randomUUID(),Buffer.from('private'),sha('private'),1,'application/pdf',signal()),
-    (error:unknown)=>error instanceof OcrGatewayError && error.code==='azure_ocr_allowance_required' && !error.retryable);
-});
+test('recovery eligibility uses only matching existing journals and checks every batch before admitting work',async()=>fixture(async(root,dir,request)=>{
+  assert.equal(await hasRecoverableAzureOcr(root,request),false);
+  await saveJob(dir,'running');await fs.unlink(path.join(dir,'batch-0000.payload'));
+  assert.equal(await hasRecoverableAzureOcr(root,request),true);
+  assert.equal(await hasRecoverableAzureOcr(root,{...request,processor:'extract'}),false);
+  assert.equal(await hasRecoverableAzureOcr(root,{...request,mode:'agent_vision'}),false);
+  await assert.rejects(hasRecoverableAzureOcr(root,{...request,sourceSha256:sha('other')}),/azure_ocr_request_invalid/);
+  await addBatch(dir);await fs.writeFile(journalFile(dir,1),JSON.stringify({id:randomUUID(),phase:'running',failures:-1,retryAt:0}));
+  await assert.rejects(hasRecoverableAzureOcr(root,request),/azure_ocr_request_invalid/);
+}));
+
+test('loss of funding after one completed batch cannot submit or create a journal for the next batch',async()=>fixture(async(root,dir,request)=>{
+  await addBatch(dir);await fs.writeFile(path.join(dir,'batch-0001.payload'),'synthetic');
+  let funded=true,submits=0,acks=0;
+  const service:OcrGateway={async submit(){submits++;funded=false;return success;},poll:forbidden,
+    async acknowledge(){acks++;return {status:'acknowledged'};}};
+  await assert.rejects(advanceAzureOcr(root,request,signal(),service,()=>funded),SourceProcessingDeferred);
+  assert.equal(submits,1);assert.equal(acks,1);
+  assert.equal(JSON.parse(await fs.readFile(journalFile(dir),'utf8')).phase,'acknowledged');
+  await assert.rejects(fs.access(journalFile(dir,1)),{code:'ENOENT'});
+  funded=true;await advanceAzureOcr(root,request,signal(),service,()=>funded);
+  assert.equal(submits,2);assert.equal(acks,2);
+}));
+
+test('funding is rechecked after asynchronous payload preparation before an upload',async()=>fixture(async(root,dir,request)=>{
+  await saveJob(dir,'submitting');let funded=true;
+  await assert.rejects(advanceAzureOcr(root,request,signal(),{submit:forbidden,poll:forbidden,acknowledge:forbidden},()=>{
+    if(funded)queueMicrotask(()=>{funded=false;});
+    return funded;
+  }),SourceProcessingDeferred);
+  assert.equal(JSON.parse(await fs.readFile(journalFile(dir),'utf8')).phase,'submitting');
+}));

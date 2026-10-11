@@ -1,10 +1,11 @@
-import { advanceAzureOcr, ocrRequestDirectory } from "../sources/azureOcrWork.js";
 import { assertProjectMigrationReady, assertSourceMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { isSystemSource } from "../sources/regulationsDescription.js";
 import { writeLocalError, localErrorLogNotice } from "../shared/localErrorLog.js";
 import { assertCanonicalWriterAvailable } from "../sources/sourceRegistry.js";
 import { enqueueAutomaticSourceExtraction } from "../sources/automaticSourceExtraction.js";
 import { SourceProcessingQueue } from "../sources/sourceProcessingQueue.js";
+import { advanceAzureOcr, recoverAzureOcr, ocrRequestDirectory } from "../sources/azureOcrWork.js";
+import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
 import { registeredProcessingRequest, sourceOcrLanguages, type SourceProcessingRequest } from "../sources/sourceProcessingRequests.js";
 import type { SourceOperation } from "../shared/sourceOperations.js";
 import { currentExtractionVersion, sourceCoverageComplete, currentXlsxInventoryBinding, coverageDomains, coverageAdapter } from "../shared/sourceCoverage.js";
@@ -79,9 +80,19 @@ export interface SourceStatusItem {
 }
 
 const processingQueues = new Map<string, SourceProcessingQueue>();
+const retiringProcessingQueues = new Set<SourceProcessingQueue>();
+
+export function sourceProcessingHasPendingWork(): boolean {
+  for (const queue of retiringProcessingQueues) if (!queue.hasPendingWork) retiringProcessingQueues.delete(queue);
+  return retiringProcessingQueues.size > 0 || [...processingQueues.values()].some(queue => queue.hasPendingWork);
+}
 
 export function disposeSourceProcessingQueues(): void {
-  for (const queue of processingQueues.values()) queue.dispose();
+  for (const queue of processingQueues.values()) {
+    queue.dispose();
+    // Abort is a request, not proof that a child/registry finalizer stopped.
+    if (queue.hasPendingWork) retiringProcessingQueues.add(queue);
+  }
   processingQueues.clear();
 }
 
@@ -301,6 +312,7 @@ export class ManagedToolService {
     if (registry.unresolvedIdentities[source]) throw new ManagedToolError("source_identity_unresolved", "Resolve the source identity before extraction.");
     if (registry.sources[source]) return;
     const result = await processBasicTextSource(this.projectRoot, source);
+    if (result.outcome === "deferred") throw new ManagedToolError("source_registration_deferred", "Source registration is waiting for funded cloud work to become available; retry after funding resumes.");
     if (result.outcome === "identity-unresolved") throw new ManagedToolError("source_identity_unresolved", "Resolve the source identity before extraction.");
     if (result.outcome !== "processed" || result.refreshError) throw new ManagedToolError("source_registration_failed", "EditorLM could not register this source. Check that the local file is available and retry.");
   }
@@ -310,7 +322,9 @@ export class ManagedToolService {
     let queue = processingQueues.get(key);
     if (!queue) {
       queue = new SourceProcessingQueue(this.projectRoot, (source, request, operation, signal) => this.runQueuedSource(source, request, operation, signal),
-        error => console.warn("Local source processing queue:", error instanceof Error ? error.message : String(error)));
+        error => console.warn("Local source processing queue:", error instanceof Error ? error.message : String(error)),
+        2000, automaticCloudWork,
+        (source, request, operation, signal) => this.runQueuedSource(source, request, operation, signal, true));
       processingQueues.set(key, queue);
     }
     return queue;
@@ -863,7 +877,7 @@ export class ManagedToolService {
     }
   }
 
-  private async runQueuedSource(source: string, request: SourceProcessingRequest, operation: SourceOperation, signal: AbortSignal): Promise<void> {
+  private async runQueuedSource(source: string, request: SourceProcessingRequest, operation: SourceOperation, signal: AbortSignal, recovery = false): Promise<void> {
     if (request.processor === "pdf_inventory") {
       await this.continuePdfInventory(source, operation, signal);
       return;
@@ -877,19 +891,23 @@ export class ManagedToolService {
     if (script === "ocr-source.py") args.push("--languages", request.languages.join("+"));
     if (request.mode === "agent_vision") args.push("--agent-vision");
     if (request.mode === "agent_vision_pages") args.push("--agent-vision-pages", request.pages!);
+    const advance = () => recovery ? recoverAzureOcr(this.projectRoot, request, signal)
+      : advanceAzureOcr(this.projectRoot, request, signal);
     if (script === "ocr-source.py") {
       const descriptor = path.join(ocrRequestDirectory(this.projectRoot, request), "request.json");
-      if (await fs.stat(descriptor).then(() => true, error => { if (error.code === "ENOENT") return false; throw error; })) {
-        await advanceAzureOcr(this.projectRoot, request, signal);
-      }
+      const exists = await fs.stat(descriptor).then(() => true, error => {
+        if (error.code === "ENOENT") return false; throw error;
+      });
+      if (exists || recovery) await advance();
     }
     try {
-      await new Promise<void>((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       const child = spawn(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
         cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000, killSignal: "SIGKILL", signal,
         env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion,
-          EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1", EDITORLM_OCR_REQUEST_ID: request.id,
+          EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1",
+          EDITORLM_OCR_REQUEST_ID: request.id,
           EDITORLM_PROCESS_DEADLINE: String((Date.now() + (script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000)) / 1000) },
       });
       let stderrTail = "";
@@ -907,10 +925,8 @@ export class ManagedToolService {
     });
     } catch (error) {
       if (script !== "ocr-source.py" || !(error instanceof ManagedToolError) || error.code !== "azure_ocr_pending") throw error;
-      await advanceAzureOcr(this.projectRoot, request, signal);
-      // A single successful step may have completed the batches immediately.
-      // Re-enter through the same fencing/descriptor checks before publication.
-      return this.runQueuedSource(source, request, operation, signal);
+      await advance();
+      return this.runQueuedSource(source, request, operation, signal, recovery);
     }
     if (!signal.aborted) await this.continuePdfInventory(source, operation, signal);
   }
@@ -1061,7 +1077,8 @@ export function sourceProcessingDiagnostic(stderr: string): { code: string; mess
   if (/azure_ocr_image_dimensions_unsupported/.test(stderr)) return { code: "azure_ocr_image_dimensions_unsupported", message: "Azure OCR requires image dimensions from 50 to 10000 pixels on each axis. The original is preserved; no provider request was sent." };
   if (/azure_ocr_page_too_large/.test(stderr)) return { code: "azure_ocr_page_too_large", message: "One OCR page exceeds the configured upload limit. The original is preserved; request a supported size or a product limit adjustment before retrying." };
   if (/azure_ocr_language_unsupported/.test(stderr)) return { code: "azure_ocr_language_unsupported", message: "This explicit OCR language hint is not mapped. Use languages: ['auto'] for automatic recognition of Azure supported languages; no local language package is needed." };
-  if (/^EDITORLM_DIAGNOSTIC azure_ocr_pending$/m.test(stderr)) return { code: "azure_ocr_pending", message: "Azure OCR is waiting for the service." };
+  if (/^EDITORLM_DIAGNOSTIC azure_ocr_pending$/m.test(stderr)) return {
+    code: "azure_ocr_pending", message: "OCR is waiting for its saved cloud operation." };
   if (/^EDITORLM_DIAGNOSTIC ocr_review_incomplete$/m.test(stderr)) return { code: "ocr_review_incomplete", message: "OCR review is incomplete. Read the pending page queue and submit the missing decisions before completion." };
   if (/^EDITORLM_DIAGNOSTIC source_review_route_conflict$/m.test(stderr)) {
     return { code: "source_review_route_conflict", message: "The requested review route would replace protected text or decisions. Existing results are preserved. Check processing status and the existing review queue; do not repeat the preparation request. To correct OCR text on a page, submit it with editorlm_submit_source_page_review; do not change its route." };

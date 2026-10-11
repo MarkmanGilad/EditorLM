@@ -9,6 +9,23 @@ const validRequest = {
   chunks: ["First normalized chunk", "Second normalized chunk"],
 };
 
+test("credit charges retain exact strings separately from measured tokens", async () => {
+  let usage: unknown = { totalTokens: 12, basis: "measured", chargedTokens: 12, chargedCreditUnits: "9223372036854775807" };
+  const client = new EditorLmEmbeddingGatewayClient({ gatewayUrl: "https://editorlm.example", publishableKey: "public-key",
+    sessionProvider: { getActiveAccessToken: async () => "test" },
+    fetchImplementation: async () => new Response(JSON.stringify({ model: validRequest.model,
+      embeddings: [new Array(3072).fill(0.1), new Array(3072).fill(0.2)], usage }), { headers: { "Content-Type": "application/json" } }) });
+  assert.deepEqual((await client.embed(validRequest)).usage, usage);
+  for (const chargedCreditUnits of [120, null, "01", "-1", "1e6", "1.1", "9223372036854775808"]) {
+    usage = { totalTokens: 12, basis: "measured", chargedTokens: 12, chargedCreditUnits };
+    await assert.rejects(() => client.embed(validRequest), /invalid embedding credit usage/);
+  }
+  usage = { totalTokens: null, basis: "unknown", chargedTokens: 0, chargedCreditUnits: "1" };
+  await assert.rejects(() => client.embed(validRequest), /invalid embedding credit usage/);
+  usage = { totalTokens: null, basis: "unknown", chargedTokens: 0, chargedCreditUnits: "0" };
+  assert.deepEqual((await client.embed(validRequest)).usage, usage);
+});
+
 test("unknown provider usage is explicit, free and cannot masquerade as measured zero", async () => {
   let usage: unknown = { totalTokens: null, basis: "unknown", chargedTokens: 0 };
   const client = new EditorLmEmbeddingGatewayClient({ gatewayUrl: "https://editorlm.example", publishableKey: "public-key",

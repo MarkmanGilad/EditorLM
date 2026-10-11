@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import sqlite3
 from pathlib import Path
 import sys
 import tempfile
@@ -25,6 +26,7 @@ def page(lines=None): return dict(pageNumber=1,width=8.5,height=11,unit='inch',a
 def result(): return dict(status='succeeded',analyzeResult=dict(modelId=azure_ocr.MODEL,apiVersion=azure_ocr.API_VERSION,pages=[page()]))
 
 class Provider:
+    host='synthetic.cognitiveservices.azure.com'
     def __init__(self): self.calls=0; self.deleted=[]; self.error=None; self.value=result()
     def submit(self,*args):
         self.calls+=1
@@ -34,15 +36,39 @@ class Provider:
     def delete(self,id): self.deleted.append(id)
 
 class Policy:
-    def __init__(self): self.owner=uid(); self.reserved={}; self.captured={}; self.released=set(); self.denied=False
+    service_id='820d1b03-d6cf-4d1a-88bf-41d8f124d5af'
+    deployment_id='credits-new-azure:abcdefghijklmnopqrst:https://test-account.editorlm.com'
+    def __init__(self):
+        self.owner=uid();self.reserved={};self.captured={};self.released=set();self.denied=False
+        self.states={};self.attempts={};self.deliveries={};self.rejections={};self.capture_calls=0
     def authenticate(self,token):
         if token!='valid': raise Fault('azure_ocr_authentication_required',401)
         return self.owner
-    def admit(self,owner):
+    def admit(self,owner,job=None):
         if self.denied: raise Fault('azure_ocr_consent_required',403)
-    def reserve(self,owner,id,pages): self.admit(owner); self.reserved[id]=pages
-    def capture(self,owner,id,pages): self.captured[id]=pages
-    def release(self,owner,id): self.released.add(id)
+    def reserve(self,owner,id,sha,pages,locale):
+        self.admit(owner);self.reserved[id]=pages
+        return dict(state=self.states.setdefault(id,'reserved'))
+    def dispatch(self,owner,id,attempt_id,uncertain=False):
+        if uncertain:
+            self.states[id]='uncertain';return dict(dispatch_permitted=False,attempt_state='uncertain')
+        if attempt_id in self.attempts:return dict(dispatch_permitted=False,attempt_state='permitted')
+        assert self.states[id]=='reserved'
+        self.attempts[attempt_id]=id;self.states[id]='dispatched'
+        return dict(dispatch_permitted=True,attempt_state='permitted')
+    def reject(self,owner,id,attempt_id,status,sha):
+        assert status==429 and self.attempts[attempt_id]==id
+        if attempt_id in self.rejections:assert self.rejections[attempt_id]==sha
+        else:self.rejections[attempt_id]=sha;self.states[id]='reserved'
+        return dict(rejected=True)
+    def delivery(self,owner,id,sha,pages):
+        if id in self.deliveries:assert self.deliveries[id]==(sha,pages)
+        self.deliveries[id]=(sha,pages)
+    def capture(self,owner,id,sha):
+        assert self.deliveries[id][0]==sha
+        self.captured[id]=self.deliveries[id][1];self.states[id]='settled';self.capture_calls+=1
+    def release(self,owner,id,outcome,sha):self.released.add(id);self.states[id]='released'
+    def receipt(self,owner,id):return dict(state=self.states[id])
 
 class AzureOcrTests(unittest.TestCase):
     def test_layout_retains_numbers_rtl_and_flags_uncertain_associations(self):
@@ -386,10 +412,14 @@ class AzureOcrTests(unittest.TestCase):
     def test_rate_limit_retries_only_a_definitively_rejected_post(self):
         with tempfile.TemporaryDirectory() as d:
             provider,policy=Provider(),Policy();provider.error=Fault('azure_ocr_unavailable',429,20)
-            service=Service(Path(d)/'j.sqlite',provider,policy);job=uid();data=b'x';sha=hashlib.sha256(data).hexdigest()
+            now=[1000];service=Service(Path(d)/'j.sqlite',provider,policy,clock=lambda:now[0]);job=uid();data=b'x';sha=hashlib.sha256(data).hexdigest()
             with self.assertRaises(Fault): service.submit(policy.owner,job,data,sha,1,'application/pdf')
+            first=service.owned(policy.owner,job)['attempt_id']
+            with self.assertRaises(Fault):service.submit(policy.owner,job,data,sha,1,'application/pdf')
+            self.assertEqual(provider.calls,1);now[0]+=20
             provider.error=None;service.submit(policy.owner,job,data,sha,1,'application/pdf')
             self.assertEqual(provider.calls,2);self.assertEqual(len(policy.reserved),1)
+            self.assertNotEqual(service.owned(policy.owner,job)['attempt_id'],first)
 
     def test_payload_header_cannot_understate_billable_pages(self):
         from pypdf import PdfWriter
@@ -440,5 +470,127 @@ class AzureOcrTests(unittest.TestCase):
             def racing(_id): service.acknowledge(policy.owner,job,response['resultSha256']);return result()
             provider.poll=racing;service.poll(policy.owner,job)
             self.assertEqual(service.owned(policy.owner,job)['state'],'acknowledged')
+
+    def test_lost_dispatch_reply_recovers_same_attempt_without_any_provider_post(self):
+        class Lost(Policy):
+            once=True
+            def dispatch(self,*args,**kwargs):
+                result=super().dispatch(*args,**kwargs)
+                if self.once:self.once=False;raise Fault('azure_ocr_unavailable',503)
+                return result
+        with tempfile.TemporaryDirectory() as d:
+            now=[1000];provider,policy=Provider(),Lost();path=Path(d)/'j.sqlite';job=uid();data=b'private synthetic'
+            make=lambda:Service(path,provider,policy,clock=lambda:now[0])
+            service=make();submit=lambda s:s.submit(policy.owner,job,data,hashlib.sha256(data).hexdigest(),1,'application/pdf')
+            with self.assertRaises(Fault):submit(service)
+            attempt=service.owned(policy.owner,job)['attempt_id']
+            self.assertEqual(submit(make()),dict(status='running'));self.assertEqual(provider.calls,0)
+            now[0]+=121
+            with self.assertRaisesRegex(Fault,'submission_unknown'):submit(make())
+            self.assertEqual(provider.calls,0);self.assertEqual(len(policy.attempts),1)
+            self.assertEqual(service.owned(policy.owner,job)['attempt_id'],attempt)
+            self.assertEqual(policy.states[job],'uncertain');self.assertNotIn(data,path.read_bytes())
+
+    def test_lost_reserve_reply_reuses_the_same_hold_after_restart(self):
+        class Lost(Policy):
+            once=True
+            def reserve(self,*args):
+                result=super().reserve(*args)
+                if self.once:self.once=False;raise Fault('azure_ocr_unavailable',503)
+                return result
+        with tempfile.TemporaryDirectory() as d:
+            provider,policy=Provider(),Lost();path=Path(d)/'j.sqlite';job=uid();data=b'x';sha=hashlib.sha256(data).hexdigest()
+            with self.assertRaises(Fault):Service(path,provider,policy).submit(policy.owner,job,data,sha,1,'application/pdf')
+            Service(path,provider,policy).submit(policy.owner,job,data,sha,1,'application/pdf')
+            self.assertEqual(provider.calls,1);self.assertEqual(policy.reserved,{job:1})
+
+    def test_rejection_reply_loss_and_old_local_reply_cannot_reset_a_new_attempt(self):
+        class Lost(Policy):
+            once=True
+            def reject(self,*args):
+                result=super().reject(*args)
+                if self.once:self.once=False;raise Fault('azure_ocr_unavailable',503)
+                return result
+        with tempfile.TemporaryDirectory() as d:
+            now=[1000];provider,policy=Provider(),Lost();provider.error=Fault('azure_ocr_unavailable',429,20)
+            path=Path(d)/'j.sqlite';job=uid();data=b'x';sha=hashlib.sha256(data).hexdigest()
+            service=Service(path,provider,policy,clock=lambda:now[0])
+            with self.assertRaises(Fault):service.submit(policy.owner,job,data,sha,1,'application/pdf')
+            old=service.owned(policy.owner,job);self.assertEqual(old['state'],'rejected')
+            now[0]+=20;provider.error=None
+            service=Service(path,provider,policy,clock=lambda:now[0]);service.submit(policy.owner,job,data,sha,1,'application/pdf')
+            fresh=service.owned(policy.owner,job);self.assertNotEqual(old['attempt_id'],fresh['attempt_id'])
+            service.resume_rejection(old)
+            self.assertEqual(service.owned(policy.owner,job)['attempt_id'],fresh['attempt_id'])
+            self.assertEqual(service.owned(policy.owner,job)['state'],'running');self.assertEqual(provider.calls,2)
+
+    def test_delivery_and_capture_reply_loss_retain_receipt_across_restart(self):
+        class Lost(Policy):
+            lose_delivery=True;lose_capture=True
+            def delivery(self,*args):
+                super().delivery(*args)
+                if self.lose_delivery:self.lose_delivery=False;raise Fault('azure_ocr_unavailable',503)
+            def capture(self,*args):
+                super().capture(*args)
+                if self.lose_capture:self.lose_capture=False;raise Fault('azure_ocr_unavailable',503)
+        with tempfile.TemporaryDirectory() as d:
+            provider,policy=Provider(),Lost();path=Path(d)/'j.sqlite';job=uid();data=b'x'
+            service=Service(path,provider,policy);service.submit(policy.owner,job,data,hashlib.sha256(data).hexdigest(),1,'application/pdf')
+            with self.assertRaises(Fault):service.poll(policy.owner,job)
+            row=service.owned(policy.owner,job);self.assertEqual(row['state'],'delivering')
+            with patch.object(provider,'poll',side_effect=Fault('azure_ocr_result_expired',404)):
+                with self.assertRaises(Fault):service.poll(policy.owner,job)
+            self.assertFalse(policy.released)
+            service=Service(path,provider,policy);response=service.poll(policy.owner,job)
+            self.assertEqual(response['resultSha256'],row['receipt'])
+            with self.assertRaises(Fault):service.acknowledge(policy.owner,job,row['receipt'])
+            self.assertEqual(service.owned(policy.owner,job)['state'],'delivered')
+            service=Service(path,provider,policy);service.acknowledge(policy.owner,job,row['receipt'])
+            self.assertEqual(provider.calls,1);self.assertEqual(policy.captured,{job:1})
+            self.assertEqual(service.owned(policy.owner,job)['state'],'acknowledged')
+
+    def test_changed_provider_result_cannot_replace_attested_digest(self):
+        with tempfile.TemporaryDirectory() as d:
+            provider,policy=Provider(),Policy();service=Service(Path(d)/'j.sqlite',provider,policy);job=uid();data=b'x'
+            service.submit(policy.owner,job,data,hashlib.sha256(data).hexdigest(),1,'application/pdf')
+            original=service.poll(policy.owner,job);provider.value=result();provider.value['analyzeResult']['pages'][0]['lines'][0]['content']='changed'
+            with self.assertRaisesRegex(Fault,'response_invalid'):service.poll(policy.owner,job)
+            self.assertEqual(service.owned(policy.owner,job)['receipt'],original['resultSha256']);self.assertFalse(policy.released)
+
+    def test_provider_key_order_does_not_change_receipt_and_nonfinite_output_is_not_delivered(self):
+        with tempfile.TemporaryDirectory() as d:
+            provider,policy=Provider(),Policy();service=Service(Path(d)/'j.sqlite',provider,policy);job=uid();data=b'x'
+            service.submit(policy.owner,job,data,hashlib.sha256(data).hexdigest(),1,'application/pdf')
+            original=service.poll(policy.owner,job)
+            provider.value=dict(reversed(list(provider.value.items())))
+            provider.value['analyzeResult']=dict(reversed(list(provider.value['analyzeResult'].items())))
+            self.assertEqual(service.poll(policy.owner,job)['resultSha256'],original['resultSha256'])
+            second=uid();provider.value=result();provider.value['analyzeResult']['pages'][0]['angle']=float('nan')
+            service.submit(policy.owner,second,data,hashlib.sha256(data).hexdigest(),1,'application/pdf')
+            with self.assertRaisesRegex(Fault,'provider_failed'):service.poll(policy.owner,second)
+            self.assertNotIn(second,policy.deliveries);self.assertIn(second,policy.released)
+
+    def test_stale_authorization_reply_cannot_start_after_local_attempt_was_fenced(self):
+        with tempfile.TemporaryDirectory() as d:
+            provider,policy=Provider(),Policy();service=Service(Path(d)/'j.sqlite',provider,policy);job=uid();data=b'x'
+            original=policy.dispatch
+            def delayed(owner,key,attempt,**options):
+                reply=original(owner,key,attempt,**options)
+                if not options.get('uncertain'):
+                    service.transition(service.owned(owner,key),('authorizing',),state='submission_unknown')
+                return reply
+            policy.dispatch=delayed
+            with self.assertRaisesRegex(Fault,'submission_unknown'):
+                service.submit(policy.owner,job,data,hashlib.sha256(data).hexdigest(),1,'application/pdf')
+            self.assertEqual(provider.calls,0)
+
+    def test_incompatible_existing_journal_is_preserved_without_conversion(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'j.sqlite'
+            with sqlite3.connect(path) as db:db.execute('create table jobs(id text primary key, private_metadata text)')
+            db.close()
+            before=path.read_bytes()
+            with self.assertRaisesRegex(ValueError,'journal_contract_mismatch'):Service(path,Provider(),Policy())
+            self.assertEqual(path.read_bytes(),before)
 
 if __name__=='__main__': unittest.main()

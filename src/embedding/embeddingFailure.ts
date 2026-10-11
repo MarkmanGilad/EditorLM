@@ -99,6 +99,8 @@ export function embeddingFailureState(error: unknown, context: EmbeddingFailureC
   const rateLimited = code === "rate_limit_exceeded";
   d.automaticRetry = !rateLimited && attempt <= maximumTransientRetries && transientFailure(d);
   const waiting = code === "allowance_exhausted" ? "Waiting for budget."
+    : code === "storage_quota_exceeded" ? "Waiting for cloud storage capacity. Remove files or increase storage before embedding new material."
+    : code === "storage_policy_unavailable" ? "Waiting for a verified cloud storage policy."
     : code === "entitlement_required" ? "Waiting for an active EditorLM plan. Open My Account to request an extension."
     : ["account_snapshot_required", "account_inactive", "usage_consent_required", "authentication_required", "unauthenticated", "account_unverified"].includes(code) ? "Waiting for a valid signed-in account and usage consent."
     : ["quote_expired", "requote_required", "maintenance_paused", "scope_mapping_required"].includes(code) ? "Waiting for current source reconciliation." : undefined;

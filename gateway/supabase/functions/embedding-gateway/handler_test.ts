@@ -39,7 +39,7 @@ function fixture(options: Row = {}) {
       if (options.reservationError) return json({ error: options.reservationError });
       if (state.state) return json({ state: state.state, should_execute: false });
       state = { state: "reserved", attempt_id: attemptId, fingerprint_key_id: body.p_fingerprint_key_id };
-      return json({ ...state, should_execute: true });
+      return json({ ...state, should_execute: true, ...(options.creditMode ? {remaining_credit_units: "999880"} : {}) });
     }
     if (name === "begin_embedding_dispatch") { if (options.dispatch === false) return json(false); state.state = "dispatched"; return json(true); }
     if (name === "embeddings") {
@@ -53,6 +53,8 @@ function fixture(options: Row = {}) {
       const anomaly = body.p_usage_basis === "unknown" || !body.p_result_valid || body.p_actual_tokens > 4;
       state = { ...state, state: anomaly ? "anomaly" : "completed", actual_tokens: body.p_actual_tokens, usage_basis: body.p_usage_basis,
         charged_tokens: anomaly || options.recovery ? 0 : body.p_actual_tokens };
+      if (options.creditMode) state.charged_credit_units = Object.hasOwn(options, "creditUnits")
+        ? options.creditUnits : anomaly || options.recovery ? "0" : "120";
       if (options.lostSettlementResponse) throw new Error("response lost after commit");
       return json(state);
     }
@@ -76,6 +78,23 @@ function fixture(options: Row = {}) {
       return { status: result.status, data: await result.json() };
     } };
 }
+
+Deno.test("credit settlement preserves exact units after a lost response and rejects malformed charges", async () => {
+  for (const lostSettlementResponse of [false,true]) {
+    const f = fixture({creditMode:true,lostSettlementResponse});
+    const result = await f.run();
+    equal(result.status,200);
+    equal(result.data.usage,{totalTokens:4,basis:"measured",chargedTokens:4,chargedCreditUnits:"120"});
+    equal(f.posts(),1);
+  }
+  for (const creditUnits of [120, null, "01", "-1", "1.1", "1e6", "9223372036854775808"]) {
+    const f = fixture({creditMode:true,creditUnits});
+    equal((await f.run()).data.error,"settlement_pending");
+    equal(f.posts(),1);
+  }
+  const noCharge = await fixture({creditMode:true,recovery:true}).run();
+  equal(noCharge.data.usage.chargedCreditUnits,"0");
+});
 
 Deno.test("offline WASM exact counts and canonical normalization", () => {
   equal(countTokens("a"), 1);
