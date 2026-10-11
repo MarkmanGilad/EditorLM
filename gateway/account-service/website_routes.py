@@ -113,8 +113,12 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         reasons["sign_in_completion_failed"] = (
             "לא הצלחנו להשלים את הכניסה לאחר בדיקת הקוד. התחל כניסה מחדש כדי לקבל קוד חדש.",
             "We could not finish signing you in after checking the code. Start again to request a new code.")
-        message = reasons.get(code, ("הקישור פג או נפתח בדפדפן אחר. התחל כניסה מחדש בדפדפן זה.",
-                                     "This link expired or was opened in another browser. Start sign-in again in this browser."))[0 if he else 1]
+        expired = (("ניסיון הכניסה פג או שמסך הכניסה הוחלף. התחל מחדש ובקש קוד חדש.",
+                    "This sign-in attempt expired or the sign-in screen was replaced. Start again to request a new code.")
+                   if website.code_entry else
+                   ("הקישור פג או נפתח בדפדפן אחר. התחל כניסה מחדש בדפדפן זה.",
+                    "This link expired or was opened in another browser. Start sign-in again in this browser."))
+        message = reasons.get(code, expired)[0 if he else 1]
         wait = max(1, min(3600, int(retry_after or 60)))
         if code == "sign_in_rate_limited":
             message = "בקשת מייל נוספת עדיין אינה זמינה. אפשר לחזור למסך הכניסה ולהשתמש בקוד שכבר התקבל." if he else "Another sign-in email is not available yet. Return to sign-in to use a code you already received, or wait before requesting another email."
@@ -254,7 +258,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             '<label>' + ("כתובת דואר" if he else "Email address") + '<input type="email" name="email" autocomplete="email" maxlength="254" required value="' + html.escape(current["email"], quote=True) + '"></label>' +
             '<details><summary>' + ("יש לך קוד קבוצה?" if he else "Have a group code?") + '</summary><label>' + ("קוד קבוצה (לא חובה)" if he else "Group code (optional)") + '<input name="group" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AB2JK9" dir="ltr"></label></details>' +
             f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key, quote=True)}" data-size="compact" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
-            '<button type="submit">' + ("שליחת קישור כניסה" if he else "Email a sign-in link") + '</button></form>' +
+            '<button type="submit">' + (("שליחת קוד כניסה" if he else "Email a sign-in code") if website.code_entry
+                                       else ("שליחת קישור כניסה" if he else "Email a sign-in link")) + '</button></form>' +
             '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>')
         form += ('<p><a href="/sign-in">Already registered? Log in</a></p>' if registration else
                  '<p><a href="/register">New to EditorLM? Register</a></p>')
