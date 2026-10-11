@@ -226,7 +226,11 @@ jobs:
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_candidate.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_inspection.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_download.py'
-      - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_guest.py'
+      - name: Verify root-owned guest preparation and scheduler state
+        run: |
+          sudo env "PATH=$PATH" "$(command -v python)" -m unittest discover -s infrastructure/azure -p 'test_cloud_guest.py'
+          sudo env "PATH=$PATH" "$(command -v python)" -m unittest discover -s infrastructure/azure -p 'test_cloud_scheduler.py'
+          systemd-analyze verify infrastructure/azure/updates/editorlm-release-prepare.service infrastructure/azure/updates/editorlm-release-prepare.timer
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_promotion.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_codex_update.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_transfers.py'

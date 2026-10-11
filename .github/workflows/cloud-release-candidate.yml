@@ -56,7 +56,7 @@ jobs:
       - name: Verify source and cloud contracts before obtaining storage access
         run: |
           npm test
-          python -m unittest discover -s infrastructure/azure -p 'test_cloud*.py'
+          sudo env "PATH=$PATH" "$(command -v python)" -m unittest discover -s infrastructure/azure -p 'test_cloud*.py'
           python -m unittest discover -s infrastructure/azure -p 'test_workspace*.py'
           node scripts/verify-capability-publication.cjs
       - name: Build and verify only the cloud extension
