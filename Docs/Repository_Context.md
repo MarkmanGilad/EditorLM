@@ -1,6 +1,6 @@
 # EditorLM Repository Context
 
-Development branch organization (2026-10-11): [branch map, backups, verification and production drift](Implementation_Plans/Development_Branch_Organization_2026-10-11_HE.md). Four local branches remain; main is unchanged. Live old-Azure code differs between workspaces, so full production equivalence is not established.
+Development branch organization (2026-10-11): [branch map, backups, verification and production drift](Implementation_Plans/Development_Branch_Organization_2026-10-11_HE.md). Four local branches remain; main is unchanged. Successful Render deployment records point to current main; the owner VM processing tools match the archived OCR branch, and old-Azure workspaces differ. The approved owner-VM audit is complete; full production equivalence is not established.
 
 Current delivery policy: cloud-only on Azure. Windows/macOS development and installer distribution are retired by owner decision; existing desktop documents and artifacts are historical. See [the approved cloud-only decision](Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md). This overrides older desktop packaging/parity instructions; source history and test assets are preserved.
 
