@@ -23,3 +23,12 @@ test('native toolbar uses selected assistants own familiar icons and one-click f
   for(const id of ['editorlm.projects','ordinary.view']){let visible;scope.visibility.call({id,headerContainer:{classList:{toggle:(name,value)=>{visible=value;}}}},false);assert.equal(visible,id==='editorlm.projects');}
  }
 });
+
+test('Code 1.141 native aliases retain the same selected-agent and project visibility',()=>{
+ const anchor='_e.appendMenuItem(O.TitleBar,{submenu:O.ChatTitleBarMenu,',input=anchor+'title:"chat"});function visibility(e){'+titlebar.actionsAnchor+';}';
+ const patched=titlebar.patch(input);assert.equal(titlebar.strip(patched),input);assert.equal(titlebar.patch(patched),patched);
+ const entries=[],context={'editorlm.cloudProjectFolders':true,'editorlm.interfaceLocale':'he','editorlm.agentSelected.codex':true,'editorlm.agentSelected.claude-code':true};
+ const scope={_e:{appendMenuItem:(menu,item)=>entries.push(item),getCommand:()=>undefined},O:{LayoutControlMenu:'layout',TitleBar:'title',ChatTitleBarMenu:'chat'},T:{has:k=>()=>!!context[k],equals:(k,v)=>()=>context[k]===v,notEquals:(k,v)=>()=>context[k]!==v,and:(...all)=>()=>all.every(f=>f())}};
+ vm.runInNewContext(patched,scope);assert.deepEqual(entries.filter(x=>x.command&&x.when()).map(x=>x.command.id),['editorlm.manageProjectFolders','editorlm.focusClaude','editorlm.focusCodex']);
+ context['editorlm.cloudProjectFolders']=false;assert.equal(entries.filter(x=>x.command&&x.when()).length,0);
+});

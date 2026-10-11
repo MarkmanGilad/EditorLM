@@ -382,4 +382,32 @@ engine.install_release(base64.b64decode(r['release']),base64.b64decode(r['keyrin
         self.assertEqual(self.user_registry.read_bytes(),before)
 
 
+    def es_pair(self,curve='prime256v1'):
+        return node_json("const c=require('node:crypto');const p=c.generateKeyPairSync('ec',{namedCurve:"+json.dumps(curve)+"});process.stdout.write(JSON.stringify({public:p.publicKey.export({type:'spki',format:'pem'}),private:p.privateKey.export({type:'pkcs8',format:'pem'})}));")
+
+    def es_sign(self,value,key,encoding='ieee-p1363'):
+        data=json.dumps(value,separators=(',',':')).encode()
+        source="const c=require('node:crypto'),fs=require('node:fs');const r=JSON.parse(fs.readFileSync(0));process.stdout.write(JSON.stringify(c.sign('sha256',Buffer.from(r.payload,'base64'),{key:r.key,dsaEncoding:r.encoding}).toString('base64')));"
+        signature=node_json(source,{'payload':base64.b64encode(data).decode(),'key':key['private'],'encoding':encoding})
+        return json.dumps({'payload':base64.b64encode(data).decode(),'signature':{'algorithm':'ES256','keyId':'test-key','value':signature}}).encode()
+
+    def test_es256_root_keyring_and_release_are_verified_with_p1363(self):
+        root=self.es_pair();signer=self.es_pair();ring=copy.deepcopy(self.ring);ring['keys'][0].update(publicKey=signer['public'],algorithm='ES256')
+        m,state=contract.verify_release(self.es_sign(self.manifest,signer),self.es_sign(ring,root),root['public'],NODE,channel='sandbox',base=BASE)
+        self.assertEqual(m,self.manifest);self.assertEqual(state['highestSequence'],1)
+
+    def test_es256_does_not_accept_other_curves_der_or_algorithm_confusion(self):
+        root=self.es_pair();signer=self.es_pair();ring=copy.deepcopy(self.ring);ring['keys'][0].update(publicKey=signer['public'],algorithm='ES256');keyring=self.es_sign(ring,root)
+        invalid=json.loads(self.es_sign(self.manifest,signer));invalid['signature']['algorithm']='Ed25519'
+        with self.assertRaisesRegex(contract.ReleaseError,'signature_algorithm_mismatch'):contract.verify_release(json.dumps(invalid).encode(),keyring,root['public'],NODE,channel='sandbox',base=BASE)
+        with self.assertRaisesRegex(contract.ReleaseError,'signature_invalid'):contract.verify_release(self.es_sign(self.manifest,signer,'der'),keyring,root['public'],NODE,channel='sandbox',base=BASE)
+        other=self.es_pair('secp256k1');ring['keys'][0]['publicKey']=other['public']
+        with self.assertRaisesRegex(contract.ReleaseError,'signature_invalid'):contract.verify_release(self.es_sign(self.manifest,other),self.es_sign(ring,root),root['public'],NODE,channel='sandbox',base=BASE)
+
+    def test_es256_tamper_and_unsigned_payload_still_fail_closed(self):
+        root=self.es_pair();signer=self.es_pair();ring=copy.deepcopy(self.ring);ring['keys'][0].update(publicKey=signer['public'],algorithm='ES256');keyring=self.es_sign(ring,root)
+        changed=json.loads(self.es_sign(self.manifest,signer));changed['payload']=base64.b64encode(b'{}').decode()
+        with self.assertRaisesRegex(contract.ReleaseError,'signature_invalid'):contract.verify_release(json.dumps(changed).encode(),keyring,root['public'],NODE,channel='sandbox',base=BASE)
+
+
 if __name__=='__main__':unittest.main()

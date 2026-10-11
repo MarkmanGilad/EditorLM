@@ -4,7 +4,7 @@ const adapter = require('../infrastructure/azure/cloud-claude-login.cjs');
 const fixture = process.env.EDITORLM_CLAUDE_LOGIN_FIXTURE;
 function flow(text) {
   const start = text.indexOf('async loginViaQuery('), end = text.indexOf('async logout(){', start);
-  const Controller = vm.runInNewContext('(class {' + text.slice(start, end) + '})', { xF: (promise, signal) => signal.aborted ? Promise.reject(new Error('Aborted')) : promise, cX: Error, lX: Error, Error, Promise });
+  const Controller = vm.runInNewContext('(class {' + text.slice(start, end) + '})', { xF: (promise, signal) => signal.aborted ? Promise.reject(new Error('Aborted')) : promise, vD: (promise, signal) => signal.aborted ? Promise.reject(new Error('Aborted')) : promise, tX: Error, cX: Error, lX: Error, Error, Promise });
   return new Controller();
 }
 test('unknown Claude bundles fail closed', () => assert.throws(() => adapter.patch('await xF(this.openURL(W),Q)'), /Unknown pinned/));
@@ -66,4 +66,14 @@ test('Claude 2.1.294 retains manual authentication and rejects a mismatched regi
     fs.writeFileSync(path.join(root, 'extensions-manifest.json'), JSON.stringify([{ id: 'anthropic.claude-code', version: '9.9.9' }]));
     assert.throws(() => adapter.prepare(root), /Unknown registered/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+const latestFixture = process.env.EDITORLM_CLAUDE_OCT9_LOGIN_FIXTURE;
+test('Claude 2.1.295 opens only manual URL and preserves the native completion and cancellation', {skip:!latestFixture},async()=>{
+ const original=fs.readFileSync(latestFixture,'utf8'),patched=adapter.patch(original);assert.equal(adapter.strip(patched),original);assert.equal(adapter.patch(patched),patched);
+ const controller=flow(patched),opened=[],delivered=[];controller.openURL=async u=>opened.push(u);controller.sendAuthUrl=(id,p)=>delivered.push(p.manualUrl);
+ controller.invalidateConfigCache=()=>{};controller.refreshCliAuthStatus=async()=>({account:'fixture-only'});controller.onLoginComplete=()=>{};controller.authManager={statusForWebview:s=>s};controller.logger={warn:assert.fail};
+ const query={claudeAuthenticate:async()=>({manualUrl:'https://claude.ai/oauth/code',automaticUrl:'http://localhost:1234/'}),claudeOAuthWaitForCompletion:()=>Promise.resolve()};
+ const result=await controller.loginViaQuery(query,'claudeai',new AbortController().signal,{waitingForUrl:['test']});assert.equal(result.account,'fixture-only');assert.deepEqual(opened,['https://claude.ai/oauth/code']);assert.deepEqual(delivered,['https://claude.ai/oauth/code']);
+ const abort=new AbortController();abort.abort();controller.openURL=assert.fail;await assert.rejects(controller.loginViaQuery(query,'claudeai',abort.signal,{waitingForUrl:[]}),/Aborted/);assert.equal(controller.activeOAuthQuery,null);
 });

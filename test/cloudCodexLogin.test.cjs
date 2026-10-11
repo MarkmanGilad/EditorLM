@@ -27,6 +27,7 @@ function nativeLogin(text, active = null, copilot = false) {
   // JSX component identities and unused handler dependencies from the pinned module.
   for (const name of ['ae','fe','Re','ze','qe','Ve','Ue','We','m','ge','Ee','He','Me','Ne','je','O','k','ee','Ce','be','se','le','Qe','Xe','Ze']) sandbox[name] ??= function () {};
   if (modern) Object.assign(sandbox, { f: () => scope, T: sandbox.ue, n: () => null, s: sandbox.a, S: () => copilot, pe: () => ({ data: copilot }), v: sandbox.ve, E: sandbox.xe, ne: sandbox.ce, F: sandbox.r });
+  if (text.includes('let W=U,G=')) Object.assign(sandbox, { c: () => scope, ae: sandbox.ue, s: () => null, f: sandbox.a, i: sandbox.c, ce: () => copilot, me: () => ({data:copilot}), ee: sandbox.ve, D: sandbox.xe, y: sandbox.ce, F: sandbox.r });
   for (;;) {
     try { const tree = vm.runInNewContext(source + ';' + (modern ? 'Ke' : 'Ie') + '()', sandbox); return { tree, calls, states, sandbox }; }
     catch (error) {
@@ -117,4 +118,33 @@ test('new stable Codex keeps device-only sign-in, completion and cancellation', 
   const active = { abortController: new AbortController(), kind: 'deviceCode' }, ui = nativeLogin(patched, active);
   await find(ui.tree, node => typeof node.props?.onCancel === 'function').props.onCancel();
   assert.equal(active.abortController.signal.aborted, true);
+});
+
+const latestFixture = process.env.EDITORLM_CODEX_OCT9_LOGIN_FIXTURE;
+test('Codex 26.1007 device-only flow completes, cancels and rejects a version/bundle mismatch', {skip:!latestFixture}, async()=>{
+ const original=fs.readFileSync(latestFixture,'utf8'),patched=adapter.patch(original);
+ assert.equal(adapter.strip(patched),original);assert.equal(adapter.patch(patched),patched);
+ for(const copilot of [false,true]) {
+  const ui=nativeLogin(patched,null,copilot),button=find(ui.tree,node=>typeof node.props?.handleChatGptSignIn==='function');
+  assert.ok(button);await button.props.handleChatGptSignIn();assert.deepEqual(ui.calls.map(c=>c[0]),['device','open','refresh','navigate']);
+  assert.equal(ui.calls[1][1],'https://auth.openai.com/codex/device');
+  for(const name of ['$e','Ze','Xe','Ye'])assert.equal(find(ui.tree,node=>node.type===ui.sandbox[name]),undefined);
+ }
+ const active={abortController:new AbortController(),kind:'deviceCode'},ui=nativeLogin(patched,active);
+ const card=find(ui.tree,node=>typeof node.props?.onCancel==='function'),button=find(ui.tree,node=>typeof node.props?.handleChatGptSignIn==='function');
+ await (card?.props.onCancel??button.props.handleChatGptSignIn)();assert.equal(active.abortController.signal.aborted,true);assert.equal(ui.calls.length,0);
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'editorlm-codex-oct9-')),release=adapter.releases.find(r=>r.version==='26.1007.21434'),file=path.join(root,release.relative);
+ try {
+  fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,original);
+  const packageFile=path.join(root,'extensions/openai.chatgpt-'+release.version+'/package.json');fs.writeFileSync(packageFile,JSON.stringify({publisher:'openai',name:'chatgpt',version:release.version}));
+  fs.writeFileSync(path.join(root,'extensions-manifest.json'),JSON.stringify([{id:'openai.chatgpt',version:release.version}]));
+  fs.writeFileSync(path.join(root,'asset-manifest.json'),JSON.stringify([{path:release.relative,sha256:digest(original),bytes:Buffer.byteLength(original)}]));
+  assert.equal(adapter.prepare(root).method,'native-device-code');assert.equal(adapter.prepare(root).changed,false);
+  if (process.env.EDITORLM_CODEX_NEW_LOGIN_FIXTURE) {
+    const prior=fs.readFileSync(process.env.EDITORLM_CODEX_NEW_LOGIN_FIXTURE);fs.writeFileSync(file,prior);
+    fs.writeFileSync(path.join(root,'asset-manifest.json'),JSON.stringify([{path:release.relative,sha256:digest(prior),bytes:prior.length}]));
+    assert.throws(()=>adapter.prepare(root),/Codex version and login bundle disagree/);assert.deepEqual(fs.readFileSync(file),prior);
+  }
+  fs.writeFileSync(packageFile,JSON.stringify({publisher:'openai',name:'chatgpt',version:'unknown'}));assert.throws(()=>adapter.prepare(root),/Unknown cloud agent/);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
 });

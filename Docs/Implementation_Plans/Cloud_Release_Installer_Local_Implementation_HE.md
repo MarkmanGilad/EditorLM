@@ -23,10 +23,13 @@
 | קובץ | אחריות |
 |---|---|
 | [`cloud_release_contract.py`](../../infrastructure/azure/cloud_release_contract.py) | סכימה מוגבלת, אימות חתימות/keyring, שיוך ערוץ ובסיס, מונה גלובלי ורשימת רכיבים/נתיבים מורשים |
-| [`cloud-release-signature.cjs`](../../infrastructure/azure/cloud-release-signature.cjs) | אימות Ed25519 באמצעות Node הקיים; אינו קורא או יוצר מפתח פרטי |
+| [`cloud-release-signature.cjs`](../../infrastructure/azure/cloud-release-signature.cjs) | אימות Ed25519 ו־ES256/P-256 באמצעות Node הקיים; אינו קורא או יוצר מפתח פרטי |
 | [`cloud_release_installer.py`](../../infrastructure/azure/cloud_release_installer.py) | הכנה, בדיקת ארכיון/קבצים/מתאם, נעילה, בדיקת דיסק ופעילות, התקנת קבוצה, יומן עמיד והתאוששות של תוכנה |
 | [`install-cloud-codex-update.py`](../../infrastructure/azure/install-cloud-codex-update.py) | המתקין המקורי מורחב לפרופילי הרחבות מוכרים ולמטען שהוכן מראש; המסלול המקורי ותיקון ההתחברות נשמרים |
-| [`test_cloud_release.py`](../../infrastructure/azure/test_cloud_release.py) | 39 בדיקות מקומיות, חתימות אמיתיות עם מפתחות fixture זמניים, קבצים ותרחישי כשל |
+| [`test_cloud_release.py`](../../infrastructure/azure/test_cloud_release.py) | 42 בדיקות מקומיות, חתימות Ed25519/ES256 אמיתיות עם מפתחות fixture זמניים, קבצים ותרחישי כשל |
+| [`cloud-release-ci-sign.cjs`](../../infrastructure/azure/cloud-release-ci-sign.cjs) | בדיקת תשתית חתימה בלבד: אישור בעלים, OIDC מצומצם, בקשת חתימת digest בכספת ואימות התוצאה |
+| [`cloud-release-signing.yml`](../../.github/workflows/cloud-release-signing.yml) | הפעלה ידנית מ־main בסביבת cloud-releases; אינו מפרסם שחרור |
+| [`cloudReleaseSigning.test.cjs`](../../test/cloudReleaseSigning.test.cjs) | 10 בדיקות הגנות בעלים/תוכן/זהות/נתיב מפתח וחתימה מדומה; ללא רשת |
 
 לא נוספו חבילות Python. אימות החתימה משתמש ב־Node באמצעות stdin והעברת מפתח **ציבורי** בלבד, ללא סודות בשורת הפקודה. הקוד מיועד ל־Linux x64; הבדיקות המקומיות הנוכחיות רצו ב־Windows בספריות זמניות בלבד. CI 37797324895 עבר עבור e5979d7c בטיוטת PR #39: ב־Linux עברו 38 בדיקות מהסוויטה החדשה ועוד 3 רגרסיות; בדיקת Windows הייעודית דולגה שם בלבד. גם עבודת Windows ב־CI עברה. זו קבלת קוד, לא קבלת VM/ספק בענן. אין זו הפצת אפליקציית שולחן עבודה.
 
@@ -38,7 +41,7 @@
 {
   "payload": "base64-of-exact-utf8-json-bytes",
   "signature": {
-    "algorithm": "Ed25519",
+    "algorithm": "ES256",
     "keyId": "trusted-key-id",
     "value": "base64-signature"
   }
@@ -46,6 +49,8 @@
 ```
 
 חותמים את **הבייטים המדויקים** של payload, בלי תלות בסידור JSON מחדש בלקוח. JSON עם מפתחות כפולים, סוגים לא תקפים או ערכים לא סופיים נדחה. המפתח הציבורי הראשוני הוא קלט ממפעיל/מתקין מהימן; המניפסט אינו רשאי לבחור אותו. רשימת מפתחות השחרור חתומה בעוגן הראשוני וכוללת גרסה עולה, מזהים, public PEM, notBefore/notAfter וביטול. רשימה ישנה או תוכן אחר באותה גרסה נדחים.
+
+לחתימה בכספת Azure אושרה ES256 על P-256: חותמים SHA-256 יחיד של הבייטים המדויקים, ומאמתים חתימת IEEE-P1363 בת 64 בייטים. חתימת DER, עקומה אחרת או ערבוב אלגוריתמים נדחים. כל מפתח שחרור ב־keyring מצהיר `algorithm`; המעטפה חייבת להתאים לו ולסוג המפתח. תאימות Ed25519 נשמרת במאמת עבור חוזים קיימים ו־fixtures; היא אינה מנגנון חילוץ מפתח מהכספת.
 
 payload השחרור כולל schemaVersion, releaseId, sequence, channel, platform, base ורשימת components. הערוץ והבסיס המורשים מתקבלים מתצורת המפעיל בנפרד ונבדקים בהשוואה מדויקת. `sequence` עולה גלובלית בכל הערוצים; פעולה חוזרת מותרת רק באותו רצף ובאותו hash. מונה הקבלה הגבוה נשמר גם אחרי כשל וחזרה. API לחזרה מאושרת לשחרור אחר אינו ממומש עדיין; ההתאוששות הנוכחית מחזירה את התוכנה של אותה פעולה שנכשלה ואינה מורידה את המונה.
 
@@ -80,11 +85,11 @@ Codex/Claude מחייבים זהות בנדל מקורי ומותאם ו־hash �
 
 החשבון המשרדי דורש הקצאת תוכנית בניהול ואינו זכאי לניסיון חוזר; Gmail נשאר חשבון איפוס הניסיון. יש לאמת/להרשות את שניהם לפני בדיקה; לא בוצעה הרשמה או הקצאת תוכנית כאן.
 
-ההצעה הקונקרטית להמשך היא מכולה פרטית `cloud-releases` באחסון הקיים, לקריאת הבקר בלבד ולהעלאת artifacts בלתי משתנים ממסלול שחרור מורשה; וסביבת GitHub CI מוגנת `cloud-releases` שמבקשת חתימה ממפתח בכספת בלי לשלוף מפתח פרטי. שמות אלה הם הצעה לאישור, לא משאבים שהוקמו. הרשאות מדויקות וזהות החותם ייבדקו מול התשתית לפני החלה; אין הרחבת IAM למכונות משתמשים, הרשאת מחיקה גורפת או קידום אוטומטי שנובע מאישור הפיתוח.
+בעת סיום השלב המקומי ההצעה הקונקרטית להמשך הייתה מכולה פרטית `cloud-releases` באחסון הקיים, לקריאת הבקר בלבד ולהעלאת artifacts בלתי משתנים ממסלול שחרור מורשה; וסביבת GitHub CI מוגנת `cloud-releases` שמבקשת חתימה ממפתח בכספת בלי לשלוף מפתח פרטי. מצב ההקמה לאחר האישור הנפרד מתועד בהמשך; אין להסיק מהתיאור המקורי שמשאבים אלה עדיין חסרים. הרשאות מדויקות וזהות החותם ייבדקו מול התשתית לפני החלה; אין הרחבת IAM למכונות משתמשים, הרשאת מחיקה גורפת או קידום אוטומטי שנובע מאישור הפיתוח.
 
-הצעד הבא: אישור תנאי החשבונות ותשתית השחרור, ואז השלמת החיבור התפעולי ומחזור קבלה בשני החשבונות לפני אישור הפצה.
+הצעד הבא העדכני: השלמת תפקיד החתימה ואימותו, בדיקת חתימה תפעולית, ואז חיבור תפעולי ומחזור קבלה בשני החשבונות לפני אישור הפצה.
 
-## הקמת תשתית שאושרה — 2026-10-08
+## הקמת תשתית שאושרה — נקודת הבדיקה הראשונה, 2026-10-08
 
 הבעלים אישר הקמת תשתית השחרור. הוקמה מכולה פרטית `cloud-releases` באחסון `steditorlmpilot0066`, והוענקה לזהות המנוהלת של `editorlm-control` הרשאת Storage Blob Data Reader בהיקף המכולה בלבד. אימות מתוך הבקר החזיר HTTP 200 ורשימה ריקה; גישה ללא הזדהות נדחתה ב־401. לא הועלו חבילות ולא שונו סביבות משתמש.
 
@@ -94,4 +99,54 @@ Codex/Claude מחייבים זהות בנדל מקורי ומותאם ו־hash �
 
 GitHub דחה ב־HTTP 422 ניסיון להקים Required Reviewers במאגר הפרטי בגלל זכאות המנוי. [התיעוד הרשמי](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments) מסביר את הגבלת הגנות הפריסה במאגרים פרטיים. הניסיון השאיר אובייקט סביבה ריק; אומתו אפס secrets/variables/deployments והוא הוסר, תוך שימור שלוש הסביבות הקודמות. אין סביבת חתימה מוגנת פעילה. הוצע מסלול manual dispatch לבעלים בלבד מ־main, עם אישור מפורש של releaseId ו־hash, או המתנה למסלול GitHub עם הגנה מובנית. אין החלפה אוטומטית של ההגנה בלי החלטה.
 
-החלטות אלה ממתינות לתשובת המשתמש. קבלה מקומית: `.test-runtime/cloud-release-infrastructure-20261008/infrastructure-receipt.json`. אין פרסום שחרור, שינוי חשבון/רישיון, הרשאת VM משתמש או הפעלת עדכון אוטומטי במסגרת ההקמה הזאת.
+בנקודת הבדיקה הזאת ההחלטות המתינו לתשובת המשתמש; האישור וההמשך להלן מחליפים מצב זה. קבלה מקומית: `.test-runtime/cloud-release-infrastructure-20261008/infrastructure-receipt.json`. אין פרסום שחרור, שינוי חשבון/רישיון, הרשאת VM משתמש או הפעלת עדכון אוטומטי במסגרת ההקמה הזאת.
+
+
+## אישור ES256 ותשתית החתימה המצומצמת — 2026-10-08
+
+הבעלים אישר ES256/P-256 ובחר חלופת הפעלה ידנית לבעלים מתוך main, במקום Required Reviewers שאינם זמינים במנוי הפרטי. אין כאן טענה להגנת אישור מובנית של GitHub: מסלול זה בודק את זהות הבעלים וה־hash בקוד שנכנס ל־main. main אינו מוגן כיום ברמת branch protection; בעלי הרשאת כתיבה יכולים לשנות את הקוד, ולכן צמצום הרשאת כתיבה או שינוי מדיניות הענף הם החלטה נפרדת. workflow רגיל של push/PR אינו חותם. לא שונתה נראות המאגר.
+
+המשאבים שהוקמו ואומתו:
+
+| משאב | מצב והיקף |
+|---|---|
+| `kv-editorlm-release-0066` | שני מפתחות EC P-256 שאינם ניתנים לייצוא, עם sign/verify בלבד: `editorlm-release-root` ו־`editorlm-release-signing` |
+| `editorlm-cloud-release-ci` | זהות מנוהלת ללא client secret; עדיין ללא הרשאת חתימה או כתיבה לאחסון |
+| federation `github-cloud-releases-main` | OIDC של GitHub, audience `api://AzureADTokenExchange`, subject בלתי משתנה `repo:MarkmanGilad@83140578/EditorLM@1335407330:environment:cloud-releases`; תצורת OIDC הקיימת של המאגר לא שונתה |
+| סביבת GitHub `cloud-releases` | מדיניות הפעלה מ־main בלבד; שלושת משתני התצורה הציבוריים נכתבו ואומתו. אין secrets או Required Reviewers |
+| קריאת ציבורי למפעיל | Key Vault Reader בהיקף כל אחד משני המפתחות בלבד; נשלף ציבורי בלבד. אין הרשאת חתימה למפעיל |
+
+יצירת המפתחות השתמשה בהרשאת ARM קיימת ליצירת מפתח חדש, לפי [מנגנון Azure הרשמי](https://learn.microsoft.com/en-us/azure/key-vault/keys/quick-create-template); לא הוקצתה הרשאת Crypto Officer. ניסיון להעניק Crypto Officer נדחה בביקורת האישור האוטומטית בשל היקף ניהול רחב ונשאר ללא ביצוע. לאחר מכן Azure דחה יצירת role definition מותאם בגלל חוסר הרשאה בחשבון המפעיל; זהו חסם הרשאה של Azure, לא דחייה של האישור האוטומטי. המפתחות נוצרו בהמשך במסלול ARM המאושר ללא ההרשאה הרחבה. קובצי הראיות הציבוריים מאשרים `d`/`k` ריקים; מפתח פרטי לא נשלף ולא נוצר מקומית.
+
+זהות CI ציבורית: client ID `8518eab0-3b82-4079-bf12-dc6ad80066f5`, principal ID `e573c213-ecce-4bb8-8e5f-c7e9bf73ad8f`, tenant `651a1cbb-85f5-42bc-90fe-e21607774afb`.
+
+תצורת סביבת GitHub המאומתת:
+
+- `AZURE_RELEASE_CLIENT_ID`: ה־client ID לעיל.
+- `AZURE_RELEASE_TENANT_ID`: ה־tenant לעיל.
+- `AZURE_RELEASE_KEY_URI`: `https://kv-editorlm-release-0066.vault.azure.net/keys/editorlm-release-signing/d6b108307fcf492eb86ea14f14edfbd3`.
+
+המפתח הראשוני הוא `https://kv-editorlm-release-0066.vault.azure.net/keys/editorlm-release-root/0147ec99bc6a4335b8d45d6db4e4e561`; זהות CI אינה מקבלת גישה לחתימה בו. הפקת keyring חתום בעוגן האמון נשארת טקס מפעיל נפרד, בהרשאה מצומצמת וללא נתינת מפתח השורש ל־CI.
+
+## המשך לאחר קבלת הרשאה מנהלית
+
+המשתמש הודיע שההרשאה תהיה זמינה בבוקר 2026-10-09, וביקש להשלים בינתיים כל מה שאינו תלוי בה. לא הוסרו הרשאות קיימות ולא הוענקו הרשאות רחבות כדי לעקוף את החסם.
+
+1. מנהל בעל הרשאת יצירת תפקידים יוצר `EditorLM Release Key Signer` מתוך [`cloud-release-key-signer-role-portal.json`](../../infrastructure/azure/cloud-release-key-signer-role-portal.json): קבוצת `rg-editorlm-cloud-pilot` → IAM → Add custom role → Basics → Start from JSON → Review + create. [דרישות וזרימת הפורטל](https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles-portal). יש קובץ CLI נפרד באותו שם ללא `-portal`; אין לייבא את פורמט ה־CLI לפורטל.
+2. בודקים את הגדרת התפקיד שנוצרה: actions/notActions/notDataActions ריקים; רק `Microsoft.KeyVault/vaults/keys/read` ו־`Microsoft.KeyVault/vaults/keys/sign/action`; assignable scope הוא קבוצת EditorLM בלבד. אין wildcard, secret read, יצירה, מחיקה, decrypt, import או export.
+3. לאחר האימות מקצים לזהות CI את התפקיד **בהיקף המפתח `editorlm-release-signing` בלבד**, ללא מפתח השורש וללא scope של כל הכספת. ה־scope המלא הוא `/subscriptions/0066c9e7-8dbb-4ceb-b33a-4db95c4e89ce/resourceGroups/rg-editorlm-cloud-pilot/providers/Microsoft.KeyVault/vaults/kv-editorlm-release-0066/keys/editorlm-release-signing`. יצירת תפקיד אינה הקצאה אוטומטית.
+4. משלימים CI לקוד וביקורת; workflow החתימה חייב להיכנס ל־main לפני הפעלתו. קוד הטיוטה אינו הופך לפעיל רק בגלל יצירת הסביבה. מיזוג אינו פרסום חבילת תוכנה או שינוי סביבות משתמשים.
+5. הבעלים מפעיל `Cloud release signing proof` ידנית מ־main עם `release_id=infra-proof-20261008`, `payload_sha256=f277874f5d954608a04229c7d63f850ce9311e8d4b18c69507dc0ee8e889610f` ו־`confirmation=SIGN infra-proof-20261008 f277874f5d954608a04229c7d63f850ce9311e8d4b18c69507dc0ee8e889610f`. אם בייטי הקובץ השתנו, ההפעלה הישנה נחסמת; יש לבדוק ולאשר hash חדש, בלי להעתיק אישור ישן.
+6. מאמתים את קבלת הריצה ואת חתימת המעטפה באמצעות הציבורי שהגיע ממסלול הכספת המאומת. artifacts מכילים רק payload בדיקה, חתימה, public PEM וקבלה. הם נשמרים ב־GitHub ל־14 יום ויש לייצא ראיות לפני פקיעתם. payload זה אינו מניפסט שחרור תקף; אין העלאת חבילה, קידום ערוץ או התקנה. חתימה בפועל/רשימת מפתחות חתומה טרם אומתו.
+
+## קבלת הקוד העצמאי בזמן ההמתנה
+
+נוספה תמיכה מפורשת ב־ES256 לשני צדי האימות, עם התאמה לאלגוריתם שב־keyring. בדיקת תשתית החתימה דורשת בעלים מקורי וגם בעלים שמבצע rerun, event ידני, repo ID, workflow מדויק, main, סביבה ו־hash מאושרים. OIDC נבדק מול repo פרטי וזהויות בלתי משתנות לפני המרת הכרטיס ב־Azure; Azure מאמת את חתימת הכרטיס. כתובות אימות/כספת קבועות, redirects חסומים, מפתח שורש ונתיב עם query/fragment נדחים. לא נרשמים כרטיסים, תגובות credentials או גוף שגיאה רגיש. פעולות checkout/upload מקובעות ל־commit וה־checkout אינו משאיר credentials. מטען הבדיקה מקובע ל־LF ב־gitattributes כדי ש־Windows ו־Linux יאשרו אותם בייטים ואותו hash.
+
+ב־Windows עברו 42 בדיקות חוזה/מתקין, 3 רגרסיות Codex ו־10 בדיקות חתימה: **55 בדיקות עברו**, בנוסף לבדיקת תחביר של שני קובצי Node. הבדיקות החדשות משתמשות בכספת/OIDC מדומים ובמפתחות fixture בזיכרון בלבד. אין זו הוכחת חתימה מול Azure או קבלת משתמש בענן. ה־CI הורחב גם למסנני שינוי ב־workflow ובבדיקות החתימה; תוצאת Linux של ההרחבה נרשמת רק לאחר ריצה מרוחקת. לא הותקנו חבילות או סביבות חדשות.
+
+## קבלת CI להרחבת ES256 — 2026-10-08
+
+[CI 37842511648](https://github.com/MarkmanGilad/EditorLM/actions/runs/37842511648) עבר במלואו על `b990687a40ee2c99ec030c02d17d8df86428d33d`, הכולל את קוד ES256/חתימה `9c03c9ed17e0f2355564ecdd669a98f03766b544` ואת הסנכרון עם main. ב־Linux רצו 42 בדיקות חוזה/מתקין: 41 עברו ובדיקת filesystem ייעודית ל־Windows דולגה; 10 בדיקות חתימה ו־3 רגרסיות Codex עברו (54 הצלחות, דילוג אחד). כל עבודת חוזים/מסד וכל עבודת Windows עברו. גם [CI שירות המיומנויות](https://github.com/MarkmanGilad/EditorLM/actions/runs/37842511475) עבר; עבודת הפריסה דולגה. שני קטעי התיעוד של עבודת הניווט המקבילה נשמרו בעת יישוב ההתנגשות עם main.
+
+זו קבלת הקוד החדש ב־CI, לצד 55 ההצלחות המקומיות; לא קבלת חתימה אמיתית, קידום שחרור או בדיקת VM. השינוי נשאר בטיוטת [PR #39](https://github.com/MarkmanGilad/EditorLM/pull/39). עדכון הקבלה הנוכחי הוא תיעוד בלבד מעל הקוד שנבדק.

@@ -11,11 +11,19 @@ const baseline = {
   'workbench.html': '1191a959bed0e18c9d4bc3e33229eacdeb765f9e6650f8099ae2db1d7bf36170',
   'workbench.js': 'b7f523084e197c272bc968d4c99c8cb9c6fa5f5191627e44291393ab28945040',
 };
+const distributions = {
+  'ccc19adc2e8992e18b14dd25eb1e646f5b9ef7cf': baseline,
+  '8b41915d25547e2edd553bab03ea4cbd621f98c5': {
+    'workbench.html': '2bc720cb830cac1b75193cf16cb42f5bc583cc6e5b8546b2e02b795d23ec10ab',
+    'workbench.js': '5adda0751dea27657788e05f4ddd2afdcd34f8cd08369c8c814e6fc8ebd1af3f',
+  },
+};
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const injection = '<!-- EDITORLM-CLOUD-RTL -->\n<script nonce="{{WORKBENCH_SCRIPT_NONCE}}" src="{{WORKBENCH_WEB_BASE_URL}}/out/vs/code/browser/workbench/vscode-copilot-rtl/copilot-rtl-fix.js"></script>\n';
 function prepareUnlocked(appRoot, source) {
   const product = JSON.parse(fs.readFileSync(path.join(appRoot, 'product.json'), 'utf8'));
-  if (product.commit !== 'ccc19adc2e8992e18b14dd25eb1e646f5b9ef7cf' || product.checksums) throw Error('Unrecognized browser distribution; no files changed');
+  const baseline = distributions[product.commit];
+  if (!baseline || product.checksums) throw Error('Unrecognized browser distribution; no files changed');
   const receiptPath = path.join(appRoot, 'editorlm-cloud-rtl.json');
   const receipt = fs.existsSync(receiptPath) ? JSON.parse(fs.readFileSync(receiptPath, 'utf8')) : undefined;
   const originals = {};
@@ -93,5 +101,5 @@ function prepare(appRoot, source = path.resolve(__dirname, '../../vendor/copilot
     if (lock !== undefined) { fs.closeSync(lock); fs.unlinkSync(lockPath); }
   }
 }
-module.exports = { prepare, baseline };
+module.exports = { prepare, baseline, distributions };
 if (require.main === module) console.log(JSON.stringify(prepare(process.argv[2])));

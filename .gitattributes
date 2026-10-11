@@ -10,3 +10,6 @@ resources/project-shell/skills/stubs/source-processing/SKILL.md text eol=crlf
 resources/Law/** -text
 resources/project-shell/skills/stubs/** text eol=lf
 resources/project-shell/skills/stubs/source-processing/SKILL.md text eol=crlf
+
+# Exact approved signing-proof payload bytes must match Windows and Linux.
+infrastructure/azure/cloud-release-signing-proof.json text eol=lf

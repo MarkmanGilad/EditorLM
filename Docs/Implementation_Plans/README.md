@@ -20,3 +20,5 @@ This folder holds approved implementation plans and committed maintenance that d
 | Cloud | [Current implementation](../Project_Book/13_Cloud_Edition.md), [remaining acceptance](../Project_Book/09_Future_Planning_and_Known_Gaps.md); broader resource administration is still an undecided future proposal. |
 
 [Future Plans](../Future_Plans/README.md) is reserved for undecided ideas, not this backlog.
+
+- [ניסוי עדכוני הענן מ־2026-10-09](Cloud_Sandbox_Update_Runbook_2026-10-09_HE.md) — הכנה קפואה ובדיקות מקומיות; התקנת מועמד בענן ממתינה לחתימה וקבלת מתקין בסיס. [רישום הערכה מדויק](Cloud_Sandbox_Release_2026-10-09.json).

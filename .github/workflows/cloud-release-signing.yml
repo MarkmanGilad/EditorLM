@@ -1,0 +1,54 @@
+name: Cloud release signing proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: Proof identifier from the reviewed payload
+        required: true
+        default: infra-proof-20261008
+        type: string
+      payload_sha256:
+        description: Exact reviewed payload SHA-256
+        required: true
+        type: string
+      confirmation:
+        description: SIGN <release_id> <payload_sha256>
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: editorlm-cloud-release-signing
+  cancel-in-progress: false
+
+jobs:
+  signing-proof:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository_id == '1335407330' && github.actor_id == '83140578'
+    environment: cloud-releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Prove owner-approved ES256 signing without private-key export
+        env:
+          RELEASE_ID: ${{ inputs.release_id }}
+          PAYLOAD_SHA256: ${{ inputs.payload_sha256 }}
+          SIGNING_CONFIRMATION: ${{ inputs.confirmation }}
+          AZURE_RELEASE_CLIENT_ID: ${{ vars.AZURE_RELEASE_CLIENT_ID }}
+          AZURE_RELEASE_TENANT_ID: ${{ vars.AZURE_RELEASE_TENANT_ID }}
+          AZURE_RELEASE_KEY_URI: ${{ vars.AZURE_RELEASE_KEY_URI }}
+        run: node infrastructure/azure/cloud-release-ci-sign.cjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: editorlm-signing-proof
+          path: ${{ runner.temp }}/editorlm-signing-proof/
+          retention-days: 14
+          if-no-files-found: error

@@ -107,16 +107,18 @@ def verify_release(raw, keyring_raw, trust_anchor, node, *, channel, base, state
     require(isinstance(ring['keys'], list) and 0 < len(ring['keys']) <= 32, 'keyring_invalid')
     keys = {}
     for key in ring['keys']:
-        fields(key, ['keyId', 'publicKey', 'notBefore', 'notAfter', 'revoked'])
+        fields(key, ['keyId', 'publicKey', 'notBefore', 'notAfter', 'revoked', 'algorithm'], ['keyId', 'publicKey', 'notBefore', 'notAfter', 'revoked'])
         require(name(key['keyId']) and key['keyId'] not in keys and
                 isinstance(key['publicKey'], str) and len(key['publicKey']) <= 4096 and
                 integer(key['notBefore']) and integer(key['notAfter']) and
                 key['notBefore'] < key['notAfter'] and type(key['revoked']) is bool, 'keyring_invalid')
+        require(key.get('algorithm', 'Ed25519') in ('Ed25519', 'ES256'), 'keyring_invalid')
         keys[key['keyId']] = key
     outer = parse(raw, MAX_MANIFEST_ENVELOPE)
     require(isinstance(outer, dict) and isinstance(outer.get('signature'), dict), 'signature_invalid')
     key = keys.get(outer['signature'].get('keyId'))
     require(key is not None and not key['revoked'] and key['notBefore'] <= now < key['notAfter'], 'key_untrusted')
+    require(outer['signature'].get('algorithm') == key.get('algorithm', 'Ed25519'), 'signature_algorithm_mismatch')
     manifest, _, payload_sha = envelope(raw, key['publicKey'], node, limit=MAX_MANIFEST)
     validate_manifest(manifest, channel=channel, base=base, state=state, payload_sha=payload_sha)
     return manifest, {'manifestSha256': payload_sha, 'highestSequence': manifest['sequence'],

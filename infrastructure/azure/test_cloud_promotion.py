@@ -62,7 +62,7 @@ class SignedPromotionTests(unittest.TestCase):
         self.sha = hashlib.sha256(self.payload).hexdigest()
         for component in self.f.manifest['components']:
             (self.f.base/(component['artifact']['sha256']+'.artifact')).write_bytes((self.f.base/(component['id']+'.archive')).read_bytes())
-        ring = self.f.ring; ring['keys'][0]['publicKey'] = self.ec['public']
+        ring = self.f.ring; ring['keys'][0]['publicKey'] = self.ec['public']; ring['keys'][0]['algorithm'] = 'ES256'
         self.ring = self.f.sign(ring, self.f.anchor)
         self.store = Mock(); self.store.current.return_value = (None, None)
 
