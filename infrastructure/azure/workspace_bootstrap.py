@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 from uuid import UUID
 
+MAX_OVERLAY_BYTES = 2 * 1024 * 1024
+
 
 def initial_script(assets: Path, overlay_hash: str, download_nonce: str, *,
                    control_origin='https://cloud.editorlm.com', restore_record=None, disk_record=None,
@@ -23,7 +25,7 @@ def initial_script(assets: Path, overlay_hash: str, download_nonce: str, *,
     if record is not None and control_origin != TARGETS['dedicated-test'].control_origin:
         raise ValueError('workspace_target_invalid')
     archive = (assets / 'workspace-overlay.tar.gz').read_bytes()
-    if len(archive) > 600_000 or hashlib.sha256(archive).hexdigest() != overlay_hash:
+    if len(archive) > MAX_OVERLAY_BYTES or hashlib.sha256(archive).hexdigest() != overlay_hash:
         raise ValueError('workspace_overlay_invalid')
     if not re.fullmatch(r'[A-Za-z0-9_-]{43}', download_nonce):
         raise ValueError('workspace_download_invalid')

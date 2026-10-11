@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readdir, rm, symlink, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import test from "node:test";
-import { prepareSetupFolder, hasExistingEditorLmProject } from "../src/project/setupFolder.js";
+import { prepareSetupFolder, hasExistingEditorLmProject, cloudProjectRoot } from "../src/project/setupFolder.js";
 
 test("explicit project folder creation accepts only empty local, non-protected locations", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-folder-test-"));
@@ -79,4 +79,9 @@ test("cloud project selection stays inside Documents, including resolved ancesto
     assert.deepEqual(await readdir(project), ["keep.txt"]);
     assert.equal(await prepareSetupFolder(outside, [], home, true), outside, "Desktop folder selection remains unrestricted by the cloud Documents boundary");
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("cloud selection root is Documents rather than the account home", () => {
+  assert.equal(cloudProjectRoot("linux", true, "/srv/editorlm/user"), join("/srv/editorlm/user", "Documents"));
+  assert.equal(cloudProjectRoot("linux", false, "/srv/editorlm/user"), undefined);
 });

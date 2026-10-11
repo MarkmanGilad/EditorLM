@@ -75,21 +75,21 @@ test("no selected agents can continue and completion shows no connection warning
 });
 
 test("unified project setup keeps the name across language renders and separates existing/new locations", () => {
-  const defaults = {preinstalledAgents: true, preProject: true, revision: "account-1", projectLocation: "/personal/Documents"};
+  const defaults = {preinstalledAgents: true, preProject: true, revision: "account-1", documentsRoot: "/personal/Documents", projectLocation: "/personal/Documents"};
   const page = render(defaults);
   page.elements.get("project-name")!.value = "Algebra";
   page.elements.get("project-name")!.oninput!();
-  page.receive({location: "/personal/Math/Year 3", folderMode: "new"});
+  page.receive({location: "/personal/Documents/Math/Year 3", folderMode: "new"});
   page.elements.get("folder-mode")!.value = "existing";
   page.change("folder-mode");
   assert.equal(page.elements.get("selected-location")!.textContent, "Choose an existing folder");
-  page.receive({location: "/personal/Existing", folderMode: "existing"});
+  page.receive({location: "/personal/Documents/Existing", folderMode: "existing"});
   page.elements.get("folder-mode")!.value = "new";
   page.change("folder-mode");
-  assert.equal(page.elements.get("selected-location")!.textContent, "/personal/Math/Year 3");
+  assert.equal(page.elements.get("selected-location")!.textContent, "Documents / Math / Year 3");
   page.elements.get("interface")!.value = "Hebrew";
   page.change("interface");
-  const restored = render({...defaults, projectLocation: "/personal/Math/Year 3", existingLocation: "/personal/Existing"}, page.saved(), "he");
+  const restored = render({...defaults, projectLocation: "/personal/Documents/Math/Year 3", existingLocation: "/personal/Documents/Existing"}, page.saved(), "he");
   assert.equal(restored.elements.get("project-name")!.value, "Algebra");
   assert.equal(restored.elements.get("folder-mode")!.value, "new");
   restored.submit();

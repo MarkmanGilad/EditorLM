@@ -12,14 +12,19 @@ trap 'rm -f "$ARCHIVE" "$URL_FILE"' EXIT
 curl --fail --silent --show-error --location --max-time 300 -o "$ARCHIVE" "$(cat "$URL_FILE")"
 printf '%s  %s\n' "$EXPECTED_SHA" "$ARCHIVE" | sha256sum --check
 python3 - "$ARCHIVE" <<'PY'
-import hashlib, json, pathlib, sys, tarfile
+import hashlib, json, pathlib, re, sys, tarfile
 root = pathlib.Path('/opt/editorlm')
 assert (root/'asset-manifest.json').is_file()
 with tarfile.open(sys.argv[1]) as archive:
     members = archive.getmembers()
+    cores = {pathlib.PurePosixPath(item.name).parts[1] for item in members
+             if item.name.startswith('extensions/') and len(pathlib.PurePosixPath(item.name).parts) > 1}
+    assert len(cores) == 1
+    core = next(iter(cores))
+    assert re.fullmatch(r'editorlm\.editorlm-[0-9]+\.[0-9]+\.[0-9]+', core)
     for item in members:
         assert item.isfile() and not item.name.startswith('/') and '..' not in pathlib.PurePosixPath(item.name).parts
-        assert item.name.startswith(('extensions/editorlm.editorlm-2.6.48/', 'provision/')) or item.name == 'overlay-manifest.json'
+        assert item.name.startswith(('extensions/'+core+'/', 'provision/')) or item.name == 'overlay-manifest.json'
     archive.extractall(root, filter='data')
 entries = json.loads((root/'overlay-manifest.json').read_text())
 for item in entries:
@@ -29,6 +34,7 @@ base.update({item['path']: item for item in entries})
 (root/'asset-manifest.json').write_text(json.dumps(list(base.values())))
 print('Updated compiled extension and verified all overlay files.')
 PY
+python3 /opt/editorlm/provision/retire-local-ocr.py --overlay
 /opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-folder-picker.cjs /opt/editorlm/code-server/lib/vscode /opt/editorlm
 python3 /opt/editorlm/provision/install-cloud-codex-update.py
 /opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-codex-login.cjs /opt/editorlm

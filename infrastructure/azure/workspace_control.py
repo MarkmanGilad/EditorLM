@@ -26,7 +26,7 @@ from workspace_http import Fault, Http
 from foundation import API_NETWORK
 from workspace import WORKSPACE_SIZE, template
 from workspace_target import target
-from workspace_bootstrap import initial_script, encrypted_credentials, finish_script
+from workspace_bootstrap import initial_script, encrypted_credentials, finish_script, MAX_OVERLAY_BYTES
 
 SCOPE = '/subscriptions/0066c9e7-8dbb-4ceb-b33a-4db95c4e89ce/resourceGroups/rg-editorlm-cloud-pilot'
 AUTH = 'https://kggaqypblwbpttlovtns.supabase.co/auth/v1/user'
@@ -1578,7 +1578,7 @@ class Control:
             raise Fault('workspace_download_unavailable', 403)
         # Only compiled, verified product assets; no operator data or project files.
         data = (Path(self.configuration['assets']) / 'workspace-overlay.tar.gz').read_bytes()
-        if len(data) > 600_000 or hashlib.sha256(data).hexdigest() != self.configuration['overlayHash']:
+        if len(data) > MAX_OVERLAY_BYTES or hashlib.sha256(data).hexdigest() != self.configuration['overlayHash']:
             raise Fault('workspace_overlay_invalid')
         return data
 

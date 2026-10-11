@@ -347,6 +347,49 @@ class ServiceTests(unittest.TestCase):
         self.assertIn('No service started', output.getvalue())
         self.assertNotIn('b' * 43, output.getvalue())
 
+    def test_complete_current_overlay_crosses_all_admission_paths_with_bounded_size(self):
+        from pathlib import Path
+        import subprocess
+        import sys
+        import time
+        from workspace_bootstrap import initial_script, MAX_OVERLAY_BYTES
+        from workspace_billing_package import build
+        self.files()
+        source = Path(__file__).parent
+        assets = self.fixture.folder / 'assets'
+        overlay = assets / 'workspace-overlay.tar.gz'
+        overlay.unlink()  # This test's synthetic archive only.
+        subprocess.run([sys.executable, str(source / 'build-workspace-overlay.py'),
+                        '--output', str(overlay)], check=True, capture_output=True)
+        (assets / 'install-workspace-overlay.sh').write_bytes((source / 'install-workspace-overlay.sh').read_bytes())
+        data = overlay.read_bytes()
+        self.assertLessEqual(len(data), MAX_OVERLAY_BYTES)
+        self.fixture.config['overlayHash'] = hashlib.sha256(data).hexdigest()
+        self.control.configuration.update(self.fixture.config)
+        nonce = 'n' * 43
+        def asset():
+            grant = self.control.download_root / (hashlib.sha256(nonce.encode()).hexdigest() + '.json')
+            grant.write_text(json.dumps({'expiresAt': time.time() + 60}))
+            return self.control.asset(nonce)
+        def bootstrap():
+            return initial_script(assets, self.fixture.config['overlayHash'], nonce,
+                                  control_origin='https://test-cloud.editorlm.com')
+        preflight(self.fixture.config)
+        self.assertIn(self.fixture.config['overlayHash'], bootstrap())
+        self.assertEqual(asset(), data)
+        receipt = build(source, overlay, self.fixture.folder / 'complete-controller.tar.gz')
+        self.assertEqual(receipt['overlaySha256'], self.fixture.config['overlayHash'])
+        # Even a matching hash must not authorize an oversized archive.
+        overlay.write_bytes(b'x' * (MAX_OVERLAY_BYTES + 1))
+        self.fixture.config['overlayHash'] = hashlib.sha256(overlay.read_bytes()).hexdigest()
+        self.control.configuration.update(self.fixture.config)
+        with self.assertRaises(ValueError): preflight(self.fixture.config)
+        with self.assertRaises(ValueError): bootstrap()
+        with self.assertRaises(Fault): asset()
+        rejected = self.fixture.folder / 'rejected-controller.tar.gz'
+        with self.assertRaises(ValueError): build(source, overlay, rejected)
+        self.assertFalse(rejected.exists())
+
     def test_preflight_failure_is_sanitized_and_does_not_construct_clients(self):
         args = self.files()
         overlay = self.fixture.folder / 'assets/workspace-overlay.tar.gz'; overlay.write_bytes(b'corrupt')

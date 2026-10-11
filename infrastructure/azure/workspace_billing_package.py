@@ -9,6 +9,8 @@ from pathlib import Path
 import sys
 import tarfile
 
+from workspace_bootstrap import MAX_OVERLAY_BYTES
+
 
 # These files are loaded as guest scripts/assets rather than Python imports.
 ROOTS = ('workspace_billing_service.py', 'workspace_billing_package.py', 'idle_guard.py',
@@ -53,7 +55,7 @@ def sources(folder):
 def build(folder, overlay, output):
     files = sources(folder)
     overlay = Path(overlay); output = Path(output)
-    if not overlay.is_file() or overlay.is_symlink() or not 0 < overlay.stat().st_size <= 600_000:
+    if not overlay.is_file() or overlay.is_symlink() or not 0 < overlay.stat().st_size <= MAX_OVERLAY_BYTES:
         raise ValueError('controller_overlay_invalid')
     files['assets/workspace-overlay.tar.gz'] = overlay.read_bytes()
     receipt = {'schemaVersion': 1, 'kind': 'editorlm-credit-controller', 'target': 'dedicated-test',

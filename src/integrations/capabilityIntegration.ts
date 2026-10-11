@@ -1,4 +1,5 @@
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
+import { inspectSetupLocation, setupLocationBranches, createSetupLocation, deleteSetupLocation } from "../project/setupFolderTree.js";
 import { hasExistingEditorLmProject, cloudDocumentsRoot, cloudProjectRoot, prepareSetupFolder, type SetupFolderChoice } from "../project/setupFolder.js";
 import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
@@ -355,6 +356,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let catalog: CapabilityRelease[] = [];
   let selectedLocation = documents;
   let selectedExisting: string | undefined;
+  let folderTreeSelection = documents;
   let operationId = project ? context.workspaceState.get<string>("editorlm.capabilityOperation") : undefined;
   let operationInspected = false;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -487,6 +489,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if (reviewToken) defaults = { ...defaults, reviewToken };
       }
       defaults.projectLocation = selectedLocation;
+      defaults.documentsRoot = documents;
       defaults.existingLocation = selectedExisting;
       defaults.preinstalledAgents = preinstalledAgents;
       defaults.saveUserDefaults = preinstalledAgents;
@@ -693,6 +696,48 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         } finally { busy = false; }
         return;
       }
+      if (["openSetupLocations", "browseSetupLocation", "selectSetupLocation", "createSetupLocation", "deleteSetupLocation"].includes(message.action)) {
+        if (project || !documents || confirmation || !Number.isSafeInteger(message.requestId)) return;
+        busy = true;
+        const existing = message.folderMode === "existing";
+        try {
+          const root = documents;
+          const subject = accessTokenSubject(await account.getActiveAccessToken());
+          if (!subject) throw Error("capability_auth_required");
+          let focus = message.action === "openSetupLocations" ? (existing ? selectedExisting : selectedLocation) ?? documents : message.path;
+          let removed: string | undefined;
+          if (message.action === "createSetupLocation") focus = await createSetupLocation(root, message.path, message.name, existing);
+          if (message.action === "deleteSetupLocation") {
+            focus = await deleteSetupLocation(root, message.path);
+            removed = message.path;
+            if (selectedExisting === removed) selectedExisting = undefined;
+            if (selectedLocation === removed) selectedLocation = focus;
+          }
+          const branch = await inspectSetupLocation(root, focus, existing);
+          const select = message.action !== "browseSetupLocation";
+          if (select) {
+            folderTreeSelection = branch.path;
+            if (branch.canSelect) {
+              if (existing) selectedExisting = branch.path;
+              else selectedLocation = branch.path;
+            }
+          }
+          const selected = folderTreeSelection ?? documents;
+          const branches = new Map((await setupLocationBranches(root, selected, existing)).map(row => [row.path, row]));
+          for (const row of await setupLocationBranches(root, branch.path, existing)) branches.set(row.path, row);
+          if (disposed || accessTokenSubject(await account.getActiveAccessToken()) !== subject) throw Error("capability_account_changed");
+          void panel.webview.postMessage({ folderMode: existing ? "existing" : "new",
+            ...(select ? { location: (existing ? selectedExisting : selectedLocation) ?? "" } : {}),
+            folderTree: { requestId: message.requestId, selected, branches: [...branches.values()], removed, reset: message.action === "openSetupLocations" } });
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code ?? (error instanceof Error ? error.message : "");
+          const text = code === "EEXIST" ? ["A folder with this name already exists.", "כבר קיימת תיקייה בשם זה."]
+            : ["ENOTEMPTY", "project_folder_not_empty"].includes(code) ? ["Only empty folders can be deleted.", "אפשר למחוק רק תיקיות ריקות."]
+            : ["The folder could not be selected or changed. Refresh the tree and try again.", "לא ניתן לבחור או לשנות את התיקייה. רענן את העץ ונסה שוב."];
+          void panel.webview.postMessage({ folderTree: { requestId: message.requestId, error: text[locale === "he" ? 1 : 0] } });
+        } finally { busy = false; }
+        return;
+      }
       if (message.action === "chooseLocation") {
         if (project || !documents) return;
         busy = true;
@@ -704,7 +749,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
             openLabel: existing ? (locale === "he" ? "פתח תיקיית פרויקט" : "Open project folder") : (locale === "he" ? "בחר מיקום" : "Select location") });
           if (selected?.[0]?.scheme === "file") {
             if (existing) selectedExisting = await prepareSetupFolder(selected[0].fsPath, [], homedir(), true, cloudProjectRoot(process.platform, true, homedir()));
-            else selectedLocation = selected[0].fsPath;
+            else {
+              const branch = await inspectSetupLocation(documents, selected[0].fsPath, false);
+              if (!branch.canSelect) throw Error("project_folder_protected");
+              selectedLocation = branch.path;
+            }
             void panel.webview.postMessage({ location: selected[0].fsPath, folderMode: existing ? "existing" : "new" });
           }
         } catch (error) { void panel.webview.postMessage({ folderError: capabilityMessage(error, locale) }); }

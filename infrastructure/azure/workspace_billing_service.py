@@ -6,6 +6,8 @@ from pathlib import Path
 import signal
 import threading
 
+from workspace_bootstrap import MAX_OVERLAY_BYTES
+
 from workspace_billing_runtime import (BillingControl, checked_configuration, protected_bytes,
                                        protected_json, protected_open, require)
 from workspace_control import Fault, Handler, Server
@@ -14,7 +16,7 @@ from workspace_control import Fault, Handler, Server
 def preflight(configuration):
     configuration = checked_configuration(configuration)
     assets = Path(configuration['assets'])
-    overlay = protected_bytes(assets / 'workspace-overlay.tar.gz', 600_000, private=False)
+    overlay = protected_bytes(assets / 'workspace-overlay.tar.gz', MAX_OVERLAY_BYTES, private=False)
     require(bool(overlay) and hashlib.sha256(overlay).hexdigest() == configuration['overlayHash'])
     installer = protected_bytes(assets / 'install-workspace-overlay.sh', 262144, private=False).decode('utf-8')
     begin = installer.find('python3 - "$ARCHIVE"')

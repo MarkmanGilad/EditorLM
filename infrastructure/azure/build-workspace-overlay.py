@@ -19,6 +19,10 @@ version = json.loads((root / 'package.json').read_text(encoding='utf-8'))['versi
 if not isinstance(version, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
     raise ValueError('overlay_version_invalid')
 core = 'extensions/editorlm.editorlm-' + version
+for name in ['gateway/ocrGatewayClient', 'sources/azureOcrWork', 'sources/sourceProcessingQueue',
+             'sources/sourceReadinessFeedback', 'ui/sourceReadinessFeedback']:
+    if not (root/'out/src'/(name+'.js')).is_file():
+        raise RuntimeError('Compile the current cloud extension before packaging: '+name)
 sources = [(root/'out/src', core+'/out/src'), (root/'package.json', core+'/package.json')]
 for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py', 'profile.py'),
                        ('workspace-editor.sh', 'editor.sh'), ('workspace-editor.service', 'editor.service'),
@@ -27,6 +31,7 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
                        ('cloud-project-titlebar.cjs', 'cloud-project-titlebar.cjs'),
                        ('cloud-source-hover.cjs', 'cloud-source-hover.cjs'),
                        ('cloud-source-spinner.cjs', 'cloud-source-spinner.cjs'),
+                       ('retire-local-ocr.py', 'retire-local-ocr.py'),
                        ('cloud-codex-login.cjs', 'cloud-codex-login.cjs'),
                        ('cloud-claude-login.cjs', 'cloud-claude-login.cjs'),
                        ('cloud-claude-activity.cjs', 'cloud-claude-activity.cjs'),
@@ -42,8 +47,10 @@ for name in ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_
              'workspace_trial_history.py', 'workspace_trial_history_guest.py', 'workspace_trial_history_service.py',
              'workspace_trial_history_lifecycle.py', 'workspace_rebuild.py', 'workspace_target.py']:
     sources.append((root/'infrastructure/azure'/name, 'provision/'+name))
-for name in ['pdf_reader.py', 'pdf_source.py', 'pdf_inventory.py', 'extract-source.py', 'ocr-source.py']:
-    sources.append((root/'resources/project-shell/tools'/name, core+'/resources/project-shell/tools/'+name))
+# Keep the managed processing runtime together. Selecting only entry points left
+# fresh workspaces without Azure OCR and on-demand review helper dependencies.
+for tool in sorted((root/'resources/project-shell/tools').glob('*.py')):
+    sources.append((tool, core+'/resources/project-shell/tools/'+tool.name))
 manifest = []
 for source, _ in sources:
     if source.is_symlink() or not source.exists():
