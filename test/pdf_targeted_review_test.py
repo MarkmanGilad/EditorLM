@@ -57,15 +57,15 @@ def synthetic_azure_page(text='Original machine transcription', low_words=21, ro
                 lines=[dict(content=text,polygon=[1,1,7,1,7,1.2,1,1.2])],
                 words=[dict(content='word',confidence=.69 if i < low_words else .99) for i in range(100)])
     layout = reconstruct(page)
-    # Fixture callers explicitly choose whether review is required; actual Azure
-    # confidence routing has separate tests and does not use the old 20% cutoff.
+    # Fixture callers choose quality and layout signals independently; the
+    # initial review queue uses the content-word confidence rule.
     if low_words <= 20: layout['reviewReasons'] = []
     return page, layout
 
 
 @contextmanager
 def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, low_words=21, independent_image=False,
-                         commands=None, initial_vision_pages=None, page_count=1):
+                         commands=None, initial_vision_pages=None, page_count=1, initial_quality_reasons=None):
     spec = importlib.util.spec_from_file_location('ocr_recovery', Path(__file__).resolve().parents[1] / 'resources/project-shell/tools/ocr-source.py')
     ocr = importlib.util.module_from_spec(spec); spec.loader.exec_module(ocr)
     with tempfile.TemporaryDirectory() as directory, ExitStack() as mocks:
@@ -103,7 +103,11 @@ def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, lo
         registry = dict(empty_source_registry(), sources={relative: dict(create_source_lifecycle(sha), sourceSha256=sha, format='pdf')})
         state = root / '.editorlm/state/source-registry.json'; state.parent.mkdir(parents=True)
         state.write_text(json.dumps(registry))
-        ocr.process_ocr(root, relative, source, registry, agent_vision_pages=initial_vision_pages)
+        if initial_quality_reasons is None:
+            ocr.process_ocr(root, relative, source, registry, agent_vision_pages=initial_vision_pages)
+        else:
+            with patch.object(ocr, 'text_anomalies', return_value=initial_quality_reasons):
+                ocr.process_ocr(root, relative, source, registry, agent_vision_pages=initial_vision_pages)
         record = registry['sources'][relative]
         correction = dict(sourceBinding=ocr.source_content_binding(record), itemId='page-0001', status=status, textOrigin='original_verified')
         if status == 'corrected': correction['reviewedText'] = 'Verified corrected transcription that must survive recovery.'
@@ -115,6 +119,51 @@ def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, lo
 
 
 class TargetedPdfTests(unittest.TestCase):
+    def test_cached_ocr_publication_refreshes_an_obsolete_derived_coverage_hold(self):
+        with reviewed_ocr_fixture(publish_review=False, low_words=20,
+                initial_quality_reasons=['old-layout-review']) as (root, source, relative, registry, ocr, renderer, recognizer):
+            state = root / '.editorlm/state/source-registry.json'
+            # Reproduce a publication made by the old preservation bug: the
+            # current queue is empty, but coverage still carries the old hold.
+            with patch.object(ocr, 'unchanged_deferred_publication', return_value=False), \
+                    patch('registry_state.obsolete_ocr_text_hold', return_value=False):
+                ocr.process_ocr(root, relative, source, json.loads(state.read_text()))
+            before = json.loads(state.read_text())['sources'][relative]
+            self.assertEqual(before['lastProcessed']['ocrReviewPendingCount'], 0)
+            self.assertEqual(before['versions']['v1']['domains']['completion']['status'], 'pending')
+            recognized, rendered = recognizer.call_count, renderer.call_count
+            ocr.process_ocr(root, relative, source, json.loads(state.read_text()))
+            after = json.loads(state.read_text())['sources'][relative]
+            self.assertEqual(after['versions']['v1']['domains']['completion']['status'], 'not_required')
+            self.assertEqual(after['lastProcessed']['canonicalTextSha256'], before['lastProcessed']['canonicalTextSha256'])
+            self.assertEqual(after['lastProcessed']['ocrRecordedDecisionCount'], 0)
+            self.assertEqual((recognizer.call_count, renderer.call_count), (recognized, rendered))
+
+    def test_reclassified_ocr_clears_only_derived_text_hold_without_review_or_recognition(self):
+        for independent_image in (False, True):
+            with self.subTest(independent_image=independent_image), reviewed_ocr_fixture(
+                    publish_review=False, low_words=20, independent_image=independent_image,
+                    initial_quality_reasons=['old-layout-review']) as (root, source, relative, registry, ocr, renderer, recognizer):
+                state = root / '.editorlm/state/source-registry.json'
+                before = json.loads(state.read_text())['sources'][relative]
+                self.assertEqual(before['lastProcessed']['ocrReviewPendingCount'], 1)
+                old_text = next(d for d in before['lastProcessed']['coverage']['domains'] if d['id'] == 'text')
+                self.assertEqual(old_text['pendingOcrPages'], 1)
+                recognized, rendered = recognizer.call_count, renderer.call_count
+                with patch.object(ocr, 'unchanged_deferred_publication', return_value=False):
+                    ocr.process_ocr(root, relative, source, json.loads(state.read_text()))
+                after = json.loads(state.read_text())['sources'][relative]
+                processed = after['lastProcessed']
+                self.assertEqual(processed['ocrRequiredReviewCount'], 0)
+                self.assertEqual(processed['ocrRecordedDecisionCount'], 0)
+                self.assertEqual(processed['canonicalTextSha256'], before['lastProcessed']['canonicalTextSha256'])
+                self.assertEqual((recognizer.call_count, renderer.call_count), (recognized, rendered))
+                text = next(d for d in processed['coverage']['domains'] if d['id'] == 'text')
+                self.assertEqual(text['status'], 'reviewed')
+                self.assertNotIn('pendingOcrPages', text)
+                self.assertEqual(after['versions']['v1']['domains']['completion']['status'],
+                                 'pending' if independent_image else 'not_required')
+
     def test_zero_ocr_obligations_close_without_claiming_visual_review(self):
         for independent_image in (False, True):
             with self.subTest(independent_image=independent_image), reviewed_ocr_fixture(

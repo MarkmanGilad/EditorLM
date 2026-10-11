@@ -1,5 +1,5 @@
 from pdf_inventory_contract import valid_pdf_inventory
-from source_coverage import source_coverage_complete, extraction_coverage, valid_coverage
+from source_coverage import source_coverage_complete, extraction_coverage, valid_coverage, obsolete_ocr_text_hold
 from project_layout import existing_project_path
 from visual_source_contract import valid_visual_map, visual_coverage_complete, valid_docx_inventory
 from xlsx_inventory_contract import valid_xlsx_extraction_map
@@ -514,7 +514,12 @@ def save_registry_state(root, supplied, entry):
                 for index, domain in enumerate(processed['coverage']['domains']):
                     old_domain = prior_domains.get(domain['id'])
                     if old_domain and domain['domain'] == 'text' and prior.get('canonicalTextSha256') == processed['canonicalTextSha256']:
-                        processed['coverage']['domains'][index] = deepcopy(old_domain)
+                        # Reclassification can close the derived OCR hold without
+                        # changing text. Keep fresh extraction coverage in that case;
+                        # explicit reviews and unrelated gaps still retain their evidence.
+                        if not (obsolete_ocr_text_hold(old_domain, processed.get('ocrReviewStatus'))
+                                and domain.get('status') == 'reviewed'):
+                            processed['coverage']['domains'][index] = deepcopy(old_domain)
 
             navigation = record.get("navigation")
             expected_version = dict(source_revision(record), canonicalTextSha256=processed["canonicalTextSha256"])

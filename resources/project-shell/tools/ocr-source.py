@@ -306,6 +306,11 @@ def reusable_page(previous, expected_mode, project_root, include_image=True, bin
 
 def unchanged_deferred_publication(project_root, record, manifest_path, manifest, binding, modes, runtime_signature, prepared_inventory):
     """A complete current publication is not missing evidence merely because it has no PNG."""
+    from source_coverage import obsolete_ocr_text_hold
+    processed = record.get('lastProcessed') or {}
+    if any(obsolete_ocr_text_hold(domain, processed.get('ocrReviewStatus'))
+           for domain in (processed.get('coverage') or {}).get('domains', [])):
+        return False
     if not manifest_path or manifest.get('runtimeSignature') != runtime_signature or not any(p.get('reviewImage') for p in manifest.get('pages', [])):
         return False
     pages = manifest.get('pages', [])
