@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+Handwriting OCR review (2026-10-12): owner-approved source commit `a71fd8aa` adds the separately calibrated handwriting-quality rule without blocking embedding or changing skills. [Project Book verification](Project_Book/11_Current_State_Verification.md) and the [OCR plan](Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md) record the 300-page replay, installation on all five existing Azure-OCR workspaces, and the updated old-environment bootstrap. Seven workspaces without Azure OCR still require an engine-rollout decision. Bulk refresh of existing projects' managed tool copies was rejected by automatic approval review and awaits explicit owner approval; current open projects are not claimed to use the new rule.
+
 Old-production source alignment (2026-10-11): [verified component baseline, reproduction check and retained regression findings](Implementation_Plans/Old_Production_Source_Alignment_2026-10-11_HE.md). Local main represents the inspected owner-workspace code and unchanged hosted services; remote main and the live deployment remain unchanged. This is not fleet-wide equivalence or a release approval.
 
 Current delivery policy: cloud-only on Azure. Windows/macOS development and installer distribution are retired by owner decision; existing desktop documents and artifacts are historical. See [the approved cloud-only decision](Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md). This overrides older desktop packaging/parity instructions; source history and test assets are preserved.
