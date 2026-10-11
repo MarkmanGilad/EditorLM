@@ -44,7 +44,7 @@ def coder_ready(control, record):
     return agent.get('status') == 'connected' and apps[0].get('health') == 'healthy'
 
 
-def activation_script(expected, grant, *, continuity=None):
+def activation_script(expected, grant, *, continuity=None, abort_recovery=None):
     folder = Path(__file__).parent
     names = ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_release_download.py',
              'cloud_release_installer.py', 'cloud_release_generation.py', 'cloud_release_inspection.py',
@@ -57,6 +57,7 @@ def activation_script(expected, grant, *, continuity=None):
         from workspace_trial_history import checked_receipt
         checked_receipt(continuity,expected['diskBinding'])
     payload = {'expected': expected, 'grant': grant, 'hashes': hashes, 'historyContinuity':continuity}
+    if abort_recovery is not None:payload['recoveryProof']=abort_recovery
     encoded = base64.b64encode(json.dumps(payload, separators=(',', ':')).encode()).decode()
     return '''set -eu
 umask 077
@@ -73,14 +74,15 @@ try:
    s=part.stat();assert s.st_uid==0 and s.st_mode & 0o022==0
   assert p.is_file() and p.stat().st_nlink==1 and hashlib.sha256(p.read_bytes()).hexdigest()==digest
  sys.path.insert(0,str(root))
- from workspace_billing_activation_guest import activate_guest
- result=activate_guest(payload)
- print('EDITORLM_WORKSPACE_ACTIVATED='+json.dumps(result,sort_keys=True))
+ from workspace_billing_activation_guest import __ENTRY__
+ result=__ENTRY__(payload)
+ print('__PREFIX__'+json.dumps(result,sort_keys=True))
 except Exception:
  print('EDITORLM_WORKSPACE_ACTIVATION_PENDING')
  sys.exit(1)
 EDITORLM_ACTIVATION
-'''.replace('__PAYLOAD__', encoded)
+'''.replace('__PAYLOAD__', encoded).replace('__ENTRY__','activate_guest' if abort_recovery is None else 'abort_guest').replace(
+    '__PREFIX__','EDITORLM_WORKSPACE_ACTIVATED=' if abort_recovery is None else 'EDITORLM_RELEASE_ABORT=')
 
 
 def activation_result(output, expected, grant):

@@ -62,13 +62,32 @@ class PreparedUpdateTests(unittest.TestCase):
         self.update=BillingPreparedUpdate(self.c,self.s.provisioner,self.releases)
         self.health=Mock(return_value=True);self.commands=[];self.after_preflight=lambda:None
         self.lose_install=False;self.lose_recovery=False
+        self.fail_editor_health=False;self.fail_editor_stop=False;self.stops=[];self.lose_abort=False;self.tamper_aborted_journal=False
         activation_command=self.c.azure.command.side_effect
         def command(name,script):
             if "<<'EDITORLM_ACTIVATION'" in script:
                 encoded=re.findall(r"base64.b64decode\('([^']+)'\)",script)[0]
                 expected=json.loads(base64.b64decode(encoded))['expected']
                 manifest=self.signed_for(expected)
-                with patch.object(self.f,'manifest',manifest):return activation_command(name,script)
+                if 'import abort_guest' in script:
+                    from workspace_billing_activation_guest import abort_before_admission
+                    payload=json.loads(base64.b64decode(encoded))
+                    def stop(name):
+                        self.stops.append(name)
+                        if self.fail_editor_stop:raise TimeoutError('editor stop uncertain')
+                        self.a.services[name]=False
+                    result=abort_before_admission(payload['expected'],payload['grant'],payload['recoveryProof'],
+                        runtime=self.a.runtime,permit=self.a.permit,identity=self.a.identity,configuration=self.a.configuration,
+                        boot=lambda:self.a.boot,state=lambda name:'active' if self.a.services[name] else 'inactive',
+                        stop=stop,closed=self.a.closed)
+                    if self.tamper_aborted_journal:
+                        journal=self.a.runtime/'state.json';value=json.loads(journal.read_bytes())
+                        value['abortReceipt']['nonce']='0'*64;journal.write_text(json.dumps(value))
+                    if self.lose_abort:self.lose_abort=False;raise TimeoutError('lost abort reply')
+                    return 'EDITORLM_RELEASE_ABORT='+json.dumps(result)
+                healthy=not(self.fail_editor_health and expected['releaseId']==self.manifest['releaseId'])
+                with patch.object(self.f,'manifest',manifest),patch.object(self.a,'healthy',healthy):
+                    return activation_command(name,script)
             encoded=re.findall(r"base64.b64decode\('([^']+)'\)",script)[0]
             payload=json.loads(base64.b64decode(encoded))
             if 'require_running=False' in script:
@@ -88,7 +107,16 @@ class PreparedUpdateTests(unittest.TestCase):
                 self.after_preflight();return 'EDITORLM_RELEASE_PREFLIGHT='+json.dumps(result)
             if 'import recover_guest' in script:
                 self.commands.append('recover')
-                result=guest.recover_stopped_release(expected,**paths,health=lambda _:True)
+                if 'activationAbort' in expected:
+                    from workspace_billing_activation_guest import aborted_recovery_authority
+                    from cloud_release_installer import locked
+                    with locked(self.a.runtime):
+                        authority=aborted_recovery_authority(expected,runtime=self.a.runtime,
+                            identity=self.a.identity,closed=self.a.closed)
+                        result=guest.recover_stopped_release(expected,**paths,health=lambda _:True,
+                            completed_authority=lambda journal,watermark:authority['releaseId']==journal['releaseId']
+                                and all(watermark.get(k)==v for k,v in authority['trust'].items()))
+                else:result=guest.recover_stopped_release(expected,**paths,health=lambda _:True)
                 if self.lose_recovery:self.lose_recovery=False;raise TimeoutError('lost recovery response')
                 return 'EDITORLM_RELEASE_RECOVER='+json.dumps(result)
             self.assertIn('import install_guest',script);self.assertIs(payload['prepared'],True)
@@ -209,6 +237,89 @@ class PreparedUpdateTests(unittest.TestCase):
     def test_activation_after_another_reboot_can_finish_from_fresh_admission(self):
         self.wake();_,selected=self.advance();self.a.boot=str(uuid4())
         self.admit(selected)
+
+
+    def activate_selected(self,selected):
+        return self.s.provisioner.activate(USER,EMAIL,AGENT,selected['configuration'],selected['manifest'],selected['keyring'])
+
+    def test_new_editor_health_failure_before_tunnel_restores_and_admits_previous_release(self):
+        self.wake();_,selected=self.advance();self.fail_editor_health=True
+        with self.assertRaisesRegex(ReleaseError,'activation_health_pending'):self.activate_selected(selected)
+        self.assertTrue(self.a.services['editorlm-editor']);self.assertFalse(self.a.services['editorlm-agent'])
+        decision,restored=self.update.activation_failure(USER)
+        self.assertEqual(decision,{'action':'activate'})
+        self.assertEqual(restored['trust'],self.original_record['releaseTrust'])
+        self.assertEqual(self.stops,['editorlm-editor']);self.assertFalse(self.a.permit.exists())
+        self.assertEqual(json.loads((self.a.runtime/'state.json').read_bytes())['phase'],'aborted')
+        self.admit(restored)
+        self.assertEqual(self.c.read(USER)['releaseTrust']['highestSequence'],2)
+        self.assertEqual(self.c.read(USER)['billingPreparedUpdate']['outcome'],'rolled_back')
+
+    def test_uncertain_or_active_tunnel_is_never_stopped_or_rolled_back(self):
+        self.wake();_,selected=self.advance();self.a.lost=True
+        with self.assertRaises(TimeoutError):self.activate_selected(selected)
+        self.assertTrue(all(self.a.services.values()))
+        self.assertEqual(self.update.activation_failure(USER),({'action':'wait'},None))
+        self.assertEqual(self.stops,[]);self.assertTrue(self.a.permit.exists())
+        self.assertNotIn('recover',self.commands)
+        self.assertEqual(self.activate_selected(selected),{'action':'ready'})
+        self.assertTrue(self.update.finish(USER))
+        self.assertEqual(self.c.read(USER)['billingPreparedUpdate']['outcome'],'complete')
+
+    def test_failed_editor_stop_never_authorizes_software_rollback(self):
+        self.wake();_,selected=self.advance();self.fail_editor_health=True
+        with self.assertRaises(ReleaseError):self.activate_selected(selected)
+        self.fail_editor_stop=True
+        self.assertEqual(self.update.activation_failure(USER),({'action':'wait'},None))
+        self.assertEqual(json.loads((self.a.runtime/'state.json').read_bytes())['phase'],'aborting')
+        self.assertNotIn('recover',self.commands);self.assertTrue(self.a.services['editorlm-editor'])
+        self.fail_editor_stop=False
+        decision,restored=self.update.activation_failure(USER)
+        self.assertEqual(decision,{'action':'activate'});self.admit(restored)
+
+    def test_lost_abort_reply_reuses_exact_abort_authority_before_restoration(self):
+        self.wake();_,selected=self.advance();self.fail_editor_health=True
+        with self.assertRaises(ReleaseError):self.activate_selected(selected)
+        self.lose_abort=True
+        self.assertEqual(self.update.activation_failure(USER),({'action':'wait'},None))
+        self.assertEqual(json.loads((self.a.runtime/'state.json').read_bytes())['phase'],'aborted')
+        self.assertNotIn('recover',self.commands)
+        _,restored=self.update.activation_failure(USER);self.admit(restored)
+
+
+    def test_admitting_phase_is_uncertain_even_when_agent_currently_looks_inactive(self):
+        self.wake();_,selected=self.advance();start=self.a.start
+        def uncertain(name):
+            if name=='editorlm-agent':raise TimeoutError('unknown tunnel startup')
+            return start(name)
+        with patch.object(self.a,'start',side_effect=uncertain),self.assertRaises(TimeoutError):self.activate_selected(selected)
+        self.assertEqual(json.loads((self.a.runtime/'state.json').read_bytes())['phase'],'admitting')
+        self.assertFalse(self.a.services['editorlm-agent'])
+        self.assertEqual(self.update.activation_failure(USER),({'action':'wait'},None))
+        self.assertEqual(self.stops,[]);self.assertTrue(self.a.permit.exists())
+        self.assertEqual(self.activate_selected(selected),{'action':'ready'});self.assertTrue(self.update.finish(USER))
+
+    def test_changed_abort_journal_cannot_authorize_completed_software_restoration(self):
+        self.wake();_,selected=self.advance();self.fail_editor_health=True
+        with self.assertRaises(ReleaseError):self.activate_selected(selected)
+        self.tamper_aborted_journal=True
+        with self.assertRaisesRegex(ReleaseError,'activation_abort_unverified'):self.update.activation_failure(USER)
+        self.assertEqual(json.loads((self.f.state/'generations/1/transaction.json').read_bytes())['phase'],'complete')
+        self.assertNotIn('billingRecovery',self.c.read(USER))
+        self.assertFalse(any(self.a.services.values()));self.assertFalse(self.a.permit.exists())
+
+    def test_normal_entry_recovers_failed_new_editor_before_returning_ready(self):
+        from workspace_billing_entry import BillingEntry
+        self.wake();self.fail_editor_health=True
+        record=self.c.read(USER);record.update(computeReserved=True,bootstrapped=False)
+        self.c._write_record(record);self.c.active_limit=1;self.c.verify.identity=Mock(return_value=(USER,EMAIL))
+        entry=BillingEntry(self.c,self.s.provisioner,self.releases)
+        new_work=self.f.home/'created-after-install-before-failure.txt';new_work.write_bytes(b'new personal bytes')
+        with patch.object(self.s.provisioner,'launch',return_value=SimpleNamespace(decision={'action':'verify-software'},agent_token=AGENT)):
+            self.assertEqual(entry.advance(USER,EMAIL,'fixture-owner-token'),{'action':'ready'})
+        self.assertEqual(self.c.read(USER)['billingPreparedUpdate']['outcome'],'rolled_back')
+        self.assertEqual(self.c.read(USER)['releaseTrust']['highestSequence'],2)
+        self.assertEqual(new_work.read_bytes(),b'new personal bytes');self.assertTrue(all(self.a.services.values()))
 
 
 

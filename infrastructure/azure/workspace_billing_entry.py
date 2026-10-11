@@ -219,7 +219,14 @@ class BillingEntry:
                     decision = self.p.install_software(user, email, agent, release['configuration'],
                         release['manifest'], release['keyring'], delivery)
             else:
-                decision = self.p.activate(user, email, agent, release['configuration'], release['manifest'], release['keyring'])
+                try:
+                    decision = self.p.activate(user, email, agent, release['configuration'], release['manifest'], release['keyring'])
+                except Exception:
+                    recovery = self.prepared_updates.activation_failure(user) if self.prepared_updates is not None else None
+                    if recovery is None:raise
+                    decision, selected = recovery
+                    if selected is not None:release = selected
+                    continue
                 if decision.get('action') == 'ready' and self.prepared_updates is not None:
                     self.prepared_updates.finish(user)
         return decision

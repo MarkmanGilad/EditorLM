@@ -62,7 +62,7 @@ class BillingPreparedUpdate:
         with self.c.lock:
             record=self.releases._record(user)
             journal=record.get('billingPreparedUpdate')
-            active=isinstance(journal,dict) and journal.get('phase') in ('installing','recovering','installed','recovered')
+            active=isinstance(journal,dict) and journal.get('phase') in ('installing','recovering','installed','aborting','recovered')
             allowed=user in self.c.configuration.get('updateTestUsers',[]) and user in self.c.configuration.get('updateActivationTestUsers',[])
             if not allowed:return ({'action':'wait'},None) if active else None
         decision=self.p.power.tick(user)
@@ -120,6 +120,7 @@ class BillingPreparedUpdate:
         with self.c.lock:
             record=self.releases._record(user);journal=deepcopy(record['billingPreparedUpdate'])
         selected,previous,proof=self._authority(record,journal)
+        if journal['phase']=='aborting':return {'action':'activate'},selected
         if journal['phase']=='recovering':return self._recover(user,selected,previous,proof,journal)
         if journal['phase']=='recovered':return {'action':'activate'},self.releases.select(user)
         if journal['phase']=='installed':return {'action':'activate'},selected
@@ -145,6 +146,46 @@ class BillingPreparedUpdate:
             self.c._write_record(current)
         return {'action':'activate'},selected
 
+    def activation_failure(self,user):
+        """An uncertain/admitted tunnel is never stopped by an update retry."""
+        from workspace_billing_activation import activation_script
+        with self.c.lock:
+            record=self.releases._record(user);journal=record.get('billingPreparedUpdate') or {}
+            operation=record.get('operation') or {}
+            if journal.get('phase') not in ('installed','aborting') or operation.get('kind')!='billing-activation':return None
+        selected,previous,proof=self._authority(record,journal)
+        require(operation.get('trust')==selected['trust'] and operation.get('releaseId')==selected['checked']['releaseId']
+                and operation.get('binding')==journal['binding'],'update_activation_changed')
+        with self.c.lock:
+            current=self._same(record)
+            if journal['phase']!='aborting':
+                journal=dict(journal,phase='aborting',abortNonce=secrets.token_hex(32),
+                             failedSoftware=deepcopy(current['billingSoftware']))
+                current['billingPreparedUpdate']=journal;self.c._write_record(current);record=deepcopy(current)
+        expected=expectations(selected['checked'],selected['trust'],record,journal['abortNonce'])
+        grant={k:operation[k] for k in ('binding','cycleId','expiresAt','funding')};grant['activationId']=operation['id']
+        script=activation_script(expected,grant,abort_recovery=proof)
+        try:
+            evidence=response(self.c.azure.command(record['billingCompute']['vmName'],script),'abort')
+            boot=identifier(evidence.get('bootId'))
+            checked={k:expected[k] for k in ('nonce','generation','vmId','releaseId')}
+            checked.update(manifestSha256=selected['trust']['manifestSha256'],activationId=operation['id'],
+                cycleId=operation['cycleId'],bootId=boot,activationState='aborted-before-admission')
+            require(type(evidence.get('generation')) is int and evidence==checked,'update_guest_receipt_invalid')
+        except Exception:
+            # The next ordinary activation retry may prove an already-open
+            # tunnel healthy. Never infer that a timeout permits rollback.
+            return {'action':'wait'},None
+        with self.c.lock:
+            current=self._same(record)
+            journal=dict(journal,phase='recovering',activationAbort=evidence)
+            current['billingPreparedUpdate']=journal
+            current['operation']={'kind':'billing-software','id':journal['id'],'binding':journal['binding'],
+                'trust':selected['trust'],'releaseId':selected['checked']['releaseId'],'nonce':secrets.token_hex(32),'prepared':True}
+            current.update(bootstrapped=False,status='pending');current.pop('billingAdmission',None)
+            self.c._write_record(current)
+        return self._recover(user,selected,previous,proof,journal)
+
     def _recover(self,user,selected,previous,proof,journal):
         decision=self.p.power.tick(user)
         if decision.get('allow_new_work') is not True:return decision,None
@@ -153,13 +194,14 @@ class BillingPreparedUpdate:
             require(record.get('billingPreparedUpdate')==journal
                     and (record.get('operation') or {}).get('kind')=='billing-software'
                     and record.get('releaseTrust')==selected['trust']
-                    and record.get('billingSoftware')==journal['previousSoftware'],'update_recovery_pending')
+                    and record.get('billingSoftware')==journal.get('failedSoftware',journal['previousSoftware']),'update_recovery_pending')
             current=self._same(record)
             if journal['phase']!='recovering':
                 journal=dict(journal,phase='recovering')
                 current['billingPreparedUpdate']=journal;self.c._write_record(current)
                 record=deepcopy(current)
         expected=expectations(previous['checked'],previous['trust'],record,secrets.token_hex(32));expected['recovery']=proof
+        if 'activationAbort' in journal:expected['activationAbort']=journal['activationAbort']
         script=installation_script(expected,previous['configuration'],None,action='recover')
         evidence=response(self.c.azure.command(record['billingCompute']['vmName'],script),'recover')
         checked={k:expected[k] for k in ('nonce','generation','vmId','releaseId')}
@@ -170,6 +212,7 @@ class BillingPreparedUpdate:
                 and evidence==checked,'update_guest_receipt_invalid')
         with self.c.lock:
             current=self._same(record)
+            current['billingSoftware']=deepcopy(journal['previousSoftware'])
             current['billingRecovery']={'schemaVersion':1,'updateId':journal['id'],'binding':deepcopy(journal['binding']),
                 'previousRelease':deepcopy(journal['previousRelease']),'proof':proof,'evidence':evidence,
                 'verifiedAtUs':self.p.power.meter.clock()}
@@ -183,7 +226,7 @@ class BillingPreparedUpdate:
         """Only independently admitted services complete the maintenance lease."""
         with self.c.lock:
             record=self.releases._record(user);journal=record.get('billingPreparedUpdate') or {}
-            if journal.get('phase') not in ('installed','recovered'):return False
+            if journal.get('phase') not in ('installed','aborting','recovered'):return False
             activation=record.get('billingActivation') or {};maintenance=record.get('billingMaintenance')
             require(activation.get('trust')==installed_trust(record) and activation.get('binding')==journal['binding']
                     and (activation.get('evidence') or {}).get('bootId')!=journal['previousBootId']

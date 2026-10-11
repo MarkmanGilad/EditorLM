@@ -127,6 +127,16 @@ class GenerationTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError, 'concurrent_metadata_change'): self.recover(health=health)
         health.assert_not_called(); self.assertEqual(self.f.user_registry.read_bytes(), b'[]')
 
+    def test_completed_install_recovery_requires_positive_scoped_authority_without_state_mutation(self):
+        self.install(1);health=Mock(return_value=True)
+        paths=[self.f.state/'watermark.json',self.f.state/'generations/1/transaction.json',self.f.state/'generations/1/release-state.json']
+        before={p:p.read_bytes() for p in paths}
+        for authority in (False,lambda journal,watermark:False,lambda journal,watermark:None):
+            with self.subTest(authority=authority),self.assertRaisesRegex(ReleaseError,'recovery_completed_not_authorized'):
+                self.recover(health=health,completed_authority=authority)
+            for path,data in before.items():self.assertEqual(path.read_bytes(),data)
+        health.assert_not_called()
+
     def test_recovery_health_cannot_silently_change_protected_settings(self):
         self.crash_activation()
         def changed():

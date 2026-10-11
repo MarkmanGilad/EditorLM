@@ -114,7 +114,14 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
             require(clock() < grant['expiresAt'] <= clock() + 91, 'activation_grant_expired')
             require(closed() is False, 'activation_admission_unknown')
             if previous is not None and previous.get('claim', {}).get('bootId') == boot_id:
-                require(previous.get('claim') == claim, 'activation_operation_changed')
+                if previous.get('phase') == 'aborted':
+                    proof = expected.get('recovery')
+                    require(isinstance(proof, dict) and proof == previous.get('recoveryProof')
+                            and proof.get('failed') == {'releaseId': previous['claim']['releaseId'], 'trust': previous['claim']['trust']}
+                            and proof.get('restored') == {'releaseId': expected['releaseId'], 'trust': expected['trust']}
+                            and previous['claim']['binding'] == binding, 'activation_recovery_changed')
+                else:
+                    require(previous.get('claim') == claim, 'activation_operation_changed')
             # Inspect actual signed bytes before granting the first connection.
             inspect_installation(expected, root=root, home=home, state=state, recovery=expected.get('recovery'))
             save_json(journal, {'claim': claim, 'phase': 'prepared'})
@@ -162,6 +169,78 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
         save_json(journal, {'claim': claim, 'phase': 'active'})
         return dict(result, activationState='active', activationId=grant['activationId'],
                     cycleId=grant['cycleId'], bootId=boot_id,funding=funding_receipt)
+
+
+def service_state(name):
+    require(name in ('editorlm-editor','editorlm-agent'), 'activation_service_invalid')
+    result = subprocess.run(['systemctl','show','-p','ActiveState','--value',name],
+                            capture_output=True,text=True,timeout=15)
+    require(result.returncode == 0 and result.stdout.strip() in ('active','inactive','failed'), 'activation_service_unknown')
+    return result.stdout.strip()
+
+
+def stop_unadmitted_editor(name):
+    require(name == 'editorlm-editor', 'activation_service_invalid')
+    result = subprocess.run(['systemctl','stop',name],capture_output=True,timeout=30)
+    require(result.returncode == 0, 'activation_stop_pending')
+
+
+def abort_before_admission(expected, grant, recovery, *, runtime, permit, identity, configuration,
+                           boot, state, stop, closed):
+    """Abort only a proven pre-tunnel activation under the existing OS lock."""
+    require(isinstance(recovery,dict) and recovery.get('failed') ==
+            {'releaseId':expected['releaseId'],'trust':expected['trust']}, 'activation_recovery_changed')
+    runtime,permit=plain(Path(runtime)),plain(Path(permit))
+    with locked(runtime):
+        identity(expected);configuration(grant['binding'])
+        boot_id=boot();journal=plain(runtime/'state.json')
+        previous=json.loads(journal.read_bytes())
+        claim={'activationId':grant['activationId'],'binding':grant['binding'],'cycleId':grant['cycleId'],
+               'bootId':boot_id,'trust':expected['trust'],'releaseId':expected['releaseId']}
+        require(previous.get('claim')==claim and previous.get('phase') in ('prepared','editor','aborting','aborted'),
+                'activation_may_be_admitted')
+        if previous['phase'] in ('aborting','aborted'):
+            require(previous.get('recoveryProof')==recovery,'activation_recovery_changed')
+        require(state('editorlm-agent')=='inactive','activation_may_be_admitted')
+        require(not permit.exists() or json.loads(permit.read_bytes())==claim,'activation_operation_changed')
+        save_json(journal,{'claim':claim,'phase':'aborting','recoveryProof':recovery})
+        if permit.exists():
+            permit.unlink()
+            if os.name != 'nt':
+                fd=os.open(permit.parent,os.O_RDONLY|os.O_DIRECTORY)
+                try:os.fsync(fd)
+                finally:os.close(fd)
+        stop('editorlm-editor')
+        require(state('editorlm-editor')=='inactive' and state('editorlm-agent')=='inactive'
+                and closed() is False,'activation_stop_pending')
+        identity(expected);configuration(grant['binding'])
+        require(boot()==boot_id,'activation_boot_changed')
+        receipt={k:expected[k] for k in ('nonce','generation','vmId','releaseId')}
+        receipt.update(manifestSha256=expected['trust']['manifestSha256'],activationId=grant['activationId'],
+                       cycleId=grant['cycleId'],bootId=boot_id,activationState='aborted-before-admission')
+        save_json(journal,{'claim':claim,'phase':'aborted','recoveryProof':recovery,'abortReceipt':receipt})
+        return receipt
+
+
+def aborted_recovery_authority(expected, *, runtime, identity, closed):
+    """Caller holds the activation lock through software restoration."""
+    identity(expected);require(closed() is False,'activation_stop_pending')
+    journal=json.loads(plain(Path(runtime)/'state.json').read_bytes())
+    proof=expected['recovery'];claim=journal.get('claim') or {};binding=claim.get('binding') or {}
+    require(journal.get('phase')=='aborted' and journal.get('abortReceipt')==expected['activationAbort']
+            and journal.get('recoveryProof')==proof
+            and proof['failed']=={'releaseId':claim.get('releaseId'),'trust':claim.get('trust')}
+            and proof['restored']=={'releaseId':expected['releaseId'],'trust':expected['trust']}
+            and binding.get('generation')==expected['generation']
+            and all(binding.get(k)==expected['diskBinding'].get(k) for k in ('userId','workspaceId')),
+            'activation_abort_unverified')
+    return proof['failed']
+
+
+def abort_guest(payload):
+    return abort_before_admission(payload['expected'],payload['grant'],payload['recoveryProof'],
+        runtime=ACTIVATION_ROOT,permit=PERMIT,identity=inspect_identity,configuration=check_configuration,
+        boot=boot_identity,state=service_state,stop=stop_unadmitted_editor,closed=closed_admission)
 
 
 def activate_guest(payload):

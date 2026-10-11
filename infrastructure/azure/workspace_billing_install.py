@@ -147,7 +147,7 @@ def preflight_prepared_release(pointer, configuration, expected, previous, previ
                     previousManifestSha256=previous['trust']['manifestSha256'], activationState='prepared')
 
 
-def recover_stopped_release(expected, *, root, home, state, runtime, activity, identity, health):
+def recover_stopped_release(expected, *, root, home, state, runtime, activity, identity, health, completed_authority=None):
     """Restore managed software and freshly inspect it; never admit an editor."""
     root, home, state, runtime = (plain(Path(p)).resolve() for p in (root, home, state, runtime))
     require(not runtime.is_relative_to(root) and not runtime.is_relative_to(home)
@@ -163,9 +163,10 @@ def recover_stopped_release(expected, *, root, home, state, runtime, activity, i
         transaction = plain(state / 'generations' / str(expected['generation']) / 'transaction.json')
         journal = json.loads(transaction.read_bytes())
         require(journal.get('releaseId') == proof['failed']['releaseId']
-                and journal.get('phase') in ('applying','needs_recovery','rolled_back'), 'recovery_transaction_mismatch')
+                and (journal.get('phase') in ('applying','needs_recovery','rolled_back')
+                     or journal.get('phase')=='complete' and callable(completed_authority)), 'recovery_transaction_mismatch')
         recover_generation(generation=expected['generation'], state_dir=state, root=root, home=home,
-                           activity=activity, health=lambda: health(None))
+                           activity=activity, health=lambda: health(None), completed_authority=completed_authority)
         idle(activity); identity(expected)
         counts = inspect_installation(expected, root=root, home=home, state=state, recovery=proof)
         require(json.loads(watermark.read_bytes()) == floor, 'recovery_trust_mismatch')
@@ -183,9 +184,18 @@ def preflight_guest(payload):
 
 
 def recover_guest(payload):
-    return recover_stopped_release(payload['expected'], root='/opt/editorlm', home='/srv/editorlm/user',
-        state='/srv/editorlm/.editorlm-system/releases', runtime='/root/.editorlm-billing-release',
-        activity=closed_admission, identity=inspect_identity, health=isolated_health)
+    expected=payload['expected']
+    paths=dict(root='/opt/editorlm',home='/srv/editorlm/user',state='/srv/editorlm/.editorlm-system/releases',
+        runtime='/root/.editorlm-billing-release',activity=closed_admission,identity=inspect_identity,health=isolated_health)
+    if 'activationAbort' not in expected:return recover_stopped_release(expected,**paths)
+    from workspace_billing_activation_guest import aborted_recovery_authority
+    from workspace_billing_funding import ACTIVATION_ROOT
+    with locked(ACTIVATION_ROOT):
+        authority=aborted_recovery_authority(expected,runtime=ACTIVATION_ROOT,identity=inspect_identity,closed=closed_admission)
+        def authorize(journal,watermark):
+            return (authority['releaseId']==journal.get('releaseId')
+                and all(watermark.get(k)==v for k,v in authority['trust'].items()))
+        return recover_stopped_release(expected,**paths,completed_authority=authorize)
 
 
 def isolated_health(_manifest):

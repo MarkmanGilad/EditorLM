@@ -27,7 +27,7 @@ def restored_metadata(root, home, journal):
             require(snapshot_link(path, root) == target, 'recovery_pointer_changed')
 
 
-def recover_generation(*, generation, state_dir, root, home, activity, health):
+def recover_generation(*, generation, state_dir, root, home, activity, health, completed_authority=None):
     """Recover only this VM generation; service health is a separate durable gate.
 
     Trusted operator API, not a guest success endpoint. The caller must keep
@@ -56,8 +56,14 @@ def recover_generation(*, generation, state_dir, root, home, activity, health):
             journal = json.loads(journal_path.read_bytes())
             require(journal.get('root') == str(root) and journal.get('home') == str(home),
                     'recovery_scope_mismatch')
-            if journal.get('phase') == 'complete':
-                return {'recovered': False, 'healthVerified': False}
+            completed_failure = journal.get('phase') == 'complete'
+            if completed_failure:
+                if completed_authority is None:return {'recovered': False, 'healthVerified': False}
+                require(callable(completed_authority) and completed_authority(journal,watermark) is True,
+                        'recovery_completed_not_authorized')
+                # Only the trusted pre-admission abort coordinator can provide
+                # this authority. Keep it durable before restoring any pointers.
+                journal['phase']='needs_recovery'
             require(journal.get('phase') in {'applying', 'needs_recovery', 'rolled_back'},
                     'recovery_state_invalid')
             state_path = plain(current / 'release-state.json')
@@ -65,6 +71,8 @@ def recover_generation(*, generation, state_dir, root, home, activity, health):
             require(all(state.get(k) == watermark.get(k) and state.get(k) is not None for k in
                         ('manifestSha256', 'highestSequence', 'keyringVersion', 'keyringSha256')),
                     'recovery_trust_mismatch')
+            require('releaseId' not in state or state['releaseId']==journal['releaseId'], 'recovery_trust_mismatch')
+            if completed_failure:save_json(journal_path,journal)
             recovery_path = plain(current / 'recovery-health.json')
             evidence = {'generation': generation, 'releaseId': journal['releaseId'],
                         'manifestSha256': watermark['manifestSha256'], 'phase': 'pending'}
@@ -91,7 +99,10 @@ def recover_generation(*, generation, state_dir, root, home, activity, health):
             require(all(state.get(k) == watermark.get(k) for k in
                         ('manifestSha256', 'highestSequence', 'keyringVersion', 'keyringSha256')),
                     'recovery_trust_mismatch')
-            if state.get('phase') != 'rolled_back':
+            if state.get('phase') != 'rolled_back' or 'releaseId' in state:
+                # A completed install carried its releaseId. Once restored it
+                # is no longer the installed identity; retain only its floor.
+                state.pop('releaseId',None)
                 state['phase'] = 'rolled_back'
                 save_json(state_path, state)
             evidence['phase'] = 'verified'

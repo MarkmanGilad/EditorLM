@@ -75,6 +75,11 @@ def installation_script(expected, configuration, delivery, *, prepared=False, ac
     names = ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_release_download.py',
              'cloud_release_installer.py', 'cloud_release_generation.py', 'cloud_release_inspection.py',
              'workspace_billing_install.py', 'install-cloud-codex-update.py']
+    if action == 'recover' and 'activationAbort' in expected:
+        names += ['workspace_billing_activation_guest.py','workspace_billing_funding.py','workspace_billing_storage.py',
+                  'workspace_disk_usage.py','workspace_filesystem_growth.py','workspace_trial_history.py',
+                  'workspace_trial_history_guest.py','workspace_trial_history_service.py','workspace_trial_history_lifecycle.py',
+                  'workspace_rebuild.py','workspace_target.py']
     hashes = {name: hashlib.sha256((folder / name).read_text(encoding='utf-8').encode()).hexdigest() for name in names}
     hashes['profile.py'] = hashlib.sha256((folder / 'workspace-profile.py').read_text(encoding='utf-8').encode()).hexdigest()
     payload = {'configuration': {key: configuration[key] for key in ('trustAnchor', 'base')},
