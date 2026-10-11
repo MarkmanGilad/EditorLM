@@ -43,6 +43,10 @@ jobs:
         run: python -m pip install -r gateway/account-service/requirements.txt -r gateway/skill-service/requirements.txt requests==2.34.2
       - run: npm ci
       - run: npm run compile
+      - name: Current workspace bootstrap and OCR retirement
+        run: python -m unittest discover -s test -p 'workspace_overlay_test.py'
+      - name: Documents-only project setup
+        run: node --test out/test/setupFolder.test.js out/test/setupFolderTree.test.js out/test/capabilitySetupInteraction.test.js
       - name: Account service contracts and HTTP failures
         run: python -m unittest discover -s gateway/account-service -p 'test_*.py'
       - name: Managed service authorization and content-free usage records
