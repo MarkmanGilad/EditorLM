@@ -49,6 +49,11 @@ jobs:
         run: python -m unittest discover -s gateway/skill-service -p 'test_*.py'
       - name: Workspace controller contracts and native file protections
         run: python -m unittest discover -s infrastructure/azure -p 'test_workspace*.py'
+      - name: Signed release preparation and native timer contracts
+        shell: bash
+        run: |
+          sudo env "PATH=$PATH" "$(command -v python)" -m unittest discover -s infrastructure/azure -p 'test_cloud*.py'
+          systemd-analyze verify infrastructure/azure/updates/editorlm-release-prepare.service infrastructure/azure/updates/editorlm-release-prepare.timer
       - name: Payment job packaging and native systemd syntax
         run: python -m unittest discover -s infrastructure/azure -p 'test_payment_jobs*.py'
       - name: Account site source archive and packaged public routes

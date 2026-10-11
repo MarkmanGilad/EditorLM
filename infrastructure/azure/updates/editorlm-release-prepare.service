@@ -1,0 +1,35 @@
+[Unit]
+Description=Prepare approved EditorLM software updates in the background
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/editorlm/release-maintenance.json
+ConditionPathIsDirectory=/opt/editorlm/.release-cache
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/editorlm/provision
+ExecStart=/usr/bin/python3 -B /opt/editorlm/provision/cloud_release_scheduler.py
+StateDirectory=editorlm-release-maintenance
+StateDirectoryMode=0700
+UMask=0077
+Nice=15
+CPUQuota=25%
+IOWeight=10
+IOSchedulingClass=idle
+MemoryHigh=1G
+MemoryMax=2G
+TimeoutStartSec=20min
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/editorlm-release-maintenance /opt/editorlm/.release-cache
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=yes

@@ -1,0 +1,13 @@
+[Unit]
+Description=Check the EditorLM background update schedule while this VM is running
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=1min
+AccuracySec=15s
+Persistent=false
+WakeSystem=false
+Unit=editorlm-release-prepare.service
+
+[Install]
+WantedBy=timers.target
