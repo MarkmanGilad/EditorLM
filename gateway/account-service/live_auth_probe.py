@@ -15,6 +15,32 @@ from flow_store import FlowStore
 from secret_records import RecordCipher, record_id
 
 
+def cloud_approval_probe(store):
+    """Exercise actual encrypted writes under the existing PostgreSQL constraints."""
+    from uuid import uuid4
+    from cloud_access import CloudConfiguration
+    from cloud_onboarding import approve, has_approval, APPROVAL_EXPIRY
+    from browser_sessions import BrowserContext, BrowserSessions
+    context = BrowserContext(str(uuid4()), "synthetic-access", "c" * 43, "en", "synthetic@example.invalid")
+    config = CloudConfiguration("https://cloud.example.invalid", str(uuid4()), frozenset())
+    sessions = BrowserSessions(store, None)
+    key = record_id("cloud-onboarding:" + context.user_id)
+    try:
+        assert not has_approval(sessions, context, config)
+        approve(sessions, context, config, context.csrf, "yes", "yes")
+        reloaded = BrowserSessions(FlowStore(store.dsn, store.cipher), None)
+        assert has_approval(reloaded, context, config)
+        with store.transaction() as tx:
+            row = tx.connection.execute("select account_id,extract(epoch from expires_at) from editorlm_web.records where purpose=%s and id=%s", ("website_trial", key)).fetchone()
+            assert str(row[0]) == context.user_id and float(row[1]) == APPROVAL_EXPIRY
+        approve(reloaded, context, config, context.csrf, "yes", "yes")
+        changed = CloudConfiguration(config.origin, str(uuid4()), frozenset())
+        assert not has_approval(reloaded, context, changed)
+    finally:
+        with store.transaction() as tx:
+            tx.delete("website_trial", key)
+
+
 def smoke_identity_probe(config):
     """Pin product requests as usual, remapping ONLY this test's two local servers."""
     import httpx
@@ -64,6 +90,12 @@ def main():
         store = FlowStore(config["dsn"], RecordCipher("test", {"test": secrets.token_bytes(32)}))
         store.verify_authority()
         print("Restricted database authority verified.")
+        return
+    if config.get("cloud_approval_only"):
+        store = FlowStore(config["dsn"], RecordCipher("test", {"test": secrets.token_bytes(32)}))
+        store.verify_authority()
+        cloud_approval_probe(store)
+        print("Cloud approval persisted and reloaded under the existing restricted PostgreSQL role.")
         return
     provider = AuthProvider(config["auth_url"], "sb_publishable_synthetic", config["web_origin"],
                             config["client_id"], config["client_secret"], local_test=True)

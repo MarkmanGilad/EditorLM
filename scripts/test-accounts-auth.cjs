@@ -197,6 +197,20 @@ async function main() {
     await assert.rejects(sql(statement), /account_setup_login_already_exists_no_change/);
     assert.equal(await sql(`select rolpassword='${payload.databaseVerifier}' from pg_authid where rolname='${webRole}'`), 't');
   });
+  await check('cloud approval survives actual store constraints, reload and repeated approval under the restricted role', async () => {
+    await new Promise((accept, reject) => {
+      const proc = spawn(python, ['live_auth_probe.py'], { cwd: join(root, 'gateway/account-service'),
+        windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      let error = '';
+      const timer = setTimeout(() => proc.kill(), 15000);
+      proc.stdout.resume(); proc.stderr.on('data', data => error += data);
+      proc.stdin.on('error', () => {});
+      proc.once('error', err => { clearTimeout(timer); reject(err); });
+      proc.once('close', code => { clearTimeout(timer); code === 0 ? accept() : reject(new Error(error || 'Cloud approval probe failed')); });
+      proc.stdin.end(JSON.stringify({ cloud_approval_only: true,
+        dsn: `postgres://127.0.0.1:${pgPort}/${database}?user=${webRole}` }));
+    });
+  });
   await check('account-service startup rejects direct Auth reads, business privileges and latent role escalation', async () => {
     const probe = () => new Promise((accept, reject) => {
       const proc = spawn(python, ['live_auth_probe.py'], { cwd: join(root, 'gateway/account-service'),
@@ -227,7 +241,7 @@ async function main() {
       await sql(grant);
       try { assert.equal(await probe(), 1, 'over-privileged or ineffective database role must fail startup'); }
       finally { await sql(undo); }
-      assert.equal(await probe(), 0, 'restoring exact web-store authority permits startup');
+      assert.equal(await probe(), 0, 'restoring exact web-store authority permits startup after ' + undo);
     }
   });
   await check('reviewed first activation opens signup without an existing administrator', async () => {

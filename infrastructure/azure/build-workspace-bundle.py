@@ -182,6 +182,7 @@ def build(repo, tested_assets, output, *, credit_browser=False):
             content(archive, 'provision/cloud-claude-funding.cjs', (repo/'infrastructure/azure/cloud-claude-funding.cjs').read_bytes())
             content(archive, 'provision/cloud-codex-activity.cjs', (repo/'infrastructure/azure/cloud-codex-activity.cjs').read_bytes())
             content(archive, 'provision/cloud-funding-admission.cjs', (repo/'src/gateway/cloudFundingReader.js').read_bytes())
+        content(archive, 'provision/cloud-source-spinner.cjs', (repo/'infrastructure/azure/cloud-source-spinner.cjs').read_bytes())
         content(archive, 'provision/cloud-documents-trust.cjs', (repo/'infrastructure/azure/cloud-documents-trust.cjs').read_bytes())
         content(archive, 'provision/cloud-codex-login.cjs', (repo/'infrastructure/azure/cloud-codex-login.cjs').read_bytes())
         content(archive, 'provision/cloud-claude-login.cjs', (repo/'infrastructure/azure/cloud-claude-login.cjs').read_bytes())

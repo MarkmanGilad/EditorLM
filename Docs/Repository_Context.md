@@ -664,5 +664,5 @@ Cloud candidate compatibility preparation (2026-10-09): [current trial runbook](
 October 9 trial evidence follow-up: all three frozen archives are cached in the verified test VM only, with independent hash readback and off-machine receipts. Linux isolated actual-bundle mocks passed 27 cases (five fixture skips), native toolbar commands/icons were verified, and accounts/billing 37900402411 plus skill-service 37900402298 passed on f59491ad; deploy was skipped. Active versions remain the old baseline. The runbook explicitly separates cache/test execution from signed activation and records all RTL preparation dependencies in the operator archive.
 ## הליך כניסה מקוצר בענן הקיים
 
-- [מימוש ושחרור שלושת המסכים](Implementation_Plans/Onboarding_Three_Screens_Implementation_HE.md): כניסה, ניסיון והקמת פרויקט; משתמש קיים ממשיך ב־Explorer ומנהל פתיחה ויצירה בפאנל הפרויקטים.
+- [מימוש ושחרור שלושת המסכים](Implementation_Plans/Onboarding_Three_Screens_Implementation_HE.md): נפרס לסביבה הישנה ואומת ב־2026-10-11; בחירת חשבון שמור או אחר, ניסיון והקמת פרויקט, שמירת הספינר והמשך לפרויקט קיים. בדיקת הרשמה מלאה בידי המשתמש עדיין נדרשת.
 - [מסמך העבודה עם צילומי המקור](Future_Plans/Onboarding_Simplification_HE.md) ו[הדמיה בעברית](Future_Plans/Onboarding_Three_Screens_HE.html). תוכניות בתשלום הן הצעה עתידית בלבד.

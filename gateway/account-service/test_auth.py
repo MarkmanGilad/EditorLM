@@ -41,6 +41,8 @@ class MemoryStore:
         return copy.deepcopy(record[1]) if record and (record[0] is None or record[0] > self.clock()) else None
 
     def put(self, purpose, identifier, value, expires_at, *, account_id=None, replace=True):
+        if expires_at is None and purpose != "browser_session":
+            raise ValueError("records_check: non-session records require expiry")
         if not replace and (purpose, identifier) in self.records:
             raise RuntimeError("duplicate_record")
         self.records[purpose, identifier] = (expires_at, copy.deepcopy(value))

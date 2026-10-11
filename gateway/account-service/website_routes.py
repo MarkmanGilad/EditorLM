@@ -221,7 +221,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             return website_error(error.code, status=503 if error.code == "sign_in_unavailable" else 410)
         he = current["locale"] == "he"
         registration = current.get("registration", False)
-        title = "כניסה ל־EditorLM" if he else "Log in to EditorLM"
+        title = "כניסה או הרשמה ל־EditorLM" if he else "Log in or sign up to EditorLM"
         if current["phase"] == "sent" and website.code_entry:
             return code_page(request, current, title)
         if current["phase"] in {"sending", "verifying"}:
@@ -240,33 +240,21 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         if current["phase"] != "form":
             return website_error("sign_in_expired", current["locale"])
         privacy = website.privacy_document()
-        account_host = "Microsoft Azure" if credit_mode else "Render"
-        notice = (
-            "G.O. Markman Holdings LLC תעבד את כתובת הדואר ונתוני האבטחה שלך לצורך כניסה, ניהול חשבון ומניעת שימוש לרעה, "
-            f"בעזרת ספקי השירות המפורטים במדיניות הפרטיות, ובהם Supabase, {account_host}, Resend ו־Cloudflare Turnstile. "
-            "מסירת המידע לבחירתך; בלעדיו לא ניתן להשלים כניסה. לעיון במידע, תיקון ופניות פרטיות: "
-            if he else
-            "G.O. Markman Holdings LLC processes your email and security information for sign-in, account administration "
-            f"and abuse prevention with the providers described in our Privacy Policy, including Supabase, {account_host}, Resend "
-            "and Cloudflare Turnstile. Providing this information is voluntary; without it, sign-in cannot be completed. "
-            "For access, correction and privacy inquiries, contact "
-        )
-        notice = ('<p id="signin-privacy-notice">' + html.escape(notice) +
-            '<a href="mailto:gilad@markman.co.il">gilad@markman.co.il</a>. ' +
-            '<a href="' + html.escape(privacy["url"], quote=True) + '" target="_blank" rel="noopener noreferrer">' +
-            ("מדיניות הפרטיות" if he else "Privacy Policy") + '</a></p>')
+        privacy_footer = ('<footer id="signin-privacy-notice"><p><a href="' +
+            html.escape(privacy["url"], quote=True) + '" target="_blank" rel="noopener noreferrer">' +
+            ("מדיניות הפרטיות" if he else "Privacy Policy") + '</a></p></footer>')
         send_wait = current.get("send_after", 0)
         send_attributes = ' data-email-request data-email-cooldown="' + str(send_wait) + '" data-cooldown-email="' + html.escape(current.get("send_retry_email", ""), quote=True) + '"'
-        form = notice + ('<form method="post" action="/auth/website/send"' + send_attributes + '>' + hidden(current["csrf"]) +
+        form = ('<form method="post" action="/auth/website/send"' + send_attributes + '>' + hidden(current["csrf"]) +
             '<label>' + ("כתובת דואר" if he else "Email address") + '<input type="email" name="email" autocomplete="email" maxlength="254" required value="' + html.escape(current["email"], quote=True) + '"></label>' +
             '<details><summary>' + ("יש לך קוד קבוצה?" if he else "Have a group code?") + '</summary><label>' + ("קוד קבוצה (לא חובה)" if he else "Group code (optional)") + '<input name="group" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AB2JK9" dir="ltr"></label></details>' +
             f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key, quote=True)}" data-size="compact" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
             '<button type="submit">' + (("שליחת קוד כניסה" if he else "Send sign-in code") if website.code_entry else ("שליחת קישור כניסה" if he else "Email a sign-in link")) + '</button></form>' +
             '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>')
 
-        form += '<script src="/assets/email-code.js" defer></script>'
-        return page(title, "הזן את כתובת הדואר שלך. נשלח אליה קוד כניסה."
-                    if he else "Enter your email address. We will send you a sign-in code.", locale=current["locale"], form=form)
+        form += privacy_footer + '<script src="/assets/email-code.js" defer></script>'
+        return page(title, "הזן את כתובת הדואר שלך. נשלח אליה קוד כניסה. אין לך חשבון? לאחר אימות הדוא״ל ניצור עבורך חשבון ללא עלות."
+                    if he else "Enter your email address. We will send you a sign-in code. New here? After verifying your email, we will create an account for you at no cost.", locale=current["locale"], form=form)
 
     @app.post("/auth/website/send")
     async def send(request: Request):
