@@ -14,7 +14,7 @@ from uuid import UUID
 
 import requests
 from cloud_release_contract import ReleaseError, fields, require, verify_release
-from cloud_release_download import download_release
+from cloud_release_download import DownloadPacer, download_release
 from cloud_release_installer import locked, plain, prepare, save_json
 
 ORIGIN = 'https://test-cloud.editorlm.com'
@@ -171,9 +171,10 @@ def prepare_guest(configuration_path, *, runtime, software_root, release_state,
                     and delivery.get('manifestSha256') == attempt['manifestSha256'], 'maintenance_assignment_changed')
             watermark_path = plain(state / 'watermark.json')
             watermark = private_json(watermark_path) if watermark_path.exists() else {}
-            raw, ring, artifacts, _ = download_release(delivery, config, root / 'release-cache',
+            raw, ring, artifacts, _ = download_release(delivery, config, root / '.release-cache',
                 generation=config['generation'], software_root=root, state=watermark,
-                session=blob_session, clock=clock)
+                session=blob_session, clock=clock, pace=DownloadPacer(),
+                renew=lambda: api.call('update-delivery', attempt['ticket'], {}))
             manifest, _ = verify_release(raw, ring, config['trustAnchor'], config['node'],
                                          channel=config['channel'], base=config['base'], state=watermark)
             # Validate complete archive contents and reviewed adapters while the

@@ -2,7 +2,7 @@ import base64,hashlib,json,time,unittest
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 import test_cloud_release as fixtures
-from cloud_release_download import DirectSession,download_release,ORIGIN
+from cloud_release_download import DirectSession,DownloadPacer,download_release,ORIGIN
 from cloud_release_contract import ReleaseError
 
 class DownloadTests(unittest.TestCase):
@@ -93,6 +93,68 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(p.read_bytes(),b'old-invalid-cache')
         self.assertFalse(list(p.parent.glob('*.part')))
 
+    def test_expired_grants_renew_only_the_same_objects_between_artifacts(self):
+        from copy import deepcopy
+        now=[time.time()];self.delivery['expiresAt']=now[0]+300
+        original=self.response
+        seen=[]
+        def response(url,**options):
+            seen.append(url)
+            if '/artifacts/' in url:
+                if now[0]>=self.delivery['expiresAt']:self.assertIn('sig=renewed',url)
+                now[0]+=310  # A slow completed artifact outlives the other URLs.
+            return original(url,**options)
+        self.session.get.side_effect=response
+        def refresh():
+            fresh=deepcopy(self.delivery);fresh['expiresAt']=now[0]+300
+            for entry in [fresh['manifest'],fresh['keyring'],*fresh['artifacts'].values()]:
+                entry['url']=entry['url'].replace('sig=fixture','sig=renewed')
+            return fresh
+        renew=Mock(side_effect=refresh)
+        _,_,paths,_=self.download(clock=lambda:now[0],renew=renew)
+        self.assertEqual(len(paths),2);renew.assert_called_once()
+        self.assertIn('sig=renewed',seen[-1])
+        for component in self.f.manifest['components']:
+            self.assertEqual(hashlib.sha256(paths[component['id']].read_bytes()).hexdigest(),component['artifact']['sha256'])
+
+    def test_renewal_cannot_change_release_metadata_artifacts_or_scope(self):
+        from copy import deepcopy
+        now=time.time();self.delivery['expiresAt']=now+1
+        variants=[]
+        for key,value in (('releaseId','other'),('generation',2),('manifestSha256','a'*64),('expiresAt',now-1)):
+            fresh=deepcopy(self.delivery);fresh[key]=value;variants.append(fresh)
+        fresh=deepcopy(self.delivery);fresh['manifest']['sha256']='a'*64;variants.append(fresh)
+        fresh=deepcopy(self.delivery);fresh['artifacts']['office-viewer']['bytes']+=1;variants.append(fresh)
+        fresh=deepcopy(self.delivery);fresh['artifacts']['office-viewer']['url']=fresh['artifacts']['office-viewer']['url'].replace('sp=r','sp=rw');variants.append(fresh)
+        for fresh in variants:
+            with self.subTest(value=fresh),self.assertRaises(ReleaseError):
+                self.download(clock=lambda:now,renew=lambda:fresh)
+        self.session.get.assert_not_called()
+
+    def test_expiry_without_renewal_preserves_completed_cache_and_stops(self):
+        now=[time.time()];self.delivery['expiresAt']=now[0]+300
+        original=self.response
+        def response(url,**options):
+            result=original(url,**options)
+            if '/artifacts/' in url:now[0]+=310
+            return result
+        self.session.get.side_effect=response
+        with self.assertRaisesRegex(ReleaseError,'release_delivery_expired'):
+            self.download(clock=lambda:now[0])
+        self.assertEqual(self.session.get.call_count,3)
+        self.assertEqual(len(list((self.f.root/'release-cache').glob('*.artifact'))),1)
+        self.assertFalse(list((self.f.root/'release-cache').glob('*.part')))
+
+    def test_interrupted_pacing_cleans_partial_without_replacing_cached_bytes(self):
+        _,_,paths,_=self.download();path=paths['office-viewer'];path.write_bytes(b'preserve until replacement verified')
+        calls=[]
+        def interrupted(size):
+            calls.append(size)
+            if len(calls)==3:raise KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):self.download(pace=interrupted)
+        self.assertEqual(path.read_bytes(),b'preserve until replacement verified')
+        self.assertFalse(list((self.f.root/'release-cache').glob('*.part')))
+
     def test_default_transport_has_no_proxy_redirect_or_optional_package_dependency(self):
         response=Mock(status=302);response.getheader.return_value='identity'
         response.read.side_effect=[b'first',b'last',b'']
@@ -115,5 +177,23 @@ class DownloadTests(unittest.TestCase):
             connection.close.assert_called_once()
             with self.assertRaises(ReleaseError):
                 DirectSession().get('https://example.com/releases/x',timeout=(5,60),allow_redirects=False,stream=True)
+
+class PacerTests(unittest.TestCase):
+    def test_read_budget_includes_short_sleeps_and_idle_time_cannot_create_a_burst(self):
+        now=[0.0];sleeps=[]
+        def sleep(seconds):
+            sleeps.append(seconds);now[0]+=max(seconds/2,0.00001)
+        pace=DownloadPacer(65536,clock=lambda:now[0],sleep=sleep)
+        pace(65536);self.assertGreaterEqual(now[0],1.0)
+        now[0]+=100;before=now[0]
+        pace(32768);self.assertGreaterEqual(now[0]-before,0.5)
+        self.assertGreater(len(sleeps),2)
+        before=now[0];pace(0);self.assertEqual(now[0],before)
+
+    def test_invalid_rate_and_backward_clock_are_refused(self):
+        for value in (True,0,-1,1.5):
+            with self.assertRaises(ReleaseError):DownloadPacer(value)
+        pace=DownloadPacer(clock=Mock(side_effect=[10,9]))
+        with self.assertRaisesRegex(ReleaseError,'release_clock_invalid'):pace(1)
 
 if __name__=='__main__':unittest.main()

@@ -154,6 +154,9 @@ class SignedPreparationScheduleTests(unittest.TestCase):
         for path,data in before.items():self.assertEqual(Path(path).read_bytes(),data)
         for path,data in self.g.f.personal.items():self.assertEqual(Path(path).read_bytes(),data)
         self.assertFalse((self.g.f.state/'watermark.json').exists())
+        created=[p for p in self.g.f.root.rglob('*') if p.is_file() and str(p) not in before]
+        self.assertTrue(created)
+        self.assertTrue(all(p.is_relative_to(self.g.f.root/'.release-cache') for p in created))
 
     def test_lost_prepared_acknowledgement_recovers_same_signed_attempt(self):
         from test_workspace_control import USER

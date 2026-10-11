@@ -1,5 +1,8 @@
 # 11. Verification and History
 
+**2026-10-11 — Bounded background delivery:** signed guest preparation now uses 4 MiB/second application read pacing and authenticated renewal of short-lived access to exactly the same release objects. The guest cache path was corrected to the directory permitted by its hardened service. All 137 cloud tests passed locally, including slow-transfer renewal through the actual broker protocol, substitution refusal, interruption preservation and actual cache-write containment. This remains undeployed; native CI and live service/throughput acceptance are pending. No software activation or old-environment change occurred. See the [isolated execution record](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
+
+
 **2026-10-11 — Isolated credit-controller update preparation:** scoped signed preparation now uses an independent generation-bound maintenance journal and atomic release assignment, preserving financial operations, editor admission and installed-release receipts. Eleven focused adapter tests and 24 runtime tests (one skip) passed after the earlier full 1,022-test workspace run (five skips); the separate HTTP check refuses ordinary account credentials on machine update routes. Activation is explicitly unavailable, enrollment defaults to nobody, and nothing was enabled on a live workspace. The preceding scheduler commit passed [Linux CI 38158085885](https://github.com/MarkmanGilad/EditorLM/actions/runs/38158085885), including 130 cloud tests and native timer syntax. Current `main` `94923f31` is already fully included. Final adapter Linux CI and live update acceptance remain pending. See the [new-environment execution record](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
 

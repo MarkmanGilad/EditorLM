@@ -1,6 +1,7 @@
 """Bounded private release download. Signed metadata is checked before artifact bytes."""
 import hashlib
 import http.client
+import math
 import os
 from pathlib import Path
 import re
@@ -13,6 +14,54 @@ from cloud_release_contract import MAX_MANIFEST_ENVELOPE, fields,require,verify_
 from cloud_release_installer import plain, software_space
 
 ORIGIN='steditorlmtestc05ec920.blob.core.windows.net'
+
+
+class DownloadPacer:
+    """Bound userspace reads without accumulating idle-time burst credit."""
+    def __init__(self, bytes_per_second=4*1024*1024, *, clock=time.monotonic, sleep=time.sleep):
+        require(type(bytes_per_second) is int and bytes_per_second > 0, 'release_rate_invalid')
+        self.rate=bytes_per_second;self.clock=clock;self.sleep=sleep
+
+    def __call__(self, size):
+        require(type(size) is int and size >= 0, 'release_rate_invalid')
+        if not size:return
+        start=self.clock()
+        require(math.isfinite(start), 'release_clock_invalid')
+        deadline=start+size/self.rate
+        while True:
+            now=self.clock()
+            require(math.isfinite(now) and now>=start, 'release_clock_invalid')
+            if now>=deadline:return
+            self.sleep(deadline-now)
+
+
+def delivery_header(value,generation,clock):
+    fields(value,['schemaVersion','releaseId','generation','manifestSha256','expiresAt','manifest','keyring','artifacts'])
+    now=clock()
+    require(value['schemaVersion']==1 and type(value['schemaVersion']) is int
+            and type(generation) is int and generation>0 and value['generation']==generation
+            and type(value['generation']) is int
+            and type(value['expiresAt']) in (int,float) and math.isfinite(value['expiresAt'])
+            and now<value['expiresAt']<=now+301, 'release_delivery_invalid')
+
+
+def renew_delivery(original,renewed,generation,clock):
+    """Renew access to exactly the same assigned immutable objects."""
+    delivery_header(renewed,generation,clock)
+    require(all(renewed[key]==original[key] for key in ('releaseId','manifestSha256')),
+            'release_assignment_mismatch')
+    for kind,prefix in (('manifest','manifests'),('keyring','keyrings')):
+        entry=renewed[kind];fields(entry,['url','sha256'])
+        require(entry['sha256']==original[kind]['sha256'], 'release_assignment_mismatch')
+        checked_url(entry['url'],prefix+'/'+entry['sha256']+'.json')
+    require(isinstance(renewed['artifacts'],dict) and set(renewed['artifacts'])==set(original['artifacts']),
+            'release_assignment_mismatch')
+    for key,entry in renewed['artifacts'].items():
+        fields(entry,['url','sha256','bytes'])
+        require(type(entry['bytes']) is int and all(entry[k]==original['artifacts'][key][k]
+                for k in ('sha256','bytes')), 'release_assignment_mismatch')
+        checked_url(entry['url'],'artifacts/'+entry['sha256'])
+    return renewed
 
 
 class DirectSession:
@@ -51,7 +100,7 @@ def checked_url(value, name):
     return value
 
 
-def fetch_to(url,path,limit,sha,*,session,exact=None):
+def fetch_to(url,path,limit,sha,*,session,exact=None,pace=None):
     """No redirect, secret logging or trusting Content-Length alone."""
     temporary=plain(path.with_name(path.name+'.'+secrets.token_hex(8)+'.part'))
     try:
@@ -63,6 +112,7 @@ def fetch_to(url,path,limit,sha,*,session,exact=None):
             with temporary.open('xb') as stream:
                 for chunk in response.iter_content(65536):
                     size+=len(chunk);require(size<=limit,'release_download_oversize')
+                    if pace is not None:pace(len(chunk))
                     digest.update(chunk);stream.write(chunk)
                 stream.flush();os.fsync(stream.fileno())
             require(digest.hexdigest()==sha and (exact is None or size==exact),'release_download_hash_mismatch')
@@ -74,14 +124,9 @@ def fetch_to(url,path,limit,sha,*,session,exact=None):
 
 
 def download_release(delivery,configuration,folder,*,generation,software_root,state=None,session=None,
-                     clock=time.time,free_space=shutil.disk_usage):
+                     clock=time.time,free_space=shutil.disk_usage,pace=None,renew=None):
     """Configuration and watermark come from root-owned local state, never the delivery."""
-    fields(delivery,['schemaVersion','releaseId','generation','manifestSha256','expiresAt','manifest','keyring','artifacts'])
-    require(delivery['schemaVersion']==1 and type(delivery['schemaVersion']) is int
-            and type(generation) is int and generation>0 and delivery['generation']==generation
-            and type(delivery['generation']) is int
-            and type(delivery['expiresAt']) in (int,float) and clock()<delivery['expiresAt']<=clock()+301,
-            'release_delivery_invalid')
+    delivery_header(delivery,generation,clock)
     root=plain(Path(software_root)).resolve(strict=True)
     folder=plain(Path(folder)).resolve()
     require(root.is_dir() and folder!=root and folder.is_relative_to(root),'release_cache_scope_invalid')
@@ -93,13 +138,20 @@ def download_release(delivery,configuration,folder,*,generation,software_root,st
     own=session is None
     if own:session=DirectSession()
     try:
+        grants=delivery
+        def locator(kind,key=None):
+            nonlocal grants
+            if grants['expiresAt']-clock()<30 and renew is not None:
+                grants=renew_delivery(delivery,renew(),generation,clock)
+            require(clock()<grants['expiresAt'], 'release_delivery_expired')
+            return grants[kind]['url'] if key is None else grants[kind][key]['url']
         metadata={}
         for kind,prefix in [('manifest','manifests'),('keyring','keyrings')]:
             entry=delivery[kind];fields(entry,['url','sha256'])
             sha=entry['sha256'];require(isinstance(sha,str) and re.fullmatch('[a-f0-9]{64}',sha),'release_delivery_invalid')
-            name=prefix+'/'+sha+'.json';url=checked_url(entry['url'],name)
+            name=prefix+'/'+sha+'.json';checked_url(entry['url'],name)
             file=plain(folder/(sha+'.json'))
-            fetch_to(url,file,MAX_MANIFEST_ENVELOPE if kind=='manifest' else 3*1024*1024,sha,session=session)
+            fetch_to(locator(kind),file,MAX_MANIFEST_ENVELOPE if kind=='manifest' else 3*1024*1024,sha,session=session,pace=pace)
             metadata[kind]=file.read_bytes()
         manifest,trust=verify_release(metadata['manifest'],metadata['keyring'],configuration['trustAnchor'],configuration['node'],
             channel=configuration['channel'],base=configuration['base'],state=state)
@@ -112,22 +164,22 @@ def download_release(delivery,configuration,folder,*,generation,software_root,st
             a=c['artifact'];entry=entries[c['id']];fields(entry,['url','sha256','bytes'])
             require(entry['sha256']==a['sha256'] and entry['bytes']==a['bytes'] and type(entry['bytes']) is int,
                     'release_artifacts_invalid')
-            url=checked_url(entry['url'],'artifacts/'+a['sha256'])
+            checked_url(entry['url'],'artifacts/'+a['sha256'])
             path=plain(folder/(a['sha256']+'.artifact'))
             # A persisted cache is reusable only after checking its actual bytes.
             valid=path.is_file() and path.stat().st_size==a['bytes']
             if valid:
                 with path.open('rb') as stream:valid=hashlib.file_digest(stream,'sha256').hexdigest()==a['sha256']
             paths[c['id']]=path
-            if not valid:pending.append((url,path,a))
+            if not valid:pending.append((c['id'],path,a))
         # Existing cache/current/previous software already occupies real disk
         # space. Add only missing archives, and retain space for safe activation.
         remaining=sum(a['bytes'] for _,_,a in pending)
         reserve=software_space(manifest)
         require(free_space(root).free>=remaining+reserve,'disk_space_insufficient')
-        for url,path,a in pending:
+        for component_id,path,a in pending:
             require(free_space(root).free>=remaining+reserve,'disk_space_insufficient')
-            fetch_to(url,path,a['bytes'],a['sha256'],session=session,exact=a['bytes'])
+            fetch_to(locator('artifacts',component_id),path,a['bytes'],a['sha256'],session=session,exact=a['bytes'],pace=pace)
             remaining-=a['bytes']
         return metadata['manifest'],metadata['keyring'],paths,trust
     finally:

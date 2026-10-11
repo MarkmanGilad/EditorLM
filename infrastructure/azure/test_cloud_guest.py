@@ -73,6 +73,24 @@ class GuestPreparationTests(unittest.TestCase):
         options.update(changes)
         return prepare_guest(self.config_path, **options)
 
+    def test_slow_artifact_renews_through_actual_authenticated_broker(self):
+        import time
+        now=[time.time()];self.c.updates.clock=lambda:now[0]
+        original=self.get
+        def slow(url,**options):
+            result=original(url,**options)
+            if '/artifacts/' in url:now[0]+=310
+            return result
+        self.blobs.get.side_effect=slow
+        result=self.run_prepare(clock=lambda:now[0])
+        self.assertEqual(result['status'],'prepared')
+        deliveries=[call for call in self.http.post.call_args_list if call.args[0].endswith('/update-delivery')]
+        self.assertEqual(len(deliveries),2)
+        self.assertEqual(deliveries[0].kwargs['headers'],deliveries[1].kwargs['headers'])
+        self.assertFalse(self.c.read(USER)['operation']['activationStarted'])
+        self.assertFalse(self.c.updates.blocks_editor(self.c.read(USER)))
+        for path,data in self.f.personal.items():self.assertEqual(Path(path).read_bytes(),data)
+
     def test_signed_preparation_preserves_active_software_and_user_state(self):
         before = {str(p): p.read_bytes() for p in self.f.root.rglob('*') if p.is_file()}
         result = self.run_prepare()
@@ -119,7 +137,7 @@ class GuestPreparationTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError, 'release_download_oversize'): self.run_prepare()
         self.assertEqual(self.c.read(USER)['operation']['phase'], 'downloading')
         self.assertFalse((self.f.state / 'watermark.json').exists())
-        self.assertFalse(list((self.f.root / 'release-cache').glob('*.part')))
+        self.assertFalse(list((self.f.root / '.release-cache').glob('*.part')))
 
     def test_redirect_and_oversized_api_response_are_rejected_without_secret_errors(self):
         self.http.post.side_effect = None
