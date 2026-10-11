@@ -191,6 +191,131 @@ class InstallationTests(unittest.TestCase):
         self.personal_unchanged()
 
 
+class PreparedInstallationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):InstallationTests.setUpClass()
+
+    def setUp(self):
+        self.i=InstallationTests();self.addCleanup(self.i.doCleanups);self.i.setUp()
+        self.s=self.i.s;self.f=self.s.f
+        from cloud_release_download import download_release
+        from workspace_billing_software import expectations
+        self.config=dict(self.s.release_configuration,channel='sandbox')
+        _,_,self.paths,self.trust=download_release(self.i.delivery,self.config,self.f.root/'.release-cache',
+            generation=1,software_root=self.f.root,session=self.i.http)
+        self.pointer={'releaseId':self.f.manifest['releaseId'],'highestSequence':self.f.manifest['sequence'],
+            'manifestSha256':self.i.delivery['manifestSha256'],
+            'manifestBlob':'manifests/'+self.i.delivery['manifest']['sha256']+'.json',
+            'keyringBlobSha256':self.i.delivery['keyring']['sha256']}
+        self.expected=expectations(self.f.manifest,self.trust,self.s.store.read(USER),'b'*64)
+        if os.name=='nt':
+            for entry,component in zip(self.expected['components'],self.f.manifest['components']):
+                entry['inventory']=inventory_fingerprint(component['files'],posix=False)
+        self.i.http.reset_mock()
+
+    def install(self):
+        with patch.object(guest,'download_release',side_effect=AssertionError('offline path attempted network')):
+            return install_stopped_release(self.pointer,self.config,self.expected,prepared=True,
+                root=self.f.root,home=self.f.home,state=self.f.state,runtime=self.f.base/'prepared-runtime',
+                activity=self.i.activity,identity=self.i.identity,health=self.i.health,initialize=self.i.initialize)
+
+    def test_prepared_install_uses_only_reverified_local_bytes_after_grant_expiry(self):
+        self.i.delivery['expiresAt']=0
+        result=self.install()
+        self.assertEqual(result['activationState'],'stopped')
+        self.assertEqual(result['releaseId'],self.pointer['releaseId'])
+        self.i.http.get.assert_not_called();self.i.health.assert_called_once()
+        self.i.initialize.assert_not_called();self.i.personal_unchanged()
+        self.assertEqual(json.loads((self.f.state/'watermark.json').read_bytes()),dict(self.trust,generation=1))
+
+    def test_missing_or_tampered_cache_never_starts_installation_or_download(self):
+        files=list(self.paths.values())+[self.f.root/'.release-cache'/(self.i.delivery['manifest']['sha256']+'.json')]
+        before={str(p):p.read_bytes() for p in self.f.root.rglob('*') if p.is_file()}
+        for path in files:
+            data=path.read_bytes()
+            for missing in (False,True):
+                with self.subTest(path=path.name,missing=missing):
+                    if missing:path.unlink()
+                    else:path.write_bytes(bytes([data[0]^1])+data[1:])
+                    with self.assertRaisesRegex(ReleaseError,'release_cache_'):self.install()
+                    path.write_bytes(data)
+                    self.assertFalse((self.f.state/'watermark.json').exists())
+                    self.i.health.assert_not_called();self.i.initialize.assert_not_called()
+        self.i.http.get.assert_not_called();self.i.personal_unchanged()
+        for path,data in before.items():self.assertEqual(Path(path).read_bytes(),data)
+
+    def test_existing_replay_floor_and_controller_assignment_are_both_enforced(self):
+        from cloud_release_installer import save_json
+        for key,value in (('releaseId','different'),('manifestSha256','a'*64),('highestSequence',2)):
+            original=self.pointer[key];self.pointer[key]=value
+            with self.assertRaisesRegex(ReleaseError,'release_assignment_mismatch'):self.install()
+            self.pointer[key]=original
+            self.assertFalse((self.f.state/'watermark.json').exists())
+        watermark=self.f.state/'watermark.json'
+        watermark.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        save_json(watermark,dict(self.trust,highestSequence=2,generation=1))
+        before=watermark.read_bytes()
+        with self.assertRaises(ReleaseError):self.install()
+        self.assertEqual(watermark.read_bytes(),before)
+        self.i.health.assert_not_called();self.i.personal_unchanged()
+
+    def test_activity_or_identity_failure_leaves_prepared_release_unapplied(self):
+        for activity in (True,None):
+            self.i.activity.return_value=activity
+            with self.assertRaisesRegex(ReleaseError,'activity_unknown_or_busy'):self.install()
+        self.i.activity.return_value=False
+        self.i.identity.side_effect=ValueError('physical identity changed')
+        with self.assertRaisesRegex(ValueError,'physical identity changed'):self.install()
+        self.assertFalse((self.f.state/'watermark.json').exists())
+        self.i.http.get.assert_not_called();self.i.health.assert_not_called();self.i.personal_unchanged()
+
+    def test_second_release_updates_existing_core_and_preserves_new_personal_work(self):
+        from cloud_release_installer import archive_files
+        from cloud_release_download import download_release
+        from workspace_billing_software import expectations
+        self.install()
+        old_area,old_folder=directory(self.s.core)
+        old_path=self.f.root/old_area/old_folder/'out/src/gateway/serviceDeployment.js'
+        old_bytes=old_path.read_bytes()
+        personal=self.f.home/'new-work-after-first-release.txt';personal.write_bytes(b'preserve new user work')
+        files={name:data for name,(data,_) in archive_files(self.s.core,self.f.base/'editorlm-core.archive').items()}
+        files['package.json']=b'{"publisher":"editorlm","name":"editorlm","version":"2.6.49"}'
+        files['out/src/gateway/serviceDeployment.js']=b'synthetic updated credit deployment'
+        core=self.f.component('editorlm-core','2.6.49',files,'tar');core['buildId']='credit-fixture-update'
+        manifest=deepcopy(self.f.manifest);manifest.update(sequence=2,releaseId='prepared-second-release')
+        manifest['components']=[core if item['id']=='editorlm-core' else item for item in manifest['components']]
+        raw=self.f.sign(manifest);delivery=self.i.assign(raw,self.f.keyring,manifest)
+        _,_,_,trust=download_release(delivery,self.config,self.f.root/'.release-cache',generation=1,
+            software_root=self.f.root,state=self.trust,session=self.i.http)
+        self.pointer={'releaseId':manifest['releaseId'],'highestSequence':2,'manifestSha256':delivery['manifestSha256'],
+            'manifestBlob':'manifests/'+delivery['manifest']['sha256']+'.json','keyringBlobSha256':delivery['keyring']['sha256']}
+        self.expected=expectations(manifest,trust,self.s.store.read(USER),'c'*64)
+        if os.name=='nt':
+            for entry,component in zip(self.expected['components'],manifest['components']):
+                entry['inventory']=inventory_fingerprint(component['files'],posix=False)
+        self.i.http.reset_mock();self.i.health.return_value=False
+        with self.assertRaisesRegex(ReleaseError,'health_unknown_or_failed'):self.install()
+        self.assertEqual(old_path.read_bytes(),old_bytes)
+        self.assertEqual(personal.read_bytes(),b'preserve new user work')
+        self.i.health.return_value=True
+        self.assertEqual(self.install()['releaseId'],'prepared-second-release')
+        area,folder=directory(core)
+        self.assertEqual((self.f.root/area/folder/'out/src/gateway/serviceDeployment.js').read_bytes(),files['out/src/gateway/serviceDeployment.js'])
+        self.assertEqual(personal.read_bytes(),b'preserve new user work')
+        self.assertEqual(json.loads((self.f.state/'watermark.json').read_bytes())['highestSequence'],2)
+        self.i.http.get.assert_not_called();self.i.personal_unchanged()
+
+    def test_failed_offline_health_restores_software_and_retries_same_cache(self):
+        self.i.health.return_value=False
+        before={str(p):p.read_bytes() for p in self.f.root.rglob('*') if p.is_file()}
+        with self.assertRaisesRegex(ReleaseError,'health_unknown_or_failed'):self.install()
+        self.assertEqual(json.loads((self.f.state/'generations/1/transaction.json').read_bytes())['phase'],'rolled_back')
+        for path,data in before.items():self.assertEqual(Path(path).read_bytes(),data)
+        self.i.personal_unchanged();self.i.health.return_value=True
+        self.assertEqual(self.install()['activationState'],'stopped')
+        self.i.http.get.assert_not_called();self.i.personal_unchanged()
+
+
 class IsolatedHealthTests(unittest.TestCase):
     def test_authenticated_installer_dispatch_has_valid_python_and_hashes_current_overlay_sources(self):
         script = installation_script({'nonce': 'fixture'}, {'trustAnchor': 'fixture', 'base': {}}, {})

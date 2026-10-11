@@ -13,7 +13,7 @@ import tempfile
 import time
 
 from cloud_release_contract import PROFILES, require, verify_release
-from cloud_release_download import download_release
+from cloud_release_download import cached_release, download_release
 from cloud_release_generation import install_generation, recover_generation
 from cloud_release_installer import fingerprints, idle, locked, plain
 from cloud_release_inspection import inspect_identity, inspect_installation, stopped_services
@@ -47,8 +47,13 @@ def closed_admission():
 
 
 def install_stopped_release(delivery, configuration, expected, *, root, home, state, runtime,
-                            activity, identity, health, initialize, session=None):
-    """Trusted local API; callbacks are operator code, never delivery fields."""
+                            activity, identity, health, initialize, session=None, prepared=False):
+    """Trusted local API; callbacks/mode are operator code, never guest reports.
+
+    prepared=True accepts the controller's immutable release pointer and reads
+    only the verified local cache. It cannot fall back to a wake-time download.
+    """
+    require(type(prepared) is bool, 'bootstrap_mode_invalid')
     root, home, state, runtime = (plain(Path(p)).resolve() for p in (root, home, state, runtime))
     require(not runtime.is_relative_to(root) and not runtime.is_relative_to(home)
             and not runtime.is_relative_to(state), 'bootstrap_runtime_scope_invalid')
@@ -57,8 +62,12 @@ def install_stopped_release(delivery, configuration, expected, *, root, home, st
         idle(activity); identity(expected)
         watermark = plain(state / 'watermark.json')
         previous = json.loads(watermark.read_bytes()) if watermark.exists() else None
-        raw, ring, artifacts, trust = download_release(delivery, configuration, root / '.release-cache',
-            generation=expected['generation'], software_root=root, state=previous, session=session)
+        if prepared:
+            raw, ring, artifacts, trust = cached_release(delivery, configuration, root / '.release-cache',
+                software_root=root, state=previous)
+        else:
+            raw, ring, artifacts, trust = download_release(delivery, configuration, root / '.release-cache',
+                generation=expected['generation'], software_root=root, state=previous, session=session)
         # Both controller and retained disk floors must accept the exact same
         # assigned release. A fresh OS cannot reset either replay protection.
         manifest, checked = verify_release(raw, ring, configuration['trustAnchor'], configuration['node'],

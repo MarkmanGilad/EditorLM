@@ -1,5 +1,8 @@
 # 11. Verification and History
 
+**2026-10-11 — Offline prepared software installation:** an explicit trusted installer mode revalidates only locally cached signed bytes and reuses the existing stopped-admission transaction, retained replay floor, inspection and health rollback; it cannot download on a cache miss. Seventy related tests passed, then all six final prepared-path tests passed, including a changed second core version, failure restoration/retry and new personal-work preservation. This is not wired to live wake/admission, and does not claim an accepted automatic-update cycle. Existing environments were untouched. See the [isolated execution record](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
+
+
 **2026-10-11 — Bounded background delivery:** signed guest preparation now uses 4 MiB/second application read pacing and authenticated renewal of short-lived access to exactly the same release objects. The guest cache path was corrected to the directory permitted by its hardened service. All 137 cloud tests passed locally, including slow-transfer renewal through the actual broker protocol, substitution refusal, interruption preservation and actual cache-write containment. This remains undeployed; native CI and live service/throughput acceptance are pending. No software activation or old-environment change occurred. See the [isolated execution record](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
 

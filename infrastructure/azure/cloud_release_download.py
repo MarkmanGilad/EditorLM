@@ -184,3 +184,42 @@ def download_release(delivery,configuration,folder,*,generation,software_root,st
         return metadata['manifest'],metadata['keyring'],paths,trust
     finally:
         if own:session.close()
+
+
+def cached_release(pointer,configuration,folder,*,software_root,state=None):
+    """Verify an assigned prepared release using local bytes only; never fetch.
+
+    Pointer and paths are supplied by the controller, not a user or guest report.
+    Cached metadata and every artifact are rechecked before installation begins.
+    """
+    fields(pointer,['releaseId','highestSequence','manifestSha256','manifestBlob','keyringBlobSha256'])
+    for key in ('manifestSha256','keyringBlobSha256'):
+        require(isinstance(pointer[key],str) and re.fullmatch('[a-f0-9]{64}',pointer[key]),'release_assignment_invalid')
+    require(isinstance(pointer['manifestBlob'],str)
+            and re.fullmatch(r'manifests/[a-f0-9]{64}\.json',pointer['manifestBlob'])
+            and type(pointer['highestSequence']) is int and pointer['highestSequence']>0,
+            'release_assignment_invalid')
+    root=plain(Path(software_root)).resolve(strict=True)
+    folder=plain(Path(folder)).resolve(strict=True)
+    require(root.is_dir() and folder.is_dir() and folder!=root and folder.is_relative_to(root)
+            and folder.stat().st_dev==root.stat().st_dev,'release_cache_scope_invalid')
+    def metadata(sha,limit):
+        path=plain(folder/(sha+'.json'))
+        require(path.is_file() and path.stat().st_size<=limit,'release_cache_incomplete')
+        raw=path.read_bytes()
+        require(hashlib.sha256(raw).hexdigest()==sha,'release_cache_hash_mismatch')
+        return raw
+    raw=metadata(pointer['manifestBlob'][10:-5],MAX_MANIFEST_ENVELOPE)
+    ring=metadata(pointer['keyringBlobSha256'],3*1024*1024)
+    manifest,trust=verify_release(raw,ring,configuration['trustAnchor'],configuration['node'],
+        channel=configuration['channel'],base=configuration['base'],state=state)
+    require(manifest['releaseId']==pointer['releaseId'] and trust['manifestSha256']==pointer['manifestSha256']
+            and trust['highestSequence']==pointer['highestSequence'],'release_assignment_mismatch')
+    paths={}
+    for component in manifest['components']:
+        artifact=component['artifact'];path=plain(folder/(artifact['sha256']+'.artifact'))
+        require(path.is_file() and path.stat().st_size==artifact['bytes'],'release_cache_incomplete')
+        with path.open('rb') as stream:
+            require(hashlib.file_digest(stream,'sha256').hexdigest()==artifact['sha256'],'release_cache_hash_mismatch')
+        paths[component['id']]=path
+    return raw,ring,paths,trust
