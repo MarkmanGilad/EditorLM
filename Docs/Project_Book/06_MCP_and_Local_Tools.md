@@ -438,3 +438,14 @@ Medical progress/version checks apply to the configured Medical evidence path, r
 The Copilot server uses --agent-host github-copilot and a bound project root, retaining the complete tool-result format. Every tools/call from an unselected host is rejected before tool dispatch. The native provider path is implemented but must still pass discovery and invocation inside VS Code.
 
 [Implementation status and evidence](../Archive/Copilot/04_Copilot_Implementation_Verification_HE.md).
+
+
+## Handwriting OCR triage — 2026-10-12
+
+Owner-approved addition to the retained Tesseract text-quality rules: flag an Azure page when at least three content words overlap handwriting spans classified at confidence >= 0.90, at least two have recognition confidence < 0.70, and those weak words are strictly more than 20% of the handwriting subset. Punctuation-only tokens are excluded; words are counted once using provider span units. This is an OR condition, with no per-document quota. Independent appearance obligations remain.
+
+The saved batch style spans are retained as aggregate layout metadata on new results. Existing exact source-bound saved results can supply the same metadata during normal queue calculation without new OCR, image generation, canonical-text changes or a migration. Completed review decisions are preserved. The new reason does not make usable text unusable or block automatic embedding; visual agent work still requires approval. No skill changes.
+
+Independent calibration on 300 saved pages: 5/111 and 1/185 in the two Osmo PDFs, 1/1 and 3/3 in the short handwriting PDFs (the last page is a receipt). Three baseline selections plus seven additions. The rule catches missing handwritten narrative but can misclassify printed logos/tables and miss short or undetected handwriting. This is calibration, not measured general recall.
+
+Validation before deployment: 36 Azure tests, 20 targeted PDF review tests, 11 route-preservation tests, 17 review/publication Node tests and 91 embedding/publication Node tests passed; TypeScript compilation passed. Live rollout evidence follows separately; this section does not assert installation on workspaces lacking Azure OCR.

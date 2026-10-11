@@ -30,7 +30,7 @@ PROCESSOR_VERSION = 11
 OCR_DPI = 300
 DEFAULT_LANGUAGES = "eng+heb"
 LOW_CONFIDENCE = 70.0
-REVIEW_POLICY_VERSION = 'legacy-text-quality-v1'
+REVIEW_POLICY_VERSION = 'legacy-text-quality-handwriting-v2'
 REUSABLE_OCR_PROCESSOR_VERSIONS = {4, 5, 6, 7, 8, 9, 10, PROCESSOR_VERSION}
 EXPECTED_TESSDATA_HASHES = {
     "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
@@ -348,12 +348,15 @@ def build_review_queue(project_root, manifest, corrections):
     review_pages = [page for page in manifest["pages"] if page["mode"] in {"ocr", "agent-vision"}]
     qualities = {}
     azure_text = {}
+    handwriting = {}
+    saved_handwriting = None
     for page in review_pages:
         if page["mode"] != "ocr":
             continue
         if page.get("provider") == "azure-document-intelligence":
             layout = json.loads(existing_project_path(project_root, page["rawLayoutPath"]).read_text(encoding="utf-8"))
             quality, low = layout["quality"], layout["lowConfidenceRegions"]
+            handwriting[page['page']] = layout.get('handwritingQuality')
             if page.get('rawAzurePath'):
                 raw = json.loads(existing_project_path(project_root, page['rawAzurePath']).read_text(encoding='utf-8'))
                 # Preserve the former Tesseract content-token denominator and
@@ -362,6 +365,12 @@ def build_review_queue(project_root, manifest, corrections):
                 quality, _ = page_quality(words)
                 low = [region for region in low if is_content_token(region['text'])]
                 azure_text[page['page']] = '\n'.join(line['content'] for line in raw['lines'])
+                if handwriting[page['page']] is None:
+                    if saved_handwriting is None:
+                        saved_handwriting = azure_ocr.saved_handwriting_pages(project_root, manifest.get('sourceBinding'))
+                    saved = saved_handwriting.get(page['page'])
+                    if saved and saved[0] == raw:
+                        handwriting[page['page']] = saved[1]
         else:
             raw_tsv = project_root / Path(*PurePosixPath(page["rawTsvPath"]).parts)
             words = parse_tsv(raw_tsv)
@@ -384,6 +393,11 @@ def build_review_queue(project_root, manifest, corrections):
                 # remain in the saved layout but do not expand the initial queue.
                 # Independent images and explicitly requested vision are separate.
                 reasons = ['azure-low-confidence' if r == 'low-confidence-rate' else r for r in reasons]
+                handwritten = handwriting.get(page['page'])
+                if handwritten is not None:
+                    quality = dict(quality, handwriting=handwritten)
+                    if handwritten.get('reviewRequired'):
+                        reasons.append('azure-handwriting-low-confidence')
             page["ocrQuality"] = quality
         reasons = list(dict.fromkeys(reasons))
         page["ocrReviewReasons"] = reasons
