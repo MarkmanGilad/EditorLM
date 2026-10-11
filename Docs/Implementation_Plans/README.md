@@ -22,3 +22,7 @@ This folder holds approved implementation plans and committed maintenance that d
 [Future Plans](../Future_Plans/README.md) is reserved for undecided ideas, not this backlog.
 
 - [ניסוי עדכוני הענן מ־2026-10-09](Cloud_Sandbox_Update_Runbook_2026-10-09_HE.md) — הכנה קפואה ובדיקות מקומיות; התקנת מועמד בענן ממתינה לחתימה וקבלת מתקין בסיס. [רישום הערכה מדויק](Cloud_Sandbox_Release_2026-10-09.json).
+
+## Development organization — 2026-10-11
+
+[Branch consolidation and read-only production audit](Development_Branch_Organization_2026-10-11_HE.md): local consolidation complete; main unchanged; full production equivalence and remote-branch cleanup remain open.

@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+Development branch organization (2026-10-11): [branch map, backups, verification and production drift](Implementation_Plans/Development_Branch_Organization_2026-10-11_HE.md). Four local branches remain; main is unchanged. Live old-Azure code differs between workspaces, so full production equivalence is not established.
+
 Current delivery policy: cloud-only on Azure. Windows/macOS development and installer distribution are retired by owner decision; existing desktop documents and artifacts are historical. See [the approved cloud-only decision](Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md). This overrides older desktop packaging/parity instructions; source history and test assets are preserved.
 
 Navigation index for repository documentation. The [Project Book](Project_Book/00_README.md) and its [Hebrew edition](Project_Book_Hebrew/00_README.md) describe current behavior. Code is the final authority. Cloud is the only supported edition; deployment evidence and the development log are in chapter 11. Source package version, deployed cloud payload and published desktop installers must not be conflated.
