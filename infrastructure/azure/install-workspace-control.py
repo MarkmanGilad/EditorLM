@@ -7,6 +7,7 @@ import shutil
 import subprocess
 
 from workspace_control import Coder, Azure, SCOPE, checked_configuration, checked_uuid
+from workspace_nginx import transfer_configuration
 
 
 def install():
@@ -98,8 +99,31 @@ def install():
             nginx.write_text(original)
             raise RuntimeError('Nginx workspace gate syntax failed; previous configuration retained')
         subprocess.run(['systemctl', 'reload', 'nginx'], check=True)
+    install_transfer_route()
     print('EDITORLM_WORKSPACE_CONTROL_READY: existing bindings preserved; verified account endpoint active.')
 
 
+def install_transfer_route():
+    """Explicit route-only rollout; does not recreate bindings or controller settings."""
+    assert os.getuid() == 0
+    assert subprocess.check_output(['hostname'], text=True).strip() == 'editorlm-control'
+    nginx = Path('/etc/nginx/sites-available/editorlm')
+    original = nginx.read_text()
+    updated = transfer_configuration(original)
+    if updated != original:
+        backup = nginx.with_name('editorlm.before-transfer-api')
+        if not backup.exists():
+            backup.write_text(original); backup.chmod(0o600)
+        nginx.write_text(updated)
+        if subprocess.run(['nginx', '-t'], capture_output=True).returncode:
+            nginx.write_text(original)
+            raise RuntimeError('Nginx transfer gate syntax failed; previous configuration retained')
+        subprocess.run(['systemctl', 'reload', 'nginx'], check=True)
+
+
 if __name__ == '__main__':
-    install()
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--transfers-only', action='store_true')
+    args = parser.parse_args()
+    install_transfer_route() if args.transfers_only else install()

@@ -1,0 +1,96 @@
+import base64,hashlib,json,time,unittest
+from unittest.mock import Mock
+from urllib.parse import urlsplit
+import test_cloud_release as fixtures
+from cloud_release_download import download_release,ORIGIN
+from cloud_release_contract import ReleaseError
+
+class DownloadTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):fixtures.SignedReleaseTests.setUpClass()
+    def setUp(self):
+        self.f=fixtures.SignedReleaseTests();self.f.setUp();self.objects={}
+        def entry(name,raw):
+            sha=hashlib.sha256(raw).hexdigest();blob=name+'/'+sha+('.json' if name!='artifacts' else '')
+            self.objects['/releases/'+blob]=raw
+            return {'url':'https://'+ORIGIN+'/releases/'+blob+'?sp=r&spr=https&sr=b&sig=fixture','sha256':sha}
+        raw=self.f.sign(self.f.manifest)
+        self.delivery={'schemaVersion':1,'releaseId':'local-test-1','generation':1,'expiresAt':time.time()+300,
+            'manifestSha256':hashlib.sha256(base64.b64decode(json.loads(raw)['payload'])).hexdigest(),
+            'manifest':entry('manifests',raw),'keyring':entry('keyrings',self.f.keyring),'artifacts':{}}
+        for c in self.f.manifest['components']:
+            b=(self.f.base/(c['id']+'.archive')).read_bytes();self.delivery['artifacts'][c['id']]={**entry('artifacts',b),'bytes':len(b)}
+        self.session=Mock();self.session.get.side_effect=self.response
+        self.config={'trustAnchor':self.f.anchor['public'],'node':fixtures.NODE,'base':fixtures.BASE,'channel':'sandbox'}
+    def tearDown(self):self.f.tearDown()
+    def response(self,url,**kwargs):
+        self.assertFalse(kwargs['allow_redirects']);r=Mock();r.status_code=200;r.headers={}
+        r.iter_content.return_value=[self.objects[urlsplit(url).path]]
+        ctx=Mock();ctx.__enter__=Mock(return_value=r);ctx.__exit__=Mock(return_value=False);return ctx
+    def download(self, **options):
+        return download_release(self.delivery,self.config,self.f.root/'release-cache',generation=1,
+                                software_root=self.f.root,session=self.session,**options)
+
+    def test_full_disk_stops_before_metadata_and_wrong_cache_scope_is_rejected(self):
+        with self.assertRaisesRegex(ReleaseError,'disk_space_insufficient'):
+            self.download(free_space=lambda root:Mock(free=0))
+        self.session.get.assert_not_called()
+        with self.assertRaisesRegex(ReleaseError,'release_cache_scope_invalid'):
+            download_release(self.delivery,self.config,self.f.home/'downloads',generation=1,
+                             software_root=self.f.root,session=self.session)
+        self.session.get.assert_not_called()
+        self.assertFalse((self.f.home/'downloads').exists())
+
+    def test_artifact_space_reserved_before_download_and_rechecked_between_files(self):
+        ample=Mock(free=10**12);empty=Mock(free=0)
+        with self.assertRaisesRegex(ReleaseError,'disk_space_insufficient'):
+            self.download(free_space=Mock(side_effect=[ample,empty]))
+        self.assertEqual(self.session.get.call_count,2)
+        self.session.reset_mock()
+        with self.assertRaisesRegex(ReleaseError,'disk_space_insufficient'):
+            self.download(free_space=Mock(side_effect=[ample,ample,ample,empty]))
+        self.assertEqual(self.session.get.call_count,3)
+        self.assertEqual(len(list((self.f.root/'release-cache').glob('*.artifact'))),1)
+        self.assertFalse(list((self.f.root/'release-cache').glob('*.part')))
+
+    def test_signed_manifest_above_old_two_megabyte_limit_downloads(self):
+        self.f.manifest['components'][0]['files'] += [
+            {'path':'dependency/file-'+str(i), 'sha256':'a'*64, 'bytes':1, 'mode':0o644} for i in range(20000)]
+        raw=self.f.sign(self.f.manifest);sha=hashlib.sha256(raw).hexdigest()
+        self.assertGreater(len(raw),2*1024*1024)
+        path='/releases/manifests/'+sha+'.json';self.objects[path]=raw
+        self.delivery['manifest']={'url':'https://'+ORIGIN+path+'?sp=r&spr=https&sr=b&sig=fixture','sha256':sha}
+        self.delivery['manifestSha256']=hashlib.sha256(base64.b64decode(json.loads(raw)['payload'])).hexdigest()
+        self.assertEqual(self.download()[0],raw)
+    def test_verified_artifacts_and_cache_are_checked_again(self):
+        _,_,paths,trust=self.download();self.assertEqual(trust['highestSequence'],1)
+        self.assertEqual(len(paths),2)
+        path=paths['office-viewer'];path.write_bytes(b'tampered')
+        self.session.reset_mock();self.download();self.assertNotEqual(path.read_bytes(),b'tampered')
+        self.assertEqual(self.session.get.call_count,3)
+    def test_other_origin_write_capability_and_other_blob_are_rejected(self):
+        original=self.delivery['manifest']['url']
+        for value in [original.replace(ORIGIN,'example.com'),original.replace('sp=r','sp=rw'),original.replace('/manifests/','/artifacts/')]:
+            self.delivery['manifest']['url']=value
+            with self.assertRaises(ReleaseError):self.download()
+        self.session.get.assert_not_called()
+    def test_tampered_signed_metadata_stops_before_artifact_download(self):
+        key=urlsplit(self.delivery['manifest']['url']).path;self.objects[key]+=b' '
+        with self.assertRaisesRegex(ReleaseError,'release_download_hash_mismatch'):self.download()
+        self.assertEqual(self.session.get.call_count,1)
+        self.assertFalse(list((self.f.root/'release-cache').glob('*.part')))
+    def test_expiry_generation_and_artifact_assignment_mismatch(self):
+        self.delivery['generation']=2
+        with self.assertRaises(ReleaseError):self.download()
+        self.session.get.assert_not_called();self.delivery['generation']=1
+        self.delivery['artifacts']['office-viewer']['bytes']+=1
+        with self.assertRaisesRegex(ReleaseError,'release_artifacts_invalid'):self.download()
+        self.assertEqual(self.session.get.call_count,2)
+    def test_stream_overrun_cannot_replace_a_valid_cache_file(self):
+        _,_,paths,_=self.download();p=paths['office-viewer'];p.write_bytes(b'old-invalid-cache')
+        name=urlsplit(self.delivery['artifacts']['office-viewer']['url']).path;self.objects[name]+=b'extra'
+        with self.assertRaisesRegex(ReleaseError,'release_download_oversize'):self.download()
+        self.assertEqual(p.read_bytes(),b'old-invalid-cache')
+        self.assertFalse(list(p.parent.glob('*.part')))
+
+if __name__=='__main__':unittest.main()

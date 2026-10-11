@@ -88,14 +88,28 @@ class RoleTests(unittest.TestCase):
         definition = role.definition()
         self.assertEqual(definition['AssignableScopes'], [role.SCOPE])
         self.assertEqual(definition['DataActions'], [])
-        for action in definition['Actions']:
+        for action in definition['Actions'] + definition['DataActions']:
             self.assertNotIn('*', action)
             self.assertNotIn('Microsoft.Authorization/', action)
             self.assertNotIn('publicIPAddresses', action)
             self.assertNotIn('networkSecurityGroups', action)
             self.assertNotIn('Microsoft.KeyVault/', action)
+            self.assertNotIn('Microsoft.Storage/', action)
         self.assertNotIn('Microsoft.Compute/disks/delete', definition['Actions'])
         self.assertIn('Microsoft.Compute/virtualMachines/deallocate/action', definition['Actions'])
+
+    def test_transfer_access_is_separate_and_scoped_to_its_storage(self):
+        principal = '77000000-0000-4000-8000-000000000011'
+        delegation, data = role.transfer_bindings(principal)
+        account = role.SCOPE + '/providers/Microsoft.Storage/storageAccounts/editorlmtransfers'
+        self.assertEqual(delegation['scope'], account)
+        self.assertEqual(delegation['roleDefinitionId'], 'db58b8e5-c6ad-4a2a-8342-4190687cbf4a')
+        self.assertEqual(data['scope'], account + '/blobServices/default/containers/transfers')
+        self.assertEqual(data['roleDefinitionId'], 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
+        self.assertTrue(all(item['principalId'] == principal and item['principalType'] == 'ServicePrincipal'
+                            for item in (delegation, data)))
+        with self.assertRaises(ValueError):
+            role.transfer_bindings('../wrong-principal')
 
 
 if __name__ == '__main__':

@@ -24,6 +24,10 @@ on:
       - "test/managedServiceOutage.test.ts"
       - "render-accounts.yaml"
       - "src/extension.ts"
+      - "src/project/transfer/**"
+      - "src/ui/cloudProjectTransfer.ts"
+      - "test/projectTransfer*"
+      - "test/cloudProjectTransfer.test.cjs"
       - "src/embedding/**"
       - "test/embedding*"
       - "test/gateway*"
@@ -93,6 +97,10 @@ on:
       - "test/managedServiceOutage.test.ts"
       - "render-accounts.yaml"
       - "src/extension.ts"
+      - "src/project/transfer/**"
+      - "src/ui/cloudProjectTransfer.ts"
+      - "test/projectTransfer*"
+      - "test/cloudProjectTransfer.test.cjs"
       - "src/embedding/**"
       - "test/embedding*"
       - "test/gateway*"
@@ -189,6 +197,17 @@ jobs:
       - run: node --test test/desktopReleaseRetirement.test.cjs
       - run: python -m unittest discover -s scripts -p 'test_reset_cloud_test_user*.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_workspace*.py'
+      - name: Validate signed local release and component transactions
+        run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_release.py'
+      - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_generation.py'
+      - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_candidate.py'
+      - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_inspection.py'
+      - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_download.py'
+      - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_guest.py'
+      - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_promotion.py'
+      - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_codex_update.py'
+      - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_transfers.py'
+      - run: python -m unittest discover -s infrastructure/azure -p 'test_automation.py'
       - run: node infrastructure/azure/idle-agent-status.cjs --self-test
       - name: Build pinned upstream Auth for real email and OAuth contracts
         shell: bash
@@ -217,6 +236,8 @@ jobs:
           node scripts/prepare-accounts-beta-reset.cjs --check "$RUNNER_TEMP/editorlm-beta-reset"
       - name: Client accounting and local persistence
         run: node --test out/test/embedding*.test.js out/test/gatewayDeployment.test.js out/test/gatewaySecurity.test.js out/test/account*.test.js out/test/managedServiceOutage.test.js out/test/publicError.test.js out/test/capabilityService.test.js out/test/installerPublication.test.js out/test/mcpBridgeRegistry.test.js test/websiteCodeInput.test.cjs
+      - name: Project copy and test deployment routing
+        run: node --test out/test/projectTransfer*.test.js test/cloudProjectTransfer.test.cjs test/projectTransferDeployment.test.cjs
       - name: Offline Edge runtime and failure paths
         run: deno test --no-config --no-npm --no-remote gateway/supabase/functions/embedding-gateway/handler_test.ts
       - name: Real PostgreSQL, without Docker or external credentials

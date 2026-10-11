@@ -1,0 +1,81 @@
+name: Build test cloud candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: Unique test release ID
+        required: true
+        type: string
+      sequence:
+        description: Global release sequence greater than the last promoted sequence
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: editorlm-test-cloud-candidate
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    if: >-
+      github.repository == 'MarkmanGilad/EditorLM' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'MarkmanGilad' &&
+      github.triggering_actor == 'MarkmanGilad'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Require a new extension version before packaging
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          version = json.loads(Path('package.json').read_text())['version']
+          base = json.loads(Path('infrastructure/azure/cloud-release-inputs.json').read_text())['base']['core']
+          assert tuple(map(int, version.split('.'))) > tuple(map(int, base.split('.'))), 'Increment the cloud extension version before creating a candidate.'
+          PY
+      - run: npm ci
+      - run: python -m pip install -r gateway/account-service/requirements.txt
+      - name: Verify source and cloud contracts before obtaining storage access
+        run: |
+          npm test
+          python -m unittest discover -s infrastructure/azure -p 'test_cloud*.py'
+          python -m unittest discover -s infrastructure/azure -p 'test_workspace*.py'
+          node scripts/verify-capability-publication.cjs
+      - name: Build and verify only the cloud extension
+        run: |
+          npx --yes --package=@vscode/vsce@3.9.2 vsce package --allow-missing-repository --no-dependencies --baseContentUrl "https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/" --baseImagesUrl "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/" --out "$RUNNER_TEMP/editorlm-core.vsix"
+          python scripts/verify-vsix.py "$RUNNER_TEMP/editorlm-core.vsix"
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.EDITORLM_TEST_CANDIDATE_CLIENT_ID }}
+          tenant-id: 9a01805e-e524-4232-9a08-e1fac3b477de
+          subscription-id: c05ec920-9a4d-4735-a244-dea788a58964
+      - name: Read pinned inputs and assemble immutable unsigned candidate
+        env:
+          RELEASE_ID: ${{ inputs.release_id }}
+          RELEASE_SEQUENCE: ${{ inputs.sequence }}
+        run: python infrastructure/azure/cloud_release_ci.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloud-release-candidate
+          path: ${{ runner.temp }}/cloud-release-candidate/
+          if-no-files-found: error
+          retention-days: 30

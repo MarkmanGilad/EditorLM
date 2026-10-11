@@ -1,0 +1,116 @@
+import copy
+import hashlib
+import io
+import json
+from pathlib import Path
+import tarfile
+import unittest
+
+import test_cloud_release as fixtures
+from cloud_release_candidate import build_candidate, component_from_archive
+from cloud_release_contract import ReleaseError, verify_release
+from cloud_release_ci import WORKFLOW, REPOSITORY, check_run, verify_candidate_provenance
+
+
+class CandidateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): fixtures.SignedReleaseTests.setUpClass()
+
+    def setUp(self):
+        self.f = fixtures.SignedReleaseTests(); self.f.setUp()
+        self.commit = '1' * 40
+        core = self.f.component('editorlm-core', '2.6.49', {
+            'package.json': b'{"publisher":"editorlm","name":"editorlm","version":"2.6.49"}',
+            'out/src/extension.js': b'exports.activate=()=>{}'}, 'vsix')
+        core['buildId'] = self.commit
+        items = []
+        for c in [core, self.f.office, self.f.python]:
+            item = {'id': c['id'], 'version': c['version'],
+                    'artifact': {k: c['artifact'][k] for k in ['format', 'sha256', 'bytes']}}
+            item['artifact']['file'] = c['id'] + '.archive'
+            if c['id'] == 'editorlm-core': item['buildId'] = self.commit
+            items.append(item)
+        self.spec = {'schemaVersion': 1, 'releaseId': 'test-candidate', 'sequence': 3,
+                     'base': fixtures.BASE, 'components': items}
+        self.output = self.f.base / 'candidate'
+
+    def tearDown(self): self.f.tearDown()
+
+    def build(self, spec=None, output=None):
+        return build_candidate(spec or self.spec, self.f.base, output or self.output,
+                               adapters=Path(__file__).parent, node=fixtures.NODE, source_commit=self.commit)
+
+    def test_deterministic_candidate_can_enter_existing_signed_contract(self):
+        first = self.build(); second = self.build(output=self.f.base / 'second')
+        self.assertEqual(first, second)
+        raw = (self.output / 'manifest.json').read_bytes(); manifest = json.loads(raw)
+        self.assertEqual(first['manifestSha256'], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(first['validation'], 'archive-preparation-only'); self.assertFalse(first['signed'])
+        self.assertEqual((self.f.base / 'second/manifest.json').read_bytes(), raw)
+        signed = self.f.sign(manifest, raw=raw)
+        verified, _ = verify_release(signed, self.f.keyring, self.f.anchor['public'], fixtures.NODE,
+                                     channel='sandbox', base=fixtures.BASE)
+        self.assertEqual(verified, manifest)
+        with self.assertRaises(ReleaseError):
+            verify_release(raw, self.f.keyring, self.f.anchor['public'], fixtures.NODE,
+                           channel='sandbox', base=fixtures.BASE)
+
+    def test_wrong_hash_missing_core_and_commit_mismatch_leave_no_candidate(self):
+        for mutate in [lambda s: s['components'][0]['artifact'].update(sha256='0'*64),
+                       lambda s: s['components'].pop(0),
+                       lambda s: s['components'][0].update(buildId='2'*40)]:
+            value = copy.deepcopy(self.spec); mutate(value)
+            with self.assertRaises(ReleaseError): self.build(value)
+            self.assertFalse(self.output.exists())
+            self.assertEqual(list(self.f.base.glob('.cloud-candidate-*')), [])
+
+    def test_candidate_is_never_overwritten(self):
+        receipt = self.build()
+        with self.assertRaisesRegex(ReleaseError, 'candidate_output_exists'): self.build()
+        self.assertEqual(json.loads((self.output / 'candidate.json').read_bytes()), receipt)
+
+    def test_malformed_archive_and_wrong_extension_identity_are_rejected(self):
+        self.spec['components'][0]['version'] = 'wrong-version'
+        with self.assertRaisesRegex(ReleaseError, 'extension_identity_invalid'): self.build()
+        self.assertFalse(self.output.exists())
+        item = self.spec['components'][-1]; archive = self.f.base / item['artifact']['file']
+        with tarfile.open(archive, 'w') as tar:
+            member = tarfile.TarInfo('../escape'); member.size = 1; tar.addfile(member, io.BytesIO(b'x'))
+        item['artifact'].update(bytes=archive.stat().st_size, sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
+        with self.assertRaisesRegex(ReleaseError, 'path_invalid'):
+            component_from_archive(item, inputs=self.f.base, adapters=Path(__file__).parent, node=fixtures.NODE)
+
+    def test_only_relative_input_paths_are_accepted(self):
+        for path in ['../editorlm-core.archive', '/editorlm-core.archive', 'C:/input.vsix']:
+            value = copy.deepcopy(self.spec); value['components'][0]['artifact']['file'] = path
+            with self.assertRaises(ReleaseError): self.build(value)
+        self.assertFalse(self.output.exists())
+
+    def test_vendor_extension_needs_an_exact_reviewed_adapter_mapping(self):
+        c = self.f.component('codex', 'unmapped-version', {'package.json': b'{}'}, 'vsix')
+        item = {'id': c['id'], 'version': c['version'],
+                'artifact': {k: c['artifact'][k] for k in ['format', 'sha256', 'bytes']}}
+        item['artifact']['file'] = 'codex.archive'
+        with self.assertRaisesRegex(ReleaseError, 'adapter_failed'):
+            component_from_archive(item, inputs=self.f.base, adapters=Path(__file__).parent, node=fixtures.NODE)
+
+    def test_promotion_binds_candidate_to_exact_workflow_commit_and_attempt(self):
+        receipt = self.build()
+        run = {'status':'completed', 'conclusion':'success', 'head_branch':'main', 'event':'workflow_dispatch',
+               'head_repository':{'full_name':REPOSITORY}, 'path':WORKFLOW, 'head_sha':self.commit,
+               'id':123, 'run_attempt':2}
+        provenance = {'schemaVersion':1, 'repository':REPOSITORY, 'workflow':WORKFLOW, 'sourceCommit':self.commit,
+                      'runId':123, 'runAttempt':2, 'releaseId':receipt['releaseId'], 'manifestSha256':receipt['manifestSha256']}
+        (self.output/'provenance.json').write_text(json.dumps(provenance))
+        verify_candidate_provenance(self.output,run,receipt['releaseId'],receipt['manifestSha256'])
+        for field,value in [('path','.github/workflows/unrelated.yml'), ('conclusion','failure'),
+                            ('event','pull_request'), ('head_branch','other'), ('id',True)]:
+            with self.subTest(field=field),self.assertRaises(ReleaseError):check_run({**run,field:value})
+        for field,value in [('run_attempt',1), ('head_sha','2'*40), ('id',124)]:
+            with self.subTest(field=field),self.assertRaises(ReleaseError):
+                verify_candidate_provenance(self.output,{**run,field:value},receipt['releaseId'],receipt['manifestSha256'])
+        with self.assertRaises(ReleaseError):
+            verify_candidate_provenance(self.output,run,receipt['releaseId'],'0'*64)
+
+
+if __name__ == '__main__': unittest.main()

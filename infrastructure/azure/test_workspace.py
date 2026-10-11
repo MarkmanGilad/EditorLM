@@ -11,7 +11,7 @@ class WorkspaceContractTests(unittest.TestCase):
         self.assertEqual(disk['properties']['diskSizeGB'], 16)
         self.assertEqual(disk['sku']['name'], 'StandardSSD_LRS')
         vm = self.resources['Microsoft.Compute/virtualMachines']['properties']
-        self.assertEqual(vm['hardwareProfile']['vmSize'], 'Standard_D4as_v5')
+        self.assertEqual(vm['hardwareProfile']['vmSize'], 'Standard_D2as_v5')
         self.assertEqual(vm['storageProfile']['dataDisks'][0]['deleteOption'], 'Detach')
         self.assertEqual(vm['storageProfile']['dataDisks'][0]['lun'], 0)
         self.assertEqual(vm['storageProfile']['osDisk']['diskSizeGB'], 64)

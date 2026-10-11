@@ -1,0 +1,101 @@
+name: Approve test cloud release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: Exact reviewed release ID
+        required: true
+        type: string
+      manifest_sha256:
+        description: Exact SHA-256 of reviewed manifest.json bytes
+        required: true
+        type: string
+      candidate_run_id:
+        description: Successful main-branch candidate workflow run ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: editorlm-test-cloud-release-promotion
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'MarkmanGilad/EditorLM' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'MarkmanGilad' &&
+      github.triggering_actor == 'MarkmanGilad'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check approval and candidate provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+          APPROVED_ID: ${{ inputs.release_id }}
+          APPROVED_HASH: ${{ inputs.manifest_sha256 }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0, 'infrastructure/azure')
+          from cloud_release_promotion import promotion_guard
+          from cloud_release_ci import check_run
+          promotion_guard(os.environ)
+          assert re.fullmatch('[A-Za-z0-9][A-Za-z0-9._-]{0,127}', os.environ['APPROVED_ID'])
+          assert re.fullmatch('[a-f0-9]{64}', os.environ['APPROVED_HASH'])
+          run_id = os.environ['CANDIDATE_RUN']
+          assert re.fullmatch('[0-9]{1,20}', run_id)
+          run = json.loads(subprocess.check_output(['gh', 'api', 'repos/MarkmanGilad/EditorLM/actions/runs/' + run_id]))
+          check_run(run)
+          assert str(run['id']) == run_id
+          Path(os.environ['RUNNER_TEMP'], 'candidate-run.json').write_text(json.dumps(run))
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-release-candidate
+          path: ${{ runner.temp }}/cloud-release-candidate
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ github.token }}
+      - name: Bind approved bytes to the exact successful candidate run
+        env:
+          APPROVED_ID: ${{ inputs.release_id }}
+          APPROVED_HASH: ${{ inputs.manifest_sha256 }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, 'infrastructure/azure')
+          from cloud_release_ci import verify_candidate_provenance
+          root = Path(os.environ['RUNNER_TEMP'])
+          verify_candidate_provenance(root / 'cloud-release-candidate', json.loads((root / 'candidate-run.json').read_text()),
+                                      os.environ['APPROVED_ID'], os.environ['APPROVED_HASH'])
+          PY
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.EDITORLM_TEST_RELEASE_CLIENT_ID }}
+          tenant-id: 9a01805e-e524-4232-9a08-e1fac3b477de
+          subscription-id: c05ec920-9a4d-4735-a244-dea788a58964
+      - name: Sign and conditionally promote private test release
+        env:
+          APPROVED_ID: ${{ inputs.release_id }}
+          APPROVED_HASH: ${{ inputs.manifest_sha256 }}
+          CANDIDATE: ${{ runner.temp }}/cloud-release-candidate
+        run: |
+          python3 infrastructure/azure/cloud_release_promotion.py \
+            --configuration infrastructure/azure/test-release-signing.json \
+            --candidate "$CANDIDATE" --release-id "$APPROVED_ID" \
+            --manifest-sha256 "$APPROVED_HASH"

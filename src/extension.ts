@@ -1,6 +1,7 @@
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
 import { readCloudAccountBinding } from "./gateway/cloudAccountConnection.js";
 import { registerCloudProjectManagement } from "./ui/cloudProjectManagement.js";
+import { registerCloudProjectTransfer, type TransferRegistration } from "./ui/cloudProjectTransfer.js";
 import { syncCopilotChatVisibility, chatVisibilitySelectionKey, openAgentPanels } from "./integrations/agentPanels.js";
 import { registerCodexQueuePatch } from "./integrations/codexQueuePatchIntegration.js";
 import { reprocessMigrationHeldSource } from "./project/projectMigrationRecovery.js";
@@ -184,7 +185,11 @@ export function activate(context: vscode.ExtensionContext): void {
   // preference from an unrelated project. New windows begin in English.
   setInterfaceLocale(getWorkspaceRoot() ? context.workspaceState.get(interfaceLocaleKey) : "en");
   const sourceFeedback = new SourceReadinessFeedback(getWorkspaceRoot, getInterfaceLocale, () => provider.refresh());
-  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider), getInterfaceLocale, context, () => sourceFeedback.summary);
+  const transfers: TransferRegistration = registerCloudProjectTransfer(context, accountService, {
+    editorlmVersion: context.extension.packageJSON.version, refreshProjects: () => void vscode.commands.executeCommand("editorlm.project.refresh"),
+  });
+  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider), getInterfaceLocale, context, () => sourceFeedback.summary, () => transfers.pendingCount());
+  context.subscriptions.push(transfers.onDidChangePending(() => provider.refresh()));
   sourceFeedback.register();
   context.subscriptions.push(sourceFeedback);
   context.subscriptions.push(onInterfaceLocaleChanged(() => {
@@ -1008,6 +1013,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     private readonly interfaceLocale: () => string = () => "en",
     private readonly context?: vscode.ExtensionContext,
     private readonly sourceFeedback?: () => SourceFeedbackSummary | undefined,
+    private readonly pendingTransfers?: () => number,
   ) {
     this.signInForm = new SignInFormController(async () => {
       if (!await hasUsageConsent() || await this.accountService.state() !== "signed-out") {
@@ -1157,6 +1163,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         this.refresh();
         return;
       }
+      if (message.command === "receive-transfers") {
+        await vscode.commands.executeCommand("editorlm.project.receive");
+        return;
+      }
       if (message.command === "upgrade-project" || message.command === "recover-project-upgrade") {
         await vscode.commands.executeCommand(message.command === "upgrade-project" ? "editorlm.upgradeProject" : "editorlm.recoverProjectUpgrade");
         return;
@@ -1222,6 +1232,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       basicProcessing,
       sourceFeedback: migration?.state === "current" ? this.sourceFeedback?.() : undefined,
       sourceRegistrationUnavailable,
+      pendingTransfers: this.pendingTransfers?.() || undefined,
       migration: migration && !["current", "uninitialized"].includes(migration.state) ? { ...migration, running: root ? isMigrationRunning(root.fsPath) : false } : undefined,
     };
     const signature = JSON.stringify({ ...state, signInForm: undefined,

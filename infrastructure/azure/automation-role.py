@@ -2,15 +2,18 @@
 import json
 import sys
 from pathlib import Path
+from uuid import UUID
+from workspace_target import target
 
 SCOPE = '/subscriptions/0066c9e7-8dbb-4ceb-b33a-4db95c4e89ce/resourceGroups/rg-editorlm-cloud-pilot'
 
 
-def definition():
+def definition(configuration=None):
+    scope = target(configuration).scope
     return {
-        'Name': 'EditorLM Workspace Provisioner',
+        'Name': 'EditorLM Test Workspace Provisioner' if scope != SCOPE else 'EditorLM Workspace Provisioner',
         'IsCustom': True,
-        'Description': 'Create and operate private EditorLM workspace VMs; retain document disks. No IAM, public IP, firewall or secret-store administration.',
+        'Description': 'Create and operate private EditorLM workspace VMs; retain document disks. No storage data, IAM, public IP, firewall or secret-store administration.',
         'Actions': [
             'Microsoft.Resources/subscriptions/resourceGroups/read',
             'Microsoft.Resources/deployments/read',
@@ -42,10 +45,27 @@ def definition():
             'Microsoft.Network/virtualNetworks/subnets/read',
             'Microsoft.Network/virtualNetworks/subnets/join/action',
         ],
-        'NotActions': [], 'DataActions': [], 'NotDataActions': [],
-        'AssignableScopes': [SCOPE],
+        'NotActions': [],
+        'DataActions': [],
+        'NotDataActions': [],
+        'AssignableScopes': [scope],
     }
 
 
+def transfer_bindings(principal):
+    """Render separately applied bindings; never broaden the existing RG role."""
+    if str(UUID(principal)) != principal:
+        raise ValueError('controller_principal_invalid')
+    account = SCOPE + '/providers/Microsoft.Storage/storageAccounts/editorlmtransfers'
+    return [
+        {'principalId': principal, 'principalType': 'ServicePrincipal', 'scope': account,
+         'roleDefinitionId': 'db58b8e5-c6ad-4a2a-8342-4190687cbf4a'},  # Storage Blob Delegator
+        {'principalId': principal, 'principalType': 'ServicePrincipal',
+         'scope': account + '/blobServices/default/containers/transfers',
+         'roleDefinitionId': 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'},  # Storage Blob Data Contributor
+    ]
+
+
 if __name__ == '__main__':
-    Path(sys.argv[1]).write_text(json.dumps(definition(), indent=2) + '\n', encoding='utf-8')
+    value = transfer_bindings(sys.argv[3]) if len(sys.argv) == 4 and sys.argv[2] == '--transfer-bindings' else definition()
+    Path(sys.argv[1]).write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8')
