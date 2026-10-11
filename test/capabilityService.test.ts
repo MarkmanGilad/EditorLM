@@ -415,28 +415,15 @@ test("language changes reject customized managed rules rather than overwriting t
   assert.throws(() => updateProjectLanguageSettings(edited, { conversation: "English", artifact: "Hebrew" }), /language_rule_conflict/);
 });
 
-test("already installed OCR language verifies signed local metadata and bytes without network or confirmation", async () => {
-  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-offline-language-"));
-  const keys = generateKeyPairSync("ed25519");
-  const bytes = Buffer.from("test French data");
-  const hash = createHash("sha256").update(bytes).digest("hex");
-  const release: CapabilityRelease = { ...base, id: "ocr.fr", category: "ocr-language", components: [{ type: "ocr-language", handlerVersion: 1, config: { locale: "fr", language: "fra", asset: "fra.traineddata" } }], assets: [{ path: "fra.traineddata", size: bytes.length, sha256: hash }] };
-  const payload = Buffer.from(JSON.stringify(release));
-  const envelope = { schemaVersion: 1, keyId: "test", payloadBase64: payload.toString("base64"), sha256: createHash("sha256").update(payload).digest("hex"), signatureBase64: sign(null, payload, keys.privateKey).toString("base64") };
-  const unexpected = async (): Promise<never> => { throw Error("Network or confirmation called while offline"); };
-  const service = new CapabilityService({ root, project: join(root, "project"), scope: "offline", keys: new Map([["test", keys.publicKey.export({ type: "spki", format: "pem" }).toString()]]), tessdata: join(root, "tessdata"), confirm: unexpected, confirmChange: unexpected, installHost: unexpected,
+test("cloud OCR languages are available without a local cache, network or confirmation", { skip: process.platform !== "linux" }, async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-cloud-language-"));
+  const unexpected = async (): Promise<never> => { throw Error("Network or confirmation called for cloud OCR"); };
+  const service = new CapabilityService({ root, project: join(root, "project"), scope: "cloud", keys: new Map(), tessdata: join(root, "tessdata"), confirm: unexpected, confirmChange: unexpected, installHost: unexpected,
     gateway: { catalog: unexpected, resolve: unexpected, authorize: unexpected, asset: unexpected } });
   try {
-    await fs.mkdir(join(root, release.id, release.version), { recursive: true });
-    await fs.mkdir(join(root, "envelopes"));
-    await fs.mkdir(join(root, "tessdata"));
-    await fs.writeFile(join(root, release.id, release.version, "fra.traineddata"), bytes);
-    await fs.writeFile(join(root, "tessdata", "fra.traineddata"), bytes);
-    await fs.writeFile(join(root, "envelopes", `${release.id}@${release.version}.json`), JSON.stringify(envelope));
-    await commitInstalledState(root, "offline", [release], false);
-    assert.deepEqual(await service.dispatch({ action: "add_ocr_language", language: "fr" }), { status: "already_installed", language: "fra", version: "1.0.0" });
-    await fs.writeFile(join(root, "tessdata", "fra.traineddata"), "corrupt");
-    await assert.rejects(service.dispatch({ action: "add_ocr_language", language: "fr" }), /ocr_language_invalid/);
+    assert.deepEqual(await service.dispatch({ action: "add_ocr_language", language: "fr" }), { status: "available_in_cloud", language: "fra", downloadRequired: false });
+    assert.deepEqual(await fs.readdir(root), []);
+    await assert.rejects(service.dispatch({ action: "add_ocr_language", language: "unsupported" }), /ocr_language_unsupported/);
     await assert.rejects(service.dispatch({ action: "install", ids: [base.id], confirmed: true }), /capability_request_invalid/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
