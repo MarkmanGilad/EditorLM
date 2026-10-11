@@ -26,3 +26,5 @@ This folder holds approved implementation plans and committed maintenance that d
 ## Development organization — 2026-10-11
 
 [Branch consolidation and read-only production audit](Development_Branch_Organization_2026-10-11_HE.md): local consolidation complete; main unchanged; full production equivalence and remote-branch cleanup remain open.
+
+- [התאמת מקור main לפריסה הישנה — 2026-10-11](Old_Production_Source_Alignment_2026-10-11_HE.md): אימות קוד הרכיבים המותקנים, ללא פריסה, ותיעוד הבדיקות שאינן עוברות על הקוד ההיסטורי.
