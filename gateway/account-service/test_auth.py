@@ -19,7 +19,10 @@ from secret_records import RecordCipher, RecordFault, record_id
 
 class MemoryStore:
     """Deterministic unit fixture; real PostgreSQL is tested by the live probe."""
-    def __init__(self, clock):
+    def __init__(self, clock, *, ledger_unit=None):
+        self.ledger_unit = ledger_unit or getattr(self, "ledger_unit", "tokens")
+        if self.ledger_unit not in {"tokens", "microcredits"}:
+            raise ValueError("account_ledger_unit_invalid")
         self.clock, self.records, self.rates = clock, {}, {}
         self.lock = threading.RLock()
 
@@ -41,7 +44,10 @@ class MemoryStore:
         return copy.deepcopy(record[1]) if record and (record[0] is None or record[0] > self.clock()) else None
 
     def put(self, purpose, identifier, value, expires_at, *, account_id=None, replace=True):
-        if expires_at is None and purpose != "browser_session":
+        durable = {"browser_session"}
+        if self.ledger_unit == "microcredits":
+            durable.update({"credit_closure", "paddle_customer", "paddle_checkout"})
+        if expires_at is None and purpose not in durable:
             raise ValueError("records_check: non-session records require expiry")
         if not replace and (purpose, identifier) in self.records:
             raise RuntimeError("duplicate_record")

@@ -248,10 +248,10 @@ def main():
                 page = client.get('/register/trial')
                 assert page.status_code == 200, page.status_code
                 assert '400.125001 credits; 14 days' in page.text and 'tokens' not in page.text
-                fields = hidden(page) | {'selection': 'default', 'consent': 'yes'}
+                fields = hidden(page) | {'selection': 'default', 'consent': 'yes', 'tools_consent': 'yes', 'costs_consent': 'yes'}
                 assert rows() == (0, 0), 'Email verification or preview granted credits without consent'
                 # Failed CSRF and missing consent must not grant anything.
-                for changes in ({'csrf': 'invalid'}, {'consent': ''}):
+                for changes in ({'csrf': 'invalid'}, {'consent': ''}, {'tools_consent': ''}, {'costs_consent': ''}):
                     assert client.post('/register/trial', headers={'origin': origin}, data=fields | changes).status_code >= 400
                     assert rows() == (0, 0)
                 # Commit succeeded but the service reply was lost. Retry keeps
@@ -261,7 +261,7 @@ def main():
                 configure('800', 1)
                 pending = client.get('/register/trial')
                 assert pending.status_code == 200 and '400.125001' in pending.text
-                retry = hidden(pending) | {'selection': 'default', 'consent': 'yes'}
+                retry = hidden(pending) | {'selection': 'default', 'consent': 'yes', 'tools_consent': 'yes', 'costs_consent': 'yes'}
                 assert retry['review_id'] == fields['review_id']
                 for _ in range(2):
                     activated = client.post('/register/trial', headers={'origin': origin}, data=retry)

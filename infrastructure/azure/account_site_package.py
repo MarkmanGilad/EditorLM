@@ -11,7 +11,7 @@ import tarfile
 
 from payment_jobs_package import EXTERNAL as PAYMENT_EXTERNAL, source_bytes
 
-EXTERNAL = PAYMENT_EXTERNAL | {'pydantic'}
+EXTERNAL = PAYMENT_EXTERNAL | {'pydantic', 'msal', 'requests'}
 
 ASSETS = ('account.css', 'browser-handoff.js', 'desktop-handoff.js', 'email-code.js', 'paddle-checkout.js', 'closure-progress.js',
           'landing/index.html', 'landing/landing.css', 'landing/app-screenshot.webp', 'landing/app-screenshot-small.webp')

@@ -48,7 +48,7 @@ class CreditClosureTests(unittest.TestCase):
         self.now = datetime(2026, 10, 10, tzinfo=timezone.utc).timestamp()
         self.origin = TARGET.web_origin
         self.provider = BrowserProvider()
-        self.store = MemoryStore(lambda: self.now)
+        self.store = MemoryStore(lambda: self.now, ledger_unit="microcredits")
         self.sessions = BrowserSessions(self.store, self.provider, clock=lambda: self.now)
         with self.store.transaction() as tx:
             self.cookie = self.sessions.issue(tx, AuthSession('browser-access', 'browser-refresh', 3600, USER), 'en')

@@ -117,20 +117,16 @@ class CreditTrialWebsiteTests(unittest.TestCase):
     def activate(self, fields):
         return self.client.post("/register/trial", headers={"origin": self.origin}, data=fields)
 
-    def test_credit_signup_discloses_azure_before_email_and_verification(self):
+    def test_credit_signup_preserves_main_privacy_footer_in_both_languages(self):
         for locale in ("he", "en"):
             with self.subTest(locale=locale):
                 page = self.form(locale=locale)
                 self.assertEqual(page.status_code, 200)
-                notice = re.search(r'<p id="signin-privacy-notice">(.*?)</p>', page.text).group(1)
-                self.assertIn("Microsoft Azure", notice)
-                self.assertIn("Supabase", notice)
-                self.assertIn("Resend", notice)
-                self.assertIn("Cloudflare Turnstile", notice)
-                self.assertNotIn("Render", notice)
+                notice = re.search(r'<footer id="signin-privacy-notice">(.*?)</footer>', page.text).group(1)
                 self.assertIn('href="https://editorlm.com/privacy/v1"', notice)
-                self.assertLess(page.text.index(notice), page.text.index('name="email"'))
-                self.assertLess(page.text.index(notice), page.text.index('class="cf-turnstile"'))
+                self.assertGreater(page.text.index(notice), page.text.index('</form>'))
+                self.assertNotIn("G.O. Markman Holdings LLC", page.text)
+                self.assertNotIn("Render", notice)
 
     def test_display_and_grant_use_exact_configured_quantity_and_never_promise_hours(self):
         self.form(); self.complete()

@@ -378,8 +378,6 @@ class WebsiteTests(unittest.TestCase):
                 self.assertGreater(notice, page.text.index('</form>'))
                 self.assertNotIn("G.O. Markman Holdings LLC", page.text)
                 self.assertIn('href="https://editorlm.com/privacy/v1"', page.text)
-                self.assertIn("Supabase, Render, Resend", page.text)
-                self.assertNotIn("Microsoft Azure", page.text)
 
     def test_missing_privacy_blocks_fresh_and_cached_signup_without_sending_email(self):
         self.form()

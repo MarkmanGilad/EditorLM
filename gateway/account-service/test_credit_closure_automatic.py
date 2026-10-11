@@ -10,7 +10,7 @@ from test_auth import MemoryStore
 
 class AutomaticClosureTests(unittest.TestCase):
     def setUp(self):
-        self.store = MemoryStore(lambda:1000)
+        self.store = MemoryStore(lambda:1000, ledger_unit="microcredits")
         self.flow = CreditClosureFlow(SimpleNamespace(store=self.store,clock=lambda:1000),
             SimpleNamespace(deployment=TARGET,ledger_unit='microcredits'))
         self.context = SimpleNamespace(user_id=str(uuid4()),access_token='synthetic-owner')
