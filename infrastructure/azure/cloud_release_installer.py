@@ -340,6 +340,27 @@ def retain_verification(raw, keyring_raw, manifest, accepted, root, folder):
     return path
 
 
+def previous_installation(state, journal, root, home, metadata):
+    """Record a committed predecessor, not the latest historical verification.
+
+    Absence is explicit for first installs, recovered/unfinished transactions,
+    and installations without matching current metadata. Retention must defer
+    rather than guess a previous release from its sequence or directory name.
+    Signatures and installed bytes still require independent retention checks.
+    """
+    keys = ('highestSequence', 'manifestSha256', 'keyringVersion', 'keyringSha256')
+    if (state.get('phase') != 'complete' or not isinstance(journal, dict)
+            or journal.get('phase') != 'complete' or journal.get('root') != str(root)
+            or journal.get('home') != str(home) or not state.get('releaseId')
+            or journal.get('releaseId') != state['releaseId']
+            or any(key not in state for key in keys)):
+        return None
+    actual = {str(p): hash_bytes(p.read_bytes()) if p.exists() else None for p in metadata}
+    if journal.get('afterMetadata') != actual:
+        return None
+    return {'releaseId': state['releaseId'], 'trust': {key: state[key] for key in keys}}
+
+
 def install_release(raw, keyring_raw, trust_anchor, artifacts, *, root, home, state_dir,
                     node, channel, base, activity, health=None, free_space=shutil.disk_usage):
     """Trusted embedding API. No unsigned mode and no unattended CLI apply path."""
@@ -348,8 +369,9 @@ def install_release(raw, keyring_raw, trust_anchor, artifacts, *, root, home, st
     with locked(folder):
         idle(activity)
         journal_path = folder/'transaction.json'
-        if journal_path.exists():
-            require(json.loads(journal_path.read_bytes())['phase'] not in ('applying', 'needs_recovery'), 'recovery_required')
+        prior_journal = json.loads(plain(journal_path).read_bytes()) if journal_path.exists() else None
+        if prior_journal is not None:
+            require(prior_journal['phase'] not in ('applying', 'needs_recovery'), 'recovery_required')
         state_path = plain(folder/'release-state.json')
         plain(journal_path)
         state = json.loads(state_path.read_bytes()) if state_path.exists() else {}
@@ -408,6 +430,7 @@ def install_release(raw, keyring_raw, trust_anchor, artifacts, *, root, home, st
             return {'changed': False, 'releaseId': manifest['releaseId'], 'phase': 'complete'}
         idle(activity);require(free_space(root).free >= required, 'disk_space_insufficient')
         journal = {'phase': 'applying', 'root': str(root), 'home': str(home), 'releaseId': manifest['releaseId'],
+                   'previousInstallation': previous_installation(state, prior_journal, root, home, metadata),
                    'beforeMetadata': {str(p): snapshot_file(p) for p in metadata}, 'afterMetadata': {},
                    'links': links, 'retainedDirectories': retained, 'createdDirectories': created,
                    'allowedMetadata':{str(p):[] for p in metadata}}

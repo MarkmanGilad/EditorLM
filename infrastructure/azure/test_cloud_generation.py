@@ -30,6 +30,54 @@ class GenerationTests(unittest.TestCase):
                                   {'office-viewer': f.base/'office-viewer.archive',
                                    'python-runtime': f.base/'python-runtime.archive'}, **args)
 
+    def test_new_journal_names_only_the_actual_completed_predecessor(self):
+        self.install(1)
+        current = self.f.state/'generations/1'
+        first = json.loads((current/'release-state.json').read_bytes())
+        self.assertIsNone(json.loads((current/'transaction.json').read_bytes())['previousInstallation'])
+        second = {**self.f.manifest, 'sequence': 2, 'releaseId': 'second-completed'}
+        self.install(1, second)
+        previous = json.loads((current/'transaction.json').read_bytes())['previousInstallation']
+        self.assertEqual(previous, {'releaseId': first['releaseId'], 'trust': {
+            key: first[key] for key in ('highestSequence','manifestSha256','keyringVersion','keyringSha256')}})
+        before = (current/'transaction.json').read_bytes()
+        self.assertFalse(self.install(1, second)['changed'])
+        self.assertEqual((current/'transaction.json').read_bytes(), before)
+        third = {**self.f.manifest, 'sequence': 3, 'releaseId': 'third-completed'}
+        self.install(1, third)
+        previous = json.loads((current/'transaction.json').read_bytes())['previousInstallation']
+        self.assertEqual(previous['releaseId'], 'second-completed')
+        self.assertEqual(previous['trust']['highestSequence'], 2)
+
+    def test_failed_attempt_does_not_become_retention_predecessor(self):
+        self.install(1)
+        failed = {**self.f.manifest, 'sequence': 2, 'releaseId': 'failed-update'}
+        with self.assertRaises(ReleaseError): self.install(1, failed, health=lambda _: False)
+        current = self.f.state/'generations/1'
+        failure_journal = json.loads((current/'transaction.json').read_bytes())
+        self.assertEqual(failure_journal['previousInstallation']['releaseId'], self.f.manifest['releaseId'])
+        self.assertEqual(failure_journal['phase'], 'rolled_back')
+        # No inference from the higher watermark or a failed transaction.
+        self.install(1, {**self.f.manifest, 'sequence': 3, 'releaseId': 'after-recovery'})
+        self.assertIsNone(json.loads((current/'transaction.json').read_bytes())['previousInstallation'])
+        for name, data in self.f.personal.items(): self.assertEqual(fixtures.Path(name).read_bytes(), data)
+
+    def test_unbound_or_missing_prior_journal_cannot_supply_cleanup_identity(self):
+        from cloud_release_installer import previous_installation
+        self.install(1)
+        current = self.f.state/'generations/1'
+        state = json.loads((current/'release-state.json').read_bytes())
+        journal = json.loads((current/'transaction.json').read_bytes())
+        metadata = [self.f.root/'asset-manifest.json', self.f.root/'extensions-manifest.json', self.f.user_registry]
+        for change in ({'root': str(self.f.base)}, {'home': str(self.f.base)},
+                       {'phase': 'applying'}, {'releaseId': 'unrelated'}, {'afterMetadata': {}}):
+            with self.subTest(change=change):
+                self.assertIsNone(previous_installation(state, {**journal, **change}, self.f.root, self.f.home, metadata))
+        self.assertIsNone(previous_installation(state, None, self.f.root, self.f.home, metadata))
+        # An ordinary metadata change is not erased or retroactively trusted.
+        self.f.user_registry.write_text(self.f.user_registry.read_text()+' ')
+        self.assertIsNone(previous_installation(state, journal, self.f.root, self.f.home, metadata))
+
     def test_verified_history_survives_journal_replacement_and_preserves_signed_bytes(self):
         import base64,hashlib
         from cloud_release_contract import verify_release

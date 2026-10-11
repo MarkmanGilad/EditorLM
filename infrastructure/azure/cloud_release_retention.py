@@ -1,0 +1,148 @@
+"""Read-only, signed selection for software retention; never deletion authority.
+
+The trusted caller must separately prove observation time, inactivity, absence
+of process/link references, and a durable scoped cleanup transaction before any
+file removal. This module neither removes files nor edits rollback metadata.
+"""
+import base64
+import hashlib
+import os
+from pathlib import Path
+import stat
+
+from cloud_release_contract import PROFILES, parse, require, verify_release
+from cloud_release_installer import directory, locked, plain, verify_tree
+from cloud_release_inspection import inspect_installation, inventory_fingerprint
+
+LIMIT = 32 * 1024 * 1024
+TRUST = ('highestSequence', 'manifestSha256', 'keyringVersion', 'keyringSha256')
+
+
+def private_document(path):
+    path = plain(path)
+    info = path.stat()
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= LIMIT,
+            'retention_evidence_invalid')
+    if os.name != 'nt':
+        require(info.st_uid == os.geteuid() and info.st_mode & 0o077 == 0,
+                'retention_evidence_permissions')
+    return path.read_bytes()
+
+
+def expected_installation(manifest, trust, generation):
+    components = []
+    for component in manifest['components']:
+        area, folder = directory(component)
+        publisher, name, _ = PROFILES[component['id']]
+        item = {'area': area, 'directory': folder, 'version': component['version'],
+                'inventory': inventory_fingerprint(component['files'], posix=os.name != 'nt')}
+        if publisher:
+            item['extensionId'] = publisher + '.' + name
+        else:
+            item.update(pointer='bin/pandoc' if component['id'] == 'pandoc' else 'runtime/python-3.12.10',
+                        entry='bin/pandoc' if component['id'] == 'pandoc' else '')
+        components.append(item)
+    return {'generation': generation, 'releaseId': manifest['releaseId'], 'trust': trust, 'components': components}
+
+
+def history(folder, root, trust_anchor, node, channel, base):
+    location = plain(folder/'verified-releases')
+    require(location.is_dir(), 'retention_history_missing')
+    if os.name != 'nt':
+        require(location.stat().st_uid == os.geteuid() and location.stat().st_mode & 0o077 == 0,
+                'retention_evidence_permissions')
+    entries = list(location.iterdir())
+    require(len(entries) <= 512, 'retention_history_limit')
+    result = []
+    for path in sorted(entries):
+        raw = private_document(path)
+        require(path.name == hashlib.sha256(raw).hexdigest()+'.json', 'retention_history_hash_invalid')
+        record = parse(raw, LIMIT)
+        require(set(record) == {'schemaVersion','kind','softwareRoot','transactionDirectory',
+                               'releaseId','trust','manifest','keyring','directories'}
+                and type(record['schemaVersion']) is int and record['schemaVersion'] == 1
+                and record['kind'] == 'software-verification-history'
+                and record['softwareRoot'] == str(root) and record['transactionDirectory'] == str(folder),
+                'retention_history_scope_invalid')
+        try:
+            signed = base64.b64decode(record['manifest'], validate=True)
+            ring = base64.b64decode(record['keyring'], validate=True)
+        except (ValueError, TypeError):
+            require(False, 'retention_history_encoding_invalid')
+        manifest, accepted = verify_release(signed, ring, trust_anchor, node,
+            channel=channel, base=base, state=record['trust'])
+        require(accepted == record['trust'] and manifest['releaseId'] == record['releaseId']
+                and record['directories'] == {c['id']: '/'.join(directory(c)) for c in manifest['components']},
+                'retention_history_binding_invalid')
+        result.append({'descriptor': {'releaseId': record['releaseId'], 'trust': accepted},
+                       'manifest': manifest, 'receipt': path.name})
+    return result
+
+
+def inspect_retention(raw, keyring_raw, trust_anchor, *, root, home, state_dir,
+                      generation, node, channel, base):
+    """Return candidates only after inspecting the committed current release.
+
+    There is no "latest lower sequence" fallback for the prior installation.
+    Missing/recovered predecessor evidence defers selection, preserving files.
+    """
+    require(type(generation) is int and generation > 0, 'retention_generation_invalid')
+    paths = [Path(p) for p in (root, home, state_dir)]
+    require(all(p.is_absolute() for p in paths), 'retention_scope_invalid')
+    root, home, state = (plain(p).resolve() for p in paths)
+    require(all(a != b and not a.is_relative_to(b) for a in (root, home, state)
+                for b in (root, home, state) if a != b)
+            and len({root, home, state}) == 3, 'retention_scope_invalid')
+    folder = plain(state/'generations'/str(generation))
+    require(state.is_dir() and folder.is_dir(), 'retention_state_missing')
+    with locked(state), locked(folder):
+        watermark = parse(private_document(state/'watermark.json'))
+        manifest, accepted = verify_release(raw, keyring_raw, trust_anchor, node,
+            channel=channel, base=base, state=watermark)
+        expected = expected_installation(manifest, accepted, generation)
+        inspect_installation(expected, root=root, home=home, state=state)
+        journal = parse(private_document(folder/'transaction.json'), LIMIT)
+        metadata = journal.get('afterMetadata')
+        actual = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
+                  for p in map(plain, (root/'asset-manifest.json', root/'extensions-manifest.json',
+                            home/'.local/share/code-server/extensions/extensions.json'))}
+        require(metadata == actual, 'retention_metadata_changed')
+        current = {'releaseId': manifest['releaseId'], 'trust': accepted}
+        previous = journal.get('previousInstallation')
+        result = {'schemaVersion': 1, 'generation': generation, 'current': current, 'previous': previous,
+                  'status': 'deferred', 'reason': 'predecessor_unverified', 'candidateDirectories': [],
+                  'retainedDirectories': sorted('/'.join(directory(c)) for c in manifest['components']),
+                  'deletionAuthorized': False}
+        if previous is None:
+            return result
+        require(isinstance(previous, dict) and set(previous) == {'releaseId','trust'}
+                and isinstance(previous['trust'], dict) and set(previous['trust']) == set(TRUST)
+                and type(previous['trust']['highestSequence']) is int
+                and 0 < previous['trust']['highestSequence'] < accepted['highestSequence'],
+                'retention_predecessor_invalid')
+        records = history(folder, root, trust_anchor, node, channel, base)
+        predecessors = [item for item in records if item['descriptor'] == previous]
+        currents = [item for item in records if item['descriptor'] == current]
+        require(len(predecessors) == len(currents) == 1, 'retention_history_identity_missing')
+        kept = { '/'.join(directory(c)) for item in (currents[0], predecessors[0]) for c in item['manifest']['components'] }
+        for component in predecessors[0]['manifest']['components']:
+            require(verify_tree(component, plain(root.joinpath(*directory(component)))), 'retention_previous_tree_invalid')
+        candidates = {}
+        for item in records:
+            if item['descriptor']['trust']['highestSequence'] >= previous['trust']['highestSequence']:
+                continue
+            for component in item['manifest']['components']:
+                relative = '/'.join(directory(component))
+                if relative in kept: continue
+                path = plain(root/relative)
+                if not path.exists(): continue
+                require(verify_tree(component, path), 'retention_candidate_tree_invalid')
+                if os.name != 'nt':
+                    require(path.stat().st_uid == os.geteuid() and path.stat().st_mode & 0o022 == 0,
+                            'retention_candidate_permissions')
+                # Retain the signed provenance rather than deriving deletion from a name.
+                candidates.setdefault(relative, []).append(item['receipt'])
+        result.update(status='selected', reason=None, retainedDirectories=sorted(kept),
+                      candidateDirectories=[{'path': name, 'historyReceipts': sorted(receipts)}
+                                            for name, receipts in sorted(candidates.items())])
+        return result
