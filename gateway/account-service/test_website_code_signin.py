@@ -225,11 +225,11 @@ class CodeSignInTests(unittest.TestCase):
 
     def test_login_and_registration_share_one_entry(self):
         page = self.form()
-        self.assertIn("Log in to EditorLM", page.text)
+        self.assertIn("Log in or sign up to EditorLM", page.text)
         self.assertNotIn('href="/register"', page.text)
         self.assertEqual(self.client.get('/register').status_code, 303)
         page = self.client.get('/auth/website')
-        self.assertIn("Log in to EditorLM", page.text)
+        self.assertIn("Log in or sign up to EditorLM", page.text)
         self.assertNotIn("Already registered? Log in", page.text)
         self.assertEqual(self.provider.sent, [])
 

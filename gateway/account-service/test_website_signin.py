@@ -370,15 +370,13 @@ class WebsiteTests(unittest.TestCase):
             self.assertEqual(self.plan_review().status_code, 409)
         self.assertEqual(self.trials.transfers, [])
 
-    def test_privacy_notice_precedes_email_and_human_verification_in_both_languages(self):
+    def test_privacy_link_is_in_signin_footer_in_both_languages(self):
         for locale in ("he", "en"):
             with self.subTest(locale=locale):
                 page = self.form(locale=locale)
                 notice = page.text.index('id="signin-privacy-notice"')
-                self.assertLess(notice, page.text.index('name="email"'))
-                self.assertLess(notice, page.text.index('class="cf-turnstile"'))
-                self.assertIn("G.O. Markman Holdings LLC", page.text)
-                self.assertIn('href="mailto:gilad@markman.co.il"', page.text)
+                self.assertGreater(notice, page.text.index('</form>'))
+                self.assertNotIn("G.O. Markman Holdings LLC", page.text)
                 self.assertIn('href="https://editorlm.com/privacy/v1"', page.text)
 
     def test_missing_privacy_blocks_fresh_and_cached_signup_without_sending_email(self):
