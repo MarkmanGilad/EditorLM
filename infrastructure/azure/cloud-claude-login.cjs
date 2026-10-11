@@ -14,12 +14,17 @@ const before = 'await xF(this.openURL(W),Q)';
 const after = 'await xF(this.openURL(Y),Q)';
 const injected = '/*EDITORLM-CLOUD-CLAUDE-LOGIN*/' + after + '/*EDITORLM-CLOUD-CLAUDE-LOGIN-END*/';
 function strip(text) { return text.replaceAll(injected, before); }
+function activity(text) {
+  return text.includes('/*EDITORLM-CLAUDE-ACTIVITY-') ? require('./cloud-claude-activity.cjs') : null;
+}
 function patch(text) {
-  const original = strip(text);
+  const adapter = activity(text);
+  const original = strip(adapter ? adapter.strip(text) : text);
   if (!releases.some(release => crypto.createHash('sha256').update(original).digest('hex') === release.originalHash) || original.split(before).length !== 2) {
     throw Error('Unknown pinned Claude login bundle; no files changed');
   }
-  return original.replace(before, injected);
+  const patched = original.replace(before, injected);
+  return adapter ? adapter.patch(patched) : patched;
 }
 function prepare(root) {
   const fs = require('node:fs'), path = require('node:path');
@@ -29,7 +34,8 @@ function prepare(root) {
   const release = releases.find(item => item.version === selected);
   if (!release) throw Error('Unknown registered Claude version; no files changed');
   const versionPatch = text => {
-    if (crypto.createHash('sha256').update(strip(text)).digest('hex') !== release.originalHash) {
+    const adapter = activity(text);
+    if (crypto.createHash('sha256').update(strip(adapter ? adapter.strip(text) : text)).digest('hex') !== release.originalHash) {
       throw Error('Claude version and login bundle disagree; no files changed');
     }
     return patch(text);

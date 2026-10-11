@@ -45,12 +45,10 @@ install -d -m 0755 /opt/editorlm/bin
 ln -s ../code-server/lib/node /opt/editorlm/bin/node
 ln -s ../runtime/pandoc-3.10.2/bin/pandoc /opt/editorlm/bin/pandoc
 ln -s ../runtime/libreoffice-26.8.0/opt/libreoffice26.8/program/soffice /opt/editorlm/bin/soffice
-ln -s ../runtime/ocr/tesseract-5.5.3/bin/tesseract /opt/editorlm/bin/tesseract
 cat > /etc/profile.d/editorlm-runtime.sh <<'ENV'
 export PATH=/opt/editorlm/bin:$PATH
 export EDITORLM_CHROMIUM=/opt/editorlm/runtime/chromium-155.0.8059.39/chrome-headless-shell-linux64/chrome-headless-shell
 export LD_LIBRARY_PATH=/opt/editorlm/runtime/libreoffice-26.8.0/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-export TESSDATA_PREFIX=/opt/editorlm/runtime/ocr/tesseract-5.5.3/tessdata
 ENV
 chmod 0644 /etc/profile.d/editorlm-runtime.sh
 . /etc/profile.d/editorlm-runtime.sh
@@ -58,6 +56,5 @@ chmod 0644 /etc/profile.d/editorlm-runtime.sh
 /opt/editorlm/runtime/python-3.12.10/bin/python3 -c 'import docx,pptx,pypdf,pypdfium2,PIL,openpyxl,bs4,xlrd; print("Python document dependencies loaded")'
 pandoc --version | head -n 1
 soffice --version
-tesseract --list-langs
 "$EDITORLM_CHROMIUM" --version
 printf 'Clean image assets installed and runtime probes passed.\n'

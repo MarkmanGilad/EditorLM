@@ -1,8 +1,10 @@
 import type { EditorLmAllowanceSnapshot } from "../gateway/accountService.js";
+import { snapshotUnits } from "../gateway/accountSnapshot.js";
 
 export type AllowanceWarningLevel = "none" | "seventy-five-percent" | "exhausted";
 
 export function allowanceWarningLevel(snapshot: EditorLmAllowanceSnapshot): AllowanceWarningLevel {
-  if (snapshot.allowanceTokens === 0 || snapshot.usedTokens >= snapshot.allowanceTokens) return "exhausted";
-  return snapshot.usedTokens / snapshot.allowanceTokens >= 0.75 ? "seventy-five-percent" : "none";
+  const allowance = snapshotUnits(snapshot, "allowance"), used = snapshotUnits(snapshot, "used");
+  if (allowance === 0n || used >= allowance) return "exhausted";
+  return used * 4n >= allowance * 3n ? "seventy-five-percent" : "none";
 }

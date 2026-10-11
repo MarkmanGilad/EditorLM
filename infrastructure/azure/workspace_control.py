@@ -6,6 +6,7 @@ JSON cannot select an owner, image, machine size, command, path or resource.
 Operator/agent credentials remain on the private control host.
 """
 import base64
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,7 +22,10 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import requests
+from workspace_http import Fault, Http
+from foundation import API_NETWORK
 from workspace import template
+from workspace_target import target
 from workspace_bootstrap import initial_script, encrypted_credentials, finish_script
 
 SCOPE = '/subscriptions/0066c9e7-8dbb-4ceb-b33a-4db95c4e89ce/resourceGroups/rg-editorlm-cloud-pilot'
@@ -30,10 +34,14 @@ BILLING = 'https://kggaqypblwbpttlovtns.supabase.co/rest/v1/rpc/get_current_edit
 CODER = 'http://127.0.0.1:3000/api/v2'
 
 
-class Fault(Exception):
-    def __init__(self, code, status=503):
-        self.code, self.status = code, status
-        super().__init__(code)
+def sync_record_directory(folder):
+    if os.name == 'nt':
+        return
+    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def checked_uuid(value):
@@ -47,6 +55,10 @@ def checked_uuid(value):
 
 
 def checked_configuration(value):
+    # Credit components are tested locally, but the legacy runtime must not
+    # ignore credit configuration and dispatch unreserved Azure operations.
+    if isinstance(value, dict) and ('accountDeployment' in value or 'billingControllerId' in value):
+        raise ValueError('workspace_billing_runtime_not_ready')
     if (not isinstance(value, dict) or not isinstance(value.get('allowedEmails'), list)
             or not 0 <= len(value['allowedEmails']) <= 50
             or not all(isinstance(email, str) and re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+', email) for email in value['allowedEmails'])):
@@ -66,31 +78,14 @@ def checked_configuration(value):
     return value
 
 
-class Http:
-    def __init__(self, *, timeout=(5, 25)):
-        self.timeout = timeout
-        self.session = requests.Session()
-        self.session.trust_env = False
-
-    def call(self, method, url, *, headers=None, body=None, data=None):
-        try:
-            with self.session.request(method, url, headers=headers, json=body, data=data,
-                    timeout=self.timeout, allow_redirects=False, stream=True) as response:
-                chunks, size = [], 0
-                for chunk in response.iter_content(65536):
-                    size += len(chunk)
-                    if size > 2 * 1024 * 1024:
-                        raise Fault('provider_response_invalid')
-                    chunks.append(chunk)
-                content = b''.join(chunks)
-                value = json.loads(content) if content else None
-                return response.status_code, dict(response.headers), value
-        except (requests.RequestException, ValueError):
-            raise Fault('provider_unavailable') from None
-
-
 class Verify:
     def __init__(self, configuration, http=None):
+        self.credit_target = None
+        if 'accountDeployment' in configuration or 'billingControllerId' in configuration:
+            from workspace_billing_identity import identity_target
+            self.credit_target = identity_target(configuration)
+        self.auth_url = self.credit_target.auth_url if self.credit_target else AUTH
+        self.billing_url = self.credit_target.billing_url if self.credit_target else BILLING
         self.key = configuration['publishableKey']
         # Isolate concurrent checks and discard connections that may have
         # become stale while the workspace was idle. Only this identity check
@@ -98,12 +93,34 @@ class Verify:
         self.http = http
 
     def identity(self, token):
+        return self._identity(token)
+
+    def closure_identity(self, token, inventory_id):
+        # Only the isolated credit target has this owner-scoped contract.
+        if self.credit_target is None:
+            raise Fault('cloud_access_unavailable', 403)
+        return self._identity(token, checked_uuid(inventory_id))
+
+    def closure_authority(self, token, inventory_id):
+        if self.credit_target is None:
+            raise Fault('cloud_access_unavailable', 403)
+        return self._identity(token, checked_uuid(inventory_id), require_closing=True)
+
+    def closure_receipt_identity(self, token):
+        # Identity for acknowledgement recovery, never deletion/start authority.
+        if self.credit_target is None:
+            raise Fault('cloud_access_unavailable', 403)
+        return self._identity(token, receipt_only=True)
+
+    def _identity(self, token, inventory_id=None, *, require_closing=False, receipt_only=False):
         if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{30,8192}', token):
             raise Fault('authentication_required', 401)
         http = self.http or Http(timeout=(3, 12))
         try:
             headers = {'apikey': self.key, 'Authorization': 'Bearer ' + token}
-            status, _, user = http.call('GET', AUTH, headers=headers)
+            status, _, user = http.call('GET', self.auth_url, headers=headers)
+            if type(status) is not int or not 100 <= status <= 599:
+                raise Fault('provider_response_invalid')
             if status in (408, 429) or status >= 500:
                 raise Fault('provider_unavailable')
             if status != 200 or not isinstance(user, dict) or not user.get('email_confirmed_at'):
@@ -112,10 +129,39 @@ class Verify:
             email = user.get('email')
             if not isinstance(email, str) or not re.fullmatch(r'[^\s@]+@[^\s@]+', email):
                 raise Fault('cloud_access_unavailable', 403)
-            status, _, billing = http.call('POST', BILLING, headers=headers, body={})
+            status, _, billing = http.call('POST', self.billing_url, headers=headers, body={})
+            if type(status) is not int or not 100 <= status <= 599:
+                raise Fault('provider_response_invalid')
             if status in (408, 429) or status >= 500:
                 raise Fault('provider_unavailable')
-            if status != 200 or not isinstance(billing, dict) or billing.get('overview', {}).get('status') != 'active':
+            if status == 200 and self.credit_target and (not isinstance(billing, dict)
+                    or billing.get('balance_unit') != 'microcredits' or billing.get('units_per_credit') != '1000000'):
+                raise Fault('provider_response_invalid')
+            if status != 200 or not isinstance(billing, dict) or not isinstance(billing.get('overview'), dict):
+                raise Fault('cloud_access_unavailable', 403)
+            state = billing['overview'].get('status')
+            if receipt_only:
+                if state not in {'closing','deleted'}:
+                    raise Fault('cloud_access_unavailable', 403)
+                return {'userId':identity,'email':email.casefold(),'accountState':state}
+            if state == 'closing' and inventory_id is not None:
+                status, _, closure = http.call('POST', self.credit_target.closure_url, headers=headers, body={})
+                if type(status) is not int or not 100 <= status <= 599:
+                    raise Fault('provider_response_invalid')
+                if status in (408, 429) or status >= 500:
+                    raise Fault('provider_unavailable')
+                if status != 200:
+                    raise Fault('cloud_access_unavailable', 403)
+                from workspace_billing_identity import checked_closing_inventory
+                try: checked_closing_inventory(closure, inventory_id)
+                except ValueError: raise Fault('cloud_access_unavailable', 403) from None
+                if require_closing:
+                    # Read-only authority, never a grant to start a workspace.
+                    # The executor must re-read before each destructive action.
+                    return {'userId': identity, 'email': email.casefold(), 'closure': closure}
+            elif state != 'active':
+                raise Fault('cloud_access_unavailable', 403)
+            if require_closing:
                 raise Fault('cloud_access_unavailable', 403)
             return identity, email.casefold()
         finally:
@@ -125,23 +171,112 @@ class Verify:
 
 
 class Azure:
-    def __init__(self):
+    def __init__(self, configuration=None):
+        self.target = target(configuration)
+        self.scope = self.target.scope
         self.http = Http()
 
     def call(self, method, path, body=None):
-        if not path.startswith(SCOPE + '/'):
+        if (not isinstance(path, str) or not path.startswith(self.scope + '/')
+                or any(part in path for part in ('..', '\\', '#', '%'))):
             raise Fault('azure_scope_invalid')
-        status, _, result = self.http.call('GET', 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F', headers={'Metadata': 'true'})
+        return self._management_request(method, path, body)
+
+    def poll_compute_operation(self, url):
+        from workspace_billing_azure_operation import operation_path
+        if self.target != target({'deploymentTarget': 'dedicated-test'}):
+            raise Fault('azure_scope_invalid')
+        try: path = operation_path(url, self.target)
+        except ValueError: raise Fault('azure_scope_invalid') from None
+        return self._management_request('GET', path)
+
+    def list_billing_resources(self, continuation=None):
+        from workspace_closure_inventory import collection_path
+        if self.target != target({'deploymentTarget': 'dedicated-test'}):
+            raise Fault('azure_scope_invalid')
+        return self._management_request('GET', collection_path(continuation, self.scope))
+
+    def billing_delete_path(self, resource_id, kind):
+        if self.target != target({'deploymentTarget':'dedicated-test'}):raise Fault('azure_scope_invalid')
+        paths={'vm':('Microsoft.Compute/virtualMachines/','', '2024-03-01'),
+               'documents_disk':('Microsoft.Compute/disks/','-data','2024-03-02'),
+               'os_disk':('Microsoft.Compute/disks/','-os','2024-03-02'),
+               'network':('Microsoft.Network/networkInterfaces/','-nic',API_NETWORK)}
+        if kind not in paths:raise Fault('azure_scope_invalid')
+        prefix,suffix,version=paths[kind]
+        pattern=re.escape(self.scope+'/providers/'+prefix)+r'editorlm-ws-[a-f0-9]{8}'+re.escape(suffix)
+        if not isinstance(resource_id,str) or not re.fullmatch(pattern,resource_id):raise Fault('azure_scope_invalid')
+        return resource_id+'?api-version='+version
+
+    def delete_billing_resource(self, resource_id, kind, request_id):
+        checked_uuid(request_id)
+        return self._management_request('DELETE',self.billing_delete_path(resource_id,kind),request_id=request_id)
+
+    def read_delete_activity(self, resource_id, kind, request_id, since_us, until_us):
+        from workspace_billing_azure_activity import read_receipt
+        self.billing_delete_path(resource_id,kind);checked_uuid(request_id)
+        action={'vm':'microsoft.compute/virtualmachines/delete','os_disk':'microsoft.compute/disks/delete',
+                'documents_disk':'microsoft.compute/disks/delete','network':'microsoft.network/networkinterfaces/delete'}[kind]
+        http=Http(timeout=(3,4))
+        try:
+            return read_receipt(lambda path:self._management_request('GET',path,http=http),self.target,
+                resource_id,request_id,since_us,until_us,action=action,method='DELETE')
+        finally:http.session.close()
+
+    def start_billing_vm(self, name, request_id):
+        if self.target != target({'deploymentTarget': 'dedicated-test'}) or not re.fullmatch(r'editorlm-ws-[a-f0-9]{8}',name):
+            raise Fault('azure_scope_invalid')
+        checked_uuid(request_id)
+        path=self.scope+'/providers/Microsoft.Compute/virtualMachines/'+name+'/start?api-version=2024-03-01'
+        return self._management_request('POST',path,request_id=request_id)
+
+    def grow_billing_disk(self, disk_id, disk_gib, request_id):
+        from workspace_disk_growth import DISK_UPDATE_API
+        prefix=self.scope+'/providers/Microsoft.Compute/disks/'
+        if (self.target!=target({'deploymentTarget':'dedicated-test'}) or not isinstance(disk_id,str)
+                or not re.fullmatch(re.escape(prefix)+r'editorlm-ws-[a-f0-9]{8}-data',disk_id)
+                or type(disk_gib) is not int or not 1<=disk_gib<=2147483647):
+            raise Fault('azure_scope_invalid')
+        checked_uuid(request_id)
+        return self._management_request('PATCH',disk_id+DISK_UPDATE_API,
+            {'properties':{'diskSizeGB':disk_gib}},request_id=request_id)
+
+    def resize_billing_vm(self, name, vm_size, request_id):
+        from workspace_compute_change import VM_UPDATE_API
+        if (self.target!=target({'deploymentTarget':'dedicated-test'}) or not isinstance(name,str)
+                or not re.fullmatch(r'editorlm-ws-[a-f0-9]{8}',name) or not isinstance(vm_size,str)
+                or not re.fullmatch(r'Standard_[A-Za-z0-9_]{2,60}',vm_size)):
+            raise Fault('azure_scope_invalid')
+        checked_uuid(request_id)
+        return self._management_request('PATCH',self.scope+'/providers/Microsoft.Compute/virtualMachines/'+name+VM_UPDATE_API,
+            {'properties':{'hardwareProfile':{'vmSize':vm_size}}},request_id=request_id)
+
+    def read_start_activity(self, name, request_id, since_us, until_us):
+        from workspace_billing_azure_activity import read_receipt
+        if self.target != target({'deploymentTarget': 'dedicated-test'}) or not re.fullmatch(r'editorlm-ws-[a-f0-9]{8}',name):
+            raise Fault('azure_scope_invalid')
+        checked_uuid(request_id)
+        resource=self.scope+'/providers/Microsoft.Compute/virtualMachines/'+name
+        http=Http(timeout=(3,4))
+        try:
+            return read_receipt(lambda path:self._management_request('GET',path,http=http),
+                                self.target,resource,request_id,since_us,until_us)
+        finally: http.session.close()
+
+    def _management_request(self, method, path, body=None, *, request_id=None, http=None):
+        http=http or self.http
+        status, _, result = http.call('GET', 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F', headers={'Metadata': 'true'})
         if status != 200 or not isinstance(result, dict) or not isinstance(result.get('access_token'), str):
             raise Fault('azure_identity_unavailable')
-        status, headers, value = self.http.call(method, 'https://management.azure.com' + path,
-            headers={'Authorization': 'Bearer ' + result['access_token']}, body=body)
+        headers={'Authorization':'Bearer '+result['access_token']}
+        if request_id is not None: headers['x-ms-client-request-id']=request_id
+        status, headers, value = http.call(method, 'https://management.azure.com' + path,headers=headers,body=body)
         return status, headers, value
 
     def vm(self, name):
         if not re.fullmatch(r'editorlm-ws-[a-f0-9]{8}', name):
             raise Fault('workspace_machine_invalid')
-        return self.call('GET', SCOPE + '/providers/Microsoft.Compute/virtualMachines/' + name + '?api-version=2024-03-01&$expand=instanceView')
+        return self.call('GET', self.scope + '/providers/Microsoft.Compute/virtualMachines/' + name + '?api-version=2024-03-01&$expand=instanceView')
 
     def deploy(self, record, configuration):
         status, _, vm = self.vm(record['vmName'])
@@ -154,7 +289,7 @@ class Azure:
             raise Fault('azure_workspace_unavailable')
         parameters = {'workspaceName': record['vmName'], 'imageVersionId': configuration['imageVersionId'],
                       'sshPublicKey': configuration['sshPublicKey'], 'ownerId': record['userId'], 'workspaceId': record['workspaceId']}
-        path = SCOPE + '/providers/Microsoft.Resources/deployments/editorlm-' + record['userId'].replace('-', '') + '?api-version=2022-09-01'
+        path = self.scope + '/providers/Microsoft.Resources/deployments/editorlm-' + record['userId'].replace('-', '') + '?api-version=2022-09-01'
         status, _, _ = self.call('PUT', path, {'properties': {'mode': 'Incremental', 'template': template(),
                 'parameters': {name: {'value': value} for name, value in parameters.items()}}})
         if status not in (200, 201, 202):
@@ -187,7 +322,7 @@ class Azure:
     def deallocate(self, record):
         # This is a power operation, never a disk/VM deletion or Coder build stop.
         self.owned_vm(record)
-        path = SCOPE + '/providers/Microsoft.Compute/virtualMachines/' + record['vmName'] + '/deallocate?api-version=2024-03-01'
+        path = self.scope + '/providers/Microsoft.Compute/virtualMachines/' + record['vmName'] + '/deallocate?api-version=2024-03-01'
         if self.call('POST', path)[0] not in (200, 202):
             raise Fault('workspace_stop_failed')
         for _ in range(90):
@@ -202,7 +337,7 @@ class Azure:
         vm = self.owned_vm(record)
         if vm['properties']['hardwareProfile']['vmSize'] == 'Standard_D4as_v5':
             return
-        path = SCOPE + '/providers/Microsoft.Compute/virtualMachines/' + record['vmName'] + '?api-version=2024-03-01'
+        path = self.scope + '/providers/Microsoft.Compute/virtualMachines/' + record['vmName'] + '?api-version=2024-03-01'
         if self.call('PATCH', path, {'properties': {'hardwareProfile': {'vmSize': 'Standard_D4as_v5'}}})[0] not in (200, 202):
             raise Fault('workspace_resize_failed')
         for _ in range(60):
@@ -213,11 +348,15 @@ class Azure:
         raise Fault('workspace_resize_pending')
 
     def start(self, record):
+        if 'billingCompute' in record:
+            # Credit workspaces must persist their metered start intent (and
+            # invalidate any deallocation interval) before contacting Azure.
+            raise Fault('workspace_billing_start_required')
         vm = self.owned_vm(record)
         powers = [item.get('code', '') for item in vm.get('properties', {}).get('instanceView', {}).get('statuses', [])]
         if 'PowerState/running' in powers:
             return
-        path = SCOPE + '/providers/Microsoft.Compute/virtualMachines/' + record['vmName'] + '/start?api-version=2024-03-01'
+        path = self.scope + '/providers/Microsoft.Compute/virtualMachines/' + record['vmName'] + '/start?api-version=2024-03-01'
         if self.call('POST', path)[0] not in (200, 202):
             raise Fault('workspace_start_failed')
         for _ in range(60):
@@ -228,13 +367,13 @@ class Azure:
         raise Fault('workspace_start_pending')
 
     def command(self, name, script):
-        path = SCOPE + '/providers/Microsoft.Compute/virtualMachines/' + name + '/runCommand?api-version=2024-03-01'
+        path = self.scope + '/providers/Microsoft.Compute/virtualMachines/' + name + '/runCommand?api-version=2024-03-01'
         status, headers, value = self.call('POST', path, {'commandId': 'RunShellScript', 'script': script.splitlines()})
         if status == 202:
             # Operation polling belongs to the same subscription and Compute API.
             location = headers.get('Location') or headers.get('location')
             parts = urlsplit(location or '')
-            subscription = SCOPE.split('/resourceGroups/')[0]
+            subscription = self.scope.split('/resourceGroups/')[0]
             if parts.scheme != 'https' or parts.netloc != 'management.azure.com' or not parts.path.casefold().startswith(subscription.casefold() + '/providers/microsoft.compute/locations/israelcentral/'):
                 raise Fault('azure_operation_invalid')
             for _ in range(150):
@@ -258,9 +397,12 @@ class Azure:
 
 
 class Coder:
-    def __init__(self):
+    def __init__(self, configuration=None, *, token=None):
+        # Credit runtime supplies its separately loaded credential explicitly.
+        # The historical controller keeps its existing operator-file contract.
+        self.token = token if token is not None else json.loads(Path('/root/editorlm-coder-operator.json').read_text())['token']
+        self.workspace_name = 'integration-workspace' if (configuration or {}).get('deploymentTarget') == 'dedicated-test' else 'my-workspace'
         self.http = Http()
-        self.token = json.loads(Path('/root/editorlm-coder-operator.json').read_text())['token']
 
     def call(self, method, route, body=None):
         if not route.startswith('/') or route.startswith('//') or '#' in route:
@@ -271,13 +413,41 @@ class Coder:
             raise Fault('coder_request_failed')
         return value
 
-    def workspace(self, user_id, email, template_id):
+    def closure_workspace(self, workspace_id, *, delete=False):
+        checked_uuid(workspace_id)
+        if self.workspace_name!='integration-workspace' or type(delete) is not bool:raise Fault('coder_route_invalid')
+        path='/workspaces/'+workspace_id+('/builds' if delete else '')
+        return self.http.call('POST' if delete else 'GET',CODER+path,
+            headers={'Coder-Session-Token':self.token},body={'transition':'delete'} if delete else None)
+
+    def _workspace_items(self,kind):
+        if getattr(self,'workspace_name','my-workspace')!='integration-workspace':
+            return self.call('GET','/'+kind)[kind]
+        from workspace_coder_inventory import complete_list
+        def require_inventory(value):
+            if not value:raise Fault('coder_inventory_invalid')
+        return list(complete_list(self.call,kind,require=require_inventory,identifier=checked_uuid).values())
+
+    def workspace(self, user_id, email, template_id, *, expected_owner=None, expected_workspace=None,
+                  retired_workspace=None):
+        checked_uuid(user_id); checked_uuid(template_id)
+        if retired_workspace is not None:
+            checked_uuid(retired_workspace)
+            if (expected_owner is None or expected_workspace is not None
+                    or getattr(self,'workspace_name',None) != 'integration-workspace'):
+                raise Fault('workspace_selection_invalid')
+        elif (expected_owner is None) != (expected_workspace is None):
+            raise Fault('workspace_selection_invalid')
+        if expected_owner is not None: checked_uuid(expected_owner)
+        if expected_workspace is not None: checked_uuid(expected_workspace)
         orgs = self.call('GET', '/users/me/organizations')
         if not isinstance(orgs, list) or len(orgs) != 1:
             raise Fault('coder_organization_invalid')
         org = checked_uuid(orgs[0]['id'])
-        users = self.call('GET', '/users')['users']
+        users = self._workspace_items('users')
         owners = [user for user in users if user['email'].casefold() == email]
+        if expected_owner is not None and (len(owners) != 1 or owners[0].get('id') != expected_owner):
+            raise Fault('coder_owner_invalid')
         if not owners:
             # Existing pinned CLI creates an OIDC-only member, without an email invitation.
             environment = {**os.environ, 'CODER_URL': 'http://127.0.0.1:3000', 'CODER_SESSION_TOKEN': self.token}
@@ -286,10 +456,11 @@ class Coder:
                 env=environment, capture_output=True, timeout=60)
             if result.returncode:
                 raise Fault('coder_member_creation_failed')
-            owners = [user for user in self.call('GET', '/users')['users'] if user['email'].casefold() == email]
+            owners = [user for user in self._workspace_items('users') if user['email'].casefold() == email]
         if len(owners) != 1 or owners[0]['login_type'] != 'oidc' or any(role['name'] in ('owner', 'user-admin', 'template-admin') for role in owners[0]['roles']):
             raise Fault('coder_owner_invalid')
         owner = owners[0]
+        selected_owner = checked_uuid(owner['id'])
         if owner.get('status') == 'dormant':
             # Supabase identity/active-account checks precede this operation.
             # Newly created OIDC members are dormant until first use; their
@@ -302,18 +473,45 @@ class Coder:
             owner = self.call('GET', '/users/' + checked_uuid(owner['id']))
         if owner.get('status') != 'active':
             raise Fault('coder_owner_inactive', 403)
-        workspaces = [item for item in self.call('GET', '/workspaces')['workspaces'] if item['owner_id'] == owner['id']]
-        if len(workspaces) > 1 or workspaces and workspaces[0]['name'] != 'my-workspace':
+        if (owner.get('id') != selected_owner or owner.get('email', '').casefold() != email
+                or owner.get('login_type') != 'oidc'
+                or any(role['name'] in ('owner', 'user-admin', 'template-admin') for role in owner.get('roles', []))):
+            raise Fault('coder_owner_invalid')
+        workspaces = [item for item in self._workspace_items('workspaces') if item['owner_id'] == owner['id']]
+        name = getattr(self, 'workspace_name', 'my-workspace')
+        if name == 'integration-workspace':
+            workspaces = [item for item in workspaces if item['name'] == name]
+        if (len(workspaces) > 1 or workspaces and workspaces[0]['name'] != name
+                or expected_workspace is not None and (len(workspaces) != 1 or workspaces[0].get('id') != expected_workspace)):
             raise Fault('workspace_selection_invalid')
+        def validate_workspace(value):
+            if name == 'integration-workspace' and (not isinstance(value, dict)
+                    or value.get('owner_id') != owner['id'] or value.get('template_id') != template_id
+                    or value.get('name') != name or value.get('deleted') is not False
+                    or expected_workspace is not None and value.get('id') != expected_workspace
+                    or retired_workspace is not None and value.get('id') == retired_workspace):
+                raise Fault('workspace_selection_invalid')
+            checked_uuid(value.get('id'))
+            if name == 'integration-workspace':
+                build = value.get('latest_build')
+                if not isinstance(build, dict) or build.get('workspace_id') != value['id']:
+                    raise Fault('workspace_selection_invalid')
+                checked_uuid(build.get('id'))
         if not workspaces:
             value = self.call('POST', '/users/' + checked_uuid(owner['id']) + '/workspaces',
-                {'name': 'my-workspace', 'template_id': template_id, 'organization_id': org})
+                {'name': name, 'template_id': template_id, 'organization_id': org})
+            validate_workspace(value)
         else:
             value = workspaces[0]
+            validate_workspace(value)
             if value['latest_build']['status'] == 'stopped':
                 self.call('POST', '/workspaces/' + checked_uuid(value['id']) + '/builds', {'transition': 'start'})
         for _ in range(100):
-            value = self.call('GET', '/workspaces/' + checked_uuid(value['id']))
+            workspace_id = checked_uuid(value['id'])
+            value = self.call('GET', '/workspaces/' + workspace_id)
+            validate_workspace(value)
+            if value['id'] != workspace_id:
+                raise Fault('workspace_selection_invalid')
             state = value['latest_build']['job']['status']
             if state == 'succeeded':
                 break
@@ -356,6 +554,727 @@ class Control:
         return json.loads(path.read_text()) if path.exists() else None
 
     def save(self, record):
+        with self.lock:
+            current = self.read(record['userId']) or {}
+            if current.get('billingTrialReturn') is not None and (
+                    record.get('billingTrialReturn') != current['billingTrialReturn']
+                    or record.get('workspaceId') != current.get('workspaceId')):
+                # A retired worker cannot restore a deleted environment while
+                # the returning owner's new identity is being prepared.
+                return
+            if ((current.get('operation') or {}).get('kind') in {'billing-closure','billing-archive','billing-disk-grow','billing-compute-change','billing-trial-removal'}
+                    or current.get('lifecycle')=='archived' and current.get('billingArchive') is not None):
+                # The execution journal owns this terminal fence. An ordinary
+                # stale worker may neither clear it nor revive the workspace.
+                return
+            if 'billingCompute' in current:
+                compute = current['billingCompute']
+                incoming = record.get('billingCompute')
+                generation, proposed = current.get('generation'), record.get('generation')
+                same_generation = (generation is None and proposed is None
+                                   or type(generation) is int and type(proposed) is int and generation == proposed)
+                initial_generation = (generation is None and type(proposed) is int and proposed == 1
+                                      and not current.get('billingComputeHistory'))
+                if (not isinstance(compute, dict) or not isinstance(incoming, dict)
+                        or compute.get('instanceId') != incoming.get('instanceId')
+                        or not (same_generation or initial_generation)):
+                    raise Fault('workspace_record_stale', 409)
+            saved = dict(record)
+            # Background lifecycle jobs can hold older ordinary records. They
+            # never own or roll back the financial/provisioning journals.
+            for field in ('billing', 'billingHistory', 'billingRegistration', 'billingCompute', 'billingComputeHistory', 'billingComputeChangeLast', 'billingComputeChangeHistory', 'billingPowerLast', 'billingIdentity', 'billingDiskInstance', 'billingDiskGrowth', 'billingDiskGrowthHistory', 'billingDiskGrowthLast', 'billingBootstrap', 'billingSoftware', 'billingActivation', 'billingAdmission', 'billingIdleLast', 'billingRelease', 'billingFunding', 'billingFundingRevoke', 'billingStorage', 'billingIdlePolicy', 'billingGracePolicy', 'billingDeallocation', 'billingArchive', 'billingArchiveHistory', 'billingTrialRemoval', 'billingTrialRemovalHistory', 'billingTrialReturn', 'billingEnvironmentHistory', 'billingTrialHistoryStop', 'billingTrialHistoryDelivery', 'billingResourceCosts', 'billingDiskUsage'):
+                if field in current:
+                    saved[field] = current[field]
+                else:
+                    saved.pop(field, None)
+            if 'billingCompute' in current:
+                if 'releaseTrust' in current: saved['releaseTrust'] = current['releaseTrust']
+                else: saved.pop('releaseTrust', None)
+                # Only the scoped activation writer can attest readiness.
+                saved['bootstrapped'] = current.get('bootstrapped') is True
+                if not saved['bootstrapped']: saved['status'] = 'pending'
+            if 'billingIdentity' in current:
+                for field in ('workspaceId', 'coderOwnerId', 'url'):
+                    if record.get(field) not in (None, current[field]):
+                        raise Fault('workspace_owner_mismatch', 403)
+                    saved[field] = current[field]
+                if 'billingCompute' not in current:
+                    for field in ('vmName', 'computeOwnerId'):
+                        saved[field] = current[field]
+            if 'billingDiskInstance' in current:
+                for field in ('diskId', 'diskUniqueId', 'filesystemUuid', 'diskContract'):
+                    if record.get(field) not in (None, current[field]):
+                        raise Fault('workspace_owner_mismatch', 403)
+                    saved[field] = current[field]
+            if (('billingBootstrap' in current and current.get('bootstrapped') is not True)
+                    or (current.get('operation') or {}).get('kind') == 'billing-bootstrap'):
+                saved['bootstrapped'] = False
+                saved['status'] = 'pending'
+            if 'billingActivation' in current:
+                for field in ('bootstrapped', 'status', 'lifecycle', 'checkedAt'):
+                    if field in current: saved[field] = current[field]
+                    else: saved.pop(field, None)
+            # A lifecycle worker holding an older snapshot cannot clear or
+            # create the durable power intent owned by the credit coordinator.
+            if current.get('billingEntry') is True:
+                saved['billingEntry'] = True
+                for field in ('computeReserved', 'capacityWaiting', 'lifecycle', 'wakeRequested'):
+                    if field in current: saved[field] = current[field]
+                    else: saved.pop(field, None)
+            else:
+                saved.pop('billingEntry', None)
+            if current.get('billingEntry') is True or 'billingIdleLast' in current or (current.get('operation') or {}).get('kind') == 'billing-idle':
+                for field in ('idleTicket', 'computeReserved'):
+                    if field in current: saved[field] = current[field]
+                    else: saved.pop(field, None)
+                # A stale ordinary snapshot must not undo an intervening wake.
+                saved['requestedAt'] = max(current.get('requestedAt', 0), saved.get('requestedAt', 0))
+                for field in ('idleTicketCancelled', 'wakeRequested'):
+                    saved[field] = current.get(field) is True or saved.get(field) is True
+            if ((current.get('operation') or {}).get('kind') in {'billing-power', 'billing-identity', 'billing-disk', 'billing-disk-grow', 'billing-compute-change', 'billing-bootstrap', 'billing-software', 'billing-activation', 'billing-idle'}
+                    or (saved.get('operation') or {}).get('kind') in {'billing-power', 'billing-identity', 'billing-disk', 'billing-disk-grow', 'billing-compute-change', 'billing-bootstrap', 'billing-software', 'billing-activation', 'billing-idle'}):
+                if 'operation' in current:
+                    saved['operation'] = current['operation']
+                else:
+                    saved.pop('operation', None)
+            self._write_record(saved)
+
+    def save_billing_grace_policy(self, record, expected):
+        from workspace_billing_grace_policy import scope, forward
+        with self.lock:
+            current = self.read(record['userId'])
+            controller = self.configuration.get('billingControllerId')
+            if (current is None or current.get('billingGracePolicy') != expected
+                    or self.configuration.get('deploymentTarget') != 'dedicated-test'
+                    or scope(current, controller) != scope(record, controller)):
+                raise Fault('workspace_record_stale', 409)
+            value = record.get('billingGracePolicy')
+            forward(expected, value, scope(current, controller))
+            current['billingGracePolicy'] = value
+            self._write_record(current)
+
+    def save_billing_idle_policy(self, record, expected):
+        from workspace_billing_idle_policy import scope, forward
+        with self.lock:
+            current = self.read(record['userId'])
+            controller = self.configuration.get('billingControllerId')
+            if (current is None or current.get('billingIdlePolicy') != expected
+                    or self.configuration.get('deploymentTarget') != 'dedicated-test'
+                    or scope(current, controller) != scope(record, controller)):
+                raise Fault('workspace_record_stale', 409)
+            value = record.get('billingIdlePolicy')
+            forward(expected, value, scope(current, controller))
+            current['billingIdlePolicy'] = value
+            self._write_record(current)
+
+    def save_billing_idle(self, record, expected, *, outcome=None, proof=None, observed_at_us=None):
+        from workspace_billing import integer
+        from workspace_billing_lifecycle import idle_operation, denied_activation
+        with self.lock:
+            current = self.read(record['userId'])
+            proposed = record.get('operation')
+            if (current is None or current.get('operation') != expected
+                    or any(current.get(key) != record.get(key) for key in
+                           ('workspaceId', 'generation', 'billingCompute', 'billingActivation'))
+                    or self.configuration.get('deploymentTarget') != 'dedicated-test'):
+                raise Fault('workspace_operation_pending', 409)
+            recovering=isinstance(expected,dict) and expected.get('kind')=='billing-activation'
+            selected = idle_operation(current, proposed or expected)
+            if proposed is not None and (expected is None or recovering):
+                from workspace_billing_idle_policy import checked, scope, editor_policy
+                cached = checked(current.get('billingIdlePolicy'),scope(current,self.configuration['billingControllerId']))
+                if proposed['policy'] != editor_policy(cached):
+                    raise Fault('workspace_operation_pending',409)
+            if expected is not None and not recovering: idle_operation(current, expected)
+            if proposed is not None:
+                if outcome is not None or proof is not None or observed_at_us is not None:
+                    raise Fault('workspace_operation_pending', 409)
+                if recovering:
+                    denied_activation(current,expected)
+                    if (proposed.get('activation')!=expected or proposed.get('activationLifecycle')!=current.get('lifecycle')
+                            or proposed['phase']!='holding' or current.get('bootstrapped') is not False
+                            or current['billing']['phase']!='running'
+                            or selected['requestedAt']!=current.get('requestedAt',0)):
+                        raise Fault('workspace_operation_pending',409)
+                    current['idleTicketCancelled']=False
+                elif expected is None:
+                    billing = current.get('billing') or {}
+                    if (proposed['phase'] != 'holding' or current.get('lifecycle') != 'active'
+                            or current.get('bootstrapped') is not True or billing.get('phase') != 'running'
+                            or selected['requestedAt'] != current.get('requestedAt', 0)
+                            or current['billingActivation'].get('cycleId') != billing.get('cycle_id')):
+                        raise Fault('workspace_operation_pending', 409)
+                    current['idleTicketCancelled'] = False
+                else:
+                    immutable = ('kind', 'id', 'binding', 'ticket', 'policy', 'requestedAt')
+                    valid = all(proposed[key] == expected[key] for key in immutable)
+                    valid = valid and all(proposed.get(key)==expected.get(key) for key in ('activation','activationLifecycle','ownerStop'))
+                    before, after = expected['phase'], proposed['phase']
+                    if before == 'holding': valid = valid and after == 'committed'
+                    elif before == 'committed': valid = valid and after == 'submitted' and proposed['attempt'] == 1
+                    else:
+                        valid = valid and after == 'submitted' and (
+                            proposed['attempt'] == expected['attempt'] and proposed['submittedAtUs'] == expected['submittedAtUs']
+                            and expected['responseCode'] is None and proposed['responseCode'] is not None
+                            or proposed['attempt'] == expected['attempt'] + 1
+                            and proposed['submittedAtUs'] >= expected['submittedAtUs'] + 30000000
+                            and proposed['responseCode'] is None)
+                    if not valid: raise Fault('workspace_operation_pending', 409)
+                current.update(lifecycle='holding' if proposed['phase'] == 'holding' else 'stopping',
+                               idleTicket=proposed['ticket'])
+            else:
+                if outcome == 'cancelled':
+                    if expected['phase'] != 'holding' or proof is not None or observed_at_us is not None:
+                        raise Fault('workspace_operation_pending', 409)
+                    current.update(lifecycle='active', idleTicketCancelled=True)
+                    if 'activation' in expected:
+                        proposed=expected['activation']
+                        current['bootstrapped']=False
+                        if expected['activationLifecycle'] is None: current.pop('lifecycle',None)
+                        else: current['lifecycle']=expected['activationLifecycle']
+                elif outcome == 'deallocated':
+                    integer(observed_at_us)
+                    if (not isinstance(proof, dict) or proof.get('target') != 'dedicated-test'
+                            or proof.get('account_id') != current['userId'] or proof.get('workspace_id') != current['workspaceId']
+                            or proof.get('instance_id') != selected['binding']['instanceId']
+                            or proof.get('power') != 'deallocated' or proof.get('infrastructure_terminal') is not True
+                            or observed_at_us < current['billing']['last_observed_us']):
+                        raise Fault('workspace_operation_pending', 409)
+                    current.update(lifecycle='sleeping', bootstrapped=False, computeReserved=False)
+                else: raise Fault('workspace_operation_pending', 409)
+                current['billingIdleLast'] = {'operation': selected, 'outcome': outcome, 'observedAtUs': observed_at_us}
+                current.pop('idleTicket', None)
+            current.update(operation=proposed, status='pending')
+            current.pop('billingAdmission', None)
+            self._write_record(current)
+
+    def save_billing_trial_history_stop(self, record, value):
+        from workspace_billing_lifecycle import idle_operation
+        from workspace_trial_history_control import stop_record
+        with self.lock:
+            current=self.read(record['userId'])
+            fields=('workspaceId','generation','billingCompute','operation','diskId','diskUniqueId',
+                    'filesystemUuid','billingTrialHistoryStop')
+            if (current is None or self.configuration.get('deploymentTarget')!='dedicated-test'
+                    or any(current.get(k)!=record.get(k) for k in fields)):
+                raise Fault('workspace_record_stale',409)
+            operation=idle_operation(current,current.get('operation'))
+            if value!=stop_record(current,operation,value.get('receipt')):
+                raise Fault('workspace_operation_pending',409)
+            current['billingTrialHistoryStop']=value
+            self._write_record(current)
+
+    def save_billing_trial_history_delivery(self, record, value):
+        from workspace_trial_history_publication import checked_delivery, scope, facts
+        value=checked_delivery(value)
+        with self.lock:
+            current=self.read(record['userId'])
+            fields=('workspaceId','generation','billingCompute','billingRegistration','operation','billing',
+                'diskId','diskUniqueId','filesystemUuid','billingTrialHistoryStop','billingIdleLast','billingTrialHistoryDelivery')
+            if (current is None or self.configuration.get('deploymentTarget')!='dedicated-test'
+                    or any(current.get(k)!=record.get(k) for k in fields)):
+                raise Fault('workspace_record_stale',409)
+            source,flags=facts(current)
+            if (value['scope']!=scope(current,self.configuration['billingControllerId'])
+                    or value['sourceSha256']!=source or any(value['request'][k]!=v for k,v in flags.items())):
+                raise Fault('workspace_operation_pending',409)
+            previous=current.get('billingTrialHistoryDelivery')
+            if value['recorded'] and (previous is None or dict(value,recorded=previous['recorded'])!=previous):
+                raise Fault('workspace_record_stale',409)
+            current['billingTrialHistoryDelivery']=value
+            self._write_record(current)
+
+    def save_billing_activation(self, record, expected, *, receipt=None):
+        from workspace_billing_funding import activation_funding, digest as funding_digest
+        from workspace_billing_funding_control import activation_seed
+        from workspace_billing_identity import identity_target
+        with self.lock:
+            current = self.read(record['userId'])
+            proposed = record.get('operation'); selected = proposed or expected or {}
+            if (current is None or current.get('operation') != expected
+                    or current.get('billingCompute') != record.get('billingCompute')
+                    or current.get('generation') != record.get('generation')
+                    or selected.get('kind') != 'billing-activation'
+                    or expected is not None and expected.get('kind') != 'billing-activation'
+                    or selected.get('binding') != (current.get('billingSoftware') or {}).get('binding')
+                    or selected.get('trust') != current.get('releaseTrust')
+                    or selected.get('releaseId') != (current.get('billingSoftware') or {}).get('releaseId')
+                    or selected.get('cycleId') != (current.get('billing') or {}).get('cycle_id')
+                    or (current.get('billing') or {}).get('phase') != 'running'
+                    or not (current.get('billing') or {}).get('current')
+                    or (current.get('billing') or {}).get('drain') is not False):
+                raise Fault('workspace_operation_pending', 409)
+            from workspace_bootstrap_journal import checked_binding
+            binding = checked_binding(selected.get('binding'))
+            if (binding['instanceId'] != current['billingCompute'].get('instanceId')
+                    or binding['generation'] != current.get('generation')
+                    or binding['instanceId'] != current.get('billingDiskInstance')):
+                raise Fault('workspace_record_stale', 409)
+            seed=selected.get('funding')
+            account=identity_target(self.configuration)
+            deployment='credits-new-azure:'+account.project_ref+':'+account.account_origin
+            if not isinstance(seed,dict) or seed!=activation_seed(current,deployment,seed.get('observedAtUs'),seed.get('sequence')):
+                raise Fault('workspace_activation_failed',409)
+            descriptor={'activationId':selected['id'],'binding':binding,'cycleId':selected['cycleId'],'funding':seed}
+            activation_funding(descriptor,'00000000-0000-0000-0000-000000000000')
+            prior=(current.get('billingFunding') or {}).get('grant')
+            prior_seed=expected['funding'] if expected else (
+                {key:prior[key] for key in ('sequence','observedAtUs','coveredUntilUs','graceUntilUs')}
+                | {'deploymentId':prior['binding']['deploymentId']} if prior else None)
+            if (prior_seed is None and seed['sequence']!=1 or prior_seed is not None and seed!=prior_seed
+                    and (seed['sequence']!=prior_seed['sequence']+1 or seed['observedAtUs']<prior_seed['observedAtUs'])):
+                raise Fault('workspace_record_stale',409)
+            current.update(operation=proposed, bootstrapped=False, status='pending')
+            if receipt is not None:
+                from workspace_filesystem_growth_control import growth_complete
+                if not growth_complete(current):raise Fault('workspace_filesystem_growth_pending',409)
+                evidence = receipt.get('evidence') or {}
+                if (expected is None or proposed is not None or receipt.get('binding') != binding
+                        or receipt.get('activationId') != expected['id'] or receipt.get('trust') != expected['trust']
+                        or receipt.get('cycleId') != expected['cycleId'] or receipt.get('releaseId') != expected['releaseId']
+                        or evidence.get('nonce') != expected['nonce'] or evidence.get('activationState') != 'active'
+                        or evidence.get('activationId') != expected['id'] or evidence.get('cycleId') != expected['cycleId']
+                        or evidence.get('releaseId') != expected['releaseId']
+                        or evidence.get('manifestSha256') != expected['trust']['manifestSha256']
+                        or evidence.get('vmId') != current['billingCompute']['azureVmId']
+                        or evidence.get('generation') != current['generation']):
+                    raise Fault('workspace_activation_failed', 409)
+                checked_uuid(evidence.get('bootId'))
+                funding=activation_funding(descriptor,evidence['bootId'])
+                funding_receipt=evidence.get('funding')
+                if (not isinstance(funding_receipt,dict) or type(funding_receipt.get('schemaVersion')) is not int
+                        or type(funding_receipt.get('sequence')) is not int or funding_receipt!={
+                            'schemaVersion':1,'sequence':funding['sequence'],'grantHash':funding_digest(funding),
+                            'bootId':evidence['bootId'],'state':'funded'}):
+                    raise Fault('workspace_activation_failed',409)
+                current.update(billingActivation=receipt, bootstrapped=True, status='ready', lifecycle='active', checkedAt=time.time())
+                current['billingFunding']={'grant':funding,'delivered':True}
+                from workspace_billing import admission_lease
+                current['billingAdmission'] = admission_lease(current, receipt.get('verifiedAtUs'))
+            self._write_record(current)
+
+    def save_billing_admission(self, record, receipt, verified_at_us):
+        from workspace_filesystem_growth_control import growth_complete
+        with self.lock:
+            current = self.read(record['userId'])
+            if (current is None or current.get('billingActivation') != receipt
+                    or not growth_complete(current)
+                    or current.get('billingCompute') != record.get('billingCompute')
+                    or current.get('releaseTrust') != record.get('releaseTrust')):
+                raise Fault('workspace_record_stale', 409)
+            from workspace_billing import admission_lease
+            current['billingAdmission'] = admission_lease(current, verified_at_us)
+            current['status'] = 'ready'
+            current['checkedAt'] = time.time()
+            self._write_record(current)
+
+    def save_billing_software(self, record, expected, *, receipt=None):
+        with self.lock:
+            current = self.read(record['userId'])
+            proposed = record.get('operation')
+            selected = proposed or expected or {}
+            if (current is None or current.get('operation') != expected
+                    or current.get('billingCompute') != record.get('billingCompute')
+                    or current.get('generation') != record.get('generation')
+                    or selected.get('kind') != 'billing-software'
+                    or expected is not None and expected.get('kind') != 'billing-software'
+                    or selected.get('binding') != (current.get('billingBootstrap') or {}).get('binding')
+                    or selected.get('trust') != record.get('releaseTrust')):
+                raise Fault('workspace_operation_pending', 409)
+            from workspace_bootstrap_journal import checked_binding
+            binding = checked_binding(selected.get('binding'))
+            if (binding['instanceId'] != (current.get('billingCompute') or {}).get('instanceId')
+                    or binding['generation'] != current.get('generation')
+                    or binding['instanceId'] != current.get('billingDiskInstance')):
+                raise Fault('workspace_record_stale', 409)
+            if receipt is not None:
+                evidence = receipt.get('evidence') or {}
+                if (expected is None or proposed is not None or receipt.get('binding') != binding
+                        or receipt.get('trust') != expected['trust'] or receipt.get('releaseId') != expected['releaseId']
+                        or evidence.get('nonce') != expected['nonce'] or evidence.get('activationState') != 'stopped'):
+                    raise Fault('workspace_bootstrap_failed', 409)
+                current['billingSoftware'] = receipt
+            current['releaseTrust'] = record['releaseTrust']
+            current['operation'] = proposed
+            current['bootstrapped'] = False
+            current['status'] = 'pending'
+            self._write_record(current)
+
+    def save_billing_bootstrap(self, record, expected, *, receipt=None):
+        with self.lock:
+            current = self.read(record['userId'])
+            proposed = record.get('operation')
+            if (current is None or current.get('operation') != expected
+                    or current.get('billingCompute') != record.get('billingCompute')
+                    or current.get('generation') != record.get('generation')
+                    or current.get('billingDiskInstance') != record.get('billingDiskInstance')
+                    or expected is not None and expected.get('kind') != 'billing-bootstrap'
+                    or proposed is not None and proposed.get('kind') != 'billing-bootstrap'):
+                raise Fault('workspace_operation_pending', 409)
+            from workspace_bootstrap_journal import checked_binding
+            binding = checked_binding((proposed or expected or {}).get('binding'))
+            if (binding['userId'] != current['userId'] or binding['workspaceId'] != current.get('workspaceId')
+                    or binding['instanceId'] != (current.get('billingCompute') or {}).get('instanceId')
+                    or binding['generation'] != current.get('generation')
+                    or binding['instanceId'] != current.get('billingDiskInstance')
+                    or expected is not None and binding != expected.get('binding')):
+                raise Fault('workspace_record_stale', 409)
+            if receipt is not None:
+                if (expected is None or expected.get('step') != 'configure' or proposed is not None
+                        or receipt != {'binding': expected.get('binding'), 'state': 'configured'}):
+                    raise Fault('workspace_bootstrap_failed', 409)
+                current['billingBootstrap'] = receipt
+                current['bootstrapped'] = False
+                current['status'] = 'pending'
+            current['operation'] = proposed
+            self._write_record(current)
+
+    def save_billing_disk(self, record, expected, *, binding=None):
+        with self.lock:
+            current = self.read(record['userId'])
+            proposed = record.get('operation')
+            compute = current.get('billingCompute') if current else None
+            if (current is None or current.get('workspaceId') != record.get('workspaceId')
+                    or not isinstance(compute, dict) or compute != record.get('billingCompute')
+                    or current.get('operation') != expected
+                    or expected is not None and expected.get('kind') != 'billing-disk'
+                    or proposed is not None and proposed.get('kind') != 'billing-disk'):
+                raise Fault('workspace_operation_pending', 409)
+            if binding is not None:
+                from workspace_rebuild import disk_binding
+                if (expected is None or proposed is not None or disk_binding(binding, restore=True) != binding
+                        or binding['userId'] != current['userId'] or binding['workspaceId'] != current['workspaceId']
+                        or binding['diskUniqueId'] != compute['azureDiskUniqueId']
+                        or any(current.get(key) not in (None, binding[key]) for key in ('diskId','diskUniqueId','filesystemUuid'))):
+                    raise Fault('workspace_owner_mismatch', 403)
+                for key in ('diskId','diskUniqueId','filesystemUuid'): current[key] = binding[key]
+                current['diskContract'] = 1
+                generation = current.get('generation', 1)
+                if type(generation) is not int or not 1 <= generation < 2147483647:
+                    raise Fault('workspace_record_stale', 409)
+                current['generation'] = generation
+                current['billingDiskInstance'] = compute['instanceId']
+                current['bootstrapped'] = False
+                current['status'] = 'pending'
+            current['operation'] = proposed
+            self._write_record(current)
+
+    def save_billing_identity(self, record, expected, *, binding=None):
+        """CAS the shared preparation intent and pin only the verified Coder identity."""
+        with self.lock:
+            current = self.read(record['userId'])
+            proposed = record.get('operation')
+            if (current is None or current.get('email') != record.get('email')
+                    or current.get('operation') != expected
+                    or expected is not None and expected.get('kind') != 'billing-identity'
+                    or proposed is not None and proposed.get('kind') != 'billing-identity'):
+                raise Fault('workspace_operation_pending', 409)
+            if binding is not None:
+                if (expected is None or proposed is not None or set(binding) != {'workspaceId', 'coderOwnerId', 'url'}
+                        or any(current.get(key) not in (None, binding[key]) for key in binding)):
+                    raise Fault('workspace_owner_mismatch', 403)
+                current.update(binding)
+                current['billingIdentity'] = {'schemaVersion': 1, 'operationId': expected['id'],
+                    'templateId': expected['templateId'], 'target': 'dedicated-test', **binding}
+                if 'billingCompute' not in current:
+                    name = 'editorlm-ws-' + checked_uuid(binding['workspaceId'])[:8]
+                    if current.get('vmName') not in (None, name):
+                        raise Fault('workspace_owner_mismatch', 403)
+                    current['vmName'] = name
+                    current['computeOwnerId'] = current['userId']
+            current['operation'] = proposed
+            self._write_record(current)
+
+    def save_billing_power(self, record, expected):
+        with self.lock:
+            current = self.read(record['userId'])
+            if (current is None or current.get('workspaceId') != record.get('workspaceId')
+                    or current.get('operation') != expected
+                    or expected is not None and expected.get('kind') != 'billing-power'
+                    or record.get('operation') is not None and record['operation'].get('kind') != 'billing-power'):
+                raise Fault('workspace_operation_pending', 409)
+            current['operation'] = record.get('operation')
+            if current['operation'] is not None:
+                current.pop('billingDeallocation', None)
+            if 'billingPowerLast' in record:
+                current['billingPowerLast'] = record['billingPowerLast']
+            self._write_record(current)
+
+    def save_billing_create_retry(self, record, expected_compute):
+        with self.lock:
+            current = self.read(record['userId'])
+            billing = (current or {}).get('billing') or {}
+            last = (current or {}).get('billingPowerLast') or {}
+            if (current is None or current.get('workspaceId') != record.get('workspaceId')
+                    or current.get('operation') is not None or current.get('billingCompute') != expected_compute
+                    or expected_compute.get('azureVmId') is not None
+                    or billing.get('phase') != 'closed' or any(billing.get(key) for key in ('current','pending','queue'))
+                    or last.get('result') != 'rejected' or last.get('action') != 'create'
+                    or last.get('deploymentState') not in ('Failed','Canceled')
+                    or last.get('instanceId') != expected_compute.get('instanceId') or last.get('cycleId') != billing.get('cycle_id')
+                    or record.get('billingComputeHistory') != current.get('billingComputeHistory', []) + [expected_compute]):
+                raise Fault('workspace_operation_pending', 409)
+            current['billingCompute'] = record['billingCompute']
+            current['billingComputeHistory'] = record['billingComputeHistory']
+            self._write_record(current)
+
+    def save_billing_restore(self, record, expected_compute):
+        with self.lock:
+            current = self.read(record['userId'])
+            if (current is None or current.get('workspaceId') != record.get('workspaceId')
+                    or current.get('operation') is not None or current.get('lifecycle') != 'archived'
+                    or record.get('bootstrapped') is not False or record.get('status') != 'pending'
+                    or record.get('lifecycle') != 'restoring'
+                    or current.get('billingCompute') != expected_compute
+                    or (current.get('billing') or {}).get('phase') != 'closed'
+                    or any((current.get('billing') or {}).get(key) for key in ('current','pending','queue'))
+                    or any(current.get(key) != record.get(key) for key in ('diskId','diskUniqueId','filesystemUuid','diskContract'))):
+                raise Fault('workspace_operation_pending', 409)
+            for field in ('billingCompute','billingComputeHistory','vmName','generation','lifecycle','bootstrapped','status'):
+                current[field] = record[field]
+            self._write_record(current)
+
+    def save_billing_revoke(self, record, expected, *, receipt=None):
+        from workspace_billing_funding import activation_denial
+        with self.lock:
+            current=self.read(record['userId'])
+            if (current is None or current.get('billingFundingRevoke')!=expected
+                    or self.configuration.get('deploymentTarget')!='dedicated-test'
+                    or any(current.get(key)!=record.get(key) for key in
+                        ('workspaceId','generation','billingCompute','operation','billing'))):
+                raise Fault('workspace_operation_pending',409)
+            operation=current.get('operation') or {}; billing=current.get('billing') or {}
+            state=record.get('billingFundingRevoke')
+            if (operation.get('kind')!='billing-activation' or billing.get('drain') is not True
+                    or not isinstance(state,dict) or set(state)!={'request','delivered'} or type(state['delivered']) is not bool):
+                raise Fault('workspace_storage_invalid')
+            request=state['request']
+            activation={key:operation[key] for key in ('binding','cycleId','funding')}
+            activation['activationId']=operation['id']
+            if request.get('activation')!=activation or request.get('revocation',{}).get('reason')!=billing['drain_reason']:
+                raise Fault('workspace_record_stale',409)
+            value=activation_denial(request,'00000000-0000-0000-0000-000000000000')
+            if expected and request==expected['request']:
+                valid=not expected['delivered'] or state['delivered']
+            else:
+                previous=(current.get('billingFunding') or {}).get('grant') or {}
+                prior=max(operation['funding']['sequence'],previous.get('sequence',0),
+                    expected['request']['revocation']['sequence'] if expected else 0)
+                valid=value['sequence']==prior+1 and state['delivered'] is False
+            if not valid: raise Fault('workspace_record_stale',409)
+            if state['delivered']:
+                if receipt is None or receipt!=activation_denial(request,receipt.get('binding',{}).get('bootId')):
+                    raise Fault('workspace_record_stale',409)
+                current['billingFunding']={'grant':receipt,'delivered':True}
+            elif receipt is not None: raise Fault('workspace_storage_invalid')
+            current['billingFundingRevoke']=state
+            self._write_record(current)
+
+    def save_billing_funding(self, record, expected):
+        from workspace_billing_funding import grant
+        from workspace_billing_funding_control import funding_grant
+        from workspace_billing_identity import identity_target
+        with self.lock:
+            current=self.read(record['userId'])
+            if (current is None or current.get('billingFunding')!=expected
+                    or self.configuration.get('deploymentTarget')!='dedicated-test'
+                    or current.get('operation') is not None
+                    or any(current.get(key)!=record.get(key) for key in
+                        ('workspaceId','generation','billingCompute','billingActivation','billing'))):
+                raise Fault('workspace_operation_pending',409)
+            state=record.get('billingFunding')
+            if not isinstance(state,dict) or set(state)!={'grant','delivered'} or type(state['delivered']) is not bool:
+                raise Fault('workspace_storage_invalid')
+            value=grant(state['grant'])
+            account=identity_target(self.configuration)
+            now=max(value['observedAtUs'],current['billing']['last_observed_us'])
+            checked=funding_grant(current,'credits-new-azure:'+account.project_ref+':'+account.account_origin,now,value['sequence'])
+            if any(value[key]!=checked[key] for key in value if key!='observedAtUs'):
+                raise Fault('workspace_record_stale',409)
+            if expected is None:
+                valid=value['sequence']==1 and state['delivered'] is False
+            elif value==expected['grant']:
+                valid=not expected['delivered'] or state['delivered']
+            else:
+                valid=value['sequence']==expected['grant']['sequence']+1 and state['delivered'] is False
+            if not valid: raise Fault('workspace_record_stale',409)
+            current['billingFunding']=state
+            self._write_record(current)
+
+    def save_billing_storage(self, record, expected):
+        from workspace_billing_storage_control import checked_state, context
+        from workspace_disk_usage import checked as checked_usage
+        with self.lock:
+            current=self.read(record['userId'])
+            if (current is None or current.get('billingStorage')!=expected
+                    or self.configuration.get('deploymentTarget')!='dedicated-test'
+                    or context(current)!=context(record)):
+                raise Fault('workspace_record_stale',409)
+            state=checked_state(record);value=state['request']
+            if expected is None:
+                valid=value['sequence']==1 and state['delivered'] is False
+            elif value==expected['request']:
+                valid=not expected['delivered'] or state['delivered']
+            else:
+                valid=value['sequence']==expected['request']['sequence']+1 and state['delivered'] is False
+            if not valid:raise Fault('workspace_record_stale',409)
+            current['billingStorage']=state
+            current['billingDiskUsage']=checked_usage(record.get('billingDiskUsage'),value) if state['delivered'] else None
+            self._write_record(current)
+
+    def save_billing_growth_guest(self, record, expected):
+        from workspace_filesystem_growth_control import checked_state, growth_request
+        with self.lock:
+            current=self.read(record['userId'])
+            if (current is None or expected is None or current.get('billingDiskGrowth')!=expected
+                    or self.configuration.get('deploymentTarget')!='dedicated-test'
+                    or (current.get('operation') or {}).get('kind')!='billing-activation'
+                    or any(current.get(key)!=record.get(key) for key in
+                        ('workspaceId','generation','billingCompute','billingSoftware','operation'))):
+                raise Fault('workspace_record_stale',409)
+            previous=checked_state(current);state=checked_state(record)
+            valid=state is not None and all(state[key]==previous[key]
+                for key in ('operationId','diskBinding','targetGiB'))
+            if valid and previous['request'] is None:
+                valid=(state['request']==growth_request(current,previous['operationId']) and state['receipt'] is None)
+            elif valid:
+                valid=state['request']==previous['request'] and (
+                    previous['receipt'] is None or state['receipt']==previous['receipt'])
+            if not valid:raise Fault('workspace_record_stale',409)
+            current['billingDiskGrowth']=state
+            self._write_record(current)
+
+    def save_billing_disk_growth(self, record, expected, *, proof=None):
+        from workspace_disk_growth import checked_operation, context, RETRY_DELAY_US
+        from workspace_filesystem_growth_control import pending_growth
+        with self.lock:
+            current=self.read(record['userId']);controller=self.configuration.get('billingControllerId')
+            if (current is None or self.configuration.get('deploymentTarget')!='dedicated-test'
+                    or current.get('operation')!=expected or context(current,controller)!=context(record,controller)):
+                raise Fault('workspace_record_stale',409)
+            proposed=record.get('operation')
+            if expected is not None:checked_operation(current,controller)
+            if proposed is not None:
+                checked_operation(record,controller)
+                if expected is None:
+                    valid=proposed['phase']=='prepared'
+                else:
+                    transitions={'prepared':'bound','bound':'submitted','submitted':('accepted','rejected'),'rejected':'bound'}
+                    next_phase=transitions.get(expected['phase'],())
+                    valid=(proposed['phase'] in ((next_phase,) if isinstance(next_phase,str) else next_phase)
+                        and all(proposed[k]==expected[k] for k in ('kind','id','before','targetGiB','intent'))
+                        and (expected['receipt'] is None or proposed['receipt']==expected['receipt']))
+                    if expected['phase']=='rejected':
+                        valid=valid and (proposed['requestId']!=expected['requestId']
+                            and proposed['attempts']==expected['attempts']+[{k:expected[k] for k in ('requestId','responseCode','attemptAtUs')}]
+                            and proposed['attemptAtUs']>=expected['attemptAtUs']+RETRY_DELAY_US)
+                    elif expected['phase']=='bound':
+                        valid=valid and all(proposed[k]==expected[k] for k in ('requestId','attempts')) \
+                            and proposed['attemptAtUs']>=expected['attemptAtUs']
+                    else:
+                        valid=valid and all(proposed[k]==expected[k] for k in ('requestId','attempts','attemptAtUs'))
+                if not valid or proof is not None:raise Fault('workspace_record_stale',409)
+                current['operation']=deepcopy(proposed)
+                current.pop('billingDeallocation',None)
+            else:
+                if (expected is None or expected['phase'] not in {'submitted','accepted'}
+                        or not isinstance(proof,dict) or proof.get('power') not in {'absent','deallocated'}
+                        or proof.get('infrastructure_terminal') is not True
+                        or any(proof.get(k)!=expected['receipt'][k] for k in
+                            ('account_id','workspace_id','instance_id','target'))
+                        or proof.get('resource')!=expected['before']['compute']['resource']
+                        or (expected['receipt']['resource']!=expected['before']['compute']['resource']
+                            and (proof.get('power')!='absent' or current.get('lifecycle')!='archived'))
+                        or proof.get('physical_disk')!={'disk_id':current['diskId'],
+                            'disk_unique_id':current['diskUniqueId'],'disk_gib':expected['targetGiB']}):
+                    raise Fault('workspace_disk_growth_pending',409)
+                if current.get('billingDiskGrowth') is not None:
+                    current.setdefault('billingDiskGrowthHistory',[]).append(deepcopy(current['billingDiskGrowth']))
+                current['billingCompute']=dict(current['billingCompute'],diskGiB=expected['targetGiB'])
+                current['billingRegistration']={'schemaVersion':1,'current':deepcopy(expected['receipt']),'pending':None}
+                current['billingDiskGrowth']=pending_growth(current,expected['id'])
+                current['billingDiskGrowthLast']=deepcopy(expected)
+                current.update(operation=None,bootstrapped=False,status='pending')
+                current.pop('billingAdmission',None)
+            self._write_record(current)
+
+    def save_billing_compute_change(self, record, expected, *, proof=None):
+        from workspace_compute_change_control import save_compute_change
+        return save_compute_change(self, record, expected, proof=proof)
+
+    def save_billing_closure(self, plan, plan_hash):
+        from workspace_closure_execution import PINNED
+        from workspace_closure_inventory import digest
+        if digest(plan)!=plan_hash:raise Fault('workspace_closure_conflict',409)
+        with self.lock:
+            user=checked_uuid(plan['accountId']);current=self.read(user)
+            wanted={'kind':'billing-closure','id':plan['consent']['action_id'],
+                    'inventoryId':plan['consent']['inventory_id'],'planSha256':plan_hash}
+            if current is not None and current.get('operation')==wanted:return
+            if not plan['resources'] or plan['context'].get('coderOnly') is True:
+                context=plan['context']
+                if ((current is None and context.get('recordAbsent') is not True)
+                        or current is not None and (context.get('recordAbsent') is not False and context.get('coderOnly') is not True
+                            or digest(current)!=context.get('preparationSha256'))):
+                    raise Fault('workspace_closure_conflict',409)
+            if current is None:
+                if plan['resources'] or plan['context'].get('recordAbsent') is not True:raise Fault('workspace_closure_conflict',409)
+                current={'userId':user,'email':plan['email'],'computeReserved':False}
+            elif current.get('operation') is not None or any(current.get(key)!=plan['context'].get(key) for key in PINNED):
+                raise Fault('workspace_closure_conflict',409)
+            billing=current.get('billing')
+            if billing is not None and (billing.get('phase')!='closed' or billing.get('current') or billing.get('pending') or billing.get('queue')):
+                raise Fault('workspace_closure_conflict',409)
+            for jobs in (getattr(self,'jobs',{}),getattr(getattr(self,'lifecycle_manager',None),'jobs',{})):
+                job=jobs.get(user)
+                if job is not None and not job.done():raise Fault('workspace_closure_conflict',409)
+            current.update(operation=wanted,lifecycle='closing',status='pending',bootstrapped=False)
+            self._write_record(current)
+
+    def save_billing_deallocation(self, record, value):
+        from workspace_billing_deallocation import binding, checked
+        with self.lock:
+            current = self.read(record['userId'])
+            fields = ('workspaceId', 'billingCompute', 'generation', 'billing', 'operation', 'lifecycle', 'billingDeallocation')
+            if current is None or any(current.get(key) != record.get(key) for key in fields):
+                raise Fault('workspace_record_stale', 409)
+            if value is not None:
+                checked(value, self.configuration['billingControllerId'])
+                if current.get('operation') is not None or value['binding'] != binding(current):
+                    raise Fault('workspace_operation_pending', 409)
+                current['billingDeallocation'] = value
+            else:
+                current.pop('billingDeallocation', None)
+            self._write_record(current)
+
+    def save_billing_resource_costs(self, user, expected, value):
+        from workspace_resource_cost_delivery import checked, FIELD
+        with self.lock:
+            current = self.read(checked_uuid(user))
+            if current is None or current.get('userId') != user or current.get(FIELD) != expected:
+                raise Fault('workspace_record_stale', 409)
+            current[FIELD] = checked(value, user)
+            self._write_record(current)
+
+    def save_billing_fields(self, record, fields):
+        if set(fields) not in ({'billing', 'billingHistory'}, {'billingRegistration'}, {'billingCompute'}):
+            raise Fault('workspace_storage_invalid')
+        with self.lock:
+            current = self.read(record['userId'])
+            if (current is None or current.get('userId') != record.get('userId')
+                    or current.get('workspaceId') != record.get('workspaceId')):
+                raise Fault('workspace_owner_mismatch', 403)
+            if ((current.get('operation') or {}).get('kind') in {'billing-disk-grow','billing-compute-change'}
+                    and any(current.get(field)!=record.get(field) for field in fields)):
+                raise Fault('workspace_operation_pending',409)
+            for field in fields:
+                if field in record:
+                    current[field] = record[field]
+                else:
+                    current.pop(field, None)
+            self._write_record(current)
+
+    def _write_record(self, record):
         user_id = checked_uuid(record['userId'])
         target = self.root / (user_id + '.json')
         temporary = self.root / (user_id + '.new')
@@ -366,8 +1285,13 @@ class Control:
             stream.flush(); os.fsync(stream.fileno())
         temporary.chmod(0o600)
         os.replace(temporary, target)
+        sync_record_directory(self.root)
 
     def prepare(self, token):
+        if 'accountDeployment' in self.configuration or 'billingControllerId' in self.configuration:
+            entry = getattr(self, 'billing_entry', None)
+            if entry is None: raise Fault('workspace_billing_runtime_not_ready')
+            return entry.prepare(token)
         user_id, email = self.verify.identity(token)
         with self.lock:
             record = self.read(user_id)
@@ -418,6 +1342,10 @@ class Control:
         return result
 
     def reserve(self, record):
+        if 'accountDeployment' in self.configuration or 'billingControllerId' in self.configuration:
+            entry = getattr(self, 'billing_entry', None)
+            if entry is None: raise Fault('workspace_billing_runtime_not_ready')
+            return entry.reserve(record['userId'], record['email'])
         # Hold a slot before any background start/create; unknown old machine
         # state counts as reserved until positively confirmed deallocated.
         reserved = record.get('computeReserved', bool(record.get('vmName')))
@@ -461,7 +1389,33 @@ class Control:
         self.azure.owned_vm(record)
         return current
 
+    def admit_editor(self, host):
+        """Fast billing/maintenance gate; native Coder still authenticates owners."""
+        if (self.configuration.get('deploymentTarget') != 'dedicated-test'
+                or not isinstance(self.configuration.get('accountDeployment'), dict)):
+            raise Fault('request_not_allowed', 403)
+        if not isinstance(host, str) or not re.fullmatch(r'[a-z0-9-]+\.test-workspaces\.editorlm\.com', host):
+            raise Fault('workspace_host_invalid', 403)
+        coordinator = getattr(self, 'billing_provisioner', None)
+        if coordinator is None: return False
+        from workspace_billing import admission_current
+        with self.lock:
+            records = [r for r in self.records() if urlsplit(r.get('url', '')).hostname == host]
+            # Unknown or ambiguous apps cannot bypass billing by falling back
+            # to the earlier unmanaged test-template behavior.
+            if len(records) != 1: return False
+            record = records[0]; binding = (record.get('billingActivation') or {}).get('binding') or {}
+            from workspace_billing_guest import service_manifest
+            manifest_hash = hashlib.sha256(json.dumps(service_manifest(self.configuration),
+                sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+            if binding.get('manifestHash') != manifest_hash or binding.get('overlayHash') != self.configuration.get('overlayHash'):
+                return False
+            return admission_current(record, coordinator.power.meter.clock())
+
     def ready(self, record):
+        if 'billingCompute' in record:
+            coordinator = getattr(self, 'billing_provisioner', None)
+            return coordinator is not None and coordinator.ready(record['userId'], record['email']) is True
         if record.get('lifecycle') in {'holding', 'stopping', 'sleeping'}:
             return False
         current = self.verified_workspace(record)
@@ -506,6 +1460,10 @@ class Control:
         return data
 
     def provision(self, user_id, email, token):
+        if 'accountDeployment' in self.configuration or 'billingControllerId' in self.configuration:
+            entry = getattr(self, 'billing_entry', None)
+            if entry is None: raise Fault('workspace_billing_runtime_not_ready')
+            return entry.run(user_id, email, token)
         try:
             if self.verify.identity(token) != (user_id, email):
                 raise Fault('workspace_owner_mismatch', 403)
@@ -593,19 +1551,44 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.began = time.monotonic()
         try:
-            if self.path not in {'/api/editorlm/workspace', '/api/editorlm/workspace/idle-ready'} or self.headers.get('Origin') is not None or self.headers.get('Transfer-Encoding') is not None:
+            closure_routes = {'/api/editorlm/workspace/closure-inventory': 'prepare_closure_inventory',
+                              '/api/editorlm/workspace/closure-execute': 'execute_closure_step'}
+            owner_routes={'/api/editorlm/workspace/storage-status':'storage_status',
+                          '/api/editorlm/workspace/billing-status':'billing_status',
+                          '/api/editorlm/workspace/owner-stop':'owner_stop'}
+            if self.path not in {'/api/editorlm/workspace', '/api/editorlm/workspace/idle-ready', *owner_routes, *closure_routes} or self.headers.get('Origin') is not None or self.headers.get('Transfer-Encoding') is not None:
                 raise Fault('request_not_allowed', 403)
             length = self.headers.get('Content-Length', '')
             if not length.isdigit() or not 1 <= int(length) <= 4096 or self.headers.get('Content-Type') != 'application/json':
                 raise Fault('request_invalid', 400)
-            body = json.loads(self.rfile.read(int(length)))
+            raw = self.rfile.read(int(length))
+            if self.path in closure_routes or self.path in owner_routes:
+                from cloud_release_contract import parse
+                if (len(self.headers.get_all('Authorization', [])) != 1 or len(self.headers.get_all('Content-Length', [])) != 1
+                        or self.headers.get('Cookie') is not None):
+                    raise Fault('request_not_allowed', 403)
+                body = parse(raw)
+            else:
+                body = json.loads(raw)
             authorization = self.headers.get('Authorization', '')
             if not authorization.startswith('Bearer '):
                 raise Fault('request_invalid', 400)
-            if self.path == '/api/editorlm/workspace/idle-ready':
+            if self.path in owner_routes:
+                if body!={}:raise Fault('request_invalid',400)
+                action=getattr(self.server.control,owner_routes[self.path],None)
+                if not callable(action):raise Fault('request_not_allowed',403)
+                self.reply(200,action(authorization[7:]))
+            elif self.path == '/api/editorlm/workspace/idle-ready':
                 if not isinstance(body, dict) or set(body) != {'state'} or not isinstance(body['state'], str) or body['state'] not in {'held', 'busy', 'unknown'}:
                     raise Fault('request_invalid', 400)
                 self.reply(200, self.server.control.lifecycle_manager.confirm(authorization[7:], body['state']))
+            elif self.path in closure_routes:
+                if not isinstance(body, dict) or set(body) != {'inventory_id'}:
+                    raise Fault('request_invalid', 400)
+                inventory_id = checked_uuid(body['inventory_id'])
+                action = getattr(self.server.control, closure_routes[self.path], None)
+                if not callable(action): raise Fault('request_not_allowed', 403)
+                self.reply(200, action(authorization[7:], inventory_id))
             else:
                 if body != {}:
                     raise Fault('request_invalid', 400)
@@ -619,6 +1602,18 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503, {'error': 'workspace_service_unavailable'})
 
     def do_GET(self):
+        if self.path == '/internal/editor-admission':
+            if self.client_address[0] != '127.0.0.1' or self.headers.get('Origin') is not None:
+                self.reply(403, {'error': 'request_not_allowed'})
+                return
+            try:
+                allowed = self.server.control.admit_editor(self.headers.get('X-EditorLM-Host', ''))
+                self.reply(200 if allowed is True else 403, {})
+            except Fault as error:
+                self.reply(error.status, {'error': error.code})
+            except Exception:
+                self.reply(503, {'error': 'workspace_service_unavailable'})
+            return
         if self.path == '/internal/editor-state':
             if self.client_address[0] != '127.0.0.1' or self.headers.get('Origin') is not None:
                 self.reply(403, {'error': 'request_not_allowed'})

@@ -1,0 +1,38 @@
+[Unit]
+Description=EditorLM accounts on the isolated Azure billing host
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=editorlm-account-site
+WorkingDirectory=/opt/editorlm-accounts/current/site
+EnvironmentFile=/etc/editorlm-accounts/site.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+# Preserve the socket peer: the application validates its own trusted proxy chain.
+# Authentication URLs contain one-time codes. Never enable access logging.
+ExecStart=/opt/editorlm-accounts/venv/bin/python -B -m uvicorn main:app --host 127.0.0.1 --port 8100 --workers 1 --no-access-log --no-proxy-headers
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

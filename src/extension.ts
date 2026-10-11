@@ -1,4 +1,12 @@
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
+import { registerCloudIdleSession } from "./integrations/cloudIdleSession.js";
+import { cloudStorageState } from "./gateway/cloudStorage.js";
+import { StorageWarningMonitor, storageWarningText } from "./ui/cloudStorageWarnings.js";
+import { CreditUsageWarningMonitor, monthlyCreditWarningText, machineBalanceWarningText } from "./ui/creditUsageWarnings.js";
+import { automaticCloudWork } from "./gateway/automaticCloudWork.js";
+import { cloudSourceActivity } from "./sources/sourceBackgroundActivity.js";
+import { registeredProcessingRequest } from "./sources/sourceProcessingRequests.js";
+import { protectedAccountConfiguration, serviceDeployment } from "./gateway/serviceDeployment.js";
 import { readCloudAccountBinding } from "./gateway/cloudAccountConnection.js";
 import { registerCloudProjectManagement } from "./ui/cloudProjectManagement.js";
 import { syncCopilotChatVisibility, chatVisibilitySelectionKey, openAgentPanels } from "./integrations/agentPanels.js";
@@ -16,7 +24,7 @@ import { agentHostIds, agentHosts , guideAgentHost} from "./core/agentHosts.js";
 import { resumeAutomaticSourceWork } from "./sources/automaticSourceExtraction.js";
 import { SourceEmbeddingMaintenance } from "./embedding/sourceEmbeddingMaintenance.js";
 import { EditorLmEmbeddingService } from "./embedding/embeddingService.js";
-import { ManagedToolService, disposeSourceProcessingQueues, type SourcePageOpener } from "./tools/managedToolService.js";
+import { ManagedToolService, disposeSourceProcessingQueues, sourceProcessingHasPendingWork, type SourcePageOpener } from "./tools/managedToolService.js";
 import { existingProjectPath } from "./shared/projectPaths.js";
 import { registerMedicalSource } from "./capabilities/medicalSource.js";
 import * as fs from "node:fs/promises";
@@ -54,6 +62,7 @@ import { collectSourceInventory, type SourceInventory } from "./sources/sourceDi
 import {
   getBasicProcessingSummary,
   processExistingBasicTextSources,
+  sourceRegistrationNeedsRetry,
 } from "./sources/basicProcessing.js";
 import {
   disposeSourceReconciliation,
@@ -69,12 +78,15 @@ import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/w
 import { gettingStartedHtml } from "./ui/gettingStarted.js";
 import { registerAgentNavigation, selectedProjectAgents } from "./integrations/agentNavigation.js";
 import { accountPageHtml } from "./ui/accountPage.js";
+import { attachAccountBilling } from "./ui/accountBilling.js";
 import { attachAccountUsage, isUsageStoragePath, startUsageBackground } from "./usage/usageService.js";
 import { SignInFormController } from "./ui/signInForm.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
 import { installationProfileSetting, isEditorLmOwnedProfile, chatSettingOwnerKey, initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "./ui/copilotDefault.js";
 import { EditorLmAccountService, type EditorLmAccountState } from "./gateway/accountService.js";
 import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient.js";
+import { OcrGatewayClient } from "./gateway/ocrGatewayClient.js";
+import { configureAzureOcr } from "./sources/azureOcrWork.js";
 import { localEmbeddingBridge, startEditorLmBridge } from "./integrations/editorLmBridge.js";
 import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
 import { waitForInstallerTrust } from "./ui/installerTrust.js";
@@ -136,6 +148,8 @@ export function activate(context: vscode.ExtensionContext): void {
     new vscode.Disposable(() => clearTimeout(closeWelcomeTimer)),
   );
   const accountService = new EditorLmAccountService(context.secrets);
+  configureAzureOcr(new OcrGatewayClient(accountService));
+  context.subscriptions.push(new vscode.Disposable(() => configureAzureOcr(undefined)));
   const openManagedSourcePage: SourcePageOpener = async (projectRoot, sourcePath, page) => {
     const query = new URLSearchParams({ path: sourcePath, page: String(page) }).toString();
     await openPdfAtPage(resolvePdfPageTarget(projectRoot, query), pdfViewerProvider);
@@ -210,6 +224,43 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.myAccount", () => openAccountWebsite("account")));
+  if (serviceDeployment().name === "credits-new-azure") {
+    const warnings = new StorageWarningMonitor({
+      read: cloudStorageState,
+      load: key => context.globalState.get(key),
+      save: (key, value) => context.globalState.update(key, value),
+      notify: level => {
+        const he = getInterfaceLocale() === "he", action = he ? "החשבון שלי" : "My Account";
+        void Promise.resolve(vscode.window.showWarningMessage(storageWarningText(level, he), action))
+          .then(selected => selected === action ? openAccountWebsite("account") : undefined).catch(() => {});
+      },
+    });
+    void warnings.check();
+    const timer = setInterval(() => { void warnings.check(); }, 30_000);
+    timer.unref();
+    context.subscriptions.push(new vscode.Disposable(() => { clearInterval(timer); warnings.dispose(); }));
+    const creditWarnings = new CreditUsageWarningMonitor({
+      read: () => accountService.getCreditUsageWarnings(),
+      isCurrent: scope => accountService.isCurrentCreditWarningScope(scope),
+      load: key => context.globalState.get(key),
+      save: (key, value) => context.globalState.update(key, value),
+      notify: period => {
+        const he = getInterfaceLocale() === "he", action = he ? "החשבון שלי" : "My Account";
+        void Promise.resolve(vscode.window.showWarningMessage(monthlyCreditWarningText(period, he), action))
+          .then(selected => selected === action ? openAccountWebsite("account") : undefined).catch(() => {});
+      },
+      notifyMachine: (balance, minutes) => {
+        const he = getInterfaceLocale() === "he", action = he ? "החשבון שלי" : "My Account";
+        void Promise.resolve(vscode.window.showWarningMessage(machineBalanceWarningText(balance, minutes, he), action))
+          .then(selected => selected === action ? openAccountWebsite("account") : undefined).catch(() => {});
+      },
+    });
+    void creditWarnings.check();
+    const creditTimer = setInterval(() => { void creditWarnings.check(); }, 30_000);
+    creditTimer.unref();
+    context.subscriptions.push(accountService.onDidChangeAccount(() => { void creditWarnings.check(); }),
+      new vscode.Disposable(() => { clearInterval(creditTimer); creditWarnings.dispose(); }));
+  }
   // Shown only for administrator accounts; the website still enforces the role and MFA.
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.adminDashboard", () => openAccountWebsite("admin")));
   context.subscriptions.push(vscode.window.registerUriHandler({
@@ -255,6 +306,14 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   }));
   const embeddingMaintenance = new Map<string, SourceEmbeddingMaintenance>();
+  const retiringEmbeddingMaintenance = new Set<SourceEmbeddingMaintenance>();
+  const disposeEmbeddingMaintenance = () => {
+    for (const coordinator of embeddingMaintenance.values()) {
+      coordinator.dispose();
+      if (coordinator.hasPendingWork) retiringEmbeddingMaintenance.add(coordinator);
+    }
+    embeddingMaintenance.clear();
+  };
   const wakeEmbeddingMaintenance = async (root: string, accountChanged = false) => {
     try {
     if (!await projectMigrationReady(root)) return;
@@ -279,29 +338,73 @@ export function activate(context: vscode.ExtensionContext): void {
     const root = getWorkspaceRoot();
     if (root) wakeEmbeddingMaintenance(root.fsPath, true);
   }), new vscode.Disposable(() => {
-    for (const coordinator of embeddingMaintenance.values()) coordinator.dispose();
-    embeddingMaintenance.clear();
+    disposeEmbeddingMaintenance();
   }));
   const sourceReconciliation: SourceReconciliationState = {
     onReconciled: async root => {
-      if (!await projectMigrationReady(root)) return;
-      await resumeAutomaticSourceWork(root, {
-        trustedRoot: getUsageWorkspaceRoot,
-        initialized: async selected => Boolean(await readProjectCapabilitiesOptional(selected)),
-        resume: async selected => {
-          await new ManagedToolService(selected, openManagedSourcePage).resumeSourceProcessing();
-          wakeEmbeddingMaintenance(selected);
-        },
-      });
+      sourceContinuations++;
+      try {
+        if (!await projectMigrationReady(root)) return;
+        await resumeAutomaticSourceWork(root, {
+          trustedRoot: getUsageWorkspaceRoot,
+          initialized: async selected => Boolean(await readProjectCapabilitiesOptional(selected)),
+          resume: async selected => {
+            await new ManagedToolService(selected, openManagedSourcePage).resumeSourceProcessing();
+            wakeEmbeddingMaintenance(selected);
+          },
+        });
+      } finally { sourceContinuations--; }
     },
     registrationOptions: { capabilityCacheRoot: path.join(editorLmApplicationDataRoot(), "EditorLM", "capabilities"), extensionRoot: context.extensionPath },
     run: Promise.resolve(),
     pending: new Map(),
   };
+  let sourceContinuations = 0;
+  registerCloudIdleSession(context, async () => {
+    if (!vscode.workspace.isTrusted || (vscode.workspace.workspaceFolders?.length ?? 0) > 1) return "unknown";
+    for (const coordinator of retiringEmbeddingMaintenance) if (!coordinator.hasPendingWork) retiringEmbeddingMaintenance.delete(coordinator);
+    const localPending = () => sourceContinuations > 0 || sourceProcessingHasPendingWork()
+      || retiringEmbeddingMaintenance.size > 0
+      || [...embeddingMaintenance.values()].some(value => value.hasPendingWork)
+      || !!sourceReconciliation.timer || !!sourceReconciliation.absenceTimer || !!sourceReconciliation.queuedRuns
+      || sourceReconciliation.pending.size > 0 || !!userSkillTimer || userSkillRuns > 0;
+    if (localPending()) return "busy";
+    const root = getWorkspaceRoot()?.fsPath;
+    const documents = cloudDocumentsRoot(process.platform, true, homedir());
+    if (!documents || root && path.dirname(root) !== documents) return "unknown";
+    const sources = await cloudSourceActivity(documents, homedir(), root);
+    if (sources !== "idle") return sources;
+    if (getWorkspaceRoot()?.fsPath !== root) return "unknown";
+    return localPending() ? "busy" : "idle";
+  });
+  let registrationResume: Promise<void> | undefined;
   const resumeCurrentSourceWork = () => {
     const root = getUsageWorkspaceRoot();
-    if (root) void sourceReconciliation.onReconciled?.(root).catch(reportSourceReconciliationError);
+    if (!root || registrationResume) return;
+    registrationResume = (async () => {
+      if (sourceRegistrationNeedsRetry(root))
+        await processExistingBasicTextSources(root, sourceReconciliation.registrationOptions);
+      if (getUsageWorkspaceRoot() === root)
+        await sourceReconciliation.onReconciled?.(root);
+    })().catch(reportSourceReconciliationError).finally(() => { registrationResume = undefined; });
   };
+  if (serviceDeployment().name === "credits-new-azure") {
+    let admitted = automaticCloudWork.canStart();
+    // Technical metadata polling only. No account/provider request, new
+    // commercial timeout or abort of a previously admitted worker.
+    const fundingWake = setInterval(() => {
+      const next = automaticCloudWork.canStart();
+      const root = getUsageWorkspaceRoot();
+      if (next && root && sourceRegistrationNeedsRetry(root)) resumeCurrentSourceWork();
+      if (next === admitted) return;
+      admitted = next;
+      for (const coordinator of embeddingMaintenance.values())
+        void coordinator.wake().catch(reportSourceReconciliationError);
+      if (next) resumeCurrentSourceWork();
+    }, 2000);
+    fundingWake.unref();
+    context.subscriptions.push(new vscode.Disposable(() => clearInterval(fundingWake)));
+  }
   context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => {
     resumeCurrentSourceWork();
     provider.refresh();
@@ -310,11 +413,11 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       sourceFeedback.workspaceChanged();
       disposeSourceProcessingQueues();
-      for (const coordinator of embeddingMaintenance.values()) coordinator.dispose();
-      embeddingMaintenance.clear();
+      disposeEmbeddingMaintenance();
       resumeCurrentSourceWork();
     }));
   let userSkillSynchronization = Promise.resolve();
+  let userSkillRuns = 0;
   let userSkillTimer: ReturnType<typeof setTimeout> | undefined;
   const scheduleUserSkillSynchronization = (uri: vscode.Uri) => {
     const root = getWorkspaceRoot();
@@ -322,6 +425,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (userSkillTimer) clearTimeout(userSkillTimer);
     userSkillTimer = setTimeout(() => {
       userSkillTimer = undefined;
+      userSkillRuns++;
       userSkillSynchronization = userSkillSynchronization.then(async () => {
         if (!await projectMigrationReady(root.fsPath)) return;
         const capabilities = await readProjectCapabilitiesOptional(root.fsPath);
@@ -334,7 +438,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }).catch(() => {
         const he = getInterfaceLocale() === "he";
         void vscode.window.showWarningMessage(he ? "EditorLM לא הצליח לרענן את גילוי הסקילים האישיים. בדוק את הסקיל ושמור אותו שוב." : "EditorLM could not refresh user-skill discovery. Check the user skill and retry by saving it again.");
-      });
+      }).finally(() => { userSkillRuns--; });
     }, 300);
   };
   context.subscriptions.push(new vscode.Disposable(() => { if (userSkillTimer) clearTimeout(userSkillTimer); }));
@@ -788,14 +892,15 @@ function requireWorkspaceRoot(): vscode.Uri {
 /** A deliberate, non-workflow diagnostic used only to validate the hosted gateway. */
 async function testEmbeddingGateway(accountService: EditorLmAccountService): Promise<void> {
   const configuration = vscode.workspace.getConfiguration("editorlm");
-  const gatewayUrl = configuration.get<string>("supabaseUrl", "").replace(/\/$/, "");
-  const publishableKey = configuration.get<string>("supabasePublishableKey", "");
+  const target = protectedAccountConfiguration();
+  const gatewayUrl = target?.url ?? configuration.get<string>("supabaseUrl", "").replace(/\/$/, "");
+  const publishableKey = target?.publishableKey ?? configuration.get<string>("supabasePublishableKey", "");
   if (!gatewayUrl || !publishableKey) {
     void vscode.window.showErrorMessage("Configure the EditorLM account service before testing the embedding gateway.");
     return;
   }
   const choice = await vscode.window.showWarningMessage(
-    "Send one short test sentence to EditorLM's embedding gateway? This uses a small number of EditorLM beta embedding tokens. No project file content will be sent.",
+    "Send one short test sentence to EditorLM's embedding gateway? This consumes part of your embedding allowance. No project file content will be sent.",
     { modal: true },
     "Send Test Request",
   );
@@ -813,7 +918,7 @@ async function testEmbeddingGateway(accountService: EditorLmAccountService): Pro
     );
     const dimensions = result.embeddings[0]?.length ?? 0;
     void vscode.window.showInformationMessage(
-      `EditorLM embedding gateway works: ${dimensions} dimensions, ${result.usage.totalTokens ?? "unknown"} input tokens, ${result.usage.chargedTokens} charged.`,
+      `EditorLM embedding gateway works: ${dimensions} dimensions, ${result.usage.totalTokens ?? "unknown"} input tokens.`,
     );
   } catch (error) {
     void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM embedding gateway test failed.");
@@ -1094,7 +1199,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     renderAccountPage();
     void updateAdministrator();
     const usage = attachAccountUsage(page, getUsageWorkspaceRoot);
-    page.onDidDispose(() => { disposed = true; languageChanges.dispose(); usage.dispose(); accountChanges.dispose(); if (this.accountPage === page) this.accountPage = undefined; });
+    const billingStatus = attachAccountBilling(page, this.accountService, () => this.interfaceLocale());
+    page.onDidDispose(() => { disposed = true; languageChanges.dispose(); usage.dispose(); billingStatus.dispose(); accountChanges.dispose(); if (this.accountPage === page) this.accountPage = undefined; });
     page.webview.onDidReceiveMessage(async message => {
       if (message?.command === "account-page-ready") {
         // A pending action may have finished while the new language document loaded.

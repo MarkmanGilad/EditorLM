@@ -9,18 +9,30 @@ import tempfile
 from uuid import UUID
 
 
-def initial_script(assets: Path, overlay_hash: str, download_nonce: str):
+def initial_script(assets: Path, overlay_hash: str, download_nonce: str, *,
+                   control_origin='https://cloud.editorlm.com', restore_record=None, disk_record=None,
+                   defer_signed_release=False):
+    from workspace_target import TARGETS
+    if control_origin not in {value.control_origin for value in TARGETS.values()}:
+        raise ValueError('workspace_target_invalid')
+    if restore_record is not None and disk_record is not None:
+        raise ValueError('workspace_disk_binding_invalid')
+    record = restore_record if restore_record is not None else disk_record
+    if type(defer_signed_release) is not bool or defer_signed_release and record is None:
+        raise ValueError('workspace_target_invalid')
+    if record is not None and control_origin != TARGETS['dedicated-test'].control_origin:
+        raise ValueError('workspace_target_invalid')
     archive = (assets / 'workspace-overlay.tar.gz').read_bytes()
     if len(archive) > 600_000 or hashlib.sha256(archive).hexdigest() != overlay_hash:
         raise ValueError('workspace_overlay_invalid')
     if not re.fullmatch(r'[A-Za-z0-9_-]{43}', download_nonce):
         raise ValueError('workspace_download_invalid')
-    installer = (assets / 'install-workspace-overlay.sh').read_text()
+    installer = (assets / 'install-workspace-overlay.sh').read_text(encoding='utf-8')
     # Reuse the verified extraction/asset-registration contract, without a SAS URL.
     start = installer.index('python3 - "$ARCHIVE"')
     end = installer.index('# Coder is fixed', start)
     extraction = installer[start:end]
-    return '''set -eu
+    script = '''set -eu
 umask 077
 test "$(id -u)" = 0
 test -f /opt/editorlm/asset-manifest.json
@@ -44,10 +56,43 @@ bash /opt/editorlm/provision/install-cloud-html-preview.sh
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out /root/editorlm-controller-transfer.pem 2>/dev/null
 openssl pkey -in /root/editorlm-controller-transfer.pem -pubout
 rm -f "$ARCHIVE"
-'''.replace('__NONCE__', download_nonce).replace('__HASH__', overlay_hash).replace('__EXTRACTION__', extraction)
+'''.replace('__NONCE__', download_nonce).replace('__HASH__', overlay_hash).replace('__EXTRACTION__', extraction).replace('https://cloud.editorlm.com', control_origin)
+    if record is not None:
+        from workspace_rebuild import disk_binding_script
+        original = 'test -z "$(find /srv/editorlm/user/Documents -mindepth 1 -maxdepth 1 -print -quit)"\nsystemctl stop editorlm-editor'
+        # Only fresh/restoring instances enter this path. The owning durable
+        # bootstrap operation must prevent rerunning it on an active workspace.
+        replacement = 'systemctl stop editorlm-editor editorlm-agent\n' + disk_binding_script(record,
+            restore=restore_record is not None, trial_origin=defer_signed_release and restore_record is None)
+        if original not in script:
+            raise ValueError('workspace_bootstrap_contract_invalid')
+        script = script.replace(original, replacement, 1)
+    if defer_signed_release:
+        from workspace_billing_guest import admission_script
+        # Do not register image extensions over a retained signed release.
+        # The assigned installer initializes fresh profiles only after signature
+        # verification and handles retained registrations itself.
+        script = script.replace('python3 /opt/editorlm/provision/profile.py\n', '')
+        script = script.replace('python3 /opt/editorlm/provision/install-cloud-codex-update.py\n', '')
+        script = script.replace('bash /opt/editorlm/provision/install-cloud-html-preview.sh\n', '')
+        script = script.replace('test -f /opt/editorlm/asset-manifest.json\n',
+                                'test -f /opt/editorlm/asset-manifest.json\n' + admission_script(), 1)
+    elif restore_record is not None:
+        # Preserve the parallel Azure gate: an updated persisted release must
+        # use its trusted installer before registering the baked baseline.
+        release_guard = '''python3 - <<'EDITORLM_RELEASE_GUARD'
+import json,pathlib
+p=pathlib.Path('/srv/editorlm/.editorlm-system/releases/watermark.json')
+assert not p.is_symlink()
+assert not p.exists() or json.loads(p.read_text()).get('highestSequence',0)==0, 'signed_release_restore_required'
+EDITORLM_RELEASE_GUARD
+'''
+        script = script.replace('ARCHIVE=/root/editorlm-controller-overlay.tar.gz',
+                                release_guard + 'ARCHIVE=/root/editorlm-controller-overlay.tar.gz', 1)
+    return script
 
 
-def encrypted_credentials(public_output, user_id, agent_token, bridge_key):
+def encrypted_credentials(public_output, user_id, agent_token, bridge_key, *, openssl='openssl'):
     user_id = str(UUID(user_id))
     if not re.fullmatch(r'[A-Za-z0-9_-]{20,256}', agent_token) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', bridge_key):
         raise ValueError('workspace_credential_invalid')
@@ -57,20 +102,37 @@ def encrypted_credentials(public_output, user_id, agent_token, bridge_key):
     payload = json.dumps({'userId': user_id, 'agentToken': agent_token, 'key': bridge_key}).encode()
     if len(payload) > 318:
         raise ValueError('workspace_credential_size_invalid')
-    with tempfile.NamedTemporaryFile() as public:
-        public.write(keys[0].encode()); public.flush()
-        result = subprocess.run(['openssl', 'pkeyutl', '-encrypt', '-pubin', '-inkey', public.name,
+    # Close the public-key file before the child process opens it (Windows
+    # forbids reopening the default NamedTemporaryFile handle).
+    with tempfile.TemporaryDirectory(prefix='editorlm-bootstrap-key-') as folder:
+        public = Path(folder) / 'public.pem'
+        public.write_text(keys[0], encoding='ascii'); public.chmod(0o600)
+        result = subprocess.run([openssl, 'pkeyutl', '-encrypt', '-pubin', '-inkey', str(public),
             '-pkeyopt', 'rsa_padding_mode:oaep', '-pkeyopt', 'rsa_oaep_md:sha256'], input=payload, capture_output=True)
     if result.returncode:
         raise ValueError('workspace_credential_encryption_failed')
     return base64.b64encode(result.stdout).decode()
 
 
-def finish_script(cipher):
+def finish_script(cipher, *, control_origin='https://cloud.editorlm.com', account_bridge=True, service_configuration=None, activate=True):
+    from workspace_target import TARGETS
+    if control_origin not in {value.control_origin for value in TARGETS.values()} or type(account_bridge) is not bool:
+        raise ValueError('workspace_target_invalid')
+    if control_origin == TARGETS['dedicated-test'].control_origin and account_bridge:
+        if service_configuration is None:
+            raise ValueError('workspace_account_bootstrap_pending')
+        from workspace_billing_guest import configuration_source
+        protected_configuration = configuration_source(service_configuration)
+    elif service_configuration is not None:
+        raise ValueError('workspace_target_invalid')
+    if not account_bridge and control_origin != TARGETS['dedicated-test'].control_origin:
+        raise ValueError('workspace_target_invalid')
     if not re.fullmatch(r'[A-Za-z0-9+/]{512}', cipher):
         raise ValueError('workspace_cipher_invalid')
+    if type(activate) is not bool or not activate and service_configuration is None:
+        raise ValueError('workspace_target_invalid')
     from workspace_lifecycle import install_guard_script
-    return install_guard_script() + '''set -eu
+    script = install_guard_script(control_origin=control_origin) + '''set -eu
 umask 077
 python3 - <<'PY'
 import base64,hashlib,json,os,pwd,re,subprocess
@@ -104,4 +166,24 @@ for attempt in $(seq 1 30); do
 done
 curl --fail --silent --max-time 10 http://127.0.0.1:8080/healthz >/dev/null
 printf 'EDITORLM_WORKSPACE_BOOTSTRAP_READY\\n'
-'''.replace('__CIPHER__', cipher)
+'''.replace('__CIPHER__', cipher).replace('https://cloud.editorlm.com', control_origin)
+    if not account_bridge:
+        start = script.index("binding=folder/'account-bridge.json'")
+        end = script.index("env=folder/'agent.env'", start)
+        script = script[:start] + "assert not (folder/'account-bridge.json').exists()\n" + script[end:]
+        script = script.replace("env=folder/'agent.env'", "deployment=folder/'deployment.json'\nassert not deployment.is_symlink()\ndeployment.write_text(json.dumps({'target':'dedicated-test'}))\nos.chown(deployment,0,gid);deployment.chmod(0o640)\nenv=folder/'agent.env'")
+    if service_configuration is not None:
+        start = script.index("folder=Path('/etc/editorlm')")
+        end = script.index("Path('/root/editorlm-controller-transfer.pem').unlink()", start)
+        script = script[:start] + protected_configuration + script[end:]
+        # The extension caches its service target for the lifetime of a process.
+        # It must be stopped before installing the marker and restarted only
+        # after every file is durable. The caller owns the bootstrap fence.
+        script = script.replace("python3 - <<'PY'", "systemctl stop editorlm-editor editorlm-agent\npython3 - <<'PY'", 1)
+    if not activate:
+        # Durable credit bootstrap retains the transfer key for exact replay
+        # until configuration has a receipt. Software verification and service
+        # activation are later, separate steps owned by the same coordinator.
+        script = script.replace("Path('/root/editorlm-controller-transfer.pem').unlink()\n", '')
+        script = script[:script.index('systemctl enable --now')] + "printf 'EDITORLM_WORKSPACE_CONFIGURED\\n'\n"
+    return script

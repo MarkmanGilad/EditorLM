@@ -1,3 +1,4 @@
+import { accountWebOrigin, protectedAccountConfiguration, serviceDeployment } from "./serviceDeployment.js";
 import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
@@ -9,10 +10,12 @@ import { WorkspaceSignIn } from "./workspaceSignIn.js";
 import { accountRefreshResponse } from "./accountRefreshTransport.js";
 import { editorLmApplicationDataRoot } from "../core/usageConsent.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
-import { parseBillingSnapshot, type EditorLmAccountState, type EditorLmAllowanceSnapshot, type EditorLmAccountDisplay } from "./accountSnapshot.js";
+import { parseBillingSnapshot, snapshotUnits, type EditorLmAccountState, type EditorLmAllowanceSnapshot, type EditorLmAccountDisplay } from "./accountSnapshot.js";
 export type { EditorLmAccountState, EditorLmAllowanceSnapshot } from "./accountSnapshot.js";
 
 import { readCloudAccountBinding, redeemCloudAccount } from "./cloudAccountConnection.js";
+import { parseCreditUsageWarnings, type CreditUsageWarnings } from "./creditUsageWarnings.js";
+import { parseCloudBillingStatus, parseCloudStop, type CloudStopAction, type CloudBillingStatus } from "./cloudBillingStatus.js";
 
 const sessionSecretKey = "editorlm.accountSession";
 const refreshContentionTimeoutMs = 15_000;
@@ -26,10 +29,11 @@ function parseAccountOAuthSession(value: unknown): AccountSession {
     throw Error("EditorLM received an invalid sign-in session.");
   }
   return { accessToken: result.accessToken, refreshToken: result.refreshToken, expiresAt: Date.now() + result.expiresIn * 1000,
-    refreshKind: "account-oauth", userId: result.userId };
+    refreshKind: "account-oauth", userId: result.userId, ...(serviceDeployment().id ? { deploymentId: serviceDeployment().id } : {}) };
 }
 
 interface AccountSession {
+  deploymentId?: string;
   accessToken: string;
   refreshToken: string;
   expiresAt: number;
@@ -169,7 +173,7 @@ export class EditorLmAccountService {
       await this.connectCloudAccount();
       if (await this.readSession()) { this.notifyAccountChange(); return; }
       // Re-enter the fixed website route; its verified identity selects the workspace.
-      if (!await vscode.env.openExternal(vscode.Uri.parse("https://app.editorlm.com/cloud"))) {
+      if (!await vscode.env.openExternal(vscode.Uri.parse(accountWebOrigin() + "/cloud"))) {
         throw Error("EditorLM could not open the sign-in website. Try again.");
       }
       return;
@@ -181,7 +185,7 @@ export class EditorLmAccountService {
       this.workspaceSignIn ??= new WorkspaceSignIn({
         request: (path, body, signal) => {
           const options = transportOptions(15_000);
-          return fetch(`${trustedServiceUrl("https://app.editorlm.com", "account-web").origin}/api/workspace/${path}`, {
+          return fetch(`${accountWebOrigin()}/api/workspace/${path}`, {
             ...options, method: "POST", signal: AbortSignal.any([signal, options.signal!]),
             headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
           });
@@ -213,7 +217,7 @@ export class EditorLmAccountService {
       if (error instanceof Error && error.message === "editorlm_sign_in_resend_wait") throw new Error(waitMessage);
       throw error;
     });
-    const origin = trustedServiceUrl("https://app.editorlm.com", "account-web").origin;
+    const origin = accountWebOrigin();
     const response = await fetch(`${origin}/api/desktop/start`, {
       method: "POST", ...transportOptions(15_000),
       headers: { "Content-Type": "application/json" },
@@ -255,11 +259,83 @@ export class EditorLmAccountService {
     }
   }
 
+  async isCurrentCreditWarningScope(scope: string): Promise<boolean> {
+    const deployment = serviceDeployment(), session = await this.readSession();
+    return deployment.ledgerUnit === "microcredits" && !!deployment.id && !!session?.userId
+      && session.deploymentId === deployment.id && scope === JSON.stringify([deployment.id, session.userId]);
+  }
+
+  async getCreditUsageWarnings(): Promise<{ scope: string; value: CreditUsageWarnings } | undefined> {
+    const deployment = serviceDeployment();
+    if (deployment.ledgerUnit !== "microcredits" || !deployment.id) return undefined;
+    const configuration = requireGatewayConfiguration();
+    let token = await this.getActiveAccessToken();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const session = await this.readSession();
+      if (!session?.userId || session.accessToken !== token || session.deploymentId !== deployment.id)
+        throw Error("editorlm_account_changed");
+      const response = await fetch(`${configuration.url}/rest/v1/rpc/get_current_editorlm_credit_usage_warnings`, {
+        method: "POST", ...transportOptions(), headers: { apikey: configuration.publishableKey,
+          Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}",
+      });
+      if (response.status === 401 && attempt === 0) {
+        await response.body?.cancel();
+        token = await this.getActiveAccessToken(true); continue;
+      }
+      if (!response.ok) { await response.body?.cancel(); throw Error("editorlm_account_unavailable"); }
+      const value = parseCreditUsageWarnings(await boundedJson(response, 16384));
+      const current = await this.readSession();
+      if (current?.accessToken !== token || current?.userId !== session.userId || current?.deploymentId !== deployment.id)
+        throw Error("editorlm_account_changed");
+      return { scope: JSON.stringify([deployment.id, session.userId]), value };
+    }
+    throw Error("editorlm_account_unavailable");
+  }
+
+  async getCloudBillingStatus(): Promise<{ scope: string; value: CloudBillingStatus } | undefined> {
+    return this.ownerControllerCall("billing-status", parseCloudBillingStatus);
+  }
+
+  async requestCloudStop(expectedScope: string): Promise<{ scope: string; value: CloudStopAction } | undefined> {
+    if (!expectedScope) throw Error("editorlm_account_changed");
+    return this.ownerControllerCall("owner-stop", parseCloudStop, expectedScope);
+  }
+
+  private async ownerControllerCall<T>(route: "billing-status" | "owner-stop", parse: (value: unknown, owner: string) => T,
+    expectedScope?: string): Promise<{ scope: string; value: T } | undefined> {
+    const deployment = serviceDeployment();
+    if (deployment.name !== "credits-new-azure" || !deployment.id) return undefined;
+    let token = await this.getActiveAccessToken(), owner: string | undefined;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const session = await this.readSession();
+      if (!session?.userId || session.accessToken !== token || session.deploymentId !== deployment.id
+        || owner !== undefined && owner !== session.userId) throw Error("editorlm_account_changed");
+      owner = session.userId;
+      if (expectedScope !== undefined && expectedScope !== JSON.stringify([deployment.id, owner])) throw Error("editorlm_account_changed");
+      // This protected deployment is assigned to the dedicated controller;
+      // project settings and server replies cannot choose a bearer destination.
+      const response = await fetch("https://test-cloud.editorlm.com/api/editorlm/workspace/" + route, {
+        method: "POST", ...transportOptions(35_000), headers: {
+          Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Cache-Control": "no-store" }, body: "{}",
+      });
+      if (response.status === 401 && attempt === 0) {
+        await response.body?.cancel(); token = await this.getActiveAccessToken(true); continue;
+      }
+      if (!response.ok) { await response.body?.cancel(); throw Error("editorlm_account_unavailable"); }
+      const value = parse(await boundedJson(response, 4096), owner);
+      const current = await this.readSession();
+      if (current?.accessToken !== token || current.userId !== owner || current.deploymentId !== deployment.id)
+        throw Error("editorlm_account_changed");
+      return { scope: JSON.stringify([deployment.id, owner]), value };
+    }
+    throw Error("editorlm_account_unavailable");
+  }
+
   async completePasswordlessSignIn(uri: vscode.Uri): Promise<EditorLmAccountState> {
     requireGatewayConfiguration();
     await this.withSessionMutationLock(async () => {
       const session = await this.signInState.consume(uri, async proof => {
-        const origin = trustedServiceUrl("https://app.editorlm.com", "account-web").origin;
+        const origin = accountWebOrigin();
         const response = await fetch(`${origin}/api/desktop/redeem`, {
           method: "POST", ...transportOptions(15_000), headers: { "Content-Type": "application/json" }, body: JSON.stringify(proof),
         });
@@ -292,7 +368,7 @@ export class EditorLmAccountService {
     if (typeof result.url !== "string") throw Error("editorlm_browser_link_invalid");
     let url: URL;
     try { url = new URL(result.url); } catch { throw Error("editorlm_browser_link_invalid"); }
-    if (url.origin !== "https://app.editorlm.com" || url.pathname !== "/auth/browser" || url.hash || url.username || url.password
+    if (url.origin !== accountWebOrigin() || url.pathname !== "/auth/browser" || url.hash || url.username || url.password
       || url.searchParams.getAll("state").length !== 1 || url.searchParams.get("state") !== pending.state
       || url.searchParams.getAll("code").length !== 1 || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get("code") ?? "")
       || [...url.searchParams.keys()].some(name => name !== "state" && name !== "code")) throw Error("editorlm_browser_link_invalid");
@@ -320,7 +396,7 @@ export class EditorLmAccountService {
     // My Account action, before creating expiring proof or taking session locks.
     // This public read sends no account data; it is not an idle keep-alive job,
     // and never retries a mutation whose outcome might be uncertain.
-    const origin = trustedServiceUrl("https://app.editorlm.com", "account-web").origin;
+    const origin = accountWebOrigin();
     try {
       const response = await fetch(`${origin}/healthz`, {
         method: "GET", ...transportOptions(90_000), credentials: "omit", headers: { "Cache-Control": "no-store" },
@@ -338,7 +414,7 @@ export class EditorLmAccountService {
   }
 
   private async browserRequest(action: "start" | "inspect" | "confirm", values: object): Promise<Record<string, unknown>> {
-    const origin = trustedServiceUrl("https://app.editorlm.com", "account-web").origin;
+    const origin = accountWebOrigin();
     const send = async (refresh: boolean) => fetch(`${origin}/api/browser/${action}`, {
       method: "POST", ...transportOptions(action === "confirm" ? 60_000 : 15_000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${await this.getActiveAccessToken(refresh)}` },
@@ -374,7 +450,9 @@ export class EditorLmAccountService {
     const configuration = requireGatewayConfiguration();
     const requestSequence = ++this.statusRequestSequence;
     const startedAt = Date.now();
-    const response = await fetch(`${configuration.url}/rest/v1/rpc/get_current_editorlm_billing_v2`, {
+    const unit = serviceDeployment().ledgerUnit;
+    const rpc = unit === "microcredits" ? "get_current_editorlm_credit_billing" : "get_current_editorlm_billing_v2";
+    const response = await fetch(`${configuration.url}/rest/v1/rpc/${rpc}`, {
       method: "POST", ...transportOptions(),
       headers: {
         apikey: configuration.publishableKey,
@@ -391,14 +469,14 @@ export class EditorLmAccountService {
       throw Error(code);
     }
     const values = await boundedJson(response, 16384), receivedAt = Date.now();
-    const snapshot = parseBillingSnapshot(values, receivedAt, Math.max(0, receivedAt - startedAt));
+    const snapshot = parseBillingSnapshot(values, receivedAt, Math.max(0, receivedAt - startedAt), unit);
     const current = await this.readSession();
     if (current?.accessToken !== accessToken) throw Error("editorlm_account_changed");
     if (requestSequence < this.appliedStatusSequence && this.lastSnapshot && this.snapshotOwner === accessToken) return { ...this.lastSnapshot };
     const previous = this.lastSnapshot;
     const changed = this.snapshotOwner !== accessToken || !previous || snapshot.accountStatus !== previous.accountStatus
-      || snapshot.allowanceTokens !== previous.allowanceTokens || snapshot.usedTokens !== previous.usedTokens
-      || snapshot.reservedTokens !== previous.reservedTokens || snapshot.planName !== previous.planName
+      || snapshot.balanceUnit !== previous.balanceUnit || snapshotUnits(snapshot, "allowance") !== snapshotUnits(previous, "allowance") || snapshotUnits(snapshot, "used") !== snapshotUnits(previous, "used")
+      || snapshotUnits(snapshot, "reserved") !== snapshotUnits(previous, "reserved") || snapshot.planName !== previous.planName
       || snapshot.planStatus !== previous.planStatus || snapshot.planEndsAt !== previous.planEndsAt
       || snapshot.planActive !== previous.planActive || snapshot.managedSkillsAllowed !== previous.managedSkillsAllowed;
     this.lastSnapshot = snapshot;
@@ -450,7 +528,7 @@ export class EditorLmAccountService {
     const configuration = requireGatewayConfiguration();
     const oauth = session.refreshKind === "account-oauth";
     const { response, values: payload } = await accountRefreshResponse(
-      oauth ? `${trustedServiceUrl("https://app.editorlm.com", "account-web").origin}/api/desktop/refresh`
+      oauth ? `${accountWebOrigin()}/api/desktop/refresh`
         : `${configuration.url}/auth/v1/token?grant_type=refresh_token`,
       oauth ? { "Content-Type": "application/json" } : { apikey: configuration.publishableKey, "Content-Type": "application/json" },
       JSON.stringify({ refresh_token: session.refreshToken, ...(oauth ? { user_id: session.userId } : {}) }), timeoutMs);
@@ -477,7 +555,8 @@ export class EditorLmAccountService {
       throw new Error("EditorLM received an invalid refreshed sign-in session.");
     }
     const refreshed = { accessToken, refreshToken, expiresAt: Date.now() + expiresIn * 1000,
-      ...(oauth ? { refreshKind: "account-oauth" as const, userId: session.userId } : {}) } satisfies AccountSession;
+      ...(oauth ? { refreshKind: "account-oauth" as const, userId: session.userId } : {}),
+      ...(session.deploymentId ? { deploymentId: session.deploymentId } : {}) } satisfies AccountSession;
     // Sign-out or a completed sign-in may have replaced this session while the
     // network request was running. Never restore or overwrite that newer state.
     const current = await this.readSession();
@@ -504,6 +583,7 @@ export class EditorLmAccountService {
     if (!raw) return undefined;
     try {
       const session = JSON.parse(raw) as AccountSession;
+      if (session.deploymentId !== serviceDeployment().id) return undefined;
       const binding = await readCloudAccountBinding();
       if (binding && session?.userId !== binding.userId) return undefined;
       return session && validSessionToken(session.accessToken) && validSessionToken(session.refreshToken)
@@ -537,7 +617,7 @@ export function requireWebsiteSignInUrl(value: unknown, state: string): string {
   if (typeof value !== "string") throw Error("editorlm_sign_in_response_invalid");
   let url: URL;
   try { url = new URL(value); } catch { throw Error("editorlm_sign_in_response_invalid"); }
-  if (url.origin !== "https://app.editorlm.com" || url.pathname !== "/auth/connect" || url.username || url.password || url.hash
+  if (url.origin !== accountWebOrigin() || url.pathname !== "/auth/connect" || url.username || url.password || url.hash
     || url.searchParams.getAll("state").length !== 1 || url.searchParams.get("state") !== state
     || url.searchParams.getAll("code").length !== 1 || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get("code") ?? "")
     || [...url.searchParams.keys()].some(key => key !== "state" && key !== "code")) throw Error("editorlm_sign_in_response_invalid");
@@ -549,6 +629,8 @@ function isUnauthorizedStatusError(error: unknown): boolean {
 }
 
 function getGatewayConfiguration(): { url: string; publishableKey: string } | undefined {
+  const operator = protectedAccountConfiguration();
+  if (operator) return operator;
   const configuration = vscode.workspace.getConfiguration("editorlm");
   const url = configuration.get<string>("supabaseUrl", "").replace(/\/$/, "");
   const publishableKey = configuration.get<string>("supabasePublishableKey", "");

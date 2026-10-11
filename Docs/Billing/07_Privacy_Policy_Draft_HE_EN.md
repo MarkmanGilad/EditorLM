@@ -7,6 +7,8 @@
 
 **גרסת פרסום מאושרת:** `trial-privacy-2026-10-03-v1`; תאריך תחילה: 2026-10-03. כתובת ציבורית מאומתת: `https://app.editorlm.com/legal/trial-privacy-2026-10-03-v1`. רק חלקים א ו־B נכללים בעמוד הציבורי; ההערות הפנימיות והודעת מסך הכניסה נשארות בנפרד.
 
+**עדכון פנימי 2026-10-09:** תוספת הייצוא המנהלי לגרסת הפרטיות הבאה מופיעה בסעיף ה בסוף המסמך. חלקים א ו־B של הגרסה שאושרה נשמרים ללא שינוי.
+
 ## א. נוסח מוצע לפרסום בעברית
 
 ### מדיניות הפרטיות של EditorLM
@@ -184,6 +186,20 @@ Policy updates will carry a new date and version. We will give appropriate notic
 
 ### בסיס עובדתי ומקורות לעורך
 
+החלטת מוצר נוספת מ־2026-10-09 והנוסח המוצע לה נמצאים בסוף המסמך. הם אינם חלק מגרסת הפרסום `trial-privacy-2026-10-03-v1` או מתצוגת ה־HTML ההיסטורית.
+
 - [תוכנית ההכנות](02_Preparation_Without_Development_HE.md), [מימוש הניסיון](05_Stage_3_Web_Trial_And_Release_HE.md), [כללי השמירה בקוד](../../gateway/supabase/baseline/006_manual_retention.sql), [זהות ניסיון ותפוגתה](../../gateway/supabase/baseline/011_trial_activation.sql), [כניסה לאתר](../../gateway/account-service/website_signin.py).
 - [OpenAI — Data controls](https://developers.openai.com/api/docs/guides/your-data) ו־[Cloudflare — Turnstile privacy policy](https://www.cloudflare.com/turnstile-privacy-policy/) נפתחו ונבדקו ב־2026-10-02 לצורך גילוי עיבוד הספקים. אין בכך אימות ההגדרות בחשבונות המפעיל.
 - [הרשות להגנת הפרטיות — חובת יידוע](https://www.gov.il/BlobFolder/legalinfo/duty_to_notify/he/notify13.pdf): תוצאת החיפוש הרשמית שנבדקה ב־2026-10-02 מפרטת יידוע על רצוניות, מטרה, בעל שליטה, נמענים וזכויות עיון ותיקון. פתיחת קובץ המקור בכלי הגלישה נכשלה; אין להציג את המסמך המלא ככזה שנבדק או את הטיוטה כחוות דעת על תחולת הדין.
+
+## ה. תוספת לגרסת הענן הבאה — ייצוא מנהלי, 2026-10-09
+
+**נוסח מלא לעיון, 2026-10-10:** [מדיניות פרטיות לענן ולקרדיטים — עברית ואנגלית](07_Cloud_Privacy_Policy_Candidate_HE_EN.html). הטיוטה משלבת אחסון פרויקטים אישי ב־Azure, שירות חשבון ב־Azure, Supabase להזדהות/חשבונות ושער ההטמעה, עיבוד OCR ב־Azure Document Intelligence, תקופות שימור הניסיון והייצוא המנהלי. ספק האירוח של שירות הכישורים החדש נשאר השלמה מסומנת לעורך עד לאימות מול מסלול התשתית; אין להניח ששירותי Render הקיימים בוטלו. הושמטה ההצהרה המספרית הישנה על שמירת נתוני OpenAI, משום שלא בוצע אימות ספק עדכני במסגרת הכנה זו; לא הובטחה מדיניות שמירה אחרת. זו אינה מדיניות מפורסמת, חוות דעת משפטית או הוכחה שהתצורה/נוהלי השימור הושלמו. נתיבי האתר, המסמך ההיסטורי ומזהי ההסכמה שלו לא השתנו.
+
+**מעמד:** הבעלים אישר מסלול ייצוא ידני בידי מנהל לבקשה משפטית מתועדת גם ביתרת אפס, לאחר אימות זהות ובעלות. זהו אישור מדיניות מוצר; ההסדר טרם מומש או פורסם ואינו קביעה משפטית. הנוסחים הבאים מיועדים להוספה לסעיף 7 בגרסה החדשה, לאחר השלמת הנוהל ובדיקת הפרטיות המתאימה. לא משנים את הגרסה שפורסמה, את מזהה ההסכמה או את תצוגת ה־HTML שלה. שינוי זה אינו משלים את יתר ההתאמות הנדרשות במדיניות לגרסת הענן.
+
+**נוסח מוצע בעברית:** אפשר לפנות אלינו בבקשה משפטית למסירת נתונים גם אם יתרת הקרדיטים אפס או שהגישה הרגילה לשירות פקעה. מנהל מורשה יטפל בבקשה לאחר אימות זהות ובעלות ובחינת היקף הבקשה לפי הדין החל. הטיפול במסלול זה אינו מותנה ברכישת מנוי או בטעינת קרדיטים, ואינו מקנה גישה רגילה לעורך. הנתונים שנקבעו למסירה יימסרו באופן מאובטח למבקש המאומת, תוך הגנה על מידע של אחרים ועל סודות אבטחה. נתעד את הטיפול ונשמור את המידע הדרוש לו בהתאם למדיניות השימור ולדין החל. אין בכך הבטחה לשחזור מידע שכבר נמחק כדין. לפנייה: [gilad@markman.co.il](mailto:gilad@markman.co.il).
+
+**Proposed English wording:** You may contact us with a legal request for delivery of data even if your credit balance is zero or ordinary service access has expired. An authorized administrator will handle the request after verifying identity and ownership and assessing its scope under applicable law. This process does not require a subscription purchase or credit top-up and does not provide ordinary editor access. Data approved for delivery will be provided securely to the verified requester, with safeguards for other people's information and security secrets. We will record the handling of the request and retain the information needed for it under the retention policy and applicable law. This does not promise recovery of information already lawfully deleted. Contact [gilad@markman.co.il](mailto:gilad@markman.co.il).
+
+**קבלה ופרסום:** [הנוהל המנהלי במסמך 13](13_Operations_and_Retention.md#manual-legal-data-delivery-including-zero-balance-and-archived-workspaces) מפרט אימות זהות ובעלות, החזקת שימור באתר עם MFA, העתק קריאה בלבד מהדיסק האישי, תחימת נתונים, בדיקת סודות, מסירה מאובטחת וניקוי עותקי ביניים. הקוד והבדיקות המקומיות של ההחזקה אינם קבלה של מסירת נתונים בפועל מסביבה בארכיון; זו נדרשת לפי מסמך 11 סעיף 7. יש לקבוע גרסה ומועד תחילה חדשים, הודעה והסכמה ככל שנדרשות. אין לטעון שהנוסח נבדק משפטית או שהמסלול פעיל לפני השלמתם.

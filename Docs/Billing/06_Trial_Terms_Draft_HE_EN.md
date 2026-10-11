@@ -8,6 +8,8 @@
 
 **גרסת פרסום מאושרת:** `trial-terms-2026-10-03-v1`; תאריך תחילה: 2026-10-03. כתובת ציבורית מאומתת: `https://app.editorlm.com/legal/trial-terms-2026-10-03-v1`. רק חלקים א ו־B נכללים בעמוד הציבורי; ההערות הפנימיות והודעת מסך הכניסה נשארות בנפרד.
 
+**עדכון פנימי 2026-10-09:** חלקים א ו־B משמרים את הנוסח ההיסטורי שפורסם, ולא מתארים את מודל הקרדיטים החדש. חלק ד מכיל נוסח החלפה מוצע לגרסת הענן החדשה. אין לפרסם אותו תחת מזהה הגרסה הישנה; הפעלת הקרדיטים מותנית בגרסה חדשה ובהסכמה מחודשת.
+
 ## א. נוסח מוצע לפרסום בעברית
 
 ### תנאי השימוש ב־EditorLM — ניסיון חינמי
@@ -141,5 +143,19 @@ We will publish revised terms with a new date and version. Changes requiring ren
 - שם החברה, הדואר, ההתאגדות במסצ׳וסטס והכתובת נמסרו בידי הבעלים ב־2026-10-02 ושולבו בשתי השפות. לא בוצע אימות רישום עצמאי. מספר EIN שנמסר בשיחה אינו נדרש לצורכי נוסח זה ולא נכלל בו.
 - אין כאן בחירה שרירותית של דין מדינתי בארה״ב, סמכות שיפוט, בוררות, גיל מינימום, פטור אחריות גורף או שפה גוברת. אלה אינם החלטות מוצר שכבר אושרו.
 - הנוסח אושר בידי הבעלים ופורסם ב־2026-10-03 עם תאריך, גרסה וקישורים בין שני המסמכים. התאמת שתי השפות לתצוגה שאושרה נבדקה אוטומטית; אין בכך אישור משפטי.
-- יש להתאים את ההצעה המוצגת להגדרות בפועל. ברירת המחדל המתוכננת היא חודש ושני מיליון טוקנים; בכוונה אין קיבוע של כל ההצעות לאותה מכסה בתנאים הכלליים.
+- חודש ושני מיליון טוקנים מתארים את ההצעה ההיסטורית. במודל הענן החדש הכמות והמשך נקבעים באדמין, עם ערכי פתיחה מאושרים של 14 יום ו־400 קרדיטים. אין לקבע מספרים אלה בקוד או להבטיח שעות עבודה; חלק ד הוא בסיס לגרסה חדשה.
+
+## ד. נוסח החלפה מוצע לגרסת הענן — לא פורסם
+
+**נוסח מלא לעיון, 2026-10-10:** [תנאי ניסיון ענן וקרדיטים — עברית ואנגלית](06_Cloud_Trial_Terms_Candidate_HE_EN.html). הנוסח משלב את ההחלפות שלהלן, את עיבוד OCR ב־Azure ואת ההבהרה שארכוב לאחר 48 שעות מוחק את המכונה ודיסק המערכת ומשמר את הדיסק האישי; אין גיבוי של דיסק המערכת. זו טיוטה פנימית נפרדת, שאינה מוגשת בנתיבי האתר ואינה מזהה הסכמה תקף. הנוסח ההיסטורי ותצוגתו לא השתנו. לפני פרסום יש להשלים את התאמת מדיניות הפרטיות והתנהגות המוצר ולבחור גרסה ומועד תחילה; אין להזין את מזהה הטיוטה בהגדרות ההרשמה.
+
+**עברית — הצעה ושימוש:** לפני הפעלת הניסיון מוצגים משכו, הקצאת הקרדיטים והחבילות הכלולות. ההצעה שאישרת קובעת את תנאיך. הניסיון אינו דורש כרטיס ואינו הופך אוטומטית למנוי משולם. שעות המכונה בענן והטמעה צורכות מאותה יתרה לפי המחירון המוצג; הקרדיטים אינם הבטחה למספר שעות. כמות הניסיון נקבעת בהצעה ולא במסמך זה. תשלום לכלי סוכן חיצוני הוא נפרד.
+
+**עברית — גישה ושימור:** המקורות, המסמכים והאינדקס של סביבת הענן נשמרים בסביבה האישית ב־Azure. ביתרת אפס או ללא זכאות מתאימה אין הפעלה רגילה של הסביבה; אפשר לפנות למנהל בבקשה משפטית מתועדת למסירת נתונים לפי מדיניות הפרטיות. אחרי 30 דקות ללא עבודה מוצגת התראה, ואחרי 45 דקות בסך הכול הסשן מנותק בכפוף לשמירת עריכות והיעדר עבודה ברקע. אחרי 48 שעות כיבוי ושחרור משאבי מחשוב מאומתים המכונה ודיסק המערכת נמחקים; הדיסק האישי נשמר לשחזור, ואין גיבוי של דיסק המערכת. לניסיון שלא הומר למנוי ולא קיבל רישיון חינם, הנתונים מיועדים למחיקה אחרי 90 יום מסיומו בהתראות 30 ו־7 ימים לפני; ניסיון ריק מיועד למחיקה אחרי 7 ימים בהתראה אחת. בקשות והחזקות שימור מטופלות לפי המדיניות. בסיום הניסיון פוקעת יתרתו; רכישת מנוי היא פעולה נפרדת דרך Paddle.
+
+**English — offer and usage:** Before activation, the offer shows your trial duration, credit allowance and included packages. The offer you accept defines your terms. No card is required and the trial does not automatically become a paid subscription. Cloud machine time and embedding share the credit balance at the displayed rates; credits do not guarantee a number of working hours. The allowance is set in your offer, not in this document. An external agent provider is paid separately.
+
+**English — access and retention:** Cloud sources, documents and indexes reside in your personal Azure workspace. Zero credit or missing entitlement prevents ordinary workspace activation; documented legal data-delivery requests may be handled by an administrator under the Privacy Policy. A warning appears after 30 minutes without work; the session disconnects after 45 minutes total, subject to saved edits and no background work. After 48 hours of verified deallocation, the VM and system disk are deleted; the personal disk is retained for restoration, and the system disk is not backed up. Trial data is scheduled for deletion 90 days after trial expiry if neither a paid subscription nor a free license was granted, with notices 30 and 7 days beforehand; an empty trial is scheduled for deletion after 7 days with one notice. Requests and retention holds follow the policy. Unused trial credit expires; purchasing a subscription is a separate action through Paddle.
+
+**שער פרסום:** לשלב את ההחלפות בנוסח מלא עם גרסה ותאריך חדשים; ליישר את יתר תיאורי הפריסה והספקים עם מסמך 07; לבדוק מול ההתנהגות שהושלמה בשרת החדש ולקבל בדיקה משפטית מתאימה ואישור נוסח. לפני תחולת מודל הקרדיטים נדרשת הסכמה מחודשת שנרשמת לגרסה החדשה; אין לייחס הסכמות קודמות לנוסח החדש. אין כאן פרסום, פריסה או טענה שקבלת המוצר הושלמה.
 - בסיס מוצר: [תוכנית ההכנות](02_Preparation_Without_Development_HE.md), [כללי המוצר](00_Billing_General_Plan_HE.md), [מימוש הניסיון ותנאי ההפצה](05_Stage_3_Web_Trial_And_Release_HE.md). פרסום אינו מאשר קבלה טכנית ואינו מפעיל הרשמה.

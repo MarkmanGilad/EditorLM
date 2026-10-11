@@ -9,6 +9,12 @@ LEGAL_FILES = {
     "legal-2026-10-03.css": ("legal-2026-10-03.css", "text/css"),
 }
 
+LEGAL_ROOT = Path(__file__).with_name("legal")
+# Populated only when owner-reviewed sales documents are added to this release.
+# Each version records its kind and exact SHA-256. Trial documents are not sales
+# terms and a configuration value cannot publish or approve a new document.
+SALES_LEGAL_DOCUMENTS = {}
+
 
 def register_legal_routes(app):
     @app.get("/legal/{document}", include_in_schema=False)
@@ -17,5 +23,5 @@ def register_legal_routes(app):
         if entry is None:
             return Response(status_code=404)
         filename, media_type = entry
-        content = (Path(__file__).with_name("legal") / filename).read_text(encoding="utf-8")
+        content = (LEGAL_ROOT / filename).read_text(encoding="utf-8")
         return Response(content, media_type=media_type)

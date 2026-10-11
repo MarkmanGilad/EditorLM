@@ -1,4 +1,5 @@
 import { createBridgeEndpoint } from "./bridgeEndpoint.js";
+import { cloudIdleSession } from "./cloudIdleSession.js";
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
 import { agentHosts, isAgentHost, parseAgentHost, type AgentHost } from "../core/agentHosts.js";
 import { EmbeddingBridgeError, type EmbeddingBridge } from "../embedding/embeddingService.js";
@@ -91,6 +92,7 @@ export async function startEditorLmBridge(
       secret,
       createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString(),
+      ...(cloudIdleSession(context) ? { cloudIdle: { schemaVersion: 1, deploymentId: cloudIdleSession(context)!.deploymentId } } : {}),
     }, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
   } catch (error) {
     if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
@@ -127,23 +129,34 @@ export async function pruneDeadBridgeDescriptors(registryPath: string): Promise<
 async function handleBridgeLine(line: string, secret: string, accountService: EditorLmAccountService, context: vscode.ExtensionContext, openSourcePage?: SourcePageOpener): Promise<unknown> {
   const request = JSON.parse(line) as BridgeRequest;
   if (!secureSecretMatch(request.secret, secret)) throw codedError("bridge_unauthorized", "EditorLM bridge authentication failed.");
-  if ((vscode.workspace.workspaceFolders?.length ?? 0) > 1) throw codedError("multi_root_workspace_unsupported", "Open each EditorLM project in its own VS Code window.");
-  const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  if (!workspace || !request.projectRoot || !sameWorkspace(request.projectRoot, workspace)) {
-    throw codedError("workspace_mismatch", "The MCP request does not match the active VS Code workspace.");
+  const idle = cloudIdleSession(context);
+  if (typeof request.method === "string" && request.method.startsWith("cloud_idle_")) {
+    if (!idle || Object.keys(request).sort().join() !== "method,params,secret")
+      throw codedError("cloud_idle_unavailable", "Cloud idle evidence is unavailable.");
+    // Private root-guard metadata on the existing authenticated local bridge;
+    // these methods are never advertised as agent tools or general file access.
+    return idle.dispatch(request.method, request.params);
   }
-  if (!vscode.workspace.isTrusted) throw codedError("workspace_trust_required", "Trust this project before using EditorLM tools.");
-  if (request.method === "project_capabilities") {
-    // Discovery, including the installer's own probe, is not an assistant readiness receipt.
-    return readProjectCapabilities(workspace);
-  }
-  const selectedHosts = (await readProjectCapabilities(workspace)).hosts;
-  if (!isAgentHost(request.host) || !selectedHosts.includes(request.host)) {
-    throw codedError("capability_provider_not_enabled", "This agent is not enabled for this project. Use EditorLM: Manage Capabilities.");
-  }
-  const operation = managedReadOperation(request.method);
-  const run = () => handleWorkspaceBridgeRequest(request, workspace, accountService, context, openSourcePage);
-  return operation ? withManagedReadDeadline(operation, run) : run();
+  const finishWork = idle?.beginWork();
+  try {
+    if ((vscode.workspace.workspaceFolders?.length ?? 0) > 1) throw codedError("multi_root_workspace_unsupported", "Open each EditorLM project in its own VS Code window.");
+    const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!workspace || !request.projectRoot || !sameWorkspace(request.projectRoot, workspace)) {
+      throw codedError("workspace_mismatch", "The MCP request does not match the active VS Code workspace.");
+    }
+    if (!vscode.workspace.isTrusted) throw codedError("workspace_trust_required", "Trust this project before using EditorLM tools.");
+    if (request.method === "project_capabilities") {
+      // Discovery, including the installer's own probe, is not an assistant readiness receipt.
+      return await readProjectCapabilities(workspace);
+    }
+    const selectedHosts = (await readProjectCapabilities(workspace)).hosts;
+    if (!isAgentHost(request.host) || !selectedHosts.includes(request.host)) {
+      throw codedError("capability_provider_not_enabled", "This agent is not enabled for this project. Use EditorLM: Manage Capabilities.");
+    }
+    const operation = managedReadOperation(request.method);
+    const run = () => handleWorkspaceBridgeRequest(request, workspace, accountService, context, openSourcePage);
+    return await (operation ? withManagedReadDeadline(operation, run) : run());
+  } finally { finishWork?.(); }
 }
 
 async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: string, accountService: EditorLmAccountService,
@@ -412,6 +425,7 @@ function bridgeError(error: unknown, locale: string): { code: string; message: s
 export function localEmbeddingBridge(context: vscode.ExtensionContext, accountService: EditorLmAccountService): EmbeddingBridge {
   const invoke = async (root: string, method: string, params?: Record<string, unknown>) => {
     if (!vscode.workspace.isTrusted || !getLocalWorkspaceMatch(root)) throw new EmbeddingBridgeError("maintenance_paused", "The project is no longer trusted or active.");
+    const finishWork = cloudIdleSession(context)?.beginWork();
     try { return await handleWorkspaceBridgeRequest({ method, params }, root, accountService, context); }
     catch (error) {
       if (error instanceof EditorLmEmbeddingGatewayHttpError) throw new EmbeddingBridgeError(error.code, error.message, true, error.status, error.diagnostic);
@@ -419,7 +433,7 @@ export function localEmbeddingBridge(context: vscode.ExtensionContext, accountSe
         throw new EmbeddingBridgeError("authentication_required", "Sign in to EditorLM before resuming maintenance.");
       }
       throw error;
-    }
+    } finally { finishWork?.(); }
   };
   return {
     accountSnapshot: async root => await invoke(root, "account_snapshot") as Awaited<ReturnType<EmbeddingBridge["accountSnapshot"]>>,

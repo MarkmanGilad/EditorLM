@@ -1,0 +1,11 @@
+[Unit]
+Description=Check trial retention notifications each five minutes
+
+[Timer]
+OnCalendar=*-*-* *:0/5:45
+AccuracySec=1s
+Persistent=yes
+Unit=editorlm-payment-trial-notifier.service
+
+[Install]
+WantedBy=timers.target

@@ -1,7 +1,8 @@
+import { protectedAccountConfiguration } from "./serviceDeployment.js";
 import { safeEmbeddingGatewayDiagnostic, type EmbeddingGatewayDiagnostic } from "../embedding/embeddingFailure.js";
-import { trustedServiceUrl, transportOptions, boundedJson } from "./transportPolicy.js";
+import { configuredServiceUrl, transportOptions, boundedJson } from "./transportPolicy.js";
 import { editorLmEmbeddingModel, parseEmbeddingRequest } from "./embeddingContract.js";
-import type { EmbeddingUsage } from "./embeddingInput.js";
+import { parseCreditUnits, type EmbeddingUsage } from "./embeddingInput.js";
 
 export interface EditorLmGatewaySessionProvider {
   getActiveAccessToken(forceRefresh?: boolean): Promise<string>;
@@ -34,10 +35,15 @@ export class EditorLmEmbeddingGatewayHttpError extends Error {
 export class EditorLmEmbeddingGatewayClient {
   private readonly endpoint: string;
   private readonly fetchImplementation: typeof fetch;
+  private readonly publishableKey: string;
+  private readonly creditDeployment: boolean;
 
   constructor(private readonly options: EditorLmEmbeddingGatewayClientOptions) {
-    this.endpoint = `${trustedServiceUrl(options.gatewayUrl, "account", Boolean(options.fetchImplementation)).origin}/functions/v1/embedding-gateway`;
+    this.endpoint = `${configuredServiceUrl(options.gatewayUrl, "account", Boolean(options.fetchImplementation)).origin}/functions/v1/embedding-gateway`;
     this.fetchImplementation = options.fetchImplementation ?? fetch;
+    const target = options.fetchImplementation ? undefined : protectedAccountConfiguration();
+    this.publishableKey = target?.publishableKey ?? options.publishableKey;
+    this.creditDeployment = target?.ledgerUnit === "microcredits";
   }
 
   async embed(value: unknown): Promise<EditorLmEmbeddingGatewayResult> {
@@ -63,14 +69,17 @@ export class EditorLmEmbeddingGatewayClient {
       );
     }
     if (!contentType.toLowerCase().startsWith("application/json")) throw new Error("EditorLM received an invalid embedding response type.");
-    return parseEmbeddingResponse(payload, request.chunks.length);
+    const result = parseEmbeddingResponse(payload, request.chunks.length);
+    if (this.creditDeployment && result.usage.chargedCreditUnits === undefined)
+      throw new Error("EditorLM received embedding usage without the required credit units.");
+    return result;
   }
 
   private send(request: ReturnType<typeof parseEmbeddingRequest>, accessToken: string): Promise<Response> {
     return this.fetchImplementation(this.endpoint, {
       method: "POST", ...transportOptions(),
       headers: {
-        apikey: this.options.publishableKey,
+        apikey: this.publishableKey,
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
@@ -101,10 +110,20 @@ function parseEmbeddingResponse(value: unknown, expectedCount: number): EditorLm
     || typeof totalTokens === "number" && chargedTokens > totalTokens) {
     throw new Error("EditorLM received invalid embedding usage.");
   }
+  let chargedCreditUnits: string | undefined;
+  if (Object.hasOwn(value.usage, "chargedCreditUnits")) {
+    try {
+      chargedCreditUnits = parseCreditUnits(value.usage.chargedCreditUnits);
+      if (chargedTokens === 0 && chargedCreditUnits !== "0") throw new Error();
+    } catch {
+      throw new Error("EditorLM received invalid embedding credit usage.");
+    }
+  }
   return {
     model: editorLmEmbeddingModel,
     embeddings: value.embeddings,
-    usage: { totalTokens: totalTokens as number | null, basis, chargedTokens },
+    usage: { totalTokens: totalTokens as number | null, basis, chargedTokens,
+      ...(chargedCreditUnits === undefined ? {} : { chargedCreditUnits }) },
   };
 }
 

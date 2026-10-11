@@ -15,6 +15,7 @@ export interface SourceReconciliationState {
   onReconciled?: (root: string) => Promise<void>;
   run: Promise<void>;
   pending: Map<string, SourceWatcherChange>;
+  queuedRuns?: number;
   registrationOptions?: SourceRegistrationOptions;
 }
 
@@ -46,9 +47,11 @@ export function scheduleSourceReconciliation(
     state.timer = undefined;
     const changes = new Map(state.pending);
     state.pending.clear();
+    state.queuedRuns = (state.queuedRuns ?? 0) + 1;
     state.run = state.run
       .then(() => runSourceReconciliation(root, provider, state, changes))
-      .catch((error) => reportSourceReconciliationError(error));
+      .catch((error) => reportSourceReconciliationError(error))
+      .finally(() => { state.queuedRuns = state.queuedRuns! - 1; });
   }, 750);
 }
 
@@ -72,8 +75,10 @@ async function runSourceReconciliation(
     const delay = Math.max(1, Math.min(...state.missingSince.values()) + 60_000 - Date.now());
     state.absenceTimer = setTimeout(() => {
       state.absenceTimer = undefined;
+      state.queuedRuns = (state.queuedRuns ?? 0) + 1;
       state.run = state.run.then(() => runSourceReconciliation(root, provider, state, new Map()))
-        .catch(error => reportSourceReconciliationError(error));
+        .catch(error => reportSourceReconciliationError(error))
+        .finally(() => { state.queuedRuns = state.queuedRuns! - 1; });
     }, delay);
   }
   if (!state.disposed) await state.onReconciled?.(root.fsPath);

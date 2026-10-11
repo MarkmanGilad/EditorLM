@@ -3,16 +3,19 @@ import * as path from "node:path";
 import { hasExistingEditorLmProject, prepareSetupFolder } from "./setupFolder.js";
 
 // Only immediate, physical project folders; never offer the library's accidental shell.
-export async function listCloudProjects(documents: string, home: string): Promise<string[]> {
+export async function listCloudProjects(documents: string, home: string, options: { strict?: boolean } = {}): Promise<string[]> {
   const shell = await hasExistingEditorLmProject(documents);
   const names: string[] = [];
   for (const entry of await fs.readdir(documents, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    // An activity decision must not silently discard an unreadable/linked
+    // folder or a hidden project. The interactive picker keeps its old filter.
+    if (options.strict && entry.isSymbolicLink()) throw Error("project_inventory_unknown");
+    if (!entry.isDirectory() || !options.strict && entry.name.startsWith(".")) continue;
     const target = path.join(documents, entry.name);
     if (shell && ["sources", "work", "user Skills", "base", "examples", "templates"].includes(entry.name)
       && !await hasExistingEditorLmProject(target)) continue;
     try { await prepareSetupFolder(target, [], home, true, documents); }
-    catch { continue; }
+    catch (error) { if (options.strict) throw error; continue; }
     names.push(entry.name);
   }
   return names.sort((a, b) => a.localeCompare(b));

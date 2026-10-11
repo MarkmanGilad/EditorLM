@@ -1,5 +1,5 @@
 import { defaultAgentHost } from "../core/agentHosts.js";
-import { trustedServiceUrl, transportOptions, requireFreshManagedBody, managedProjectContext, requireReturnedContextWithDrops, type ManagedProjectContext } from "./transportPolicy.js";
+import { configuredServiceUrl, transportOptions, requireFreshManagedBody, managedProjectContext, requireReturnedContextWithDrops, type ManagedProjectContext } from "./transportPolicy.js";
 import { managedContentFetch, managedContentJson } from "./managedServiceTransport.js";
 import { createHash } from "node:crypto";
 import { requireCompatibleManagedContent } from "./managedContentCompatibility.js";
@@ -33,7 +33,7 @@ export class ProjectWorkflowGatewayClient {
 
   constructor(private readonly options: { serviceUrl: string; sessionProvider: SkillGatewaySessionProvider; fetchImplementation?: typeof fetch }) {
     if (!options.serviceUrl.trim()) throw new Error("The EditorLM skill service is not configured yet.");
-    const serviceUrl = trustedServiceUrl(options.serviceUrl, "skills", Boolean(options.fetchImplementation));
+    const serviceUrl = configuredServiceUrl(options.serviceUrl, "skills", Boolean(options.fetchImplementation));
     this.endpoint = `${serviceUrl.toString().replace(/\/$/, "")}/v1/project-workflow/get`;
     this.fetchImplementation = options.fetchImplementation ?? fetch;
   }

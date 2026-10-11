@@ -10,6 +10,12 @@ export const maximumEmbeddingRequestTokens = 300_000;
 export const maximumEmbeddingChunkCharacters = 8_000;
 export const maximumEmbeddingRequestCharacters = 24_000;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export function parseCreditUnits(value) {
+    if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,18})$/.test(value)
+        || BigInt(value) > 9223372036854775807n)
+        throw new Error("Invalid credit units.");
+    return value;
+}
 export function normalizeEmbeddingText(text) {
     // Lone surrogates are valid JSON but not valid UTF-8. Never count different
     // text from what is ultimately transmitted to the provider.

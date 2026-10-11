@@ -293,7 +293,7 @@ const tools = [
     operation_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
     idempotency_key: { type: "string", minLength: 8, maxLength: 128 },
   }, ["action"]),
-  tool("editorlm_add_ocr_language", "Request an additional OCR language package. Native approval is required before downloading. Does not change project defaults or process sources. Refused while a selected agent installation is pending until it is retried or explicitly deselected.", {
+  tool("editorlm_add_ocr_language", "Check a source language for cloud OCR. Automatic recognition covers Azure supported languages without downloads. Does not change project defaults or process sources. Historical desktop package installation remains inactive on Linux.", {
     language: { type: "string", description: "Catalog locale, for example fr." },
     idempotency_key: { type: "string", minLength: 8, maxLength: 128 },
   }, ["language", "idempotency_key"]),
@@ -412,7 +412,7 @@ const tools = [
   }, ["source"]),
   tool("editorlm_start_source_ocr", "Queue OCR or agent-vision preparation for one PDF or image source. Queue OCR or prepare pages for agent vision for one PDF or image source. Preparation does not reopen an existing OCR review: review its current queue instead. Unsafe route changes are rejected without replacing protected text or decisions; explicit selectable pages may retain their native text while awaiting transcription. Returns queued while waiting for local capacity or started after dispatch. Poll source processing status without resubmitting; identical requests coalesce. Default mode ocr performs OCR; agent_vision prepares all pages, agent_vision_pages only the listed pages. Correct OCR errors through page review, not route changes.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
-    languages: { type: "array", minItems: 1, maxItems: 12, uniqueItems: true, items: { type: "string", pattern: "^[a-z]{3}(_[a-z]{3,8})?$" }, description: "Optional source-only installed OCR language codes, for example fra; does not change project defaults." },
+    languages: { type: "array", minItems: 1, maxItems: 12, uniqueItems: true, items: { type: "string", pattern: "^(auto|[a-z]{3}(_[a-z]{3,8})?)$" }, description: "Use [auto] for automatic OCR of all Azure supported languages. Optional source-only hints include eng, heb, fra, ara, rus, spa or deu. The default is automatic multilingual recognition across Azure supported languages. One supported code forces that language; multiple codes keep automatic recognition, not an exclusive filter. Does not change project defaults." },
     mode: { description: "Choose OCR or agent transcription preparation as described above.", type: "string", enum: ["ocr", "agent_vision", "agent_vision_pages"], default: "ocr" },
     pages: { type: "string", minLength: 1, maxLength: 1000, description: "Required only with agent_vision_pages; comma-separated one-based pages or ranges." },
   }, ["source"]),

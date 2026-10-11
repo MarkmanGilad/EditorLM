@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "deploymentId": "credits-new-azure:yjpsfrrhmjhaxqwjakgr:https://REPLACE_NEW_ACCOUNT_HOST.editorlm.com",
+  "serviceId": "REPLACE_NEW_CANONICAL_UUID",
+  "origin": "https://test-ocr.editorlm.com",
+  "database": "/var/lib/editorlm-ocr/jobs.sqlite",
+  "azureEndpoint": "https://REPLACE_RESOURCE.cognitiveservices.azure.com",
+  "azureKeyFile": "/etc/editorlm-ocr/azure-key",
+  "billingTokenFile": "/etc/editorlm-ocr/billing-token",
+  "operatorConfirmationSeconds": 300
+}

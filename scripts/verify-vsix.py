@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
             "extension/.agents/", "extension/.claude/", "extension/resources/Law/",
             "extension/out/src/impairmentSchedule/",
             "extension/resources/project-shell/skills/stubs/medical-",
-            "extension/supabase/", "extension/gateway/", "extension/scripts/",
+            "extension/supabase/", "extension/gateway/", "extension/infrastructure/", "extension/scripts/",
             "extension/.test-runtime/", "extension/.test-supabase/",
             "extension/.test-postgres/", "extension/.github/",
             "extension/output/", "extension/Recovery/", "extension/Claude outputs/",

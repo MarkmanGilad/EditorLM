@@ -1,3 +1,4 @@
+import { embeddingAllowance } from "../gateway/accountSnapshot.js";
 import { checkedEmbeddingScope } from "./scopedChunks.js";
 import type { EmbeddingScope } from "./models.js";
 import * as fs from "node:fs";
@@ -103,8 +104,7 @@ export class EmbeddingIndexStore {
       quoteId: String(row.quote_id), createdAt: String(row.created_at), expiresAt: String(row.expires_at), sourcePaths,
       sourceSetFingerprint: String(row.source_set_fingerprint), chunkCount: Number(row.chunk_count),
       changedChunkCount: Number(row.changed_chunk_count), reusedChunkCount: Number(row.reused_chunk_count),
-      inputTokens, allowanceRemainingBefore: snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens,
-      allowanceRemainingAfterMaximum: snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens - inputTokens,
+      inputTokens, ...embeddingAllowance(snapshot, inputTokens),
       model: String(row.model), pricingVersion: String(row.pricing_version),
       estimatedProviderMicrousd: snapshot.inputMicrousdPerMillionTokens === undefined ? undefined
         : Math.ceil(inputTokens * snapshot.inputMicrousdPerMillionTokens / 1_000_000),

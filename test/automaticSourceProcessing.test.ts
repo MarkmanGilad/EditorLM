@@ -292,7 +292,7 @@ with (root/'selectable.pdf').open('wb') as output: writer.write(output)`;
   } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("real local OCR publishes image and scanned PDF text without agent review", async t => {
+test("historical desktop Tesseract OCR acceptance", { skip: "Desktop Tesseract is retired; cloud queue acceptance is in ocrCreditWorker.test.ts." }, async t => {
   const tesseract = path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/ocr/tesseract-5.5.3/tesseract.exe");
   if (!runtime || !await fs.access(runtime).then(() => true, () => false) || !await fs.access(tesseract).then(() => true, () => false)) {
     t.skip("Installed managed Python and Tesseract are required for real OCR acceptance."); return;
@@ -443,8 +443,11 @@ test("a source replaced after dispatch cannot publish through the old owner and 
     await fs.writeFile(path.join(root, source), "name,value\nobsolete,0012\n");
     await processExistingBasicTextSources(root);
     await enqueueAutomaticSourceExtraction(root);
-    await queue.wake();
+    const pumping = queue.wake();
+    assert.equal(queue.hasPendingWork, true, "A queued pump is work even before its microtask starts");
+    await pumping;
     assert.equal(dispatched, 1);
+    assert.equal(queue.hasPendingWork, true, "A quiet worker awaiting its gate still prevents idle shutdown");
     await fs.writeFile(path.join(root, source), "name,value\nreplacement,9988\n");
     await processExistingBasicTextSources(root);
     await enqueueAutomaticSourceExtraction(root);
@@ -463,6 +466,33 @@ test("a source replaced after dispatch cannot publish through the old owner and 
     const canonical = await fs.readFile(path.join(root, record.lastProcessed.parsedTextPath), "utf8");
     assert.match(canonical, /replacement/);
     assert.doesNotMatch(canonical, /obsolete/);
+    await queue.wake();
+    assert.equal(queue.hasPendingWork, false);
+  } finally { release(); queue.dispose(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("processing remains visible to idle checks until an aborted worker actually finishes", async () => {
+  const { SourceProcessingQueue } = await import("../src/sources/sourceProcessingQueue.js");
+  const { enqueueAutomaticSourceExtraction } = await import("../src/sources/automaticSourceExtraction.js");
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-idle-queue-"));
+  let release!: () => void, entered = false, aborted = false;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const queue = new SourceProcessingQueue(root, async (_source, _request, _operation, signal) => {
+    entered = true;
+    signal.addEventListener("abort", () => { aborted = true; });
+    await pending;
+  }, () => {});
+  try {
+    await fs.mkdir(path.join(root, "sources")); await fs.mkdir(path.join(root, ".editorlm"));
+    await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2 });
+    await fs.writeFile(path.join(root, "sources/table.csv"), "name,value\nsynthetic,1\n");
+    await processExistingBasicTextSources(root); await enqueueAutomaticSourceExtraction(root);
+    await queue.wake(); assert.equal(entered, true);
+    queue.dispose(); assert.equal(aborted, true); assert.equal(queue.hasPendingWork, true);
+    release();
+    const deadline = Date.now() + 5000;
+    while (queue.hasPendingWork && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(queue.hasPendingWork, false);
   } finally { release(); queue.dispose(); await fs.rm(root, { recursive: true, force: true }); }
 });
 

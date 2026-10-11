@@ -37,6 +37,7 @@ export async function registerMedicalSource(project: string, options: SourceRegi
     }
     if (digest(current) !== identity.sha256) continue;
     const result = await processBasicTextSource(project, relative, options);
+    if (result.outcome === "deferred") throw new Error("source_registration_deferred");
     requireContract(result.outcome === "processed" && !result.refreshError, "medical_source_registration_failed");
     return relative;
   }

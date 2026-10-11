@@ -50,7 +50,7 @@ The controller verifies the current authenticated user, confirmed email, active 
 
 ## Authentication and account continuity
 
-Cloud admission is opt-in and allowlisted. The current deployment record identifies eight approved addresses; this is independent of the controller's larger configuration limits. Registration being open does not itself grant cloud access.
+The local account-service code permits provider-verified active accounts without pilot-list membership (`cloud_access.py`, covered by `test_new_active_account_can_enter_without_pilot_membership`). Historical pilot IDs/emails remain configuration metadata. The eight approved addresses in earlier deployment receipts are historical evidence, not the current local admission rule. This is not fresh verification of deployed service configuration, controller admission or isolated test-site restrictions. Billing is being implemented for the new Azure environment only; the old server remains unchanged pending new-environment acceptance and a separate cutover decision.
 
 OIDC consent validates the configured client, user, callback and scopes, with the website's CSRF and Origin checks. The browser-to-extension handoff is single-use, short-lived and owner-bound. Each prepared workspace has a separate key; the account service holds its hash. Keys are not baked into the shared image. Redemption consumes the grant before external session issuance, rejects a different account and gives the extension a separate rotating account session.
 

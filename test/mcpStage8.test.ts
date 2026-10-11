@@ -199,7 +199,8 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   const toolJson = (name: string) => JSON.stringify(listed.result?.tools?.find(tool => tool.name === name));
   assert.match(toolJson("editorlm_read_source_text"), /Larger budgets are capped at 40000 characters and 1000 lines/);
   assert.match(toolJson("editorlm_manage_capabilities"), /While a selected agent installation is pending, other package changes \(including OCR languages\) are refused until it is retried or explicitly deselected/);
-  assert.match(toolJson("editorlm_add_ocr_language"), /Refused while a selected agent installation is pending until it is retried or explicitly deselected/);
+  assert.match(toolJson("editorlm_add_ocr_language"), /Automatic recognition covers Azure supported languages without downloads/);
+  assert.match(toolJson("editorlm_add_ocr_language"), /Does not change project defaults or process sources/);
   assert.match(toolJson("editorlm_submit_source_coverage"), /Reuse the same submission_id only for an identical retry while the published revision is still current/);
   assert.match(toolJson("editorlm_submit_source_page_review"), /Copy the complete queue version.*requires reviewRevision/);
   assert.match(toolJson("editorlm_get_source_review_queue"), /Follow nextCursor until null, including proposal-only pages in all/);

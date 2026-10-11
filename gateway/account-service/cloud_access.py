@@ -16,6 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, JSONResponse, Response
 from cloud_account_bridge import CloudAccountBridge
 from cloud_workspace_client import prepare_workspace
+from account_deployment import AccountDeployment, NEW_CLOUD_ORIGIN, NEW_WORKSPACE_DOMAIN
 
 from account_gateway import AccountFault
 from auth_provider import AuthFault
@@ -50,16 +51,24 @@ class CloudConfiguration:
 
     bridge_keys: dict[str, str] = field(default_factory=dict)
     automatic_workspaces: bool = False
+    deployment: AccountDeployment | None = None
 
     @property
     def callback(self):
         return self.origin + "/api/v2/users/oidc/callback"
 
 
-def cloud_configuration(environment):
+def cloud_configuration(environment, *, deployment=None):
+    if deployment is not None and not isinstance(deployment, AccountDeployment):
+        raise ValueError("account_deployment_invalid")
     if environment.get("EDITORLM_CLOUD_ENABLED", "false") != "true":
         return None
+    credits = deployment is not None and deployment.ledger_unit == "microcredits"
+    expected_origin = NEW_CLOUD_ORIGIN if credits else "https://cloud.editorlm.com"
+    workspace_domain = NEW_WORKSPACE_DOMAIN if credits else "workspaces.editorlm.com"
     origin = environment.get("EDITORLM_CLOUD_CODER_ORIGIN", "")
+    if credits and origin != expected_origin:
+        raise ValueError("cloud_configuration_invalid")
     parsed = urlsplit(origin)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
             or parsed.port not in (None, 443) or parsed.path or parsed.query or parsed.fragment):
@@ -90,7 +99,7 @@ def cloud_configuration(environment):
         if (parsed_editor.scheme != "https" or parsed_editor.username or parsed_editor.password
                 or parsed_editor.port not in (None, 443) or parsed_editor.path not in ("", "/")
                 or parsed_editor.query or parsed_editor.fragment
-                or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\.workspaces\.editorlm\.com", parsed_editor.hostname or "")):
+                or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\." + re.escape(workspace_domain), parsed_editor.hostname or "")):
             raise ValueError("cloud_editors_invalid")
     keys = json.loads(environment.get("EDITORLM_CLOUD_BRIDGE_KEY_HASHES", "{}"))
     if (not isinstance(keys, dict) or len(keys) > 50
@@ -98,9 +107,9 @@ def cloud_configuration(environment):
                    for user, digest in keys.items()) or len(set(keys.values())) != len(keys)):
         raise ValueError("cloud_bridge_keys_invalid")
     automatic = environment.get("EDITORLM_CLOUD_AUTOMATIC_WORKSPACES", "false")
-    if automatic not in {"true", "false"} or automatic == "true" and origin != "https://cloud.editorlm.com":
+    if automatic not in {"true", "false"} or automatic == "true" and origin != expected_origin:
         raise ValueError("cloud_configuration_invalid")
-    return CloudConfiguration(origin, client, users, template, normalized_emails, editors, keys, automatic == "true")
+    return CloudConfiguration(origin, client, users, template, normalized_emails, editors, keys, automatic == "true", deployment)
 
 
 
@@ -153,6 +162,11 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
 
     def context_for(request):
         return context_for_cookie(request.cookies.get(SESSION_COOKIE, ""))
+
+    from cloud_storage_routes import register_storage_status_route
+    register_storage_status_route(app,context_for,configuration,page)
+    from cloud_billing_routes import register_billing_status_route
+    register_billing_status_route(app,context_for,configuration,page,gateway,sessions=sessions,origin=origin)
 
     bridge = CloudAccountBridge(sessions, provider, context_for_cookie, configuration.bridge_keys)
 
@@ -248,7 +262,8 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             url = configuration.editors.get(context.user_id)
             waiting_for_capacity = False
             if configuration.automatic_workspaces:
-                workspace = prepare_workspace(context.access_token, context.user_id)
+                options = {"deployment": configuration.deployment} if configuration.deployment is not None else {}
+                workspace = prepare_workspace(context.access_token, context.user_id, **options)
                 configuration.bridge_keys[context.user_id] = workspace["bridgeKeyHash"]
                 url = workspace.get("url") if workspace["status"] == "ready" else None
                 waiting_for_capacity = workspace.get('reason') == 'capacity'

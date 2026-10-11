@@ -23,9 +23,48 @@ async function fixture(action: (root: string) => Promise<void>): Promise<void> {
   // the separately pinned Copilot envelope as retained inventory, never reset SQL.
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-baseline-"));
   try {
-    for (const item of ["gateway/supabase/baseline", "resources/capability-trust.json", ...[...RELEASES, "provider.github-copilot"].map((id: string) => `gateway/skill-service/capability-releases/${id}`)]) {
+    for (const item of ["gateway/supabase/baseline", "gateway/supabase/credit-baseline.sql", "gateway/supabase/credit-ocr.sql", "gateway/supabase/credit-ocr-policy.sql", "gateway/supabase/credit-payments.sql", "gateway/supabase/credit-paid-funding.sql", "gateway/supabase/credit-sales-catalog.sql", "gateway/supabase/credit-purchases.sql", "gateway/supabase/credit-payment-settlement.sql", "gateway/supabase/credit-subscription-lifecycle.sql", "gateway/supabase/credit-admin-dashboard.sql", "gateway/supabase/credit-account-closure.sql", "gateway/supabase/credit-paddle-checkout.sql", "resources/capability-trust.json", ...[...RELEASES, "provider.github-copilot"].map((id: string) => `gateway/skill-service/capability-releases/${id}`)]) {
       await fs.cp(item, join(root, item), { recursive: true });
     }
+    await fs.copyFile("gateway/supabase/credit-paddle-worker.sql", join(root, "gateway/supabase/credit-paddle-worker.sql"));
+    await fs.copyFile("gateway/supabase/credit-payment-monitor.sql", join(root, "gateway/supabase/credit-payment-monitor.sql"));
+    await fs.copyFile("gateway/supabase/credit-subscription-changes.sql", join(root, "gateway/supabase/credit-subscription-changes.sql"));
+    await fs.copyFile("gateway/supabase/credit-refunds.sql", join(root, "gateway/supabase/credit-refunds.sql"));
+    await fs.copyFile("gateway/supabase/credit-payment-disputes.sql", join(root, "gateway/supabase/credit-payment-disputes.sql"));
+    await fs.copyFile("gateway/supabase/credit-refund-reversals.sql", join(root, "gateway/supabase/credit-refund-reversals.sql"));
+    await fs.copyFile("gateway/supabase/credit-dispute-resolution.sql", join(root, "gateway/supabase/credit-dispute-resolution.sql"));
+    await fs.copyFile("gateway/supabase/credit-refund-lifecycle.sql", join(root, "gateway/supabase/credit-refund-lifecycle.sql"));
+    await fs.copyFile("gateway/supabase/credit-adjustment-reconciliation.sql", join(root, "gateway/supabase/credit-adjustment-reconciliation.sql"));
+    await fs.copyFile("gateway/supabase/credit-adjustment-evidence.sql", join(root, "gateway/supabase/credit-adjustment-evidence.sql"));
+    await fs.copyFile("gateway/supabase/credit-refund-corrections.sql", join(root, "gateway/supabase/credit-refund-corrections.sql"));
+    await fs.copyFile("gateway/supabase/credit-renewal-changes.sql", join(root, "gateway/supabase/credit-renewal-changes.sql"));
+    await fs.copyFile("gateway/supabase/credit-renewal-replacements.sql", join(root, "gateway/supabase/credit-renewal-replacements.sql"));
+    await fs.copyFile("gateway/supabase/credit-renewal-payment-resolution.sql", join(root, "gateway/supabase/credit-renewal-payment-resolution.sql"));
+    await fs.copyFile("gateway/supabase/credit-renewal-terminal.sql", join(root, "gateway/supabase/credit-renewal-terminal.sql"));
+    await fs.copyFile("gateway/supabase/credit-addon-changes.sql", join(root, "gateway/supabase/credit-addon-changes.sql"));
+    await fs.copyFile("gateway/supabase/credit-addon-payments.sql", join(root, "gateway/supabase/credit-addon-payments.sql"));
+    await fs.copyFile("gateway/supabase/credit-addon-contracts.sql", join(root, "gateway/supabase/credit-addon-contracts.sql"));
+    await fs.copyFile("gateway/supabase/credit-addon-worker.sql", join(root, "gateway/supabase/credit-addon-worker.sql"));
+    await fs.copyFile("gateway/supabase/credit-recurring-invoices.sql", join(root, "gateway/supabase/credit-recurring-invoices.sql"));
+    await fs.copyFile("gateway/supabase/credit-invoice-refunds.sql", join(root, "gateway/supabase/credit-invoice-refunds.sql"));
+    await fs.copyFile("gateway/supabase/credit-addon-purchases.sql", join(root, "gateway/supabase/credit-addon-purchases.sql"));
+    await fs.copyFile("gateway/supabase/credit-addon-review.sql", join(root, "gateway/supabase/credit-addon-review.sql"));
+    await fs.copyFile("gateway/supabase/credit-addon-nonpayment.sql", join(root, "gateway/supabase/credit-addon-nonpayment.sql"));
+    await fs.copyFile("gateway/supabase/credit-deferred-items.sql", join(root, "gateway/supabase/credit-deferred-items.sql"));
+    await fs.copyFile("gateway/supabase/credit-deferred-restore.sql", join(root, "gateway/supabase/credit-deferred-restore.sql"));
+    await fs.copyFile("gateway/supabase/credit-upgrade-items.sql", join(root, "gateway/supabase/credit-upgrade-items.sql"));
+    await fs.copyFile("gateway/supabase/credit-upgrade-invoices.sql", join(root, "gateway/supabase/credit-upgrade-invoices.sql"));
+    await fs.copyFile("gateway/supabase/credit-addon-website.sql", join(root, "gateway/supabase/credit-addon-website.sql"));
+    await fs.copyFile("gateway/supabase/credit-closure-resource-delivery.sql", join(root, "gateway/supabase/credit-closure-resource-delivery.sql"));
+    await fs.copyFile("gateway/supabase/credit-closure-finalization.sql", join(root, "gateway/supabase/credit-closure-finalization.sql"));
+    await fs.copyFile("gateway/supabase/credit-cloud-retention.sql", join(root, "gateway/supabase/credit-cloud-retention.sql"));
+    await fs.copyFile("gateway/supabase/credit-storage-warnings.sql", join(root, "gateway/supabase/credit-storage-warnings.sql"));
+    await fs.copyFile("gateway/supabase/credit-idle-policy.sql", join(root, "gateway/supabase/credit-idle-policy.sql"));
+    await fs.copyFile("gateway/supabase/credit-grace-policy.sql", join(root, "gateway/supabase/credit-grace-policy.sql"));
+    await fs.copyFile("gateway/supabase/credit-usage-warnings.sql", join(root, "gateway/supabase/credit-usage-warnings.sql"));
+    await fs.copyFile("gateway/supabase/credit-trial-retention.sql", join(root, "gateway/supabase/credit-trial-retention.sql"));
+    await fs.copyFile("gateway/supabase/credit-trial-notifications.sql", join(root, "gateway/supabase/credit-trial-notifications.sql"));
+    await fs.copyFile("gateway/supabase/credit-trial-removal.sql", join(root, "gateway/supabase/credit-trial-removal.sql"));
     await action(root);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
@@ -81,7 +120,7 @@ test("one reproducible deployment contains all modules and the five existing sig
   await fixture(async root => {
   const first = await prepareBaseline(root), second = await prepareBaseline(root);
   assert.deepEqual(first, second);
-  assert.equal(first.manifest.modules.length, 15);
+  assert.equal(first.manifest.modules.length, 16);
   assert.equal(first.manifest.releases.length, 5);
   assert.equal(first.manifest.sqlSha256, hash(first.sql));
   assert.deepEqual(first.manifest.releases.map((item: { id: string }) => item.id), RELEASES);
@@ -95,6 +134,26 @@ test("one reproducible deployment contains all modules and the five existing sig
     assert.equal(item.payloadSha256, envelope.sha256);
     assert.equal(item.envelopeSha256, hash(JSON.stringify(envelope)));
   }
+  });
+});
+
+test("fresh credit installation is explicit, fingerprinted and cannot validate as a token bundle", async () => {
+  await fixture(async root => {
+    const folder = join(root, "credit-handoff"), options = { ledgerUnit: "microcredits" };
+    const manifest = await writeBaseline(folder, root, options);
+    assert.equal(manifest.kind, "editorlm-fresh-credit-accounts");
+    assert.equal(manifest.modules.length, 67);
+    assert.deepEqual(await checkBaseline(folder, root, options), manifest);
+    await assert.rejects(checkBaseline(folder, root), /baseline_artifact_stale_or_modified/);
+    await assert.rejects(prepareBaseline(root, { ledgerUnit: "credits" }), /baseline_ledger_unit_invalid/);
+    const current = await prepareBaseline(root, options);
+    assert.ok(current.sql.indexOf("credit_contract_requires_fresh_installation") < current.sql.indexOf("add column reserved_credit_units"));
+    assert.ok(current.sql.includes("signup_grant_tokens=0"));
+    const token = await prepareBaseline(root);
+    assert.ok(!token.sql.includes("add column reserved_credit_units"));
+    assert.ok(!token.sql.includes("create table editorlm_private.accounting_contract"));
+    await fs.appendFile(join(root, "gateway/supabase/credit-baseline.sql"), "\n-- changed credit contract\n");
+    await assert.rejects(checkBaseline(folder, root, options), /baseline_artifact_stale_or_modified/);
   });
 });
 

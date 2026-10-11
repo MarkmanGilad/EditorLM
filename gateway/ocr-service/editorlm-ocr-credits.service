@@ -1,0 +1,24 @@
+[Unit]
+Description=EditorLM credit OCR on the isolated Azure environment
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=editorlm-ocr
+Group=editorlm-ocr
+WorkingDirectory=/opt/editorlm-ocr/current
+Environment=EDITORLM_OCR_CONFIGURATION=/etc/editorlm-ocr/runtime.json
+ExecStart=/opt/editorlm-ocr/venv/bin/gunicorn --config /opt/editorlm-ocr/current/gunicorn.conf.py runtime:configured_application()
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=180
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/editorlm-ocr
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

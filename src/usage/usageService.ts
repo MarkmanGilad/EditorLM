@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import { homedir } from "node:os";
 import type * as vscode from "vscode";
 import type { UsageSummary } from "./usageRecords.js";
+import { accountStorageData } from "../ui/accountStorage.js";
 
 type Result = { summary?: UsageSummary; error?: string };
 const running = new Map<string, Promise<Result>>();
@@ -84,6 +85,10 @@ export function startUsageBackground(getRoot: () => string | undefined): { dispo
 /** Uses its own message handler/busy flag. Account actions never wait for usage scanning. */
 export function attachAccountUsage(page: vscode.WebviewPanel, getRoot: () => string | undefined): { dispose(): void } {
   let disposed = false, busy = false, ready = false;
+  let storageReady = false;
+  const updateStorage = () => {
+    if (!disposed && storageReady) void page.webview.postMessage({ type: "cloud-storage", storage: accountStorageData() });
+  };
   const update = async () => {
     if (disposed || busy || !ready) return;
     busy = true;
@@ -93,9 +98,10 @@ export function attachAccountUsage(page: vscode.WebviewPanel, getRoot: () => str
     busy = false;
   };
   const listener = page.webview.onDidReceiveMessage(message => {
+    if (message?.command === "storage-ready" || message?.command === "refresh-storage") { storageReady = true; updateStorage(); }
     if (message?.command === "usage-ready" || message?.command === "refresh-usage") { ready = true; void update(); }
   });
-  const timer = setInterval(() => { if (page.visible) void update(); }, 120_000);
+  const timer = setInterval(() => { if (page.visible) { updateStorage(); void update(); } }, 120_000);
   timer.unref();
   return { dispose() { disposed = true; listener.dispose(); clearInterval(timer); } };
 }

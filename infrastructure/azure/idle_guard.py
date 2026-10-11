@@ -17,6 +17,7 @@ try:
 except ImportError:
     pwd = None
 import re
+import secrets
 import socket
 import stat
 import struct
@@ -101,25 +102,115 @@ def native_idle(pid):
     return result.returncode == 0 and json.loads(result.stdout) == {'schemaVersion': 1, 'state': 'idle'}
 
 
+def editor_hosts(*, proc=Path('/proc'), uid=None):
+    """Enumerate native extension hosts, independently of bridge descriptors.
 
-def workload_state(*, check_native=True):
+    This is an editor inventory, not a declaration that other work is idle.
+    The existing workload and native-agent checks still own that decision.
+    """
+    from workspace_billing_editor import process_identity, require
+    uid = pwd.getpwnam('editorlm').pw_uid if uid is None else uid
+    require(type(uid) is int and uid >= 1000)
+    before = unit(UNITS[0])
+    require(before.get('FreezerState') == 'running' and str(before.get('MainPID', '')).isdigit()
+            and int(before['MainPID']) > 0)
+    group = before['ControlGroup']
+    require(group == '/system.slice/editorlm-editor.service')
+    main = int(before['MainPID'])
+    main_incarnation = process_identity(proc, main)
+    hosts = {}
+    entries = [p for p in proc.iterdir() if p.name.isdigit()]
+    require(len(entries) <= 32768)
+    for path in entries:
+        try:
+            status = (path / 'status').read_text()
+        except FileNotFoundError:
+            continue  # Gone before observation; no evidence is attributed to it.
+        uid_lines = [line.split()[1:] for line in status.splitlines() if line.startswith('Uid:')]
+        require(len(uid_lines) == 1 and len(uid_lines[0]) == 4 and all(v.isdigit() for v in uid_lines[0]))
+        owners = [int(v) for v in uid_lines[0]]
+        if uid not in owners:
+            continue
+        require(owners == [uid] * 4)
+        incarnation = process_identity(proc, int(path.name))
+        raw = (path / 'cmdline').read_bytes()
+        require(len(raw) <= 65536)
+        args = [part.decode('utf-8', 'strict') for part in raw.split(b'\0') if part]
+        if not any(value == '--type=extensionHost' or value == 'extensionHost' for value in args):
+            continue
+        require(args.count('--type=extensionHost') == 1)
+        exe = str((path / 'exe').resolve(strict=True))
+        scripts = [value for value in args[1:] if value.startswith('/opt/editorlm/code-server/')]
+        expected = {'/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork',
+                    '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork.js'}
+        require(exe == NODE and trusted(exe) and len(scripts) == 1 and scripts[0] in expected
+                and trusted(scripts[0]))
+        lines = (path / 'cgroup').read_text().splitlines()
+        require(len(lines) == 1 and lines[0] == '0::' + group)
+        require(process_identity(proc, int(path.name)) == incarnation)
+        hosts[int(path.name)] = incarnation
+        require(len(hosts) <= 32)
+    after = unit(UNITS[0])
+    require(after == before and process_identity(proc, main) == main_incarnation)
+    return hosts
+
+
+
+def workload_state(*, check_native=True, prepared_hosts=None, prepared_agents=None, check_connections=True, proc=Path('/proc'), uid=None):
     try:
         editor, agent = unit(UNITS[0]), unit(UNITS[1])
         editor_main, agent_main = int(editor['MainPID']), int(agent['MainPID'])
-        if not editor_main or not agent_main or editor_connected():
+        if not editor_main or not agent_main or check_connections and editor_connected():
             return 'busy'
         natives, children = [], []
-        for p in Path('/proc').iterdir():
+        observed_hosts, observed_agents=set(),set()
+        if prepared_agents is not None:
+            from workspace_billing_agents import attribute_process
+            from workspace_billing_editor import require
+            require(isinstance(prepared_hosts,dict) and isinstance(prepared_agents,dict) and len(prepared_agents)<=64)
+        if prepared_hosts is not None:
+            from workspace_billing_editor import process_identity, require
+            expected_uid = pwd.getpwnam('editorlm').pw_uid if uid is None else uid
+            require(type(expected_uid) is int and expected_uid >= 1000 and isinstance(prepared_hosts, dict)
+                    and len(prepared_hosts) <= 32
+                    and all(type(pid) is int and pid > 0 and isinstance(start, str) and start.isdigit()
+                            for pid, start in prepared_hosts.items()))
+            require(editor['ControlGroup'] == '/system.slice/editorlm-editor.service')
+        for p in proc.iterdir():
             if not p.name.isdigit():
                 continue
             try:
                 status = (p / 'status').read_text()
                 uid = int(next(line for line in status.splitlines() if line.startswith('Uid:')).split()[1])
                 if uid < 1000:
+                    if prepared_hosts is not None and int(p.name) in prepared_hosts:
+                        return 'unknown'
                     continue
                 exe = str((p / 'exe').resolve(strict=True))
                 args = [v.decode('utf-8', 'replace') for v in (p / 'cmdline').read_bytes().split(b'\0') if v]
-                kind = role(exe, args, editor_main, agent_main, int(p.name))
+                pid = int(p.name)
+                if prepared_hosts is not None and pid in prepared_hosts:
+                    observed_hosts.add(pid)
+                    scripts = [v for v in args[1:] if v.startswith('/opt/editorlm/code-server/')]
+                    owners = next(line for line in status.splitlines() if line.startswith('Uid:')).split()[1:]
+                    require(owners == [str(expected_uid)] * 4 and exe == NODE and trusted(exe)
+                            and args.count('--type=extensionHost') == 1 and len(scripts) == 1
+                            and scripts[0] in {'/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork',
+                                              '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork.js'}
+                            and trusted(scripts[0])
+                            and (p / 'cgroup').read_text().splitlines() == ['0::' + editor['ControlGroup']]
+                            and process_identity(proc, pid) == prepared_hosts[pid])
+                    kind = 'base'
+                elif prepared_agents is not None and pid in prepared_agents:
+                    value=prepared_agents[pid]
+                    require(value['hostPid'] in prepared_hosts and value['hostStart']==prepared_hosts[value['hostPid']])
+                    checked=attribute_process({'provider':value['provider'],'version':value['version'],'pid':pid,'start':value['start']},
+                        value['hostPid'],value['hostStart'],expected_uid,proc=proc)
+                    require(checked==value)
+                    observed_agents.add(pid)
+                    kind='base'
+                else:
+                    kind = role(exe, args, editor_main, agent_main, pid)
                 if kind == 'work':
                     return 'busy'
                 if kind == 'native':
@@ -129,6 +220,8 @@ def workload_state(*, check_native=True):
                     children.append(parent)
             except FileNotFoundError:
                 continue
+        if prepared_hosts is not None and observed_hosts!=set(prepared_hosts): return 'unknown'
+        if prepared_agents is not None and observed_agents!=set(prepared_agents): return 'unknown'
         if len(natives) > 1 or any(parent not in natives for parent in children):
             return 'unknown'
         if check_native and natives and not native_idle(natives[0]):
@@ -136,6 +229,162 @@ def workload_state(*, check_native=True):
         return 'idle'
     except Exception:
         return 'unknown'
+
+
+def credit_context(value):
+    """Root-owned request policy and native deployment binding, not user input."""
+    from workspace_billing_editor import EditorClient, policy, require
+    require(CALLBACK == 'https://test-cloud.editorlm.com/api/editorlm/workspace/idle-ready'
+            and isinstance(value, dict) and set(value) in ({'deploymentId', 'policy'}, {'deploymentId', 'policy', 'usagePolicy'}, {'deploymentId', 'policy', 'ownerStop'})
+            and isinstance(value['deploymentId'], str)
+            and re.fullmatch(r'credits-new-azure:[a-z]{20}:https://[a-z0-9.-]+\.editorlm\.com', value['deploymentId']))
+    selected = policy(value['policy'])
+    client = EditorClient(value['deploymentId'], pwd.getpwnam('editorlm').pw_uid)
+    from workspace_billing_funding import guest_state
+    extra = {}
+    if 'ownerStop' in value:
+        from workspace_owner_stop import permit, publish_guest, reader
+        consent = permit(value['ownerStop'])
+        require(consent['binding']['deploymentId'] == value['deploymentId'])
+        publish_guest(consent)
+        extra = {'ownerRequest': consent['requestId'], 'ownerAllowed': reader(value['deploymentId'], consent['requestId'])}
+    if 'usagePolicy' in value:
+        from workspace_idle_usage import policy as usage_policy
+        extra = {'usagePolicy': usage_policy(value['usagePolicy']), 'deploymentId': value['deploymentId']}
+    return {**extra, 'client': client, 'policy': selected, 'hosts': {}, 'hold': None, 'deadline': None,
+            'funding': lambda: guest_state(value['deploymentId']), 'reason': None}
+
+
+def credit_funding_reason(context):
+    state=context['funding']()
+    if state not in ('funded','grace','draining'): raise ValueError('credit_funding_unknown')
+    if context.get('ownerRequest'):
+        if context['ownerAllowed']() is not True: raise ValueError('owner_stop_consent_unavailable')
+        return 'owner'
+    return 'funding' if state=='draining' else None
+
+
+def credit_funding_current(context):
+    try: return credit_funding_reason(context)==context.get('reason')
+    except Exception: return False
+
+
+def credit_probe(context):
+    """Show the 30-minute native warning and report eligibility without saving."""
+    from workspace_billing_editor import sample_editors
+    context['blocker']='unknown'
+    def result(state,blocker):
+        context['blocker']=blocker
+        return state
+    try: context['reason']=credit_funding_reason(context)
+    except Exception: return 'unknown'
+    context['client'].reason=context['reason']
+    context['client'].owner_request = context.get('ownerRequest')
+    if 'usagePolicy' in context:
+        from workspace_idle_usage_guard import tick
+        try: tick(context, ROOT, editor_hosts, workload_state)
+        except Exception: pass  # Notification/storage failure cannot veto safe shutdown.
+    hosts = editor_hosts()
+    context['hosts'] = dict(hosts)
+    if not hosts:
+        state=workload_state()  # Closed editors do not introduce another hour.
+        return result(state,{'idle':'none','busy':'background'}.get(state,'unknown'))
+    values = sample_editors(context['client'], editor_hosts, context['policy'], action='warn')
+    if editor_hosts() != hosts:
+        return 'unknown'
+    if any(value['background'] == 'unknown' for value in values.values()):
+        return 'unknown'
+    if any(value['background'] != 'idle' for value in values.values()):
+        return result('busy','background')
+    if context['reason'] not in ('funding','owner') and any(not value['warningShown']
+           or value['idleForMs'] < context['policy']['disconnectMs'] for value in values.values()):
+        return result('busy','editor')
+    from workspace_billing_agents import collect_agents
+    context['agents']=collect_agents(context['client'],editor_hosts,context['policy'])
+    if context['agents']['hosts']!=hosts: return 'unknown'
+    # Only these independently inventoried, idle-reporting extension hosts can
+    # be retained. Every other process/agent still needs its original proof.
+    state=workload_state(prepared_hosts=hosts, prepared_agents=context['agents']['processes'], check_connections=False)
+    return result(state,{'idle':'none','busy':'background'}.get(state,'unknown'))
+
+
+def credit_probe_report(context):
+    try:
+        state=credit_probe(context)
+        return {'schemaVersion':1,'state':state,'blocker':context['blocker']}
+    except Exception:return {'schemaVersion':1,'state':'unknown','blocker':'unknown'}
+
+
+def credit_prepare(context):
+    from workspace_billing_editor import sample_editors, require
+    state = credit_probe(context)
+    if state != 'idle':
+        return state
+    hosts = context['hosts']
+    if not hosts:
+        return 'idle'
+    context['hold'] = secrets.token_hex(32)
+    from workspace_billing_fence import NativeFences
+    context['fences']=NativeFences(hosts,context['hold'],pwd.getpwnam('editorlm').pw_gid)
+    started = time.monotonic()
+    values = sample_editors(context['client'], editor_hosts, context['policy'],
+                            action='prepare', hold_id=context['hold'])
+    require(editor_hosts() == hosts)
+    from workspace_billing_agents import collect_agents
+    context['agents']=collect_agents(context['client'],editor_hosts,context['policy'],hold_id=context['hold'])
+    require(context['agents']['hosts']==hosts)
+    # Subtracting the whole collection a second time is conservative. Never
+    # turn the last window's later lease into permission for earlier windows.
+    context['deadline'] = min(started + min(v['holdRemainingMs'] for v in values.values()) / 1000,
+                              time.monotonic() + context['agents']['remainingMs'] / 1000)
+    require(context['deadline'] > time.monotonic())
+    return 'idle'
+
+
+def credit_disconnect(context):
+    """Request navigation, then independently wait for network closure."""
+    if not credit_funding_current(context): return False
+    hosts = context['hosts']
+    if hosts:
+        if editor_hosts() != hosts or time.monotonic() >= context['deadline']:
+            return False
+        from workspace_billing_agents import collect_agents
+        checked=collect_agents(context['client'],editor_hosts,context['policy'],hold_id=context['hold'])
+        if any(checked[key]!=context['agents'][key] for key in ('hosts','processes','sequences','fences')):
+            return False
+        context['deadline']=min(context['deadline'],time.monotonic()+checked['remainingMs']/1000)
+        for pid in hosts:
+            if time.monotonic() >= context['deadline']:
+                return False
+            result = context['client'].request(pid, 'disconnect', context['policy'], hold_id=context['hold'])
+            if result['requested'] is not True:
+                return False
+        while editor_connected():
+            if time.monotonic() >= context['deadline']:
+                return False
+            time.sleep(0.05)
+    # An acknowledgement is never a substitute for this independent check.
+    quiet = workload_state(prepared_hosts=hosts, prepared_agents=(context.get('agents') or {}).get('processes',{})) == 'idle'
+    return quiet and credit_funding_current(context) and (context['deadline'] is None or time.monotonic() < context['deadline'])
+
+
+def credit_cancel(context):
+    if context and context['hold']:
+        for pid in context['hosts']:
+            try: context['client'].request(pid, 'cancel', context['policy'], hold_id=context['hold'])
+            except Exception: pass  # Browser/preload leases expire independently.
+    if context and context.get('fences'): context['fences'].close()
+    if context and context.get('ownerRequest'):
+        from workspace_owner_stop import revoke_guest
+        try: revoke_guest(context['ownerRequest'])
+        except Exception: pass  # Bounded consent expires without renewal.
+
+
+def credit_frozen(context):
+    if not credit_funding_current(context): return False
+    if any(unit(name).get('FreezerState')!='frozen' for name in UNITS): return False
+    if not context['hosts']: return True
+    return context['fences'].quiet(context['agents']['fences'])
 
 
 def freeze():
@@ -203,19 +452,36 @@ def _hold(path):
     ticket = request['ticket']
     if not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket) or request['expiresAt'] <= time.time():
         raise RuntimeError('idle_request_invalid')
-    state = workload_state()
+    credit = None
+    if 'credit' in request:
+        credit = credit_context(request['credit'])
+        try:
+            state = credit_prepare(credit)
+        except Exception:
+            credit_cancel(credit)
+            state = 'unknown'
+    else:
+        state = workload_state()
     if state != 'idle':
+        credit_cancel(credit)
         callback(ticket, state)
         print('Idle guard retained active or unknown work.', flush=True)
         return
     posted = False
     frozen = False
     try:
+        if credit and not credit_disconnect(credit):
+            callback(ticket, 'busy')
+            return
         freeze()
         frozen = True
         # Native session state was read live before freezing. A new ordinary
         # process or connection racing that check still cancels the stop.
-        if workload_state(check_native=False) != 'idle':
+        final = workload_state(check_native=False, prepared_hosts=credit['hosts'],
+            prepared_agents=(credit.get('agents') or {}).get('processes',{})) if credit else workload_state(check_native=False)
+        if credit and not credit_frozen(credit): final='busy'
+        expired = credit and credit['deadline'] is not None and time.monotonic() >= credit['deadline']
+        if final != 'idle' or expired:
             # Release immediately; a slow callback must not pause a raced job.
             thaw()
             frozen = False
@@ -242,7 +508,9 @@ def _hold(path):
         if not posted:
             if frozen:
                 thaw()
+            credit_cancel(credit)
             path.unlink(missing_ok=True)
+        if credit and credit.get('fences'): credit['fences'].close()
 
 
 if __name__ == '__main__':
@@ -251,6 +519,17 @@ if __name__ == '__main__':
         raise SystemExit('Root idle operator required')
     elif sys.argv[1:] == ['probe']:
         print(json.dumps({'schemaVersion': 1, 'state': workload_state()}))
+    elif len(sys.argv) == 3 and sys.argv[1] == 'credit-probe':
+        from workspace_billing_editor import protected_read, require
+        path = Path(sys.argv[2])
+        require(path.parent == ROOT and not path.is_symlink())
+        context = None
+        try:
+            context = credit_context(protected_read(path, 0))
+            result = credit_probe_report(context)
+        except Exception: result = {'schemaVersion':1,'state':'unknown','blocker':'unknown'}
+        if result['state'] != 'idle': credit_cancel(context)
+        print(json.dumps(result))
     elif len(sys.argv) == 3 and sys.argv[1] == 'hold':
         hold(Path(sys.argv[2]))
     elif len(sys.argv) == 3 and sys.argv[1] == 'status' and re.fullmatch(r'[a-f0-9]{64}', sys.argv[2]):

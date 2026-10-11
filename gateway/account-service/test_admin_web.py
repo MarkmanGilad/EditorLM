@@ -203,6 +203,16 @@ class AdminWebTests(unittest.TestCase):
         self.faults["admin_lookup_editorlm_account"] = "admin_mfa_required"
         self.assertEqual(self.post("/admin/lookup", {"csrf": self.csrf, "query": OTHER}).status_code, 403)
 
+    def test_dispute_blocks_reactivation_with_review_message(self):
+        self.elevate()
+        self.target['status'] = 'suspended'
+        self.faults['admin_set_editorlm_account_access'] = 'payment_dispute_review_required'
+        response = self.post('/admin/action', self.action(action='reactivate', amount=''))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('payment dispute must be resolved', response.text)
+        self.assertNotIn('Change applied.', response.text)
+        self.assertEqual(sum(name == 'admin_set_editorlm_account_access' for name, _, _ in self.calls), 1)
+
     def test_admin_timeout_keeps_same_action_without_inventing_account_data(self):
         self.elevate()
         self.faults.update(admin_adjust_editorlm_credit="connection-secret", admin_lookup_editorlm_account="connection-secret")
@@ -316,12 +326,15 @@ class PlanAdminTests(unittest.TestCase):
                         "default_trial_plan_id": OTHER, "legacy_fallback_enabled": True}
         self.operation_state = "not_confirmed"
         self.offers = []
+        self.rates = [{"kind": "embedding", "resource": "text-embedding-3-large", "revision": 2,
+                       "credits": "30", "enabled": True, "per": "million_tokens"}]
         AdminWebTests.setUp(self)
 
     def rpc(self, request):
         name = request.url.path.rsplit("/", 1)[-1]
         if name not in {"admin_get_editorlm_plans", "admin_put_editorlm_track", "admin_put_editorlm_plan", "admin_get_editorlm_plan_operation", "admin_grant_editorlm_tokens",
-                        "admin_get_editorlm_trial_offers", "admin_create_editorlm_trial_group", "admin_create_editorlm_trial_invitation", "admin_revoke_editorlm_trial_offer"}:
+                        "admin_get_editorlm_trial_offers", "admin_create_editorlm_trial_group", "admin_create_editorlm_trial_invitation", "admin_revoke_editorlm_trial_offer",
+                        "admin_get_editorlm_credit_rates", "admin_put_editorlm_credit_rate", "admin_get_editorlm_credit_rate_operation"}:
             return AdminWebTests.rpc(self, request)
         args, token = json.loads(request.content), request.headers["authorization"]
         self.calls.append((name, args, token))
@@ -331,6 +344,17 @@ class PlanAdminTests(unittest.TestCase):
             return httpx.Response(400, json=self.faults[name] if isinstance(self.faults[name], dict) else {"message": self.faults[name]})
         if name == "admin_get_editorlm_plans":
             return httpx.Response(200, json=self.catalog)
+        if name == "admin_get_editorlm_credit_rates":
+            offset, limit = args["p_offset"], args["p_limit"]
+            return httpx.Response(200, json={"rows": self.rates[offset:offset + limit], "offset": offset, "limit": limit, "total": len(self.rates)})
+        if name == "admin_get_editorlm_credit_rate_operation":
+            return httpx.Response(200, json={"state": self.operation_state, "result":
+                {key: args["p_" + key] for key in ("kind", "resource", "credits", "enabled")}
+                | {"revision": args["p_expected_revision"] + 1, "per": {"embedding": "million_tokens", "machine": "hour", "ocr": "thousand_pages"}[args["p_kind"]]}})
+        if name == "admin_put_editorlm_credit_rate":
+            return httpx.Response(200, json={key: args["p_" + key] for key in ("kind", "resource", "credits", "enabled")}
+                                  | {"revision": args["p_expected_revision"] + 1,
+                                     "per": {"embedding": "million_tokens", "machine": "hour", "ocr": "thousand_pages"}[args["p_kind"]]})
         if name == "admin_get_editorlm_trial_offers":
             return httpx.Response(200, json=self.offers)
         if name in {"admin_create_editorlm_trial_group", "admin_create_editorlm_trial_invitation"}:
@@ -349,6 +373,93 @@ class PlanAdminTests(unittest.TestCase):
     def draft_track(self, **overrides):
         return {"csrf": self.csrf, "action": "track", "action_id": str(uuid4()), "reason": "Requested track",
                 "id": str(uuid4()), "name": "General <safe>", "public": "true", "active": "true", "expected_revision": "0", **overrides}
+
+    def draft_rate(self, **overrides):
+        return {"csrf": self.csrf, "action": "credit_rate", "action_id": str(uuid4()), "reason": "Review new usage price",
+                "kind": "embedding", "resource": "text-embedding-3-large", "credits": "31.000001",
+                "enabled": "true", "expected_revision": "2", **overrides}
+
+    def test_ocr_rate_uses_thousand_page_units_through_catalog_preview_and_confirmation(self):
+        self.admin = True
+        self.elevate()
+        self.rates = [{"kind": "ocr", "resource": "azure-read", "revision": 1,
+                       "credits": "300.000001", "enabled": True, "per": "thousand_pages"}]
+        catalog = self.client.get('/admin/credit-rates')
+        self.assertEqual(catalog.status_code, 200)
+        self.assertIn('Per thousand pages', catalog.text)
+        self.assertIn('OCR: credits per thousand pages', catalog.text)
+        preview = self.post('/admin/plans/preview', self.draft_rate(kind='ocr', resource='azure-read',
+                            credits='300.000001', expected_revision='1'))
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn('Per thousand pages', preview.text)
+        self.assertFalse(any(name == 'admin_put_editorlm_credit_rate' for name, _, _ in self.calls))
+        applied = self.post('/admin/plans/apply', self.confirmed(preview))
+        self.assertEqual(applied.status_code, 303)
+        sent = next(args for name, args, _ in self.calls if name == 'admin_put_editorlm_credit_rate')
+        self.assertEqual((sent['p_kind'], sent['p_resource'], sent['p_credits'], sent['p_expected_revision']),
+                         ('ocr', 'azure-read', '300.000001', 1))
+
+    def test_ocr_rate_cannot_be_displayed_with_machine_or_token_units(self):
+        from account_gateway import AccountFault
+        for unit in ('hour', 'million_tokens', 'pages', None):
+            with self.subTest(unit=unit), self.assertRaises(AccountFault):
+                AccountGateway._credit_rate({'kind': 'ocr', 'resource': 'azure-read', 'revision': 1,
+                                             'credits': '300', 'enabled': True, 'per': unit})
+
+    def test_credit_price_requires_mfa_origin_csrf_and_preserves_exact_confirmation(self):
+        self.assertEqual(self.client.get("/admin/credit-rates").status_code, 403)
+        self.admin = True
+        self.assertEqual(self.client.get("/admin/credit-rates").headers["location"], "/admin/mfa")
+        self.elevate()
+        self.assertIn('/admin/credit-rates', self.client.get('/admin/plans').text)
+        catalog = self.client.get('/admin/credit-rates')
+        self.assertEqual(catalog.status_code, 200)
+        self.assertIn('text-embedding-3-large', catalog.text)
+        self.assertIn('Per million tokens', catalog.text)
+        self.assertNotIn('value="400"', catalog.text)
+        self.assertEqual(self.client.post('/admin/plans/preview', data=self.draft_rate()).status_code, 403)
+        self.assertEqual(self.post('/admin/plans/preview', self.draft_rate(csrf='bad')).status_code, 403)
+        preview = self.post('/admin/plans/preview', self.draft_rate())
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn('31.000001', preview.text)
+        self.assertIn('Per million tokens', preview.text)
+        self.assertFalse(any(name == 'admin_put_editorlm_credit_rate' for name, _, _ in self.calls))
+        fields = self.confirmed(preview)
+        self.assertEqual(json.loads(fields['payload'])['credits'], '31.000001')
+        self.assertEqual(self.post('/admin/plans/apply', {**fields, 'confirmed': 'no'}).status_code, 403)
+        response = self.post('/admin/plans/apply', fields)
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers['location'], '/admin/credit-rates')
+        sent = next(args for name, args, _ in self.calls if name == 'admin_put_editorlm_credit_rate')
+        self.assertEqual(sent['p_credits'], '31.000001')
+        self.assertEqual(sent['p_expected_revision'], 2)
+
+    def test_credit_price_uncertainty_keeps_receipt_and_stale_price_requires_review(self):
+        self.elevate()
+        fields = self.confirmed(self.post('/admin/plans/preview', self.draft_rate()))
+        self.faults['admin_put_editorlm_credit_rate'] = 'unknown-private-failure'
+        response = self.post('/admin/plans/apply', fields)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(self.confirmed(response)['action_id'], fields['action_id'])
+        self.assertNotIn('unknown-private-failure', response.text)
+        self.operation_state = 'committed'
+        response = self.post('/admin/plans/apply', fields)
+        self.assertEqual(response.headers['location'], '/admin/credit-rates')
+        self.faults['admin_put_editorlm_credit_rate'] = 'credit_rate_revision_conflict'
+        response = self.post('/admin/plans/apply', fields)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('/admin/credit-rates', response.text)
+
+    def test_credit_price_rejects_precision_and_forged_unit_before_writing(self):
+        self.elevate()
+        for changes in [{'credits': '1e3'}, {'credits': '0.0000001'}, {'credits': '0'}, {'resource': '<script>'},
+                        {'kind': 'embedding_usage'}, {'enabled': 'maybe'}, {'expected_revision': '2147483647'}]:
+            response = self.post('/admin/plans/preview', self.draft_rate(**changes))
+            self.assertGreaterEqual(response.status_code, 400)
+        self.assertEqual(self.post('/admin/plans/preview', self.draft_rate(per='hour')).status_code, 403)
+        for query in ['?offset=-1', '?offset=1000001', '?offset=0&offset=1', '?price=30']:
+            self.assertEqual(self.client.get('/admin/credit-rates' + query).status_code, 403)
+        self.assertFalse(any(name == 'admin_put_editorlm_credit_rate' for name, _, _ in self.calls))
 
     @staticmethod
     def confirmed(response):

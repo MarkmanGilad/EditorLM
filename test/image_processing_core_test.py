@@ -136,12 +136,12 @@ class ImageProcessingCoreTests(unittest.TestCase):
 
     def test_existing_corrected_ocr_is_reused_without_tesseract_or_second_orientation(self):
         with reviewed_ocr_fixture(rotation=90) as (root, source, relative, registry, ocr, renderer, recognizer):
-            self.assertEqual(ocr.orient_image.call_count, 1)
+            self.assertEqual(ocr.azure_ocr.orient_review_image.call_count, 1)
             previous = registry['sources'][relative]['lastProcessed']
             original_text = (root / previous['parsedTextPath']).read_bytes()
             old = json.loads((root / previous['ocrManifestPath']).read_text())
             self.assertIn(9, ocr.REUSABLE_OCR_PROCESSOR_VERSIONS)
-            self.assertEqual(old['processorVersion'], 9)
+            self.assertEqual(old['processorVersion'], 10)
             with patch.object(ocr, '_invoke_tesseract', side_effect=AssertionError('Valid OCR must be reused')):
                 ocr.process_ocr(root, relative, source, registry)
             current = registry['sources'][relative]['lastProcessed']
@@ -150,16 +150,16 @@ class ImageProcessingCoreTests(unittest.TestCase):
             for key in ('ocrRuntimeSignature', 'engineVersion', 'languages', 'languageData', 'dpi'):
                 self.assertEqual(new[key], old[key])
             self.assertEqual(new['pages'][0]['rotationApplied'], 90)
-            for key in ('imagePath', 'rawTextPath', 'rawTsvPath', 'artifactHashes'):
+            for key in ('imagePath', 'rawTextPath', 'rawAzurePath', 'rawLayoutPath', 'artifactHashes'):
                 self.assertEqual(new['pages'][0][key], old['pages'][0][key])
             self.assertEqual(recognizer.call_count, 1)
             self.assertEqual(renderer.call_count, 1)
-            self.assertEqual(ocr.orient_image.call_count, 1)
+            self.assertEqual(ocr.azure_ocr.orient_review_image.call_count, 1)
 
     def test_new_pdf_pages_and_image_frames_keep_automatic_orientation(self):
         with reviewed_ocr_fixture(publish_review=False, page_count=3, rotation=180) as (root, _, relative, registry, ocr, renderer, recognizer):
             self.assertEqual(renderer.call_count, 3)
-            self.assertEqual(ocr.orient_image.call_count, 3)
+            self.assertEqual(ocr.azure_ocr.orient_review_image.call_count, 3)
             self.assertEqual(recognizer.call_count, 3)
             manifest = json.loads((root / registry['sources'][relative]['lastProcessed']['ocrManifestPath']).read_text())
             self.assertEqual([page['rotationApplied'] for page in manifest['pages']], [180, 180, 180])
@@ -174,14 +174,14 @@ class ImageProcessingCoreTests(unittest.TestCase):
             sha = ocr.file_fingerprint(source)
             registry['sources'][relative] = dict(create_source_lifecycle(sha), sourceSha256=sha, format='image')
             (root / '.editorlm/state/source-registry.json').write_text(json.dumps(registry), encoding='utf-8')
-            ocr.orient_image.reset_mock(); recognizer.reset_mock(); renderer.reset_mock()
+            ocr.azure_ocr.orient_review_image.reset_mock(); recognizer.reset_mock(); renderer.reset_mock()
             recognize = recognizer.side_effect
             def check_order(*args):
-                self.assertEqual(ocr.orient_image.call_count, recognizer.call_count)
+                self.assertEqual(ocr.azure_ocr.orient_review_image.call_count, recognizer.call_count)
                 return recognize(*args)
             recognizer.side_effect = check_order
             ocr.process_ocr(root, relative, source, registry)
-            self.assertEqual(ocr.orient_image.call_count, 3)
+            self.assertEqual(ocr.azure_ocr.orient_review_image.call_count, 3)
             self.assertEqual(recognizer.call_count, 3)
             self.assertEqual(renderer.call_count, 0)
             manifest = json.loads((root / registry['sources'][relative]['lastProcessed']['ocrManifestPath']).read_text())

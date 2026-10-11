@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from schedule_store import ScheduleStore
 from skill_store import SkillStore
 from capability_routes import router as capability_router, ReleaseReference
+from managed_usage import credit_usage_enabled, authorize_recorded_request
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -60,6 +61,7 @@ class ScheduleRequest(BaseModel):
 
 @app.get("/healthz")
 async def health(response: Response) -> dict[str, str]:
+    credit_usage_enabled()
     try:
         loaded = [store.load(name) for name in store.manifest.get("skills", {})]
         workflow = store.load_project_workflow()
@@ -101,7 +103,7 @@ async def get_skill(
     capability_version: str | None = Header(default=None, alias="X-EditorLM-Capability-Version"),
 ) -> dict[str, str]:
     validate_managed_request(authorization, client_version, request_id)
-    await authorize_skill_request(authorization)
+    await authorize_managed_request(authorization or "", "skill", client_version or "")
     try:
         owner = store.capability_for(payload.name)
         if owner != "editorlm.core":
@@ -135,7 +137,7 @@ async def get_project_workflow(
     request_id: str | None = Header(default=None, alias="X-Client-Request-Id"),
 ) -> dict:
     validate_managed_request(authorization, client_version, request_id)
-    await authorize_skill_request(authorization or "")
+    await authorize_managed_request(authorization or "", "workflow", client_version or "")
     capabilities, accepted, dropped = await authorize_project_context(authorization or "", payload)
     try:
         workflow = store.load_project_workflow(capabilities, payload.host)
@@ -166,7 +168,7 @@ async def get_skill_reference(
     capability_version: str | None = Header(default=None, alias="X-EditorLM-Capability-Version"),
 ) -> dict:
     validate_managed_request(authorization, client_version, request_id)
-    await authorize_skill_request(authorization or "")
+    await authorize_managed_request(authorization or "", "reference", client_version or "")
     try:
         owner = store.capability_for(payload.name)
         if owner != "editorlm.core":
@@ -208,7 +210,7 @@ async def lookup_impairment_schedule(
     capability_version: str | None = Header(default=None, alias="X-EditorLM-Capability-Version"),
 ) -> dict:
     validate_managed_request(authorization, client_version, request_id)
-    await authorize_skill_request(authorization or "")
+    await authorize_managed_request(authorization or "", "schedule", client_version or "")
     await authorize_medical_capability(authorization or "", capability_version)
     if schedule_store is None:
         raise HTTPException(503, "schedule_unavailable")
@@ -294,6 +296,15 @@ async def authorize_capability(authorization: str, capability_id: str, capabilit
     raise HTTPException(status or 503, decision if status else "capability_authorization_unavailable")
 
 
+async def authorize_managed_request(authorization: str, operation: str, client_version: str) -> None:
+    if credit_usage_enabled():
+        await authorize_recorded_request(authorization, operation, client_version)
+    elif operation.startswith("capability_"):
+        await authorize_capability_transport_request(authorization)
+    else:
+        await authorize_skill_request(authorization)
+
+
 async def authorize_skill_request(authorization: str) -> None:
     base_url = required_environment("SUPABASE_URL").rstrip("/")
     publishable_key = required_environment("SUPABASE_PUBLISHABLE_KEY")
@@ -334,7 +345,7 @@ async def authorize_capability_transport_request(authorization: str) -> None:
 def validate_managed_request(authorization: str | None, client_version: str | None, request_id: str | None) -> None:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "unauthenticated")
-    if not client_version or not VERSION_PATTERN.fullmatch(client_version):
+    if not client_version or len(client_version) > 64 or not VERSION_PATTERN.fullmatch(client_version):
         raise HTTPException(400, "invalid_client_version")
     try:
         UUID(request_id or "")

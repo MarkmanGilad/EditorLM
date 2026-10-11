@@ -1,3 +1,5 @@
+import { snapshotUnits, embeddingAllowance } from "../gateway/accountSnapshot.js";
+import { cloudStorageState, type CloudStorageState } from "../gateway/cloudStorage.js";
 import { assertProjectMigrationReady, assertSourceMigrationReady } from "../project/projectMigrationGate.js";
 import { embeddingFailureState, embeddingMaintenanceEligible, rememberEmbeddingFailure, type EmbeddingFailureContext, type EmbeddingGatewayDiagnostic } from "./embeddingFailure.js";
 import { responseFitsBudget } from "../shared/responseBudget.js";
@@ -70,7 +72,8 @@ export async function embeddingQuoteRequest(mode: unknown, operations: {
 }
 
 export class EditorLmEmbeddingService {
-  constructor(private readonly projectRoot: string, private readonly bridge: EmbeddingBridge) {}
+  constructor(private readonly projectRoot: string, private readonly bridge: EmbeddingBridge,
+    private readonly storage: () => CloudStorageState = cloudStorageState) {}
 
   async projectStatus(): Promise<{
     sourceStates: Awaited<ReturnType<typeof readCorpusProcessingStatus>>["sourceStates"];
@@ -123,8 +126,8 @@ export class EditorLmEmbeddingService {
     try {
       const changed = chunks.filter((chunk) => !store.reusableVectorForChunk(chunk));
       const inputTokens = changed.reduce((total, chunk) => total + chunk.inputTokens, 0);
-      const available = snapshot.allowanceTokens - snapshot.usedTokens - snapshot.reservedTokens;
-      if (inputTokens > available) throw new EmbeddingBridgeError("allowance_exhausted", "The embedding scope exceeds the current allowance snapshot.");
+      const available = snapshotUnits(snapshot, "available");
+      if (snapshot.balanceUnit === "microcredits" ? inputTokens > 0 && available === 0n : BigInt(inputTokens) > available) throw new EmbeddingBridgeError("allowance_exhausted", "The embedding scope exceeds the current allowance snapshot.");
       const quote: EmbeddingQuote = {
         ...(scopes ? { sourceScopes: scopes } : {}),
         quoteId: randomUUID(),
@@ -137,8 +140,7 @@ export class EditorLmEmbeddingService {
         changedChunkCount: changed.length,
         reusedChunkCount: chunks.length - changed.length,
         inputTokens,
-        allowanceRemainingBefore: available,
-        allowanceRemainingAfterMaximum: available - inputTokens,
+        ...embeddingAllowance(snapshot, inputTokens),
         model: embeddingModel,
         pricingVersion: snapshot.pricingVersion,
         estimatedProviderMicrousd: snapshot.inputMicrousdPerMillionTokens === undefined ? undefined
@@ -163,6 +165,9 @@ export class EditorLmEmbeddingService {
     await assertProjectMigrationReady(this.projectRoot);
     const store = new EmbeddingIndexStore(this.projectRoot);
     const owned: SourceOperation[] = [];
+    // One admitted invocation may finish. An existing exact request or paid
+    // vector is recovery, not permission to add new material on a later call.
+    let newMaterialAdmitted = false;
     const failureContext: EmbeddingFailureContext = { stage: "validation" };
     try {
       await assertAuthorization?.();
@@ -236,6 +241,15 @@ export class EditorLmEmbeddingService {
         if (requestChunks.length === 0 || requestChunks.every((chunk) => store.reusableVectorForChunk(chunk))) continue;
         if (!job || job.chunkIds.length === 0) {
           const unsettled = store.findUnsettledBatch(requestChunks);
+          if (!unsettled && !newMaterialAdmitted) {
+            let state: string;
+            try { state = this.storage().state; } catch { state = "unknown"; }
+            if (state !== "available") throw new EmbeddingBridgeError(
+              state === "full" ? "storage_quota_exceeded" : "storage_policy_unavailable",
+              state === "full" ? "Cloud storage is at its limit. Remove files or increase storage before embedding new material."
+                : "Cloud storage availability cannot be verified. Retry when the account service is available.");
+            newMaterialAdmitted = true;
+          }
           job = {
             quoteId,
             batchOrdinal: ordinal,

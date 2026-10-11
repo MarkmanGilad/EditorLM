@@ -12,6 +12,7 @@ const MODULES = Object.freeze([
   '004_managed_access.sql', '005_account_web.sql', '006_manual_retention.sql',
   '007_operations.sql', '008_direct_alerts.sql', '009_plans.sql', '010_free_allocations.sql', '011_trial_activation.sql', '012_website_signin.sql',
   '013_trial_access_requests.sql', '014_administrator_access.sql', '015_admin_user_dashboard.sql',
+  '016_credit_rates.sql',
 ]);
 const RELEASES = Object.freeze([
   'editorlm.core', 'medical.il-disability', 'ocr.fra', 'provider.claude-code', 'provider.codex',
@@ -63,7 +64,8 @@ end;
 $editorlm_preflight$;
 `;
 
-async function prepareBaseline(root = path.resolve(__dirname, '..')) {
+async function prepareBaseline(root = path.resolve(__dirname, '..'), { ledgerUnit = 'tokens' } = {}) {
+  if (!['tokens', 'microcredits'].includes(ledgerUnit)) throw Error('baseline_ledger_unit_invalid');
   const moduleRoot = path.join(root, 'gateway/supabase/baseline');
   const names = (await fs.readdir(moduleRoot)).filter(name => name.endsWith('.sql'));
   if (!same(names, MODULES)) throw Error('baseline_module_inventory_changed');
@@ -72,6 +74,12 @@ async function prepareBaseline(root = path.resolve(__dirname, '..')) {
     if (!body.trim() || body.includes('\0')) throw Error('baseline_module_invalid');
     return { path: `gateway/supabase/baseline/${name}`, body, sha256: sha256(body) };
   }));
+  if (ledgerUnit === 'microcredits') {
+    for (const creditPath of ['gateway/supabase/credit-baseline.sql', 'gateway/supabase/credit-ocr.sql', 'gateway/supabase/credit-ocr-policy.sql', 'gateway/supabase/credit-payments.sql', 'gateway/supabase/credit-paid-funding.sql', 'gateway/supabase/credit-sales-catalog.sql', 'gateway/supabase/credit-purchases.sql', 'gateway/supabase/credit-payment-settlement.sql', 'gateway/supabase/credit-subscription-lifecycle.sql', 'gateway/supabase/credit-admin-dashboard.sql', 'gateway/supabase/credit-account-closure.sql', 'gateway/supabase/credit-paddle-checkout.sql', 'gateway/supabase/credit-paddle-worker.sql', 'gateway/supabase/credit-payment-monitor.sql', 'gateway/supabase/credit-subscription-changes.sql', 'gateway/supabase/credit-refunds.sql', 'gateway/supabase/credit-payment-disputes.sql', 'gateway/supabase/credit-refund-reversals.sql', 'gateway/supabase/credit-dispute-resolution.sql', 'gateway/supabase/credit-refund-lifecycle.sql', 'gateway/supabase/credit-adjustment-reconciliation.sql', 'gateway/supabase/credit-adjustment-evidence.sql', 'gateway/supabase/credit-refund-corrections.sql', 'gateway/supabase/credit-renewal-changes.sql', 'gateway/supabase/credit-renewal-replacements.sql', 'gateway/supabase/credit-renewal-payment-resolution.sql', 'gateway/supabase/credit-renewal-terminal.sql', 'gateway/supabase/credit-addon-changes.sql', 'gateway/supabase/credit-addon-payments.sql', 'gateway/supabase/credit-addon-contracts.sql', 'gateway/supabase/credit-addon-worker.sql', 'gateway/supabase/credit-recurring-invoices.sql', 'gateway/supabase/credit-invoice-refunds.sql', 'gateway/supabase/credit-addon-purchases.sql', 'gateway/supabase/credit-addon-review.sql', 'gateway/supabase/credit-addon-nonpayment.sql', 'gateway/supabase/credit-deferred-items.sql', 'gateway/supabase/credit-deferred-restore.sql', 'gateway/supabase/credit-upgrade-items.sql', 'gateway/supabase/credit-upgrade-invoices.sql', 'gateway/supabase/credit-addon-website.sql', 'gateway/supabase/credit-closure-resource-delivery.sql', 'gateway/supabase/credit-closure-finalization.sql', 'gateway/supabase/credit-cloud-retention.sql', 'gateway/supabase/credit-storage-warnings.sql', 'gateway/supabase/credit-idle-policy.sql', 'gateway/supabase/credit-grace-policy.sql', 'gateway/supabase/credit-usage-warnings.sql', 'gateway/supabase/credit-trial-retention.sql', 'gateway/supabase/credit-trial-notifications.sql', 'gateway/supabase/credit-trial-removal.sql', 'gateway/supabase/credit-catalog-sync.sql', 'gateway/supabase/credit-checkout-control.sql', 'gateway/supabase/credit-managed-usage.sql', 'gateway/supabase/credit-cost-catalog.sql', 'gateway/supabase/credit-resource-costs.sql']) {
+      const body = (await fs.readFile(path.join(root, creditPath), 'utf8')).replace(/\r\n/g, '\n');
+      modules.push({ path: creditPath, body, sha256: sha256(body) });
+    }
+  }
   const trustPath = 'resources/capability-trust.json';
   const trust = JSON.parse(await fs.readFile(path.join(root, trustPath), 'utf8'));
   if (trust.schemaVersion !== 1 || !Array.isArray(trust.keys) || !trust.keys.length
@@ -126,7 +134,7 @@ async function prepareBaseline(root = path.resolve(__dirname, '..')) {
   const publication = await preparePublication(inputs, keys);
   if (!publication.startsWith('begin;\n') || !publication.endsWith('commit;\n')) throw Error('baseline_publication_format_changed');
   const publicationBody = publication.slice('begin;\n'.length, -'commit;\n'.length);
-  const source = { schemaVersion: 1, kind: 'editorlm-fresh-accounts-beta',
+  const source = { schemaVersion: 1, kind: ledgerUnit === 'microcredits' ? 'editorlm-fresh-credit-accounts' : 'editorlm-fresh-accounts-beta',
     generatorSha256: sha256((await fs.readFile(__filename, 'utf8')).replace(/\r\n/g, '\n')),
     billingGeneratorSha256: sha256((await fs.readFile(path.join(__dirname, 'prepare-billing-schema.cjs'), 'utf8')).replace(/\r\n/g, '\n')),
     publicationGeneratorSha256: sha256((await fs.readFile(path.join(__dirname, 'prepare-capability-publication.cjs'), 'utf8')).replace(/\r\n/g, '\n')),
@@ -146,7 +154,7 @@ insert into editorlm_private.schema_updates(id,content_sha256,installed_by) valu
 do $editorlm_postflight$
 begin
   if not exists(select 1 from public.embedding_service_config where not signup_enabled and not grants_enabled
-    and not checkout_enabled and not provider_paused and signup_grant_tokens=2000000
+    and not checkout_enabled and not provider_paused and signup_grant_tokens=${ledgerUnit === 'microcredits' ? 0 : 2000000}
     and absorbed_weekly_limit_microusd is null and provider_daily_limit_microusd is null)
     or exists(select 1 from public.editorlm_accounts) or exists(select 1 from public.credit_ledger)
     or exists(select 1 from public.editorlm_admins) then
@@ -170,8 +178,8 @@ ${publicationBody}${footer}`;
   return { sql, manifest: { ...source, sourceSha256, sqlSha256: sha256(sql) } };
 }
 
-async function writeBaseline(outputDirectory, root) {
-  const result = await prepareBaseline(root);
+async function writeBaseline(outputDirectory, root, options) {
+  const result = await prepareBaseline(root, options);
   // Refuse overwrite, including an existing symlink. The parent must exist.
   await fs.mkdir(outputDirectory);
   await fs.writeFile(path.join(outputDirectory, 'accounts-baseline.sql'), result.sql, { flag: 'wx', mode: 0o600 });
@@ -179,8 +187,8 @@ async function writeBaseline(outputDirectory, root) {
   return result.manifest;
 }
 
-async function checkBaseline(outputDirectory, root) {
-  const expected = await prepareBaseline(root);
+async function checkBaseline(outputDirectory, root, options) {
+  const expected = await prepareBaseline(root, options);
   if (await fs.readFile(path.join(outputDirectory, 'accounts-baseline.sql'), 'utf8') !== expected.sql
     || await fs.readFile(path.join(outputDirectory, 'accounts-baseline.manifest.json'), 'utf8') !== json(expected.manifest)) {
     throw Error('baseline_artifact_stale_or_modified');
@@ -194,9 +202,12 @@ if (require.main === module) {
     const args = process.argv.slice(2);
     const check = args[0] === '--check';
     if (check) args.shift();
-    if (args.length !== 1 || args[0].startsWith('--')) throw Error('Usage: prepare-accounts-baseline.cjs [--check] DIRECTORY');
-    const manifest = await (check ? checkBaseline : writeBaseline)(path.resolve(args[0]));
+    const credits = args[0] === '--credits';
+    if (credits) args.shift();
+    if (args.length !== 1 || args[0].startsWith('--')) throw Error('Usage: prepare-accounts-baseline.cjs [--check] [--credits] DIRECTORY');
+    const manifest = await (check ? checkBaseline : writeBaseline)(path.resolve(args[0]), undefined,
+      { ledgerUnit: credits ? 'microcredits' : 'tokens' });
     console.log(JSON.stringify({ action: check ? 'verified' : 'prepared', sourceSha256: manifest.sourceSha256,
-      sqlSha256: manifest.sqlSha256, modules: manifest.modules.length, releases: manifest.releases.length, deployed: false }));
+      sqlSha256: manifest.sqlSha256, kind: manifest.kind, modules: manifest.modules.length, releases: manifest.releases.length, deployed: false }));
   })().catch(error => { console.error(error.message); process.exitCode = 1; });
 }

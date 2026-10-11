@@ -7,6 +7,7 @@ on:
       - "gateway/supabase/**"
       - "gateway/account-service/**"
       - "infrastructure/azure/**"
+      - "Docs/Billing/14_Payment_Jobs_Delivery_HE.md"
       - "gateway/skill-service/deployment*.py"
       - "src/gateway/**"
       - "src/shared/publicError.ts"
@@ -30,6 +31,12 @@ on:
       - "test/account*"
       - "scripts/*embedding*"
       - "scripts/test-accounts-*.cjs"
+      - "scripts/test-credit-*.cjs"
+      - "scripts/verify-credit-*.py"
+      - "scripts/verify_subscription_upgrade.py"
+      - "scripts/verify_*.py"
+      - "scripts/local_postgres_test.py"
+      - "scripts/verify-closure-inventory.py"
       - "scripts/reset-cloud-test-user.py"
       - "scripts/reset-cloud-test-user-local.py"
       - "scripts/cloud-test-reset-control.py"
@@ -76,6 +83,7 @@ on:
       - "gateway/supabase/**"
       - "gateway/account-service/**"
       - "infrastructure/azure/**"
+      - "Docs/Billing/14_Payment_Jobs_Delivery_HE.md"
       - "gateway/skill-service/deployment*.py"
       - "src/gateway/**"
       - "src/shared/publicError.ts"
@@ -99,6 +107,12 @@ on:
       - "test/account*"
       - "scripts/*embedding*"
       - "scripts/test-accounts-*.cjs"
+      - "scripts/test-credit-*.cjs"
+      - "scripts/verify-credit-*.py"
+      - "scripts/verify_subscription_upgrade.py"
+      - "scripts/verify_*.py"
+      - "scripts/local_postgres_test.py"
+      - "scripts/verify-closure-inventory.py"
       - "scripts/reset-cloud-test-user.py"
       - "scripts/reset-cloud-test-user-local.py"
       - "scripts/cloud-test-reset-control.py"
@@ -189,6 +203,11 @@ jobs:
       - run: node --test test/desktopReleaseRetirement.test.cjs
       - run: python -m unittest discover -s scripts -p 'test_reset_cloud_test_user*.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_workspace*.py'
+      - name: Offline payment-job packaging and native unit validation
+        run: |
+          python -m unittest discover -s infrastructure/azure -p 'test_payment_jobs*.py'
+          python infrastructure/azure/payment_jobs_package.py --output "$RUNNER_TEMP/editorlm-payment-jobs.tar.gz"
+          python infrastructure/azure/payment_jobs_package.py --check --output "$RUNNER_TEMP/editorlm-payment-jobs.tar.gz"
       - run: node infrastructure/azure/idle-agent-status.cjs --self-test
       - name: Build pinned upstream Auth for real email and OAuth contracts
         shell: bash
@@ -234,7 +253,7 @@ jobs:
             tail -n 80 "$test_pg_log"
             exit 1
           fi
-          EDITORLM_TEST_PSQL="$test_pg_bin/psql" npm run test:accounts-db
+          EDITORLM_TEST_PSQL="$test_pg_bin/psql" EDITORLM_TEST_PGPORT=55439 EDITORLM_TEST_PYTHON="$(command -v python)" npm run test:accounts-db
           EDITORLM_TEST_PSQL="$test_pg_bin/psql" node scripts/test-cloud-reset-db.cjs
           EDITORLM_TEST_PSQL="$test_pg_bin/psql" npm run test:accounts-reset
           EDITORLM_TEST_PSQL="$test_pg_bin/psql" EDITORLM_TEST_AUTH_BIN="$RUNNER_TEMP/editorlm-test-auth" EDITORLM_TEST_POSTGREST="$RUNNER_TEMP/editorlm-postgrest/postgrest" EDITORLM_TEST_PYTHON="$(command -v python)" npm run test:accounts-auth

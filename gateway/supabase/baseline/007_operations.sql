@@ -131,7 +131,9 @@ begin
     grants_enabled = coalesce((p_changes->>'grants_enabled')::boolean, grants_enabled),
     provider_paused = coalesce((p_changes->>'provider_paused')::boolean, provider_paused),
     pause_reason = case when p_changes ? 'provider_paused' then 'operator_pause' else pause_reason end,
-    checkout_enabled = false,
+    -- An unrelated operations change must not close an already enabled checkout.
+    -- Enabling paid checkout remains separately gated above until payment readiness.
+    checkout_enabled = coalesce((p_changes->>'checkout_enabled')::boolean, checkout_enabled),
     absorbed_weekly_limit_microusd = case when p_changes ? 'absorbed_weekly_limit_microusd' then (p_changes->>'absorbed_weekly_limit_microusd')::bigint else absorbed_weekly_limit_microusd end,
     provider_daily_limit_microusd = case when p_changes ? 'provider_daily_limit_microusd' then (p_changes->>'provider_daily_limit_microusd')::bigint else provider_daily_limit_microusd end,
     recovery_alert_basis_points = coalesce((p_changes->>'recovery_alert_basis_points')::integer, recovery_alert_basis_points),

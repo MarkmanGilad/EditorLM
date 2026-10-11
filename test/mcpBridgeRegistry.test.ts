@@ -71,11 +71,11 @@ test("MCP bridge registry routes concurrent VS Code windows to their own workspa
   const bridgeB = await startFakeBridge(registry, workspaceB, 202, "b");
   try {
     const client = new LocalExtensionBridgeClient(registry);
-    assert.equal((await client.accountSnapshot(workspaceA)).allowanceTokens, 101);
-    assert.equal((await client.accountSnapshot(workspaceB)).allowanceTokens, 202);
+    assert.equal(tokenAllowance(await client.accountSnapshot(workspaceA)), 101);
+    assert.equal(tokenAllowance(await client.accountSnapshot(workspaceB)), 202);
 
     await bridgeB.dispose();
-    assert.equal((await client.accountSnapshot(workspaceA)).allowanceTokens, 101);
+    assert.equal(tokenAllowance(await client.accountSnapshot(workspaceA)), 101);
   } finally {
     await bridgeA.dispose();
     await bridgeB.dispose();
@@ -93,7 +93,7 @@ test("MCP bridge registry falls back from a stale window to a live matching wind
   await writeDescriptor(registry, "stale", workspace, stalePipe, "stale-secret", "2026-08-22T21:00:00.000Z");
   try {
     const client = new LocalExtensionBridgeClient(registry);
-    assert.equal((await client.accountSnapshot(workspace)).allowanceTokens, 303);
+    assert.equal(tokenAllowance(await client.accountSnapshot(workspace)), 303);
   } finally {
     await live.dispose();
     await rm(temporary, { recursive: true, force: true });
@@ -195,4 +195,9 @@ function allowanceSnapshot(allowanceTokens: number): AccountAllowanceSnapshot {
     model: "text-embedding-3-large",
     pricingVersion: "test",
   };
+}
+
+function tokenAllowance(snapshot: AccountAllowanceSnapshot): number {
+  assert(snapshot.balanceUnit !== "microcredits");
+  return snapshot.allowanceTokens;
 }

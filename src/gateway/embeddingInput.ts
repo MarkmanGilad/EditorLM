@@ -22,6 +22,14 @@ export interface EmbeddingUsage {
   totalTokens: number | null;
   basis: "measured" | "unknown";
   chargedTokens: number;
+  /** Exact microcredits from the account ledger; token counts remain usage measurements. */
+  chargedCreditUnits?: string;
+}
+
+export function parseCreditUnits(value: unknown): string {
+  if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,18})$/.test(value)
+    || BigInt(value) > 9223372036854775807n) throw new Error("Invalid credit units.");
+  return value;
 }
 
 export function normalizeEmbeddingText(text: string): string {

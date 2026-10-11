@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -23,12 +24,27 @@ def timestamp(value):
     return result.timestamp()
 
 
-def install_guard_script():
+def install_guard_script(*, control_origin='https://cloud.editorlm.com', credit=False):
+    from workspace_target import TARGETS
+    if control_origin not in {value.control_origin for value in TARGETS.values()}:
+        raise ValueError('workspace_target_invalid')
     folder = Path(__file__).parent
     parts = ['set -eu', 'umask 077', 'test "$(id -u)" = 0']
-    for name, target in [('idle_guard.py', '/opt/editorlm/provision/idle_guard.py'),
-                         ('idle-agent-status.cjs', '/opt/editorlm/provision/idle-agent-status.cjs')]:
+    files = [('idle_guard.py', '/opt/editorlm/provision/idle_guard.py'),
+             ('idle-agent-status.cjs', '/opt/editorlm/provision/idle-agent-status.cjs')]
+    if credit:
+        if control_origin != 'https://test-cloud.editorlm.com':
+            raise ValueError('credit_idle_target_invalid')
+        files.append(('workspace_billing_editor.py', '/opt/editorlm/provision/workspace_billing_editor.py'))
+        files.append(('workspace_billing_agents.py', '/opt/editorlm/provision/workspace_billing_agents.py'))
+        files.append(('workspace_billing_fence.py', '/opt/editorlm/provision/workspace_billing_fence.py'))
+        files.append(('workspace_billing_funding.py', '/opt/editorlm/provision/workspace_billing_funding.py'))
+        for name in ('workspace_idle_usage.py', 'workspace_idle_usage_store.py', 'workspace_idle_usage_guard.py', 'workspace_owner_stop.py'):
+            files.append((name, '/opt/editorlm/provision/' + name))
+    for name, target in files:
         data = (folder / name).read_bytes()
+        if name == 'idle_guard.py':
+            data = data.replace(b'https://cloud.editorlm.com', control_origin.encode('ascii'))
         encoded, digest = base64.b64encode(data).decode(), hashlib.sha256(data).hexdigest()
         parts += ["test ! -L '" + target + "'", "printf '%s' '" + encoded + "' | base64 -d > '" + target + ".next'",
                   "test \"$(sha256sum '" + target + ".next' | cut -d' ' -f1)\" = '" + digest + "'",
@@ -44,12 +60,44 @@ def install_guard_script():
     return '\n'.join(parts) + '\n'
 
 
-def hold_script(ticket, expires):
+def checked_credit_idle(credit, control_origin):
+    from workspace_billing_editor import policy
+    if (control_origin != 'https://test-cloud.editorlm.com' or not isinstance(credit, dict)
+            or set(credit) not in ({'deploymentId', 'policy'}, {'deploymentId', 'policy', 'usagePolicy'}, {'deploymentId', 'policy', 'ownerStop'}) or not isinstance(credit['deploymentId'], str)
+            or not re.fullmatch(r'credits-new-azure:[a-z]{20}:https://[a-z0-9.-]+\.editorlm\.com', credit['deploymentId'])):
+        raise ValueError('credit_idle_target_invalid')
+    result = {'deploymentId': credit['deploymentId'], 'policy': policy(credit['policy'])}
+    if 'ownerStop' in credit:
+        from workspace_owner_stop import permit
+        result['ownerStop'] = permit(credit['ownerStop'])
+        if result['ownerStop']['binding']['deploymentId'] != credit['deploymentId']:
+            raise ValueError('credit_idle_target_invalid')
+    if 'usagePolicy' in credit:
+        from workspace_idle_usage import policy as usage_policy
+        result['usagePolicy'] = usage_policy(credit['usagePolicy'])
+    return result
+
+
+def credit_probe_script(credit, *, control_origin):
+    body = json.dumps(checked_credit_idle(credit, control_origin)).encode()
+    encoded, digest = base64.b64encode(body).decode(), hashlib.sha256(body).hexdigest()
+    return install_guard_script(control_origin=control_origin, credit=True) + '''
+install -d -m 0700 /run/editorlm-idle
+printf '%s' '__BODY__' | base64 -d > /run/editorlm-idle/probe-__DIGEST__.json
+chmod 0600 /run/editorlm-idle/probe-__DIGEST__.json
+/usr/bin/python3 /opt/editorlm/provision/idle_guard.py credit-probe /run/editorlm-idle/probe-__DIGEST__.json
+'''.replace('__BODY__', encoded).replace('__DIGEST__', digest)
+
+
+def hold_script(ticket, expires, *, control_origin='https://cloud.editorlm.com', credit=None):
     if not re.fullmatch(r'[A-Za-z0-9_-]{43}', ticket) or type(expires) not in (int, float):
         raise ValueError('idle_ticket_invalid')
     digest = hashlib.sha256(ticket.encode()).hexdigest()
-    body = base64.b64encode(json.dumps({'ticket': ticket, 'expiresAt': expires}).encode()).decode()
-    return install_guard_script() + '''
+    request = {'ticket': ticket, 'expiresAt': expires}
+    if credit is not None:
+        request['credit'] = checked_credit_idle(credit, control_origin)
+    body = base64.b64encode(json.dumps(request).encode()).decode()
+    return install_guard_script(control_origin=control_origin, credit=credit is not None) + '''
 install -d -m 0700 /run/editorlm-idle
 printf '%s' '__BODY__' | base64 -d > /run/editorlm-idle/__DIGEST__.json
 chmod 0600 /run/editorlm-idle/__DIGEST__.json
@@ -76,8 +124,13 @@ class Lifecycle:
         stage = target.with_suffix('.next')
         if target.is_symlink() or stage.is_symlink():
             raise self.fault('idle_storage_invalid')
-        stage.write_text(json.dumps(value)); stage.chmod(0o600)
+        with stage.open('w') as stream:
+            json.dump(value, stream)
+            stream.flush(); os.fsync(stream.fileno())
+        stage.chmod(0o600)
         stage.replace(target)
+        from workspace_control import sync_record_directory
+        sync_record_directory(self.folder)
 
     def activity(self, record):
         workspace = self.c.verified_workspace(record)
@@ -180,8 +233,9 @@ class Lifecycle:
 
     def launch_guard(self, uid, ticket, expires):
         try:
+            from workspace_target import target
             record = self.c.read(uid)
-            output = self.c.azure.command(record['vmName'], hold_script(ticket, expires))
+            output = self.c.azure.command(record['vmName'], hold_script(ticket, expires, control_origin=target(self.c.configuration).control_origin))
             if 'EDITORLM_IDLE_GUARD_STARTED' not in output:
                 raise self.fault('idle_guard_launch_unknown')
             digest = hashlib.sha256(ticket.encode()).hexdigest()

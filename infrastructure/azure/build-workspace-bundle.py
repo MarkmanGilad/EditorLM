@@ -11,10 +11,53 @@ import json
 import os
 from pathlib import Path
 import posixpath
+import subprocess
 import tarfile
 
 
-def build(repo, tested_assets, output):
+def prepare_credit_browser(repo, source):
+    """Read-only paired browser preparation; only these assets enter the image."""
+    result = subprocess.run(['node', str(repo / 'infrastructure/azure/cloud-idle-activity.cjs'),
+                             '--prepare-assets', str(source / 'lib/vscode')],
+                            capture_output=True, timeout=40)
+    if result.returncode or len(result.stdout) > 80 * 1024 * 1024:
+        raise ValueError('Credit browser preparation failed')
+    files = json.loads(result.stdout)
+    allowed = {'out/vs/code/browser/workbench/workbench.js', 'out/vs/code/browser/workbench/workbench.html',
+               'out/vs/workbench/contrib/webview/browser/pre/index.html',
+               'editorlm-cloud-rtl.json', 'editorlm-cloud-idle.json'}
+    if not isinstance(files, dict) or set(files) != allowed or any(not isinstance(v, str) or not v for v in files.values()):
+        raise ValueError('Credit browser asset inventory invalid')
+    return {'lib/vscode/' + name: value.encode('utf-8') for name, value in files.items()}
+
+
+def prepare_credit_agents(repo, extensions):
+    """Prepare metadata adapters without changing cached or installed assets."""
+    selected = [(version, folder) for identity, version, folder in extensions if identity == 'anthropic.claude-code']
+    if len(selected) != 1 or selected[0][0] != '2.1.292':
+        raise ValueError('Credit Claude version unsupported')
+    result = subprocess.run(['node', str(repo / 'infrastructure/azure/cloud-claude-activity.cjs'),
+                             '--prepare-asset', str(selected[0][1] / 'extension.js')], capture_output=True, timeout=40)
+    if result.returncode or not result.stdout or len(result.stdout) > 12 * 1024 * 1024:
+        raise ValueError('Credit Claude preparation failed')
+    prepared = {'extensions/anthropic.claude-code-2.1.292/extension.js': result.stdout}
+    result = subprocess.run(['node', str(repo / 'infrastructure/azure/cloud-claude-funding.cjs'),
+                             '--prepare-asset', str(selected[0][1] / 'webview/index.js')], capture_output=True, timeout=40)
+    if result.returncode or not result.stdout or len(result.stdout) > 12 * 1024 * 1024:
+        raise ValueError('Credit Claude webview preparation failed')
+    prepared['extensions/anthropic.claude-code-2.1.292/webview/index.js'] = result.stdout
+    selected = [(version, folder) for identity, version, folder in extensions if identity == 'openai.chatgpt']
+    if len(selected) != 1 or selected[0][0] != '26.1002.51308':
+        raise ValueError('Credit Codex version unsupported')
+    result = subprocess.run(['node', str(repo / 'infrastructure/azure/cloud-codex-activity.cjs'),
+                             '--prepare-asset', str(selected[0][1] / 'out/extension.js')], capture_output=True, timeout=40)
+    if result.returncode or not result.stdout or len(result.stdout) > 12 * 1024 * 1024:
+        raise ValueError('Credit Codex preparation failed')
+    prepared['extensions/openai.chatgpt-26.1002.51308/out/extension.js'] = result.stdout
+    return prepared
+
+
+def build(repo, tested_assets, output, *, credit_browser=False):
     repo, assets, output = repo.resolve(), tested_assets.resolve(), output.resolve()
     if not output.is_relative_to(repo / '.test-runtime'):
         raise ValueError('Output must be inside the ignored repository test-runtime directory')
@@ -44,6 +87,8 @@ def build(repo, tested_assets, output):
             raise ValueError('Unexpected extension asset identity')
         sources.append((source, f'extensions/{identity}-{version}'))
     sources = [(s.resolve(strict=True), dest) for s, dest in sources]
+    browser_files = prepare_credit_browser(repo, sources[0][0]) if credit_browser else {}
+    agent_files = prepare_credit_agents(repo, extensions) if credit_browser else {}
     core = 'extensions/editorlm.editorlm-2.6.48'
     # Replace compiled product code/assets from the current repository, not a profile.
     sources.extend([(repo / 'out/src', core + '/out/src'), (repo / 'resources', core + '/resources')])
@@ -78,8 +123,14 @@ def build(repo, tested_assets, output):
                     if any(part in blocked for part in relative.parts):
                         continue  # Exclude development-only host settings shipped by dependencies.
                     arcname = destination + '/' + relative.as_posix()
+                    if arcname in agent_files:
+                        content(archive, arcname, agent_files.pop(arcname))
+                        continue
                     if arcname == rtl_config:
                         continue  # Never capture the operator's personal display preferences.
+                    if destination == 'code-server' and relative.as_posix() in browser_files:
+                        content(archive, arcname, browser_files.pop(relative.as_posix()))
+                        continue
                     if destination == core and (relative.parts[0] in {'resources'} or relative.as_posix().startswith('out/src/') or relative.as_posix() == 'package.json'):
                         continue
                     if arcname in seen:
@@ -110,6 +161,11 @@ def build(repo, tested_assets, output):
                         metadata.append({'path': arcname, 'sha256': digest, 'bytes': info.size})
                     else:
                         raise ValueError('Special file forbidden: ' + arcname)
+        # New receipts need not have existed in the tested source distribution.
+        for name, data in sorted(browser_files.items()):
+            content(archive, 'code-server/' + name, data)
+        if agent_files:
+            raise ValueError('Prepared credit agent missing from source inventory')
         package = json.loads((repo / 'package.json').read_text())
         if package['version'] != '2.6.48':
             raise ValueError('Update the explicit cloud development build version')
@@ -121,6 +177,12 @@ def build(repo, tested_assets, output):
         content(archive, 'provision/cloud-folder-picker.cjs', (repo/'infrastructure/azure/cloud-folder-picker.cjs').read_bytes())
         content(archive, 'provision/cloud-project-titlebar.cjs', (repo/'infrastructure/azure/cloud-project-titlebar.cjs').read_bytes())
         content(archive, 'provision/cloud-source-hover.cjs', (repo/'infrastructure/azure/cloud-source-hover.cjs').read_bytes())
+        if credit_browser:
+            content(archive, 'provision/cloud-idle-activity.cjs', (repo/'infrastructure/azure/cloud-idle-activity.cjs').read_bytes())
+            content(archive, 'provision/cloud-claude-activity.cjs', (repo/'infrastructure/azure/cloud-claude-activity.cjs').read_bytes())
+            content(archive, 'provision/cloud-claude-funding.cjs', (repo/'infrastructure/azure/cloud-claude-funding.cjs').read_bytes())
+            content(archive, 'provision/cloud-codex-activity.cjs', (repo/'infrastructure/azure/cloud-codex-activity.cjs').read_bytes())
+            content(archive, 'provision/cloud-funding-admission.cjs', (repo/'src/gateway/cloudFundingReader.js').read_bytes())
         content(archive, 'provision/cloud-documents-trust.cjs', (repo/'infrastructure/azure/cloud-documents-trust.cjs').read_bytes())
         content(archive, 'provision/cloud-codex-login.cjs', (repo/'infrastructure/azure/cloud-codex-login.cjs').read_bytes())
         content(archive, 'provision/cloud-claude-login.cjs', (repo/'infrastructure/azure/cloud-claude-login.cjs').read_bytes())
@@ -138,5 +200,6 @@ if __name__ == '__main__':
     parser.add_argument('--repo', type=Path, required=True)
     parser.add_argument('--tested-assets', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--credit-browser', action='store_true', help='Prepare paired browser idle evidence for the isolated credit image')
     args = parser.parse_args()
-    build(args.repo, args.tested_assets, args.output)
+    build(args.repo, args.tested_assets, args.output, credit_browser=args.credit_browser)

@@ -1,0 +1,170 @@
+"""Install an assigned signed release with admission closed throughout.
+
+This is the existing cloud installer composed with authenticated delivery and
+the new-VM bootstrap fence. It never starts the Coder agent or admits a user.
+"""
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+import time
+
+from cloud_release_contract import PROFILES, require, verify_release
+from cloud_release_download import download_release
+from cloud_release_generation import install_generation, recover_generation
+from cloud_release_installer import fingerprints, idle, locked, plain
+from cloud_release_inspection import inspect_identity, inspect_installation, stopped_services
+
+PERMIT = '/run/editorlm-admission/permit'
+CONDITION = '[Unit]\nConditionPathExists=' + PERMIT + '\n'
+
+
+def closed_admission():
+    """Missing/unknown state is never an idle authorization."""
+    require(os.geteuid() == 0, 'bootstrap_root_required')
+    permit = plain(Path(PERMIT))
+    require(not permit.exists(), 'bootstrap_admission_open')
+    if permit.parent.exists():
+        require(permit.parent.is_dir() and permit.parent.stat().st_uid == 0
+                and permit.parent.stat().st_mode & 0o077 == 0, 'bootstrap_admission_unverified')
+    else:
+        # /run is emptied on reboot. Missing private directory means closed;
+        # only a later admitted activation may recreate its permit.
+        require(permit.parent.parent.stat().st_uid == 0
+                and permit.parent.parent.stat().st_mode & 0o022 == 0, 'bootstrap_admission_unverified')
+    for service in ('editorlm-editor', 'editorlm-agent'):
+        path = plain(Path('/etc/systemd/system') / (service + '.service.d') / 'billing-admission.conf')
+        stat = path.stat()
+        require(all(parent.stat().st_uid == 0 and parent.stat().st_mode & 0o022 == 0
+                    for parent in path.parents), 'bootstrap_admission_unverified')
+        require(stat.st_uid == 0 and stat.st_mode & 0o022 == 0
+                and path.read_text(encoding='utf-8') == CONDITION, 'bootstrap_admission_unverified')
+    stopped_services()
+    return False
+
+
+def install_stopped_release(delivery, configuration, expected, *, root, home, state, runtime,
+                            activity, identity, health, initialize, session=None):
+    """Trusted local API; callbacks are operator code, never delivery fields."""
+    root, home, state, runtime = (plain(Path(p)).resolve() for p in (root, home, state, runtime))
+    require(not runtime.is_relative_to(root) and not runtime.is_relative_to(home)
+            and not runtime.is_relative_to(state), 'bootstrap_runtime_scope_invalid')
+    require(callable(identity) and callable(health) and callable(initialize), 'bootstrap_gate_required')
+    with locked(runtime):
+        idle(activity); identity(expected)
+        watermark = plain(state / 'watermark.json')
+        previous = json.loads(watermark.read_bytes()) if watermark.exists() else None
+        raw, ring, artifacts, trust = download_release(delivery, configuration, root / '.release-cache',
+            generation=expected['generation'], software_root=root, state=previous, session=session)
+        # Both controller and retained disk floors must accept the exact same
+        # assigned release. A fresh OS cannot reset either replay protection.
+        manifest, checked = verify_release(raw, ring, configuration['trustAnchor'], configuration['node'],
+            channel='sandbox', base=configuration['base'], state=expected['trust'])
+        require(checked == trust == expected['trust'] and manifest['releaseId'] == expected['releaseId'],
+                'bootstrap_release_changed')
+        idle(activity); identity(expected)
+        user_registry = plain(home / '.local/share/code-server/extensions/extensions.json')
+        if previous:
+            require(user_registry.is_file(), 'restore_profile_missing')
+            if previous.get('generation', 0) < expected['generation']:
+                known = {publisher + '.' + name for publisher, name, _ in PROFILES.values() if publisher}
+                retained = {row.get('identifier', {}).get('id', '').lower()
+                            for row in json.loads(user_registry.read_bytes())} & known
+                selected = {PROFILES[c['id']][0] + '.' + PROFILES[c['id']][1]
+                            for c in manifest['components'] if PROFILES[c['id']][0]}
+                require(retained <= selected, 'restore_release_incomplete')
+        elif not user_registry.exists():
+            # This initializes only a fresh profile. Restored settings and
+            # extension registrations are never replaced by the image baseline.
+            initialize()
+        require(user_registry.is_file(), 'bootstrap_profile_missing')
+        before = fingerprints(home)
+        current = state / 'generations' / str(expected['generation'])
+        journal = plain(current / 'transaction.json')
+        if journal.exists() and json.loads(journal.read_bytes()).get('phase') in ('applying', 'needs_recovery'):
+            recover_generation(generation=expected['generation'], state_dir=state, root=root, home=home,
+                               activity=activity, health=lambda: health(None))
+        idle(activity); identity(expected)
+        result = install_generation(raw, ring, configuration['trustAnchor'], artifacts,
+            generation=expected['generation'], state_dir=state, root=root, home=home,
+            node=configuration['node'], channel='sandbox', base=configuration['base'],
+            activity=activity, health=health)
+        idle(activity); identity(expected)
+        evidence = inspect_installation(expected, root=root, home=home, state=state)
+        require(fingerprints(home) == before, 'protected_settings_changed')
+        return dict(evidence, releaseId=result['releaseId'], activationState='stopped')
+
+
+def isolated_health(_manifest):
+    """Smoke-test the installed editor on a private Unix socket, not a TCP port.
+
+    The real services stay stopped. A disposable profile cannot load saved
+    projects, provider sessions or user model preferences. Admission and full
+    live service health remain a later controller decision.
+    """
+    import pwd
+    closed_admission()
+    user = pwd.getpwnam('editorlm')
+    require(user.pw_uid != 0 and user.pw_dir == '/srv/editorlm/user', 'bootstrap_user_invalid')
+    with tempfile.TemporaryDirectory(prefix='editorlm-release-health-', dir='/run') as folder:
+        path = Path(folder)
+        os.chown(path, user.pw_uid, user.pw_gid); path.chmod(0o700)
+        config = path / 'config.yaml'
+        config.write_text('auth: none\ncert: false\n', encoding='utf-8')
+        os.chown(config, user.pw_uid, user.pw_gid); config.chmod(0o600)
+        sock = path / 'editor.sock'
+        # runuser does not load a login shell. CLI config/data/socket paths
+        # override the user's settings without touching their personal disk.
+        command = ['runuser', '-u', 'editorlm', '--', '/opt/editorlm/code-server/bin/code-server',
+                   '--config', str(config), '--socket', str(sock), '--auth', 'none',
+                   '--user-data-dir', str(path / 'data'), '--extensions-dir', '/opt/editorlm/extensions',
+                   '--disable-telemetry', '--disable-update-check', '--disable-extensions']
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True,
+            env={'PATH': '/usr/bin:/bin', 'HOME': str(path), 'XDG_CONFIG_HOME': str(path / 'config'),
+                 'XDG_DATA_HOME': str(path / 'data'), 'SHELL': '/bin/sh'})
+        healthy = False
+        try:
+            deadline = time.monotonic() + 45
+            while time.monotonic() < deadline and process.poll() is None:
+                closed_admission()
+                connection = http.client.HTTPConnection('localhost', timeout=2)
+                try:
+                    connection.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    connection.sock.settimeout(2); connection.sock.connect(str(sock))
+                    connection.request('GET', '/healthz')
+                    response = connection.getresponse()
+                    body = response.read(65537)
+                    healthy = response.status == 200 and len(body) <= 65536 and json.loads(body).get('status') == 'alive'
+                    if healthy: break
+                except (OSError, ValueError, http.client.HTTPException):
+                    pass
+                finally:
+                    connection.close()
+                time.sleep(0.25)
+        finally:
+            import signal
+            # Kill the entire isolated probe group, including node children.
+            try: os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError: pass
+            try: process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL); process.wait(timeout=5)
+            # Parent exit must not leave children running against an old build.
+            try: os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError: pass
+        closed_admission()
+        return healthy
+
+
+def install_guest(payload):
+    configuration = dict(payload['configuration'], node='/opt/editorlm/code-server/lib/node', channel='sandbox')
+    return install_stopped_release(payload['delivery'], configuration, payload['expected'],
+        root='/opt/editorlm', home='/srv/editorlm/user', state='/srv/editorlm/.editorlm-system/releases',
+        runtime='/root/.editorlm-billing-release', activity=closed_admission,
+        identity=inspect_identity, health=isolated_health,
+        initialize=lambda: subprocess.run(['/usr/bin/python3', '/opt/editorlm/provision/profile.py'],
+                                         check=True, capture_output=True, timeout=60))

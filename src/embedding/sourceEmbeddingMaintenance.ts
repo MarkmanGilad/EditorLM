@@ -1,4 +1,6 @@
 import { projectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
+import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
+import type { AutomaticWorkAdmission } from "../core/automaticWorkAdmission.js";
 import { loadSearchSources } from "./projectCorpus.js";
 import { readSourceRegistry } from "../sources/sourceRegistry.js";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
@@ -29,10 +31,18 @@ export class SourceEmbeddingMaintenance {
   private readonly transientRetries = new Map<string, { revision: string; due: number }>();
   private retryNotBefore = 0;
   private rateLimitDelayMs = 65_000;
+  private queuedWakes = 0;
+  private waitingForFunding = false;
+  private activeWorkers = 0;
+  get hasPendingWork(): boolean {
+    return this.activeWorkers > 0 || !this.waitingForFunding
+      && (this.queuedWakes > 0 || !!this.cancelRetry || !!this.cancelTransientRetry || this.transientRetries.size > 0);
+  }
   constructor(private readonly root: string, private readonly enabled: () => Promise<boolean>,
     private readonly run: (source: string, enabled: () => Promise<boolean>) => Promise<EmbeddingMaintenanceResult>,
     private readonly onError: (error: unknown) => void = () => {},
-    private readonly clock: RetryClock = retryClock) {}
+    private readonly clock: RetryClock = retryClock,
+    private readonly admission: AutomaticWorkAdmission = automaticCloudWork) {}
 
   dispose(): void {
     this.stopped = true;
@@ -77,7 +87,10 @@ export class SourceEmbeddingMaintenance {
 
   wake(accountChanged = false): Promise<void> {
     if (accountChanged) this.accountEpoch++;
+    this.queuedWakes++;
     const result = this.serial.then(async () => {
+      this.waitingForFunding = !this.admission.canStart();
+      if (this.waitingForFunding) return;
       if (this.clock.now() < this.retryNotBefore || !await this.canRun()) return;
       // Chunker changes alone do not invalidate paid vectors. Canonical publication
       // determines pending work; unchanged sources keep their indexed passages.
@@ -106,6 +119,9 @@ export class SourceEmbeddingMaintenance {
         const key = JSON.stringify([sourceRevision(lifecycle), this.accountEpoch]);
         if (this.attempted.get(lifecycle.sourceId) === key) continue;
         if (!await this.canRun()) break;
+        const release = this.admission.begin();
+        if (!release) { this.waitingForFunding = true; break; }
+        this.activeWorkers++;
         this.attempted.set(lifecycle.sourceId, key);
         try {
           const result = await this.run(source, this.canRun);
@@ -122,11 +138,13 @@ export class SourceEmbeddingMaintenance {
           if (result.status === "finished") this.rateLimitDelayMs = 65_000;
         }
         catch (error) { failure ??= error; }
+        finally { this.activeWorkers--; release(); }
       }
       this.scheduleTransientWake();
       if (failure) throw failure;
     });
-    this.serial = result.catch(() => undefined);
-    return result;
+    const settled = result.finally(() => { this.queuedWakes--; });
+    this.serial = settled.catch(() => undefined);
+    return settled;
   }
 }

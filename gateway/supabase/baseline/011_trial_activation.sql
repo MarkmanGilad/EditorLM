@@ -83,7 +83,7 @@ begin
   if p_terms_version is null or length(btrim(p_terms_version)) not between 1 and 120
     or p_privacy_version is null or length(btrim(p_privacy_version)) not between 1 and 120 then raise exception 'trial_terms_required'; end if;
   if settings.legacy_entitlement_fallback_enabled or not settings.signup_enabled or not settings.grants_enabled
-    or settings.checkout_enabled or not exists(select 1 from public.editorlm_plans p join public.editorlm_tracks t on t.id=p.track_id
+    or not exists(select 1 from public.editorlm_plans p join public.editorlm_tracks t on t.id=p.track_id
       join public.editorlm_plan_versions v on (v.plan_id,v.revision)=(p.id,p.revision)
       where p.id=settings.default_trial_plan_id and p.active and p.is_public and t.active and t.is_public and v.kind='trial')
     then raise exception 'trial_launch_not_ready'; end if;

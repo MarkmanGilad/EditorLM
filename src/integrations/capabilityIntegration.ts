@@ -474,10 +474,9 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       defaults.saveUserDefaults = preinstalledAgents;
       defaults.userDefaultsRevision = preProjectSetupRevision(subject);
       if (process.platform === "linux") {
-        const runtime = join(editorLmApplicationDataRoot(), "EditorLM", "runtime", "ocr", "tesseract-5.5.3");
-        defaults.includedOcrAvailable = await Promise.all(["eng", "heb"].map(language =>
-          verifyOcrLanguage(join(runtime, "bin", "tesseract"), join(runtime, "tessdata"), language)))
-          .then(() => true, () => false);
+        // Availability is established by authenticated OCR admission, not a local language probe.
+        defaults.includedOcrAvailable = false;
+        catalog = catalog.filter(release => release.category !== "ocr-language");
       }
       if (!defaults.maintenance) showGettingStartedOnDone = true;
       settingsRevision = defaults.maintenance ? defaults.revision : undefined;

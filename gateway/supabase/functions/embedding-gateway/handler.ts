@@ -1,4 +1,4 @@
-import { editorLmEmbeddingModel, parseEmbeddingInput } from "./generated/embeddingInput.js";
+import { editorLmEmbeddingModel, parseEmbeddingInput, parseCreditUnits } from "./generated/embeddingInput.js";
 import { countTokens } from "./generated/tokenizer.js";
 import { createIncidentNotifier } from "./incidentMail.ts";
 
@@ -81,6 +81,8 @@ export function createEmbeddingHandler(dependencies: Dependencies) {
       }
       if (typeof reservation.attempt_id !== "string") throw new Failure("account_service_unavailable");
       attempt = { ...scope, p_attempt_id: reservation.attempt_id };
+      const creditMode = Object.hasOwn(reservation, "remaining_credit_units");
+      if (creditMode) parseCreditUnits(reservation.remaining_credit_units);
       stage = "dispatch";
       if (await rpc("begin_embedding_dispatch", attempt) !== true) throw new Failure("embedding_paused");
       providerStarted = true;
@@ -115,9 +117,19 @@ export function createEmbeddingHandler(dependencies: Dependencies) {
         if (settled.attempt_id !== reservation.attempt_id || settled.actual_tokens !== actual || settled.usage_basis !== basis) throw new Failure("settlement_pending", 503);
       }
       if (!terminal.has(String(settled.state)) || !Number.isSafeInteger(settled.charged_tokens)) throw new Failure("settlement_pending");
+      let chargedCreditUnits: string | undefined;
+      if (creditMode) {
+        try {
+          chargedCreditUnits = parseCreditUnits(settled.charged_credit_units);
+          if (settled.charged_tokens === 0 && chargedCreditUnits !== "0") throw new Error();
+        } catch { throw new Failure("settlement_pending"); }
+      } else if (Object.hasOwn(settled, "charged_credit_units")) {
+        throw new Failure("settlement_pending");
+      }
       if (!embeddings) throw new Failure("invalid_provider_response", 502);
       return response({ model: editorLmEmbeddingModel, embeddings,
-        usage: { totalTokens: actual, basis, chargedTokens: settled.charged_tokens },
+        usage: { totalTokens: actual, basis, chargedTokens: settled.charged_tokens,
+          ...(chargedCreditUnits === undefined ? {} : { chargedCreditUnits }) },
         ...(settled.state === "anomaly" ? { warning: "provider_usage_anomaly_no_charge" } : {}) });
     } catch (error) {
       if (attempt && rpc) {

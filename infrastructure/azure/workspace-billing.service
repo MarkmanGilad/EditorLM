@@ -1,0 +1,32 @@
+[Unit]
+Description=EditorLM new Azure credit workspace controller
+After=network-online.target coder.service
+Wants=network-online.target
+RequiresMountsFor=/srv/editorlm
+Conflicts=editorlm-workspace-control.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/editorlm-billing
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=CODER_CONFIG_DIR=/srv/editorlm/billing-workspaces/cli
+ExecStart=/usr/bin/python3 /opt/editorlm-billing/workspace_billing_service.py
+Restart=on-failure
+RestartSec=5
+# Worker/provider timeouts bound individual calls. Never forcibly kill a
+# controller halfway through a durable financial/guest operation on shutdown.
+TimeoutStopSec=infinity
+KillMode=mixed
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/srv/editorlm/billing-workspaces
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
