@@ -63,13 +63,9 @@ async function revealEditorLmSidebar(): Promise<void> {
     await vscode.commands.executeCommand("editorlm.home.focus");
   } catch { /* A visibility failure must not change the completed installation result. */ }
 }
-/** Cloud offers selected assistants without hiding Chat; retain the desktop setup behavior. */
+/** Hide only unselected Copilot Chat, then open every ready assistant panel. */
 async function showInstalledAgents(hosts: AgentHost[], context: vscode.ExtensionContext): Promise<void> {
   if (!hosts.length) return;
-  if (cloudDocumentsRoot(process.platform, true, homedir())) {
-    await vscode.commands.executeCommand("editorlm.setupAgentsReady", hosts);
-    return;
-  }
   const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   const selected = root ? await readProjectCapabilities(root) : undefined;
   if (selected) await syncCopilotChatVisibility(selected.hosts, await vscode.commands.getCommands(true), (command, ...args) => vscode.commands.executeCommand(command, ...args),
@@ -474,10 +470,9 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       defaults.saveUserDefaults = preinstalledAgents;
       defaults.userDefaultsRevision = preProjectSetupRevision(subject);
       if (process.platform === "linux") {
-        const runtime = join(editorLmApplicationDataRoot(), "EditorLM", "runtime", "ocr", "tesseract-5.5.3");
-        defaults.includedOcrAvailable = await Promise.all(["eng", "heb"].map(language =>
-          verifyOcrLanguage(join(runtime, "bin", "tesseract"), join(runtime, "tessdata"), language)))
-          .then(() => true, () => false);
+        // Availability is established by authenticated OCR admission, not a local language probe.
+        defaults.includedOcrAvailable = false;
+        catalog = catalog.filter(release => release.category !== "ocr-language");
       }
       if (!defaults.maintenance) showGettingStartedOnDone = true;
       settingsRevision = defaults.maintenance ? defaults.revision : undefined;
@@ -599,11 +594,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       if (message.action === "close") {
         panel.dispose(); // Done closes only the setup tab, not the EditorLM sidebar.
         await revealEditorLmSidebar();
-        if (showGettingStartedOnDone) {
-          await vscode.commands.executeCommand("editorlm.gettingStarted");
-          if (lastObservedState === "completed" && cloudDocumentsRoot(process.platform, true, homedir()))
-            await vscode.commands.executeCommand("editorlm.setupAgentsReady");
-        }
+        if (showGettingStartedOnDone) await vscode.commands.executeCommand("editorlm.gettingStarted");
         return;
       }
       if (message.action === "ready") {

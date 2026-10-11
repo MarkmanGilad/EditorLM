@@ -148,5 +148,15 @@
     "file": "src/integrations/claudePortableLauncher.ts",
     "line": "const mcp = [config.node, join(dirname(config.loader), \"server.js\"), \"--bridge-registry\", config.registry, \"--agent-host\", \"claude-code\", \"--project-root\", config.project].map(quote).join(\" \");",
     "reason": "Claude-only portable launcher fixes the host identity passed to its own MCP adapter."
+  },
+  {
+    "file": "src/extension.ts",
+    "line": "const host = command === \"guide-codex\" ? \"codex\" : command === \"guide-claude\" ? \"claude-code\"",
+    "reason": "Preserve the verified old-production guide dispatch; the shared helper remains in new-environment development."
+  },
+  {
+    "file": "src/extension.ts",
+    "line": ": command === \"guide-copilot\" ? \"github-copilot\" : undefined;",
+    "reason": "Preserve the verified old-production guide dispatch; the shared helper remains in new-environment development."
   }
 ]

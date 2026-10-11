@@ -117,6 +117,11 @@ test("approved production cores and references have one canonical file and no au
       assert.equal(body.split(change.before).length - 1, 1, relative);
       body = body.replace(change.before, change.after);
     }
+    // Catalog 185 already deployed the approved on-demand review wording.
+    for (const change of JSON.parse(await readFile("test/fixtures/ocrReviewImageGuidance.json", "utf8"))) if (change.file === relative) {
+      assert.equal(body.split(change.before).length - 1, 1, relative);
+      body = body.replace(change.before, change.after);
+    }
     return body;
   };
   assert.equal((await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8")).replace(/\r\n/g, "\n"), await expectedBody("workflow/WORKFLOW.md"));
@@ -165,9 +170,12 @@ test("Workflow 15 preserves the approved routing and every skill's cumulative wo
   const baselines: Record<string, number> = { embedding: 465, "source-processing": 688, draft: 727, plan: 279,
     "medical-committee-argument": 317, "medical-evidence-classification": 1001, corpus: 506,
     "document-review": 372, "evidence-assessment": 336, finalize: 389 };
+  const reviewChanges = JSON.parse(await readFile("test/fixtures/ocrReviewImageGuidance.json", "utf8")) as Array<{file: string; before: string; after: string}>;
   for (const [skill, baseline] of Object.entries(baselines)) {
+    const approvedDelta = reviewChanges.filter(change => change.file === `skills/${skill}/SKILL.md`)
+      .reduce((sum, change) => sum + (change.after.match(/\S+/g) ?? []).length - (change.before.match(/\S+/g) ?? []).length, 0);
     const body = await read(`skills/${skill}/SKILL.md`);
-    assert.ok((body.match(/\S+/g) ?? []).length <= baseline + 25, skill);
+    assert.ok((body.match(/\S+/g) ?? []).length <= baseline + 25 + approvedDelta, skill);
     assert.doesNotMatch(body, /Workflow's ordered choices|Workflow's evidence-use rule|workflow's shared scope rule|Workflow's Writing readiness rule/);
   }
 });

@@ -1,3 +1,4 @@
+import { advanceAzureOcr, ocrRequestDirectory } from "../sources/azureOcrWork.js";
 import { assertProjectMigrationReady, assertSourceMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { isSystemSource } from "../sources/regulationsDescription.js";
 import { writeLocalError, localErrorLogNotice } from "../shared/localErrorLog.js";
@@ -452,10 +453,13 @@ export class ManagedToolService {
         }
         const items = []; let bytes = 0;
         for (const row of selected.slice(offset, offset + Number(limit))) {
-          const size = Buffer.byteLength(JSON.stringify(row));
+          const evidence = ocrState?.queue.items.find((item: any) => item.page === row.page);
+          const item = { ...row, itemType: itemType === "visual" ? "visual" : "page",
+            ...(evidence ? { viewRequest: evidence.viewRequest, lowConfidenceRegions: evidence.lowConfidenceRegions } : {}),
+            status: queueStatus(row) };
+          const size = Buffer.byteLength(JSON.stringify(item));
           if (items.length && bytes + size > 250000) break;
-          items.push({ ...row, itemType: itemType === "visual" ? "visual" : "page",
-            status: queueStatus(row) }); bytes += size;
+          items.push(item); bytes += size;
         }
         const next = offset + items.length;
         const vectorProposals = rows.filter(row => !row.appearance.required && row.appearance.suggestion
@@ -873,12 +877,19 @@ export class ManagedToolService {
     if (script === "ocr-source.py") args.push("--languages", request.languages.join("+"));
     if (request.mode === "agent_vision") args.push("--agent-vision");
     if (request.mode === "agent_vision_pages") args.push("--agent-vision-pages", request.pages!);
-    await new Promise<void>((resolve, reject) => {
+    if (script === "ocr-source.py") {
+      const descriptor = path.join(ocrRequestDirectory(this.projectRoot, request), "request.json");
+      if (await fs.stat(descriptor).then(() => true, error => { if (error.code === "ENOENT") return false; throw error; })) {
+        await advanceAzureOcr(this.projectRoot, request, signal);
+      }
+    }
+    try {
+      await new Promise<void>((resolve, reject) => {
       const child = spawn(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
         cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000, killSignal: "SIGKILL", signal,
         env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion,
-          EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1",
+          EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1", EDITORLM_OCR_REQUEST_ID: request.id,
           EDITORLM_PROCESS_DEADLINE: String((Date.now() + (script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000)) / 1000) },
       });
       let stderrTail = "";
@@ -894,6 +905,13 @@ export class ManagedToolService {
         }
       });
     });
+    } catch (error) {
+      if (script !== "ocr-source.py" || !(error instanceof ManagedToolError) || error.code !== "azure_ocr_pending") throw error;
+      await advanceAzureOcr(this.projectRoot, request, signal);
+      // A single successful step may have completed the batches immediately.
+      // Re-enter through the same fencing/descriptor checks before publication.
+      return this.runQueuedSource(source, request, operation, signal);
+    }
     if (!signal.aborted) await this.continuePdfInventory(source, operation, signal);
   }
 
@@ -1040,6 +1058,10 @@ export class ManagedToolService {
 }
 
 export function sourceProcessingDiagnostic(stderr: string): { code: string; message: string } | undefined {
+  if (/azure_ocr_image_dimensions_unsupported/.test(stderr)) return { code: "azure_ocr_image_dimensions_unsupported", message: "Azure OCR requires image dimensions from 50 to 10000 pixels on each axis. The original is preserved; no provider request was sent." };
+  if (/azure_ocr_page_too_large/.test(stderr)) return { code: "azure_ocr_page_too_large", message: "One OCR page exceeds the configured upload limit. The original is preserved; request a supported size or a product limit adjustment before retrying." };
+  if (/azure_ocr_language_unsupported/.test(stderr)) return { code: "azure_ocr_language_unsupported", message: "This explicit OCR language hint is not mapped. Use languages: ['auto'] for automatic recognition of Azure supported languages; no local language package is needed." };
+  if (/^EDITORLM_DIAGNOSTIC azure_ocr_pending$/m.test(stderr)) return { code: "azure_ocr_pending", message: "Azure OCR is waiting for the service." };
   if (/^EDITORLM_DIAGNOSTIC ocr_review_incomplete$/m.test(stderr)) return { code: "ocr_review_incomplete", message: "OCR review is incomplete. Read the pending page queue and submit the missing decisions before completion." };
   if (/^EDITORLM_DIAGNOSTIC source_review_route_conflict$/m.test(stderr)) {
     return { code: "source_review_route_conflict", message: "The requested review route would replace protected text or decisions. Existing results are preserved. Check processing status and the existing review queue; do not repeat the preparation request. To correct OCR text on a page, submit it with editorlm_submit_source_page_review; do not change its route." };

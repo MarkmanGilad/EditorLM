@@ -30,11 +30,21 @@
     "editorlm.email-reader",
     "editorlm.copilot-rtl",
     "pdconsec.vscode-print",
-    "ms-vscode.live-server",
-    "editorlm.rtf-markdown-editor"
+    "editorlm.rtf-markdown-editor",
+    "ms-vscode.live-server"
   ],
   "contributes": {
     "customEditors": [
+      {
+        "viewType": "editorlm.pdfView",
+        "displayName": "EditorLM PDF Viewer",
+        "selector": [
+          {
+            "filenamePattern": "*.pdf"
+          }
+        ],
+        "priority": "default"
+      },
       {
         "viewType": "editorlm.htmlPreview",
         "displayName": "HTML Preview",
@@ -53,16 +63,6 @@
           }
         ],
         "priority": "default"
-      },
-      {
-        "viewType": "editorlm.pdfView",
-        "displayName": "EditorLM PDF Viewer",
-        "selector": [
-          {
-            "filenamePattern": "*.pdf"
-          }
-        ],
-        "priority": "default"
       }
     ],
     "commands": [
@@ -70,11 +70,6 @@
         "command": "editorlm.editInOffice",
         "title": "EditorLM: Edit in Office",
         "enablement": "editorlm.officeEnabled && isWorkspaceTrusted"
-      },
-      {
-        "command": "editorlm.showAgents",
-        "title": "EditorLM: Agents",
-        "icon": "$(comment-discussion)"
       },
       {
         "command": "editorlm.manageCapabilities",

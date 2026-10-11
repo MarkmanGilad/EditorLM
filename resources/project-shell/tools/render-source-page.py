@@ -2,6 +2,7 @@
 """Read-only source viewing. Only the disposable render cache may be changed."""
 import argparse
 import image_rendering
+from ocr_review_evidence import valid_recipe, page_canvases
 import contextlib
 import hashlib
 import io
@@ -22,7 +23,7 @@ from runtime_guard import verify_managed_runtime
 from visual_source_contract import valid_visual_map, valid_docx_mapping
 from source_state import validate_source_registry, source_content_binding
 
-VERSION = 6
+VERSION = 7
 CACHE_BYTES = 256_000_000
 IMAGE_BYTES = 4_000_000
 TOTAL_BYTES = 7_000_000
@@ -105,6 +106,7 @@ class Source:
         mode = request.get('mode', 'auto')
         self.origin = 'current_source'
         self.rotation = 0
+        self.review_recipe = None
         self.image_path = None
         self.asset = None
         self.pptx = self.original is not None and self.original.suffix.lower() == '.pptx'
@@ -150,7 +152,27 @@ class Source:
                 if len(rows) > 1:
                     fail('invalid_ocr_state', 'Duplicate OCR page identity.')
                 entry = rows[0] if rows else {}
-                if entry.get('imagePath'):
+                if entry.get('reviewImage') is not None:
+                    recipe = entry['reviewImage']
+                    binding = source_content_binding(record)
+                    if (entry.get('imagePath') or entry.get('mode') != 'ocr'
+                            or not valid_recipe(recipe, binding, page, entry.get('rotationApplied'))
+                            or manifest.get('sourceFingerprint') != binding['sourceSha256']):
+                        fail('invalid_ocr_state', 'Invalid deferred OCR review evidence.')
+                    if self.current is None or self.current != binding['sourceSha256']:
+                        fail('source_version_mismatch', 'Deferred review requires the unchanged registered source.')
+                    # Compare geometry without rasterizing, including intrinsic PDF rotation.
+                    if self.original.suffix.lower() == '.pdf':
+                        actual = page_canvases(self.original, [page])[page]
+                        if actual != recipe['canvas']:
+                            fail('invalid_ocr_state', 'Deferred review canvas does not match its source.')
+                    elif recipe['canvas']['basis'] != 'image-exif-frame':
+                        fail('invalid_ocr_state', 'Invalid image review canvas.')
+                    self.review_recipe = recipe
+                    self.origin = 'ocr_source_page'
+                    self.rotation = recipe['rotationApplied']
+                    self.sha = binding['sourceSha256']
+                elif entry.get('imagePath'):
                     try:
                         self.image_path = managed_path(root, entry['imagePath'])
                         self.track(self.image_path)
@@ -161,7 +183,7 @@ class Source:
                     if self.rotation not in (0, 90, 180, 270):
                         fail('invalid_ocr_state', 'Invalid OCR rotation.')
                     self.sha = manifest.get('sourceFingerprint')
-            if mode == 'review' and not self.image_path:
+            if mode == 'review' and not self.image_path and not self.review_recipe:
                 fail('rendered_page_not_found', 'No OCR snapshot exists for this page. Do not substitute the current source.')
         if self.origin == 'current_source':
             if self.current is None:
@@ -174,7 +196,7 @@ class Source:
         if self.original and self.current:
             self.tracked.append((self.original, self.current))
         self.path = self.image_path or self.original
-        self.pdf = self.origin == 'current_source' and self.path.suffix.lower() == '.pdf'
+        self.pdf = self.origin in ('current_source', 'ocr_source_page') and self.path.suffix.lower() == '.pdf'
         if not self.pdf and not self.pptx and not self.docx and not self.xlsx and self.path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp'):
             fail('unsupported_render_format', 'Viewing supports PDF and registered OCR image formats only.')
 
@@ -314,6 +336,8 @@ class Source:
                     representedMatchesRegistered=match(self.sha, self.registered),
                     currentMatchesRegistered=match(self.current, self.registered),
                     currentSourceError=self.current_error)
+        if self.review_recipe:
+            result.update(reviewImage=self.review_recipe, sourceBinding=self.review_recipe['sourceBinding'])
         if self.retained_review:
             return {**result, **self.retained_review}
         if self.asset:

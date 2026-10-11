@@ -106,7 +106,12 @@ def render_region(source, page_number, crop, rotation, edge, pixel_limit=20_000_
                     break
             if image is None:
                 fail('invalid_page', 'Frame is outside this image.')
-        oriented = image.rotate(-(rotation-source.rotation), expand=True)
+        recipe = getattr(source, 'review_recipe', None)
+        if recipe and (image.width != recipe['canvas']['width'] or image.height != recipe['canvas']['height']):
+            image.close()
+            fail('invalid_ocr_state', 'Deferred frame canvas does not match its source.')
+        # Stored snapshots already contain the base rotation; deferred frames do not.
+        oriented = image.rotate(-(rotation-(source.rotation if source.image_path else 0)), expand=True)
         image.close()
         image = oriented
         base_w, base_h = full_w, full_h = image.size

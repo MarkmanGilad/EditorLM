@@ -21,7 +21,7 @@ test("account page is localized, dispatches only explicit choices and keeps Clos
   for (const locale of ["en", "he"]) {
     const html = accountPageHtml(locale);
     assert.ok(html.includes(`lang="${locale}" dir="${locale === "he" ? "rtl" : "ltr"}"`));
-    for (const label of locale === "he" ? ["החשבון שלי", "רענן יתרה", "יציאה והחלפת משתמש", "סגור"] : ["My Account", "Refresh balance", "Sign out and switch account", "Close"]) assert.ok(html.includes(label));
+    for (const label of locale === "he" ? ["החשבון שלי", "רענן יתרה", "התנתק או החלף חשבון", "סגור"] : ["My Account", "Refresh balance", "Sign out or change account", "Close"]) assert.ok(html.includes(label));
     assert.doesNotMatch(html, /https?:\/\//);
     assert.match(html, /default-src 'none'/);
     const buttons = ["my-account", "refresh-account", "sign-out"].map(action => ({ dataset: { action }, disabled: false, onclick: () => {} }));

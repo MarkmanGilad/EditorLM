@@ -71,7 +71,7 @@ reasons=['empty-output','character-noise','low-confidence-rate','low-confidence-
 for number in range(1,112):
  raw=ocr/(str(number)+'.txt');raw.write_text('Readable evidence on physical page '+str(number),encoding='utf-8')
  pages.append({'page':number,'mode':'ocr','ocrReviewReasons':[reasons[number-1]] if number<=5 else [],'rawTextPath':raw.relative_to(root).as_posix()})
- if number<=5: queue.append({'id':f'page-{number:04d}','page':number,'reasons':[reasons[number-1]],'imagePath':'fixture-only.png','rawTextPath':raw.relative_to(root).as_posix()})
+ if number<=5: queue.append({'id':f'page-{number:04d}','page':number,'reasons':[reasons[number-1]],'imagePath':'fixture-only.png','viewRequest':dict(source=source,page=number,mode='review',source_sha256=m.file_fingerprint(original),rotation=0),'rawTextPath':raw.relative_to(root).as_posix()})
 manifest={'sourcePath':source,'sourceFingerprint':m.file_fingerprint(original),'pages':pages,'engineVersion':'fixture','runtimeSignature':'fixture','languages':'eng'}
 (ocr/'manifest.json').write_text(json.dumps(manifest))
 (ocr/'review-queue.json').write_text(json.dumps({'sourcePath':source,'items':queue}))

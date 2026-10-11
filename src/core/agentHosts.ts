@@ -96,11 +96,3 @@ export function hostAvailableOnPlatform(host: AgentHost, platform: string = proc
 export function initialProviderIds(_platform: string = process.platform): string[] {
   return [];
 }
-
-/** Existing guide action identifiers route only to registered native host panels. */
-export function guideAgentHost(action: unknown): AgentHost | undefined {
-  if (action === "guide-codex") return "codex";
-  if (action === "guide-claude") return "claude-code";
-  if (action === "guide-copilot") return "github-copilot";
-  return undefined;
-}

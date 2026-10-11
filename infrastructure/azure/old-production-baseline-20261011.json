@@ -1,0 +1,1171 @@
+{
+  "schemaVersion": 1,
+  "verifiedAt": "2026-10-11",
+  "scope": "Owner old-Azure extension code only; not fleet-wide or a deployment instruction",
+  "serviceSourceCommit": "34be212ecfce6abf2e3748a95d54f51255de0f16",
+  "skillCatalogRevision": "185",
+  "ocrSourceCommit": "9c9afe0f8bb0bbd9cb4bccaa2d35db5a4c71029f",
+  "normalization": "LF line endings; extension entrypoint separately checks three historical require declarations and ignores their insertion location plus two known patch comments/blank lines",
+  "files": [
+    {
+      "path": "out/src/extension.js",
+      "deployedSha256": "4f04c4577c77ce10241b924682e2539e43d75907ccec3b40d33e7a41534e6deb",
+      "canonicalSha256": "ee71d1dc39b823107dac10f9d8788b993c02c35d7457544527bc5d3ebe1ed7e9"
+    },
+    {
+      "path": "out/src/capabilities/contracts.js",
+      "deployedSha256": "89536d3c99df4b9f094012f950d668fc594140719adb6ada8e17345bcdc1e7b4",
+      "canonicalSha256": "89536d3c99df4b9f094012f950d668fc594140719adb6ada8e17345bcdc1e7b4"
+    },
+    {
+      "path": "out/src/capabilities/download.js",
+      "deployedSha256": "7d1e099fa9dbbee8537473fc0327655cc6cdfa14c4cb63a93504b421457420d6",
+      "canonicalSha256": "7d1e099fa9dbbee8537473fc0327655cc6cdfa14c4cb63a93504b421457420d6"
+    },
+    {
+      "path": "out/src/capabilities/managedSourceIdentities.js",
+      "deployedSha256": "eba03b56dd911e38d08d6881187362ed091574e7e76bec5ad2c0715f05e7bb23",
+      "canonicalSha256": "eba03b56dd911e38d08d6881187362ed091574e7e76bec5ad2c0715f05e7bb23"
+    },
+    {
+      "path": "out/src/capabilities/manager.js",
+      "deployedSha256": "be7df3c1d58441ec9844f618b72f3e6b04a6e1e53d044a597634a70e3232d044",
+      "canonicalSha256": "be7df3c1d58441ec9844f618b72f3e6b04a6e1e53d044a597634a70e3232d044"
+    },
+    {
+      "path": "out/src/capabilities/medicalSource.js",
+      "deployedSha256": "037632a9048dc756a04d73d14311ca28c771aaf9b103294f27689b11a8dc7d12",
+      "canonicalSha256": "037632a9048dc756a04d73d14311ca28c771aaf9b103294f27689b11a8dc7d12"
+    },
+    {
+      "path": "out/src/capabilities/ownedAssets.js",
+      "deployedSha256": "bce22a2144ccd37237943188d555467e9562fd49a5093d4622135c9b976a947b",
+      "canonicalSha256": "bce22a2144ccd37237943188d555467e9562fd49a5093d4622135c9b976a947b"
+    },
+    {
+      "path": "out/src/capabilities/partialSetup.js",
+      "deployedSha256": "65a535b10869a4c33405a42305ce2fcb6c94c30b3db6d40c5e3f63a1f59c247c",
+      "canonicalSha256": "65a535b10869a4c33405a42305ce2fcb6c94c30b3db6d40c5e3f63a1f59c247c"
+    },
+    {
+      "path": "out/src/capabilities/projectState.js",
+      "deployedSha256": "2e1b0480a7f291a8fa62054d84093b52f05f220fc2a6d2f7338052990f2f4714",
+      "canonicalSha256": "2e1b0480a7f291a8fa62054d84093b52f05f220fc2a6d2f7338052990f2f4714"
+    },
+    {
+      "path": "out/src/capabilities/resolver.js",
+      "deployedSha256": "baa602b7f172b22db0f58c3b3ebbcc28ad3f2cffdddc6368540bcd5549b94c4d",
+      "canonicalSha256": "baa602b7f172b22db0f58c3b3ebbcc28ad3f2cffdddc6368540bcd5549b94c4d"
+    },
+    {
+      "path": "out/src/capabilities/service.js",
+      "deployedSha256": "b6b0ed2424ffe5abf30b289a82cd1fd4eca13c0584fdc998a95447b7586f0b38",
+      "canonicalSha256": "b6b0ed2424ffe5abf30b289a82cd1fd4eca13c0584fdc998a95447b7586f0b38"
+    },
+    {
+      "path": "out/src/capabilities/setupDefaults.js",
+      "deployedSha256": "6d8593002a216480ad8fb9c78202c57a928380174830cd26034650e91a993028",
+      "canonicalSha256": "6d8593002a216480ad8fb9c78202c57a928380174830cd26034650e91a993028"
+    },
+    {
+      "path": "out/src/capabilities/setupDraft.js",
+      "deployedSha256": "784f93d9636332490be8abd257ea5dd92fd4f1413bb52ae420e1f64d790ad6ab",
+      "canonicalSha256": "784f93d9636332490be8abd257ea5dd92fd4f1413bb52ae420e1f64d790ad6ab"
+    },
+    {
+      "path": "out/src/capabilities/setupProgress.js",
+      "deployedSha256": "5bc12334d0abc0b2b8131eca81175e726e7706906ff4f2c0ec3465eaf67d4396",
+      "canonicalSha256": "5bc12334d0abc0b2b8131eca81175e726e7706906ff4f2c0ec3465eaf67d4396"
+    },
+    {
+      "path": "out/src/capabilities/signatures.js",
+      "deployedSha256": "c505e2a863e48e61a33e287eb35e693b6f88e9c5cad45ae62b78bdb6cb7ad128",
+      "canonicalSha256": "c505e2a863e48e61a33e287eb35e693b6f88e9c5cad45ae62b78bdb6cb7ad128"
+    },
+    {
+      "path": "out/src/capabilities/state.js",
+      "deployedSha256": "b5c130d6d793ab5256039b229ee0a8bca147d7ef9befe9a73eb1e6bf149d388e",
+      "canonicalSha256": "b5c130d6d793ab5256039b229ee0a8bca147d7ef9befe9a73eb1e6bf149d388e"
+    },
+    {
+      "path": "out/src/capabilities/trust.js",
+      "deployedSha256": "9d800bfd423f5f089fe368d30add2da00c955b7a525422b61e1d2abf823327ac",
+      "canonicalSha256": "9d800bfd423f5f089fe368d30add2da00c955b7a525422b61e1d2abf823327ac"
+    },
+    {
+      "path": "out/src/capabilities/userSetup.js",
+      "deployedSha256": "7ae171dd56855565270c1e450bdcd88348fdb788c9eb2795e10a9ae27238334b",
+      "canonicalSha256": "7ae171dd56855565270c1e450bdcd88348fdb788c9eb2795e10a9ae27238334b"
+    },
+    {
+      "path": "out/src/core/agentHosts.js",
+      "deployedSha256": "b129995d622e6149e131c7b07b514688518f519b042f8cf4257b659b9ecd441c",
+      "canonicalSha256": "b129995d622e6149e131c7b07b514688518f519b042f8cf4257b659b9ecd441c"
+    },
+    {
+      "path": "out/src/core/agentReadiness.js",
+      "deployedSha256": "139e3f13245a7c8d6ac8bd11a2951db4b2d2039c9a6ccb2dcb6a2cff99e6d7a5",
+      "canonicalSha256": "139e3f13245a7c8d6ac8bd11a2951db4b2d2039c9a6ccb2dcb6a2cff99e6d7a5"
+    },
+    {
+      "path": "out/src/core/allowanceWarnings.js",
+      "deployedSha256": "930b5b76805a900e45b930ba05edeaf6c432b16b533b973779ab69d9d84279fd",
+      "canonicalSha256": "930b5b76805a900e45b930ba05edeaf6c432b16b533b973779ab69d9d84279fd"
+    },
+    {
+      "path": "out/src/core/clientVersion.js",
+      "deployedSha256": "51e1b07da19e184d79c201404a9df031a0c201c096b5a9ac8f19356aca83b9a1",
+      "canonicalSha256": "51e1b07da19e184d79c201404a9df031a0c201c096b5a9ac8f19356aca83b9a1"
+    },
+    {
+      "path": "out/src/core/editorLmProfile.js",
+      "deployedSha256": "1dd48b293768f8df74049dca07a771dc67a9b6bc8f77b1516cbf37a39a9d513d",
+      "canonicalSha256": "1dd48b293768f8df74049dca07a771dc67a9b6bc8f77b1516cbf37a39a9d513d"
+    },
+    {
+      "path": "out/src/core/languages.js",
+      "deployedSha256": "90594cba92bac495b7a4460520a30470608d7f3fd079d7264a08cec439481343",
+      "canonicalSha256": "90594cba92bac495b7a4460520a30470608d7f3fd079d7264a08cec439481343"
+    },
+    {
+      "path": "out/src/core/projectLayout.js",
+      "deployedSha256": "49d0a58940b3d8076ee91737ff98a655e424064120ff882b4820d310aa523a60",
+      "canonicalSha256": "49d0a58940b3d8076ee91737ff98a655e424064120ff882b4820d310aa523a60"
+    },
+    {
+      "path": "out/src/core/projectSettings.js",
+      "deployedSha256": "bb314e402a8880eb64673544357e898924c74a10442dce51986c7cda998c7fc1",
+      "canonicalSha256": "bb314e402a8880eb64673544357e898924c74a10442dce51986c7cda998c7fc1"
+    },
+    {
+      "path": "out/src/core/projectWorkflow.js",
+      "deployedSha256": "828316ec377106ddee15397492028120d8763aba89e4b063fd0d1a7c7e1ba01b",
+      "canonicalSha256": "828316ec377106ddee15397492028120d8763aba89e4b063fd0d1a7c7e1ba01b"
+    },
+    {
+      "path": "out/src/core/usageConsent.js",
+      "deployedSha256": "99c1da90776c73e79747e9ecdea8e288e2e54ba427b159512e0fdf078237facb",
+      "canonicalSha256": "99c1da90776c73e79747e9ecdea8e288e2e54ba427b159512e0fdf078237facb"
+    },
+    {
+      "path": "out/src/core/workDocumentPaths.js",
+      "deployedSha256": "1582f5961ac333739dd50fd0a454db13832d52e19330449a7b83b15235822e7d",
+      "canonicalSha256": "1582f5961ac333739dd50fd0a454db13832d52e19330449a7b83b15235822e7d"
+    },
+    {
+      "path": "out/src/embedding/chunker.js",
+      "deployedSha256": "7adc0ac9cb4a7e44837e3da417f0b269695f7cb590f5b4dfb5044e1404c0261e",
+      "canonicalSha256": "7adc0ac9cb4a7e44837e3da417f0b269695f7cb590f5b4dfb5044e1404c0261e"
+    },
+    {
+      "path": "out/src/embedding/embeddingFailure.js",
+      "deployedSha256": "c73ff6e5bcee26a93862045e49b33c9bd1c54581fd972520eb6b7baf586bf90c",
+      "canonicalSha256": "c73ff6e5bcee26a93862045e49b33c9bd1c54581fd972520eb6b7baf586bf90c"
+    },
+    {
+      "path": "out/src/embedding/embeddingService.js",
+      "deployedSha256": "06869caf39470f65a2999a442398bd693328b8804073e1b1a0ecb938e0b4ac7d",
+      "canonicalSha256": "06869caf39470f65a2999a442398bd693328b8804073e1b1a0ecb938e0b4ac7d"
+    },
+    {
+      "path": "out/src/embedding/fingerprints.js",
+      "deployedSha256": "8a505f4045c6f72a52f5396de958dbfabab3c52ad60f5659cafd0ebd26fa9e83",
+      "canonicalSha256": "8a505f4045c6f72a52f5396de958dbfabab3c52ad60f5659cafd0ebd26fa9e83"
+    },
+    {
+      "path": "out/src/embedding/indexIdentity.js",
+      "deployedSha256": "996585ff8777d207378a77d45d5513c01ab699e027e3f244d8e397c17c549a21",
+      "canonicalSha256": "996585ff8777d207378a77d45d5513c01ab699e027e3f244d8e397c17c549a21"
+    },
+    {
+      "path": "out/src/embedding/indexStore.js",
+      "deployedSha256": "af3777d9fcbe92048a3bb5732c000eb14076a4ee9e7f9c7c0eb01cf1bd181869",
+      "canonicalSha256": "496080f1a30f562ccc23e43fb2e19e7d3ab9ad6ddcd2be8974e9f8f322ab67fb"
+    },
+    {
+      "path": "out/src/embedding/models.js",
+      "deployedSha256": "214768b4ef0591f76c0963cdaf27b38fdc4afb003a6fe9ce954cdfb04cee0cff",
+      "canonicalSha256": "214768b4ef0591f76c0963cdaf27b38fdc4afb003a6fe9ce954cdfb04cee0cff"
+    },
+    {
+      "path": "out/src/embedding/projectCorpus.js",
+      "deployedSha256": "3b22c990c9286b37f6051429ed11387f807ccd2fb20afef6fe49e4700c79b9d5",
+      "canonicalSha256": "3b22c990c9286b37f6051429ed11387f807ccd2fb20afef6fe49e4700c79b9d5"
+    },
+    {
+      "path": "out/src/embedding/queryUsage.js",
+      "deployedSha256": "f5aa47b5bffc7280867efe2e737b7f7646567cfae9e488cb9e8f330c57da12a8",
+      "canonicalSha256": "f5aa47b5bffc7280867efe2e737b7f7646567cfae9e488cb9e8f330c57da12a8"
+    },
+    {
+      "path": "out/src/embedding/scopedChunks.js",
+      "deployedSha256": "0fd87e7576129e805bd8062bfc592703fbbf63c066b35991e6a11c232582f4ef",
+      "canonicalSha256": "0fd87e7576129e805bd8062bfc592703fbbf63c066b35991e6a11c232582f4ef"
+    },
+    {
+      "path": "out/src/embedding/semanticRanker.js",
+      "deployedSha256": "b5106393145667ceed5245a5d8aa1553bf1264c9dd6d85a85472140924a7b60c",
+      "canonicalSha256": "b5106393145667ceed5245a5d8aa1553bf1264c9dd6d85a85472140924a7b60c"
+    },
+    {
+      "path": "out/src/embedding/sourceEmbeddingMaintenance.js",
+      "deployedSha256": "428fc73676ae127bfbae240e0dd335846fa77e2e52616fd12aadb8dedae41526",
+      "canonicalSha256": "428fc73676ae127bfbae240e0dd335846fa77e2e52616fd12aadb8dedae41526"
+    },
+    {
+      "path": "out/src/gateway/accountIdentity.js",
+      "deployedSha256": "97385b93f6c82f59b1512fd573906dc13a15ea071921873238d0f64026d9c669",
+      "canonicalSha256": "97385b93f6c82f59b1512fd573906dc13a15ea071921873238d0f64026d9c669"
+    },
+    {
+      "path": "out/src/gateway/accountRefreshTransport.js",
+      "deployedSha256": "a9b98c9c936ee7439f555d58c851ef8e98fe9bfcbc0ccfb8d1b068ea5c524301",
+      "canonicalSha256": "a9b98c9c936ee7439f555d58c851ef8e98fe9bfcbc0ccfb8d1b068ea5c524301"
+    },
+    {
+      "path": "out/src/gateway/accountService.js",
+      "deployedSha256": "7f05fbae74a0348108d5584d2b601d951c9885af76ee15e204d60ce2e267bfb7",
+      "canonicalSha256": "7f05fbae74a0348108d5584d2b601d951c9885af76ee15e204d60ce2e267bfb7"
+    },
+    {
+      "path": "out/src/gateway/accountSnapshot.js",
+      "deployedSha256": "73cb314d85dc83c29f48eadf66861ef17fcaabd6c9cdd8333f8392de86b12232",
+      "canonicalSha256": "73cb314d85dc83c29f48eadf66861ef17fcaabd6c9cdd8333f8392de86b12232"
+    },
+    {
+      "path": "out/src/gateway/browserLinkState.js",
+      "deployedSha256": "04e79eb1004e15c57a5207ed7cb5f72586b479b257354ff97dbeda381a79c5c3",
+      "canonicalSha256": "04e79eb1004e15c57a5207ed7cb5f72586b479b257354ff97dbeda381a79c5c3"
+    },
+    {
+      "path": "out/src/gateway/capabilityGatewayClient.js",
+      "deployedSha256": "4d6d495196400dfa10c22b95d5270d002e9443668358c454cbe15fe9f0653903",
+      "canonicalSha256": "4d6d495196400dfa10c22b95d5270d002e9443668358c454cbe15fe9f0653903"
+    },
+    {
+      "path": "out/src/gateway/cloudAccountConnection.js",
+      "deployedSha256": "11cea6d0321e221047b4bff914057bd22f1d908e222c26df1c7edd6982bf8149",
+      "canonicalSha256": "11cea6d0321e221047b4bff914057bd22f1d908e222c26df1c7edd6982bf8149"
+    },
+    {
+      "path": "out/src/gateway/desktopCallback.js",
+      "deployedSha256": "64cf38d66962f570d506a4fd33346ca2f96a9678221a5a0490fb02a407383708",
+      "canonicalSha256": "64cf38d66962f570d506a4fd33346ca2f96a9678221a5a0490fb02a407383708"
+    },
+    {
+      "path": "out/src/gateway/embeddingContract.js",
+      "deployedSha256": "0d9e8f40e096d87d0a1637e2236a682424e5fd29f2a0407f80f4678accd424b4",
+      "canonicalSha256": "0d9e8f40e096d87d0a1637e2236a682424e5fd29f2a0407f80f4678accd424b4"
+    },
+    {
+      "path": "out/src/gateway/embeddingGatewayClient.js",
+      "deployedSha256": "e404c1db9bb87a684354d225c83be084565fd2c28ff6ace4878840e21322b751",
+      "canonicalSha256": "e404c1db9bb87a684354d225c83be084565fd2c28ff6ace4878840e21322b751"
+    },
+    {
+      "path": "out/src/gateway/embeddingInput.js",
+      "deployedSha256": "24a541b5e6a4111b28b48b806ae5f08e0ffa8ea3023e7dacc3538841b9bb14fd",
+      "canonicalSha256": "24a541b5e6a4111b28b48b806ae5f08e0ffa8ea3023e7dacc3538841b9bb14fd"
+    },
+    {
+      "path": "out/src/gateway/impairmentScheduleGatewayClient.js",
+      "deployedSha256": "e49fe66ff4f721811c4a0dbd247f82bcf9b1225a3fa38c83aa15028ccdcde7ee",
+      "canonicalSha256": "e49fe66ff4f721811c4a0dbd247f82bcf9b1225a3fa38c83aa15028ccdcde7ee"
+    },
+    {
+      "path": "out/src/gateway/managedContentCompatibility.js",
+      "deployedSha256": "04f720f0bcdef2dce5049ccb6c3cb3166b8f72e2ac9b136258c4645e51a0531d",
+      "canonicalSha256": "04f720f0bcdef2dce5049ccb6c3cb3166b8f72e2ac9b136258c4645e51a0531d"
+    },
+    {
+      "path": "out/src/gateway/managedReadDeadline.js",
+      "deployedSha256": "5b507b7e16bd53e43d28d891a618353132f05466e4e3bc8e3490632b70aa80ad",
+      "canonicalSha256": "5b507b7e16bd53e43d28d891a618353132f05466e4e3bc8e3490632b70aa80ad"
+    },
+    {
+      "path": "out/src/gateway/managedServiceTransport.js",
+      "deployedSha256": "11429d92e321bc5e47fe968cd6d8352a8a7c4a285335bc56f1e77da5f0d6062b",
+      "canonicalSha256": "11429d92e321bc5e47fe968cd6d8352a8a7c4a285335bc56f1e77da5f0d6062b"
+    },
+    {
+      "path": "out/src/gateway/ocrGatewayClient.js",
+      "deployedSha256": "501bc7acb2e913129e566f4e04b64d472b1f3c5a10266553e87086d32e241d6e",
+      "canonicalSha256": "501bc7acb2e913129e566f4e04b64d472b1f3c5a10266553e87086d32e241d6e"
+    },
+    {
+      "path": "out/src/gateway/officeClient.js",
+      "deployedSha256": "4133c94347a7c8326228b1593c922e3a2be020c0229d949e11c7cc82143523d9",
+      "canonicalSha256": "4133c94347a7c8326228b1593c922e3a2be020c0229d949e11c7cc82143523d9"
+    },
+    {
+      "path": "out/src/gateway/projectWorkflowGatewayClient.js",
+      "deployedSha256": "ba6f61d6cbcb2c0fd4d78a3616a5b65af9e9037fe4ea01c35a32a7377122b621",
+      "canonicalSha256": "ba6f61d6cbcb2c0fd4d78a3616a5b65af9e9037fe4ea01c35a32a7377122b621"
+    },
+    {
+      "path": "out/src/gateway/signInState.js",
+      "deployedSha256": "6bd38096c1aac893d207a7ce73f8a5f1e8c237746c1ea4e1f129f37c44dc4741",
+      "canonicalSha256": "6bd38096c1aac893d207a7ce73f8a5f1e8c237746c1ea4e1f129f37c44dc4741"
+    },
+    {
+      "path": "out/src/gateway/skillGatewayClient.js",
+      "deployedSha256": "c7b35927a1530505be2a1aef6a220807dd8bdb6d62231f9e558b7dd757a5a070",
+      "canonicalSha256": "c7b35927a1530505be2a1aef6a220807dd8bdb6d62231f9e558b7dd757a5a070"
+    },
+    {
+      "path": "out/src/gateway/transportPolicy.js",
+      "deployedSha256": "9e30274debca413793b5ed63ac4859c101c7ae4c96af3b32bc98634f0be71365",
+      "canonicalSha256": "9e30274debca413793b5ed63ac4859c101c7ae4c96af3b32bc98634f0be71365"
+    },
+    {
+      "path": "out/src/gateway/workspaceSignIn.js",
+      "deployedSha256": "54bb36b45804b3f9da3b10417f69eb80ca3fce75578124fd262b28f45300ffad",
+      "canonicalSha256": "54bb36b45804b3f9da3b10417f69eb80ca3fce75578124fd262b28f45300ffad"
+    },
+    {
+      "path": "out/src/impairmentSchedule/sourceExtractor.js",
+      "deployedSha256": "ddebd4f73bbe2514d116fde74c2459583809a38152efa6088900cddf9ba59cc8",
+      "canonicalSha256": "ddebd4f73bbe2514d116fde74c2459583809a38152efa6088900cddf9ba59cc8"
+    },
+    {
+      "path": "out/src/integrations/agentNavigation.js",
+      "deployedSha256": "c086c791a4bad8f4c31e265e95971abd94ccdb6de22726e5918a5dcdadfd694f",
+      "canonicalSha256": "c086c791a4bad8f4c31e265e95971abd94ccdb6de22726e5918a5dcdadfd694f"
+    },
+    {
+      "path": "out/src/integrations/agentPanels.js",
+      "deployedSha256": "6d0384a82bb71c66b34709d48a3dc17b5d086513bd959ebbab4c3a71481c5695",
+      "canonicalSha256": "6d0384a82bb71c66b34709d48a3dc17b5d086513bd959ebbab4c3a71481c5695"
+    },
+    {
+      "path": "out/src/integrations/bridgeEndpoint.js",
+      "deployedSha256": "a55e56d31aa9182aefb1db49400d1d9dd70f3aec80a3783a717ff724676c14af",
+      "canonicalSha256": "a55e56d31aa9182aefb1db49400d1d9dd70f3aec80a3783a717ff724676c14af"
+    },
+    {
+      "path": "out/src/integrations/bridgeSecurity.js",
+      "deployedSha256": "4478b89519a1e81eb958fc93212bc58223c4df115955351b16188a8c1957370f",
+      "canonicalSha256": "4478b89519a1e81eb958fc93212bc58223c4df115955351b16188a8c1957370f"
+    },
+    {
+      "path": "out/src/integrations/capabilityIntegration.js",
+      "deployedSha256": "996be336dcd886d4a7f105764693a7b2ed6936ec5e62f5b1a97456d58ee36284",
+      "canonicalSha256": "996be336dcd886d4a7f105764693a7b2ed6936ec5e62f5b1a97456d58ee36284"
+    },
+    {
+      "path": "out/src/integrations/claudeGuidanceRegistration.js",
+      "deployedSha256": "d2893e74ab46a46ed11f5a811a00c2db1a9fd9fa45de70915acff2c70c6a6ad2",
+      "canonicalSha256": "d2893e74ab46a46ed11f5a811a00c2db1a9fd9fa45de70915acff2c70c6a6ad2"
+    },
+    {
+      "path": "out/src/integrations/claudeMcpConfig.js",
+      "deployedSha256": "b1f1fb44fb8c63d656e2a78967932e0f62c31cfffe34e1aaf68b96e1d9295a69",
+      "canonicalSha256": "b1f1fb44fb8c63d656e2a78967932e0f62c31cfffe34e1aaf68b96e1d9295a69"
+    },
+    {
+      "path": "out/src/integrations/claudeMcpRegistration.js",
+      "deployedSha256": "69ceef289d42073d372718c7ef60819d22970e14f70f9ce143512a95eaf22c8f",
+      "canonicalSha256": "69ceef289d42073d372718c7ef60819d22970e14f70f9ce143512a95eaf22c8f"
+    },
+    {
+      "path": "out/src/integrations/claudePortableLauncher.js",
+      "deployedSha256": "c01baf8aab19493a6a82c8d27de486c4bc0b5378ff9a6e2e5323f367fd74cb8a",
+      "canonicalSha256": "c01baf8aab19493a6a82c8d27de486c4bc0b5378ff9a6e2e5323f367fd74cb8a"
+    },
+    {
+      "path": "out/src/integrations/claudeSetup.js",
+      "deployedSha256": "125fd8fc25eae13228b4141f4d6790afa24cfbe254bfb7baf30df8d41ff72cc3",
+      "canonicalSha256": "125fd8fc25eae13228b4141f4d6790afa24cfbe254bfb7baf30df8d41ff72cc3"
+    },
+    {
+      "path": "out/src/integrations/codexMcpConfig.js",
+      "deployedSha256": "a90c667a2ba53467ff0f453a760e7798e0d3dd37117668811d909fb12965e143",
+      "canonicalSha256": "a90c667a2ba53467ff0f453a760e7798e0d3dd37117668811d909fb12965e143"
+    },
+    {
+      "path": "out/src/integrations/codexMcpOwnership.js",
+      "deployedSha256": "1d7782e67f1fe1f46ec616e7beffe3e39a120f08b2b70c56400115c276bbf198",
+      "canonicalSha256": "1d7782e67f1fe1f46ec616e7beffe3e39a120f08b2b70c56400115c276bbf198"
+    },
+    {
+      "path": "out/src/integrations/codexMcpRegistration.js",
+      "deployedSha256": "12b38040823a7c0959e0a5c60c58d6c2650a40ca538e656cd8194b2750b3c42c",
+      "canonicalSha256": "12b38040823a7c0959e0a5c60c58d6c2650a40ca538e656cd8194b2750b3c42c"
+    },
+    {
+      "path": "out/src/integrations/codexQueuePatch.js",
+      "deployedSha256": "0a1ea788cec924feda6d02ef34fd0f91ca35a4c082cd81cc49a89ba2e9c8cdc0",
+      "canonicalSha256": "0a1ea788cec924feda6d02ef34fd0f91ca35a4c082cd81cc49a89ba2e9c8cdc0"
+    },
+    {
+      "path": "out/src/integrations/codexQueuePatchIntegration.js",
+      "deployedSha256": "935533ce3f0d497896d302e1439b87fd408115f320a57c1a81cd416fa1823449",
+      "canonicalSha256": "935533ce3f0d497896d302e1439b87fd408115f320a57c1a81cd416fa1823449"
+    },
+    {
+      "path": "out/src/integrations/codexSidebar.js",
+      "deployedSha256": "4c4b6bacae6a9394283ed09bc14d03181c3601bfc0a4eb870f567b410871940e",
+      "canonicalSha256": "4c4b6bacae6a9394283ed09bc14d03181c3601bfc0a4eb870f567b410871940e"
+    },
+    {
+      "path": "out/src/integrations/copilotImageCleanup.js",
+      "deployedSha256": "e91e3b648c2a5edfba2ae3aa85a545f7f3572af0dbac6359dc5aa5745689a8ad",
+      "canonicalSha256": "e91e3b648c2a5edfba2ae3aa85a545f7f3572af0dbac6359dc5aa5745689a8ad"
+    },
+    {
+      "path": "out/src/integrations/copilotImageSettings.js",
+      "deployedSha256": "5609866e1e4c635d73643c1ad60655bfc92cfef03f552d935d52e5d2b6b34275",
+      "canonicalSha256": "5609866e1e4c635d73643c1ad60655bfc92cfef03f552d935d52e5d2b6b34275"
+    },
+    {
+      "path": "out/src/integrations/copilotImageTransport.js",
+      "deployedSha256": "466dab0160293bf0cf3c8f68a5e44799611e4a9a70c9bbf7bf9a691cc680afd8",
+      "canonicalSha256": "466dab0160293bf0cf3c8f68a5e44799611e4a9a70c9bbf7bf9a691cc680afd8"
+    },
+    {
+      "path": "out/src/integrations/copilotMcpProvider.js",
+      "deployedSha256": "c1e93fef112bfae3b5568a74a42c16e2368453515f36877f4ab06b719fc26a29",
+      "canonicalSha256": "c1e93fef112bfae3b5568a74a42c16e2368453515f36877f4ab06b719fc26a29"
+    },
+    {
+      "path": "out/src/integrations/copilotSetup.js",
+      "deployedSha256": "55c76ad7792ae38b985b560164b1189fef334d3628eb6a9bac8c41705f385500",
+      "canonicalSha256": "55c76ad7792ae38b985b560164b1189fef334d3628eb6a9bac8c41705f385500"
+    },
+    {
+      "path": "out/src/integrations/editorLmBridge.js",
+      "deployedSha256": "b11fa943ea2c0762b6f3f83bbad7ec4e40e22e33f9bde40aafffdf793736f40c",
+      "canonicalSha256": "b11fa943ea2c0762b6f3f83bbad7ec4e40e22e33f9bde40aafffdf793736f40c"
+    },
+    {
+      "path": "out/src/integrations/extensionRegistration.js",
+      "deployedSha256": "4f13384e3372e3cb66b420e977774c95af3864be6b27c1c4370bb15f59b1b8c1",
+      "canonicalSha256": "4f13384e3372e3cb66b420e977774c95af3864be6b27c1c4370bb15f59b1b8c1"
+    },
+    {
+      "path": "out/src/integrations/htmlPreview.js",
+      "deployedSha256": "7dab4ee168210d34df4900c6b6b290f32407ba9cb5c36e1c2c6fdea63512b81e",
+      "canonicalSha256": "7dab4ee168210d34df4900c6b6b290f32407ba9cb5c36e1c2c6fdea63512b81e"
+    },
+    {
+      "path": "out/src/integrations/installerActivation.js",
+      "deployedSha256": "b50aec90547f71f408697c0075bf43da90cb2ab6bcb1675a26d9222735e284f8",
+      "canonicalSha256": "b50aec90547f71f408697c0075bf43da90cb2ab6bcb1675a26d9222735e284f8"
+    },
+    {
+      "path": "out/src/integrations/mcpRuntime.js",
+      "deployedSha256": "431724b7e5e72ed5f06580351ca9c43bd5424fd4b4c7ca8a1c940df5caff4f85",
+      "canonicalSha256": "431724b7e5e72ed5f06580351ca9c43bd5424fd4b4c7ca8a1c940df5caff4f85"
+    },
+    {
+      "path": "out/src/integrations/mcpSetupCheck.js",
+      "deployedSha256": "db084cdb2a50e807a1f62dcdd6c4070c143f70ac369d6f7859fd48195e7407b9",
+      "canonicalSha256": "db084cdb2a50e807a1f62dcdd6c4070c143f70ac369d6f7859fd48195e7407b9"
+    },
+    {
+      "path": "out/src/integrations/nodeRuntime.js",
+      "deployedSha256": "44954ed87c908f0792a3faf27dcedd0f819537f89afd76057e114c902cd3ae30",
+      "canonicalSha256": "44954ed87c908f0792a3faf27dcedd0f819537f89afd76057e114c902cd3ae30"
+    },
+    {
+      "path": "out/src/integrations/ocrReadiness.js",
+      "deployedSha256": "2e7a6b3a7fc7af8fbc1c2f5a5dc292077775f1ff5e363520747150c4f761cc34",
+      "canonicalSha256": "2e7a6b3a7fc7af8fbc1c2f5a5dc292077775f1ff5e363520747150c4f761cc34"
+    },
+    {
+      "path": "out/src/integrations/pdfBrowserPrint.js",
+      "deployedSha256": "85e3631e1452a9ce82763b9412be1b3465a60b17e11a4a973c46ce633f936cf6",
+      "canonicalSha256": "85e3631e1452a9ce82763b9412be1b3465a60b17e11a4a973c46ce633f936cf6"
+    },
+    {
+      "path": "out/src/integrations/pdfPageNavigation.js",
+      "deployedSha256": "98c84936fc52f975ea2c1608c972327fa13d44113489831e7006f0ad1337b9ce",
+      "canonicalSha256": "98c84936fc52f975ea2c1608c972327fa13d44113489831e7006f0ad1337b9ce"
+    },
+    {
+      "path": "out/src/integrations/pdfViewer.js",
+      "deployedSha256": "f44aac7d3efc5065a95e83da76bc029d86986caf423f5fce08db042ee3250e4a",
+      "canonicalSha256": "f44aac7d3efc5065a95e83da76bc029d86986caf423f5fce08db042ee3250e4a"
+    },
+    {
+      "path": "out/src/integrations/projectAgentExtension.js",
+      "deployedSha256": "f251d10e3fd543ace05031df82bba96ea0a0fdb9f5a06a44816949d5aa2dd809",
+      "canonicalSha256": "f251d10e3fd543ace05031df82bba96ea0a0fdb9f5a06a44816949d5aa2dd809"
+    },
+    {
+      "path": "out/src/integrations/registrationInventory.js",
+      "deployedSha256": "77f75abb6a346b8f45f576b4fb651c1afe344bcfac8fc4b0509bc04b535714d9",
+      "canonicalSha256": "77f75abb6a346b8f45f576b4fb651c1afe344bcfac8fc4b0509bc04b535714d9"
+    },
+    {
+      "path": "out/src/integrations/setupFollower.js",
+      "deployedSha256": "6906b16cbc5f2ed59cf43125ab356769513aa923aafff302c43c411a8f9b4b46",
+      "canonicalSha256": "6906b16cbc5f2ed59cf43125ab356769513aa923aafff302c43c411a8f9b4b46"
+    },
+    {
+      "path": "out/src/integrations/setupResume.js",
+      "deployedSha256": "d38b3ad21d7bae9c7f6ca5d27f363597b863a65b12e81c92b410f13539bbd877",
+      "canonicalSha256": "d38b3ad21d7bae9c7f6ca5d27f363597b863a65b12e81c92b410f13539bbd877"
+    },
+    {
+      "path": "out/src/integrations/uninstall.js",
+      "deployedSha256": "752d6bb905e8d80b60c0c842db4a1448e2948ead3631a6b8a6ac5c540bb69d5b",
+      "canonicalSha256": "752d6bb905e8d80b60c0c842db4a1448e2948ead3631a6b8a6ac5c540bb69d5b"
+    },
+    {
+      "path": "out/src/mcp/argumentValidation.js",
+      "deployedSha256": "7d4e03b59f9e7c2dbc6a58d4f1e708ae278cd523d155cb65135cf27893cd544f",
+      "canonicalSha256": "7d4e03b59f9e7c2dbc6a58d4f1e708ae278cd523d155cb65135cf27893cd544f"
+    },
+    {
+      "path": "out/src/mcp/bridgeClient.js",
+      "deployedSha256": "c8d7e64ba79c137e680319f8fd74f1300124a99f07400b4f2c9624d930c07a91",
+      "canonicalSha256": "c8d7e64ba79c137e680319f8fd74f1300124a99f07400b4f2c9624d930c07a91"
+    },
+    {
+      "path": "out/src/mcp/claudeGuidance.js",
+      "deployedSha256": "16c1396bc551b4362bff62c7e629daecd05bc6deed20330139b982120a02b84c",
+      "canonicalSha256": "16c1396bc551b4362bff62c7e629daecd05bc6deed20330139b982120a02b84c"
+    },
+    {
+      "path": "out/src/mcp/server.js",
+      "deployedSha256": "c3c8258580c89c03358fb9f71b59b98a2703c2dd356c78905a318562b5115b77",
+      "canonicalSha256": "c3c8258580c89c03358fb9f71b59b98a2703c2dd356c78905a318562b5115b77"
+    },
+    {
+      "path": "out/src/project/agentConnectionNotice.js",
+      "deployedSha256": "ad582c9062fe9aaa6097d193afbd01232a789c027d5c6140ee45828479308d1a",
+      "canonicalSha256": "ad582c9062fe9aaa6097d193afbd01232a789c027d5c6140ee45828479308d1a"
+    },
+    {
+      "path": "out/src/project/cloudProjects.js",
+      "deployedSha256": "f723e57707c5c9aaf2dd94717db56b6f8f9e23e29d659e684f848e15b5b6d56f",
+      "canonicalSha256": "f723e57707c5c9aaf2dd94717db56b6f8f9e23e29d659e684f848e15b5b6d56f"
+    },
+    {
+      "path": "out/src/project/coreSkillDeclaration.js",
+      "deployedSha256": "47f58c84b7cbacde74f0434fab7eb4620b3a6565c987d6f2b7fc550c86f10b2b",
+      "canonicalSha256": "47f58c84b7cbacde74f0434fab7eb4620b3a6565c987d6f2b7fc550c86f10b2b"
+    },
+    {
+      "path": "out/src/project/projectAssets.js",
+      "deployedSha256": "11c881001ee75f5a5df8dc276bae9b1a9b7f9d1d15882eda809cd392b0673578",
+      "canonicalSha256": "11c881001ee75f5a5df8dc276bae9b1a9b7f9d1d15882eda809cd392b0673578"
+    },
+    {
+      "path": "out/src/project/projectFileVisibility.js",
+      "deployedSha256": "baefc30dbc3935787c84f0631eac76694e353be6904fb1e7db20846f41c97a52",
+      "canonicalSha256": "baefc30dbc3935787c84f0631eac76694e353be6904fb1e7db20846f41c97a52"
+    },
+    {
+      "path": "out/src/project/projectInitializer.js",
+      "deployedSha256": "a42b0a7764f4c25840c13ae08114b6de0cd50e908e39bcf4b1b015f57aedcca1",
+      "canonicalSha256": "a42b0a7764f4c25840c13ae08114b6de0cd50e908e39bcf4b1b015f57aedcca1"
+    },
+    {
+      "path": "out/src/project/projectMigrationAdapters.js",
+      "deployedSha256": "b850f01b05a83d93d86869c48a243482f715839f86dfbc5eb6a50435e59ce622",
+      "canonicalSha256": "b850f01b05a83d93d86869c48a243482f715839f86dfbc5eb6a50435e59ce622"
+    },
+    {
+      "path": "out/src/project/projectMigrationGate.js",
+      "deployedSha256": "01bdef7148ac6f7bee692b1a1c4ababdd142096ae7d45a9b27d3c70f41d82473",
+      "canonicalSha256": "01bdef7148ac6f7bee692b1a1c4ababdd142096ae7d45a9b27d3c70f41d82473"
+    },
+    {
+      "path": "out/src/project/projectMigrationIndex.js",
+      "deployedSha256": "8f498874b493d4e98c8f7b8740043686ccba17ae9c3bb903f71cf20294ba30ce",
+      "canonicalSha256": "8f498874b493d4e98c8f7b8740043686ccba17ae9c3bb903f71cf20294ba30ce"
+    },
+    {
+      "path": "out/src/project/projectMigrationInspection.js",
+      "deployedSha256": "ffd47af6edcb66fec9a830c0e3a27419c455305f1ab06d669456142921006a61",
+      "canonicalSha256": "ffd47af6edcb66fec9a830c0e3a27419c455305f1ab06d669456142921006a61"
+    },
+    {
+      "path": "out/src/project/projectMigrationPackages.js",
+      "deployedSha256": "0fa9cf81b7f173cfdfee9d57762b163ec94521ee25b1bbd77212798eedd2f614",
+      "canonicalSha256": "0fa9cf81b7f173cfdfee9d57762b163ec94521ee25b1bbd77212798eedd2f614"
+    },
+    {
+      "path": "out/src/project/projectMigrationRecovery.js",
+      "deployedSha256": "52f9f8f5ccfc8cadb8365dc2c4c6c9a6a92e746afc637f0038a3cf12fd8cd4b4",
+      "canonicalSha256": "52f9f8f5ccfc8cadb8365dc2c4c6c9a6a92e746afc637f0038a3cf12fd8cd4b4"
+    },
+    {
+      "path": "out/src/project/projectMigrationService.js",
+      "deployedSha256": "e0f469563d2b6d7ae52f938f727f34cfb6449d2f56e31eac253cf0c2022699ed",
+      "canonicalSha256": "e0f469563d2b6d7ae52f938f727f34cfb6449d2f56e31eac253cf0c2022699ed"
+    },
+    {
+      "path": "out/src/project/projectMigrationTransaction.js",
+      "deployedSha256": "021488c61c695f5ba93d16c66d89902ff539f3b6074bf198cd8a35588d8e7251",
+      "canonicalSha256": "021488c61c695f5ba93d16c66d89902ff539f3b6074bf198cd8a35588d8e7251"
+    },
+    {
+      "path": "out/src/project/projectStructureMigration.js",
+      "deployedSha256": "521bf43aaa1f0200b8724a25a8e89b93992f4ec698dc932e8e3eb4f069b2f519",
+      "canonicalSha256": "521bf43aaa1f0200b8724a25a8e89b93992f4ec698dc932e8e3eb4f069b2f519"
+    },
+    {
+      "path": "out/src/project/setupFolder.js",
+      "deployedSha256": "0cf0321098656ab7b6c5c98cd679ac41b33d96d657e0054cdd5461147f63116d",
+      "canonicalSha256": "0cf0321098656ab7b6c5c98cd679ac41b33d96d657e0054cdd5461147f63116d"
+    },
+    {
+      "path": "out/src/project/userSkills.js",
+      "deployedSha256": "b1af33eeef47a4d3f6a55e03e80aff3fdac14545404483ff1cf8809a1b5b116b",
+      "canonicalSha256": "b1af33eeef47a4d3f6a55e03e80aff3fdac14545404483ff1cf8809a1b5b116b"
+    },
+    {
+      "path": "out/src/shared/atomicReplace.js",
+      "deployedSha256": "fb124c85a2311fee0ecc913011acea9a193469cff62b1e81de3d518c7325501b",
+      "canonicalSha256": "fb124c85a2311fee0ecc913011acea9a193469cff62b1e81de3d518c7325501b"
+    },
+    {
+      "path": "out/src/shared/atomicWrite.js",
+      "deployedSha256": "2848229a3f2a0911e75234da9b72a30161e0692182235b3678755cd2a16de085",
+      "canonicalSha256": "2848229a3f2a0911e75234da9b72a30161e0692182235b3678755cd2a16de085"
+    },
+    {
+      "path": "out/src/shared/guidanceDelivery.js",
+      "deployedSha256": "626be3ef9276aeeacf3e29e44afbf8e57cb4c5099764154061ce6cd37a0194f8",
+      "canonicalSha256": "626be3ef9276aeeacf3e29e44afbf8e57cb4c5099764154061ce6cd37a0194f8"
+    },
+    {
+      "path": "out/src/shared/installationDiagnostics.js",
+      "deployedSha256": "4f2edca1c55d554e9a1a8900fb30f60e6177ff5688bf814a15d60cede3c6c627",
+      "canonicalSha256": "4f2edca1c55d554e9a1a8900fb30f60e6177ff5688bf814a15d60cede3c6c627"
+    },
+    {
+      "path": "out/src/shared/localErrorLog.js",
+      "deployedSha256": "beca1acc85dfa58936dbfddbd44aec220a466306c93f92748af1db4246d1cf76",
+      "canonicalSha256": "beca1acc85dfa58936dbfddbd44aec220a466306c93f92748af1db4246d1cf76"
+    },
+    {
+      "path": "out/src/shared/locationMap.js",
+      "deployedSha256": "8203899544ca4442a95addff9d97982bd05cec35069d6bb54ba42c05eff23d47",
+      "canonicalSha256": "8203899544ca4442a95addff9d97982bd05cec35069d6bb54ba42c05eff23d47"
+    },
+    {
+      "path": "out/src/shared/markdownImages.js",
+      "deployedSha256": "af9993fb518a8e81729ea1f97e86d9618ad0576af577a2942f44d5d00016057a",
+      "canonicalSha256": "af9993fb518a8e81729ea1f97e86d9618ad0576af577a2942f44d5d00016057a"
+    },
+    {
+      "path": "out/src/shared/markdownReferences.js",
+      "deployedSha256": "9b9d6b66eee7e8b3fba5547aae1e3c4b483a8aa176c8699033deb8dbd9664e4e",
+      "canonicalSha256": "9b9d6b66eee7e8b3fba5547aae1e3c4b483a8aa176c8699033deb8dbd9664e4e"
+    },
+    {
+      "path": "out/src/shared/ownedFileLock.js",
+      "deployedSha256": "c842fe8f0fe071d3e97c280b37763fbfe9e23a80a8d24471d5499cb9b1d300bf",
+      "canonicalSha256": "c842fe8f0fe071d3e97c280b37763fbfe9e23a80a8d24471d5499cb9b1d300bf"
+    },
+    {
+      "path": "out/src/shared/pdfReview.js",
+      "deployedSha256": "5608e1d6af1c914209517b6326306191480bff13ac644b39147831c5e58da558",
+      "canonicalSha256": "5608e1d6af1c914209517b6326306191480bff13ac644b39147831c5e58da558"
+    },
+    {
+      "path": "out/src/shared/projectPaths.js",
+      "deployedSha256": "185c65b05ba2c54834fde60e4b85b272ae4a7dda59b32838aebf4a6465ae721f",
+      "canonicalSha256": "185c65b05ba2c54834fde60e4b85b272ae4a7dda59b32838aebf4a6465ae721f"
+    },
+    {
+      "path": "out/src/shared/publicError.js",
+      "deployedSha256": "48e5ffc25b3fc8b16672b357c168198be66419880a25f58e0199b72fcdc6d53c",
+      "canonicalSha256": "48e5ffc25b3fc8b16672b357c168198be66419880a25f58e0199b72fcdc6d53c"
+    },
+    {
+      "path": "out/src/shared/responseBudget.js",
+      "deployedSha256": "631cc337cfa17aced04ce28ba536d912e5ef033cdc6e3aa67c662a9ab07be98f",
+      "canonicalSha256": "631cc337cfa17aced04ce28ba536d912e5ef033cdc6e3aa67c662a9ab07be98f"
+    },
+    {
+      "path": "out/src/shared/sourceCoverage.js",
+      "deployedSha256": "8641b3d6a76c31ebfd2334cb35c04c1b01a495183d89034a627df2ecda06d205",
+      "canonicalSha256": "8641b3d6a76c31ebfd2334cb35c04c1b01a495183d89034a627df2ecda06d205"
+    },
+    {
+      "path": "out/src/shared/sourceFormats.js",
+      "deployedSha256": "94eb23d29a66586290fc9c2dc173da3005dd8cf653de2af145af28291dc2ea16",
+      "canonicalSha256": "94eb23d29a66586290fc9c2dc173da3005dd8cf653de2af145af28291dc2ea16"
+    },
+    {
+      "path": "out/src/shared/sourceOperations.js",
+      "deployedSha256": "721bf065ca4c380ff2045d10532dd04df0b31582327af412aacc9aa8f83c4cb9",
+      "canonicalSha256": "721bf065ca4c380ff2045d10532dd04df0b31582327af412aacc9aa8f83c4cb9"
+    },
+    {
+      "path": "out/src/shared/sourceState.js",
+      "deployedSha256": "061ee655337624bb23e2cd267e27c56d7c221fe0d1a000d2ae36866fe4018cf0",
+      "canonicalSha256": "061ee655337624bb23e2cd267e27c56d7c221fe0d1a000d2ae36866fe4018cf0"
+    },
+    {
+      "path": "out/src/shared/textLines.js",
+      "deployedSha256": "0b0310d8f194bcb2a170c2e552439e65e9d8a733628c2d7f04e8105bc7cdf0d2",
+      "canonicalSha256": "0b0310d8f194bcb2a170c2e552439e65e9d8a733628c2d7f04e8105bc7cdf0d2"
+    },
+    {
+      "path": "out/src/shared/visualSourceContract.js",
+      "deployedSha256": "07f52d41f398b22ee5bd989ce8623f3ae5db710fbb00894c33e59d0c374fcf17",
+      "canonicalSha256": "07f52d41f398b22ee5bd989ce8623f3ae5db710fbb00894c33e59d0c374fcf17"
+    },
+    {
+      "path": "out/src/shared/workspaceIdentity.js",
+      "deployedSha256": "0a33aaa2d87e9f0f887961d48e8b59af17a1c78176858cb73b968a7d11a30b27",
+      "canonicalSha256": "0a33aaa2d87e9f0f887961d48e8b59af17a1c78176858cb73b968a7d11a30b27"
+    },
+    {
+      "path": "out/src/shared/writerEnvironment.js",
+      "deployedSha256": "231a3d9d965e8c884d6f50804e26f3956baddac3903cd72901aa9d691eb5a068",
+      "canonicalSha256": "231a3d9d965e8c884d6f50804e26f3956baddac3903cd72901aa9d691eb5a068"
+    },
+    {
+      "path": "out/src/shared/writerEnvironmentProbe.js",
+      "deployedSha256": "d1deb824c24ba633c03ce6e59a27c803bf52732ba872521ed5c39aef73924b5e",
+      "canonicalSha256": "d1deb824c24ba633c03ce6e59a27c803bf52732ba872521ed5c39aef73924b5e"
+    },
+    {
+      "path": "out/src/shared/xlsxInventory.js",
+      "deployedSha256": "8ebf50a97659377f35564dcc2bd48afb981d7e20726e7afd8a3fd8095dced57c",
+      "canonicalSha256": "8ebf50a97659377f35564dcc2bd48afb981d7e20726e7afd8a3fd8095dced57c"
+    },
+    {
+      "path": "out/src/sources/acquisition.js",
+      "deployedSha256": "b29e0b3e7513f975eff9bfa0dfbc7245991527fee6f7caea1df211aa6816f2f1",
+      "canonicalSha256": "b29e0b3e7513f975eff9bfa0dfbc7245991527fee6f7caea1df211aa6816f2f1"
+    },
+    {
+      "path": "out/src/sources/automaticSourceExtraction.js",
+      "deployedSha256": "bb8412b6a22a358ac76db1691d5046bceaaeb0718549f35f0f534515649fc0d1",
+      "canonicalSha256": "bb8412b6a22a358ac76db1691d5046bceaaeb0718549f35f0f534515649fc0d1"
+    },
+    {
+      "path": "out/src/sources/azureOcrWork.js",
+      "deployedSha256": "20edb8922572cea4f3b06f5692612684e24255770bec4f3ad7654305fedcdc44",
+      "canonicalSha256": "20edb8922572cea4f3b06f5692612684e24255770bec4f3ad7654305fedcdc44"
+    },
+    {
+      "path": "out/src/sources/basicProcessing.js",
+      "deployedSha256": "68569a8113874ee1c1e353b1c12dc2c5b5a35d0efd80a9ba55980e339f2b6d9b",
+      "canonicalSha256": "68569a8113874ee1c1e353b1c12dc2c5b5a35d0efd80a9ba55980e339f2b6d9b"
+    },
+    {
+      "path": "out/src/sources/canonicalTextReadiness.js",
+      "deployedSha256": "22792e84198488d2f45014d7cfd55683cf774c59e34097323c9daaf1d71ceee0",
+      "canonicalSha256": "22792e84198488d2f45014d7cfd55683cf774c59e34097323c9daaf1d71ceee0"
+    },
+    {
+      "path": "out/src/sources/linkedImageReview.js",
+      "deployedSha256": "b005117a73723f518b809c96ec0768135447947dafb055c366fcc183a2a61ded",
+      "canonicalSha256": "b005117a73723f518b809c96ec0768135447947dafb055c366fcc183a2a61ded"
+    },
+    {
+      "path": "out/src/sources/pdfEvidenceLink.js",
+      "deployedSha256": "a537170530cd15d9ee66fb0aac122f312695f1313fc99d7066f008916757e927",
+      "canonicalSha256": "a537170530cd15d9ee66fb0aac122f312695f1313fc99d7066f008916757e927"
+    },
+    {
+      "path": "out/src/sources/pdfReview.js",
+      "deployedSha256": "fd01efc6f331139a6a68352244c048910415f6bf8536ce47dd2791882f7ba5a3",
+      "canonicalSha256": "fd01efc6f331139a6a68352244c048910415f6bf8536ce47dd2791882f7ba5a3"
+    },
+    {
+      "path": "out/src/sources/referenceChecker.js",
+      "deployedSha256": "e3daf63a0919a467140ca8b618119c2733857623892bd853c1ca50d217ab8537",
+      "canonicalSha256": "e3daf63a0919a467140ca8b618119c2733857623892bd853c1ca50d217ab8537"
+    },
+    {
+      "path": "out/src/sources/regulationsDescription.js",
+      "deployedSha256": "2eef7f20fbf6f551b039e79a0b14845dded757d91fb0e6fa5d33a74002723307",
+      "canonicalSha256": "2eef7f20fbf6f551b039e79a0b14845dded757d91fb0e6fa5d33a74002723307"
+    },
+    {
+      "path": "out/src/sources/retainedVisualEvidence.js",
+      "deployedSha256": "dbb78f5fea42a76bfb176adc544184ec61669c626c2c98cb198502cf5b713f34",
+      "canonicalSha256": "dbb78f5fea42a76bfb176adc544184ec61669c626c2c98cb198502cf5b713f34"
+    },
+    {
+      "path": "out/src/sources/sourceCoverage.js",
+      "deployedSha256": "6fff38f66575b1764a0e8b0d314fc9634e042b7d530d27ea27cfe24e6343583a",
+      "canonicalSha256": "6fff38f66575b1764a0e8b0d314fc9634e042b7d530d27ea27cfe24e6343583a"
+    },
+    {
+      "path": "out/src/sources/sourceDiscovery.js",
+      "deployedSha256": "25b6d296a6fada8afcf4fbb44ed4f860e16307f29c3999d8dd3686317cb9c31d",
+      "canonicalSha256": "25b6d296a6fada8afcf4fbb44ed4f860e16307f29c3999d8dd3686317cb9c31d"
+    },
+    {
+      "path": "out/src/sources/sourceFileStability.js",
+      "deployedSha256": "f5bd04ce9177f23fe29169f4784b968ae4ae8f6f5e7f7d3274eb644233847b3b",
+      "canonicalSha256": "f5bd04ce9177f23fe29169f4784b968ae4ae8f6f5e7f7d3274eb644233847b3b"
+    },
+    {
+      "path": "out/src/sources/sourceIdentity.js",
+      "deployedSha256": "4b157bbd3aaceb6a565a13f432406a5f31a52e6df3555f7342fc8342ad274d54",
+      "canonicalSha256": "4b157bbd3aaceb6a565a13f432406a5f31a52e6df3555f7342fc8342ad274d54"
+    },
+    {
+      "path": "out/src/sources/sourceOperationRegistry.js",
+      "deployedSha256": "1c89b9f9b8b3acaba9948e96b7fa59ab8ae430c71ee79b7cd85dfb68f9232c35",
+      "canonicalSha256": "1c89b9f9b8b3acaba9948e96b7fa59ab8ae430c71ee79b7cd85dfb68f9232c35"
+    },
+    {
+      "path": "out/src/sources/sourceProcessingQueue.js",
+      "deployedSha256": "e8ce50a8ffce3ccff0b532f81dd628f0e0d3d43f2144de88d02489d08806b970",
+      "canonicalSha256": "e8ce50a8ffce3ccff0b532f81dd628f0e0d3d43f2144de88d02489d08806b970"
+    },
+    {
+      "path": "out/src/sources/sourceProcessingRequests.js",
+      "deployedSha256": "cfe2038e73abace8b4b5ae305a066456330a5bcf427949f0efe98aadafd1825d",
+      "canonicalSha256": "cfe2038e73abace8b4b5ae305a066456330a5bcf427949f0efe98aadafd1825d"
+    },
+    {
+      "path": "out/src/sources/sourceReadinessFeedback.js",
+      "deployedSha256": "b4c1dd1c5a15c76d45509845320bfcac6d450e86b652ccaa732031a064361cdc",
+      "canonicalSha256": "b4c1dd1c5a15c76d45509845320bfcac6d450e86b652ccaa732031a064361cdc"
+    },
+    {
+      "path": "out/src/sources/sourceReconciliation.js",
+      "deployedSha256": "b3b97c73d70f2487c064115feef452e508402bfaa44950bd8f502bf191e6fea7",
+      "canonicalSha256": "b3b97c73d70f2487c064115feef452e508402bfaa44950bd8f502bf191e6fea7"
+    },
+    {
+      "path": "out/src/sources/sourceRegistry.js",
+      "deployedSha256": "442a95f2f78460877414d7dc1644338c42437eab7f853863bf4bb13737bba47a",
+      "canonicalSha256": "442a95f2f78460877414d7dc1644338c42437eab7f853863bf4bb13737bba47a"
+    },
+    {
+      "path": "out/src/sources/sourceStatePublication.js",
+      "deployedSha256": "663549aa129e962eb3759512df3e5e72107aa363eeac53aae1c69cfb17250d57",
+      "canonicalSha256": "663549aa129e962eb3759512df3e5e72107aa363eeac53aae1c69cfb17250d57"
+    },
+    {
+      "path": "out/src/sources/sourceText.js",
+      "deployedSha256": "83f4788d3b387a8064f651991b8597c948bde604b8adfffc9736a09a12f6e244",
+      "canonicalSha256": "83f4788d3b387a8064f651991b8597c948bde604b8adfffc9736a09a12f6e244"
+    },
+    {
+      "path": "out/src/sources/visualReview.js",
+      "deployedSha256": "487b7e71731b2a5a9c210e959eb2dbbd8cd73b73a89dc4598bcb3ba751d0af96",
+      "canonicalSha256": "487b7e71731b2a5a9c210e959eb2dbbd8cd73b73a89dc4598bcb3ba751d0af96"
+    },
+    {
+      "path": "out/src/tools/evidenceSelection.js",
+      "deployedSha256": "6a4abdad03d3c149325e0e6697b3857840de6ca6b677fc9d28afbbf6211b9f88",
+      "canonicalSha256": "6a4abdad03d3c149325e0e6697b3857840de6ca6b677fc9d28afbbf6211b9f88"
+    },
+    {
+      "path": "out/src/tools/managedToolService.js",
+      "deployedSha256": "85324a8fc504b8f4ea4d07af46bb15fafe49a0bbc57e0489c2fd7b017544daaf",
+      "canonicalSha256": "85324a8fc504b8f4ea4d07af46bb15fafe49a0bbc57e0489c2fd7b017544daaf"
+    },
+    {
+      "path": "out/src/tools/renderedSourcePage.js",
+      "deployedSha256": "4374c0e854947ce2afcdda0d74c448c7e7087b4c1cc16392f4e5f5abf18fce4e",
+      "canonicalSha256": "4374c0e854947ce2afcdda0d74c448c7e7087b4c1cc16392f4e5f5abf18fce4e"
+    },
+    {
+      "path": "out/src/tools/sourceReviewRequest.js",
+      "deployedSha256": "4f16101ad520be62e53645cf0c384162f2567ca257f219e9e515a21d845c2b6c",
+      "canonicalSha256": "4f16101ad520be62e53645cf0c384162f2567ca257f219e9e515a21d845c2b6c"
+    },
+    {
+      "path": "out/src/ui/accountConnectionNotice.js",
+      "deployedSha256": "1fcf8dc0179013bf4bb197f8685028b4cd4326bad14add3192e45dbe1922941f",
+      "canonicalSha256": "1fcf8dc0179013bf4bb197f8685028b4cd4326bad14add3192e45dbe1922941f"
+    },
+    {
+      "path": "out/src/ui/accountPage.js",
+      "deployedSha256": "0aeb8f77380c692b66e5fa93dff31f81693897ae2d1eba2a78e176f34033db59",
+      "canonicalSha256": "ecccdcb6fe56a6c9678806723dd2d6888aab932d52d5037f2beee541e59909af"
+    },
+    {
+      "path": "out/src/ui/accountUsage.js",
+      "deployedSha256": "6d512b305d73a5cfac7df81aaef8f4ef875edf515d06eeb6c5dae5048e105402",
+      "canonicalSha256": "6d512b305d73a5cfac7df81aaef8f4ef875edf515d06eeb6c5dae5048e105402"
+    },
+    {
+      "path": "out/src/ui/capabilityMessages.js",
+      "deployedSha256": "68c2a7b1dbe50095e0fc084eb7fe79fce196550f160bc86c5c8caf41f0fc0517",
+      "canonicalSha256": "68c2a7b1dbe50095e0fc084eb7fe79fce196550f160bc86c5c8caf41f0fc0517"
+    },
+    {
+      "path": "out/src/ui/capabilitySetup.js",
+      "deployedSha256": "a11909e0b571d9a55f917fd99d42820a5c18bf6c1ba650e97b0e8bd2656929b8",
+      "canonicalSha256": "a11909e0b571d9a55f917fd99d42820a5c18bf6c1ba650e97b0e8bd2656929b8"
+    },
+    {
+      "path": "out/src/ui/cloudProjectManagement.js",
+      "deployedSha256": "dc3ee02c3d1e3717b1b73e1c02127cd63cfaaf98afc7b268450ffaaf4765d0d3",
+      "canonicalSha256": "dc3ee02c3d1e3717b1b73e1c02127cd63cfaaf98afc7b268450ffaaf4765d0d3"
+    },
+    {
+      "path": "out/src/ui/cloudProjectTree.js",
+      "deployedSha256": "29ba94714a1e5b8dd86ed4bcdba46f563729c680abb6992ff7aca2801f828e16",
+      "canonicalSha256": "29ba94714a1e5b8dd86ed4bcdba46f563729c680abb6992ff7aca2801f828e16"
+    },
+    {
+      "path": "out/src/ui/copilotDefault.js",
+      "deployedSha256": "6f5b4596f1065d59d69e2434a1df30af5dd73cefab1d7451ab0f2a749c34b74a",
+      "canonicalSha256": "6f5b4596f1065d59d69e2434a1df30af5dd73cefab1d7451ab0f2a749c34b74a"
+    },
+    {
+      "path": "out/src/ui/editorGuide.js",
+      "deployedSha256": "2c106d9be641426f3fe43866db56b9d423c3bf72cfc3ae108c1008465e6d061e",
+      "canonicalSha256": "9c509fa21726f173ffedbdda5ce4f22415e41d45b5e3bf281831b9fef9b34bde"
+    },
+    {
+      "path": "out/src/ui/gettingStarted.js",
+      "deployedSha256": "548ec0f6f6ea90ad8005bdcd41d292411ba9153390661041884552dfe7eb3ff7",
+      "canonicalSha256": "5da8faea8173896255521a5fcc96993a8aed83ffc41832ad7170afa47365230b"
+    },
+    {
+      "path": "out/src/ui/installerTrust.js",
+      "deployedSha256": "cef6fb516b9024d688db489f19f25e215e11cc28898e4a9f4034270c8d5cc544",
+      "canonicalSha256": "9c5dce2c560e78234992294752644f63503522546f42d23ddf88b79e1e9f8c75"
+    },
+    {
+      "path": "out/src/ui/interfaceLocale.js",
+      "deployedSha256": "9c3649fd9a7afd7ed4ae1e512987f455846de69af414ceb4c2b3b2dcce12803e",
+      "canonicalSha256": "9c3649fd9a7afd7ed4ae1e512987f455846de69af414ceb4c2b3b2dcce12803e"
+    },
+    {
+      "path": "out/src/ui/microsoftWelcome.js",
+      "deployedSha256": "c8bc22131113ee86e741cc7531bd40bd860fb1030c9df0fc915e320450bc77b4",
+      "canonicalSha256": "c8bc22131113ee86e741cc7531bd40bd860fb1030c9df0fc915e320450bc77b4"
+    },
+    {
+      "path": "out/src/ui/officeCommands.js",
+      "deployedSha256": "f571bd4fa0e5162c71f619c817b129b3a80ae5a1ee6a8d7e08e28f3684786c76",
+      "canonicalSha256": "f571bd4fa0e5162c71f619c817b129b3a80ae5a1ee6a8d7e08e28f3684786c76"
+    },
+    {
+      "path": "out/src/ui/panel.js",
+      "deployedSha256": "d835ac70027ea9ecf19d2516e7111d52194269eaae0360c4426d0090cd74c862",
+      "canonicalSha256": "029c65cdfa6ca4ec7f6e20bc8366b56a27f6af839914736122fd96deca8b4d60"
+    },
+    {
+      "path": "out/src/ui/signInForm.js",
+      "deployedSha256": "4dd5b987e8688d94377b43d38ae2139433c691c72b5a6ad1ef263739753ef28d",
+      "canonicalSha256": "fd1c51c1b03763dc6fe6264d87b530ce67e8ee9f722cd30fda3703d2b1e932d1"
+    },
+    {
+      "path": "out/src/ui/signOut.js",
+      "deployedSha256": "36cd4e5e28f75db8d3412b1b65da0b9d4c88a0b1b0210eb5e55605dc11edb405",
+      "canonicalSha256": "36cd4e5e28f75db8d3412b1b65da0b9d4c88a0b1b0210eb5e55605dc11edb405"
+    },
+    {
+      "path": "out/src/ui/sourceReadinessFeedback.js",
+      "deployedSha256": "33a90d92e6ec5872ecfec7a0a993d2b0e00bbe5df5d611a5731ae83be127631a",
+      "canonicalSha256": "33a90d92e6ec5872ecfec7a0a993d2b0e00bbe5df5d611a5731ae83be127631a"
+    },
+    {
+      "path": "out/src/ui/welcome.js",
+      "deployedSha256": "540455c996aa8d8432a700f0589a9cf34f42a2599bac42fbbfd381b61e9b59b4",
+      "canonicalSha256": "9f40532ead393e35a18f1a56c86a011634829a94a9becc314ffc481edc217ce2"
+    },
+    {
+      "path": "out/src/usage/projectIdentity.js",
+      "deployedSha256": "9201f3621096fd016d47b5395cea1551d42012273dded946cdc897b8921db0d9",
+      "canonicalSha256": "9201f3621096fd016d47b5395cea1551d42012273dded946cdc897b8921db0d9"
+    },
+    {
+      "path": "out/src/usage/usageCollector.js",
+      "deployedSha256": "0de3ebb12d9a7be18598e9f2c57f9a4cb193fa11beadd0bd33f0adeecb43a6cb",
+      "canonicalSha256": "0de3ebb12d9a7be18598e9f2c57f9a4cb193fa11beadd0bd33f0adeecb43a6cb"
+    },
+    {
+      "path": "out/src/usage/usageHistory.js",
+      "deployedSha256": "5a32da8416081c6120236b5f3f78ab286ad707bf3df1855f74f89fcb8a2ea334",
+      "canonicalSha256": "5a32da8416081c6120236b5f3f78ab286ad707bf3df1855f74f89fcb8a2ea334"
+    },
+    {
+      "path": "out/src/usage/usageRecords.js",
+      "deployedSha256": "ecd50f4b15875eb68b2df410c1f080be5b7a148554588338515b3b2cd9de05bc",
+      "canonicalSha256": "ecd50f4b15875eb68b2df410c1f080be5b7a148554588338515b3b2cd9de05bc"
+    },
+    {
+      "path": "out/src/usage/usageService.js",
+      "deployedSha256": "70910a1e8510c562a455b96f41f4bb53c86f8b89e2cab3e7e4614e980112dbbe",
+      "canonicalSha256": "70910a1e8510c562a455b96f41f4bb53c86f8b89e2cab3e7e4614e980112dbbe"
+    },
+    {
+      "path": "out/src/usage/usageWorker.js",
+      "deployedSha256": "0649edf873c714e9f2bd57fc6a986e1e5358abb84aceb41fc7268c252586663f",
+      "canonicalSha256": "0649edf873c714e9f2bd57fc6a986e1e5358abb84aceb41fc7268c252586663f"
+    },
+    {
+      "path": "resources/project-shell/tools/azure_ocr.py",
+      "deployedSha256": "9650c3679ad46b305a707f14c3d1b446d9a5c3b10eddc4ed5df6835f6ddcf7b2",
+      "canonicalSha256": "9650c3679ad46b305a707f14c3d1b446d9a5c3b10eddc4ed5df6835f6ddcf7b2"
+    },
+    {
+      "path": "resources/project-shell/tools/azure_ocr_layout.py",
+      "deployedSha256": "a1cac99b8c26846fe0adeb031c66d1c3257a731431e2c65270ca5f9013a0bcda",
+      "canonicalSha256": "a1cac99b8c26846fe0adeb031c66d1c3257a731431e2c65270ca5f9013a0bcda"
+    },
+    {
+      "path": "resources/project-shell/tools/build-evidence-pdf.py",
+      "deployedSha256": "d2687a474eaed1c061afdb46161afd0afb041df4143c04c8459fe9e696b9b1d0",
+      "canonicalSha256": "d2687a474eaed1c061afdb46161afd0afb041df4143c04c8459fe9e696b9b1d0"
+    },
+    {
+      "path": "resources/project-shell/tools/document_validation.py",
+      "deployedSha256": "47b4bb31b1651b00c2f0557d488e4abe4da7bedeb5e06e84c0ba5cba3a9e8546",
+      "canonicalSha256": "47b4bb31b1651b00c2f0557d488e4abe4da7bedeb5e06e84c0ba5cba3a9e8546"
+    },
+    {
+      "path": "resources/project-shell/tools/docx_creation.py",
+      "deployedSha256": "b112173fb819e4fac2159edc14cab912bcbaef78c5f95b17aebeb8e3800e5692",
+      "canonicalSha256": "b112173fb819e4fac2159edc14cab912bcbaef78c5f95b17aebeb8e3800e5692"
+    },
+    {
+      "path": "resources/project-shell/tools/docx_source.py",
+      "deployedSha256": "19ef77ba5a541e445e159e5b606a5cc4c091e63da4c93736024d667c67ddb6a9",
+      "canonicalSha256": "19ef77ba5a541e445e159e5b606a5cc4c091e63da4c93736024d667c67ddb6a9"
+    },
+    {
+      "path": "resources/project-shell/tools/docx_validation.py",
+      "deployedSha256": "a0bfcc3ef819c46f086db0c8fc32575ce354313ae387d3e016b54c3a27b77ea2",
+      "canonicalSha256": "a0bfcc3ef819c46f086db0c8fc32575ce354313ae387d3e016b54c3a27b77ea2"
+    },
+    {
+      "path": "resources/project-shell/tools/evidence_pdf.py",
+      "deployedSha256": "defe2ae150416c4616cd64f33c8e48e18b2a04cecb207822ff27e36d60048add",
+      "canonicalSha256": "defe2ae150416c4616cd64f33c8e48e18b2a04cecb207822ff27e36d60048add"
+    },
+    {
+      "path": "resources/project-shell/tools/extract-source.py",
+      "deployedSha256": "0aa4a2829d4f29c6b754c015a1b24dd923dddf9a0571c96ba2b3de5421a0e408",
+      "canonicalSha256": "0aa4a2829d4f29c6b754c015a1b24dd923dddf9a0571c96ba2b3de5421a0e408"
+    },
+    {
+      "path": "resources/project-shell/tools/finalize-document.py",
+      "deployedSha256": "0259d804aa108bf782acb224ea3310f8cc6cca0515a74adae13c52e9e7acf40f",
+      "canonicalSha256": "0259d804aa108bf782acb224ea3310f8cc6cca0515a74adae13c52e9e7acf40f"
+    },
+    {
+      "path": "resources/project-shell/tools/finalize-word.py",
+      "deployedSha256": "6e0b0fad19e0f1a00d09a018f1a0a6b0f7b7dcdfafbc3c758db9d414cbf48607",
+      "canonicalSha256": "6e0b0fad19e0f1a00d09a018f1a0a6b0f7b7dcdfafbc3c758db9d414cbf48607"
+    },
+    {
+      "path": "resources/project-shell/tools/html_source.py",
+      "deployedSha256": "eea3adb852464c18b5f7e2964dc4bf65158a25981b50977766fe01e11982a36f",
+      "canonicalSha256": "eea3adb852464c18b5f7e2964dc4bf65158a25981b50977766fe01e11982a36f"
+    },
+    {
+      "path": "resources/project-shell/tools/image_ocr.py",
+      "deployedSha256": "b9104248cecce5767290d9f532aa4dc7499c9398d11c5f1a37fddeb22f18d5c9",
+      "canonicalSha256": "b9104248cecce5767290d9f532aa4dc7499c9398d11c5f1a37fddeb22f18d5c9"
+    },
+    {
+      "path": "resources/project-shell/tools/image_rendering.py",
+      "deployedSha256": "3683f3b27a53495df0e01d12f23a9a4d6a3573661bdeb0c1a3d118f8f692d3e0",
+      "canonicalSha256": "3683f3b27a53495df0e01d12f23a9a4d6a3573661bdeb0c1a3d118f8f692d3e0"
+    },
+    {
+      "path": "resources/project-shell/tools/local_document_links.py",
+      "deployedSha256": "b0faa8aa3e4f7610773e5bf1a13efbbe08141bac5eee9aaf47803655b63fb508",
+      "canonicalSha256": "b0faa8aa3e4f7610773e5bf1a13efbbe08141bac5eee9aaf47803655b63fb508"
+    },
+    {
+      "path": "resources/project-shell/tools/notebook_source.py",
+      "deployedSha256": "5bd839ffc7633633b024016155b7f9ad5cd125e0168f40ab96f0e723eaef0564",
+      "canonicalSha256": "5bd839ffc7633633b024016155b7f9ad5cd125e0168f40ab96f0e723eaef0564"
+    },
+    {
+      "path": "resources/project-shell/tools/ocr-source.py",
+      "deployedSha256": "a9afb50a976638f4fe0c84b385b5f754c2617e73e500520e43f016cc5cc7a76e",
+      "canonicalSha256": "a9afb50a976638f4fe0c84b385b5f754c2617e73e500520e43f016cc5cc7a76e"
+    },
+    {
+      "path": "resources/project-shell/tools/ocr_review_evidence.py",
+      "deployedSha256": "41d4bc861958aa8722431cb283e3cc82fe9e556e8a1b087ed8308d13ec0721dc",
+      "canonicalSha256": "41d4bc861958aa8722431cb283e3cc82fe9e556e8a1b087ed8308d13ec0721dc"
+    },
+    {
+      "path": "resources/project-shell/tools/office_renderer.py",
+      "deployedSha256": "3694227a4471ac0aaf18554f635f0edec8661e39bed152b16f3ad6b8f4984a17",
+      "canonicalSha256": "3694227a4471ac0aaf18554f635f0edec8661e39bed152b16f3ad6b8f4984a17"
+    },
+    {
+      "path": "resources/project-shell/tools/pdf-inventory-job.py",
+      "deployedSha256": "b6de8d4a0f45261a775ee61712042da977adf2bb4b9606594e8d1e4b2c2eb083",
+      "canonicalSha256": "b6de8d4a0f45261a775ee61712042da977adf2bb4b9606594e8d1e4b2c2eb083"
+    },
+    {
+      "path": "resources/project-shell/tools/pdf_inventory.py",
+      "deployedSha256": "3f9e20fadbfbb0d8f6a2bac53de5c24064326665dc7841476aeeb61e638a168a",
+      "canonicalSha256": "3f9e20fadbfbb0d8f6a2bac53de5c24064326665dc7841476aeeb61e638a168a"
+    },
+    {
+      "path": "resources/project-shell/tools/pdf_inventory_contract.py",
+      "deployedSha256": "4a1bd6c113536a9a42a6926dd8bf84bdcfd1b9e91384b55155961d2779006dba",
+      "canonicalSha256": "4a1bd6c113536a9a42a6926dd8bf84bdcfd1b9e91384b55155961d2779006dba"
+    },
+    {
+      "path": "resources/project-shell/tools/pdf_reader.py",
+      "deployedSha256": "f6b316457c65fef1c86f79aef1199012e6dc5374579d3ac8a2c3ce061f2ac8a7",
+      "canonicalSha256": "f6b316457c65fef1c86f79aef1199012e6dc5374579d3ac8a2c3ce061f2ac8a7"
+    },
+    {
+      "path": "resources/project-shell/tools/pdf_source.py",
+      "deployedSha256": "118e9a612a262f5f557af30e93c492b62230b20e07836cce92ed9f3142622856",
+      "canonicalSha256": "118e9a612a262f5f557af30e93c492b62230b20e07836cce92ed9f3142622856"
+    },
+    {
+      "path": "resources/project-shell/tools/pptx_source.py",
+      "deployedSha256": "f1bf0f9cca771aff0c504e30e6f1d59824ef8fca66e21fcb233aa4e1d1f79584",
+      "canonicalSha256": "f1bf0f9cca771aff0c504e30e6f1d59824ef8fca66e21fcb233aa4e1d1f79584"
+    },
+    {
+      "path": "resources/project-shell/tools/project_layout.py",
+      "deployedSha256": "fa734a42783ebf8bfa1d34ab0da84564b0f0ed045d63486169d100743a3f86e2",
+      "canonicalSha256": "fa734a42783ebf8bfa1d34ab0da84564b0f0ed045d63486169d100743a3f86e2"
+    },
+    {
+      "path": "resources/project-shell/tools/registry_state.py",
+      "deployedSha256": "042cf88786f2223f2c80ef2c70563828b761039d060061d6d61d629847d7e3d4",
+      "canonicalSha256": "042cf88786f2223f2c80ef2c70563828b761039d060061d6d61d629847d7e3d4"
+    },
+    {
+      "path": "resources/project-shell/tools/render-source-page.py",
+      "deployedSha256": "cffedb8b0177d686e98abf8d62cfe5c5bcde0ea36467534bdfd2cb334efded2e",
+      "canonicalSha256": "cffedb8b0177d686e98abf8d62cfe5c5bcde0ea36467534bdfd2cb334efded2e"
+    },
+    {
+      "path": "resources/project-shell/tools/runtime_guard.py",
+      "deployedSha256": "8faac0d10d2c4fc9efbdc529b967e22fa053063869c3ba9d87e36d129b87e310",
+      "canonicalSha256": "8faac0d10d2c4fc9efbdc529b967e22fa053063869c3ba9d87e36d129b87e310"
+    },
+    {
+      "path": "resources/project-shell/tools/source_coverage.py",
+      "deployedSha256": "2e2649bf67fe255abec055d8f3bca775d7a3e5f9c91edb2ce1484dd974e5f0db",
+      "canonicalSha256": "2e2649bf67fe255abec055d8f3bca775d7a3e5f9c91edb2ce1484dd974e5f0db"
+    },
+    {
+      "path": "resources/project-shell/tools/source_state.py",
+      "deployedSha256": "7b0023ccd7bb1f10b4465b126d5e37df0d744bd744ba6ccdab5db52afe842b21",
+      "canonicalSha256": "7b0023ccd7bb1f10b4465b126d5e37df0d744bd744ba6ccdab5db52afe842b21"
+    },
+    {
+      "path": "resources/project-shell/tools/visual_source_contract.py",
+      "deployedSha256": "99b15625b124cbdf6af47b788a1707b15a816522a4c98fbce0c54ad44d1aae5d",
+      "canonicalSha256": "99b15625b124cbdf6af47b788a1707b15a816522a4c98fbce0c54ad44d1aae5d"
+    },
+    {
+      "path": "resources/project-shell/tools/xlsx_inventory_contract.py",
+      "deployedSha256": "3e5e8d023b6d97fc2f128ef8ceddfa677153ec024517228e34f8e7fd63c8c8a5",
+      "canonicalSha256": "3e5e8d023b6d97fc2f128ef8ceddfa677153ec024517228e34f8e7fd63c8c8a5"
+    },
+    {
+      "path": "resources/project-shell/tools/xlsx_source.py",
+      "deployedSha256": "60d8b1e8929667a3e4b85630bba0adba6926db46ce0aad044ea9af4f7ae193ba",
+      "canonicalSha256": "60d8b1e8929667a3e4b85630bba0adba6926db46ce0aad044ea9af4f7ae193ba"
+    }
+  ]
+}

@@ -11,7 +11,6 @@ export class CloudProjectTree implements vscode.TreeDataProvider<string>, vscode
   private readonly view: vscode.TreeView<string>;
   private readonly disposables: vscode.Disposable[] = [];
   private lastClick: { name: string; time: number } | undefined;
-  private selectionRequest: ((name: string | undefined) => void) | undefined;
   constructor(private readonly documents: string, private readonly home: string,
     private readonly act: (action: ProjectAction, name?: string) => Promise<void>) {
     this.view = vscode.window.createTreeView("editorlm.projects", { treeDataProvider: this, showCollapseAll: false, canSelectMany: false });
@@ -25,10 +24,7 @@ export class CloudProjectTree implements vscode.TreeDataProvider<string>, vscode
     }
     for (const suffix of ["", "He"]) {
       register(`editorlm.project.refresh${suffix}`, () => this.refresh());
-      register(`editorlm.project.hide${suffix}`, () => {
-        this.finishSelection(undefined);
-        return vscode.commands.executeCommand("setContext", "editorlm.projectListVisible", false);
-      });
+      register(`editorlm.project.hide${suffix}`, () => vscode.commands.executeCommand("setContext", "editorlm.projectListVisible", false));
     }
     register("editorlm.project.activate", name => {
       if (!name) return;
@@ -40,38 +36,15 @@ export class CloudProjectTree implements vscode.TreeDataProvider<string>, vscode
       this.lastClick = { name, time: now };
     });
     this.refresh();
-    void vscode.commands.executeCommand("setContext", "editorlm.projectListVisible", true);
   }
   async show(): Promise<void> {
-    this.lastClick = undefined;
     this.refresh();
     await vscode.commands.executeCommand("setContext", "editorlm.projectListVisible", true);
     await vscode.commands.executeCommand("editorlm.projects.focus");
   }
-  /** Reuse this Explorer view while the caller retains its setup/account handoff. */
-  async choose(): Promise<string | undefined> {
-    this.finishSelection(undefined);
-    const result = new Promise<string | undefined>(resolve => { this.selectionRequest = resolve; });
-    try { await this.show(); }
-    catch (error) { this.finishSelection(undefined); throw error; }
-    return result;
-  }
-  finishSelection(name: string | undefined): boolean {
-    const resolve = this.selectionRequest;
-    if (!resolve) return false;
-    this.selectionRequest = undefined;
-    this.lastClick = undefined;
-    this.refresh();
-    resolve(name);
-    return true;
-  }
   refresh(): void {
     const he = getInterfaceLocale() === "he";
     this.view.title = he ? "פרויקטים" : "Projects";
-    this.view.message = this.selectionRequest
-      ? he ? "פתח תיקייה בלחיצה כפולה, או צור פרויקט באמצעות כפתור +. לסיום ללא בחירה לחץ ×."
-        : "Double-click a folder, or use + to create a project. Use × to cancel."
-      : undefined;
     this.changed.fire();
   }
   async getChildren(element?: string): Promise<string[]> {
@@ -88,8 +61,5 @@ export class CloudProjectTree implements vscode.TreeDataProvider<string>, vscode
     item.command = { command: "editorlm.project.activate", title: "Open project", arguments: [name] };
     return item;
   }
-  dispose(): void {
-    this.finishSelection(undefined);
-    for (const disposable of this.disposables) disposable.dispose();
-  }
+  dispose(): void { for (const disposable of this.disposables) disposable.dispose(); }
 }

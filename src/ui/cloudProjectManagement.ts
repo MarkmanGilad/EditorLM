@@ -64,7 +64,6 @@ export function registerCloudProjectManagement(context: vscode.ExtensionContext)
         if (newName === undefined) return;
         const target = projectRenameTarget(documents, newName);
         await prepareSetupFolder(target, [], homedir(), false, documents, true);
-        if (tree?.finishSelection(newName)) return;
         // Reuse account-bound choices and normal setup after opening the new folder.
         await vscode.commands.executeCommand("editorlm.openProjectFolder", target);
         return;
@@ -75,10 +74,7 @@ export function registerCloudProjectManagement(context: vscode.ExtensionContext)
       const target = await prepareSetupFolder(path.join(documents, name), [], homedir(), true, documents);
       const action = pending?.action;
       if (!action) return;
-      if (action === "open") {
-        if (!tree?.finishSelection(name)) await open(target);
-        return;
-      }
+      if (action === "open") { await open(target); return; }
       // Renaming must not close the active project. Deletion retains its save/close handoff.
       if (vscode.workspace.workspaceFolders?.some(folder => folder.uri.fsPath === target)) {
         if (action === "rename") {
@@ -116,10 +112,6 @@ export function registerCloudProjectManagement(context: vscode.ExtensionContext)
   if (!documents) return false;
   tree = new CloudProjectTree(documents, homedir(), (action, name) => run(action === "create" ? undefined : { action, name, locale: getInterfaceLocale(), createdAt: Date.now() }, action === "create"));
   context.subscriptions.push(tree);
-  context.subscriptions.push(vscode.commands.registerCommand("editorlm.selectProjectFolder", async () => {
-    const name = await tree!.choose();
-    return name === undefined ? undefined : path.join(documents, name);
-  }));
   const refreshButton = () => {
     tree?.refresh();
     void vscode.commands.executeCommand("setContext", "editorlm.interfaceLocale", getInterfaceLocale());
