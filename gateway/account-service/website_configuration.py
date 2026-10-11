@@ -42,7 +42,7 @@ def website_configuration(environment):
     if mode == "render-edge" and (networks or environment.get("RENDER") != "true"
                                  or environment.get("RENDER_SERVICE_TYPE") != "web"):
         raise ValueError("account_render_edge_configuration_invalid")
-    # Enable only after the Auth email templates show the code next to the link.
+    # Enable only after the Auth email templates show the code.
     # An invalid value disables it and never stops the existing sign-in.
     code_entry = environment.get("EDITORLM_SIGNIN_EMAIL_CODE", "disabled")
     if code_entry not in {"enabled", "disabled"}:

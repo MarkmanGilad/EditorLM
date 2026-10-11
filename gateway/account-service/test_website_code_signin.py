@@ -170,7 +170,7 @@ class CodeSignInTests(unittest.TestCase):
         self.assertEqual(self.provider.logouts, ["bootstrap-access"])
         self.assertTrue(self.client.cookies.get(SESSION_COOKIE))
 
-    def test_waiting_page_offers_code_and_link_and_keeps_secrets_out(self):
+    def test_waiting_page_offers_only_code_and_keeps_secrets_out(self):
         self.form()
         self.assertEqual(self.send().status_code, 303)
         page = self.client.get("/auth/website")
@@ -184,7 +184,8 @@ class CodeSignInTests(unittest.TestCase):
         self.assertIn('form.requestSubmit(button)', script.text)
         self.assertIn("input.focus({ preventScroll: true })", script.text)
         self.assertIn('action="/auth/website/resend"', page.text)
-        self.assertIn("open the link in this same browser", page.text)
+        self.assertIn("Enter the code from the latest email here.", page.text)
+        self.assertNotIn("open the link", page.text)
         self.assertIn("https://challenges.cloudflare.com", page.headers["content-security-policy"])
         self.assertNotIn(self.provider.sent[-1][1], page.text)  # The link state never appears.
 
@@ -381,7 +382,7 @@ class CodeSignInTests(unittest.TestCase):
         self.provider.code_failure = "authentication_rate_limited"
         response = self.code("99999999")
         self.assertEqual(response.headers["location"], "/auth/website?notice=rate_limited")
-        self.assertIn("open the link in the email", self.client.get(response.headers["location"]).text)
+        self.assertIn("Wait a few minutes and try again.", self.client.get(response.headers["location"]).text)
         self.assertEqual(self.signin_record()["code_attempts"], 0)
         self.assertEqual(self.signin_record()["phase"], "sent")
         self.provider.code_failure = None
