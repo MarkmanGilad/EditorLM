@@ -448,7 +448,16 @@ class Azure:
 
 
 class Coder:
-    def __init__(self, configuration=None, *, token=None):
+    origin = 'http://127.0.0.1:3000'
+
+    def __init__(self, configuration=None, *, token=None, isolated=False):
+        # Only the fresh credit runtime selects the separate local account DB.
+        # No caller-controlled host or fallback to the prototype is accepted.
+        if type(isolated) is not bool or isolated and (
+                (configuration or {}).get('deploymentTarget') != 'dedicated-test'
+                or not isinstance(token, str) or not token):
+            raise Fault('coder_target_invalid')
+        self.origin = 'http://127.0.0.1:3001' if isolated else 'http://127.0.0.1:3000'
         # Credit runtime supplies its separately loaded credential explicitly.
         # The historical controller keeps its existing operator-file contract.
         self.token = token if token is not None else json.loads(Path('/root/editorlm-coder-operator.json').read_text())['token']
@@ -458,7 +467,7 @@ class Coder:
     def call(self, method, route, body=None):
         if not route.startswith('/') or route.startswith('//') or '#' in route:
             raise Fault('coder_route_invalid')
-        status, _, value = self.http.call(method, CODER + route,
+        status, _, value = self.http.call(method, self.origin + '/api/v2' + route,
             headers={'Coder-Session-Token': self.token}, body=body)
         if not 200 <= status < 300:
             raise Fault('coder_request_failed')
@@ -468,7 +477,7 @@ class Coder:
         checked_uuid(workspace_id)
         if self.workspace_name!='integration-workspace' or type(delete) is not bool:raise Fault('coder_route_invalid')
         path='/workspaces/'+workspace_id+('/builds' if delete else '')
-        return self.http.call('POST' if delete else 'GET',CODER+path,
+        return self.http.call('POST' if delete else 'GET',self.origin+'/api/v2'+path,
             headers={'Coder-Session-Token':self.token},body={'transition':'delete'} if delete else None)
 
     def _workspace_items(self,kind):
@@ -501,7 +510,7 @@ class Coder:
             raise Fault('coder_owner_invalid')
         if not owners:
             # Existing pinned CLI creates an OIDC-only member, without an email invitation.
-            environment = {**os.environ, 'CODER_URL': 'http://127.0.0.1:3000', 'CODER_SESSION_TOKEN': self.token}
+            environment = {**os.environ, 'CODER_URL': self.origin, 'CODER_SESSION_TOKEN': self.token}
             result = subprocess.run(['/usr/local/bin/coder', 'users', 'create', '--email', email,
                 '--username', 'u-' + user_id.replace('-', '')[:16], '--login-type', 'oidc'],
                 env=environment, capture_output=True, timeout=60)
@@ -516,7 +525,7 @@ class Coder:
             # Supabase identity/active-account checks precede this operation.
             # Newly created OIDC members are dormant until first use; their
             # agents cannot authenticate until the account is activated.
-            environment = {**os.environ, 'CODER_URL': 'http://127.0.0.1:3000', 'CODER_SESSION_TOKEN': self.token}
+            environment = {**os.environ, 'CODER_URL': self.origin, 'CODER_SESSION_TOKEN': self.token}
             result = subprocess.run(['/usr/local/bin/coder', 'users', 'activate', owner['username']],
                 env=environment, input=b'yes\n', capture_output=True, timeout=60)
             if result.returncode:

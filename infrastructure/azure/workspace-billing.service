@@ -1,6 +1,6 @@
 [Unit]
 Description=EditorLM new Azure credit workspace controller
-After=network-online.target coder.service
+After=network-online.target coder-credit.service
 Wants=network-online.target
 RequiresMountsFor=/srv/editorlm
 Conflicts=editorlm-workspace-control.service

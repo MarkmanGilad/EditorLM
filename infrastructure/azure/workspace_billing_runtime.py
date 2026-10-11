@@ -200,7 +200,7 @@ class BillingControl(Control):
             self.verify = verifier if verifier is not None else Verify(self.configuration)
             self.azure = azure if azure is not None else Azure(self.configuration)
             if azure is None: resources.callback(self.azure.http.session.close)
-            self.coder = coder if coder is not None else Coder(self.configuration, token=coder_token)
+            self.coder = coder if coder is not None else Coder(self.configuration, token=coder_token, isolated=True)
             if coder is None: resources.callback(self.coder.http.session.close)
             identity = identity_target(self.configuration)
             self.billing_client = client if client is not None else MachineBillingClient(

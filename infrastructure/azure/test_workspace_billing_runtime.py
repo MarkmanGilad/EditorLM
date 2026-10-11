@@ -328,7 +328,7 @@ class RuntimeTests(unittest.TestCase):
             c = BillingControl.from_files(config_file, secrets_file, self.root)
             self.addCleanup(c.close)
             self.assertIsNone(c.lifecycle_manager.thread)
-            coder_factory.assert_called_once_with(self.config, token='c' * 43)
+            coder_factory.assert_called_once_with(self.config, token='c' * 43, isolated=True)
             billing_factory.assert_called_once_with(self.client.origin, 'b' * 43, target='dedicated-test')
             self.assertNotIn('billingToken', c.configuration)
             for path in self.root.rglob('*.json'):

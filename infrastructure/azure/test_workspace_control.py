@@ -115,6 +115,64 @@ class AuthTests(unittest.TestCase):
 
 
 
+class CoderIsolationTests(unittest.TestCase):
+    def coder(self, isolated=False):
+        value = Coder({'deploymentTarget': 'dedicated-test'}, token=TOKEN, isolated=isolated)
+        self.addCleanup(value.http.session.close)
+        value.http.call = Mock(return_value=(200, {}, {'ok': True}))
+        return value
+
+    def test_api_and_closure_keep_prototype_and_fresh_instances_separate(self):
+        for isolated, port in ((False, 3000), (True, 3001)):
+            with self.subTest(isolated=isolated):
+                coder = self.coder(isolated)
+                coder.call('GET', '/users/me')
+                coder.closure_workspace(OTHER, delete=True)
+                calls = coder.http.call.call_args_list
+                self.assertEqual([call.args[1] for call in calls], [
+                    f'http://127.0.0.1:{port}/api/v2/users/me',
+                    f'http://127.0.0.1:{port}/api/v2/workspaces/{OTHER}/builds'])
+                self.assertTrue(all(call.kwargs['headers'] == {'Coder-Session-Token': TOKEN} for call in calls))
+
+    def test_isolated_instance_failure_never_retries_prototype(self):
+        coder = self.coder(True)
+        coder.http.call.return_value = (503, {}, None)
+        with self.assertRaises(Fault): coder.call('GET', '/users/me')
+        coder.http.call.assert_called_once()
+        self.assertIn('127.0.0.1:3001/', coder.http.call.call_args.args[1])
+
+    def test_isolation_requires_new_target_and_explicit_credential_before_io(self):
+        with patch('workspace_control.Path.read_text', side_effect=AssertionError('legacy secret forbidden')), \
+                patch('workspace_control.Http') as http:
+            for config, token, isolated in (({}, TOKEN, True), (None, TOKEN, True),
+                    ({'deploymentTarget': 'dedicated-test'}, None, True),
+                    ({'deploymentTarget': 'dedicated-test'}, '', True),
+                    ({'deploymentTarget': 'dedicated-test'}, TOKEN, 1),
+                    ({'deploymentTarget': 'dedicated-test'}, TOKEN, 'true')):
+                with self.subTest(config=config, isolated=isolated), self.assertRaises(Fault) as error:
+                    Coder(config, token=token, isolated=isolated)
+                self.assertEqual(error.exception.code, 'coder_target_invalid')
+            http.assert_not_called()
+
+    def test_create_and_activate_cli_use_same_isolated_instance_as_api(self):
+        coder = self.coder(True)
+        owner = {'id': OTHER, 'email': EMAIL, 'username': 'new-member', 'login_type': 'oidc',
+                 'roles': [], 'status': 'dormant'}
+        workspace = {'id': OTHER, 'name': 'integration-workspace', 'owner_id': OTHER,
+                     'template_id': OTHER, 'deleted': False,
+                     'latest_build': {'id': USER, 'workspace_id': OTHER, 'job': {'status': 'succeeded'}}}
+        coder._workspace_items = Mock(side_effect=[[], [owner], []])
+        coder.call = Mock(side_effect=[[{'id': OTHER}], {**owner, 'status': 'active'}, workspace, workspace,
+            {'resources': [{'type': 'coder_agent', 'name': 'main', 'instances': [{'attributes': {'token': 'agent'}}]}]}])
+        with patch('workspace_control.subprocess.run', return_value=Mock(returncode=0)) as run:
+            self.assertEqual(coder.workspace(USER, EMAIL, OTHER)[2], 'agent')
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual([call.args[0][2] for call in run.call_args_list], ['create', 'activate'])
+        for call in run.call_args_list:
+            self.assertEqual(call.kwargs['env']['CODER_URL'], 'http://127.0.0.1:3001')
+            self.assertEqual(call.kwargs['env']['CODER_SESSION_TOKEN'], TOKEN)
+
+
 class StateTests(unittest.TestCase):
     def test_ready_record_is_bound_to_verified_subject_and_never_exposes_raw_key(self):
         with tempfile.TemporaryDirectory() as directory:

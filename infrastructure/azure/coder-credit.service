@@ -1,0 +1,28 @@
+[Unit]
+Description=EditorLM new Azure isolated Coder accounts
+After=network-online.target postgresql.service
+Wants=network-online.target
+RequiresMountsFor=/srv/editorlm
+
+[Service]
+Type=simple
+User=editorlm_coder_credit
+Group=editorlm_coder_credit
+WorkingDirectory=/srv/editorlm/coder-credit
+EnvironmentFile=/etc/coder-credit/editorlm.env
+ExecStart=/usr/local/bin/coder server
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/editorlm/coder-credit
+MemoryHigh=1G
+MemoryMax=2G
+CPUQuota=50%
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
