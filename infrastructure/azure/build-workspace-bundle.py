@@ -121,6 +121,7 @@ def build(repo, tested_assets, output):
         content(archive, 'provision/cloud-folder-picker.cjs', (repo/'infrastructure/azure/cloud-folder-picker.cjs').read_bytes())
         content(archive, 'provision/cloud-project-titlebar.cjs', (repo/'infrastructure/azure/cloud-project-titlebar.cjs').read_bytes())
         content(archive, 'provision/cloud-source-hover.cjs', (repo/'infrastructure/azure/cloud-source-hover.cjs').read_bytes())
+        content(archive, 'provision/cloud-source-spinner.cjs', (repo/'infrastructure/azure/cloud-source-spinner.cjs').read_bytes())
         content(archive, 'provision/cloud-documents-trust.cjs', (repo/'infrastructure/azure/cloud-documents-trust.cjs').read_bytes())
         content(archive, 'provision/cloud-codex-login.cjs', (repo/'infrastructure/azure/cloud-codex-login.cjs').read_bytes())
         content(archive, 'provision/cloud-claude-login.cjs', (repo/'infrastructure/azure/cloud-claude-login.cjs').read_bytes())

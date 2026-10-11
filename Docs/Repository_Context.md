@@ -121,5 +121,5 @@ Documentation archive pass (2026-10-08): at the owner's request the `Installatio
 
 ## הליך כניסה מקוצר בענן הקיים
 
-- [מימוש ושחרור שלושת המסכים](Implementation_Plans/Onboarding_Three_Screens_Implementation_HE.md): כניסה, ניסיון והקמת פרויקט; משתמש קיים ממשיך ב־Explorer ומנהל פתיחה ויצירה בפאנל הפרויקטים.
+- [מימוש ושחרור שלושת המסכים](Implementation_Plans/Onboarding_Three_Screens_Implementation_HE.md): נפרס לסביבה הישנה ואומת ב־2026-10-11; בחירת חשבון שמור או אחר, ניסיון והקמת פרויקט, שמירת הספינר והמשך לפרויקט קיים. בדיקת הרשמה מלאה בידי המשתמש עדיין נדרשת.
 - [מסמך העבודה עם צילומי המקור](Future_Plans/Onboarding_Simplification_HE.md) ו[הדמיה בעברית](Future_Plans/Onboarding_Three_Screens_HE.html). תוכניות בתשלום הן הצעה עתידית בלבד.
