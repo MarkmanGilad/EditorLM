@@ -293,6 +293,53 @@ def recover(root, home, state_dir, activity):
         return {'recovered': True, 'userDataRestored': False}
 
 
+def retain_verification(raw, keyring_raw, manifest, accepted, root, folder):
+    """Immutable software history, never current-health or cleanup authority.
+
+    Called under the installation lock after successful health and metadata
+    checks. A later failure/rollback leaves this historical evidence intact.
+    """
+    root, folder = plain(Path(root)).resolve(), plain(Path(folder)).resolve()
+    history = plain(folder / 'verified-releases')
+    history.mkdir(mode=0o700, exist_ok=True)
+    require(history.is_dir() and history.stat().st_dev == folder.stat().st_dev,
+            'verification_history_scope_invalid')
+    if os.name != 'nt':
+        require(history.stat().st_uid == os.geteuid() and history.stat().st_mode & 0o077 == 0,
+                'verification_history_permissions')
+    value = {'schemaVersion': 1, 'kind': 'software-verification-history',
+        'softwareRoot': str(root), 'transactionDirectory': str(folder),
+        'releaseId': manifest['releaseId'], 'trust': accepted,
+        'manifest': base64.b64encode(raw).decode('ascii'),
+        'keyring': base64.b64encode(keyring_raw).decode('ascii'),
+        'directories': {c['id']: '/'.join(directory(c)) for c in manifest['components']}}
+    data = json.dumps(value, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    path = plain(history / (hash_bytes(data) + '.json'))
+    if path.exists():
+        require(path.is_file() and path.stat().st_nlink == 1 and path.stat().st_size == len(data) and path.read_bytes() == data,
+                'verification_history_conflict')
+        return path
+    require(shutil.disk_usage(folder).free >= len(data) + 16 * 1024 * 1024,
+            'verification_history_space_insufficient')
+    temporary = history / ('.verification-' + uuid.uuid4().hex)
+    try:
+        codex.atomic(temporary, data, 0o600)
+        try:
+            # Exclusive publication: a prior receipt is never replaced.
+            os.link(temporary, path)
+        except FileExistsError:
+            plain(path)
+            require(path.is_file() and path.stat().st_nlink == 1 and path.stat().st_size == len(data)
+                    and path.read_bytes() == data, 'verification_history_conflict')
+    finally:
+        if temporary.exists():temporary.unlink()
+    if os.name != 'nt':
+        descriptor = os.open(history, os.O_RDONLY | os.O_DIRECTORY)
+        try:os.fsync(descriptor)
+        finally:os.close(descriptor)
+    return path
+
+
 def install_release(raw, keyring_raw, trust_anchor, artifacts, *, root, home, state_dir,
                     node, channel, base, activity, health=None, free_space=shutil.disk_usage):
     """Trusted embedding API. No unsigned mode and no unattended CLI apply path."""
@@ -423,6 +470,7 @@ def install_release(raw, keyring_raw, trust_anchor, artifacts, *, root, home, st
             require(health is not None and health(manifest) is True,'health_unknown_or_failed')
             require(fingerprints(home)==before_protected,'protected_settings_changed')
             require(all((p.read_bytes() if p.exists() else None)==prediction[str(p)] for p in metadata),'concurrent_metadata_change')
+            retain_verification(raw,keyring_raw,manifest,accepted,root,folder)
             save_json(state_path,dict(accepted,phase='complete',releaseId=manifest['releaseId']))
             journal['phase']='complete';save_json(journal_path,journal)
             return {'changed':True,'phase':'complete','releaseId':manifest['releaseId'],

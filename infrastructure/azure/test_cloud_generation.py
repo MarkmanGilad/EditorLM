@@ -30,6 +30,90 @@ class GenerationTests(unittest.TestCase):
                                   {'office-viewer': f.base/'office-viewer.archive',
                                    'python-runtime': f.base/'python-runtime.archive'}, **args)
 
+    def test_verified_history_survives_journal_replacement_and_preserves_signed_bytes(self):
+        import base64,hashlib
+        from cloud_release_contract import verify_release
+        self.install(1)
+        history=self.f.state/'generations/1/verified-releases'
+        first={p.name:p.read_bytes() for p in history.iterdir()}
+        self.assertEqual(len(first),1)
+        manifest={**self.f.manifest,'sequence':2,'releaseId':'second-verified-release'}
+        self.install(1,manifest)
+        self.assertEqual(len(list(history.iterdir())),2)
+        self.assertEqual(json.loads((self.f.state/'generations/1/transaction.json').read_bytes())['releaseId'],manifest['releaseId'])
+        for name,raw in first.items():self.assertEqual((history/name).read_bytes(),raw)
+        for path in history.iterdir():
+            raw=path.read_bytes();record=json.loads(raw)
+            self.assertEqual(path.stem,hashlib.sha256(raw).hexdigest())
+            checked,trust=verify_release(base64.b64decode(record['manifest']),base64.b64decode(record['keyring']),
+                self.f.anchor['public'],fixtures.NODE,channel='sandbox',base=fixtures.BASE,state=record['trust'])
+            self.assertEqual(record['trust'],trust);self.assertEqual(record['releaseId'],checked['releaseId'])
+            self.assertEqual(record['kind'],'software-verification-history')
+            self.assertEqual(record['transactionDirectory'],str(self.f.state/'generations/1'))
+            self.assertEqual(set(record['directories']),{c['id'] for c in checked['components']})
+            self.assertNotIn('home',record);self.assertNotIn('beforeMetadata',record)
+            self.assertNotIn(b'private-test-only',raw);self.assertNotIn(b'working document',raw)
+        for name,data in self.f.personal.items():self.assertEqual(fixtures.Path(name).read_bytes(),data)
+
+    def test_failed_health_creates_no_verified_history(self):
+        with self.assertRaisesRegex(ReleaseError,'health_unknown_or_failed'):
+            self.install(1,health=lambda _:False)
+        self.assertFalse((self.f.state/'generations/1/verified-releases').exists())
+        self.f.unchanged()
+
+    def test_unchanged_install_does_not_rewrite_or_invent_historical_evidence(self):
+        self.install(1);history=self.f.state/'generations/1/verified-releases'
+        before={p.name:(p.read_bytes(),p.stat().st_mtime_ns) for p in history.iterdir()}
+        self.assertFalse(self.install(1)['changed'])
+        self.assertEqual(before,{p.name:(p.read_bytes(),p.stat().st_mtime_ns) for p in history.iterdir()})
+        # An existing generation predating this history contract is not backfilled.
+        for p in history.iterdir():p.unlink()
+        history.rmdir()
+        self.assertFalse(self.install(1)['changed']);self.assertFalse(history.exists())
+
+    def test_linked_history_path_refuses_installation_without_touching_target(self):
+        current=self.f.state/'generations/1';current.mkdir(parents=True)
+        target=self.f.base/'unrelated';target.mkdir();(target/'keep').write_text('unchanged')
+        (current/'verified-releases').symlink_to(target,target_is_directory=True)
+        with self.assertRaisesRegex(ReleaseError,'linked_control_path'):self.install(1)
+        self.assertEqual(list(p.name for p in target.iterdir()),['keep'])
+        self.assertEqual((target/'keep').read_text(),'unchanged');self.f.unchanged()
+
+    def test_verified_history_failure_rolls_back_and_a_later_retry_can_complete(self):
+        with patch('cloud_release_installer.os.link',side_effect=OSError('synthetic history publication failure')):
+            with self.assertRaises(OSError):self.install(1)
+        self.f.unchanged()
+        history=self.f.state/'generations/1/verified-releases'
+        self.assertEqual(list(history.iterdir()),[])
+        self.assertTrue(self.install(1)['changed'])
+        self.assertEqual(len(list(history.iterdir())),1)
+
+    def test_history_storage_shortage_restores_software_and_preserves_personal_files(self):
+        with patch('cloud_release_installer.shutil.disk_usage',return_value=Mock(free=0)):
+            with self.assertRaisesRegex(ReleaseError,'verification_history_space_insufficient'):self.install(1)
+        self.f.unchanged()
+        self.assertEqual(list((self.f.state/'generations/1/verified-releases').iterdir()),[])
+
+    def test_failed_commit_retains_history_without_claiming_current_installation(self):
+        from cloud_release_installer import save_json
+        def interrupted(path,value):
+            if path.name=='release-state.json' and value.get('phase')=='complete':
+                raise OSError('synthetic final commit failure')
+            save_json(path,value)
+        with patch('cloud_release_installer.save_json',side_effect=interrupted):
+            with self.assertRaises(OSError):self.install(1)
+        self.f.unchanged()
+        current=self.f.state/'generations/1';history=current/'verified-releases'
+        records={p.name:p.read_bytes() for p in history.iterdir()}
+        self.assertEqual(len(records),1)
+        self.assertEqual(json.loads((current/'transaction.json').read_bytes())['phase'],'rolled_back')
+        for raw in records.values():
+            record=json.loads(raw)
+            self.assertEqual(record['kind'],'software-verification-history')
+            self.assertNotIn('phase',record);self.assertNotIn('admitted',record)
+        self.assertTrue(self.install(1)['changed'])
+        self.assertEqual(records,{p.name:p.read_bytes() for p in history.iterdir()})
+
     def test_new_generation_reinstalls_same_release_and_preserves_personal_files(self):
         self.assertTrue(self.install(1)['changed'])
         self.assertFalse(self.install(1)['changed'])
