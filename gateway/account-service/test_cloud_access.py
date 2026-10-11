@@ -156,10 +156,18 @@ class CloudAccessTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cloud_configuration(dict(environment, EDITORLM_CLOUD_USER_EDITORS=json.dumps({USER: url})))
 
-    def test_entry_continues_authenticated_account_without_an_extra_screen(self):
-        response = self.client.get('/cloud')
-        self.assertEqual(response.status_code, 303)
-        self.assertEqual(response.headers['location'], '/cloud/workspaces')
+    def test_entry_offers_current_account_or_fresh_signin_without_auto_navigation(self):
+        for locale in ['he', 'en']:
+            self.context.locale = locale
+            response = self.client.get('/cloud')
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn('location', response.headers)
+            self.assertNotIn('refresh', response.headers)
+            self.assertNotIn('/assets/cloud-navigation.js', response.text)
+            self.assertIn('owner@example.invalid', response.text)
+            self.assertIn('href="/cloud/workspaces"', response.text)
+            self.assertIn('href="/sign-in?locale=' + locale + '"', response.text)
+            self.assertIn('no-store', response.headers['cache-control'])
         self.assertEqual(self.decisions, [])
 
     def test_guest_entry_uses_unified_signin_and_workspace_stays_protected(self):
@@ -314,6 +322,7 @@ class CloudAccessTests(unittest.TestCase):
         self.sessions.store.records.clear()
         response = self.client.get('/cloud/workspaces')
         self.assertIn('name="tools_consent"', response.text)
+        self.assertIn('href="/sign-in?locale=he"', response.text)
         fields = {'csrf': self.context.csrf, 'tools_consent':'yes', 'costs_consent':'yes'}
         for changes in [{'csrf':'wrong'}, {'tools_consent':'no'}, {'costs_consent':'no'}]:
             response = self.client.post('/cloud/activate', data={**fields,**changes}, headers={'Origin':ORIGIN})

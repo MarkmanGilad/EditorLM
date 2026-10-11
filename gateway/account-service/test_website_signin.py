@@ -438,7 +438,14 @@ class WebsiteTests(unittest.TestCase):
             self.assertEqual(ready.headers['location'], '/cloud/workspaces')
             self.assertEqual(cloud_client.cookies.get(SESSION_COOKIE), session_cookie)
             entry = cloud_client.get("/cloud")
-            self.assertEqual(entry.headers["location"], "/cloud/workspaces")
+            self.assertEqual(entry.status_code, 200)
+            self.assertIn('href="/cloud/workspaces"', entry.text)
+            self.assertIn('href="/sign-in?locale=en"', entry.text)
+            switch = cloud_client.get('/sign-in?locale=en')
+            self.assertEqual(switch.headers['location'], '/auth/website')
+            fresh = cloud_client.get('/auth/website')
+            self.assertIn('name="email"', fresh.text)
+            self.assertNotIn('refresh', fresh.headers)
             self.assertEqual(cloud_client.get("/cloud/workspaces").status_code, 403)  # No billing gateway in this fixture.
 
     def test_transfer_has_explicit_consent_and_retries_the_same_review_without_activation(self):

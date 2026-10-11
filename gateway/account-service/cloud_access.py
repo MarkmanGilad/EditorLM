@@ -226,7 +226,15 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             return RedirectResponse("/sign-in", 303)
         except AuthFault as error:
             return unavailable(error, request)
-        return RedirectResponse("/cloud/workspaces", 303)
+        he = context.locale == "he"
+        return page("ברוכים הבאים ל־EditorLM" if he else "Welcome to EditorLM",
+                    "בחר את החשבון להמשך העבודה." if he else "Choose the account to continue with.",
+                    locale=context.locale,
+                    form='<p><bdi>' + html.escape(context.email) + '</bdi></p>'
+                    + '<p><a class="button" href="/cloud/workspaces">'
+                    + ("המשך עם החשבון הזה" if he else "Continue with this account") + '</a></p>'
+                    + '<p><a href="/sign-in?locale=' + ("he" if he else "en") + '">'
+                    + ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
 
     @app.get("/cloud/workspaces")
     @app.get("/cloud/open")
@@ -242,7 +250,9 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
                 return page("הפעלת הסביבה" if he else "Activate your environment", context.email, locale=context.locale,
                     form='<form method="post" action="/cloud/activate"><input type="hidden" name="csrf" value="'
                     + html.escape(context.csrf, quote=True) + '">' + consent_fields(he)
-                    + '<button>' + ("אישור והפעלת הסביבה" if he else "Accept and activate environment") + '</button></form>')
+                    + '<button>' + ("אישור והפעלת הסביבה" if he else "Accept and activate environment") + '</button></form>'
+                    + '<p><a href="/sign-in?locale=' + ("he" if he else "en") + '">'
+                    + ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
             url = configuration.editors.get(context.user_id)
             waiting_for_capacity = False
             if configuration.automatic_workspaces:
