@@ -18,6 +18,7 @@ import { registerCopilotMcpProvider, applyCopilotMcpRegistration } from "./integ
 import { agentHostIds, agentHosts} from "./core/agentHosts.js";
 import { resumeAutomaticSourceWork } from "./sources/automaticSourceExtraction.js";
 import { SourceEmbeddingMaintenance } from "./embedding/sourceEmbeddingMaintenance.js";
+import { SourcePublicationMonitor } from "./sources/sourcePublicationMonitor.js";
 import { EditorLmEmbeddingService } from "./embedding/embeddingService.js";
 import { ManagedToolService, disposeSourceProcessingQueues, type SourcePageOpener } from "./tools/managedToolService.js";
 import { existingProjectPath } from "./shared/projectPaths.js";
@@ -286,6 +287,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       void sourceReconciliation.onReconciled?.(root.fsPath).catch(reportSourceReconciliationError);
     }
   };
+  const publicationMonitor = new SourcePublicationMonitor(getUsageWorkspaceRoot, async root => {
+    await wakeEmbeddingMaintenance(root);
+    sourceFeedback.refresh();
+    provider.refresh();
+  }, reportSourceReconciliationError);
+  context.subscriptions.push(publicationMonitor);
+  publicationMonitor.start();
   context.subscriptions.push(accountService.onDidChangeAccount(() => {
     const root = getWorkspaceRoot();
     if (root) wakeEmbeddingMaintenance(root.fsPath, true);

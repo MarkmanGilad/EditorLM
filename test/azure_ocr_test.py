@@ -96,6 +96,40 @@ class AzureOcrTests(unittest.TestCase):
         self.assertLess(text.index('Heading'),text.index('Left 0'))
         self.assertLess(text.index('Left 2'),text.index('Right 0'))
 
+    def test_initial_queue_uses_only_legacy_text_quality_not_layout_or_medication_flags(self):
+        spec=importlib.util.spec_from_file_location('ocr_legacy_rules', ROOT/'resources/project-shell/tools/ocr-source.py')
+        ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(ocr)
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            cases=[('Readable medication table',20,False),('Readable medication table',21,True),('',0,True),('@@@@@@ word',0,True)]
+            for text,low_count,expected in cases:
+                raw=page([line(text,1,1)])
+                raw['words']=[dict(content='word',confidence=.69 if i<low_count else .99) for i in range(100)]
+                # Punctuation never diluted the legacy content-word denominator.
+                raw['words'] += [dict(content='###',confidence=.99) for _ in range(100)]
+                layout=reconstruct(raw)
+                layout['reviewReasons']=['layout-association-review','medication-status-review','layout-overlap','layout-merged-cells-review']
+                (root/'layout.json').write_text(json.dumps(layout));(root/'raw.json').write_text(json.dumps(raw))
+                (root/'text.txt').write_text('Retained canonical text; geometry labels must not mask empty output')
+                before={p.name:p.read_bytes() for p in root.iterdir()}
+                record=dict(page=1,mode='ocr',provider='azure-document-intelligence',rawAzurePath='raw.json',rawLayoutPath='layout.json',rawTextPath='text.txt',imagePath='page.png')
+                manifest=dict(pages=[record],sourcePath='sources/test.pdf',sourceFingerprint='a'*64)
+                queue=ocr.build_review_queue(root,manifest,{})
+                self.assertEqual(bool(queue),expected,(text,low_count))
+                self.assertEqual(record['ocrQuality']['contentTokenCount'],100)
+                self.assertFalse(set(record['ocrReviewReasons']) & set(layout['reviewReasons']))
+                self.assertEqual(ocr.build_review_queue(root,manifest,{'page-0001':{'status':'confirmed'}}),[])
+                self.assertEqual({p.name:p.read_bytes() for p in root.iterdir()},before)
+
+    def test_explicit_vision_is_not_silently_completed_by_legacy_ocr_rules(self):
+        spec=importlib.util.spec_from_file_location('ocr_vision_rules', ROOT/'resources/project-shell/tools/ocr-source.py')
+        ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(ocr)
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);(root/'text.txt').write_text('')
+            record=dict(page=1,mode='agent-vision',rawTextPath='text.txt',imagePath='page.png')
+            queue=ocr.build_review_queue(root,dict(pages=[record],sourcePath='sources/test.pdf',sourceFingerprint='a'*64),{})
+            self.assertEqual(queue[0]['reasons'],['agent-vision-transcription'])
+
     def test_word_spans_split_merged_cells_without_reversing_numbers(self):
         p=page([dict(line('Dose 12.5',1,1,6),spans=[dict(offset=0,length=9)])])
         p['words']=[dict(content='Dose',polygon=line('',1,1)['polygon'],span=dict(offset=0,length=4),confidence=.99),

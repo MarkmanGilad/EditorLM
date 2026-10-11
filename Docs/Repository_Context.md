@@ -125,3 +125,5 @@ Documentation archive pass (2026-10-08): at the owner's request the `Installatio
 
 - [מימוש ושחרור שלושת המסכים](Implementation_Plans/Onboarding_Three_Screens_Implementation_HE.md): נפרס לסביבה הישנה ואומת ב־2026-10-11; בחירת חשבון שמור או אחר, ניסיון והקמת פרויקט, שמירת הספינר והמשך לפרויקט קיים. בדיקת הרשמה מלאה בידי המשתמש עדיין נדרשת.
 - [מסמך העבודה עם צילומי המקור](Future_Plans/Onboarding_Simplification_HE.md) ו[הדמיה בעברית](Future_Plans/Onboarding_Three_Screens_HE.html). תוכניות בתשלום הן הצעה עתידית בלבד.
+
+2026-10-11 approved OCR correction: the [OCR plan](Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md) and [legacy/new-Azure handoff](Implementation_Plans/Legacy_Cloud_Recovery_New_Azure_Handoff_2026-10-11_HE.md) record restoration of exact Tesseract review criteria (no percentage cap), unchanged independent visual obligations, and automatic embedding publication monitoring. New cutoff calibration and unfinished token billing remain separate.
