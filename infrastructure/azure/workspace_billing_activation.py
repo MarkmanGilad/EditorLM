@@ -11,6 +11,7 @@ from cloud_release_contract import parse, require, verify_release
 from workspace_billing import BillingDenied, BillingUnavailable, MachineBilling, identifier
 from workspace_billing_bootstrap import BillingBootstrap
 from workspace_billing_software import expectations
+from workspace_billing_recovery import installed_trust, recovery_proof
 from workspace_billing_funding import activation_funding, digest as funding_digest
 from workspace_billing_funding_control import activation_seed, FundingDelivery
 from workspace_billing_identity import identity_target
@@ -145,15 +146,19 @@ class BillingActivation:
         software = record.get('billingSoftware') or {}; binding = software.get('binding')
         require(isinstance(binding, dict) and binding == (record.get('billingBootstrap') or {}).get('binding')
                 and binding == self.bootstrap._binding(record, agent_token, binding['operationId'])
-                and software.get('trust') == record.get('releaseTrust'), 'activation_software_required')
+                and installed_trust(record) is not None and software.get('trust') == installed_trust(record), 'activation_software_required')
         require(isinstance(configuration, dict) and set(configuration) == {'trustAnchor', 'base', 'node'}, 'release_configuration_invalid')
         manifest, trust = verify_release(raw, keyring, configuration['trustAnchor'], configuration['node'],
-            channel='sandbox', base=configuration['base'], state=record['releaseTrust'])
+            channel='sandbox', base=configuration['base'], state=installed_trust(record))
         require(trust == software['trust'] and manifest['releaseId'] == software['releaseId'], 'activation_release_changed')
         expected = expectations(manifest, trust, record, secrets.token_hex(32))
+        recovery = recovery_proof(record)
+        if recovery is not None: expected['recovery'] = recovery
         with self.c.lock:
             current = self.bootstrap._record(user)
-            require(current['billingCompute'] == record['billingCompute'] and current.get('billingSoftware') == software,
+            require(current['billingCompute'] == record['billingCompute'] and current.get('billingSoftware') == software
+                    and current.get('releaseTrust') == record.get('releaseTrust')
+                    and current.get('billingRecovery') == record.get('billingRecovery'),
                     'activation_binding_changed')
             billing = current['billing']; cycle = billing['cycle_id']
             require(cycle == record['billing']['cycle_id'] and billing['drain'] is False, 'activation_billing_changed')
@@ -198,6 +203,8 @@ class BillingActivation:
         with self.c.lock:
             current = self.bootstrap._record(user)
             require(current['billingCompute'] == record['billingCompute'] and current.get('billingSoftware') == software
+                    and current.get('releaseTrust') == record.get('releaseTrust')
+                    and current.get('billingRecovery') == record.get('billingRecovery')
                     and self.bootstrap._binding(current, agent_token, binding['operationId']) == binding,
                     'activation_binding_changed')
             billing = current['billing']
@@ -228,7 +235,7 @@ class BillingActivation:
                 or binding.get('generation') != record['generation']
                 or record.get('bootstrapped') is not True or record.get('operation') is not None
                 or record.get('lifecycle') != 'active' or receipt.get('binding') != software.get('binding')
-                or receipt.get('trust') != record.get('releaseTrust')
+                or installed_trust(record) is None or receipt.get('trust') != installed_trust(record)
                 or receipt.get('cycleId') != record['billing']['cycle_id']): return False
         hold = record['billing'].get('current')
         if hold is not None:
@@ -251,6 +258,8 @@ class BillingActivation:
         with self.c.lock:
             current = self.bootstrap._record(user)
             if (current.get('billingActivation') != receipt or current.get('operation') is not None
+                    or current.get('releaseTrust') != record.get('releaseTrust')
+                    or current.get('billingRecovery') != record.get('billingRecovery')
                     or not growth_complete(current)
                     or current.get('bootstrapped') is not True or current.get('lifecycle') != 'active'
                     or current['billing']['cycle_id'] != receipt['cycleId']): return False

@@ -194,9 +194,10 @@ class BillingEntry:
                 with self.c.lock:
                     current = self._record(user, email)
                     software = current.get('billingSoftware') or {}
+                    from workspace_billing_recovery import installed_trust
                     already_verified = (current.get('operation') is None and software.get('binding') is not None
                         and software.get('binding') == (current.get('billingBootstrap') or {}).get('binding')
-                        and software.get('trust') == current.get('releaseTrust'))
+                        and installed_trust(current) is not None and software.get('trust') == installed_trust(current))
                 if already_verified:
                     # Activation verifies the assigned signed release and actual
                     # bytes again; don't run the stopped-software installer on a

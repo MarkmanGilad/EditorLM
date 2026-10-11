@@ -192,7 +192,10 @@ def cached_release(pointer,configuration,folder,*,software_root,state=None):
     Pointer and paths are supplied by the controller, not a user or guest report.
     Cached metadata and every artifact are rechecked before installation begins.
     """
-    fields(pointer,['releaseId','highestSequence','manifestSha256','manifestBlob','keyringBlobSha256'])
+    required=['releaseId','highestSequence','manifestSha256','manifestBlob','keyringBlobSha256']
+    fields(pointer,required+['keyringVersion','keyringSha256'],required)
+    require('keyringVersion' not in pointer or type(pointer['keyringVersion']) is int and pointer['keyringVersion']>0,
+            'release_assignment_invalid')
     for key in ('manifestSha256','keyringBlobSha256'):
         require(isinstance(pointer[key],str) and re.fullmatch('[a-f0-9]{64}',pointer[key]),'release_assignment_invalid')
     require(isinstance(pointer['manifestBlob'],str)
@@ -214,7 +217,9 @@ def cached_release(pointer,configuration,folder,*,software_root,state=None):
     manifest,trust=verify_release(raw,ring,configuration['trustAnchor'],configuration['node'],
         channel=configuration['channel'],base=configuration['base'],state=state)
     require(manifest['releaseId']==pointer['releaseId'] and trust['manifestSha256']==pointer['manifestSha256']
-            and trust['highestSequence']==pointer['highestSequence'],'release_assignment_mismatch')
+            and trust['highestSequence']==pointer['highestSequence']
+            and all(pointer[key]==trust[key] for key in ('keyringVersion','keyringSha256') if key in pointer),
+            'release_assignment_mismatch')
     paths={}
     for component in manifest['components']:
         artifact=component['artifact'];path=plain(folder/(artifact['sha256']+'.artifact'))

@@ -101,6 +101,7 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
         boot_id = boot()
         claim = {'activationId': grant['activationId'], 'binding': binding, 'cycleId': grant['cycleId'],
                  'bootId': boot_id, 'trust': expected['trust'], 'releaseId': expected['releaseId']}
+        if 'recovery' in expected: claim['recovery'] = expected['recovery']
         funded=activation_funding(grant,boot_id)
         journal = plain(runtime / 'state.json')
         previous = json.loads(journal.read_bytes()) if journal.exists() else None
@@ -115,13 +116,13 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
             if previous is not None and previous.get('claim', {}).get('bootId') == boot_id:
                 require(previous.get('claim') == claim, 'activation_operation_changed')
             # Inspect actual signed bytes before granting the first connection.
-            inspect_installation(expected, root=root, home=home, state=state)
+            inspect_installation(expected, root=root, home=home, state=state, recovery=expected.get('recovery'))
             save_json(journal, {'claim': claim, 'phase': 'prepared'})
             previous = {'claim': claim, 'phase': 'prepared'}
         require(previous['phase'] in ('prepared', 'editor', 'admitting', 'active'), 'activation_state_invalid')
         # Even a replay inspects immutable software and current ownership; a
         # stale receipt is not proof of a healthy process after a reboot.
-        inspect_installation(expected, root=root, home=home, state=state)
+        inspect_installation(expected, root=root, home=home, state=state, recovery=expected.get('recovery'))
         history_receipt=checked_receipt(history(expected['diskBinding'],boot_id),expected['diskBinding'])
         require(history_receipt['bootId']==boot_id and history_receipt['phase']=='watching',
                 'activation_history_pending')

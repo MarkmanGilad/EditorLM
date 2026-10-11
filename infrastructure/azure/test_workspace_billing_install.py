@@ -220,6 +220,7 @@ class PreparedInstallationTests(unittest.TestCase):
                 activity=self.i.activity,identity=self.i.identity,health=self.i.health,initialize=self.i.initialize)
 
     def test_prepared_install_uses_only_reverified_local_bytes_after_grant_expiry(self):
+        self.pointer.update({key:self.trust[key] for key in ('keyringVersion','keyringSha256')})
         self.i.delivery['expiresAt']=0
         result=self.install()
         self.assertEqual(result['activationState'],'stopped')
@@ -251,6 +252,10 @@ class PreparedInstallationTests(unittest.TestCase):
             with self.assertRaisesRegex(ReleaseError,'release_assignment_mismatch'):self.install()
             self.pointer[key]=original
             self.assertFalse((self.f.state/'watermark.json').exists())
+        for key,value in (('keyringVersion',True),('keyringVersion',2),('keyringSha256','a'*64)):
+            self.pointer[key]=value
+            with self.assertRaisesRegex(ReleaseError,'release_assignment_'):self.install()
+            self.pointer.pop(key)
         watermark=self.f.state/'watermark.json'
         watermark.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         save_json(watermark,dict(self.trust,highestSequence=2,generation=1))

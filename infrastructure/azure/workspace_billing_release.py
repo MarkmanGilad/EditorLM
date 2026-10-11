@@ -4,7 +4,7 @@ import hashlib
 import re
 import time
 
-from cloud_release_contract import parse, require, verify_release
+from cloud_release_contract import parse, require, verify_release, verify_failure_recovery
 from workspace_billing import identifier
 from workspace_billing_software import credit_manifest
 from workspace_release_storage import ReleaseStorage, object_name
@@ -54,6 +54,30 @@ class BillingRelease:
                     and (record.get('operation') or {}).get('kind') != 'billing-archive',
                     'release_assignment_pending')
             assignment = record.get('billingRelease')
+        from workspace_billing_recovery import installed_trust
+        software = record.get('billingSoftware') or {}
+        if (record.get('billingRecovery') is not None and isinstance(software.get('trust'), dict)
+                and software['trust'] != record.get('releaseTrust')
+                and (record.get('operation') or {}).get('kind') != 'billing-software'):
+            previous_trust = installed_trust(record)
+            require(previous_trust is not None, 'release_recovery_invalid')
+            previous = record['billingRecovery']['previousRelease']
+            failed = self._checked(assignment['pointer'], record['releaseTrust'])
+            selected = self._checked(previous['pointer'], previous_trust)
+            _, proof = verify_failure_recovery(failed['manifest'], failed['keyring'], selected['manifest'], selected['keyring'],
+                self.configuration['trustAnchor'], self.configuration['node'], channel='sandbox', base=self.configuration['base'],
+                failed_state=record['releaseTrust'], previous_state=previous_trust)
+            require(proof == record['billingRecovery']['proof'] and selected['trust'] == previous['trust'],
+                    'release_recovery_invalid')
+            with self.c.lock:
+                current = self._record(user)
+                require(all(current.get(key) == record.get(key) for key in ('email', 'releaseTrust', 'generation', 'lifecycle',
+                    'operation', 'billingCompute', 'billingArchive', 'billingRelease', 'billingRecovery', 'billingSoftware')),
+                    'release_assignment_changed')
+            # Only already-restored bytes may be admitted. This does not make an
+            # old manifest installable or issue new artifact download grants.
+            selected['recovery'] = proof
+            return selected
         pointer = assignment['pointer'] if assignment is not None else parse(self.storage.read('channels/sandbox.json'))
         selected = self._checked(pointer, record.get('releaseTrust'))
         if assignment is not None:
@@ -78,6 +102,7 @@ class BillingRelease:
 
     def delivery(self, user, selected):
         require(isinstance(selected, dict), 'release_assignment_invalid')
+        require('recovery' not in selected, 'release_recovery_requires_existing_software')
         # Reverify the stored assignment and signed bytes on every renewal;
         # a caller-held descriptor or old SAS is never authoritative.
         renewed = self.select(user)

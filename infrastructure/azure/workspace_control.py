@@ -646,7 +646,7 @@ class Control:
             saved = dict(record)
             # Background lifecycle jobs can hold older ordinary records. They
             # never own or roll back the financial/provisioning journals.
-            for field in ('billing', 'billingHistory', 'billingRegistration', 'billingCompute', 'billingComputeHistory', 'billingComputeChangeLast', 'billingComputeChangeHistory', 'billingPowerLast', 'billingIdentity', 'billingDiskInstance', 'billingDiskGrowth', 'billingDiskGrowthHistory', 'billingDiskGrowthLast', 'billingBootstrap', 'billingSoftware', 'billingActivation', 'billingAdmission', 'billingIdleLast', 'billingRelease', 'billingMaintenance', 'billingMaintenanceHistory', 'billingFunding', 'billingFundingRevoke', 'billingStorage', 'billingIdlePolicy', 'billingGracePolicy', 'billingDeallocation', 'billingArchive', 'billingArchiveHistory', 'billingTrialRemoval', 'billingTrialRemovalHistory', 'billingTrialReturn', 'billingEnvironmentHistory', 'billingTrialHistoryStop', 'billingTrialHistoryDelivery', 'billingResourceCosts', 'billingDiskUsage'):
+            for field in ('billing', 'billingHistory', 'billingRegistration', 'billingCompute', 'billingComputeHistory', 'billingComputeChangeLast', 'billingComputeChangeHistory', 'billingPowerLast', 'billingIdentity', 'billingDiskInstance', 'billingDiskGrowth', 'billingDiskGrowthHistory', 'billingDiskGrowthLast', 'billingBootstrap', 'billingSoftware', 'billingActivation', 'billingRecovery', 'billingAdmission', 'billingIdleLast', 'billingRelease', 'billingMaintenance', 'billingMaintenanceHistory', 'billingFunding', 'billingFundingRevoke', 'billingStorage', 'billingIdlePolicy', 'billingGracePolicy', 'billingDeallocation', 'billingArchive', 'billingArchiveHistory', 'billingTrialRemoval', 'billingTrialRemovalHistory', 'billingTrialReturn', 'billingEnvironmentHistory', 'billingTrialHistoryStop', 'billingTrialHistoryDelivery', 'billingResourceCosts', 'billingDiskUsage'):
                 if field in current:
                     saved[field] = current[field]
                 else:
@@ -849,6 +849,7 @@ class Control:
             self._write_record(current)
 
     def save_billing_activation(self, record, expected, *, receipt=None):
+        from workspace_billing_recovery import installed_trust
         from workspace_billing_funding import activation_funding, digest as funding_digest
         from workspace_billing_funding_control import activation_seed
         from workspace_billing_identity import identity_target
@@ -858,10 +859,12 @@ class Control:
             if (current is None or current.get('operation') != expected
                     or current.get('billingCompute') != record.get('billingCompute')
                     or current.get('generation') != record.get('generation')
+                    or current.get('releaseTrust') != record.get('releaseTrust')
+                    or current.get('billingRecovery') != record.get('billingRecovery')
                     or selected.get('kind') != 'billing-activation'
                     or expected is not None and expected.get('kind') != 'billing-activation'
                     or selected.get('binding') != (current.get('billingSoftware') or {}).get('binding')
-                    or selected.get('trust') != current.get('releaseTrust')
+                    or installed_trust(current) is None or selected.get('trust') != installed_trust(current)
                     or selected.get('releaseId') != (current.get('billingSoftware') or {}).get('releaseId')
                     or selected.get('cycleId') != (current.get('billing') or {}).get('cycle_id')
                     or (current.get('billing') or {}).get('phase') != 'running'
@@ -924,7 +927,8 @@ class Control:
             if (current is None or current.get('billingActivation') != receipt
                     or not growth_complete(current)
                     or current.get('billingCompute') != record.get('billingCompute')
-                    or current.get('releaseTrust') != record.get('releaseTrust')):
+                    or current.get('releaseTrust') != record.get('releaseTrust')
+                    or current.get('billingRecovery') != record.get('billingRecovery')):
                 raise Fault('workspace_record_stale', 409)
             from workspace_billing import admission_lease
             current['billingAdmission'] = admission_lease(current, verified_at_us)

@@ -61,9 +61,11 @@ def admission_current(record, now_us):
         if not growth_complete(record):return False
         lease = record.get('billingAdmission')
         if not isinstance(lease, dict) or record.get('status') != 'ready': return False
+        from workspace_billing_recovery import installed_trust
         software = record.get('billingSoftware') or {}; receipt = record.get('billingActivation') or {}
         binding = receipt.get('binding') or {}; compute = record['billingCompute']
-        if (binding != software.get('binding') or receipt.get('trust') != record.get('releaseTrust')
+        if (binding != software.get('binding') or installed_trust(record) is None
+                or receipt.get('trust') != installed_trust(record)
                 or binding.get('instanceId') != compute['instanceId'] or binding.get('generation') != record['generation']
                 or record.get('billingDiskInstance') != compute['instanceId']): return False
         checked = admission_lease(record, lease['verifiedAtUs'])

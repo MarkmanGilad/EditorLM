@@ -8,13 +8,14 @@ from types import SimpleNamespace
 
 from workspace_billing import BillingStateError, identifier
 from workspace_billing_release import BillingRelease
+from workspace_billing_recovery import installed_trust
 from workspace_http import Fault
 from workspace_rebuild import Rebuild
 from workspace_release_broker import ReleaseBroker
 from workspace_updates import Updates
 
 BOUND = ('userId','email','workspaceId','generation','billingCompute','billingBootstrap',
-         'billingSoftware','billingActivation','releaseTrust','diskId','diskUniqueId',
+         'billingSoftware','billingActivation','billingRecovery','releaseTrust','diskId','diskUniqueId',
          'filesystemUuid','diskContract','bootstrapped','lifecycle','operation')
 
 
@@ -33,7 +34,8 @@ def eligible(control, record):
             and installed.get('instanceId')==(record.get('billingCompute') or {}).get('instanceId')
             and installed==(record.get('billingBootstrap') or {}).get('binding')
             and installed==(record.get('billingActivation') or {}).get('binding')
-            and trust==software.get('trust')==(record.get('billingActivation') or {}).get('trust')
+            and installed_trust(record) is not None
+            and installed_trust(record)==software.get('trust')==(record.get('billingActivation') or {}).get('trust')
             and trust==(record.get('billingRelease') or {}).get('trust'))
 
 

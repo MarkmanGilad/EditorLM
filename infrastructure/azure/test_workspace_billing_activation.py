@@ -121,7 +121,7 @@ class ActivationTests(unittest.TestCase):
     def inspect(self, expected, *, require_running):
         self.assertTrue(require_running); self.assertTrue(all(self.services.values())); self.assertTrue(self.healthy)
         f = self.s.f
-        value = inspect_installation(expected, root=f.root, home=f.home, state=f.state)
+        value = inspect_installation(expected, root=f.root, home=f.home, state=f.state, recovery=expected.get('recovery'))
         value.update({key: expected[key] for key in ('nonce', 'generation', 'vmId', 'releaseId')})
         value['manifestSha256'] = expected['trust']['manifestSha256']
         return value

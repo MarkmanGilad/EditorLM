@@ -173,7 +173,7 @@ def inspect_guest(expected, *, require_running=True):
         stopped_services()
     system = inspect_identity(expected)
     result = inspect_installation(expected, root=Path('/opt/editorlm'), home=Path('/srv/editorlm/user'),
-                                  state=system / 'releases')
+                                  state=system / 'releases', recovery=expected.get('recovery'))
     if not require_running:
         stopped_services()
         return dict(result, nonce=expected['nonce'], generation=expected['generation'], vmId=expected['vmId'],
