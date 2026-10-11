@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+The new Supabase embedding function is deployed with JWT verification and exact runtime-source readback; all six authentication/method probes passed, while OpenAI credentials and customer acceptance remain pending. The separate billing VM now also has the hash-verified OCR runtime, restricted service user and empty private journal, with OCR disabled and the VM deallocated. See [live evidence and activation gates](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
+
 The new billing VM now has a verified dormant payment worker, independent monitor and trial notifier, with separate native runtime and disabled timers. Three new Supabase login roles passed actual least-privilege contract checks; no provider credentials or jobs are active. The VM is deallocated after native readback. See the [deployment evidence and remaining activation gates](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
 The owner’s deployment sequencing gate holds user migration and further per-user VM expansion pending the container decision. Shared billing, accounts, OCR, storage and security continue; no container implementation or paid experiment is authorized by that planning decision. See the [dedicated rollout record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
