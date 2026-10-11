@@ -113,8 +113,12 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         reasons["sign_in_completion_failed"] = (
             "לא הצלחנו להשלים את הכניסה לאחר בדיקת הקוד. התחל כניסה מחדש כדי לקבל קוד חדש.",
             "We could not finish signing you in after checking the code. Start again to request a new code.")
-        message = reasons.get(code, ("הקישור פג או נפתח בדפדפן אחר. התחל כניסה מחדש בדפדפן זה.",
-                                     "This link expired or was opened in another browser. Start sign-in again in this browser."))[0 if he else 1]
+        expired = (("ניסיון הכניסה פג או שמסך הכניסה הוחלף. התחל מחדש ובקש קוד חדש.",
+                    "This sign-in attempt expired or the sign-in screen was replaced. Start again to request a new code.")
+                   if website.code_entry else
+                   ("הקישור פג או נפתח בדפדפן אחר. התחל כניסה מחדש בדפדפן זה.",
+                    "This link expired or was opened in another browser. Start sign-in again in this browser."))
+        message = reasons.get(code, expired)[0 if he else 1]
         wait = max(1, min(3600, int(retry_after or 60)))
         if code == "sign_in_rate_limited":
             message = "בקשת מייל נוספת עדיין אינה זמינה. אפשר לחזור למסך הכניסה ולהשתמש בקוד שכבר התקבל." if he else "Another sign-in email is not available yet. Return to sign-in to use a code you already received, or wait before requesting another email."
@@ -132,21 +136,21 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         notices = {
             "code_invalid": ("לא הצלחנו להיכנס. הקוד שגוי או שפג תוקפו, או שכתובת המייל אינה רשומה. בדוק את המייל האחרון. אם עדיין אין לך חשבון, יש להירשם תחילה.",
                              "We could not sign you in. The code is incorrect or expired, or this email address is not registered. Check the latest email. If you do not have an account yet, register first."),
-            "code_locked": ("יותר מדי קודים שגויים. השתמש בקישור שבמייל או התחל מחדש.",
-                            "Too many incorrect codes. Use the link in the email or start again."),
+            "code_locked": ("יותר מדי קודים שגויים. התחל מחדש ובקש קוד חדש.",
+                            "Too many incorrect codes. Start again to request a new code."),
             "resent": ("אם ניתן לשלוח לכתובת הזו, נשלח מייל חדש. השתמש רק במייל האחרון.",
                        "If an email can be sent to this address, a new one is on its way. Use only the latest email."),
-            "rate_limited": ("יותר מדי ניסיונות כרגע. המתן כמה דקות, או פתח את הקישור שבמייל בדפדפן זה.",
-                             "Too many attempts right now. Wait a few minutes, or open the link in the email in this browser."),
-            "code_uncertain": ("לא ניתן היה לאמת את הקוד כרגע. פתח את הקישור שבמייל בדפדפן זה, או בקש מייל חדש והזן את הקוד החדש.",
-                               "The code could not be checked right now. Open the link in the email in this browser, or send a new email and enter its new code."),
+            "rate_limited": ("יותר מדי ניסיונות כרגע. המתן כמה דקות ונסה שוב.",
+                             "Too many attempts right now. Wait a few minutes and try again."),
+            "code_uncertain": ("לא ניתן היה לאמת את הקוד כרגע. בקש מייל חדש והזן את הקוד החדש.",
+                               "The code could not be checked right now. Send a new email and enter its new code."),
         }
         notice = request.query_params.get("notice", "")
-        message = ("אם ניתן לשלוח לכתובת הזו, יישלח אליה מייל עם קישור כניסה וקוד בן 8 ספרות. "
-                   "אפשר לקרוא אותו בכל מכשיר: הזן כאן את הקוד, או פתח את הקישור בדפדפן זה."
+        message = ("אם ניתן לשלוח לכתובת הזו, יישלח אליה מייל עם קוד בן 8 ספרות. "
+                   "אפשר לקרוא אותו בכל מכשיר. הזן כאן את הקוד מהמייל האחרון."
                    if he else
-                   "If an email can be sent to this address, you will receive a sign-in link and an 8-digit code, displayed in two groups of four (1234-5678). "
-                   "You can read it on any device: enter the code here, or open the link in this same browser.")
+                   "If an email can be sent to this address, you will receive an 8-digit code, displayed in two groups of four (1234-5678). "
+                   "You can read it on any device. Enter the code from the latest email here.")
         feedback = ""
         if notice in notices:
             is_error = notice != "resent"
@@ -254,7 +258,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             '<label>' + ("כתובת דואר" if he else "Email address") + '<input type="email" name="email" autocomplete="email" maxlength="254" required value="' + html.escape(current["email"], quote=True) + '"></label>' +
             '<details><summary>' + ("יש לך קוד קבוצה?" if he else "Have a group code?") + '</summary><label>' + ("קוד קבוצה (לא חובה)" if he else "Group code (optional)") + '<input name="group" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AB2JK9" dir="ltr"></label></details>' +
             f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key, quote=True)}" data-size="compact" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
-            '<button type="submit">' + ("שליחת קישור כניסה" if he else "Email a sign-in link") + '</button></form>' +
+            '<button type="submit">' + (("שליחת קוד כניסה" if he else "Email a sign-in code") if website.code_entry
+                                       else ("שליחת קישור כניסה" if he else "Email a sign-in link")) + '</button></form>' +
             '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>')
         form += ('<p><a href="/sign-in">Already registered? Log in</a></p>' if registration else
                  '<p><a href="/register">New to EditorLM? Register</a></p>')
