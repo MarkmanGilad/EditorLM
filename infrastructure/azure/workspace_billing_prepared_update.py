@@ -80,13 +80,9 @@ class BillingPreparedUpdate:
                         or op.get('generation')!=record['generation'] or op.get('vmId')!=record['billingCompute']['azureVmId']):return None
                 previous_boot=(previous_activation.get('evidence') or {}).get('bootId')
             try:
-                previous=self.releases.select(user)
-                selected=self.releases._checked(op['releasePointer'],record['releaseTrust'])
+                previous,selected,proof=self.releases.prepared(record,op['releasePointer'])
                 require(selected['trust']==op['releaseTrust'] and selected['trust']['highestSequence']>record['releaseTrust']['highestSequence'],
                         'update_candidate_not_new')
-                _,proof=verify_failure_recovery(selected['manifest'],selected['keyring'],previous['manifest'],previous['keyring'],
-                    selected['configuration']['trustAnchor'],selected['configuration']['node'],channel='sandbox',
-                    base=selected['configuration']['base'],failed_state=selected['trust'],previous_state=previous['trust'])
                 expected=expectations(selected['checked'],selected['trust'],record,secrets.token_hex(32))
                 old_expected=expectations(previous['checked'],previous['trust'],record,expected['nonce'])
                 if previous.get('recovery') is not None:old_expected['recovery']=previous['recovery']

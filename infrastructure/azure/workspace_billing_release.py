@@ -100,6 +100,20 @@ class BillingRelease:
                 require(persisted == candidate, 'release_assignment_changed')
         return selected
 
+    def prepared(self, record, pointer):
+        """Check a prepared candidate under one deadline, without assigning it."""
+        from workspace_billing_recovery import installed_trust
+        from workspace_release_check import bounded_check
+        trust = installed_trust(record)
+        require(trust is not None, 'release_recovery_invalid')
+        recovery = record.get('billingRecovery') if trust != record.get('releaseTrust') else None
+        request = {'configuration': deepcopy(self.configuration), 'assignment': deepcopy(record['billingRelease']),
+            'floor': deepcopy(record['releaseTrust']),
+            'previous': deepcopy(recovery['previousRelease'] if recovery else record['billingRelease']),
+            'previousTrust': deepcopy(trust), 'recovery': deepcopy(recovery['proof']) if recovery else None,
+            'target': deepcopy(pointer)}
+        return bounded_check(request)
+
     def delivery(self, user, selected):
         require(isinstance(selected, dict), 'release_assignment_invalid')
         require('recovery' not in selected, 'release_recovery_requires_existing_software')

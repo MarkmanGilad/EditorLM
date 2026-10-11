@@ -59,6 +59,9 @@ class PreparedUpdateTests(unittest.TestCase):
             self.p.updates.report(self.ticket,{'reportNumber':number,'phase':phase,'manifestSha256':reply['manifestSha256']})
         self.c.configuration['updateActivationTestUsers']=[USER]
         self.releases=BillingRelease(self.c,self.s.release_configuration,storage=self.p.storage)
+        from workspace_release_check import check
+        metadata=patch('workspace_release_check.bounded_check', side_effect=lambda request:check(request,storage=self.p.storage))
+        self.metadata=metadata.start();self.addCleanup(metadata.stop)
         self.update=BillingPreparedUpdate(self.c,self.s.provisioner,self.releases)
         self.health=Mock(return_value=True);self.commands=[];self.after_preflight=lambda:None
         self.lose_install=False;self.lose_recovery=False
@@ -150,6 +153,41 @@ class PreparedUpdateTests(unittest.TestCase):
         self.assertTrue(self.update.finish(USER))
         self.assertTrue(admission_current(self.c.read(USER),self.s.now))
         self.assertTrue(all(self.a.services.values()));self.assertEqual(self.personal.read_bytes(),b'current work')
+
+    def test_signed_metadata_worker_roundtrip_in_a_real_child_process(self):
+        import sys
+        from workspace_release_check import _run, _decode
+        self.releases.prepared(self.c.read(USER),self.pointer)
+        request=self.metadata.call_args.args[0]
+        payload={'request':request,'objects':{name:base64.b64encode(value).decode()
+            for name,value in self.p.objects.items() if name.startswith(('manifests/','keyrings/'))}}
+        source=("import sys,json,base64; sys.path.insert(0,"+repr(str(Path(__file__).resolve().parent))+"); "
+            "from workspace_release_check import check,_encode; "
+            "from types import SimpleNamespace; value=json.load(sys.stdin); "
+            "storage=SimpleNamespace(read=lambda name:base64.b64decode(value['objects'][name])); "
+            "sys.stdout.buffer.write(_encode(check(value['request'],storage=storage)))")
+        previous,selected,proof=_decode(_run([sys.executable,'-E','-s','-c',source],json.dumps(payload).encode(),15))
+        self.assertEqual(selected['trust'],self.c.read(USER)['billingMaintenance']['operation']['releaseTrust'])
+        self.assertEqual(previous['trust'],self.original_record['releaseTrust'])
+        self.assertEqual(proof['failed'],{'releaseId':selected['checked']['releaseId'],'trust':selected['trust']})
+        self.assertEqual(self.c.read(USER)['billingRelease'],self.original_record['billingRelease'])
+
+    def test_tampered_candidate_metadata_defers_without_any_guest_or_assignment_change(self):
+        self.wake();before=self.c.read(USER)
+        name=self.pointer['manifestBlob'];self.p.objects[name]+=b' '
+        self.assertIsNone(self.advance())
+        self.assertEqual(self.c.read(USER),before);self.assertEqual(self.commands,[])
+
+    def test_metadata_timeout_preserves_assignment_floor_personal_files_and_ordinary_admission(self):
+        self.wake();before=self.c.read(USER)
+        self.metadata.side_effect=TimeoutError('update_metadata_timeout')
+        self.assertIsNone(self.advance())
+        self.assertEqual(self.c.read(USER),before);self.assertEqual(self.commands,[])
+        self.assertEqual(self.personal.read_bytes(),b'current work')
+        previous=self.releases.select(USER)
+        self.assertEqual(self.s.provisioner.activate(USER,EMAIL,AGENT,previous['configuration'],
+            previous['manifest'],previous['keyring']),{'action':'ready'})
+        self.assertTrue(admission_current(self.c.read(USER),self.s.now))
 
     def test_prepared_new_release_is_installed_then_independently_admitted_and_acknowledged(self):
         self.wake();decision,selected=self.advance();self.assertEqual(decision,{'action':'activate'})
