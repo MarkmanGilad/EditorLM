@@ -23,7 +23,6 @@ def build(repo, tested_assets, output):
     sources = [
         (assets / 'code-server-4.140.0-linux-amd64', 'code-server'),
         (runtime / 'python-3.12.10', 'runtime/python-3.12.10'),
-        (runtime / 'ocr', 'runtime/ocr'),
         (runtime / 'pandoc-3.10.2', 'runtime/pandoc-3.10.2'),
         (runtime / 'libreoffice-26.8.0', 'runtime/libreoffice-26.8.0'),
         (runtime / 'chromium-155.0.8059.39', 'runtime/chromium-155.0.8059.39'),

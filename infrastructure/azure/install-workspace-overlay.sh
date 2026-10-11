@@ -29,6 +29,7 @@ base.update({item['path']: item for item in entries})
 (root/'asset-manifest.json').write_text(json.dumps(list(base.values())))
 print('Updated compiled extension and verified all overlay files.')
 PY
+python3 /opt/editorlm/provision/retire-local-ocr.py
 /opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-folder-picker.cjs /opt/editorlm/code-server/lib/vscode /opt/editorlm
 python3 /opt/editorlm/provision/install-cloud-codex-update.py
 /opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-codex-login.cjs /opt/editorlm

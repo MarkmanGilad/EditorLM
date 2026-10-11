@@ -4,10 +4,18 @@ import io
 import json
 from pathlib import Path
 import tarfile
+import argparse
 
 root = Path(__file__).resolve().parents[2]
-destination = root / '.test-runtime/cloud-editor-poc-20261007/workspace-overlay.tar.gz'
+parser = argparse.ArgumentParser()
+parser.add_argument('--output', type=Path, default=root / '.test-runtime/cloud-editor-poc-20261007/workspace-overlay.tar.gz')
+destination = parser.parse_args().output
+destination.parent.mkdir(parents=True, exist_ok=True)
 core = 'extensions/editorlm.editorlm-2.6.48'
+for name in ['gateway/ocrGatewayClient', 'sources/azureOcrWork', 'sources/sourceProcessingQueue',
+             'sources/sourceReadinessFeedback', 'ui/sourceReadinessFeedback']:
+    if not (root/'out/src'/(name+'.js')).is_file():
+        raise RuntimeError('Compile the current cloud extension before packaging: '+name)
 sources = [(root/'out/src', core+'/out/src'), (root/'package.json', core+'/package.json')]
 for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py', 'profile.py'),
                        ('workspace-editor.sh', 'editor.sh'), ('workspace-editor.service', 'editor.service'),
@@ -16,15 +24,17 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
                        ('cloud-project-titlebar.cjs', 'cloud-project-titlebar.cjs'),
                        ('cloud-source-hover.cjs', 'cloud-source-hover.cjs'),
                        ('cloud-source-spinner.cjs', 'cloud-source-spinner.cjs'),
+                       ('retire-local-ocr.py', 'retire-local-ocr.py'),
                        ('cloud-codex-login.cjs', 'cloud-codex-login.cjs'),
                        ('cloud-claude-login.cjs', 'cloud-claude-login.cjs'),
                        ('install-cloud-codex-update.py', 'install-cloud-codex-update.py'),
                        ('install-cloud-html-preview.sh', 'install-cloud-html-preview.sh'),
                        ('codex-cloud-release.json', 'codex-cloud-release.json')]:
     sources.append((root/'infrastructure/azure'/source, 'provision/'+target))
-# Retain the approved PDF repair in fresh workspaces, as well as existing ones.
-for name in ['pdf_reader.py', 'pdf_source.py', 'pdf_inventory.py', 'extract-source.py', 'ocr-source.py']:
-    sources.append((root/'resources/project-shell/tools'/name, core+'/resources/project-shell/tools/'+name))
+# Keep the managed processing runtime together. Selecting only entry points left
+# fresh workspaces without Azure OCR and on-demand review helper dependencies.
+for tool in sorted((root/'resources/project-shell/tools').glob('*.py')):
+    sources.append((tool, core+'/resources/project-shell/tools/'+tool.name))
 manifest = []
 with tarfile.open(destination, 'w:gz') as archive:
     for source, target in sources:

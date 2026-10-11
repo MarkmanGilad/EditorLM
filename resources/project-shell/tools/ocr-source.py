@@ -683,7 +683,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     if orphaned_decisions or previously_resolved and (previous_manifest_path is None or len(previous_corrections) < previously_resolved):
         raise ValueError('Stored OCR review decisions are missing or lack valid metadata; preserve the canonical text and restore the review metadata before rerunning OCR.')
     modes = {n: 'agent-vision' if n in vision_pages else 'ocr' if n in ocr_pages else 'selectable' for n, _ in page_inputs}
-    if previous_manifest_path and unchanged_deferred_publication(project_root, record, previous_manifest_path,
+    if previous_manifest_path and reusable_previous_runtime and unchanged_deferred_publication(project_root, record, previous_manifest_path,
             candidate, binding, modes, runtime_signature, prepared_inventory):
         if file_fingerprint(original) != fingerprint:
             raise RuntimeError("The source changed during OCR; retry the source.")

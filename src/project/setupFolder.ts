@@ -83,7 +83,7 @@ export function cloudDocumentsRoot(platform: string, browser: boolean, home: str
   return platform === "linux" && browser && home === "/srv/editorlm/user" ? path.join(home, "Documents") : undefined;
 }
 
-/** Cloud detection stays separate from the selectable personal storage scope. */
+/** Cloud projects live exclusively below Documents. */
 export function cloudProjectRoot(platform: string, browser: boolean, home: string): string | undefined {
-  return cloudDocumentsRoot(platform, browser, home) ? home : undefined;
+  return cloudDocumentsRoot(platform, browser, home);
 }
