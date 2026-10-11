@@ -1,5 +1,6 @@
 """Generation-bound update leases. Guest reports are not independent health proof."""
 import hashlib
+from copy import deepcopy
 import re
 import secrets
 import time
@@ -118,10 +119,17 @@ class Updates:
             raise Fault('update_ticket_invalid', 403)
         return r
 
-    def issue(self, uid, release_id, digest, sequence):
+    def issue(self, uid, release_id, digest, sequence, *, assignment=None):
         if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', release_id or '')
                 or not re.fullmatch(r'[a-f0-9]{64}', digest or '') or type(sequence) is not int or sequence < 1):
             raise Fault('update_release_invalid')
+        if assignment is not None:
+            if (not isinstance(assignment, dict) or set(assignment) != {'pointer', 'trust'}
+                    or not isinstance(assignment['pointer'], dict) or not isinstance(assignment['trust'], dict)
+                    or assignment['pointer'].get('releaseId') != release_id
+                    or any(value.get('manifestSha256') != digest or type(value.get('highestSequence')) is not int
+                           or value['highestSequence'] != sequence for value in assignment.values())):
+                raise Fault('update_release_invalid')
         with self.c.lock:
             r = self.c.read(uid)
             if (not r or not self.c.rebuild.eligible(r) or r.get('operation') or r.get('lifecycle') != 'active'
@@ -137,6 +145,11 @@ class Updates:
                               'tokenHash': hashlib.sha256(ticket.encode()).hexdigest(), 'expiresAt': self.clock() + 3600,
                               'releaseId': release_id, 'manifestSha256': digest, 'sequence': sequence,
                               'phase': 'issued', 'reportNumber': 0, 'activationStarted': False}
+            if assignment is not None:
+                # The lease and its verified signed assignment are one durable
+                # record. A lost response cannot leave an unusable half-lease.
+                r['operation'].update(releasePointer=deepcopy(assignment['pointer']),
+                                      releaseTrust=deepcopy(assignment['trust']))
             self.c.save(r)
             return ticket
 

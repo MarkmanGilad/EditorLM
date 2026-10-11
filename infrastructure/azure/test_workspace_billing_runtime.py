@@ -46,6 +46,14 @@ class RuntimeTests(unittest.TestCase):
             with self.subTest(emails=emails), self.assertRaises(ValueError):
                 checked_configuration({**self.config, 'allowedEmails': emails})
 
+    def test_update_enrollment_allowlist_is_optional_explicit_and_canonical(self):
+        self.assertNotIn('updateTestUsers',checked_configuration(self.config))
+        for users in ([],[USER]):
+            self.assertEqual(checked_configuration({**self.config,'updateTestUsers':users})['updateTestUsers'],users)
+        for users in (None,USER,[USER,USER],[{}],['invalid'],[True]):
+            with self.subTest(users=users),self.assertRaises(ValueError):
+                checked_configuration({**self.config,'updateTestUsers':users})
+
     def make(self, **changes):
         args = dict(verifier=self.verify, azure=self.azure, coder=self.coder,
                     client=self.client, storage=self.storage)

@@ -11,7 +11,7 @@ import threading
 import tempfile
 
 from cloud_release_contract import parse
-from workspace_billing import identifier
+from workspace_billing import BillingStateError, identifier
 from workspace_billing_client import MachineBillingClient
 from workspace_billing_entry import BillingEntry
 from workspace_billing_guest import bootstrap_manifest
@@ -37,13 +37,21 @@ def checked_configuration(value):
     required = {'deploymentTarget', 'accountDeployment', 'publishableKey', 'skillsOrigin', 'billingControllerId',
                 'billingMachineSizes', 'templateId', 'imageVersionId', 'sshPublicKey', 'overlayHash', 'assets',
                 'idleEnabled', 'releaseBroker', 'activeLimit'}
-    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails'})
+    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers'})
     result = deepcopy(value)
     if 'allowedEmails' in result:
         emails = result['allowedEmails']
         require(isinstance(emails, list) and 1 <= len(emails) <= 50
                 and all(isinstance(email, str) and re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+', email) for email in emails)
                 and len({email.casefold() for email in emails}) == len(emails))
+    if 'updateTestUsers' in result:
+        users = result['updateTestUsers']
+        require(isinstance(users, list) and len(users) <= 50
+                and all(isinstance(user, str) for user in users) and len(users) == len(set(users)))
+        try:
+            for user in users: identifier(user)
+        except BillingStateError:
+            raise ValueError('workspace_billing_configuration_invalid') from None
     identity_target(result); bootstrap_manifest(result); machine_sizes(result)
     identifier(result['billingControllerId']); identifier(result['templateId'])
     selected = target(result)
@@ -221,6 +229,9 @@ class BillingControl(Control):
             resources.callback(self.resource_costs.close)
             self.lifecycle_manager = BillingLifecycle(self, Fault, self.billing_provisioner.power)
             resources.callback(self.lifecycle_manager.executor.shutdown, wait=True, cancel_futures=True)
+            from workspace_billing_updates import preparation_services
+            self.updates, self.release_broker = preparation_services(
+                self, self.configuration['releaseBroker'], storage=self.release_storage, clock=transfer_clock)
             self._resources = resources.pop_all()
         except BaseException:
             resources.close()

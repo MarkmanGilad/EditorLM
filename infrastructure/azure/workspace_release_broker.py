@@ -46,12 +46,8 @@ class ReleaseBroker:
                 raise Fault('workspace_operation_pending',409)
             pointer = parse(self.storage.read('channels/sandbox.json'))
             manifest, trust, _, _ = self.checked(pointer, r.get('releaseTrust'))
-            ticket = self.c.updates.issue(uid, manifest['releaseId'], trust['manifestSha256'], manifest['sequence'])
-            r = self.c.read(uid)
-            r['operation']['releasePointer'] = pointer
-            r['operation']['releaseTrust'] = trust
-            self.c.save(r)
-            return ticket
+            return self.c.updates.issue(uid, manifest['releaseId'], trust['manifestSha256'], manifest['sequence'],
+                                       assignment={'pointer': pointer, 'trust': trust})
 
     def poll(self, identity, body):
         """Machine-authenticated check/renewal; the caller cannot select a release."""
@@ -105,10 +101,9 @@ class ReleaseBroker:
                     return {'schemaVersion': 1, 'status': 'current', 'releaseId': manifest['releaseId']}
                 # The same lock protects assignment and subsequent renewal.
                 ticket = self.c.updates.issue(r['userId'], manifest['releaseId'],
-                                             trust['manifestSha256'], manifest['sequence'])
+                                             trust['manifestSha256'], manifest['sequence'],
+                                             assignment={'pointer': pointer, 'trust': trust})
                 r = self.c.read(r['userId']); op = r['operation']
-                op.update(releasePointer=pointer, releaseTrust=trust)
-                self.c.save(r)
             return {'schemaVersion': 1, 'status': 'assigned', 'ticket': ticket, 'phase': op['phase'],
                     'generation': op['generation'], 'releaseId': op['releaseId'],
                     'manifestSha256': op['manifestSha256'], 'reportNumber': op['reportNumber'],

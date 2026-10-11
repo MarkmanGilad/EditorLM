@@ -64,6 +64,21 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(self.control.lifecycle_manager.thread.is_alive())
         self.assertEqual(self.control._http_active, 0)
 
+    def test_update_routes_require_separately_enrolled_machine_credentials(self):
+        self.start()
+        for suffix,body in (('update-check',{}),('update-delivery',{}),
+                            ('update-report',{'reportNumber':1,'phase':'downloading','manifestSha256':'a'*64})):
+            with self.subTest(route=suffix):
+                status,raw=self.request('POST','/api/editorlm/workspace/'+suffix,body)
+                self.assertEqual(status,403)
+                self.assertNotIn(b't'*43,raw)
+        self.fixture.storage.read.assert_not_called()
+        self.fixture.storage.read_link.assert_not_called()
+        self.assertEqual(self.fixture.azure.mock_calls,[])
+        self.assertEqual(self.control.records(),[])
+        self.finish()
+        self.assertEqual(self.control._http_active,0)
+
     def test_storage_status_is_owner_bound_empty_body_read_without_wake_or_closure(self):
         self.start()
         with patch.object(self.control.billing_entry,'storage_status',return_value={'state':'not-required'}) as read, \
