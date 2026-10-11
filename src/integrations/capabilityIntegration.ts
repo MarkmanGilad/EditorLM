@@ -1,5 +1,5 @@
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
-import { hasExistingEditorLmProject, cloudDocumentsRoot, prepareSetupFolder } from "../project/setupFolder.js";
+import { hasExistingEditorLmProject, cloudDocumentsRoot, cloudProjectRoot, prepareSetupFolder, type SetupFolderChoice } from "../project/setupFolder.js";
 import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
@@ -35,7 +35,7 @@ import { readProjectSettings } from "../core/projectSettings.js";
 import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "../capabilities/projectState.js";
 import { readUserSetup, saveUserSetup, approveUserSetup, canReuseUserSetupApproval, userSetupKey, type UserSetup } from "../capabilities/userSetup.js";
 import { createHash, randomUUID } from "node:crypto";
-import { CapabilityContractError, type CapabilityRelease } from "../capabilities/contracts.js";
+import { CapabilityContractError, compareVersions, type CapabilityRelease } from "../capabilities/contracts.js";
 import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText } from "../ui/capabilityMessages.js";
 import { verifyOcrLanguage } from "./ocrReadiness.js";
 import { hostMcpConfigPath, trackRegistration, removeTrackedRegistration } from "./registrationInventory.js";
@@ -47,6 +47,8 @@ import { readPartialSetup } from "../capabilities/partialSetup.js";
 import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, canReviewPendingSetup, preProjectSetupRevision, preProjectDraftFromSelection, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
 import { installationStep, installationFailureMessage } from "../shared/installationDiagnostics.js";
 
+import { resolveCapabilityReleases } from "../capabilities/resolver.js";
+
 const services = new Map<string, CapabilityService>();
 const pendingSetupKey = "editorlm.pendingCapabilitySetup";
 const existingProjectHandoffKey = "editorlm.existingProjectHandoff";
@@ -56,6 +58,7 @@ const vscodeExtensionRegistry: ExtensionRegistryView = {
   onDidChange: listener => vscode.extensions.onDidChange(listener),
 };
 let activeCapabilityPanel: vscode.WebviewPanel | undefined;
+let activeCapabilityMode: "new" | "current" | undefined;
 export function closeCapabilitySetup(): void { activeCapabilityPanel?.dispose(); }
 async function revealEditorLmSidebar(): Promise<void> {
   try {
@@ -139,7 +142,7 @@ export async function hasPendingCapabilitySetup(context: vscode.ExtensionContext
   if (stored !== undefined && !draft) await context.globalState.update(pendingSetupKey, undefined);
   if (draft?.targetProject && pendingSetupMatchesProject(draft, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath)) return true;
   const project = vscode.workspace.workspaceFolders?.[0]?.uri;
-  const root = cloudDocumentsRoot(process.platform, true, homedir());
+  const root = cloudProjectRoot(process.platform, true, homedir());
   const saved = readUserSetup(context.globalState.get(userSetupKey(subject)), subject);
   // Opening through native VS Code can bypass the folder-selection handoff.
   // Restore choices for review; installation still requires its own approval.
@@ -333,20 +336,25 @@ async function fsReadOptional(target: string): Promise<string | undefined> {
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
 }
 
-export async function openCapabilitySetup(context: vscode.ExtensionContext, account: EditorLmAccountService, registry: string, chooseProject?: (beforeOpen: (project: string) => Promise<void>) => Promise<boolean>, reusePanel?: vscode.WebviewPanel): Promise<void> {
+export async function openCapabilitySetup(context: vscode.ExtensionContext, account: EditorLmAccountService, registry: string, chooseProject?: (beforeOpen: (project: string) => Promise<void>, choice?: SetupFolderChoice) => Promise<boolean>, reusePanel?: vscode.WebviewPanel, newProject = false): Promise<void> {
   if (await account.state() !== "active") throw new Error("capability_account_unavailable");
   if (!vscode.workspace.isTrusted || !await hasUsageConsent()) throw new Error("capability_consent_required");
   const roots = vscode.workspace.workspaceFolders;
   if ((roots?.length ?? 0) > 1 || roots?.length === 1 && roots[0].uri.scheme !== "file") throw new Error("capability_local_folder_required");
-  const project = roots?.[0]?.uri.fsPath;
+  const project = newProject ? undefined : roots?.[0]?.uri.fsPath;
   const documents = cloudDocumentsRoot(process.platform, true, homedir());
-  if (project && documents) await prepareSetupFolder(project, [], homedir(), true, documents);
+  if (project && documents) await prepareSetupFolder(project, [], homedir(), true, cloudProjectRoot(process.platform, true, homedir()));
   if (project) await assertProjectMigrationReady(project);
+  const mode = newProject ? "new" : "current";
+  if (activeCapabilityPanel && activeCapabilityMode !== mode) activeCapabilityPanel.dispose();
   if (revealCapabilitySetup()) { reusePanel?.dispose(); return; }
   const panel = reusePanel ?? vscode.window.createWebviewPanel("editorlm.capabilities", "EditorLM · Setup", vscode.ViewColumn.Active, { enableScripts: true });
   panel.title = "EditorLM · Setup";
   activeCapabilityPanel = panel;
+  activeCapabilityMode = mode;
   let catalog: CapabilityRelease[] = [];
+  let selectedLocation = documents;
+  let selectedExisting: string | undefined;
   let operationId = project ? context.workspaceState.get<string>("editorlm.capabilityOperation") : undefined;
   let operationInspected = false;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -405,6 +413,12 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           completionRevealedFor = id;
           await revealEditorLmSidebar();
           await showInstalledAgents(hosts.filter(host => host.ready).map(host => host.host), context);
+          if (current.state === "completed" && showGettingStartedOnDone && documents) {
+            await vscode.commands.executeCommand("workbench.view.explorer");
+            await vscode.commands.executeCommand("workbench.files.action.focusFilesExplorer");
+            panel.dispose();
+            await vscode.commands.executeCommand("editorlm.gettingStarted");
+          }
         }
         // Local verification is automatic once per operation; errors require an explicit retry.
         if ((["completed", "cancelled"].includes(current.state) || current.state === "failed" && !hosts.some(host => host.pending)) && timer) { clearInterval(timer); timer = undefined; }
@@ -472,6 +486,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         }
         if (reviewToken) defaults = { ...defaults, reviewToken };
       }
+      defaults.projectLocation = selectedLocation;
+      defaults.existingLocation = selectedExisting;
       defaults.preinstalledAgents = preinstalledAgents;
       defaults.saveUserDefaults = preinstalledAgents;
       defaults.userDefaultsRevision = preProjectSetupRevision(subject);
@@ -490,7 +506,14 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         selectionUnavailable: error instanceof CapabilityContractError && error.code === "capability_setup_selection_unavailable" });
     }
   }
-  async function beginSetup(selection: { ids: string[]; hosts: string[]; conversation: string; artifact: string; revision?: string }, resumeId?: string, savedDraft?: PendingCapabilitySetup) {
+  function displayedReleases(ids: string[]) {
+    return resolveCapabilityReleases([...new Set(["editorlm.core", ...ids])].map(id => {
+      const release = catalog.filter(item => item.id === id).sort((a,b) => compareVersions(b.version, a.version))[0];
+      if (!release) throw new CapabilityContractError("capability_setup_selection_unavailable");
+      return { id, version: release.version };
+    }), catalog, { clientVersion: context.extension.packageJSON.version, os: process.platform as "linux", arch: process.arch as "x64" | "arm64" });
+  }
+  async function beginSetup(selection: { ids: string[]; hosts: string[]; conversation: string; artifact: string; revision?: string; approved?: boolean }, resumeId?: string, savedDraft?: PendingCapabilitySetup) {
     if (!project) throw new Error("capability_local_folder_required");
     if (!Array.isArray(selection.hosts) || selection.hosts.some((id: unknown) => !agentHostIds.some(host => agentHosts[host].providerId === id))) throw new Error("capability_provider_required");
     const hosts: AgentHost[] = [...new Set<string>(selection.hosts)].map(id => hostFromProviderId(id, "capability_provider_required"));
@@ -511,6 +534,12 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       if (settingsRevision && !resumeId) {
         const current = await readCapabilitySetupDefaults(project, approvedSubject);
         if (selection.revision !== settingsRevision || current.revision !== settingsRevision) throw new CapabilityContractError("capability_project_changed");
+      }
+      const directApproval = Boolean(documents && firstRun && !settingsRevision && !resumeId && !savedDraft && selection.approved === true);
+      if (directApproval) {
+        await approveUserSetup(context.globalState, { accountSubject: approvedSubject, locale,
+          ids: [...new Set(["editorlm.core", ...selection.ids])], hosts, conversation: selection.conversation, artifact: selection.artifact }, displayedReleases(selection.ids));
+        await acceptHostConsent(hosts);
       }
       service.setSetupConfirmation(async (plan, setup) => {
         if (disposed) return false;
@@ -664,6 +693,24 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         } finally { busy = false; }
         return;
       }
+      if (message.action === "chooseLocation") {
+        if (project || !documents) return;
+        busy = true;
+        try {
+          const existing = message.folderMode === "existing";
+          const selected = await vscode.window.showOpenDialog({ defaultUri: vscode.Uri.file(selectedLocation ?? documents),
+            canSelectFiles: false, canSelectFolders: true, canSelectMany: false,
+            title: locale === "he" ? "בחירת תיקייה" : "Choose folder",
+            openLabel: existing ? (locale === "he" ? "פתח תיקיית פרויקט" : "Open project folder") : (locale === "he" ? "בחר מיקום" : "Select location") });
+          if (selected?.[0]?.scheme === "file") {
+            if (existing) selectedExisting = await prepareSetupFolder(selected[0].fsPath, [], homedir(), true, cloudProjectRoot(process.platform, true, homedir()));
+            else selectedLocation = selected[0].fsPath;
+            void panel.webview.postMessage({ location: selected[0].fsPath, folderMode: existing ? "existing" : "new" });
+          }
+        } catch (error) { void panel.webview.postMessage({ folderError: capabilityMessage(error, locale) }); }
+        finally { busy = false; }
+        return;
+      }
       if (message.action === "chooseProject") {
         busy = true;
         try {
@@ -677,12 +724,21 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           ids: [...new Set<string>(["editorlm.core", ...message.ids])], hosts, conversation: message.conversation, artifact: message.artifact });
         if (cloudDocumentsRoot(process.platform, true, homedir())) await saveUserSetup(context.globalState, draft);
         if (disposed) return;
+        const unified = Boolean(documents && message.approved === true);
+        const folderChoice: SetupFolderChoice | undefined = !unified ? undefined : message.folderMode === "existing"
+          ? { path: selectedExisting } : { parent: selectedLocation, name: message.projectName };
+        if (unified && message.folderMode === "existing" && !selectedExisting) throw Error("project_folder_invalid");
+        const approvedReleases = unified ? displayedReleases(draft.ids) : undefined;
         if (!await chooseProject(async targetProject => {
           if (disposed || accessTokenSubject(await account.getActiveAccessToken()) !== subject) throw Error("capability_account_changed");
           const existing = await hasExistingEditorLmProject(targetProject) && !await readPartialSetup(targetProject);
+          if (!existing && approvedReleases) {
+            await approveUserSetup(context.globalState, draft, approvedReleases);
+            await acceptHostConsent(hosts);
+          }
           await context.globalState.update(pendingSetupKey, existing ? undefined : createPendingCapabilitySetup({ ...draft, targetProject }));
           await context.globalState.update(existingProjectHandoffKey, existing ? { accountSubject: subject, targetProject, createdAt: Date.now(), locale } : undefined);
-        })) {
+        }, folderChoice)) {
           void panel.webview.postMessage({ resumeChoices: true });
         }
         }

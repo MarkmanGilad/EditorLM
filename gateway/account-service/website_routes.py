@@ -20,6 +20,7 @@ from trial_identity import TrialFault
 from desktop_routes import CONNECT_COOKIE, desktop_handoff_response
 from desktop_signin import DesktopFault
 from cloud_access import cloud_return_response
+from cloud_onboarding import approve, consent_fields
 
 WEBSITE_COOKIE = "__Host-editorlm-signin"
 
@@ -64,7 +65,7 @@ def source_address(request, trusted_proxies=(), *, mode="proxy-chain"):
         raise SignInFault("sign_in_request_invalid") from None
 
 
-def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None, cloud_enabled=False):
+def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None, cloud_enabled=False, cloud_configuration=None):
     def connection(request, locale="en"):
         cookie = request.cookies.get(CONNECT_COOKIE, "")
         if not cookie or desktop is None:
@@ -113,8 +114,12 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         reasons["sign_in_completion_failed"] = (
             "לא הצלחנו להשלים את הכניסה לאחר בדיקת הקוד. התחל כניסה מחדש כדי לקבל קוד חדש.",
             "We could not finish signing you in after checking the code. Start again to request a new code.")
-        message = reasons.get(code, ("הקישור פג או נפתח בדפדפן אחר. התחל כניסה מחדש בדפדפן זה.",
-                                     "This link expired or was opened in another browser. Start sign-in again in this browser."))[0 if he else 1]
+        expired = (("ניסיון הכניסה פג או שמסך הכניסה הוחלף. התחל מחדש ובקש קוד חדש.",
+                    "This sign-in attempt expired or the sign-in screen was replaced. Start again to request a new code.")
+                   if website.code_entry else
+                   ("הקישור פג או נפתח בדפדפן אחר. התחל כניסה מחדש בדפדפן זה.",
+                    "This link expired or was opened in another browser. Start sign-in again in this browser."))
+        message = reasons.get(code, expired)[0 if he else 1]
         wait = max(1, min(3600, int(retry_after or 60)))
         if code == "sign_in_rate_limited":
             message = "בקשת מייל נוספת עדיין אינה זמינה. אפשר לחזור למסך הכניסה ולהשתמש בקוד שכבר התקבל." if he else "Another sign-in email is not available yet. Return to sign-in to use a code you already received, or wait before requesting another email."
@@ -130,23 +135,23 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     def code_page(request, current, title):
         he = current["locale"] == "he"
         notices = {
-            "code_invalid": ("לא הצלחנו להיכנס. הקוד שגוי או שפג תוקפו, או שכתובת המייל אינה רשומה. בדוק את המייל האחרון. אם עדיין אין לך חשבון, יש להירשם תחילה.",
-                             "We could not sign you in. The code is incorrect or expired, or this email address is not registered. Check the latest email. If you do not have an account yet, register first."),
-            "code_locked": ("יותר מדי קודים שגויים. השתמש בקישור שבמייל או התחל מחדש.",
-                            "Too many incorrect codes. Use the link in the email or start again."),
+            "code_invalid": ("לא הצלחנו להיכנס. הקוד שגוי או שפג תוקפו, או שכתובת המייל אינה רשומה. בדוק את המייל האחרון. אפשר לבקש קוד חדש לכניסה או להרשמה.",
+                             "We could not sign you in. The code is incorrect or expired, or this email address is not registered. Check the latest email. Request a new code to sign in or register."),
+            "code_locked": ("יותר מדי קודים שגויים. התחל מחדש ובקש קוד חדש.",
+                            "Too many incorrect codes. Start again to request a new code."),
             "resent": ("אם ניתן לשלוח לכתובת הזו, נשלח מייל חדש. השתמש רק במייל האחרון.",
                        "If an email can be sent to this address, a new one is on its way. Use only the latest email."),
-            "rate_limited": ("יותר מדי ניסיונות כרגע. המתן כמה דקות, או פתח את הקישור שבמייל בדפדפן זה.",
-                             "Too many attempts right now. Wait a few minutes, or open the link in the email in this browser."),
-            "code_uncertain": ("לא ניתן היה לאמת את הקוד כרגע. פתח את הקישור שבמייל בדפדפן זה, או בקש מייל חדש והזן את הקוד החדש.",
-                               "The code could not be checked right now. Open the link in the email in this browser, or send a new email and enter its new code."),
+            "rate_limited": ("יותר מדי ניסיונות כרגע. המתן כמה דקות ונסה שוב.",
+                             "Too many attempts right now. Wait a few minutes and try again."),
+            "code_uncertain": ("לא ניתן היה לאמת את הקוד כרגע. בקש מייל חדש והזן את הקוד החדש.",
+                               "The code could not be checked right now. Send a new email and enter its new code."),
         }
         notice = request.query_params.get("notice", "")
-        message = ("אם ניתן לשלוח לכתובת הזו, יישלח אליה מייל עם קישור כניסה וקוד בן 8 ספרות. "
-                   "אפשר לקרוא אותו בכל מכשיר: הזן כאן את הקוד, או פתח את הקישור בדפדפן זה."
+        message = ("אם ניתן לשלוח לכתובת הזו, יישלח אליה מייל עם קוד בן 8 ספרות. "
+                   "אפשר לקרוא אותו בכל מכשיר. הזן כאן את הקוד מהמייל האחרון."
                    if he else
-                   "If an email can be sent to this address, you will receive a sign-in link and an 8-digit code, displayed in two groups of four (1234-5678). "
-                   "You can read it on any device: enter the code here, or open the link in this same browser.")
+                   "If an email can be sent to this address, you will receive an 8-digit code, displayed in two groups of four (1234-5678). "
+                   "You can read it on any device. Enter the code from the latest email here.")
         feedback = ""
         if notice in notices:
             is_error = notice != "resent"
@@ -166,7 +171,6 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                 f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key or "", quote=True)}" data-size="compact" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
                 '<button type="submit">' + ("שליחת מייל חדש" if he else "Send a new email") + '</button></form>' +
                 '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' +
-                '<p><a href="/register">' + ("אין לך חשבון? הרשמה ל־EditorLM" if he else "No account yet? Register with EditorLM") + '</a></p>' +
                 '<p><a href="/sign-in">' + ("התחלה מחדש" if he else "Start again") + '</a></p>')
         form += '<script src="/assets/email-code.js" defer></script>'
         return clear_connection(page(title, message, locale=current["locale"], form=form), request)
@@ -200,7 +204,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             raise SignInFault("sign_in_request_invalid")
         locale = query.get("locale", "en")
         try:
-            cookie = website.open(locale, query.get("group"), registration=request.url.path == "/register")
+            cookie = website.open(locale, query.get("group"), registration=True)
         except SignInFault as error:
             return website_error(error.code, locale, 503)
         response = RedirectResponse("/auth/website", 303)
@@ -215,7 +219,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             return website_error(error.code, status=503 if error.code == "sign_in_unavailable" else 410)
         he = current["locale"] == "he"
         registration = current.get("registration", False)
-        title = ("הרשמה ל־EditorLM" if he else "Register with EditorLM") if registration else ("כניסה ל־EditorLM" if he else "Log in to EditorLM")
+        title = "כניסה ל־EditorLM" if he else "Log in to EditorLM"
         if current["phase"] == "sent" and website.code_entry:
             return code_page(request, current, title)
         if current["phase"] in {"sending", "verifying"}:
@@ -254,10 +258,9 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             '<label>' + ("כתובת דואר" if he else "Email address") + '<input type="email" name="email" autocomplete="email" maxlength="254" required value="' + html.escape(current["email"], quote=True) + '"></label>' +
             '<details><summary>' + ("יש לך קוד קבוצה?" if he else "Have a group code?") + '</summary><label>' + ("קוד קבוצה (לא חובה)" if he else "Group code (optional)") + '<input name="group" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AB2JK9" dir="ltr"></label></details>' +
             f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key, quote=True)}" data-size="compact" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
-            '<button type="submit">' + ("שליחת קישור כניסה" if he else "Email a sign-in link") + '</button></form>' +
+            '<button type="submit">' + (("שליחת קוד כניסה" if he else "Send sign-in code") if website.code_entry else ("שליחת קישור כניסה" if he else "Email a sign-in link")) + '</button></form>' +
             '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>')
-        form += ('<p><a href="/sign-in">Already registered? Log in</a></p>' if registration else
-                 '<p><a href="/register">New to EditorLM? Register</a></p>')
+
         form += '<script src="/assets/email-code.js" defer></script>'
         return page(title, "הזן את כתובת הדואר שלך. נשלח אליה קוד כניסה."
                     if he else "Enter your email address. We will send you a sign-in code.", locale=current["locale"], form=form)
@@ -430,18 +433,21 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                 "The trial starts after approval and successful activation, with the time and token limits shown below. There is no automatic charge when it ends. Unused trial tokens expire, and new embedding, searches requiring a new query embedding and managed skills stop. Local files, editing and text search remain available. You may request an extension through My Account; approval is not guaranteed.") + '</p>'
         form_action = "/account/change-plan/confirm" if plan_change else "/register/trial"
         form += '<form method="post" action="' + form_action + '">' + hidden(context.csrf) + '<input type="hidden" name="review_id" value="' + html.escape(result["review_id"], quote=True) + '">'
+        form += '<fieldset class="onboarding-plans"><legend>' + ("התוכנית שלך" if he else "Your plan") + '</legend><div class="plan-strip" tabindex="0" role="region" aria-label="' + ("תוכניות זמינות; אפשר לגלול הצידה" if he else "Available plans; scroll sideways") + '">'
         for offer in result["offers"]:
             name = html.escape(offer["name"])
             unit = ("ימים" if offer["duration_unit"] == "day" else "חודשים") if he else ("days" if offer["duration_unit"] == "day" else "months")
             if offer["duration_count"] == 1:
                 unit = ("יום" if offer["duration_unit"] == "day" else "חודש") if he else ("day" if offer["duration_unit"] == "day" else "month")
             checked = ' checked' if len(result["offers"]) == 1 else ''
-            form += f'<label><input type="radio" name="selection" value="{offer["selection"]}" required{checked}> {name}'
+            form += f'<div class="plan-option"><label><input type="radio" name="selection" value="{offer["selection"]}" required{checked}> {name}'
             if not transfer:
                 form += f' — {offer["tokens"]:,} ' + ("טוקנים" if he else "tokens") + f'; {offer["duration_count"]} {unit}'
             form += '</label>'
             if offer["capability_ids"]:
                 form += '<p>' + ("חבילות מקצועיות: " if he else "Professional packages: ") + html.escape(', '.join(offer["capability_ids"])) + '</p>'
+            form += '</div>'
+        form += '</div></fieldset>'
         terms = html.escape(result["legal"]["terms"]["url"], quote=True)
         privacy = html.escape(result["legal"]["privacy"]["url"], quote=True)
         form += '<label><input type="checkbox" name="consent" value="yes" required> ' + ("אני מאשר את " if he else "I accept the ") + \
@@ -449,10 +455,12 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                 ("ואת " if he else "and ") + f'<a href="{privacy}" target="_blank" rel="noopener noreferrer">' + ("מדיניות הפרטיות" if he else "Privacy Policy") + '</a>.</label>'
         connect_form, connect_proof = connection(request, context.locale) if not plan_change else ("", "")
         form += connect_form
-        form += '<button type="submit">' + (("אישור שינוי התוכנית" if he else "Approve plan change") if transfer else ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial")) + ((" וחיבור EditorLM" if he else " and connect EditorLM") if connect_proof else "") + '</button></form>'
+        if cloud_configuration is not None and not plan_change:
+            form += consent_fields(he)
+        form += '<button type="submit">'  + (("אישור שינוי התוכנית" if he else "Approve plan change") if transfer else ("אישור והפעלת הסביבה" if he else "Accept and activate environment") if cloud_configuration is not None else ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial")) + ((" וחיבור EditorLM" if he else " and connect EditorLM") if connect_proof else "") + '</button></form>'
         if transfer:
             form += '<p><a href="/account">' + ("שמירת התוכנית הנוכחית" if he else "Keep my current plan") + '</a></p>'
-        return page(("שינוי תוכנית" if he else "Change plan") if plan_change else ("שינוי תוכנית הניסיון" if he else "Change trial plan") if transfer else ("בחירת תוכנית ניסיון" if he else "Choose your trial"), context.email, locale=context.locale, form=form)
+        return page(("שינוי תוכנית" if he else "Change plan") if plan_change else ("שינוי תוכנית הניסיון" if he else "Change trial plan") if transfer else ("הפעלת הסביבה" if he else "Activate your environment"), context.email, locale=context.locale, form=form)
 
     @app.get("/register/trial")
     def trial(request: Request):
@@ -547,10 +555,16 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     @app.post("/register/trial")
     async def activate(request: Request):
         expected = {"csrf", "selection", "consent", "review_id"}
-        fields = await form_fields(request, origin, expected, optional={"connect"})
+        fields = await form_fields(request, origin, expected, optional={"connect", "tools_consent", "costs_consent"})
         connect = check_connection(request, fields)
         try:
+            if cloud_configuration is not None:
+                context = await run_in_threadpool(website.sessions.read, request.cookies.get(SESSION_COOKIE, ""))
+                if not website.sessions.csrf_matches(context, fields["csrf"]) or fields.get("tools_consent") != "yes" or fields.get("costs_consent") != "yes":
+                    raise BrowserFault("request_not_allowed")
             await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"], source=source_address(request, trusted_proxies, mode=client_ip_mode))
+            if cloud_configuration is not None:
+                await run_in_threadpool(approve, website.sessions, context, cloud_configuration, fields["csrf"], fields["tools_consent"], fields["costs_consent"])
         except TrialFault as error:
             return trial_problem(request, error)
         if connect:

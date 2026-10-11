@@ -2518,7 +2518,7 @@ test("folder opening explicitly pins the selected folder to the EditorLM profile
   });
 
   const extensionSource = await readFile("src/extension.ts", "utf8");
-  assert.equal(extensionSource.match(/registryPath, openEditorLmProjectFolder/g)?.length, 3);
+  assert.equal(extensionSource.match(/registryPath, openEditorLmProjectFolder/g)?.length, 4);
   assert.match(extensionSource, /executeCommand\("editorlm.manageCapabilities", panel\)/);
   const openFolderHelper = extensionSource.slice(
     extensionSource.indexOf("async function openEditorLmProjectFolder"),
@@ -2527,7 +2527,8 @@ test("folder opening explicitly pins the selected folder to the EditorLM profile
   assert.match(openFolderHelper, /showOpenDialog/);
   assert.match(openFolderHelper, /canSelectFiles: false, canSelectFolders: true, canSelectMany: false/);
   assert.match(openFolderHelper, /if \(!selected\?\.length\) return false/);
-  assert.match(openFolderHelper, /prepareSetupFolder\(folderPath, protectedPaths, homedir\(\), true, cloudDocuments\)/);
+  assert.match(openFolderHelper, /prepareSetupFolder\(folderPath, protectedPaths, homedir\(\), true, scope\)/);
+  assert.match(openFolderHelper, /const scope = cloudProjectRoot\(process.platform, true, homedir\(\)\)/);
   assert.match(openFolderHelper, /getEditorLmOpenFolderCommand\(folder, Boolean\(cloudDocuments\)\)/);
   assert.match(openFolderHelper, /executeCommand\(request\.command, request\.folder, request\.options\)/);
   assert.doesNotMatch(extensionSource, /executeCommand\("vscode\.openFolder", undefined, false\)/);

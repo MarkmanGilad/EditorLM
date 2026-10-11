@@ -23,6 +23,7 @@ from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
 from cloud_preferences import AGENTS, read_preferences, validate_preferences, preferences_form
 from cloud_signout import register_cloud_signout
+from cloud_onboarding import has_approval, approve, consent_fields
 
 CLOUD_RETURN_COOKIE = "__Host-editorlm-cloud-return"
 
@@ -167,7 +168,9 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             if session is None:
                 return JSONResponse({"status": "pending"}, 202)
             return JSONResponse({"accessToken": session.access_token, "refreshToken": session.refresh_token,
-                "expiresIn": session.expires_in, "userId": session.user_id, "refreshKind": "account-oauth"})
+                "expiresIn": session.expires_in, "userId": session.user_id, "refreshKind": "account-oauth",
+                "usageConsent": {"schemaVersion": 3, "localToolsAccepted": True, "editorLmTokenCostsAccepted": True}
+                    if has_approval(sessions, session, configuration) else None})
         except (BrowserFault, AuthFault, AccountFault):
             return JSONResponse({"error": "cloud_account_connection_unavailable"}, 403)
 
@@ -220,21 +223,18 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         except BrowserFault as error:
             if error.code != "browser_sign_in_required":
                 return unavailable(error, request)
-            return page("Log in to EditorLM", "Choose how to continue.",
-                        form='<nav class="cloud-actions"><a class="button" href="/sign-in">Log in</a>'
-                             '<a class="button secondary" href="/register">Register</a></nav>')
+            return RedirectResponse("/sign-in", 303)
         except AuthFault as error:
             return unavailable(error, request)
-        he = getattr(context, "locale", "en") == "he"
-        email = html.escape(context.email)
-        form = ('<div class="remembered-account"><span class="account-avatar" aria-hidden="true">' + html.escape(context.email[:1].upper()) + '</span><div><span class="account-caption">' + ("חשבון שמור" if he else "Remembered account") + '</span><bdi>' + email + '</bdi></div></div>'
-                '<nav class="cloud-actions">'
-                '<a class="button" href="/cloud/workspaces">' + ("המשך עם החשבון הזה" if he else "Continue with this account") + '</a>'
-                '<a class="button secondary" href="/sign-in">' + ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></nav><p><a href="/register">' + ("הרשמה" if he else "Register") + '</a></p>')
-        return page("כניסה ל־EditorLM" if he else "Log in to EditorLM",
-                    "הדפדפן זוכר את החשבון הבא. אפשר להמשיך איתו או לבחור חשבון אחר." if he else
-                    "This browser remembers the account below. Continue with it or sign in with another email.",
-                    locale="he" if he else "en", form=form)
+        he = context.locale == "he"
+        return page("ברוכים הבאים ל־EditorLM" if he else "Welcome to EditorLM",
+                    "בחר את החשבון להמשך העבודה." if he else "Choose the account to continue with.",
+                    locale=context.locale,
+                    form='<p><bdi>' + html.escape(context.email) + '</bdi></p>'
+                    + '<p><a class="button" href="/cloud/workspaces">'
+                    + ("המשך עם החשבון הזה" if he else "Continue with this account") + '</a></p>'
+                    + '<p><a href="/sign-in?locale=' + ("he" if he else "en") + '">'
+                    + ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
 
     @app.get("/cloud/workspaces")
     @app.get("/cloud/open")
@@ -245,6 +245,14 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             if owners and (len(owners) != 1 or owners[0] != context.user_id):
                 return page("Choose the account for this editor", "This editor belongs to a different account. Sign in with its account to continue.",
                             form='<a class="button" href="/sign-in">Use another account</a>', status=403)
+            if not has_approval(sessions, context, configuration):
+                he = context.locale == "he"
+                return page("הפעלת הסביבה" if he else "Activate your environment", context.email, locale=context.locale,
+                    form='<form method="post" action="/cloud/activate"><input type="hidden" name="csrf" value="'
+                    + html.escape(context.csrf, quote=True) + '">' + consent_fields(he)
+                    + '<button>' + ("אישור והפעלת הסביבה" if he else "Accept and activate environment") + '</button></form>'
+                    + '<p><a href="/sign-in?locale=' + ("he" if he else "en") + '">'
+                    + ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
             url = configuration.editors.get(context.user_id)
             waiting_for_capacity = False
             if configuration.automatic_workspaces:
@@ -270,11 +278,14 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
                        "Your editor will open automatically once setup is complete.")
             progress = ""
             if configuration.automatic_workspaces:
+                timing = ""
                 if not waiting_for_capacity:
-                    message += " הקמת הסביבה בפעם הראשונה יכולה להימשך מספר דקות." if he else " First-time setup can take a few minutes."
+                    timing = '<p class="cloud-startup-note">' + (
+                        "הפעלה ראשונה, או חזרה לאחר הפסקה ארוכה בשימוש, עשויות להימשך כמה דקות." if he else
+                        "First-time setup, or starting again after a long period of inactivity, can take a few minutes.") + '</p>'
                 activity = ("ממתינים לסביבה פנויה…" if he else "Waiting for an available environment…") if waiting_for_capacity else (
                     "מכינים את הסביבה ברקע…" if he else "Preparing your environment in the background…")
-                progress = ('<div class="cloud-preparation" role="status">'
+                progress = timing + ('<div class="cloud-preparation" role="status">'
                             '<span class="cloud-spinner" aria-hidden="true"></span><span>' + activity + '</span></div>')
             response = page(title, message, locale="he" if he else "en",
                             form=progress + '<p><bdi>' + html.escape(context.email) + '</bdi></p><p><a href="/sign-in">' +
@@ -315,6 +326,16 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         except (BrowserFault, AuthFault, AccountFault) as error:
             return unavailable(error)
 
+    @app.post("/cloud/activate")
+    async def activate_environment(request: Request):
+        try:
+            fields = await form_fields(request, origin, {"csrf", "tools_consent", "costs_consent"})
+            context = await run_in_threadpool(context_for, request)
+            await run_in_threadpool(approve, sessions, context, configuration, fields["csrf"], fields["tools_consent"], fields["costs_consent"])
+            return RedirectResponse("/cloud/workspaces", 303)
+        except (BrowserFault, AuthFault, AccountFault) as error:
+            return unavailable(error)
+
     @app.get("/oauth/consent")
     def consent(request: Request):
         try:
@@ -334,6 +355,9 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             redirect = checked_details(details, configuration, context.user_id)
             if redirect:
                 return navigate(redirect)
+            if has_approval(sessions, context, configuration):
+                result = provider.oauth_authorization_decision(context.access_token, identity, "approve")
+                return navigate(checked_redirect(result.get("redirect_url"), configuration))
             form = ('<form method="post" action="/oauth/consent">'
                     f'<input type="hidden" name="csrf" value="{html.escape(context.csrf, quote=True)}">'
                     f'<input type="hidden" name="authorization_id" value="{identity}">'

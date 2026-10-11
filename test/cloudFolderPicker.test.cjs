@@ -39,6 +39,8 @@ test('file/save dialogs and non-cloud homes retain their native behavior',async(
 test('pinned bundle injection is reversible and refuses an unknown dialog shape',()=>{
  const original='class Decoration{'+require('../infrastructure/azure/cloud-source-spinner.cjs').anchor+'}};async showOpenDialog(e={}){this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);return t}async showModalOnStart(){};Ee.appendMenuItem(O.TitleBar,{submenu:O.ChatTitleBarMenu,title:0});function visibility(e){this.headerContainer.classList.toggle("actions-always-visible",e);}function hover(l,c){if(c.appendChild(l),this._hover.contentsDomNode.appendChild(c),false){}}';
  const changed=patch(original);
+ assert.match(changed,/EDITORLM-SOURCE-SPINNER/);
+ assert.match(changed,/EDITORLM-SOURCE-HOVER/);
  assert.equal(strip(changed),original);
  assert.equal(patch(changed),changed);
  assert.throws(()=>patch('different bundle'),/Unknown pinned/);
@@ -69,55 +71,75 @@ test('browser assets remain readable under the protected installer umask',()=>{
 });
 const { pickProject } = require('../infrastructure/azure/cloud-folder-picker.cjs');
 async function projectPopup(actions, options = {}) {
- const root='/srv/editorlm/user/Documents', folders=new Map(Object.entries(options.folders || {Project:{isDirectory:true}}));
+ const home='/srv/editorlm/user',root=home+'/Documents';
+ const folders=new Map([[home,{isDirectory:true}],[root,{isDirectory:true}],
+  ...Object.entries(options.folders || {Project:{isDirectory:true}}).map(([name,value])=>[root+'/'+name,value]),
+  ...Object.entries(options.personalFolders || {}).map(([name,value])=>[home+'/'+name,value])]);
  const shown=[],inputs=[],created=[],errors=[],disposed=[];
  let count=0;
- const location=name=>uri(root+'/'+name);
- const stat=resource=>folders.get(resource.path.slice(root.length+1));
- const context={trueHome:uri('/srv/editorlm/user'),notificationService:{error:message=>errors.push(message)},fileService:{
-  exists:async resource=>resource.path.includes('/.editorlm/') ? !!options.shell?.includes(resource.path) : folders.has(resource.path.slice(root.length+1)),
-  resolve:async()=>({isDirectory:true,children:[...folders].map(([name,value])=>({name,resource:location(name),...value}))}),
-  stat:async resource=>{if(options.replaceSelection) return {isDirectory:true,isSymbolicLink:true};const value=stat(resource);if(!value)throw Error('missing');return value;},
-  createFolder:async resource=>{assert.ok(resource.path.startsWith(root+'/'));assert.ok(!stat(resource));created.push(resource.path);folders.set(resource.path.slice(root.length+1),{isDirectory:true});},
+ const context={trueHome:uri(home),notificationService:{error:message=>errors.push(message)},fileService:{
+  exists:async resource=>folders.has(resource.path)||!!options.shell?.includes(resource.path),
+  resolve:async resource=>({isDirectory:true,children:[...folders].filter(([name])=>name.slice(0,name.lastIndexOf('/'))===resource.path)
+   .map(([name,value])=>({name:name.slice(name.lastIndexOf('/')+1),resource:uri(name),...value}))}),
+  stat:async resource=>{if(options.replaceSelection&&resource.path===root+'/Project')return {isDirectory:true,isSymbolicLink:true};
+   const value=folders.get(resource.path);if(!value)throw Error('missing');return value;},
+  createFolder:async resource=>{assert.ok(resource.path.startsWith(home+'/'));assert.ok(!folders.has(resource.path));created.push(resource.path);folders.set(resource.path,{isDirectory:true});},
  },quickInputService:{
   input:async options=>{inputs.push(options);return actions.shift();},
   createQuickPick:()=>{
    const handlers={},id=count++;const picker={selectedItems:[],activeItems:[],dispose(){disposed.push(id);},hide(){handlers.hide?.();},
-    show(){shown.push(this);queueMicrotask(()=>{const action=actions.shift();if(action==='new')handlers.custom();else if(action==='cancel')handlers.hide();else if(action==='refresh')handlers.button(this.buttons[0]);else {this.selectedItems=this.items.filter(item=>item.label===action);handlers.accept();}});}};
+    show(){shown.push(this);queueMicrotask(()=>{const action=actions.shift();
+     if(action==='new'){assert.equal(this.customButton,true);handlers.custom();}
+     else if(action==='cancel')handlers.hide();else if(action==='refresh')handlers.button(this.buttons[0]);
+     else {const item=this.items.find(item=>item.label===action||item.kind===action);assert.ok(item,'Missing picker action: '+action);this.selectedItems=[item];handlers.accept();}});}};
    for(const [method,event] of Object.entries({onDidAccept:'accept',onDidCustom:'custom',onDidTriggerButton:'button',onDidHide:'hide'}))picker[method]=fn=>{handlers[event]=fn;return{dispose(){delete handlers[event];}};};
    return picker;
   }
  }};
- const result=await pickProject.call(context,{title:options.locale==='he'?'בחירת פרויקט':'Choose a project'});
+ const result=await pickProject.call(context,{title:options.locale==='he'?'בחירת פרויקט':'Choose a project',
+  ...(options.locationMode?{openLabel:'Select location'}:{}),...(options.defaultPath?{defaultUri:uri(options.defaultPath)}:{})});
  return {result,shown,inputs,created,errors,disposed,folders};
 }
-test('graphical project popup has no path field and offers only immediate physical project folders',async()=>{
- const h=await projectPopup(['Project'],{folders:{Project:{isDirectory:true},'notes.txt':{isDirectory:false},'.secret':{isDirectory:true},alias:{isDirectory:true,isSymbolicLink:true},'nested/folder':{isDirectory:true}}});
+test('native popup navigates physical folders, hides hidden paths and never exposes an editable path',async()=>{
+ const h=await projectPopup(['Project','select'],{folders:{Project:{isDirectory:true},'notes.txt':{isDirectory:false},'.secret':{isDirectory:true},alias:{isDirectory:true,isSymbolicLink:true}}});
  assert.equal(h.result[0].path,'/srv/editorlm/user/Documents/Project');
- assert.deepEqual(h.shown[0].items.map(item=>item.label),['Project']);
- assert.equal(h.shown[0].hideInput,true);assert.equal(h.shown[0].okLabel,'Open');assert.equal(h.shown[0].customLabel,'New Project');
- assert.equal(h.shown[0].value,undefined);assert.deepEqual(h.disposed,[0]);assert.deepEqual(h.created,[]);
+ assert.deepEqual(h.shown[0].items.map(item=>item.kind),['parent','enter']);
+ assert.equal(h.shown[0].hideInput,true);assert.equal(h.shown[0].customLabel,'New folder');
+ assert.equal(h.shown[0].value,undefined);assert.deepEqual(h.disposed,[0,1]);assert.deepEqual(h.created,[]);
 });
-test('empty project popup creates a named folder and returns it to the normal setup flow',async()=>{
- const h=await projectPopup(['new','מחקר'],{folders:{},locale:'he'});
- assert.equal(h.shown[0].items.length,0);assert.match(h.shown[0].description,/אין עדיין/);
- assert.equal(h.shown[0].customLabel,'פרויקט חדש');assert.equal(h.inputs[0].prompt,'שם הפרויקט');
+test('new folder is created and selected explicitly without initializing it',async()=>{
+ const h=await projectPopup(['new','מחקר','select'],{folders:{},locale:'he'});
+ assert.equal(h.shown[0].customLabel,'תיקייה חדשה');assert.equal(h.inputs[0].prompt,'שם התיקייה');
  assert.deepEqual(h.created,['/srv/editorlm/user/Documents/מחקר']);assert.equal(h.result[0].path,h.created[0]);
  for(const name of ['../escape','a/b','a\\b','.hidden','  ',' spaced'])assert.ok(await h.inputs[0].validateInput(name));
- assert.ok(await h.inputs[0].validateInput('מחקר'));
 });
-test('cancel and refresh dispose the native popup; cancelling new-folder entry returns to the folder list',async()=>{
+test('cancel and refresh dispose the popup; cancelled new-folder entry returns to the list',async()=>{
  const h=await projectPopup(['new',undefined,'refresh','cancel']);
  assert.equal(h.result,undefined);assert.deepEqual(h.created,[]);assert.equal(h.shown.length,3);assert.deepEqual(h.disposed,[0,1,2]);
 });
-test('project popup rejects a replaced symbolic link and cannot create over an existing folder',async()=>{
+test('replaced symlinks, collisions and parent escapes are rejected',async()=>{
  const changed=await projectPopup(['Project'],{replaceSelection:true});
  assert.equal(changed.result,undefined);assert.equal(changed.errors.length,1);
- const collision=await projectPopup(['new','Project','cancel']);assert.equal(collision.result,undefined);assert.deepEqual(collision.created,[]);assert.equal(collision.errors.length,1);
- const escape=await projectPopup(['new','../escape','cancel']);assert.equal(escape.result,undefined);assert.deepEqual(escape.created,[]);
+ for(const name of ['Project','../escape']){const h=await projectPopup(['new',name,'cancel']);assert.equal(h.result,undefined);assert.deepEqual(h.created,[]);assert.equal(h.errors.length,1);}
 });
-test('accidental Documents project shell is not offered as a workspace or project',async()=>{
+test('Documents cannot become a project and accidental shell internals stay hidden',async()=>{
  const root='/srv/editorlm/user/Documents';
- const h=await projectPopup(['Project'],{folders:{Project:{isDirectory:true},sources:{isDirectory:true},work:{isDirectory:true}},shell:[root+'/.editorlm/PROJECT_MAP.md']});
- assert.deepEqual(h.shown[0].items.map(item=>item.label),['Project']);
+ const h=await projectPopup(['Project','select'],{folders:{Project:{isDirectory:true},sources:{isDirectory:true},work:{isDirectory:true}},shell:[root+'/.editorlm/PROJECT_MAP.md']});
+ assert.deepEqual(h.shown[0].items.map(item=>item.label),['Parent folder','Project']);
+});
+test('nested projects and topic folders outside Documents can be selected',async()=>{
+ const h=await projectPopup(['parent','Math','Year 3','select'],{personalFolders:{Math:{isDirectory:true},'Math/Year 3':{isDirectory:true}},locationMode:true});
+ assert.equal(h.result[0].path,'/srv/editorlm/user/Math/Year 3');
+ assert.ok(!h.shown[1].items.some(item=>item.kind==='parent'),'Personal storage is the navigation boundary');
+ const nested=await projectPopup(['Courses','Algebra','select'],{folders:{Courses:{isDirectory:true},'Courses/Algebra':{isDirectory:true}}});
+ assert.equal(nested.result[0].path,'/srv/editorlm/user/Documents/Courses/Algebra');
+});
+test('an initialized project is selectable but cannot contain another project',async()=>{
+ const shell=['/srv/editorlm/user/Documents/Project/.editorlm/PROJECT_MAP.md'];
+ const h=await projectPopup(['Project','select'],{shell,folders:{Project:{isDirectory:true},'Project/sources':{isDirectory:true}}});
+ assert.equal(h.shown[1].customButton,false);assert.deepEqual(h.shown[1].items.map(item=>item.kind),['select','parent']);
+ const parent=await projectPopup(['Project','cancel'],{shell,locationMode:true});
+ assert.ok(!parent.shown[1].items.some(item=>item.kind==='select'));
+ const stale=await projectPopup([],{shell,folders:{Project:{isDirectory:true},'Project/sources':{isDirectory:true}},defaultPath:'/srv/editorlm/user/Documents/Project/sources'});
+ assert.equal(stale.result,undefined);assert.equal(stale.errors.length,1);
 });

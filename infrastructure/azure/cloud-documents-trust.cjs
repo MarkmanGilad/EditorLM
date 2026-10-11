@@ -5,23 +5,32 @@ async function requestDocumentsTrust() {
   const env = await this.remoteAgentService.getEnvironment().catch(() => undefined);
   const home = env?.userHome;
   if (!this.environmentService.remoteAuthority || home?.path !== '/srv/editorlm/user' || typeof home.with !== 'function') return false;
-  const documents = home.with({ path: '/srv/editorlm/user/Documents' });
+  const selected = typeof globalThis.location?.href === 'string'
+    ? new URL(globalThis.location.href).searchParams.get('folder') : undefined;
+  let top = 'Documents';
+  if (selected) {
+    if (!selected.startsWith(home.path + '/')) return false;
+    const parts = selected.slice(home.path.length + 1).split('/');
+    if (parts.some(part => !part.trim() || part !== part.trim() || part.startsWith('.') || /[\\\x00-\x1f]/.test(part))) return false;
+    top = parts[0];
+  }
+  const documents = home.with({ path: home.path + '/' + top });
   const info = await this.workspaceTrustManagementService.getUriTrustInfo(documents);
   if (info.trusted) return false;
   // Never expand to a canonical directory or authority outside this personal scope.
   const canonical = info.uri;
   if (!canonical || canonical.scheme !== documents.scheme || canonical.authority !== documents.authority
     || canonical.path.replace(/\/$/, '') !== documents.path) return false;
-  if (this._editorlmDocumentsTrustPrompted) return true;
-  this._editorlmDocumentsTrustPrompted = true;
+  if (this._editorlmDocumentsTrustPrompted === documents.path) return true;
+  this._editorlmDocumentsTrustPrompted = documents.path;
   const he = typeof document !== 'undefined' && document.documentElement.lang?.startsWith('he');
   const { result } = await this.dialogService.prompt({
     type: 1,
-    message: he ? 'אישור חד־פעמי לתיקיית Documents' : 'Trust your Documents folder once?',
+    message: he ? 'אישור חד־פעמי לתיקיית ' + top : 'Trust your ' + top + ' folder once?',
     detail: he
-      ? 'האישור מאפשר לתוספים, למשימות ולסוכנים לפעול בתיקיית Documents ובכל תיקיות הפרויקטים שבתוכה. הוא יישמר בסביבה האישית שלך. אפשר לשנות אותו בהגדרות האמון.'
-      : 'Allow extensions, tasks and assistants to run in your personal Documents folder and all project folders inside it. This approval is saved for this environment. You can change it in Workspace Trust settings.',
-    buttons: [{ label: he ? 'אשר את Documents והמשך' : 'Trust Documents and continue', run: () => true }],
+      ? 'האישור מאפשר לתוספים, למשימות ולסוכנים לפעול בתיקייה ' + documents.path + ' ובכל תיקיות הפרויקטים שבתוכה, גם בעתיד. הוא יישמר בסביבה האישית שלך. אפשר לשנות אותו בהגדרות האמון.'
+      : 'Allow extensions, tasks and assistants to run in ' + documents.path + ' and all project folders inside it, including future projects. This approval is saved for this environment. You can change it in Workspace Trust settings.',
+    buttons: [{ label: he ? 'אשר את התיקייה ותת־התיקיות' : 'Trust this folder and its subfolders', run: () => true }],
     cancelButton: { label: he ? 'לא עכשיו' : 'Not now', run: () => false },
   });
   if (result === true) await this.workspaceTrustManagementService.setUrisTrust([documents], true);

@@ -21,6 +21,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   class Element {
     hidden = false; disabled = false; checked = false; value = ""; type = ""; textContent = "";
     onclick?: () => void;
+    oninput?: () => void;
     children: unknown[] = [];
     constructor(public id = "") {}
     focus() {}
@@ -30,6 +31,10 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   const elements = new Map<string, Element>();
   for (const id of ["agent-visibility", "manage-codex", "manage-claude-code", "manage-github-copilot"]) elements.set(id, new Element(id));
   elements.set("close-page", new Element("close-page"));
+  for (const id of ["download-summary", "initial-error"]) elements.set(id, new Element(id));
+  if (defaults?.preinstalledAgents && defaults.preProject) {
+    for (const id of ["folder-mode", "project-name", "name-field", "selected-location", "choose-location", "destination"]) elements.set(id, new Element(id));
+  }
   for (const id of ["partial-setup", "complete-setup"]) elements.set(id, new Element(id));
   for (const id of ["project-folder-step", "project-folder-title", "folder-error", "open-project", "folder-back"]) elements.set(id, new Element(id));
   elements.get("project-folder-step")!.hidden = true;
@@ -67,6 +72,31 @@ test("no selected agents can continue and completion shows no connection warning
   assert.equal(page.elements.get("host-status")!.hidden, true);
   assert.equal(page.elements.get("connection-help")!.hidden, true);
   assert.equal(page.elements.get("failure-banner")!.hidden, true);
+});
+
+test("unified project setup keeps the name across language renders and separates existing/new locations", () => {
+  const defaults = {preinstalledAgents: true, preProject: true, revision: "account-1", projectLocation: "/personal/Documents"};
+  const page = render(defaults);
+  page.elements.get("project-name")!.value = "Algebra";
+  page.elements.get("project-name")!.oninput!();
+  page.receive({location: "/personal/Math/Year 3", folderMode: "new"});
+  page.elements.get("folder-mode")!.value = "existing";
+  page.change("folder-mode");
+  assert.equal(page.elements.get("selected-location")!.textContent, "Choose an existing folder");
+  page.receive({location: "/personal/Existing", folderMode: "existing"});
+  page.elements.get("folder-mode")!.value = "new";
+  page.change("folder-mode");
+  assert.equal(page.elements.get("selected-location")!.textContent, "/personal/Math/Year 3");
+  page.elements.get("interface")!.value = "Hebrew";
+  page.change("interface");
+  const restored = render({...defaults, projectLocation: "/personal/Math/Year 3", existingLocation: "/personal/Existing"}, page.saved(), "he");
+  assert.equal(restored.elements.get("project-name")!.value, "Algebra");
+  assert.equal(restored.elements.get("folder-mode")!.value, "new");
+  restored.submit();
+  assert.equal(restored.messages.at(-1).action, "chooseProject");
+  assert.equal(restored.messages.at(-1).approved, true);
+  assert.equal(restored.messages.at(-1).projectName, "Algebra");
+  assert.equal(restored.elements.get("project-folder-step")!.hidden, true);
 });
 
 test("folder handoff shows review without submitting or accepting; Back preserves all choices", () => {

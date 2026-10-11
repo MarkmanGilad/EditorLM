@@ -59,13 +59,23 @@ test("cloud project selection stays inside Documents, including resolved ancesto
     await mkdir(outside);
     await writeFile(join(project, "keep.txt"), "preserve");
     assert.equal(await prepareSetupFolder(project, [], home, true, documents), project);
-    for (const value of [documents, join(project, "sources"), outside, join(documents, "..", "Other"), join(home, "Documents-other")]) {
+    for (const value of [documents, outside, join(documents, "..", "Other"), join(home, "Documents-other")]) {
       await assert.rejects(prepareSetupFolder(value, [], home, true, documents), /protected/);
     }
     const link = join(documents, "outside-link");
     await symlink(outside, link, process.platform === "win32" ? "junction" : "dir");
     await mkdir(join(outside, "Existing"));
     await assert.rejects(prepareSetupFolder(join(link, "Existing"), [], home, true, documents), /protected/);
+    const nested = join(home, "עבודות במתמטיקה", "שנה א", "מחקר");
+    await mkdir(nested, { recursive: true });
+    assert.equal(await prepareSetupFolder(nested, [], home, true, home), nested);
+    await mkdir(join(nested, ".editorlm"));
+    await writeFile(join(nested, ".editorlm", "PROJECT_MAP.md"), "project");
+    await assert.rejects(prepareSetupFolder(join(nested, "child"), [], home, false, home), /protected/);
+    await assert.rejects(prepareSetupFolder(join(home, ".codex", "project"), [], home, false, home), /protected/);
+    const localAlias = join(home, "inside-alias");
+    await symlink(nested, localAlias, process.platform === "win32" ? "junction" : "dir");
+    await assert.rejects(prepareSetupFolder(join(localAlias, "child"), [], home, false, home), /protected/);
     assert.deepEqual(await readdir(project), ["keep.txt"]);
     assert.equal(await prepareSetupFolder(outside, [], home, true), outside, "Desktop folder selection remains unrestricted by the cloud Documents boundary");
   } finally { await rm(root, { recursive: true, force: true }); }

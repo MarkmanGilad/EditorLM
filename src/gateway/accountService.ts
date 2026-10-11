@@ -7,7 +7,7 @@ import { requireDesktopCallback } from "./desktopCallback.js";
 import { BrowserLinkState } from "./browserLinkState.js";
 import { WorkspaceSignIn } from "./workspaceSignIn.js";
 import { accountRefreshResponse } from "./accountRefreshTransport.js";
-import { editorLmApplicationDataRoot } from "../core/usageConsent.js";
+import { editorLmApplicationDataRoot, hasUsageConsent, acceptUsageConsent } from "../core/usageConsent.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 import { parseBillingSnapshot, type EditorLmAccountState, type EditorLmAllowanceSnapshot, type EditorLmAccountDisplay } from "./accountSnapshot.js";
 export type { EditorLmAccountState, EditorLmAllowanceSnapshot } from "./accountSnapshot.js";
@@ -129,6 +129,9 @@ export class EditorLmAccountService {
         if (!value || generation !== this.workspaceSignInGeneration) return;
         const session = parseAccountOAuthSession(value);
         await this.secrets.store(sessionSecretKey, JSON.stringify(session));
+        const consent = (value as { usageConsent?: { schemaVersion?: unknown; localToolsAccepted?: unknown; editorLmTokenCostsAccepted?: unknown } }).usageConsent;
+        if (consent?.schemaVersion === 3 && consent.localToolsAccepted === true && consent.editorLmTokenCostsAccepted === true
+          && !await hasUsageConsent()) await acceptUsageConsent();
         this.clearSnapshot();
         await this.browserLinkState.clear();
       });

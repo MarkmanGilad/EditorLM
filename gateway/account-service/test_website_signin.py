@@ -168,6 +168,40 @@ class WebsiteTests(unittest.TestCase):
             website_options={"site_key": "0xValidSiteKey", "legal": LEGAL}), base_url=self.origin,
             follow_redirects=False, client=(ip, 34567))
 
+    def test_cloud_activation_combines_explicit_consents_without_adding_plan_offers(self):
+        from cloud_access import CloudConfiguration
+        self.form(); self.complete()
+        cloud = CloudConfiguration("https://cloud.example.invalid", USER, frozenset())
+        app = create_app(self.flow, self.origin, trials=self.trials,
+                         website_options={"site_key": "0xValidSiteKey", "legal": LEGAL}, cloud_options=cloud)
+        with TestClient(app, base_url=self.origin, follow_redirects=False, client=("203.0.113.9", 34567)) as client:
+            client.cookies.update(self.client.cookies)
+            page = client.get("/register/trial")
+            self.assertEqual(page.status_code, 200)
+            self.assertEqual(page.text.count('name="selection"'), 1)
+            self.assertIn('class="plan-strip" tabindex="0"', page.text)
+            self.assertIn('name="tools_consent" value="yes" required', page.text)
+            self.assertIn('name="costs_consent" value="yes" required', page.text)
+            self.assertIn('account identifier, verified email and profile', page.text)
+            fields = {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "review_id")}
+            fields.update(selection="default", consent="yes", tools_consent="yes", costs_consent="yes")
+            approval_key = ("website_trial", record_id("cloud-onboarding:" + USER))
+            for missing in ("tools_consent", "costs_consent"):
+                response = client.post("/register/trial", headers={"origin": self.origin}, data={**fields, missing: "no"})
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(self.trials.activations, [])
+                self.assertNotIn(approval_key, self.store.records)
+            for name in ("consent", "csrf"):
+                response = client.post("/register/trial", headers={"origin": self.origin}, data={**fields, name: "no"})
+                self.assertGreaterEqual(response.status_code, 400)
+                self.assertEqual(self.trials.activations, [])
+            self.assertEqual(client.post("/register/trial", headers={"origin": "https://foreign.invalid"}, data=fields).status_code, 403)
+            self.assertEqual(client.post("/register/trial", headers={"origin": self.origin}, data=fields).status_code, 303)
+            self.assertEqual(len(self.trials.activations), 1)
+            self.assertIn(approval_key, self.store.records)
+            ready = client.get("/register/trial")
+            self.assertEqual(ready.headers["location"], "/cloud/workspaces")
+
     def tearDown(self):
         self.client.__exit__(None, None, None)
         self.patch.stop()
@@ -404,7 +438,14 @@ class WebsiteTests(unittest.TestCase):
             self.assertEqual(ready.headers['location'], '/cloud/workspaces')
             self.assertEqual(cloud_client.cookies.get(SESSION_COOKIE), session_cookie)
             entry = cloud_client.get("/cloud")
-            self.assertIn("Continue with this account", entry.text)
+            self.assertEqual(entry.status_code, 200)
+            self.assertIn('href="/cloud/workspaces"', entry.text)
+            self.assertIn('href="/sign-in?locale=en"', entry.text)
+            switch = cloud_client.get('/sign-in?locale=en')
+            self.assertEqual(switch.headers['location'], '/auth/website')
+            fresh = cloud_client.get('/auth/website')
+            self.assertIn('name="email"', fresh.text)
+            self.assertNotIn('refresh', fresh.headers)
             self.assertEqual(cloud_client.get("/cloud/workspaces").status_code, 403)  # No billing gateway in this fixture.
 
     def test_transfer_has_explicit_consent_and_retries_the_same_review_without_activation(self):

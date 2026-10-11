@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Your EditorLM sign-in code</title></head>
+<body>
+  <h2>Your EditorLM sign-in code</h2>
+  <p>Enter this 8-digit code in the EditorLM screen where you started:</p>
+  <p dir="ltr" style="font-size:30px;font-weight:bold;letter-spacing:4px">{{ if eq (len .Token) 8 }}{{ slice .Token 0 4 }}-{{ slice .Token 4 8 }}{{ else }}{{ .Token }}{{ end }}</p>
+  <p>You can read this email on any device. Return to your open EditorLM screen and enter the code from the latest email.</p>
+  <p>Do not share this code with anyone. If you did not request this email, you can ignore it.</p>
+  <div lang="he" dir="rtl">
+    <p>יש להזין את הקוד בן 8 הספרות במסך EditorLM שבו התחלתם את הכניסה או ההרשמה.</p>
+    <p>אפשר לקרוא את המייל בכל מכשיר. חזרו למסך EditorLM הפתוח והזינו את הקוד מהמייל האחרון.</p>
+    <p>אל תמסרו את הקוד לאיש. אם לא ביקשתם להתחבר, אפשר להתעלם מהמייל.</p>
+  </div>
+</body>
+</html>
