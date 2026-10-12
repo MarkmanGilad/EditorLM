@@ -70,6 +70,10 @@ jobs:
           for directory in ('migrations', 'tests'):
               shutil.copytree(Path('gateway/supabase') / directory, Path('.test-supabase/supabase') / directory)
           PY
+      - name: Verify native source rendering before the full suite
+        run: |
+          npm run compile
+          node --test out/test/docxPageView.test.js out/test/docxSourceInventory.test.js out/test/renderedSourcePage.test.js
       - name: Verify source and cloud contracts before obtaining storage access
         run: |
           npm test

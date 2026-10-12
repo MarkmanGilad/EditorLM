@@ -136,6 +136,11 @@ test("native DOCX receives exact page links without any DOC conversion", async t
   await (service as any).run("extract-source.py", ["--source", source]);
   const read = await readSourceText(root, source, {});
   const metadata = await service.getSourceLineMetadata(source, { version: read.version, line_ranges: [{ start: 1, end: 5 }] }) as any;
+  // Surface the native renderer error for this synthetic fixture instead of
+  // losing it behind the product's intentional unavailable-page fallback.
+  if (metadata.pagination.status !== "available") {
+    await run(runtime, ["-B", path.join(root, ".editorlm/tools/docx_page_view.py"), "--project-root", root, "--source", source]);
+  }
   assert.equal(metadata.pagination.status, "available");
   const mapped = metadata.locations.filter((item: any) => item.pageStart);
   assert.deepEqual(mapped.map((item: any) => item.pageStart), [1, 2, 2]);

@@ -499,6 +499,7 @@ class RenderTests(unittest.TestCase):
         source = self.register('slides.pptx', data.getvalue())
         original = (self.root/source).read_bytes()
         real_render = PresentationRenderer.render
+        installed_version = subprocess.check_output([str(find_soffice()), '--version'], text=True).split()[1]
         calls = []
         def render(renderer, *args):
             calls.append(1)
@@ -507,7 +508,7 @@ class RenderTests(unittest.TestCase):
             for n in (1, 2, 3):
                 result = self.call(source, page=n)[0]
                 self.assertEqual((result['unitKind'], result['unitIndex']), ('slide', n))
-                self.assertTrue(result['officeRendererVersion'].startswith('26.'))
+                self.assertEqual(result['officeRendererVersion'], installed_version)
                 self.assertEqual(result['renderer'], 'impress')
                 self.assertEqual(result['visualFidelity'], 'limited')
                 with self.pixels(result) as image:
