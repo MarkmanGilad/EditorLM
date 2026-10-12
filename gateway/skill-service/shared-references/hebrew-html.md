@@ -30,4 +30,4 @@ blockquote {
 <div dir="rtl" lang="he" style="direction: rtl !important; text-align: right !important;">
 ```
 
-For managed HTML/PDF creation from Markdown, use `editorlm_finalize_document`, which handles this block itself. With any generator, confirm `lang="he"` and `dir="rtl"` on the generated HTML document and body, RTL and print CSS, and mixed-direction text in available print renderings. General validation and delivery follow Finalize and the tool contract.
+For HTML/PDF delivery, follow Finalize and its `finalize.pdf-layout` reference. Preserve the working Markdown; in the internal rendering copy, replace this preview-only block with explicit document and print styles. With any generator, confirm `lang="he"` and `dir="rtl"` on the generated HTML document and body, RTL and print CSS, and mixed-direction text in available print renderings. General validation and delivery follow Finalize and the tool contract.

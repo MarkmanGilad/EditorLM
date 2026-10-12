@@ -46,6 +46,8 @@ Start with chapter 13 for cloud entry, Azure runtime, identity, storage, compute
 
 ## Active topic documents
 
+- [Managed HTML/PDF layout guidance](../gateway/skill-service/skills/finalize/references/pdf-layout.md): server-delivered Finalize reference with styled HTML/browser PDF, print CSS, Hebrew tables/lists, hidden intermediates and visual verification; architecture in [Chapter 4](Project_Book/04_Managed_Skills_and_Agent_Hosts.md#htmlpdf-layout-guidance).
+
 - [Old-cloud recovery and new-Azure handoff (2026-10-11)](Implementation_Plans/Legacy_Cloud_Recovery_New_Azure_Handoff_2026-10-11_HE.md): restored complete Azure OCR/on-demand image/spinner packaging, Documents-only setup tree, preserved agent selectors and Office/OneDrive, local OCR retirement, release evidence and required acceptance before the separate new-Azure rollout.
 
 - [Office web two-phase plan](Future_Plans/Office_Web_Personal_Connection_Plan_HE.md): approved OneDrive implementation in `codex/office-web-wopi`; old-Azure rollout first for all active users, independent of new billing, then the new environment. Old-tenant registration, encrypted storage and Office code are deployed; the owner explicitly enabled all existing and future active accounts with `EDITORLM_OFFICE_USERS=*` on 2026-10-10. Direct Microsoft connection and the Chromium form-redirect correction are deployed on the old service and existing/future workspaces; a follow-up adds the Microsoft `client_info` callback field and removes rendered intermediate pages for an already-matched browser account. Live editing and saving remain unverified. CSPP is the conditional second phase. The owner-requested canonical path is retained; no separate Codex plan.

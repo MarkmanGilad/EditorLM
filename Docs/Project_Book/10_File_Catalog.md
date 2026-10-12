@@ -291,7 +291,7 @@ The eight files marked † are the untracked automatic-parsing modules present i
 | `release_skill.py`, `smoke_service.py`, `deployment_guard.py`, `deployment_snapshot.py`, `deployment_render.py`, `deployment_smoke.py`, `deployment_main.py` | Wording-release helper, authenticated smoke client, and the tested-but-disabled deployment controller. |
 | `Dockerfile`, `requirements.txt`, `PROTECTION.md`, `README.md` | Container build, dependencies, threat model, service contract. |
 | `manifest.json`, `workflow/WORKFLOW.md`, `shared-references/` | Closed catalog, workflow and shared reference bodies. Release versions come from the manifest; see chapter 4. |
-| `skills/<skill>/SKILL.md` (12), shared and skill-local references (8) | Whole cores; `source.resolve-unclear`, `handwriting.transcription`, `shared.source-references`, `shared.hebrew`, `evidence.medical-gaps`, `medical.topic-summary`, `medical.regulation-matching`, `finalize.docx-templates`. Exact paths and consumer declarations are in the manifest. |
+| `skills/<skill>/SKILL.md` (12), shared and skill-local references (9) | Whole cores; `source.resolve-unclear`, `handwriting.transcription`, `shared.source-references`, `shared.hebrew`, `evidence.medical-gaps`, `medical.topic-summary`, `medical.regulation-matching`, `finalize.docx-templates`, `finalize.pdf-layout`. Exact paths and consumer declarations are in the manifest. |
 | `law/*.json` (6) | Server-only structured schedule dataset (ledger below). |
 | `capability-releases/**` (20) | Immutable signed release envelopes and assets (ledger below). |
 | `test_*.py` (13) | Service tests (ledger below). |
