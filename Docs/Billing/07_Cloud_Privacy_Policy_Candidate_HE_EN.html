@@ -27,10 +27,10 @@
 <p>כאשר נדרש OCR, תוכן העמודים הנדרשים לזיהוי נשלח ל־Azure Document Intelligence. תוצאת הזיהוי משמשת להכנת הטקסט בסביבה האישית. אין בכך הרשאה כללית לפרסום המקורות או לשליחתם לספקים שאינם דרושים לפעולה.</p>
 <p>ספקי העיבוד מחילים את תנאיהם ומדיניות השמירה שלהם; אין כאן הבטחה לאפס שמירה אצל ספק חיצוני. כלי הסוכן שבחרת עשוי לשלוח טקסט ותמונות לספק שלו בהתאם להרשאותיך ולהגדרותיו. לפני עיבוד מידע של אחרים או מידע רגיש יש לוודא שיש לך סמכות מתאימה ולהתאים את ההרשאות ואת בחירת הכלים.</p>
 <h2>4. ספקים ומקבלי מידע</h2>
-<p><strong>השלמה לעורך לפני פרסום:</strong> יש לאמת את ספק האירוח של שירות הכישורים המבודד החדש ולהוסיף אותו לרשימה אם אינו Azure. אין להסיק שהספק Render של המערכת הישנה בוטל.</p>
+
 <table><thead><tr><th scope="col">ספק או מקבל</th><th scope="col">תפקיד והמידע הרלוונטי</th></tr></thead><tbody>
 <tr><td><bdi dir="ltr">Supabase</bdi></td><td>אימות, בסיס נתוני חשבונות, זכאות ושימוש, ותשתית שער ההטמעה המעבירה את טקסט הבקשה</td></tr>
-<tr><td><bdi dir="ltr">Microsoft Azure</bdi></td><td>אירוח שירות החשבון וסביבת העבודה האישית ואחסון קובצי הפרויקט; עיבוד תוכן עמודים בשירות Document Intelligence כאשר נדרש OCR; נתוני בקשות ותפעול הנחוצים לשירותים אלה</td></tr>
+<tr><td><bdi dir="ltr">Microsoft Azure</bdi></td><td>אירוח שירות החשבון, שירות הכישורים וסביבת העבודה האישית ואחסון קובצי הפרויקט; עיבוד תוכן עמודים בשירות Document Intelligence כאשר נדרש OCR; נתוני בקשות ותפעול הנחוצים לשירותים אלה</td></tr>
 <tr><td><bdi dir="ltr">Resend</bdi></td><td>מסירת הודעות כניסה ושירות; כתובת נמען, תוכן ההודעה ומידע על מסירתה</td></tr>
 <tr><td><bdi dir="ltr">Cloudflare</bdi></td><td>תשתית דומיין ובדיקת אדם באמצעות <bdi dir="ltr">Turnstile</bdi>; אותות דפדפן ורשת הנדרשים לבדיקה</td></tr>
 <tr><td><bdi dir="ltr">OpenAI</bdi></td><td>עיבוד טקסט שנשלח להטמעה ושאילתות התלויות בה</td></tr>
@@ -75,10 +75,10 @@
 <p>When OCR is needed, content from the pages requiring recognition is sent to Azure Document Intelligence. Recognition output is used to prepare text in your personal workspace. This is not general permission to publish your sources or send them to providers unnecessary for the operation.</p>
 <p>Processing providers apply their own terms and retention policies; we do not promise zero retention by an external provider. Your selected agent tool may send text and images to its own provider according to your permissions and settings. Before processing sensitive information or information about others, ensure you have appropriate authority and configure tools and permissions accordingly.</p>
 <h2>4. Providers and recipients</h2>
-<p><strong>Editorial prerequisite before publication:</strong> Confirm the hosting provider of the new isolated skill service and add it if it is not Azure. This does not establish that Render has been removed from the existing system.</p>
+
 <table><thead><tr><th scope="col">Provider or recipient</th><th scope="col">Role and relevant information</th></tr></thead><tbody>
 <tr><td>Supabase</td><td>Authentication, account/entitlement/usage database, and embedding gateway infrastructure transmitting request text</td></tr>
-<tr><td>Microsoft Azure</td><td>Hosting the account service and personal workspace, storing project files, and processing page content through Document Intelligence when OCR is needed; request and operational data needed for these services</td></tr>
+<tr><td>Microsoft Azure</td><td>Hosting the account service, skill service and personal workspace, storing project files, and processing page content through Document Intelligence when OCR is needed; request and operational data needed for these services</td></tr>
 <tr><td>Resend</td><td>Sign-in and service email delivery; recipient address, message content and delivery information</td></tr>
 <tr><td>Cloudflare</td><td>Domain infrastructure and Turnstile human verification; browser and network signals needed for verification</td></tr>
 <tr><td>OpenAI</td><td>Processing text submitted for embedding and dependent queries</td></tr>
