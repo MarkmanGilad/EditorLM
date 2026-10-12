@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+**Native Linux milestone:** candidate `38301488193` passed the explicit native source-rendering step and is running the full suite. The separation and verification chapters record the exact evidence and remaining release/live gates.
+
 The Ubuntu renderer checkpoint now records the observed root-protected LibreOffice registration-cache link and its bounded fingerprint support; native candidate verification remains required.
 
 **Ubuntu renderer compatibility:** the separation checkpoint records native failure diagnosis, protected linked-resource fingerprint support, canonical probe regeneration and passing WSL/local regressions. Full Linux candidate acceptance remains pending.
