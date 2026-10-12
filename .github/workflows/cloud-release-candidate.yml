@@ -59,6 +59,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libreoffice-writer libreoffice-impress libreoffice-calc fonts-noto-core
           soffice --version
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          for root in ('/usr/lib/libreoffice', '/usr/share/libreoffice', '/etc/libreoffice', '/var/lib/libreoffice', '/var/spool/libreoffice'):
+              for directory, children, _ in os.walk(root, followlinks=False):
+                  for name in children:
+                      path = Path(directory) / name
+                      if path.is_symlink():
+                          print('Office resource directory:', path, '->', path.resolve(strict=True))
+          PY
       - name: Prepare local test fixtures
         run: |
           python - <<'PY'

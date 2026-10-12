@@ -229,7 +229,7 @@ def document_font_environment():
 
 LINUX_OFFICE_ROOT = Path('/usr/lib/libreoffice')
 LINUX_OFFICE_RESOURCE_ROOTS = (LINUX_OFFICE_ROOT, Path('/usr/share/libreoffice'), Path('/etc/libreoffice'),
-                               Path('/var/lib/libreoffice'))
+                               Path('/var/lib/libreoffice'), Path('/var/spool/libreoffice'))
 
 
 def root_protected_path(path):
