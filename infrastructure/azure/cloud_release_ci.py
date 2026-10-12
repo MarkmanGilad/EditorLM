@@ -17,7 +17,7 @@ TENANT = '9a01805e-e524-4232-9a08-e1fac3b477de'
 
 def check_run(run):
     require(isinstance(run, dict) and run.get('status') == 'completed' and run.get('conclusion') == 'success'
-            and run.get('head_branch') == 'main' and run.get('event') == 'workflow_dispatch'
+            and run.get('head_branch') == 'codex/azure-integrated-rollout' and run.get('event') == 'workflow_dispatch'
             and run.get('head_repository', {}).get('full_name') == REPOSITORY and run.get('path') == WORKFLOW
             and isinstance(run.get('head_sha'), str) and re.fullmatch('[a-f0-9]{40}', run['head_sha'])
             and integer(run.get('id'), 1) and integer(run.get('run_attempt'), 1), 'candidate_run_untrusted')
@@ -44,10 +44,10 @@ def verify_candidate_provenance(folder, run, approved_id, approved_sha):
 
 def build(environment):
     require(environment.get('GITHUB_EVENT_NAME') == 'workflow_dispatch'
-            and environment.get('GITHUB_REPOSITORY') == REPOSITORY and environment.get('GITHUB_REF') == 'refs/heads/main'
+            and environment.get('GITHUB_REPOSITORY') == REPOSITORY and environment.get('GITHUB_REF') == 'refs/heads/codex/azure-integrated-rollout'
             and environment.get('GITHUB_ACTOR') == 'MarkmanGilad'
             and environment.get('GITHUB_TRIGGERING_ACTOR') == 'MarkmanGilad'
-            and environment.get('GITHUB_WORKFLOW_REF') == REPOSITORY + '/' + WORKFLOW + '@refs/heads/main',
+            and environment.get('GITHUB_WORKFLOW_REF') == REPOSITORY + '/' + WORKFLOW + '@refs/heads/codex/azure-integrated-rollout',
             'candidate_workflow_required')
     commit = environment.get('GITHUB_SHA', '')
     require(re.fullmatch('[a-f0-9]{40}', commit), 'candidate_source_invalid')

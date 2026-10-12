@@ -112,7 +112,7 @@ class CandidateTests(unittest.TestCase):
 
     def test_promotion_binds_candidate_to_exact_workflow_commit_and_attempt(self):
         receipt = self.build()
-        run = {'status':'completed', 'conclusion':'success', 'head_branch':'main', 'event':'workflow_dispatch',
+        run = {'status':'completed', 'conclusion':'success', 'head_branch':'codex/azure-integrated-rollout', 'event':'workflow_dispatch',
                'head_repository':{'full_name':REPOSITORY}, 'path':WORKFLOW, 'head_sha':self.commit,
                'id':123, 'run_attempt':2}
         provenance = {'schemaVersion':1, 'repository':REPOSITORY, 'workflow':WORKFLOW, 'sourceCommit':self.commit,
@@ -120,7 +120,7 @@ class CandidateTests(unittest.TestCase):
         (self.output/'provenance.json').write_text(json.dumps(provenance))
         verify_candidate_provenance(self.output,run,receipt['releaseId'],receipt['manifestSha256'])
         for field,value in [('path','.github/workflows/unrelated.yml'), ('conclusion','failure'),
-                            ('event','pull_request'), ('head_branch','other'), ('id',True)]:
+                            ('event','pull_request'), ('head_branch','main'), ('head_branch','other'), ('id',True)]:
             with self.subTest(field=field),self.assertRaises(ReleaseError):check_run({**run,field:value})
         for field,value in [('run_attempt',1), ('head_sha','2'*40), ('id',124)]:
             with self.subTest(field=field),self.assertRaises(ReleaseError):

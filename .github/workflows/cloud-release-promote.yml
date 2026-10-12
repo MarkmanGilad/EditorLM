@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       candidate_run_id:
-        description: Successful main-branch candidate workflow run ID
+        description: Successful isolated-branch candidate workflow run ID
         required: true
         type: string
 
@@ -28,9 +28,10 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' &&
       github.repository == 'MarkmanGilad/EditorLM' &&
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/codex/azure-integrated-rollout' &&
       github.actor == 'MarkmanGilad' &&
       github.triggering_actor == 'MarkmanGilad'
+    environment: dedicated-cloud-releases
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

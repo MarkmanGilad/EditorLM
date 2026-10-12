@@ -23,9 +23,10 @@ jobs:
   candidate:
     if: >-
       github.repository == 'MarkmanGilad/EditorLM' &&
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/codex/azure-integrated-rollout' &&
       github.actor == 'MarkmanGilad' &&
       github.triggering_actor == 'MarkmanGilad'
+    environment: dedicated-cloud-candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
