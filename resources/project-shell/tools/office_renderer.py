@@ -241,10 +241,12 @@ def root_protected_path(path):
 
 def linked_office_directory(child, root):
     target = child.resolve(strict=True)
-    if (platform.system() != 'Linux' or root != LINUX_OFFICE_ROOT
-            or not any(target == allowed or target.is_relative_to(allowed) for allowed in LINUX_OFFICE_RESOURCE_ROOTS)
-            or not root_protected_path(child) or not root_protected_path(target)):
+    if platform.system() != 'Linux' or root != LINUX_OFFICE_ROOT:
         raise ValueError('writer_environment_directory_link')
+    if not any(target == allowed or target.is_relative_to(allowed) for allowed in LINUX_OFFICE_RESOURCE_ROOTS):
+        raise ValueError('writer_environment_directory_link_target: ' + str(child) + ' -> ' + str(target))
+    if not root_protected_path(child) or not root_protected_path(target):
+        raise ValueError('writer_environment_directory_link_unprotected: ' + str(child) + ' -> ' + str(target))
     return target
 
 
