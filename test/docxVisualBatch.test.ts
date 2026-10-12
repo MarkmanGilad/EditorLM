@@ -289,7 +289,7 @@ with zipfile.ZipFile(p,'w') as z:
     assert.equal(stale.items.filter((item:any)=>item.previousReview).length,0);
     assert.deepEqual(await fs.readFile(path.join(root,registryRelative)),saved);
     assert.deepEqual(await fs.readFile(path.join(root,record.lastProcessed.parsedTextPath)),canonical);
-    await assert.rejects(service.submitSourceReview(source,{item_type:'visual',version:stale.version,location_map_sha256:stale.locationMapSha256,items:[items[0]]}),process.platform === "linux" ? /supported only on Windows and macOS/ : /Writer environment changed/);
+    await assert.rejects(service.submitSourceReview(source,{item_type:'visual',version:stale.version,location_map_sha256:stale.locationMapSha256,items:[items[0]]}),/Writer environment changed/);
     environmentValid = true;
     assert.equal((await service.getSourceReviewQueue(source,'pending',{item_type:'visual'})).pendingCount,51-count);
     await service.submitSourceReview(source,{item_type:'visual',version:pending.version,location_map_sha256:pending.locationMapSha256,items:items.slice(count)});

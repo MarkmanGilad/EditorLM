@@ -122,7 +122,7 @@ test('XLSX chart mapping requires a current Calc derivative and retains an immut
     await assert.rejects(service.submitSourceReview(source, request), /identity/);
     manifest.identity.kind = 'calc-pdf'; await fs.writeFile(manifestPath, JSON.stringify(manifest));
     environmentCurrent = false;
-    await assert.rejects(service.submitSourceReview(source, request), process.platform === "linux" ? /supported only on Windows and macOS/ : /environment changed/);
+    await assert.rejects(service.submitSourceReview(source, request), /environment changed/);
     environmentCurrent = true;
     const registryPath = path.join(root, '.editorlm/state/source-registry.json');
     const registryBefore = await fs.readFile(registryPath), original = await fs.readFile(path.join(root, source));

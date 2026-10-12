@@ -10,19 +10,28 @@ const stable = (value: any): string => JSON.stringify(value, (_key, item) => ite
 
 /** Fixed, isolated Python code: no project imports, Office launch, rendering or writes. */
 export function writerEnvironmentPlatformIssue(platform: NodeJS.Platform = process.platform) {
-  return platform === "win32" || platform === "darwin" ? undefined : {
+  return platform === "win32" || platform === "darwin" || platform === "linux" ? undefined : {
     code: "writer_environment_unsupported_platform",
-    message: "Writer/Calc review mapping is supported only on Windows and macOS. This platform cannot verify the rendering environment.",
+    message: "Writer/Calc review mapping is supported only on Linux, Windows and macOS. This platform cannot verify the rendering environment.",
   };
+}
+
+/** Use the same private-runtime alias as cloud managed tools; never fall back to PATH Python. */
+export function writerProbeExecutable(platform: NodeJS.Platform = process.platform, environment: NodeJS.ProcessEnv = process.env): string | undefined {
+  const paths = platform === "win32" ? path.win32 : path.posix;
+  const home = environment.HOME;
+  const base = platform === "win32" ? environment.LOCALAPPDATA
+    : platform === "darwin" && home ? paths.join(home, "Library", "Application Support")
+    : platform === "linux" ? environment.XDG_DATA_HOME || (home ? paths.join(home, ".local", "share") : undefined) : undefined;
+  if (!base || !paths.isAbsolute(base)) return undefined;
+  return paths.join(base, "EditorLM", "runtime", "python-3.12.10", ...(platform === "win32" ? ["Scripts", "python.exe"] : ["bin", "python3"]));
 }
 
 export async function probeWriterEnvironment(platform: NodeJS.Platform = process.platform): Promise<Environment> {
   const issue = writerEnvironmentPlatformIssue(platform);
   if (issue) throw Object.assign(new Error(issue.message), { code: issue.code, publicMessage: true });
-  const base = process.platform === "win32" ? process.env.LOCALAPPDATA
-    : process.platform === "darwin" ? path.join(process.env.HOME ?? "", "Library", "Application Support") : undefined;
-  if (!base) return null;
-  const executable = path.join(base, "EditorLM", "runtime", "python-3.12.10", ...(process.platform === "win32" ? ["Scripts", "python.exe"] : ["bin", "python3"]));
+  const executable = writerProbeExecutable(platform);
+  if (!executable) return null;
   const result = await exec(executable, ["-I", "-B", "-c", writerEnvironmentProbe], { windowsHide: true, timeout: 60000, maxBuffer: 4 * 1024 * 1024 });
   return JSON.parse(result.stdout);
 }

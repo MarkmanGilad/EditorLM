@@ -1,5 +1,8 @@
 # 11. Verification and History
 
+**2026-10-12 — Linux Writer/Calc probe path corrected:** source now resolves the cloud private Python alias while retaining renderer/font fingerprint and stale-evidence rejection. Compilation and 22 focused checks pass locally; native Linux CI and full live rendering acceptance are separate pending checks. No VSIX was rebuilt or deployed. The reviewed 2.6.53 candidate is unchanged. See [execution evidence](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
+
+
 **2026-10-12 — New test controller and Sandbox billing connected:** fresh Coder/template, restricted seven-day controller credential, owner trial/400 test credits, request-proof registry and new-host routing are active. Paddle Sandbox credentials, checkout token and signed webhook verification are configured; the separate payment worker passed its first batch and its timer is enabled. Checkout remains closed and real payments remain off. The first workspace is still being diagnosed; additional automatic Coder identity creation requires a restricted route because the current token cannot assign roles. Latest main is merged; candidate 2.6.53 and integration CI passed. Independent manifest/core/provenance verification passed; exact release-ID/hash approval remains pending. No new release promotion, old-environment change or full native acceptance is claimed. See [the current execution evidence](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
 
