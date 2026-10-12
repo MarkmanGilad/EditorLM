@@ -10,6 +10,7 @@ import tempfile
 import unittest
 import zipfile
 from unittest.mock import patch
+from types import SimpleNamespace
 from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree as XML
@@ -56,7 +57,7 @@ class WordViewLifecycleTests(unittest.TestCase):
             path = pathlib.Path(folder) / "test.docx"; path.write_bytes(b"unchanged")
             function.__globals__["run_word_script"] = lambda *_: (_ for _ in ()).throw(subprocess.TimeoutExpired("worker", 30))
             # Windows branch is tested without starting real Word.
-            with patch.object(function.__globals__["os"], "name", "nt"):
+            with patch.dict(function.__globals__, {"os": SimpleNamespace(name="nt")}):
                 with self.assertRaisesRegex(RuntimeError, "timed out"):
                     function(path)
             self.assertEqual(path.read_bytes(), b"unchanged")
