@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from cloud_release_contract import require, verify_release
-from cloud_release_installer import (fingerprints, idle, install_release, locked, plain,
+from cloud_release_installer import (assert_cleanup_settled, fingerprints, idle, install_release, locked, plain,
                                      restore, save_json, snapshot_file, snapshot_link)
 
 
@@ -51,6 +51,7 @@ def recover_generation(*, generation, state_dir, root, home, activity, health, c
         if not journal_path.exists():
             return {'recovered': False, 'healthVerified': False}
         with locked(current):
+            assert_cleanup_settled(current)
             # Hold the same generation lock as direct component installation
             # throughout inspection, restoration and health verification.
             journal = json.loads(journal_path.read_bytes())
@@ -131,6 +132,7 @@ def install_generation(raw, keyring_raw, trust_anchor, artifacts, *, generation,
                         'previous_generation_recovery_required')
         current = plain(folder / 'generations' / str(generation))
         current.mkdir(parents=True, exist_ok=True, mode=0o700)
+        assert_cleanup_settled(current)
         current_state = plain(current / 'release-state.json')
         if not current_state.exists():
             # Carry trust/replay protection forward, but not "already installed"

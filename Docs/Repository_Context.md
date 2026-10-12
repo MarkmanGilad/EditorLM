@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+**Recoverable software cleanup — 2026-10-12:** the separation record and both verification chapters now document signed quarantine/commit/recovery, pending-cleanup installation guards, preserved rollback and the passing 217-test local suite plus 18 final native Linux cleanup tests. The preceding reference-guard CI passed. This is inactive library code; runtime barrier integration and live acceptance remain open, with published 2.6.54 and all old services unchanged.
+
 **Software-reference guard — 2026-10-12:** the separation and verification chapters record the new bounded Linux/managed-link guard, its connection to signed retention observation, passing 199-test local suite and 58 native Linux tests. It does not authorize deletion; durable cleanup, activity-barrier integration and live acceptance remain open. Previous observation integration CI passed; published 2.6.54 and old services remain unchanged.
 
 **Retention observation checkpoint — 2026-10-12:** the separation record and both verification chapters now document the signed-release observation window, interruption/reboot/clock/health guards and passing local/native Linux tests. CI includes retention coverage. Destructive cleanup and live runtime activation remain unimplemented; this source change does not alter published 2.6.54 or old services.

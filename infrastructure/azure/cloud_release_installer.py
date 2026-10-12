@@ -63,6 +63,15 @@ def locked(folder):
                 fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def assert_cleanup_settled(folder):
+    path=plain(Path(folder)/'cleanup-current.json')
+    if not path.exists():return
+    value=json.loads(path.read_bytes())
+    require(isinstance(value,dict) and value.get('kind')=='signed-software-cleanup'
+        and type(value.get('schemaVersion')) is int and value['schemaVersion']==1
+        and value.get('phase') in ('complete','rolled_back'), 'cleanup_recovery_required')
+
+
 def idle(activity):
     try:
         free = activity() is False
@@ -285,6 +294,7 @@ def restore(root, home, folder, journal):
 def recover(root, home, state_dir, activity):
     root, home, folder = plain(root).resolve(), plain(home).resolve(), plain(state_dir).resolve()
     with locked(folder):
+        assert_cleanup_settled(folder)
         idle(activity);path = folder/'transaction.json'
         if not path.exists():return {'recovered': False}
         journal = json.loads(path.read_bytes())
@@ -367,6 +377,7 @@ def install_release(raw, keyring_raw, trust_anchor, artifacts, *, root, home, st
     root, home, folder = plain(root).resolve(), plain(home).resolve(), plain(state_dir).resolve()
     require(root != home and not folder.is_relative_to(home) and not root.is_relative_to(home), 'installation_scope_invalid')
     with locked(folder):
+        assert_cleanup_settled(folder)
         idle(activity)
         journal_path = folder/'transaction.json'
         prior_journal = json.loads(plain(journal_path).read_bytes()) if journal_path.exists() else None
