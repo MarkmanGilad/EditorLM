@@ -131,6 +131,22 @@ class BillingEntry:
             return dict(schemaVersion=1,userId=user,**result)
 
     def prepare(self, token):
+        try:
+            return self._prepare(token)
+        except Exception as error:
+            self._diagnostic(error)
+            raise
+
+    @staticmethod
+    def _diagnostic(error):
+        # The shared formatter emits only literal codes and source locations.
+        from pathlib import Path
+        import json
+        from workspace_installer_delivery import diagnostic
+        sources={p.name:p.read_text(encoding='utf-8') for p in Path(__file__).parent.glob('*.py') if not p.name.startswith('test_')}
+        print('EDITORLM_ENTRY_DIAGNOSTIC='+json.dumps(diagnostic(error,sources),sort_keys=True),flush=True)
+
+    def _prepare(self, token):
         user, email = self.c.verify.identity(token)
         record = self.request(user, email)
         if ((record.get('operation') or {}).get('kind') == 'billing-trial-removal'
@@ -166,11 +182,7 @@ class BillingEntry:
         except Exception as error:
             # Never persist/log bearer or agent credentials, provider payloads,
             # download grants, source paths or exception messages.
-            from pathlib import Path
-            import json
-            from workspace_installer_delivery import diagnostic
-            sources={p.name:p.read_text(encoding='utf-8') for p in Path(__file__).parent.glob('*.py') if not p.name.startswith('test_')}
-            print('EDITORLM_ENTRY_DIAGNOSTIC='+json.dumps(diagnostic(error,sources),sort_keys=True),flush=True)
+            self._diagnostic(error)
             print('Credit workspace entry pending reconciliation.', flush=True)
             try: self.release_unused(user, email)
             except Exception: pass

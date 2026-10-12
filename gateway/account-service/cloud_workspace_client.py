@@ -1,5 +1,6 @@
 """Verified account-to-control request. No Coder administrator credential here."""
 import re
+import logging
 from urllib.parse import urlsplit
 
 import httpx
@@ -61,6 +62,8 @@ def prepare_workspace(access_token, user_id, *, transport=None, deployment=None)
                 if response.status_code in (408, 429) or response.status_code >= 500:
                     raise AccountFault('account_service_unavailable')
                 if response.status_code != 200 or not response.headers.get('content-type', '').startswith('application/json'):
+                    logging.getLogger(__name__).warning('Workspace response rejected: status=%d json=%s',
+                        response.status_code, response.headers.get('content-type', '').startswith('application/json'))
                     raise AccountFault('account_response_invalid')
                 import json
                 try:

@@ -17,6 +17,19 @@ from workspace_control import Control, Fault
 
 
 class EntryDiagnosticTests(unittest.TestCase):
+    def test_request_failure_is_redacted_and_preserves_the_original_exception(self):
+        import contextlib,io
+        entry=object.__new__(BillingEntry)
+        error=ValueError('private-request-token')
+        entry._prepare=Mock(side_effect=error)
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):
+            with self.assertRaises(ValueError) as raised:
+                entry.prepare('private-request-token')
+        self.assertIs(raised.exception,error)
+        self.assertIn('EDITORLM_ENTRY_DIAGNOSTIC=',output.getvalue())
+        self.assertNotIn('private-request-token',output.getvalue())
+
     def test_worker_failure_redacts_tokens_and_still_releases_unused_slot(self):
         import contextlib,io
         entry=object.__new__(BillingEntry)

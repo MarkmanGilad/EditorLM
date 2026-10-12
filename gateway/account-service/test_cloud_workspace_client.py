@@ -15,6 +15,14 @@ def ready():
 
 
 class WorkspaceClientTests(unittest.TestCase):
+    def test_http_diagnostic_excludes_headers_body_and_credentials(self):
+        for status, content_type, is_json in [(400, "application/json", True), (200, "private-header", False)]:
+            with self.assertLogs("cloud_workspace_client", level="WARNING") as logs:
+                with self.assertRaises(AccountFault):
+                    prepare_workspace("private-token", USER, transport=httpx.MockTransport(
+                        lambda _: httpx.Response(status, content=b"private-body", headers={"content-type":content_type})))
+            self.assertEqual(logs.output, [f"WARNING:cloud_workspace_client:Workspace response rejected: status={status} json={is_json}"])
+
     def test_owner_response_is_verified_and_redirects_do_not_receive_credentials(self):
         seen = []
         def handle(request):
