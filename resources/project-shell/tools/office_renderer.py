@@ -65,6 +65,16 @@ def find_soffice():
 
 
 
+def office_version(stdout, fail):
+    """Accept official release hashes and Ubuntu's explicit build suffix only."""
+    match = re.fullmatch(
+        r'LibreOffice (\d+(?:\.\d+){1,3})(?: [0-9a-f]{7,40}| [0-9]+\(Build:[0-9]+\))?',
+        stdout.strip())
+    if not match:
+        fail('office_version_unidentified')
+    return match[1]
+
+
 def run_office(exe, args, timeout, fail, prefix="office"):
     try:
         with subprocess.Popen([str(exe), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -168,10 +178,7 @@ class PresentationRenderer:
             fail('office_renderer_missing')
         with tempfile.TemporaryDirectory(prefix='lo-', dir=directory, ignore_cleanup_errors=True) as profile:
             result = run_office(self.exe, ['-env:UserInstallation=' + Path(profile).as_uri(), '--version'], 10, fail)
-        match = re.search(r'^LibreOffice (\d+(?:\.\d+){1,3})(?: [0-9a-f]{7,40})?\s*$', result.stdout.strip(), re.MULTILINE)
-        if not match:
-            fail('office_version_unidentified')
-        self.version = match[1]
+        self.version = office_version(result.stdout, fail)
 
     def render(self, source, directory):
         from pypdf import PdfReader
@@ -568,9 +575,7 @@ class DocumentRenderer:
         if not self.exe: fail('office_renderer_missing')
         with tempfile.TemporaryDirectory(prefix='writer-', dir=self.directory, ignore_cleanup_errors=True) as profile:
             result = run_office(self.exe, ['-env:UserInstallation=' + Path(profile).as_uri(), '--version'], 10, fail, 'writer')
-        match = re.search(r'^LibreOffice (\d+(?:\.\d+){1,3})(?: [0-9a-f]{7,40})?\s*$', result.stdout.strip(), re.MULTILINE)
-        if not match: fail('office_version_unidentified')
-        self.version = match[1]
+        self.version = office_version(result.stdout, fail)
 
     def environment(self):
         try: return document_renderer_environment(self.exe)

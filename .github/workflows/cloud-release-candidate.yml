@@ -54,10 +54,10 @@ jobs:
           PY
       - run: npm ci
       - run: python -m pip install -r gateway/account-service/requirements.txt -r gateway/skill-service/requirements.txt -r python-requirements-dev.txt
-      - name: Install native Writer for Word page-citation acceptance
+      - name: Install native Office renderers for source acceptance
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libreoffice-writer fonts-noto-core
+          sudo apt-get install --no-install-recommends -y libreoffice-writer libreoffice-impress libreoffice-calc fonts-noto-core
           soffice --version
       - name: Prepare local test fixtures
         run: |

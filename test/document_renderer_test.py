@@ -16,6 +16,24 @@ from pypdf import PdfWriter
 
 
 class WriterTests(unittest.TestCase):
+    def test_renderer_version_accepts_ubuntu_and_vendor_but_rejects_unknown_output(self):
+        def fail(reason): raise ValueError(reason)
+        accepted = ['LibreOffice 24.2.7.2 420(Build:2)\n',
+                    'LibreOffice 24.2.7.2 abcdef1234567\n', 'LibreOffice 24.2.7.2']
+        rejected = ['LibreOffice 24.2.7.2 unknown', 'LibreOffice 24.2.7.2 420(Build:x)',
+                    'warning\nLibreOffice 24.2.7.2', 'LibreOffice 24.2.7.2\nextra', '']
+        with tempfile.TemporaryDirectory() as name:
+            for kind in (renderer.DocumentRenderer, renderer.PresentationRenderer):
+                for output in accepted + rejected:
+                    with self.subTest(renderer=kind.__name__, output=output), \
+                         patch.object(renderer, 'find_soffice', return_value=Path('/usr/bin/soffice')), \
+                         patch.object(renderer, 'run_office', return_value=subprocess.CompletedProcess([], 0, output, '')):
+                        if output in accepted:
+                            self.assertEqual(kind(Path(name), fail).version, '24.2.7.2')
+                        else:
+                            with self.assertRaisesRegex(ValueError, 'office_version_unidentified'):
+                                kind(Path(name), fail)
+
     def test_missing_writer_and_real_timeout_are_explicit_failures(self):
         def fail(reason): raise ValueError(reason)
         with tempfile.TemporaryDirectory() as name:

@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+**2026-10-12 — Isolated deployment checkpoint updated:** the new account landing uses its configured current trial policies, with native/browser verification and unchanged policy bytes. Candidate 2.6.54 exposed the Ubuntu LibreOffice build-suffix incompatibility; a strict parser correction and explicit Office CI dependencies are under verification. See [execution evidence](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md). Old servers and Live payments remain unchanged.
+
 **2026-10-12 — 2.6.54 preparation:** latest main `5c70c2cc` is included in the isolated branch, combining the Word page-citation correction and tested Linux renderer probe support. Compilation, 41 focused Node checks and six Python checks passed; one Linux-only check was skipped locally and awaits the new candidate CI. The native Word test now resolves Linux private Python correctly, and candidate CI includes Writer/fonts for actual rendering (four focused tests pass locally). Candidate `38297564218` is running after the first attempt failed only on the corrected Windows-path test. Candidate signing/publication remains pending; [current execution evidence](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) distinguishes this from published 2.6.53.
 
 
