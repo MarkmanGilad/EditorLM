@@ -283,17 +283,19 @@ test("cloud preinstalled registration never downloads an absent agent", async ()
   assert.deepEqual(commands, ["desktop.extension"]);
 });
 
-test("cloud completion does not open provider panels or initiate provider sign-in", async () => {
+test("cloud completion opens all three preinstalled panels through the existing native commands", async () => {
   const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
   const start = source.indexOf("async function showInstalledAgents(");
   const end = source.indexOf("function revealCapabilitySetup(", start);
   assert.ok(start >= 0 && end > start);
+  const hosts = ["codex", "claude-code", "github-copilot"];
   const calls: string[] = [];
   const show = runInNewContext(source.slice(start, end) + ";showInstalledAgents", {
-    process, node_os_1: { homedir: () => "/srv/editorlm/user" },
-    setupFolder_js_1: { cloudDocumentsRoot: () => "/srv/editorlm/user/Documents" },
-    vscode: { commands: { executeCommand: async (command: string) => calls.push(command) } },
+    vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: "/srv/editorlm/user/Documents/test" } }] },
+      commands: { getCommands: async () => [], executeCommand: async (command: string) => calls.push(command) } },
+    projectState_js_1: { readProjectCapabilities: async () => ({ hosts }) },
+    agentPanels_js_1: { openAgentPanels, syncCopilotChatVisibility, chatVisibilitySelectionKey: "visibility" },
   });
-  await show(["codex", "claude-code", "github-copilot"], {});
-  assert.deepEqual(calls, []);
+  await show(hosts, { workspaceState: { get: () => undefined, update: async () => {} } });
+  assert.deepEqual(calls, ["chatgpt.openSidebar", "claude-vscode.sidebar.open", "workbench.action.chat.open"]);
 });

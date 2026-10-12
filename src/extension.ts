@@ -71,7 +71,7 @@ import type { SourceFeedbackSummary } from "./sources/sourceReadinessFeedback.js
 import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { gettingStartedHtml } from "./ui/gettingStarted.js";
-import { registerAgentNavigation } from "./integrations/agentNavigation.js";
+import { registerAgentNavigation, focusSelectedAgent } from "./integrations/agentNavigation.js";
 import { accountPageHtml } from "./ui/accountPage.js";
 import { attachAccountUsage, isUsageStoragePath, startUsageBackground } from "./usage/usageService.js";
 import { SignInFormController } from "./ui/signInForm.js";
@@ -950,10 +950,7 @@ async function handleEditorGuideCommand(command: unknown): Promise<boolean> {
   const host = command === "guide-codex" ? "codex" : command === "guide-claude" ? "claude-code"
     : command === "guide-copilot" ? "github-copilot" : undefined;
   if (!host) return false;
-  const opened = await openAgentPanels([host], (name, ...args) => vscode.commands.executeCommand(name, ...args));
-  if (!opened.length) void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
-    ? "לא ניתן לפתוח את הסוכן. בדוק את ההתקנה שלו בהגדרות EditorLM."
-    : "This assistant could not be opened. Check its installation in EditorLM Settings.");
+  await focusSelectedAgent(host);
   return true;
 }
 
