@@ -656,7 +656,14 @@ export class ManagedToolService {
 
   async getSourceLineMetadata(source: string, request: SourceLineMetadataRequest): Promise<unknown> {
     await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
-    return getSourceLineMetadata(this.projectRoot, this.evidenceSource(source), request);
+    const evidence = this.evidenceSource(source);
+    let result = await getSourceLineMetadata(this.projectRoot, evidence, request);
+    if (evidence.toLowerCase().endsWith(".docx") && result.versionStatus === "current" && result.pagination?.status === "unavailable") {
+      try { await this.run("docx_page_view.py", ["--source", evidence]); }
+      catch { return result; } // Explicit unavailable status; never guess a page after a render failure.
+      result = await getSourceLineMetadata(this.projectRoot, evidence, request);
+    }
+    return result;
   }
 
   async correctDirectSourceText(source: string, version: SourceVersion, text: string, origin: string): Promise<unknown> {
