@@ -10,7 +10,7 @@ description: Produce or update a validated DOCX, PPTX, PDF, or HTML deliverable 
 Offer Word (DOCX), PDF, PowerPoint (PPTX) or HTML and ask which format the user wants, unless already specified. For another requested format, check how it can be produced. Use the route below and load its applicable references through `get_skill_reference` before the dependent action:
 
 - DOCX creation, template selection or validation: `finalize.docx-templates`, including its Hebrew/mixed-direction section when applicable.
-- HTML/PDF creation or validation: use `editorlm_finalize_document`; load `shared.hebrew` for Hebrew or mixed-direction content.
+- HTML/PDF creation or validation: load `finalize.pdf-layout`; it defines the styled HTML/browser-print route and structural validation. Also load `shared.hebrew` for Hebrew or mixed-direction content.
 - PPTX: prefer local PowerPoint for creation, editing, rendering and opening when installed and accessible through available tools; otherwise use an available presentation skill or generator. Inspect rendered slides for text overflow, overlap, clipping, directionality and readable source labels.
 - Any cited delivery: also `shared.source-references` for citation conversion and removal of internal metadata.
 

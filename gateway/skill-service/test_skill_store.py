@@ -19,7 +19,11 @@ class SkillStoreTests(unittest.TestCase):
         specification = (ROOT.parents[1] / "Docs/Archive/Corrections/10A_Exact_Managed_Skill_Changes.md").read_text(encoding="utf-8")
         edits = re.findall(r"### 2\.\d+ [^\n]+\n\nTarget: `([^`]+)`\n\nBefore:\n```markdown\n(.*?)\n```\n\nAfter:\n```markdown\n(.*?)\n```", specification, re.S)
         self.assertEqual(len(edits), 36)
+        pdf_layout = json.loads((ROOT.parents[1] / "test/fixtures/pdfLayoutGuidance.json").read_text(encoding="utf-8"))
         def expected(relative):
+            for change in pdf_layout:
+                if change["file"] == relative and change["before"] is None:
+                    return change["after"]
             if relative == "shared-references/medical-regulation-matching.md":
                 body = re.search(r"## 3\. New shared regulation reference.*?```markdown\n(.*?)\n```", specification, re.S)[1] + "\n"
             else:
@@ -127,6 +131,11 @@ class SkillStoreTests(unittest.TestCase):
                 if change["file"] == relative:
                     self.assertEqual(body.count(change["before"]), 1, relative)
                     body = body.replace(change["before"], change["after"])
+            # Owner-approved server-delivered HTML/browser PDF layout guidance.
+            for change in pdf_layout:
+                if change["file"] == relative:
+                    self.assertEqual(body.count(change["before"]), 1, relative)
+                    body = body.replace(change["before"], change["after"])
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"
@@ -140,7 +149,7 @@ class SkillStoreTests(unittest.TestCase):
         cores = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")}
         self.assertEqual(cores, {record["directory"] for record in self.store.manifest["skills"].values()})
         self.assertEqual(len(cores), 12)
-        self.assertEqual(len(self.store.manifest["references"]), 8)
+        self.assertEqual(len(self.store.manifest["references"]), 9)
         self.store.validate_catalog()
         self.assertNotIn("projectToolGuide", self.store.manifest)
         self.assertFalse((ROOT / "tool-guide").exists())

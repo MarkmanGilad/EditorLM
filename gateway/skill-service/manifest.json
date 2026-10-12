@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "185",
+  "skillCatalogRevision": "186",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.40",
@@ -29,7 +29,7 @@
     "editorlm-draft": {
       "capability": "editorlm.core",
       "directory": "draft",
-      "version": "1.0.33",
+      "version": "1.0.34",
       "minimumClientVersion": "2.6.14",
       "references": {
         "shared.hebrew": "Required for Hebrew or mixed-direction Markdown in Draft and HTML/PDF creation or validation in Finalize.",
@@ -65,12 +65,13 @@
     "editorlm-finalize": {
       "capability": "editorlm.core",
       "directory": "finalize",
-      "version": "1.0.38",
+      "version": "1.0.39",
       "minimumClientVersion": "2.6.9",
       "references": {
         "finalize.docx-templates": "Required before DOCX generation, template selection, or DOCX validation; includes a conditional Hebrew/mixed-direction section.",
         "shared.hebrew": "Required for Hebrew or mixed-direction Markdown in Draft and HTML/PDF creation or validation in Finalize.",
-        "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before original-link lookup or cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, before creating or changing citations, checking original passages, or looking up an original link; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links."
+        "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before original-link lookup or cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, before creating or changing citations, checking original passages, or looking up an original link; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links.",
+        "finalize.pdf-layout": "Required before HTML/PDF creation or validation; includes the print CSS baseline, RTL tables and lists, browser rendering, internal intermediates and visual checks."
       }
     },
     "editorlm-medical-committee-argument": {
@@ -153,6 +154,10 @@
     "medical.regulation-matching": {
       "file": "shared-references/medical-regulation-matching.md",
       "capability": "medical.il-disability"
+    },
+    "finalize.pdf-layout": {
+      "file": "skills/finalize/references/pdf-layout.md",
+      "capability": "editorlm.core"
     }
   }
 }

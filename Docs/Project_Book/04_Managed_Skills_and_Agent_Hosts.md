@@ -58,7 +58,7 @@ The native envelope calls `get_skill` with the exact managed name. The result is
 
 ## Managed delivery and protection model
 
-The authenticated service retains complete bodies. Projects contain discovery envelopes only. The manifest has 12 cores, eight explicitly identified references and the workflow. Each core declares `references` as an ID-to-condition mapping, or `[]`. The top-level reference catalog specifies each ID's file and required capability. Every reference must be declared by a consumer, every declared file must exist, and unlisted reference files fail release/startup validation. There are no renamed-skill compatibility aliases or project migrations.
+The authenticated service retains complete bodies. Projects contain discovery envelopes only. The manifest has 12 cores, nine explicitly identified references and the workflow. Each core declares `references` as an ID-to-condition mapping, or `[]`. The top-level reference catalog specifies each ID's file and required capability. Every reference must be declared by a consumer, every declared file must exist, and unlisted reference files fail release/startup validation. There are no renamed-skill compatibility aliases or project migrations.
 
 `POST /v1/skills/get` serves one core. `POST /v1/skills/references/get` serves explicitly requested complete references. Public MCP arguments for references are the core `name` and ordered `reference_ids` (plus the normal optional workspace selector); agents supply no version or opaque binding token. The MCP process privately retains a successful core's version by workspace and core. Loading another core leaves existing bindings intact. A fresh process requires loading the core again. Missing or stale binding returns a recovery instruction to reload it, then retry the reference request.
 
@@ -103,6 +103,7 @@ Paths below are relative to `gateway/skill-service/`. Five shared files and thre
 | `medical.topic-summary` | `skills/medical-evidence-classification/references/topic-summary.md` | `medical.il-disability` |
 | `medical.regulation-matching` | `shared-references/medical-regulation-matching.md` | `medical.il-disability` |
 | `finalize.docx-templates` | `skills/finalize/references/docx-templates.md` | `editorlm.core` |
+| `finalize.pdf-layout` | `skills/finalize/references/pdf-layout.md` | `editorlm.core` |
 | `shared.hebrew` | `shared-references/hebrew-html.md` | `editorlm.core` |
 | `shared.source-references` | `shared-references/source-references.md` | `editorlm.core` |
 
@@ -169,3 +170,7 @@ Never patch managed tools or skills inside a normal user project to change produ
 Codex and Copilot share AGENTS.md and .agents/skills. Managed assets are grouped by physical destination so removing either host retains the other host’s assets. A notice-only router remains for unselected hosts; user-owned routers are preserved.
 
 [Implementation status and evidence](../Archive/Copilot/04_Copilot_Implementation_Verification_HE.md).
+
+### HTML/PDF layout guidance
+
+Finalize loads `finalize.pdf-layout` for HTML/PDF creation or validation. This authenticated reference contains the print CSS baseline and Markdown-to-styled-HTML-to-browser-PDF route, RTL tables, unbroken numeric tokens, local assets, hidden intermediates and page-by-page visual checks. The existing `editorlm-finalize` stub still loads the complete core through `get_skill`; `get_skill_reference` supplies the complete version-bound reference, including CSS. No full skill or CSS asset is copied into the application stub. Existing DOCX/PPTX routes and user skills remain unchanged. The managed finalizer remains available for structural validation; the guidance avoids its legacy HTML-through-LibreOffice PDF creation route when custom print styling would be lost.
