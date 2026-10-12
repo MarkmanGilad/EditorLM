@@ -2,14 +2,16 @@
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import test_cloud_release as fixtures
 from cloud_release_contract import ReleaseError
 from cloud_release_generation import install_generation
 from cloud_release_installer import directory
-from cloud_release_retention import inspect_retention
+from cloud_release_retention import inspect_retention, observe_retention
 
 
 class RetentionTests(unittest.TestCase):
@@ -107,6 +109,115 @@ class RetentionTests(unittest.TestCase):
         value['previousInstallation']['trust']['manifestSha256']='a'*64
         path.write_text(json.dumps(value))
         with self.assertRaisesRegex(ReleaseError,'retention_history_identity_missing'):self.inspect()
+
+    def observe(self, seconds, *, boot='01234567-89ab-cdef-0123-456789abcdef', healthy=True, window=60, **changes):
+        f=self.f
+        args=dict(root=f.root, home=f.home, state_dir=f.state, generation=1, node=fixtures.NODE,
+                  channel='sandbox', base=fixtures.BASE, observation_seconds=window,
+                  health=healthy if callable(healthy) else lambda:healthy)
+        args.update(changes)
+        with patch('cloud_release_retention.observation_clock', return_value=(boot,seconds*1000000000)):
+            return observe_retention(f.sign(self.manifests[-1]), f.keyring, f.anchor['public'], **args)
+
+    def observation_path(self): return self.journal().parent/'retention-observation.json'
+
+    def test_observation_requires_whole_window_and_never_authorizes_deletion(self):
+        before={str(p):p.read_bytes() for folder in (self.f.root,self.f.home) for p in folder.rglob('*')
+                if p.is_file() and not p.is_symlink()}
+        self.assertEqual(self.observe(100)['observation']['reason'],'observation_window_pending')
+        self.assertEqual(self.observe(159)['observation']['status'],'deferred')
+        result=self.observe(160)
+        self.assertEqual(result['observation']['status'],'satisfied')
+        self.assertFalse(result['deletionAuthorized'])
+        self.assertEqual(len(result['candidateDirectories']),1)
+        for path,data in before.items():self.assertEqual(Path(path).read_bytes(),data)
+
+    def test_reboot_clock_reversal_and_policy_change_restart_window(self):
+        self.observe(100)
+        self.assertEqual(self.observe(1000,boot='11234567-89ab-cdef-0123-456789abcdef')['observation']['elapsedSeconds'],0)
+        self.assertEqual(self.observe(900,boot='11234567-89ab-cdef-0123-456789abcdef')['observation']['elapsedSeconds'],0)
+        self.assertEqual(self.observe(1100,boot='11234567-89ab-cdef-0123-456789abcdef',window=120)['observation']['elapsedSeconds'],0)
+
+    def test_unhealthy_unknown_and_probe_exception_restart_window(self):
+        def failure():raise OSError('unavailable')
+        for value in (False,None,1,'true',failure):
+            with self.subTest(health=repr(value)):
+                self.observe(100)
+                self.assertEqual(self.observe(200,healthy=value)['observation']['reason'],'health_unverified')
+                self.assertIsNone(json.loads(self.observation_path().read_bytes())['firstHealthyNs'])
+                self.assertEqual(self.observe(300)['observation']['elapsedSeconds'],0)
+
+    def test_changed_release_restarts_window_even_when_same_component_is_retained(self):
+        self.observe(100)
+        self.install(4)
+        self.assertEqual(self.observe(1000)['observation']['elapsedSeconds'],0)
+
+    def test_probe_cannot_change_accepted_metadata_or_preserve_old_window_after_failure(self):
+        self.observe(100)
+        path=self.f.root/'asset-manifest.json';original=path.read_bytes()
+        def changed():path.write_bytes(original+b' ');return True
+        with self.assertRaisesRegex(ReleaseError,'retention_metadata_changed'):self.observe(1000,healthy=changed)
+        self.assertIsNone(json.loads(self.observation_path().read_bytes())['firstHealthyNs'])
+        path.write_bytes(original)
+        self.assertEqual(self.observe(2000)['observation']['elapsedSeconds'],0)
+
+    def test_observation_receipt_tampering_and_symlink_are_rejected(self):
+        self.observe(100)
+        path=self.observation_path();original=path.read_bytes()
+        for changes in ({'firstHealthyNs':True},{'firstHealthyNs':-1},{'lastObservedNs':False},
+                        {'bootId':'bad'}, {'bindingSha256':'x'*64}, {'extra':True}):
+            value=json.loads(original);value.update(changes);path.write_text(json.dumps(value))
+            with self.subTest(changes=changes),self.assertRaisesRegex(ReleaseError,'retention_observation_invalid'):
+                self.observe(200)
+        path.write_bytes(original)
+        outside=self.f.base/'outside-observation';path.rename(outside);path.symlink_to(outside)
+        with self.assertRaisesRegex(ReleaseError,'linked_control_path'):self.observe(200)
+        self.assertEqual(outside.read_bytes(),original)
+
+    def test_bad_policy_and_missing_predecessor_cannot_start_observation(self):
+        for value in (False,0,-1,1.5,2147483648):
+            with self.subTest(window=value),self.assertRaisesRegex(ReleaseError,'retention_observation_policy_invalid'):
+                self.observe(100,window=value)
+        path=self.journal();value=json.loads(path.read_bytes());value.pop('previousInstallation');path.write_text(json.dumps(value))
+        self.assertEqual(self.observe(100)['observation']['reason'],'predecessor_unverified')
+        self.assertFalse(self.observation_path().exists())
+
+    def test_changed_binding_and_hardlinked_receipt_cannot_reuse_elapsed_time(self):
+        self.observe(100)
+        path=self.observation_path();value=json.loads(path.read_bytes());value['bindingSha256']='a'*64
+        path.write_text(json.dumps(value))
+        self.assertEqual(self.observe(200)['observation']['elapsedSeconds'],0)
+        (self.f.base/'linked-observation').hardlink_to(path)
+        with self.assertRaisesRegex(ReleaseError,'retention_evidence_invalid'):self.observe(300)
+
+    def test_interrupted_probe_leaves_reset_and_installation_lock_is_held(self):
+        from cloud_release_installer import locked
+        self.observe(100)
+        def interrupted():
+            with self.assertRaisesRegex(ReleaseError,'update_locked'):
+                with locked(self.f.state):pass
+            raise KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):self.observe(200,healthy=interrupted)
+        self.assertIsNone(json.loads(self.observation_path().read_bytes())['firstHealthyNs'])
+        self.assertEqual(self.observe(300)['observation']['elapsedSeconds'],0)
+
+    def test_clock_change_during_probe_keeps_durable_reset(self):
+        f=self.f;self.observe(100)
+        boot='01234567-89ab-cdef-0123-456789abcdef'
+        with patch('cloud_release_retention.observation_clock',side_effect=[(boot,200000000000),(boot,199000000000)]):
+            with self.assertRaisesRegex(ReleaseError,'retention_observation_clock_invalid'):
+                observe_retention(f.sign(self.manifests[-1]),f.keyring,f.anchor['public'],
+                    root=f.root,home=f.home,state_dir=f.state,generation=1,node=fixtures.NODE,
+                    channel='sandbox',base=fixtures.BASE,observation_seconds=60,health=lambda:True)
+        self.assertIsNone(json.loads(self.observation_path().read_bytes())['firstHealthyNs'])
+
+    @unittest.skipIf(os.name == 'nt','POSIX evidence permissions')
+    def test_shared_observation_receipt_and_state_directory_are_rejected(self):
+        self.observe(100)
+        path=self.observation_path();path.chmod(0o644)
+        with self.assertRaisesRegex(ReleaseError,'retention_evidence_permissions'):self.observe(200)
+        path.chmod(0o600);self.f.state.chmod(0o755)
+        with self.assertRaisesRegex(ReleaseError,'retention_evidence_permissions'):self.observe(200)
 
 
 if __name__=='__main__':unittest.main()

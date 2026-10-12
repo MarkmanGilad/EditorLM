@@ -223,6 +223,7 @@ jobs:
       - name: Validate signed local release and component transactions
         run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_release.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_generation.py'
+      - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_retention.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_candidate.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_inspection.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_download.py'

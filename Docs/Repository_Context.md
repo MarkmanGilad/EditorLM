@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+**Retention observation checkpoint — 2026-10-12:** the separation record and both verification chapters now document the signed-release observation window, interruption/reboot/clock/health guards and passing local/native Linux tests. CI includes retention coverage. Destructive cleanup and live runtime activation remain unimplemented; this source change does not alter published 2.6.54 or old services.
+
 **Current isolated release — 2026-10-12:** owner-approved 2.6.54 is signed and published to the NEW private Sandbox channel (promotion `38303055454`). Candidate CI and independent native signature/full-six-archive verification passed. [Separation evidence](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) and both verification chapters record exact provenance, hashes and remaining live gates. This supersedes earlier candidate-pending snapshots below. Workspace startup, monitor email and OCR activation still have separate pending approvals; old services and Live payments remain unchanged.
 
 **Native Linux milestone:** candidate `38301488193` passed the explicit native source-rendering step and is running the full suite. The separation and verification chapters record the exact evidence and remaining release/live gates.
