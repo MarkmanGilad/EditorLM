@@ -30,7 +30,7 @@ class RuntimeTests(unittest.TestCase):
                 + '/images/editorlmWorkspace/versions/2.6.48',
             'sshPublicKey': 'ssh-ed25519 ' + 'a' * 44, 'overlayHash': 'a' * 64,
             'assets': str(self.folder / 'assets'), 'idleEnabled': False,
-            'releaseBroker': {'trustAnchor': 'fixture-not-used', 'base': 'fixture',
+            'releaseBroker': {'trustAnchor': 'fixture-not-used', 'base': {'codeServer': '4.140.0', 'core': '2.6.48'},
                               'node': str(self.folder / 'node')}, 'activeLimit': 2}
         self.verify = Mock(credit_target=identity_target(self.config))
         self.azure = Mock(scope=selected.scope)
@@ -38,6 +38,25 @@ class RuntimeTests(unittest.TestCase):
         self.client = Mock(origin='https://test-account.editorlm.com')
         self.storage = Mock()
         self.enterContext(patch('requests.sessions.Session.request', side_effect=AssertionError('network forbidden')))
+
+    def test_release_base_uses_the_actual_signed_candidate_contract(self):
+        from cloud_release_contract import validate_manifest
+        from test_cloud_release import SignedReleaseTests
+        signing = json.loads(Path(__file__).with_name('test-release-signing.json').read_bytes())
+        self.config['releaseBroker']['base'] = signing['base']
+        checked = checked_configuration(self.config)
+        SignedReleaseTests.setUpClass()
+        fixture = SignedReleaseTests(); fixture.setUp(); self.addCleanup(fixture.tearDown)
+        validate_manifest(fixture.manifest, channel='sandbox', base=checked['releaseBroker']['base'])
+        checked['releaseBroker']['base']['core'] = '0.0.0'
+        self.assertEqual(self.config['releaseBroker']['base'], signing['base'])
+        invalid = ['fixture', None, {}, {'core': '2.6.48'},
+                   {**signing['base'], 'extra': '1.0.0'},
+                   {**signing['base'], 'core': True}, {**signing['base'], 'core': '../2.6.48'},
+                   {**signing['base'], 'codeServer': '4.140.0\n'}]
+        for base in invalid:
+            with self.subTest(base=base), self.assertRaises(ValueError):
+                checked_configuration({**self.config, 'releaseBroker': {**self.config['releaseBroker'], 'base': base}})
 
     def test_optional_test_allowlist_is_explicit_nonempty_and_unique(self):
         config = {**self.config, 'allowedEmails': ['Owner@example.com']}

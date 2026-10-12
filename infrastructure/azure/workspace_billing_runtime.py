@@ -66,7 +66,9 @@ def checked_configuration(value):
     release = result['releaseBroker']
     require(isinstance(release, dict) and set(release) == {'trustAnchor', 'base', 'node'})
     require(isinstance(release['trustAnchor'], str) and 0 < len(release['trustAnchor']) <= 4096
-            and isinstance(release['base'], str) and 0 < len(release['base']) <= 256
+            and isinstance(release['base'], dict) and set(release['base']) == {'codeServer', 'core'}
+            and all(isinstance(version, str) and re.fullmatch(r'\d{1,6}\.\d{1,6}\.\d{1,6}', version)
+                    for version in release['base'].values())
             and isinstance(release['node'], str) and Path(release['node']).is_absolute())
     require(isinstance(result['assets'], str) and Path(result['assets']).is_absolute()
             and isinstance(result['overlayHash'], str) and re.fullmatch('[a-f0-9]{64}', result['overlayHash']))
