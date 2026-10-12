@@ -230,6 +230,39 @@ class EntryTests(unittest.TestCase):
         self.s.owner['status'] = 'suspended'
         with self.assertRaises(BillingStateError): self.s.provisioner.credentials(USER, EMAIL, OWNER)
 
+    def test_active_workspace_entry_resumes_only_its_verified_dormant_owner(self):
+        self.prepare()
+        self.assertEqual(self.a.advance(), {'action':'ready'})
+        self.s.owner['status']='dormant'
+        original=self.store.coder.call.side_effect
+        activations=[]
+        def coder(method,path,body=None):
+            if method=='PUT' and path=='/users/'+self.s.owner['id']+'/status/activate':
+                activations.append(path)
+                self.s.owner['status']='active'
+                return deepcopy(self.s.owner)
+            return original(method,path,body)
+        self.store.coder.call.side_effect=coder
+        transitions=list(self.a.transitions)
+        calls=self.store.executor.submit.call_count
+        self.assertEqual(self.prepare()['status'],'ready')
+        self.assertEqual(len(activations),1)
+        self.assertEqual(self.store.executor.submit.call_count,calls)
+        self.assertEqual(self.a.transitions,transitions)
+        self.assertEqual(self.s.owner['roles'],[])
+        self.assertEqual(self.prepare()['status'],'ready')
+        self.assertEqual(len(activations),1)
+
+    def test_active_entry_never_resumes_suspended_or_privileged_owner(self):
+        self.prepare()
+        self.assertEqual(self.a.advance(), {'action':'ready'})
+        for change in [{'status':'suspended'}, {'status':'dormant','roles':[{'name':'owner'}]}]:
+            self.s.owner.update(status='active',roles=[])
+            self.s.owner.update(change)
+            self.store.coder.call.reset_mock()
+            with self.assertRaises(BillingStateError):self.prepare()
+            self.assertFalse(any(call.args[0]=='PUT' for call in self.store.coder.call.call_args_list))
+
     def test_no_capacity_release_while_running_or_provider_state_unknown(self):
         self.prepare()
         self.assertFalse(self.entry.release_unused(USER, EMAIL))

@@ -146,6 +146,20 @@ class BillingEntry:
         sources={p.name:p.read_text(encoding='utf-8') for p in Path(__file__).parent.glob('*.py') if not p.name.startswith('test_')}
         print('EDITORLM_ENTRY_DIAGNOSTIC='+json.dumps(diagnostic(error,sources),sort_keys=True),flush=True)
 
+    def _ready(self, user, email, token):
+        from cloud_release_contract import ReleaseError
+        try:
+            return self.p.ready(user, email)
+        except ReleaseError as error:
+            if str(error) != 'activation_owner_changed':
+                raise
+            # Coder may mark an OIDC member dormant before its first browser
+            # login. Reuse the authenticated, pinned owner/build resume path;
+            # it rejects suspended/foreign/privileged identities and rechecks
+            # the caller after activation. Never weaken the admission guard.
+            self.p.credentials(user, email, token)
+            return self.p.ready(user, email)
+
     def _prepare(self, token):
         user, email = self.c.verify.identity(token)
         record = self.request(user, email)
@@ -159,7 +173,7 @@ class BillingEntry:
                 pass  # Keep the completed-removal fence; the account page can retry.
             record = self._record(user, email)
         ready = (record.get('computeReserved') is True and record.get('bootstrapped') is True
-                 and record.get('operation') is None and self.p.ready(user, email))
+                 and record.get('operation') is None and self._ready(user, email, token))
         if ready and self.prepared_updates is not None:
             self.prepared_updates.finish(user)
         with self.c.lock:
@@ -194,7 +208,7 @@ class BillingEntry:
             record = self._record(user, email)
             require(record.get('computeReserved') is True)
             if (record.get('operation') or {}).get('kind') == 'billing-idle': return {'action': 'wait'}
-        if record.get('bootstrapped') is True and record.get('operation') is None and self.p.ready(user, email):
+        if record.get('bootstrapped') is True and record.get('operation') is None and self._ready(user, email, token):
             if self.prepared_updates is not None:self.prepared_updates.finish(user)
             return {'action': 'ready'}
         release = self.releases.select(user) if self.releases is not None else self.release

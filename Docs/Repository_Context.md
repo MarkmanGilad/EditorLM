@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+2026-10-13: The new Azure dormant-owner entry ordering is fixed and deployed after 81 tests. Browser handoff reaches the personal editor hostname but visible editor acceptance remains open. See the dedicated Azure record and current-state verification for exact receipts.
+
 2026-10-13: New Azure candidate 2.6.55 passed CI and independent artifact review; exact owner promotion approval is pending. Credential-safe account entry diagnostics deployed; actual browser editor access remains under investigation. See the dedicated Azure setup record and chapter 11 for current hashes and receipts.
 
 **2026-10-13 — Backend ready and account URL contract:** separation/verification records include live ready/admission/agent/app evidence and the activated one-file correction for the isolated `integration-workspace` return URL, with 59 passing account tests. Browser acceptance and candidate 2.6.55 verification remain open; legacy routing and deployments are unchanged.
