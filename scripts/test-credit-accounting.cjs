@@ -35,6 +35,15 @@ async function testCreditAccounting({ sql, database, check }) {
       grant usage on schema auth to anon,authenticated,service_role;`);
     const baseline = await prepareBaseline(resolve(__dirname, '..'), {ledgerUnit:'microcredits'});
     await query(baseline.sql);
+    if (process.env.EDITORLM_TEST_PYTHON) {
+      await check('first administrator initialization is isolated, verified, atomic and preserves MFA', async () => {
+        const result = spawnSync(process.env.EDITORLM_TEST_PYTHON,
+          [resolve(__dirname, 'verify-first-credit-admin.py'), fresh, process.env.EDITORLM_TEST_PGPORT || '55439'],
+          {encoding:'utf8',windowsHide:true,timeout:120000});
+        assert.equal(result.status, 0, result.stderr || String(result.error || 'first administrator checks failed'));
+        assert.match(result.stdout, /PASS 15 first-administrator checks/);
+      });
+    }
     await require('./test-purchase-intents.cjs').testPurchaseDeployment({query,role,check});
     await check('credit startup contract is readable only through the narrow website function', async () => {
       const contract = 'select editorlm_web.credit_accounting_contract()';

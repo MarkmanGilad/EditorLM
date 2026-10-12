@@ -336,6 +336,8 @@ Expected: `signup_enabled` and `grants_enabled` true, `checkout_enabled` false, 
 
 ### First activation and first administrator
 
+**Separate new credit deployment (2026-10-12):** the historical beta activation below must never be used for the new Azure database. The owner-approved first-use helper [`initialize-new-credit-admin.py`](../../scripts/initialize-new-credit-admin.py) pins new Supabase `yjpsfrrhmjhaxqwjakgr`, Sandbox and `test-account.editorlm.com`, validates the reviewed baseline and one verified owner identity, and atomically activates only that initial administrator with no plan, credits, signup or checkout change. It uses the existing bootstrap function and a durable single-use setup receipt. The designated new administrator is `markman.gilad@gmail.com`; successful email verification does not bypass `/admin/mfa`. The helper is not a general account activation/recovery or role-management path. See the [current first-use receipt](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md); the following older beta instructions describe the existing separate installation.
+
 `scripts/accounts-enable-beta-signup.sql` is the one-time activation: it requires an empty account database (`beta_activation_requires_empty_accounts`), pins the baseline and grant size, and records the service-lifetime receipt `beta-first-signup:v1`; any later execution is rejected, and all later changes go through the configuration function.
 
 The designated administrator e-mail is `gilad@markman.co.il`; an address alone never grants the role:
