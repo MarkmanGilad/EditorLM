@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+**2026-10-12 — OCR disclosure prepared, activation still closed:** [Billing 07](Billing/07_Privacy_Policy_Draft_HE_EN.md) now contains a bounded, unapproved bilingual amendment identifying the verified Ireland OCR resource and Microsoft's documented temporary retention. It distinguishes OCR processing from workspace hosting and records the actual trial-consent admission gate. No published policy, historical consent or OCR runtime was changed.
+
 **2026-10-12 — Linux Writer/Calc probe path corrected:** source now resolves the cloud private Python alias while retaining renderer/font fingerprint and stale-evidence rejection. Compilation and 22 focused checks pass locally; native Linux CI and full live rendering acceptance are separate pending checks. No VSIX was rebuilt or deployed. The reviewed 2.6.53 candidate is unchanged. See [execution evidence](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
 

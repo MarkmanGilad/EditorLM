@@ -1,5 +1,22 @@
 # 07 — טיוטת מדיניות פרטיות / Privacy Policy Draft
 
+## OCR amendment prepared for owner review — 2026-10-12 (not published)
+
+This bounded amendment applies only to OCR processing in the new environment. It does not add the workspace-hosting region to public text. It has not changed the approved `cloud-trial-privacy-2026-10-12-v1`, accepted consent records or any service setting. The Azure OCR plan requires content, purpose, provider, region and retention disclosure before customer activation.
+
+**English replacement for the OCR paragraph:**
+
+When OCR is needed, content from the pages requiring recognition is sent to Microsoft Azure Document Intelligence to extract text and structure for your personal workspace. The configured OCR resource is in North Europe (Ireland). Microsoft's Document Intelligence privacy documentation states that submitted content and analysis results are temporarily stored in that region and automatically deleted 24 hours after analysis completes. This provider retention period is separate from retention of your project files and extracted text in EditorLM. Relevant processing consent permits automatic OCR within the accepted scope and displayed usage prices; it is not general permission to publish sources or send them to unrelated providers.
+
+**החלפה מוצעת לפסקת ה־OCR בעברית:**
+
+כאשר נדרש OCR, תוכן העמודים הדורשים זיהוי נשלח ל־Microsoft Azure Document Intelligence לצורך חילוץ טקסט ומבנה לסביבת העבודה האישית. משאב ה־OCR המוגדר נמצא באזור צפון אירופה (אירלנד). לפי תיעוד הפרטיות של Microsoft לשירות, התוכן שנשלח ותוצאות הניתוח נשמרים זמנית באזור זה ונמחקים אוטומטית 24 שעות לאחר השלמת הניתוח. תקופת שמירה זו אצל הספק נפרדת משמירת קובצי הפרויקט והטקסט שחולץ ב־EditorLM. הסכמת העיבוד המתאימה מאפשרת OCR אוטומטי בתחום שאושר ולפי מחירי השימוש המוצגים; אין בכך הרשאה כללית לפרסום מקורות או לשליחתם לספקים שאינם נדרשים לפעולה.
+
+**Evidence and activation conditions:** resource `editorlm-ocr-d66e` was read from the new subscription on 2026-10-12: kind `FormRecognizer`, location `northeurope`, SKU `S0`. [Microsoft's specific data/privacy document](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/document-intelligence/data-privacy-security), updated 2026-07-28 and checked 2026-10-12, defines the 24-hour period from completion. The older API FAQ describes it from submission; the draft uses the specific privacy document's later boundary and makes no early-deletion promise. No document was sent to Azure during this check.
+
+Owner approval, a new immutable public policy version, matching user processing consent and scoped OCR service configuration remain required before customer activation. Existing acceptance must not be rewritten. The current SQL admission contract accepts consent from normal trial activation/transfer only; the Gmail administrator's manual plan/gift is not such consent. Do not fabricate an activation or treat administrator setup as customer consent. End-to-end OCR testing must use a genuinely consented eligible account.
+
+
 **New-environment publication — 2026-10-12:** the owner approved the cloud/credit candidate's contents after reviewing its public test preview. The approved document is now published as [`cloud-trial-privacy-2026-10-12-v1`](https://test-account.editorlm.com/legal/cloud-trial-privacy-2026-10-12-v1#en), effective 2026-10-12. Its approved bilingual sections are unchanged except for the publication date and version. This approval/publication applies to the new environment only; the old production v1 and its consent history are preserved. Earlier draft-status/proposed-v2 notes below are historical and do not override this checkpoint. No customer acceptance or registration activation is implied. See the [deployment receipt and verification](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
 **סטטוס:** גרסה `trial-privacy-2026-10-03-v1` אושרה בידי הבעלים ופורסמה ב־2026-10-03; היא עדיין הגרסה המוגשת באתר. היא מתארת קבצים ״במחשב שלך״, אינה מזכירה את Microsoft Azure כמארח סביבת העבודה ואינה מתארת את שימור סביבת הענן ומחיקתה. **טיוטת v2 להלן (נערכה 2026-10-10) מתאימה את המדיניות למוצר ענן־בלבד וממתינה לאישור בעלים.** האישור הוא אישור בעלים; אינו חוות דעת משפטית או הוכחת קבלה טכנית. עד הפרסום, v1 נשארת בתוקף ואין לשנות את ה־HTML שלה, את מזהה ההסכמה שלה או את תצוגתה ההיסטורית.
