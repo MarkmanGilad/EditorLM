@@ -50,6 +50,21 @@ class CloudAccessTests(unittest.TestCase):
         register_cloud_routes(self.app, sessions, provider, gateway, ORIGIN, page, configuration)
         self.client = TestClient(self.app, base_url=ORIGIN, follow_redirects=False)
 
+    def test_connection_failure_logs_only_known_code_without_credentials(self):
+        from unittest.mock import patch
+        from dataclasses import replace
+        from account_gateway import AccountFault
+        self.setUp(replace(CONFIG, automatic_workspaces=True))
+        for code, expected in [("account_response_invalid", "account_response_invalid"),
+                               ("private-token-secret@example.invalid", "unclassified")]:
+            with patch("cloud_access.prepare_workspace", side_effect=AccountFault(code)):
+                with self.assertLogs("cloud_access", level="WARNING") as logs:
+                    response = self.client.get("/cloud/workspaces")
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(len(logs.output), 1)
+            self.assertRegex(logs.output[0], r"^WARNING:cloud_access:Cloud connection failed: " + expected + r" at cloud_access\.py:[0-9]+$")
+            self.assertNotIn("private-token", response.text)
+
     def navigation_target(self, response):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn('location', response.headers)

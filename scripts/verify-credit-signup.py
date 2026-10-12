@@ -197,7 +197,7 @@ def main():
             cloud = CloudConfiguration(NEW_CLOUD_ORIGIN, str(uuid4()), frozenset(),
                                        automatic_workspaces=True, deployment=deployment)
             bridge_key = secrets.token_urlsafe(32)
-            workspace_url = 'https://editorlm--my-workspace--signup.' + NEW_WORKSPACE_DOMAIN
+            workspace_url = 'https://editorlm--integration-workspace--signup.' + NEW_WORKSPACE_DOMAIN
             controller_calls = []
             controller_state = {'mode': 'pending'}
 

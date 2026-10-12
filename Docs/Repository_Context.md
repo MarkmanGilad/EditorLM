@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+2026-10-13: New Azure candidate 2.6.55 passed CI and independent artifact review; exact owner promotion approval is pending. Credential-safe account entry diagnostics deployed; actual browser editor access remains under investigation. See the dedicated Azure setup record and chapter 11 for current hashes and receipts.
+
 **2026-10-13 — Backend ready and account URL contract:** separation/verification records include live ready/admission/agent/app evidence and the activated one-file correction for the isolated `integration-workspace` return URL, with 59 passing account tests. Browser acceptance and candidate 2.6.55 verification remain open; legacy routing and deployments are unchanged.
 
 **2026-10-13 — Signed install and history-daemon repair:** separation/current-state records now distinguish completed signed installation from still-pending editor activation, document the verified missing-dependency repair active as `5ee52447...`, and record candidate 2.6.55’s failed stale PDF assertions plus their fixture-based correction. No managed guidance was changed for test convenience and no old deployment was modified.

@@ -189,6 +189,23 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             return JSONResponse({"error": "cloud_account_connection_unavailable"}, 403)
 
     def unavailable(error, request=None):
+        # Only known fixed codes may enter logs; never exception messages,
+        # provider payloads, cookies, access tokens or account identifiers.
+        safe_codes = {"account_service_unavailable", "account_rate_limited", "account_response_invalid",
+                      "account_configuration_invalid", "authentication_unavailable", "authentication_rate_limited",
+                      "authentication_response_invalid", "request_not_allowed", "browser_sign_in_required"}
+        code = getattr(error, "code", None)
+        origins = {"cloud_access.py", "cloud_workspace_client.py", "cloud_account_bridge.py",
+                   "cloud_onboarding.py", "account_gateway.py", "auth_provider.py", "browser_sessions.py"}
+        origin = "unknown"
+        trace = error.__traceback__
+        while trace is not None:
+            name = trace.tb_frame.f_code.co_filename.replace("\\", "/").rsplit("/", 1)[-1]
+            if name in origins:
+                origin = name + ":" + str(trace.tb_lineno)
+            trace = trace.tb_next
+        logging.getLogger(__name__).warning("Cloud connection failed: %s at %s",
+            code if code in safe_codes else "unclassified", origin)
         # Retry only temporary provider/network failures. Each GET rechecks the
         # verified account and active access; no cached editor bypass is allowed.
         transient = (isinstance(error, (BrowserFault, AccountFault)) and error.code in
