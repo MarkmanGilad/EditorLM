@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+**2026-10-13 — Main synchronized; NEW skill service updated:** main a63b9f14 merged into the isolated branch; catalog 186 deployed with verified archive, rollback and unchanged configuration/dependencies. All 134 skill tests and two package tests passed; public new account/skill health is 200 and anonymous workflow access is 401. Integration CI exposed a random-UUID false match in an account test; the assertion is corrected, with fresh CI pending. The restricted startup helper now has explicit owner approval, but is not yet implemented. Old services are unchanged. See [deployment evidence and remaining work](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
+
 **Guest cleanup admission integration — 2026-10-13:** the separation record and both verification chapters now document the inactive guest barrier, activation guard, reboot-safe completed observation, 78 focused workspace tests, 220 cloud tests and 57 native Linux tests. Controller scheduling/live acceptance remain open. Published 2.6.54 and old services are unchanged.
 
 **Recoverable software cleanup — 2026-10-12:** the separation record and both verification chapters now document signed quarantine/commit/recovery, pending-cleanup installation guards, preserved rollback and the passing 217-test local suite plus 18 final native Linux cleanup tests. The preceding reference-guard CI passed. This is inactive library code; runtime barrier integration and live acceptance remain open, with published 2.6.54 and all old services unchanged.

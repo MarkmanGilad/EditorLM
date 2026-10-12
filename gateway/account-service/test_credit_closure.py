@@ -183,8 +183,8 @@ class CreditClosureTests(unittest.TestCase):
             cookie = self.sessions.issue(tx, AuthSession('browser-access', 'browser-refresh', 3600, USER), 'en')
         self.client.cookies.set(SESSION_COOKIE, cookie)
         pending = self.client.get('/account/close')
-        self.assertIn('400.000001', pending.text)
-        self.assertNotIn('900', pending.text)
+        # Random hidden request IDs may contain 900; inspect the displayed amount.
+        self.assertEqual(re.findall(r'<p>Approved credits: ([^<]+)</p>', pending.text), ['400.000001'])
         retry = hidden_fields(pending)
         self.assertEqual(retry['action_id'], first['p_action_id'])
         self.assertEqual(self.post('/account/close/retry', retry | {'scope': 'delete_documents'}).status_code, 403)
