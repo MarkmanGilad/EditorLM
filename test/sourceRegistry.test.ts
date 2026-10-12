@@ -10,7 +10,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { createHash } from "node:crypto";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
-import { ManagedToolService, sourceProcessingDiagnostic } from "../src/tools/managedToolService.js";
+import { ManagedToolService, sourceProcessingDiagnostic, disposeSourceProcessingQueues, sourceProcessingHasPendingWork } from "../src/tools/managedToolService.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
 import { readCorpusProcessingStatus, loadEmbeddableSources } from "../src/embedding/projectCorpus.js";
 import { corpusRelative, registryRelative, readSourceRegistry, currentSourceVersion, updateSourceNavigation, fileSha256, renderCorpus, saveSourceRegistry, withRegistryLock, inspectSourceReadiness, refreshSourceReadiness } from "../src/sources/sourceRegistry.js";
@@ -408,6 +408,14 @@ test("queued worker timeout waits for process close, releases ownership and perm
     }
   } finally {
     child?.kill("SIGKILL");
+    disposeSourceProcessingQueues();
+    // Registry ownership clears before the queue's final bookkeeping settles.
+    // Stop its timer and wait for the real finalizer before deleting the fixture.
+    const cleanupDeadline = Date.now() + 10000;
+    while (sourceProcessingHasPendingWork() && Date.now() < cleanupDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(sourceProcessingHasPendingWork(), false);
     await rm(root, { recursive: true, force: true });
   }
 });
