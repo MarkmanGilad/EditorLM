@@ -70,10 +70,6 @@ async function revealEditorLmSidebar(): Promise<void> {
 /** Cloud offers selected assistants without hiding Chat; retain the desktop setup behavior. */
 async function showInstalledAgents(hosts: AgentHost[], context: vscode.ExtensionContext): Promise<void> {
   if (!hosts.length) return;
-  if (cloudDocumentsRoot(process.platform, true, homedir())) {
-    await vscode.commands.executeCommand("editorlm.setupAgentsReady", hosts);
-    return;
-  }
   const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   const selected = root ? await readProjectCapabilities(root) : undefined;
   if (selected) await syncCopilotChatVisibility(selected.hosts, await vscode.commands.getCommands(true), (command, ...args) => vscode.commands.executeCommand(command, ...args),

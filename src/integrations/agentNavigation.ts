@@ -1,4 +1,6 @@
 import * as vscode from "vscode";
+import { homedir } from "node:os";
+import { cloudDocumentsRoot } from "../project/setupFolder.js";
 import { agentHosts, agentHostIds, isAgentHost, isAgentHostList, type AgentHost } from "../core/agentHosts.js";
 import { readProjectCapabilitiesOptional } from "../capabilities/projectState.js";
 import { getInterfaceLocale } from "../ui/interfaceLocale.js";
@@ -8,8 +10,9 @@ function projectPath(): string | undefined {
   return roots?.length === 1 && roots[0].uri.scheme === "file" ? roots[0].uri.fsPath : undefined;
 }
 
-/** Navigation reads saved project selection, never chooses an assistant for the user. */
+/** Cloud exposes every preinstalled assistant; opening one remains a user action. */
 export async function selectedProjectAgents(): Promise<AgentHost[]> {
+  if (cloudDocumentsRoot(process.platform, true, homedir())) return [...agentHostIds];
   const project = projectPath();
   if (!project) return [];
   const state = await readProjectCapabilitiesOptional(project);

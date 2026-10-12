@@ -79,7 +79,7 @@ import type { SourceFeedbackSummary } from "./sources/sourceReadinessFeedback.js
 import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { gettingStartedHtml } from "./ui/gettingStarted.js";
-import { registerAgentNavigation, selectedProjectAgents } from "./integrations/agentNavigation.js";
+import { registerAgentNavigation, selectedProjectAgents, focusSelectedAgent } from "./integrations/agentNavigation.js";
 import { accountPageHtml } from "./ui/accountPage.js";
 import { attachAccountBilling } from "./ui/accountBilling.js";
 import { attachAccountUsage, isUsageStoragePath, startUsageBackground } from "./usage/usageService.js";
@@ -1065,13 +1065,7 @@ async function handleEditorGuideCommand(command: unknown): Promise<boolean> {
   }
   const host = guideAgentHost(command);
   if (!host) return false;
-  if ((await selectedProjectAgents()).length) await vscode.commands.executeCommand("editorlm.focusAgent", host);
-  else {
-    // The pre-project welcome also has these fixed native assistant links.
-    const opened = await openAgentPanels([host], (name, ...args) => vscode.commands.executeCommand(name, ...args));
-    if (opened.length && agentHosts[host].inputFocusCommand !== agentHosts[host].panelCommand)
-      await vscode.commands.executeCommand(agentHosts[host].inputFocusCommand);
-  }
+  await focusSelectedAgent(host);
   return true;
 }
 
@@ -1263,6 +1257,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       if (message.command === "panel-ready") {
         if (this.view === view && message.documentId === this.panelDocument && this.pendingPanelData)
           void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
+        return;
+      }
+      if (message.command === "guide-codex" || message.command === "guide-claude" || message.command === "guide-copilot") {
+        await handleEditorGuideCommand(message.command);
         return;
       }
       if (message.command === "help") {

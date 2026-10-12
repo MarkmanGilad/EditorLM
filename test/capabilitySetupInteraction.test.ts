@@ -17,7 +17,7 @@ import { CapabilityManager } from "../src/capabilities/manager.js";
 
 // Execute the real webview script against a minimal DOM. No VS Code, downloads
 // or browser installation; these assertions cover behavior, not visual layout.
-function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unknown, locale = "en", error = "") {
+function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unknown, locale = "en", error = "", catalog: CapabilityRelease[] = []) {
   class Element {
     hidden = false; disabled = false; checked = false; value = ""; type = ""; textContent = "";
     onclick?: () => void;
@@ -39,7 +39,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   for (const id of ["project-folder-step", "project-folder-title", "folder-error", "open-project", "folder-back"]) elements.set(id, new Element(id));
   elements.get("project-folder-step")!.hidden = true;
   for (const id of ["interface", "conversation", "artifact", "install", "confirm", "cancel", "retry", "verify", "resume", "choices", "confirmation", "summary", "status", "failure-banner", "host-status", "done", "selection-hint", "setup-note", "progress", "connection-help", "technical-details", "technical-section", "diagnostics", "diagnostic-section", "background-note"]) elements.set(id, new Element(id));
-  const inputs = ["provider.codex", "provider.claude-code", "provider.github-copilot"].map(value => { const el = new Element(); el.value = value; el.type = "checkbox"; return el; });
+  const inputs = (defaults?.preinstalledAgents ? catalog.filter(release => release.category !== "provider").map(release => release.id) : ["provider.codex", "provider.claude-code", "provider.github-copilot"]).map(value => { const el = new Element(); el.value = value; el.type = "checkbox"; return el; });
   const repair = Object.assign(new Element(), { dataset: { action: "repair" } });
   const listeners: Record<string, (event: any) => void> = {};
   const messages: any[] = [];
@@ -50,7 +50,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   };
   let receive!: (event: any) => void;
   let stored = saved;
-  const html = capabilitySetupHtml([], error, locale, defaults);
+  const html = capabilitySetupHtml(catalog, error, locale, defaults);
   const script = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1];
   runInNewContext(script, {
     acquireVsCodeApi: () => ({ getState: () => stored, setState: (state: unknown) => { stored = state; }, postMessage: (message: unknown) => messages.push(message) }),
@@ -593,7 +593,7 @@ test("preinstalled cloud agents are described as setup rather than new installat
   assert.match(page.html, /Apply setup/);
   assert.ok(!page.html.includes("Ready to install?"));
   page.receive({ state: "applying" });
-  assert.equal(page.elements.get("status")!.textContent, "Applying settings and connecting selected assistants…");
+  assert.equal(page.elements.get("status")!.textContent, "Applying settings and preparing assistant tools…");
   page.receive({ state: "completed", hosts: [] });
   assert.equal(page.elements.get("status")!.textContent, "Setup complete. Local tools and MCP settings verified.");
 });
@@ -601,13 +601,12 @@ test("preinstalled cloud agents are described as setup rather than new installat
 
 test("cloud settings in an open folder save personal defaults before any apply action", () => {
   const page = render({ preinstalledAgents: true, saveUserDefaults: true, userDefaultsRevision: "account-hash", revision: "project-hash" });
-  page.inputs[0].checked = true;
   page.change("conversation");
   const saved = page.messages.at(-1);
   assert.equal(saved.action, "saveDraft");
   assert.equal(saved.userDefaultsRevision, "account-hash");
   assert.equal(saved.revision, "project-hash");
-  assert.deepEqual(JSON.parse(JSON.stringify(saved.hosts)), ["provider.codex"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.hosts)), ["provider.codex", "provider.claude-code", "provider.github-copilot"]);
   assert.ok(!page.messages.some(message => message.action === "install"));
 });
 
@@ -630,4 +629,30 @@ test("catalog failures retain saved Hebrew choices and leave settings and host r
     assert.equal(await readFile(join(root, ".editorlm", "PROJECT_SETTINGS.md"), "utf8"), settings);
     assert.equal(await readFile(join(root, ".editorlm", "state", "capabilities.json"), "utf8"), capabilities);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("cloud setup always prepares all agents while preserving languages and optional packages", () => {
+  const providers = ["provider.codex", "provider.claude-code", "provider.github-copilot"];
+  const release = (id: string, category: CapabilityRelease["category"]): CapabilityRelease => ({
+    schemaVersion: 1, keyId: "fixture", id, version: "1.4.0", category, minimumClientVersion: "1.4.0",
+    defaultLocale: "en", locales: { en: { title: id, description: id } }, targets: [], dependencies: [], components: [], assets: [],
+  });
+  const catalog = [...providers.map(id => release(id, "provider")), release("medical.il-disability", "expertise")];
+  for (const locale of ["en", "he"]) for (const maintenance of [false, true]) {
+    const page = render({ preinstalledAgents: true, maintenance, revision: "r" },
+      { revision: "r", ids: ["provider.codex", "medical.il-disability"], conversation: "Hebrew", artifact: "French" }, locale, "", catalog);
+    assert.doesNotMatch(page.html, /name="provider"|Choose your AI assistant|בחר את סוכן ה־AI/);
+    assert.match(page.html, /name="expertise"/);
+    assert.equal(page.elements.get("agent-visibility")!.hidden, true);
+    assert.equal(page.elements.get("install")!.disabled, false);
+    page.submit();
+    const submitted = JSON.parse(JSON.stringify(page.messages.at(-1)));
+    assert.deepEqual(submitted.hosts, providers);
+    assert.deepEqual(submitted.ids, [...providers, "medical.il-disability"]);
+    assert.equal(submitted.conversation, "Hebrew");
+    assert.equal(submitted.artifact, "French");
+    assert.ok(!page.messages.some(message => message.action === "openAgentExtension"));
+    page.receive({ state: "completed", hosts: providers.map(id => ({ host: id.slice(9), ready: true, pending: false })) });
+    assert.equal(page.elements.get("failure-banner")!.hidden, true);
+  }
 });

@@ -130,11 +130,10 @@ test("guide opens only the requested native surface, never executes an arbitrary
   const end = source.indexOf("async function refreshWelcomePanel(", start);
   const actions: string[] = [];
   const handler = runInNewContext(source.slice(start, end) + "; handleEditorGuideCommand", {
-    vscode: { commands: { executeCommand: async (name: string, host?: string) => actions.push(host ?? name) }, window: { showInformationMessage: () => {} } },
-    setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, process: { platform: "linux" }, node_os_1: { homedir: () => "/test" },
-    agentPanels_js_1: { openAgentPanels: async (hosts: string[]) => { actions.push(...hosts); return hosts; } },
+    vscode: { commands: { executeCommand: async (name: string) => actions.push(name) }, window: { showInformationMessage: () => {} } },
+    setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, node_os_1: { homedir: () => "/fixture" }, process: { platform: "win32" },
     agentHosts_js_1: await import("../src/core/agentHosts.js"),
-    agentNavigation_js_1: { selectedProjectAgents: async () => ["codex", "claude-code", "github-copilot"] },
+    agentNavigation_js_1: { focusSelectedAgent: async (host: string) => { actions.push(host); return true; } },
   });
   assert.equal(await handler("workbench.action.terminal.new"), false);
   assert.deepEqual(actions, []);

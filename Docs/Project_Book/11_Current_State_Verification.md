@@ -2287,3 +2287,12 @@ Main through `cb2e2b28` is merged, including handwriting OCR triage, removal of 
 ### 2026-10-12 — Independent email setup for the new Azure environment
 
 The explicitly approved separate Resend account is confirmed, its Ireland sender domain `mail.test-workspaces.editorlm.com` is verified, and the three new records were created/read back only in the delegated Azure test zone. A domain-restricted sending key passed TLS 1.3 SMTP login. New Supabase `yjpsfrrhmjhaxqwjakgr` now uses this SMTP configuration; independent readback preserved existing authentication controls and closed signup. Application email delivery, public routes/CAPTCHA and customer/provider acceptance remain unverified. No EditorLM email or application user was created and no old environment changed. See the [complete setup receipt](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
+
+
+## Cloud setup without assistant selection — 2026-10-13
+
+Owner-approved focused change, isolated on `codex/cloud-agent-setup`: cloud setup omits assistant checkboxes and submits all three preinstalled providers through the existing setup pipeline. Languages, folder selection and optional capability packages retain their existing behavior. Existing guide buttons remain; three panel buttons reuse the same native launch handler, and cloud navigation exposes all three hosts even before a project selection exists. Following the owner’s clarification, completing cloud setup retains the existing automatic opening of all three assistant panels in the right sidebar. Registration/sign-in remains with each provider extension and is not a prerequisite for project setup.
+
+TypeScript compilation and 121 targeted tests passed (setup, preferences, folders, navigation, panel/guide and local agent runtime configuration). No OCR, embedding, account-entitlement, skill or image-installation changes; no bulk rewrite of existing projects. This is branch-only validation, not a merged or deployed release; no VSIX was built. The implementation plan records the revised decision; the historical mockup still depicts the superseded selection.
+
+Owner clarification: all three panels open at setup completion as before. Panel and getting-started buttons only focus the corresponding native panel through the existing navigation handler; they do not create a conversation, switch Copilot mode or initiate sign-in.

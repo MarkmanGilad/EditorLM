@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "../src/ui/copilotDefault.js";
 import { createSetupResume, type SetupResumeResult } from "../src/integrations/setupResume.js";
 import { createOncePerOperation, followSetupInBackground, type FollowedState } from "../src/integrations/setupFollower.js";
@@ -280,4 +281,21 @@ test("cloud preinstalled registration never downloads an absent agent", async ()
   assert.deepEqual(commands, []);
   assert.equal(await ensureExtensionRegistration("desktop.extension", image.view, install, 10), true);
   assert.deepEqual(commands, ["desktop.extension"]);
+});
+
+test("cloud completion opens all three preinstalled panels through the existing native commands", async () => {
+  const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
+  const start = source.indexOf("async function showInstalledAgents(");
+  const end = source.indexOf("function revealCapabilitySetup(", start);
+  assert.ok(start >= 0 && end > start);
+  const hosts = ["codex", "claude-code", "github-copilot"];
+  const calls: string[] = [];
+  const show = runInNewContext(source.slice(start, end) + ";showInstalledAgents", {
+    vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: "/srv/editorlm/user/Documents/test" } }] },
+      commands: { getCommands: async () => [], executeCommand: async (command: string) => calls.push(command) } },
+    projectState_js_1: { readProjectCapabilities: async () => ({ hosts }) },
+    agentPanels_js_1: { openAgentPanels, syncCopilotChatVisibility, chatVisibilitySelectionKey: "visibility" },
+  });
+  await show(hosts, { workspaceState: { get: () => undefined, update: async () => {} } });
+  assert.deepEqual(calls, ["chatgpt.openSidebar", "claude-vscode.sidebar.open", "workbench.action.chat.open"]);
 });

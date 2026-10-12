@@ -274,3 +274,21 @@ test("Account page discards stale administrator replies and applies role changes
     assert.equal(rendered.at(-1), false, "Older account reply must not restore administrator UI");
   } finally { dispose(); }
 });
+
+test("panel retains all three native agent buttons before and after project initialization", async () => {
+  for (const initialized of [false, true]) for (const locale of ["en", "he"]) {
+    const html = getEditorLmPanelHtml({ initialized, interfaceLocale: locale });
+    for (const command of ["guide-codex", "guide-claude", "guide-copilot"])
+      assert.match(html, new RegExp('data-command="' + command + '"'));
+  }
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf('if (message.command === "guide-codex"');
+  const end = source.indexOf('if (message.command === "help")', start);
+  assert.ok(start >= 0 && end > start);
+  const opened: string[] = [];
+  const receive = runInNewContext("(async message => {" + source.slice(start, end) + "})", {
+    handleEditorGuideCommand: async (command: string) => { opened.push(command); },
+  });
+  for (const command of ["guide-codex", "guide-claude", "guide-copilot", "unknown"]) await receive({ command });
+  assert.deepEqual(opened, ["guide-codex", "guide-claude", "guide-copilot"]);
+});
