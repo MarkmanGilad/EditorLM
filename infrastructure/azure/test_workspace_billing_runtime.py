@@ -93,6 +93,23 @@ class RuntimeTests(unittest.TestCase):
         self.addCleanup(control.close)
         return control
 
+    def test_startup_helper_is_optional_and_requires_explicit_owner_policy(self):
+        self.assertNotIn('coderStartupHelper',checked_configuration(self.config))
+        helper={'organizationId':WORKSPACE,'operatorId':CONTROLLER,'owners':{USER:'owner@example.invalid'}}
+        config={**self.config,'allowedEmails':['owner@example.invalid'],'coderStartupHelper':helper}
+        self.assertEqual(checked_configuration(config)['coderStartupHelper'],helper)
+        for invalid in (None,False,{},dict(helper,owners={USER:'other@example.invalid'})):
+            with self.subTest(invalid=invalid),self.assertRaises((ValueError,Fault)):
+                checked_configuration(dict(config,coderStartupHelper=invalid))
+
+    def test_explicit_helper_uses_scoped_coder_token_and_closes_its_client(self):
+        self.config.update(allowedEmails=['owner@example.invalid'],coderStartupHelper={
+            'organizationId':WORKSPACE,'operatorId':CONTROLLER,'owners':{USER:'owner@example.invalid'}})
+        with patch('workspace_coder_startup.StartupCoder',return_value=self.coder) as factory:
+            control=self.make(coder=None,coder_token='scoped-fixture-'+'x'*32)
+            factory.assert_called_once_with(control.configuration,token='scoped-fixture-'+'x'*32)
+            control.close();self.coder.http.session.close.assert_called_once()
+
     def test_project_copy_uses_only_new_account_rpc_and_closes_expiry_worker(self):
         from test_cloud_transfers import (FakeVerify, FakeStorage, SENDER_TOKEN, RECIPIENT_TOKEN,
             ADMIN_TOKEN, SENDER, RECIPIENT, RECIPIENT_EMAIL, RECIPIENT_RPC, ADMIN)

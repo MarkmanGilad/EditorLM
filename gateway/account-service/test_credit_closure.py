@@ -1,6 +1,7 @@
 """Local owner-consent and retry boundaries; no real cloud or payment requests."""
 import copy
 import json
+import re
 import secrets
 import unittest
 from concurrent.futures import ThreadPoolExecutor

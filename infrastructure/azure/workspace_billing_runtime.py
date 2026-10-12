@@ -37,7 +37,7 @@ def checked_configuration(value):
     required = {'deploymentTarget', 'accountDeployment', 'publishableKey', 'skillsOrigin', 'billingControllerId',
                 'billingMachineSizes', 'templateId', 'imageVersionId', 'sshPublicKey', 'overlayHash', 'assets',
                 'idleEnabled', 'releaseBroker', 'activeLimit'}
-    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers'})
+    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'coderStartupHelper'})
     result = deepcopy(value)
     if 'allowedEmails' in result:
         emails = result['allowedEmails']
@@ -54,6 +54,9 @@ def checked_configuration(value):
         except BillingStateError:
             raise ValueError('workspace_billing_configuration_invalid') from None
     require(set(result.get('updateActivationTestUsers',[])) <= set(result.get('updateTestUsers',[])))
+    if 'coderStartupHelper' in result:
+        from workspace_coder_startup import policy
+        policy(result)
     identity_target(result); bootstrap_manifest(result); machine_sizes(result)
     identifier(result['billingControllerId']); identifier(result['templateId'])
     selected = target(result)
@@ -202,7 +205,11 @@ class BillingControl(Control):
             self.verify = verifier if verifier is not None else Verify(self.configuration)
             self.azure = azure if azure is not None else Azure(self.configuration)
             if azure is None: resources.callback(self.azure.http.session.close)
-            self.coder = coder if coder is not None else Coder(self.configuration, token=coder_token, isolated=True)
+            if coder is None and 'coderStartupHelper' in self.configuration:
+                from workspace_coder_startup import StartupCoder
+                self.coder = StartupCoder(self.configuration, token=coder_token)
+            else:
+                self.coder = coder if coder is not None else Coder(self.configuration, token=coder_token, isolated=True)
             if coder is None: resources.callback(self.coder.http.session.close)
             identity = identity_target(self.configuration)
             self.billing_client = client if client is not None else MachineBillingClient(
