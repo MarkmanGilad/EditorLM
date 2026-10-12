@@ -4,6 +4,8 @@ from pathlib import Path
 from fastapi.responses import Response
 
 LEGAL_FILES = {
+    "cloud-trial-terms-2026-10-12-v1": ("cloud-trial-terms-2026-10-12-v1.html", "text/html"),
+    "cloud-trial-privacy-2026-10-12-v1": ("cloud-trial-privacy-2026-10-12-v1.html", "text/html"),
     "trial-terms-2026-10-03-v1": ("trial-terms-2026-10-03-v1.html", "text/html"),
     "trial-privacy-2026-10-03-v1": ("trial-privacy-2026-10-03-v1.html", "text/html"),
     "legal-2026-10-03.css": ("legal-2026-10-03.css", "text/css"),

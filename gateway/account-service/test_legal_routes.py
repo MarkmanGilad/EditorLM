@@ -43,6 +43,30 @@ class LegalPublicationTests(unittest.TestCase):
             self.assertNotIn('<style', response.text)
             self.assertNotIn('style=', response.text)
 
+    def test_new_cloud_publication_preserves_approved_text_and_security(self):
+        docs = Path(__file__).resolve().parents[2] / "Docs" / "Billing"
+        sections = lambda value: re.findall(r'<section id="(?:he|en)".*?</section>', value, re.S)
+        for kind, filename in (("terms", "06_Cloud_Trial_Terms_Candidate_HE_EN.html"),
+                               ("privacy", "07_Cloud_Privacy_Policy_Candidate_HE_EN.html")):
+            version = "cloud-trial-" + kind + "-2026-10-12-v1"
+            response = self.client.get("/legal/" + version)
+            self.assertEqual(response.status_code, 200)
+            reviewed = (docs / filename).read_text(encoding="utf-8")
+            reviewed = reviewed.replace("[Set on publication]", "2026-10-12").replace("[ייקבע בפרסום]", "2026-10-12")
+            reviewed = reviewed.replace("cloud-trial-" + kind + "-2026-10-10-draft1", version)
+            self.assertEqual(len(sections(response.text)), 2)
+            self.assertEqual(sections(response.text), sections(reviewed))
+            for marker in ("Review draft", "draft1", "Set on publication", "Editorial prerequisite", "טיוטה לעיון"):
+                self.assertNotIn(marker, response.text)
+            self.assertNotIn("set-cookie", response.headers)
+            self.assertEqual(response.headers["x-frame-options"], "DENY")
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertIn("style-src 'self'", response.headers["content-security-policy"])
+            links = re.findall(r'href="(/legal/[^"#]+)"', response.text)
+            self.assertEqual(len(links), 3)
+            for link in links:
+                self.assertEqual(self.client.get(link).status_code, 200)
+
     def test_styles_and_document_links_work_under_existing_security_headers(self):
         for kind in ("trial-terms", "trial-privacy"):
             response = self.client.get("/legal/" + kind + "-2026-10-03-v1")
