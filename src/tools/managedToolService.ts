@@ -281,7 +281,7 @@ export class ManagedToolService {
       try { notebookLimits = notebookOutputLimits(limits); }
       catch { throw new ManagedToolError("invalid_notebook_limits", "Invalid notebook output limits."); }
     }
-    return this.processingQueue().submit(sourcePath, { processor: "extract", mode: "ocr", languages: [],
+    return this.processingQueue().submit(sourcePath, { processor: sourcePath.toLowerCase().endsWith(".doc") ? "convert_doc" : "extract", mode: "ocr", languages: [],
       ...(notebookLimits === undefined ? {} : { notebookLimits }) });
   }
 
@@ -869,7 +869,7 @@ export class ManagedToolService {
       return;
     }
     const python = privatePythonPath();
-    const script = request.processor === "extract" ? "extract-source.py" : "ocr-source.py";
+    const script = request.processor === "convert_doc" ? "convert-doc.py" : request.processor === "extract" ? "extract-source.py" : "ocr-source.py";
     const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
     await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", `EditorLM managed tool ${script} is unavailable. Refresh the project assets.`); });
     const args = ["--source", source];
@@ -912,7 +912,14 @@ export class ManagedToolService {
       // Re-enter through the same fencing/descriptor checks before publication.
       return this.runQueuedSource(source, request, operation, signal);
     }
-    if (!signal.aborted) await this.continuePdfInventory(source, operation, signal);
+    if (script === "convert-doc.py") {
+      // Register through the ordinary identity path and immediately enqueue the
+      // DOCX. Do not depend on filesystem watcher delivery for the next step.
+      const converted = source.slice(0, -4) + ".docx";
+      const result = await processBasicTextSource(this.projectRoot, converted);
+      if (result.outcome !== "processed") throw new ManagedToolError("docx_registration_failed", "DOCX conversion succeeded but registration needs a source refresh.");
+      await enqueueAutomaticSourceExtraction(this.projectRoot);
+    } else if (!signal.aborted) await this.continuePdfInventory(source, operation, signal);
   }
 
   private async schedulePdfInventory(source: string): Promise<void> {
@@ -1058,6 +1065,16 @@ export class ManagedToolService {
 }
 
 export function sourceProcessingDiagnostic(stderr: string): { code: string; message: string } | undefined {
+  const docErrors: Record<string, string> = {
+    doc_converter_missing: "LibreOffice is unavailable. Repair the EditorLM installation and retry DOC conversion.",
+    doc_conversion_timeout: "DOC conversion timed out. The original was retained.",
+    doc_conversion_render_failed: "LibreOffice could not convert this DOC. The original was retained.",
+    doc_conversion_conflict: "The target DOCX already exists or has changed. Rename one source and retry; existing files were preserved.",
+    doc_conversion_invalid: "DOC conversion did not produce a readable DOCX. The original was retained.",
+    doc_conversion_changed: "The DOC changed during conversion. Wait for registration of its current version and retry.",
+    doc_conversion_archive_changed: "The retained original or conversion receipt changed. Preserve the archive and request recovery.",
+  };
+  for (const [code, message] of Object.entries(docErrors)) if (stderr.startsWith(code + ":")) return { code, message };
   if (/azure_ocr_image_dimensions_unsupported/.test(stderr)) return { code: "azure_ocr_image_dimensions_unsupported", message: "Azure OCR requires image dimensions from 50 to 10000 pixels on each axis. The original is preserved; no provider request was sent." };
   if (/azure_ocr_page_too_large/.test(stderr)) return { code: "azure_ocr_page_too_large", message: "One OCR page exceeds the configured upload limit. The original is preserved; request a supported size or a product limit adjustment before retrying." };
   if (/azure_ocr_language_unsupported/.test(stderr)) return { code: "azure_ocr_language_unsupported", message: "This explicit OCR language hint is not mapped. Use languages: ['auto'] for automatic recognition of Azure supported languages; no local language package is needed." };
