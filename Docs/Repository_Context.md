@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+Dedicated Resend account/domain verification and TLS SMTP authentication are complete, and only the new Supabase project has been configured with its domain-restricted credential. Signup remains closed; application email delivery and full activation remain unverified. See the [latest rollout evidence](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
+
 The latest isolated Azure integration, including main through `cb2e2b28`, passed [Linux CI 38206978940](https://github.com/MarkmanGilad/EditorLM/actions/runs/38206978940). Provider authentication still prevents unattended public activation; current evidence is in the [rollout record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
 New-Azure integration now incorporates main through `cb2e2b28`, including handwriting OCR triage, stale coverage-hold correction and automatic embedding wakeups. Browser control works through Playwright, but provider authentication/security verification still limits activation. See the [current isolated rollout checkpoint](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
