@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'resources/project-shell/tools'))
 sys.path.insert(0,str(ROOT/'gateway/ocr-service'))
 import azure_ocr
-from azure_ocr_layout import reconstruct
+from azure_ocr_layout import reconstruct, handwriting_quality
 from service import Service, Fault
 from app import Application
 
@@ -71,6 +71,101 @@ class Policy:
     def receipt(self,owner,id):return dict(state=self.states[id])
 
 class AzureOcrTests(unittest.TestCase):
+    def handwriting_fixture(self, count=4, weak=3, classification=.9, confidence=.69):
+        raw=page()
+        # Global Azure offsets need not be Python character indexes or start at 0.
+        raw['words']=[dict(content='מילה',confidence=confidence if i<weak else .99,
+                           span=dict(offset=1000+i*5,length=4)) for i in range(count)]
+        styles=[dict(isHandwritten=True,confidence=classification,spans=[dict(offset=1000,length=count*5)])]
+        return raw,styles
+
+    def test_handwriting_threshold_boundaries_and_separate_confidences(self):
+        for count,weak,classification,confidence,expected in [
+                (4,3,.9,.69,True),(3,2,.9,.69,True),(2,2,1,.1,False),
+                (3,1,1,.1,False),(10,2,1,.1,False),(9,2,1,.1,True),
+                (4,3,.899,.1,False),(4,3,1,.7,False),(30,30,1,.1,True)]:
+            with self.subTest(count=count,weak=weak,classification=classification,confidence=confidence):
+                raw,styles=self.handwriting_fixture(count,weak,classification,confidence)
+                self.assertEqual(handwriting_quality(raw,styles)['reviewRequired'],expected)
+
+    def test_handwriting_words_are_not_diluted_by_print_or_counted_twice(self):
+        raw,styles=self.handwriting_fixture()
+        raw['words'] += [dict(content='Printed',confidence=.99,span=dict(offset=5000+i*8,length=7)) for i in range(500)]
+        raw['words'] += [dict(content=t,confidence=.1,span=dict(offset=1001,length=1)) for t in ['!', '־', 'ְ']]
+        styles += styles + [dict(isHandwritten=False,confidence=1,spans=[dict(offset=0,length=10000)])]
+        self.assertEqual(handwriting_quality(raw,styles),dict(contentTokenCount=4,lowContentTokenCount=3,lowContentRate=.75,reviewRequired=True))
+        raw['words'][0]['content']='12'
+        self.assertEqual(handwriting_quality(raw,styles)['contentTokenCount'],4)
+
+    def test_missing_or_invalid_optional_styles_add_no_obligation(self):
+        raw,styles=self.handwriting_fixture()
+        for values in [None,[],[None], [dict(isHandwritten=True,confidence=float('nan'),spans=[])],
+                       [dict(isHandwritten=True,confidence=1,spans=[dict(offset=-1,length=10000)])]]:
+            self.assertFalse(handwriting_quality(raw,values)['reviewRequired'])
+        for word in raw['words']:word.pop('span')
+        self.assertFalse(handwriting_quality(raw,styles)['reviewRequired'])
+
+    def test_handwriting_queue_keeps_text_images_and_completed_reviews(self):
+        spec=importlib.util.spec_from_file_location('ocr_handwriting',ROOT/'resources/project-shell/tools/ocr-source.py')
+        ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(ocr)
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);raw,styles=self.handwriting_fixture()
+            raw['words'] += [dict(content='Printed',confidence=.99) for _ in range(96)]
+            layout=reconstruct(raw);layout['handwritingQuality']=handwriting_quality(raw,styles)
+            (root/'layout.json').write_text(json.dumps(layout));(root/'raw.json').write_text(json.dumps(raw))
+            (root/'text.txt').write_text('Canonical text remains usable and embedding must not wait.')
+            before={p.name:p.read_bytes() for p in root.iterdir()}
+            record=dict(page=1,mode='ocr',provider='azure-document-intelligence',rawLayoutPath='layout.json',rawAzurePath='raw.json',rawTextPath='text.txt',reviewImage={'kind':'source-page'})
+            manifest=dict(pages=[record],sourcePath='sources/test.pdf',sourceFingerprint='a'*64)
+            queue=ocr.build_review_queue(root,manifest,{})
+            self.assertEqual(queue[0]['reasons'],['azure-handwriting-low-confidence'])
+            self.assertFalse(queue[0]['ocrUnusable']);self.assertNotIn('imagePath',queue[0])
+            self.assertEqual(record['ocrQuality']['contentTokenCount'],100)
+            for status in ['confirmed','corrected','unresolved']:
+                self.assertEqual(ocr.build_review_queue(root,manifest,{'page-0001':{'status':status}}),[])
+            self.assertEqual({p.name:p.read_bytes() for p in root.iterdir()},before)
+
+    def test_saved_handwriting_is_bound_to_source_batch_and_exact_raw_page(self):
+        spec=importlib.util.spec_from_file_location('ocr_handwriting_cached',ROOT/'resources/project-shell/tools/ocr-source.py')
+        ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(ocr)
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);raw,styles=self.handwriting_fixture()
+            raw['words'] += [dict(content='Printed',confidence=.99) for _ in range(96)]
+            binding=dict(sourceId=uid(),versionId='v1',sourceSha256='a'*64)
+            job=root/'.editorlm/ocr-jobs'/uid();job.mkdir(parents=True)
+            request=dict(binding=binding,batches=[dict(pages=[7],result='batch-0000.result.json')])
+            (job/'request.json').write_text(json.dumps(request))
+            provider=result();provider['analyzeResult'].update(pages=[raw],styles=styles,stringIndexType='textElements')
+            (job/'batch-0000.result.json').write_text(json.dumps(provider))
+            (root/'layout.json').write_text(json.dumps(reconstruct(raw)));(root/'raw.json').write_text(json.dumps(raw));(root/'text.txt').write_text('Synthetic text')
+            record=dict(page=7,mode='ocr',provider='azure-document-intelligence',rawLayoutPath='layout.json',rawAzurePath='raw.json',rawTextPath='text.txt',imagePath='unused.png')
+            manifest=dict(pages=[record],sourcePath='sources/test.pdf',sourceFingerprint='a'*64,sourceBinding=binding)
+            before={p.relative_to(root).as_posix():p.read_bytes() for p in root.rglob('*') if p.is_file()}
+            with patch.object(azure_ocr,'prepare',side_effect=AssertionError('No new OCR')):
+                self.assertEqual(ocr.build_review_queue(root,manifest,{})[0]['reasons'],['azure-handwriting-low-confidence'])
+                manifest['sourceBinding']=dict(binding,versionId='other')
+                self.assertEqual(ocr.build_review_queue(root,manifest,{}),[])
+                manifest['sourceBinding']=binding
+                changed=dict(raw,angle=1);(root/'raw.json').write_text(json.dumps(changed))
+                self.assertEqual(ocr.build_review_queue(root,manifest,{}),[])
+                (root/'raw.json').write_bytes(before['raw.json'])
+            self.assertEqual({p.relative_to(root).as_posix():p.read_bytes() for p in root.rglob('*') if p.is_file()},before)
+
+    def test_prepare_retains_handwriting_metadata_without_changing_raw_result(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,EDITORLM_OCR_REQUEST_ID=uid()):
+            root=Path(folder);source=root/'test.png'
+            with Image.new('RGB',(100,100),'white') as frame:
+                frame.save(source);binding=dict(sourceId=uid(),versionId='v1',sourceSha256=azure_ocr.digest(source))
+                with self.assertRaises(azure_ocr.AzureOcrPending):azure_ocr.prepare(root,source,binding,{1},[frame])
+                raw,styles=self.handwriting_fixture();provider=result()
+                provider['analyzeResult'].update(pages=[raw],styles=styles,stringIndexType='utf16CodeUnit')
+                target=azure_ocr.job_root(root)/'batch-0000.result.json';target.write_text(json.dumps(provider));before=target.read_bytes()
+                actual=azure_ocr.prepare(root,source,binding,{1},[frame])
+                self.assertEqual(actual[1][0],raw)
+                self.assertTrue(actual[1][1]['handwritingQuality']['reviewRequired'])
+                self.assertEqual(target.read_bytes(),before)
+
     def test_layout_retains_numbers_rtl_and_flags_uncertain_associations(self):
         values=[line('מדד',6,1),line('120/80',3,1),line('12:30',1,1)]
         layout=reconstruct(page(values))
@@ -121,6 +216,40 @@ class AzureOcrTests(unittest.TestCase):
         text=reconstruct(page(lines))['text']
         self.assertLess(text.index('Heading'),text.index('Left 0'))
         self.assertLess(text.index('Left 2'),text.index('Right 0'))
+
+    def test_initial_queue_uses_only_legacy_text_quality_not_layout_or_medication_flags(self):
+        spec=importlib.util.spec_from_file_location('ocr_legacy_rules', ROOT/'resources/project-shell/tools/ocr-source.py')
+        ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(ocr)
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            cases=[('Readable medication table',20,False),('Readable medication table',21,True),('',0,True),('@@@@@@ word',0,True)]
+            for text,low_count,expected in cases:
+                raw=page([line(text,1,1)])
+                raw['words']=[dict(content='word',confidence=.69 if i<low_count else .99) for i in range(100)]
+                # Punctuation never diluted the legacy content-word denominator.
+                raw['words'] += [dict(content='###',confidence=.99) for _ in range(100)]
+                layout=reconstruct(raw)
+                layout['reviewReasons']=['layout-association-review','medication-status-review','layout-overlap','layout-merged-cells-review']
+                (root/'layout.json').write_text(json.dumps(layout));(root/'raw.json').write_text(json.dumps(raw))
+                (root/'text.txt').write_text('Retained canonical text; geometry labels must not mask empty output')
+                before={p.name:p.read_bytes() for p in root.iterdir()}
+                record=dict(page=1,mode='ocr',provider='azure-document-intelligence',rawAzurePath='raw.json',rawLayoutPath='layout.json',rawTextPath='text.txt',imagePath='page.png')
+                manifest=dict(pages=[record],sourcePath='sources/test.pdf',sourceFingerprint='a'*64)
+                queue=ocr.build_review_queue(root,manifest,{})
+                self.assertEqual(bool(queue),expected,(text,low_count))
+                self.assertEqual(record['ocrQuality']['contentTokenCount'],100)
+                self.assertFalse(set(record['ocrReviewReasons']) & set(layout['reviewReasons']))
+                self.assertEqual(ocr.build_review_queue(root,manifest,{'page-0001':{'status':'confirmed'}}),[])
+                self.assertEqual({p.name:p.read_bytes() for p in root.iterdir()},before)
+
+    def test_explicit_vision_is_not_silently_completed_by_legacy_ocr_rules(self):
+        spec=importlib.util.spec_from_file_location('ocr_vision_rules', ROOT/'resources/project-shell/tools/ocr-source.py')
+        ocr=importlib.util.module_from_spec(spec);spec.loader.exec_module(ocr)
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);(root/'text.txt').write_text('')
+            record=dict(page=1,mode='agent-vision',rawTextPath='text.txt',imagePath='page.png')
+            queue=ocr.build_review_queue(root,dict(pages=[record],sourcePath='sources/test.pdf',sourceFingerprint='a'*64),{})
+            self.assertEqual(queue[0]['reasons'],['agent-vision-transcription'])
 
     def test_word_spans_split_merged_cells_without_reversing_numbers(self):
         p=page([dict(line('Dose 12.5',1,1,6),spans=[dict(offset=0,length=9)])])

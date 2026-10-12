@@ -99,6 +99,11 @@ def source_coverage_complete(record, source=''):
                 and c['scope']['kind'] == 'whole'
                 and all(coverage_domain_complete(d, record['format']) for d in c['domains']))
 
+def obsolete_ocr_text_hold(domain, ocr_review_status):
+    return (domain.get('id') == 'text' and domain.get('status') == 'pending'
+            and 'pendingOcrPages' in domain and ocr_review_status == 'complete')
+
+
 def extraction_coverage(original, record, location_map):
     fmt, p = record['format'], record['lastProcessed']
     rows = [dict(id=d, domain=d, status='pending', presence='unknown', scanned=False,

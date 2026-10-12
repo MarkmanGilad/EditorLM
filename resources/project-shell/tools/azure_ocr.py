@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 from project_layout import existing_project_path
-from azure_ocr_layout import reconstruct, VERSION
+from azure_ocr_layout import reconstruct, handwriting_quality, VERSION
 
 API_VERSION = '2024-11-30'
 MODEL = 'prebuilt-read'
@@ -210,11 +210,44 @@ def prepare(project, original, binding, pages, frames=None, languages='eng+heb')
         for n,page in zip(batch['pages'], found):
             if n in results: raise ValueError('azure_ocr_result_invalid')
             layout=reconstruct(page)
+            layout['handwritingQuality'] = handwriting_quality(page, data.get('styles', []))
             prepared=root/f'review-page-{n:04d}.png'
             if prepared.is_file(): layout['preparedImagePath']=prepared.relative_to(project).as_posix()
             results[n] = (page, layout)
     if set(results) != set(pages): raise ValueError('azure_ocr_result_invalid')
     return results
+
+
+def saved_handwriting_pages(project, binding):
+    """Read retained, identity-bound results without preparing or submitting OCR.
+
+    Raw page equality is checked by the caller before using these global spans.
+    Conflicting saved results are omitted rather than borrowing another batch's
+    coordinates. No canonical text, geometry or saved provider output is changed.
+    """
+    if not binding: return {}
+    found, ambiguous = {}, set()
+    for descriptor in (project/'.editorlm/ocr-jobs').glob('*/request.json'):
+        try:
+            descriptor = existing_project_path(project, descriptor.relative_to(project).as_posix())
+            request = json.loads(descriptor.read_text(encoding='utf-8'))
+            if request.get('binding') != binding: continue
+            for batch in request['batches']:
+                target = existing_project_path(project, (descriptor.parent/batch['result']).relative_to(project).as_posix())
+                if target.stat().st_size > 128*1024*1024: continue
+                result = json.loads(target.read_text(encoding='utf-8'))
+                data = result.get('analyzeResult', {})
+                pages = data.get('pages', [])
+                if (result.get('status') != 'succeeded' or data.get('modelId') != MODEL
+                        or data.get('apiVersion') != API_VERSION or len(pages) != len(batch['pages'])
+                        or [p.get('pageNumber') for p in pages] != list(range(1, len(pages)+1))): continue
+                for number, page in zip(batch['pages'], pages):
+                    value = (page, handwriting_quality(page, data.get('styles', [])))
+                    if number in found and found[number] != value: ambiguous.add(number)
+                    found[number] = value
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return {n: value for n, value in found.items() if n not in ambiguous}
 
 
 def publish_page(raw_base, result):

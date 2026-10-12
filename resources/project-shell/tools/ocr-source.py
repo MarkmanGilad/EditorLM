@@ -30,6 +30,7 @@ PROCESSOR_VERSION = 11
 OCR_DPI = 300
 DEFAULT_LANGUAGES = "eng+heb"
 LOW_CONFIDENCE = 70.0
+REVIEW_POLICY_VERSION = 'legacy-text-quality-handwriting-v2'
 REUSABLE_OCR_PROCESSOR_VERSIONS = {4, 5, 6, 7, 8, 9, 10, PROCESSOR_VERSION}
 EXPECTED_TESSDATA_HASHES = {
     "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
@@ -305,9 +306,16 @@ def reusable_page(previous, expected_mode, project_root, include_image=True, bin
 
 def unchanged_deferred_publication(project_root, record, manifest_path, manifest, binding, modes, runtime_signature, prepared_inventory):
     """A complete current publication is not missing evidence merely because it has no PNG."""
+    from source_coverage import obsolete_ocr_text_hold
+    processed = record.get('lastProcessed') or {}
+    if any(obsolete_ocr_text_hold(domain, processed.get('ocrReviewStatus'))
+           for domain in (processed.get('coverage') or {}).get('domains', [])):
+        return False
     if not manifest_path or manifest.get('runtimeSignature') != runtime_signature or not any(p.get('reviewImage') for p in manifest.get('pages', [])):
         return False
     pages = manifest.get('pages', [])
+    if any(p.get('provider') == 'azure-document-intelligence' and p.get('ocrReviewPolicyVersion') != REVIEW_POLICY_VERSION for p in pages):
+        return False
     if {p['page']: p['mode'] for p in pages} != modes or not all(reusable_page(p, p['mode'], project_root, binding=binding) for p in pages):
         return False
     processed = record.get('lastProcessed') or {}
@@ -339,12 +347,30 @@ def build_review_queue(project_root, manifest, corrections):
     queue = []
     review_pages = [page for page in manifest["pages"] if page["mode"] in {"ocr", "agent-vision"}]
     qualities = {}
+    azure_text = {}
+    handwriting = {}
+    saved_handwriting = None
     for page in review_pages:
         if page["mode"] != "ocr":
             continue
         if page.get("provider") == "azure-document-intelligence":
             layout = json.loads(existing_project_path(project_root, page["rawLayoutPath"]).read_text(encoding="utf-8"))
             quality, low = layout["quality"], layout["lowConfidenceRegions"]
+            handwriting[page['page']] = layout.get('handwritingQuality')
+            if page.get('rawAzurePath'):
+                raw = json.loads(existing_project_path(project_root, page['rawAzurePath']).read_text(encoding='utf-8'))
+                # Preserve the former Tesseract content-token denominator and
+                # strict 20%/70% test. Layout labels are not recognized content.
+                words = [dict(text=w['content'], confidence=w['confidence']*100) for w in raw['words']]
+                quality, _ = page_quality(words)
+                low = [region for region in low if is_content_token(region['text'])]
+                azure_text[page['page']] = '\n'.join(line['content'] for line in raw['lines'])
+                if handwriting[page['page']] is None:
+                    if saved_handwriting is None:
+                        saved_handwriting = azure_ocr.saved_handwriting_pages(project_root, manifest.get('sourceBinding'))
+                    saved = saved_handwriting.get(page['page'])
+                    if saved and saved[0] == raw:
+                        handwriting[page['page']] = saved[1]
         else:
             raw_tsv = project_root / Path(*PurePosixPath(page["rawTsvPath"]).parts)
             words = parse_tsv(raw_tsv)
@@ -360,16 +386,18 @@ def build_review_queue(project_root, manifest, corrections):
             quality = None
         else:
             quality, low = qualities[page["page"]]
-            reasons = text_anomalies(text, quality, low)
+            reasons = text_anomalies(azure_text.get(page['page'], text), quality, low)
             if page.get("provider") == "azure-document-intelligence":
-                layout = json.loads(existing_project_path(project_root, page["rawLayoutPath"]).read_text(encoding="utf-8"))
-                # Apply the same strict 20%/70% gate to saved and fresh Azure layouts.
-                # A retained layout may carry the earlier over-sensitive reason.
-                confidence_review = "low-confidence-rate" in reasons
-                reasons = [r for r in reasons if r != "low-confidence-rate"] + [
-                    r for r in layout["reviewReasons"] if r != "azure-low-confidence"]
-                if confidence_review:
-                    reasons.append("azure-low-confidence")
+                page['ocrReviewPolicyVersion'] = REVIEW_POLICY_VERSION
+                # Owner-approved legacy triage: structural/provider diagnostics
+                # remain in the saved layout but do not expand the initial queue.
+                # Independent images and explicitly requested vision are separate.
+                reasons = ['azure-low-confidence' if r == 'low-confidence-rate' else r for r in reasons]
+                handwritten = handwriting.get(page['page'])
+                if handwritten is not None:
+                    quality = dict(quality, handwriting=handwritten)
+                    if handwritten.get('reviewRequired'):
+                        reasons.append('azure-handwriting-low-confidence')
             page["ocrQuality"] = quality
         reasons = list(dict.fromkeys(reasons))
         page["ocrReviewReasons"] = reasons

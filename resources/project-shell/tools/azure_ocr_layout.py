@@ -6,8 +6,47 @@ of inventing a reading order for ambiguous parallel columns or merged cells.
 import math
 import re
 import statistics
+import unicodedata
 
 VERSION = 1
+
+
+def handwriting_quality(page, styles):
+    """Count each content word once, using Azure's shared span coordinate units.
+
+    Style confidence classifies handwriting; word confidence measures recognition.
+    Neither score is evidence that a visual review has already been performed.
+    Missing optional style/span metadata adds no new review obligation.
+    """
+    def interval(span):
+        if not isinstance(span, dict): return None
+        offset, length = span.get('offset'), span.get('length')
+        if type(offset) is int and type(length) is int and offset >= 0 and length > 0:
+            return offset, offset + length
+
+    spans = []
+    for style in styles if isinstance(styles, list) else []:
+        if not isinstance(style, dict) or style.get('isHandwritten') is not True: continue
+        confidence = style.get('confidence')
+        if type(confidence) not in (int, float) or not .9 <= confidence <= 1: continue
+        values = style.get('spans', [])
+        if not isinstance(values, list): continue
+        spans.extend(value for span in values if (value := interval(span)) is not None)
+    count = weak = 0
+    for word in page.get('words', []):
+        text = word.get('content', '')
+        if not any('A' <= c <= 'Z' or 'a' <= c <= 'z' or c.isdecimal()
+                   or '\u0590' <= c <= '\u05ff' and unicodedata.category(c).startswith('L') for c in text):
+            continue
+        span = interval(word.get('span'))
+        confidence = word.get('confidence')
+        if span is None or type(confidence) not in (int, float) or not 0 <= confidence <= 1: continue
+        if any(max(span[0], start) < min(span[1], end) for start, end in spans):
+            count += 1
+            weak += confidence < .7
+    return dict(contentTokenCount=count, lowContentTokenCount=weak,
+                lowContentRate=weak/count if count else None,
+                reviewRequired=count >= 3 and weak >= 2 and weak * 5 > count)
 
 
 def fragments(line, words, width):
