@@ -2,6 +2,9 @@
 
 ## Authorization and current position
 
+**Queue fixture completion — 2026-10-12:** integration CI [38277739513](https://github.com/MarkmanGilad/EditorLM/actions/runs/38277739513) passed on `ca3d4575`. Candidate [38277741404](https://github.com/MarkmanGilad/EditorLM/actions/runs/38277741404) passed 1,371 application checks with 50 existing skips; its sole failure was `ENOTEMPTY` during temporary-project cleanup after a stopped source worker. Both shutdown/replacement fixtures now wait for the existing `hasPendingWork` signal to clear before deleting their temporary directories, preserving all ownership and input-retention assertions. All 19 source-operation regression checks pass locally. No product behavior changed; a fresh full candidate run is required.
+
+
 **Verification follow-up — 2026-10-12:** integration CI [38276638407](https://github.com/MarkmanGilad/EditorLM/actions/runs/38276638407) passed on `b67186aa`. Candidate [38276656148](https://github.com/MarkmanGilad/EditorLM/actions/runs/38276656148) reached 1,368 passing application checks, 50 existing skips and four failures: three tests expected the desktop rendering-environment error on Linux, and a Windows viewer fixture globally changed `os.name`, breaking Linux `pathlib`. The test-only follow-up checks the actual platform-specific rejection and mocks only the viewer module's OS reference. Its local suites pass 21 checks with one native-platform skip. No application behavior or platform support claim changed. Writer/Calc derivative-environment mapping remains unsupported on Linux under the current product implementation; this limitation must remain visible in cloud acceptance. Candidate packaging, signing and promotion have not occurred.
 
 

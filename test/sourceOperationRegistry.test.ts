@@ -458,7 +458,15 @@ test("stopping an active queue aborts its worker but keeps ownership until close
     assert.equal(registeredProcessingRequest(record)?.operationId, undefined);
     assert.equal(asLifecycle(record).versions.v1!.domains.extraction.status, "pending");
     assert.deepEqual(errors, []);
-  } finally { close(); queue.dispose(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally {
+    close(); queue.dispose();
+    // A released registry fence can become visible before the worker's final
+    // callbacks finish. Drain owned work before deleting the test project.
+    const deadline = Date.now() + 10_000;
+    while (queue.hasPendingWork && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(queue.hasPendingWork, false, "Stopped queue must finish before fixture cleanup.");
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 
@@ -524,5 +532,13 @@ test("registered content replacement aborts an old worker without failing the ne
     assert.equal(current.activeOperations?.extraction, undefined);
     assert.equal(current.versions[current.currentVersion]!.domains.extraction.status, "pending");
     assert.deepEqual(errors, []);
-  } finally { close(); queue.dispose(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally {
+    close(); queue.dispose();
+    // A released registry fence can become visible before the worker's final
+    // callbacks finish. Drain owned work before deleting the test project.
+    const deadline = Date.now() + 10_000;
+    while (queue.hasPendingWork && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(queue.hasPendingWork, false, "Stopped queue must finish before fixture cleanup.");
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
