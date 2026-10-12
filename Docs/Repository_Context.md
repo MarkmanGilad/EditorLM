@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+**2026-10-13 — Backend ready and account URL contract:** separation/verification records include live ready/admission/agent/app evidence and the activated one-file correction for the isolated `integration-workspace` return URL, with 59 passing account tests. Browser acceptance and candidate 2.6.55 verification remain open; legacy routing and deployments are unchanged.
+
 **2026-10-13 — Signed install and history-daemon repair:** separation/current-state records now distinguish completed signed installation from still-pending editor activation, document the verified missing-dependency repair active as `5ee52447...`, and record candidate 2.6.55’s failed stale PDF assertions plus their fixture-based correction. No managed guidance was changed for test convenience and no old deployment was modified.
 
 **2026-10-13 — Dormant-user startup correction and latest main:** the separation record and both verification chapters now document the exact live dormant-member finding, narrowly authenticated resume correction, active NEW controller `f24e304b...`, passing focused regressions, and merge of main `4a0d64cf`. End-to-end editor acceptance and a newer signed client build remain pending; old services are unchanged.

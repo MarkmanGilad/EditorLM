@@ -21,6 +21,7 @@ def workspace_target(deployment=None):
 
 def checked_workspace(value, user_id, *, deployment=None):
     _, domain = workspace_target(deployment)
+    workspace_name = 'integration-workspace' if isinstance(deployment, AccountDeployment) and deployment.name == 'credits-new-azure' else 'my-workspace'
     if (not isinstance(value, dict) or value.get('schemaVersion') != 1 or value.get('userId') != user_id
             or value.get('status') not in {'pending', 'ready'}
             or not isinstance(value.get('bridgeKeyHash'), str)
@@ -35,7 +36,7 @@ def checked_workspace(value, user_id, *, deployment=None):
         parts = urlsplit(value.get('url', ''))
         if (parts.scheme != 'https' or parts.username or parts.password or parts.port not in (None, 443)
                 or parts.path not in ('', '/') or parts.query or parts.fragment
-                or not re.fullmatch(r'editorlm--my-workspace--[a-z0-9-]+\.' + re.escape(domain), parts.hostname or '')
+                or not re.fullmatch(r'editorlm--' + re.escape(workspace_name) + r'--[a-z0-9-]+\.' + re.escape(domain), parts.hostname or '')
                 or len((parts.hostname or '').split('.')[0]) > 63):
             raise AccountFault('account_response_invalid')
     elif 'url' in value:

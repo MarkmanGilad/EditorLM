@@ -33,6 +33,10 @@ class WorkspaceClientTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(AccountFault):
                 checked_workspace({**ready(), **change}, USER)
 
+    def test_legacy_target_rejects_new_integration_workspace_name(self):
+        value=ready();value['url']=value['url'].replace('my-workspace','integration-workspace')
+        with self.assertRaises(AccountFault):checked_workspace(value,USER)
+
     def test_capacity_response_is_bounded_and_never_contains_a_url(self):
         pending = {key: value for key, value in ready().items() if key != 'url'}
         pending.update(status='pending', reason='capacity')

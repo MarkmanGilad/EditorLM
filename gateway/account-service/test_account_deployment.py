@@ -110,13 +110,16 @@ class AccountDeploymentTests(unittest.TestCase):
 
     def test_workspace_request_and_return_url_are_both_bound_to_new_target(self):
         ready = {"schemaVersion": 1, "userId": USER, "status": "ready", "bridgeKeyHash": "a" * 64,
-                 "url": "https://editorlm--my-workspace--owner.test-workspaces.editorlm.com/"}
+                 "url": "https://editorlm--integration-workspace--owner.test-workspaces.editorlm.com/"}
         calls = []
         def handle(request):
             calls.append(str(request.url))
             return httpx.Response(200, json=ready)
         self.assertEqual(prepare_workspace("fixture", USER, deployment=TARGET, transport=httpx.MockTransport(handle)), ready)
         self.assertEqual(calls, [NEW_CLOUD_ORIGIN + "/api/editorlm/workspace"])
+        for replacement in ('my-workspace', 'other-workspace'):
+            with self.subTest(replacement=replacement), self.assertRaises(AccountFault):
+                checked_workspace(ready | {"url": ready["url"].replace('integration-workspace', replacement)}, USER, deployment=TARGET)
         with self.assertRaises(AccountFault):
             checked_workspace(ready, USER)
         with self.assertRaises(AccountFault):
