@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+The latest isolated Azure integration, including main through `cb2e2b28`, passed [Linux CI 38206978940](https://github.com/MarkmanGilad/EditorLM/actions/runs/38206978940). Provider authentication still prevents unattended public activation; current evidence is in the [rollout record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
+
 New-Azure integration now incorporates main through `cb2e2b28`, including handwriting OCR triage, stale coverage-hold correction and automatic embedding wakeups. Browser control works through Playwright, but provider authentication/security verification still limits activation. See the [current isolated rollout checkpoint](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md).
 
 Handwriting OCR review (2026-10-12): owner-approved source commit `a71fd8aa` adds the separately calibrated handwriting-quality rule without blocking embedding or changing skills. [Project Book verification](Project_Book/11_Current_State_Verification.md) and the [OCR plan](Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md) record the 300-page replay, installation on all five existing Azure-OCR workspaces, and the updated old-environment bootstrap. Seven workspaces without Azure OCR still require an engine-rollout decision. Bulk refresh of existing projects' managed tool copies was rejected by automatic approval review and awaits explicit owner approval; current open projects are not claimed to use the new rule.
