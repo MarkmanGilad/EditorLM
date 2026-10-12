@@ -1526,8 +1526,8 @@ class Control:
             # to the earlier unmanaged test-template behavior.
             if len(records) != 1: return False
             record = records[0]; binding = (record.get('billingActivation') or {}).get('binding') or {}
-            from workspace_billing_guest import service_manifest
-            manifest_hash = hashlib.sha256(json.dumps(service_manifest(self.configuration),
+            from workspace_billing_guest import bootstrap_manifest
+            manifest_hash = hashlib.sha256(json.dumps(bootstrap_manifest(self.configuration),
                 sort_keys=True, separators=(',', ':')).encode()).hexdigest()
             if binding.get('manifestHash') != manifest_hash or binding.get('overlayHash') != self.configuration.get('overlayHash'):
                 return False

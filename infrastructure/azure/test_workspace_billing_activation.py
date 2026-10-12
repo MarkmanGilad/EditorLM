@@ -494,6 +494,30 @@ class ActivationTests(unittest.TestCase):
         self.assertFalse(Control.ready(self.s.store, self.s.store.read(USER)))
         self.assertFalse(self.s.store.admit_editor(host))
 
+    def test_proxy_admission_binds_the_complete_ocr_bootstrap_configuration(self):
+        from workspace_billing_guest import bootstrap_manifest
+        from workspace_billing_bootstrap import digest
+        from workspace_billing import admission_current
+        self.advance()
+        self.s.store.configuration['ocrOrigin']='https://test-ocr.editorlm.com'
+        record=self.s.store.read(USER)
+        # Model the complete bootstrap binding produced for an OCR-enabled
+        # deployment; the admitted software and activation share that binding.
+        complete=digest(bootstrap_manifest(self.s.store.configuration))
+        for field in ('billingBootstrap','billingSoftware','billingActivation'):
+            record[field]['binding']['manifestHash']=complete
+        self.s.store._write_record(record)
+        host=urlsplit(record['url']).hostname
+        self.assertTrue(admission_current(record,self.s.now))
+        self.assertTrue(self.s.store.admit_editor(host))
+        self.s.store.configuration['ocrOrigin']='https://other-ocr.editorlm.com'
+        self.assertFalse(self.s.store.admit_editor(host))
+        self.s.store.configuration['ocrOrigin']='https://test-ocr.editorlm.com'
+        for field in ('billingBootstrap','billingSoftware','billingActivation'):
+            record[field]['binding']['manifestHash']=digest(service_manifest(self.s.store.configuration))
+        self.s.store._write_record(record)
+        self.assertFalse(self.s.store.admit_editor(host))
+
     def test_real_loopback_admission_endpoint_rejects_unknown_apps_and_browser_origins(self):
         self.advance(); host = urlsplit(self.s.store.read(USER)['url']).hostname
         server = Server(('127.0.0.1', 0), self.s.store)
