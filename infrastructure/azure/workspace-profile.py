@@ -43,7 +43,7 @@ for item in json.loads(Path('/opt/editorlm/extensions-manifest.json').read_text(
         target.symlink_to(Path('/opt/editorlm/extensions') / item['directory'], target_is_directory=True)
     entries.append({'identifier': {'id': item['id']}, 'version': item['version'],
                     'location': {'$mid': 1, 'scheme': 'file', 'path': str(target)},
-                    'relativeLocation': item['directory'], 'metadata': {'isApplicationScoped': True}})
+                    'relativeLocation': item['directory'], 'metadata': {'isApplicationScoped': True, 'pinned': True}})
 missing(extensions / 'extensions.json', json.dumps(entries))
 missing(home / '.config/code-server/config.yaml', 'bind-addr: 127.0.0.1:8080\nauth: none\ncert: false\n')
 missing(home / '.local/share/code-server/User/settings.json', json.dumps({

@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import stat
+import tempfile
 import time
 from uuid import UUID
 
@@ -85,6 +87,52 @@ def services_running():
     return states == ['active', 'active']
 
 
+def pin_verified_extensions(expected, home):
+    """Pin only signed managed registrations after strict stopped inspection.
+
+    VS Code's native per-extension pin keeps its Marketplace updater from
+    replacing a managed version between signed release installation and wake.
+    Other extensions, user settings and provider state are preserved.
+    The caller holds the activation lock with editor admission closed.
+    """
+    path = plain(Path(home) / '.local/share/code-server/extensions/extensions.json')
+    info = path.stat()
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 4 * 1024 * 1024,
+            'activation_registration_invalid')
+    original = path.read_bytes(); rows = json.loads(original)
+    require(isinstance(rows, list), 'activation_registration_invalid')
+    selected = {item['extensionId'] for item in expected['components'] if 'extensionId' in item}
+    changed = False
+    for row in rows:
+        if row.get('identifier', {}).get('id', '').lower() not in selected: continue
+        metadata = row.get('metadata', {})
+        require(isinstance(metadata, dict), 'activation_registration_invalid')
+        if metadata.get('pinned') is True: continue
+        row['metadata'] = dict(metadata, pinned=True); changed = True
+    if not changed: return False
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='wb', dir=path.parent, prefix='.editorlm-pin-', delete=False) as output:
+            temporary = Path(output.name)
+            if os.name != 'nt':
+                os.fchmod(output.fileno(), stat.S_IMODE(info.st_mode))
+                os.fchown(output.fileno(), info.st_uid, info.st_gid)
+            output.write(json.dumps(rows, separators=(',', ':')).encode()); output.flush(); os.fsync(output.fileno())
+        # Refuse concurrent profile edits instead of overwriting them.
+        current = path.stat()
+        require((current.st_dev, current.st_ino, current.st_uid, current.st_gid, current.st_mode, current.st_nlink)
+                == (info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode, info.st_nlink)
+                and path.read_bytes() == original, 'activation_registration_changed')
+        os.replace(temporary, path); temporary = None
+        if os.name != 'nt':
+            fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try: os.fsync(fd)
+            finally: os.close(fd)
+    finally:
+        if temporary is not None: temporary.unlink()
+    return True
+
+
 def activate(expected, grant, *, runtime, permit, root, home, state, configuration,
              identity, closed, inspect, start, running, health, boot, funding, history, clock=time.time, sleep=time.sleep):
     """Trusted composition API. None of these callbacks are supplied by an owner."""
@@ -125,6 +173,8 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
                     require(previous.get('claim') == claim, 'activation_operation_changed')
             # Inspect actual signed bytes before granting the first connection.
             inspect_installation(expected, root=root, home=home, state=state, recovery=expected.get('recovery'))
+            if 'recovery' not in expected:
+                pin_verified_extensions(expected, home)
             save_json(journal, {'claim': claim, 'phase': 'prepared'})
             previous = {'claim': claim, 'phase': 'prepared'}
         require(previous['phase'] in ('prepared', 'editor', 'admitting', 'active'), 'activation_state_invalid')

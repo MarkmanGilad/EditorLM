@@ -130,6 +130,30 @@ class ActivationTests(unittest.TestCase):
         s = self.s
         return s.provisioner.activate(USER, EMAIL, AGENT, s.release_configuration, s.raw, s.f.keyring)
 
+    def test_stopped_activation_pins_only_signed_extensions_and_preserves_profile(self):
+        path = self.s.f.user_registry
+        rows = json.loads(path.read_bytes())
+        rows[0]['metadata'] = {'isApplicationScoped': True, 'customPreference': 'preserved'}
+        unrelated = {'identifier': {'id': 'user.custom'}, 'version': '9.0.0', 'metadata': {'pinned': False}}
+        rows.append(unrelated); path.write_text(json.dumps(rows))
+        before_mode = path.stat().st_mode
+        self.assertEqual(self.advance(), {'action': 'ready'})
+        current = json.loads(path.read_bytes())
+        self.assertIs(current[0]['metadata']['pinned'], True)
+        self.assertEqual(current[0]['metadata']['customPreference'], 'preserved')
+        self.assertEqual(current[-1], unrelated)
+        self.assertEqual(path.stat().st_mode, before_mode)
+        for name, data in self.s.f.personal.items(): self.assertEqual(Path(name).read_bytes(), data)
+        unchanged = path.read_bytes(); self.advance()
+        self.assertEqual(path.read_bytes(), unchanged)
+
+    def test_marketplace_version_drift_stays_blocked_before_pin_or_admission(self):
+        path = self.s.f.user_registry; rows = json.loads(path.read_bytes())
+        rows[0]['version'] = '99.0.0'; path.write_text(json.dumps(rows)); before = path.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'installed_release_unverified'): self.advance()
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(self.permit.exists()); self.assertEqual(self.starts, [])
+
     def test_pending_cleanup_cannot_open_admission_or_start_services(self):
         folder=self.s.f.state/'generations/1'
         save_json(folder/'cleanup-current.json',{'schemaVersion':1,'kind':'signed-software-cleanup','phase':'committed'})
