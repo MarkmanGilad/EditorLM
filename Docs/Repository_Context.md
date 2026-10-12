@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+The Ubuntu renderer checkpoint now records the observed root-protected LibreOffice registration-cache link and its bounded fingerprint support; native candidate verification remains required.
+
 **Ubuntu renderer compatibility:** the separation checkpoint records native failure diagnosis, protected linked-resource fingerprint support, canonical probe regeneration and passing WSL/local regressions. Full Linux candidate acceptance remains pending.
 
 **New Sandbox monitor:** native restricted-authority verification passed; root-only pending configuration is staged, timer/email remain disabled pending owner approval. See the separation execution checkpoint.
