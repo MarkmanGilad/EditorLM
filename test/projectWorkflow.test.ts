@@ -5,7 +5,7 @@ import { capabilityMapSection, readProjectCapabilities, writeProjectCapabilities
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -154,7 +154,8 @@ async function runSourceExtractor(root: string, source: string, environment?: No
 async function createFakePandoc(root: string): Promise<string> {
   const script = join(root, "fake-pandoc.py");
   const launcher = join(root, "fake-pandoc.cmd");
-  await writeFile(script, `import html, re, sys
+  await writeFile(script, `#!/usr/bin/env python
+import html, re, sys
 args = sys.argv[1:]
 if args == ["--version"]:
     print("pandoc 3.10.2")
@@ -193,7 +194,9 @@ rendered = template.replace("$title$", title).replace("$body$", "\\n".join(block
 open(output, "w", encoding="utf-8").write(rendered)
 `, "utf8");
   await writeFile(launcher, `@echo off\r\npython "%~dp0fake-pandoc.py" %*\r\n`, "utf8");
-  return launcher;
+  if (process.platform === "win32") return launcher;
+  await chmod(script, 0o755);
+  return script;
 }
 
 test("managed finalizer creates HTML only from a Markdown working file", async () => {
@@ -1357,7 +1360,9 @@ test("Azure OCR retains literal quotes and high-confidence text with route prote
     assert.deepEqual(queue.items, []);
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
     assert.equal(manifest.pages[0].wordCount, 11);
-    assert.equal(manifest.pages[0].ocrQuality.contentTokenCount, 11);
+    // Literal punctuation is retained but excluded from the confidence denominator.
+    assert.equal(manifest.pages[0].ocrQuality.contentTokenCount, 10);
+    assert.equal(manifest.pages[0].ocrQuality.lowContentRate, 0.2);
     assert.equal(manifest.pages[0].ocrQuality.lowContentTokenCount, 2);
 
     await runOcrSource(root, "sources/threshold.png", true, environment);

@@ -86,10 +86,10 @@ test("setup is RTL-capable, escapes catalog errors and retains selections", () =
   assert.ok(!html.includes("<script>bad"));
 });
 
-test("fresh setup distinguishes bundled OCR and hides maintenance actions", () => {
-  const html = capabilitySetupHtml([]);
-  assert.ok(html.includes("English + Hebrew included"));
-  assert.ok(html.includes("Reading scanned documents"));
+test("fresh cloud setup omits local OCR and hides maintenance actions", () => {
+  const html = capabilitySetupHtml([], "", "en", {}, "linux");
+  assert.ok(!html.includes("English + Hebrew included"));
+  assert.ok(!html.includes("Reading scanned documents"));
   assert.ok(!html.includes('data-action="repair"'));
   assert.ok(html.includes('id="verify" hidden'));
   assert.ok(html.includes('id="resume" data-action="resume" hidden'));

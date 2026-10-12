@@ -42,7 +42,7 @@ jobs:
           cache: npm
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: '3.12.10'
       - name: Require a new extension version before packaging
         run: |
           python - <<'PY'
@@ -53,7 +53,18 @@ jobs:
           assert tuple(map(int, version.split('.'))) > tuple(map(int, base.split('.'))), 'Increment the cloud extension version before creating a candidate.'
           PY
       - run: npm ci
-      - run: python -m pip install -r gateway/account-service/requirements.txt
+      - run: python -m pip install -r gateway/account-service/requirements.txt -r gateway/skill-service/requirements.txt -r python-requirements-dev.txt
+      - name: Prepare local test fixtures
+        run: |
+          python - <<'PY'
+          import os, shutil, sys
+          from pathlib import Path
+          runtime = Path.home() / '.local/share/EditorLM/runtime/python-3.12.10/bin'
+          runtime.mkdir(parents=True)
+          (runtime / 'python3').symlink_to(sys.executable)
+          for directory in ('migrations', 'tests'):
+              shutil.copytree(Path('gateway/supabase') / directory, Path('.test-supabase/supabase') / directory)
+          PY
       - name: Verify source and cloud contracts before obtaining storage access
         run: |
           npm test

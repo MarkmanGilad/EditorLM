@@ -68,7 +68,7 @@ test("Apply changes disables unchecked components, preserves cache and reopens c
   const f = await fixture();
   try {
     const beforeModel = await loadCapabilitySetupModel(f.project, "account", async () => [...f.releases, f.ocrRelease]);
-    assert.ok(beforeModel.defaults.ids.includes("ocr.fra"));
+    assert.equal(beforeModel.defaults.ids.includes("ocr.fra"), process.platform !== "linux");
     const result = await f.apply(["codex"]);
     assert.equal(result.state, "awaiting_host_reload", result.error);
     await f.service.completeSetup(result.operationId);

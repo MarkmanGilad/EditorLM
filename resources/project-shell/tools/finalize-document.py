@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path, PurePosixPath
 from project_layout import existing_project_path
-from runtime_guard import verify_managed_runtime
+from runtime_guard import installed_component_version, verify_managed_runtime
 
 verify_managed_runtime()
 
@@ -69,9 +69,10 @@ def pandoc():
     executable = next((candidate for candidate in candidates if candidate and Path(candidate).is_file()), None)
     if not executable:
         raise RuntimeError("Pandoc is required for HTML and PDF finalization. Repair or update the EditorLM installation.")
+    expected_version = installed_component_version(executable, "pandoc", PANDOC_VERSION)
     result = subprocess.run([executable, "--version"], capture_output=True, text=True, timeout=15)
-    if result.returncode != 0 or not re.search(rf"^pandoc {re.escape(PANDOC_VERSION)}(?:\s|$)", result.stdout, flags=re.MULTILINE):
-        raise RuntimeError(f"EditorLM requires Pandoc {PANDOC_VERSION}. Repair or update the EditorLM installation. " + result.stderr.strip())
+    if result.returncode != 0 or not re.search(rf"^pandoc {re.escape(expected_version)}(?:\s|$)", result.stdout, flags=re.MULTILINE):
+        raise RuntimeError(f"EditorLM requires Pandoc {expected_version}. Repair or update the EditorLM installation. " + result.stderr.strip())
     return executable
 
 
