@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+**New Sandbox monitor:** native restricted-authority verification passed; root-only pending configuration is staged, timer/email remain disabled pending owner approval. See the separation execution checkpoint.
+
 Current unsigned candidate: `38298840089`, isolated source `0247b714`; full verification is running after 52 relevant local checks passed. See the new-environment execution checkpoint.
 
 **2026-10-12 — Isolated deployment checkpoint updated:** the new account landing uses its configured current trial policies, with native/browser verification and unchanged policy bytes. Candidate 2.6.54 exposed the Ubuntu LibreOffice build-suffix incompatibility; a strict parser correction and explicit Office CI dependencies are under verification. See [execution evidence](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md). Old servers and Live payments remain unchanged.
