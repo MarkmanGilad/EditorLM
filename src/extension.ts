@@ -1145,6 +1145,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
           void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
         return;
       }
+      if (message.command === "guide-codex" || message.command === "guide-claude" || message.command === "guide-copilot") {
+        await handleEditorGuideCommand(message.command);
+        return;
+      }
       if (message.command === "help") {
         await vscode.commands.executeCommand("editorlm.gettingStarted");
         return;

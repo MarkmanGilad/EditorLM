@@ -1,13 +1,13 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {createRequire}=require('node:module');
-function harness(hosts){
+function harness(hosts,cloud=false){
  const filename=path.resolve('out/src/integrations/agentNavigation.js'),realRequire=createRequire(filename),exports={},commands=new Map(),calls=[],messages=[];
  let selected=hosts,choose,fail;const changes=[],contexts={};const onChange=fn=>{changes.push(fn);return {dispose(){}};};
  const vscode={workspace:{createFileSystemWatcher:()=>({dispose(){},onDidCreate:onChange,onDidChange:onChange,onDidDelete:onChange}),onDidChangeWorkspaceFolders:onChange,workspaceFolders:[{uri:{scheme:'file',fsPath:'/project'}}]},window:{
   showQuickPick:async(items,options)=>{calls.push(['picker',items.map(i=>i.host),options]);return choose?await choose(items):undefined;},
   showInformationMessage:message=>messages.push(message),showErrorMessage:message=>messages.push(message)},
   commands:{registerCommand:(id,fn)=>{commands.set(id,fn);return {dispose(){}};},executeCommand:async(...args)=>{if(args[0]==='setContext'){contexts[args[1]]=args[2];return;}calls.push(args);if(args[0]===fail)throw Error('unavailable');}}};
- vm.runInNewContext(fs.readFileSync(filename,'utf8'),{exports,require:id=>id==='vscode'?vscode:id==='../capabilities/projectState.js'?{readProjectCapabilitiesOptional:async()=>({hosts:selected})}:id==='../ui/interfaceLocale.js'?{getInterfaceLocale:()=> 'he'}:realRequire(id)});
+ vm.runInNewContext(fs.readFileSync(filename,'utf8'),{exports,process,require:id=>id==='node:os'?{homedir:()=>cloud?'/srv/editorlm/user':'/desktop'}:id==='../project/setupFolder.js'?{cloudDocumentsRoot:()=>cloud?'/srv/editorlm/user/Documents':undefined}:id==='vscode'?vscode:id==='../capabilities/projectState.js'?{readProjectCapabilitiesOptional:async()=>({hosts:selected})}:id==='../ui/interfaceLocale.js'?{getInterfaceLocale:()=> 'he'}:realRequire(id)});
  exports.registerAgentNavigation({subscriptions:[]});
  return {calls,messages,exports,contexts,refresh:async()=>{changes.forEach(fn=>fn());await new Promise(r=>setImmediate(r));},command:(id,arg)=>commands.get(id)(arg),select:v=>{selected=v;},choose:fn=>{choose=fn;},fail:id=>{fail=id;},vscode};
 }
@@ -51,4 +51,18 @@ test('recognizable direct buttons focus each selected host and update visibility
  h.select(['github-copilot']);await h.refresh();assert.equal(h.contexts['editorlm.agentSelected.codex'],false);
  await h.command('editorlm.focusCodex');assert.equal(h.calls.length,3);
  await h.command('editorlm.focusCopilot');assert.equal(h.calls.at(-1)[0],'workbench.action.chat.open');
+});
+
+test('cloud navigation exposes all preinstalled agents without a project selection or automatic login',async()=>{
+ for(const selected of [[],['codex']]){
+  const h=harness(selected,true);h.vscode.workspace.workspaceFolders=undefined;await h.refresh();
+  for(const host of ['codex','claude-code','github-copilot'])assert.equal(h.contexts['editorlm.agentSelected.'+host],true);
+  assert.deepEqual(h.calls,[]);
+  await h.command('editorlm.showAgents');
+  assert.deepEqual(Array.from(h.calls[0][1]),['codex','claude-code','github-copilot']);
+  assert.equal(h.calls.length,1);
+  await h.command('editorlm.focusCopilot');
+  assert.deepEqual(h.calls.at(-1),['workbench.action.chat.open']);
+  assert.equal(await h.command('editorlm.focusAgent','unknown'),false);
+ }
 });

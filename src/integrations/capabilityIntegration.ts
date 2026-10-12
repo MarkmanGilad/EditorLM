@@ -67,8 +67,9 @@ async function revealEditorLmSidebar(): Promise<void> {
     await vscode.commands.executeCommand("editorlm.home.focus");
   } catch { /* A visibility failure must not change the completed installation result. */ }
 }
-/** Hide only unselected Copilot Chat, then open every ready assistant panel. */
+/** Cloud leaves assistant panels for the user to open through the existing buttons. */
 async function showInstalledAgents(hosts: AgentHost[], context: vscode.ExtensionContext): Promise<void> {
+  if (cloudDocumentsRoot(process.platform, true, homedir())) return;
   if (!hosts.length) return;
   const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   const selected = root ? await readProjectCapabilities(root) : undefined;
