@@ -96,7 +96,7 @@ def tick(configuration_path, *, runtime, software_root, release_state,
 
 def main():
     try:
-        result = tick('/etc/editorlm/release-maintenance.json',
+        result = tick('/etc/editorlm-release-maintenance/config.json',
                       runtime='/var/lib/editorlm-release-maintenance', software_root='/opt/editorlm',
                       release_state='/srv/editorlm/.editorlm-system/releases')
     except Exception:

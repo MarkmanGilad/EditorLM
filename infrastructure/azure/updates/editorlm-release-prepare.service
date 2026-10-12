@@ -2,14 +2,14 @@
 Description=Prepare approved EditorLM software updates in the background
 Wants=network-online.target
 After=network-online.target
-ConditionPathExists=/etc/editorlm/release-maintenance.json
+ConditionPathExists=/etc/editorlm-release-maintenance/config.json
 ConditionPathIsDirectory=/opt/editorlm/.release-cache
 
 [Service]
 Type=oneshot
 User=root
-WorkingDirectory=/opt/editorlm/provision
-ExecStart=/usr/bin/python3 -B /opt/editorlm/provision/cloud_release_scheduler.py
+WorkingDirectory=/opt/editorlm-release-preparation/current
+ExecStart=/usr/bin/python3 -B /opt/editorlm-release-preparation/current/cloud_release_scheduler.py
 StateDirectory=editorlm-release-maintenance
 StateDirectoryMode=0700
 UMask=0077
