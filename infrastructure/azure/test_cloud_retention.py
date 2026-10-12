@@ -129,6 +129,8 @@ class RetentionTests(unittest.TestCase):
         result=self.observe(160)
         self.assertEqual(result['observation']['status'],'satisfied')
         self.assertFalse(result['deletionAuthorized'])
+        self.assertFalse(result['references']['deletionAuthorized'])
+        self.assertTrue(result['references']['requiresExclusiveActivityBarrier'])
         self.assertEqual(len(result['candidateDirectories']),1)
         for path,data in before.items():self.assertEqual(Path(path).read_bytes(),data)
 
@@ -218,6 +220,21 @@ class RetentionTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError,'retention_evidence_permissions'):self.observe(200)
         path.chmod(0o600);self.f.state.chmod(0o755)
         with self.assertRaisesRegex(ReleaseError,'retention_evidence_permissions'):self.observe(200)
+
+    def test_reference_probe_holds_locks_and_cannot_change_observed_metadata(self):
+        from cloud_release_installer import locked
+        self.observe(100)
+        path=self.f.root/'asset-manifest.json';original=path.read_bytes()
+        def changed(**arguments):
+            with self.assertRaisesRegex(ReleaseError,'update_locked'):
+                with locked(self.f.state):pass
+            self.assertEqual(arguments['candidate_directories'],['/'.join(directory(self.manifests[0]['components'][0]))])
+            path.write_bytes(original+b' ')
+            return {'status':'clear','deletionAuthorized':False}
+        with patch('cloud_release_references.inspect_references',side_effect=changed):
+            with self.assertRaisesRegex(ReleaseError,'retention_metadata_changed'):self.observe(200)
+        self.assertIsNone(json.loads(self.observation_path().read_bytes())['firstHealthyNs'])
+        path.write_bytes(original)
 
 
 if __name__=='__main__':unittest.main()

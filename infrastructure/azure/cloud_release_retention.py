@@ -245,7 +245,18 @@ def observe_retention(raw, keyring_raw, trust_anchor, *, root, home, state_dir,
         save_json(path, record)
         elapsed = 0 if first is None else (now-first)//1000000000
         satisfied = healthy and elapsed >= observation_seconds
-        return dict(selected, observation={'status':'satisfied' if satisfied else 'deferred',
+        result = dict(selected, observation={'status':'satisfied' if satisfied else 'deferred',
             'reason':None if satisfied else ('observation_window_pending' if healthy else 'health_unverified'),
             'elapsedSeconds':elapsed, 'requiredSeconds':observation_seconds,
             'checksArePointInTime':True})
+        if satisfied:
+            from cloud_release_references import inspect_references
+            try:
+                result['references'] = inspect_references(root=root, home=home,
+                    candidate_directories=[c['path'] for c in selected['candidateDirectories']])
+                require(_inspect_locked(raw, keyring_raw, trust_anchor, **arguments) == selected,
+                        'retention_observation_state_changed')
+            except BaseException:
+                save_json(path, dict(record, firstHealthyNs=None))
+                raise
+        return result
