@@ -214,6 +214,10 @@ Retained after evaluation: `editorlm_open_project_file` and `editorlm_open_sourc
 
 ## Source conversion details
 
+Binary `.doc` evidence sources use the existing extraction queue with `processor: convert_doc`. `convert-doc.py` runs the installed LibreOffice with a private profile (macros and automatic link updates disabled), validates the resulting DOCX package, retains the exact original under `.editorlm/excluded/doc-originals/<binding-hash>/original.doc` with `conversion.json`, and publishes a sibling `.docx` without overwriting any existing target. Only then is the original removed from `sources/`. The DOCX receives its own ordinary registration, extraction, review and embedding lifecycle; the original's processing history remains in the existing deleted-source records and the conversion receipt links both paths. Conversion does not assert visual fidelity or approve visual checks. No schema or project migration is performed.
+
+Publication checks the active operation and source hash under the registry lock. An interrupted publication can resume only against its recorded output hash; changed source, archive, output or conflicting names stop safely. Registration and enqueueing after conversion are explicit and do not depend on filesystem events. On restart the normal source scan registers a DOCX already published before worker interruption. Automatic failures remain visible until an explicit retry or source change. Reserved source materials and Office temporary files are excluded. This behavior is installed in the old Azure edition and its future-workspace bootstrap. Existing editor sessions load the updated managed tools on Reload Window.
+
 ### Pipeline shape
 
 1. **Automatic registration** ([Chapter 5](05_VS_Code_Extension.md#source-registration-and-processing-state)): the extension's watcher batches events under `sources/**` (750 ms), reconciles the settled inventory and registers supported files; a separate 60 s absence window delays only deletion. `sources/starter`, `sources/examples`, `sources/templates`, `sources/excluded` and `.editorlm/excluded` are outside the corpus; `work/` is never inspected.

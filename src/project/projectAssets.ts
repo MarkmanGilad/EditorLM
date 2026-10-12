@@ -33,6 +33,7 @@ const managedToolAssets = [
   "xlsx_source.py",
   "xlsx_inventory_contract.py",
   "extract-source.py",
+  "convert-doc.py",
   "notebook_source.py",
   "pptx_source.py",
   "office_renderer.py",
