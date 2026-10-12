@@ -20,6 +20,26 @@ class LegalPublicationTests(unittest.TestCase):
     def tearDown(self):
         self.client.__exit__(None, None, None)
 
+    def test_credit_landing_links_match_configured_consent_and_never_fall_back_to_old_terms(self):
+        origin = "https://test-account.editorlm.com"
+        legal = {kind: {"version": f"cloud-trial-{kind}-2026-10-12-v1", "balance_unit": "microcredits",
+                       "url": origin + f"/legal/cloud-trial-{kind}-2026-10-12-v1"}
+                 for kind in ("terms", "privacy")}
+        for documents in (legal, {}):
+            store = MemoryStore(lambda: 100000); store.ledger_unit = "microcredits"
+            flow = EmailSignIn(store, FakeProvider(), secrets.token_bytes(32), clock=lambda: 100000)
+            with TestClient(create_app(flow, origin, website_options={"legal": documents}), base_url=origin) as client:
+                response = client.get("/")
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("/legal/trial-terms-2026-10-03-v1", response.text)
+                self.assertNotIn("/legal/trial-privacy-2026-10-03-v1", response.text)
+                for document in documents.values():
+                    self.assertIn('href="' + document["url"] + '"', response.text)
+                    self.assertEqual(client.get(document["url"]).status_code, 200)
+        old_landing = self.client.get("https://editorlm.com/")
+        self.assertIn('/legal/trial-terms-2026-10-03-v1', old_landing.text)
+        self.assertIn('/legal/trial-privacy-2026-10-03-v1', old_landing.text)
+
     def test_publication_preserves_reviewed_sections_without_internal_notes(self):
         docs = Path(__file__).resolve().parents[2] / "Docs" / "Billing"
         for stem, kind in [("06_Trial_Terms", "trial-terms"), ("07_Privacy_Policy", "trial-privacy")]:

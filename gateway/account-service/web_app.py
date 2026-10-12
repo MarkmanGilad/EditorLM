@@ -254,7 +254,9 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     from machine_provisioning import register_machine_provisioning
     register_machine_provisioning(app,machine_provisioning)
     register_legal_routes(app)
-    register_landing_routes(app, web_origin)
+    register_landing_routes(app, web_origin,
+        credit_legal=(website_options or {}).get("legal", {})
+        if getattr(flow.store, "ledger_unit", "tokens") == "microcredits" else None)
     sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
     register_cloud_routes(app, sessions, flow.provider, gateway, web_origin, page, cloud_options)
     register_transfer_routes(app, sessions, gateway, web_origin, page, store=flow.store)

@@ -6,13 +6,24 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from brand import logo
+from legal_documents import credit_document_ready
 
 DOWNLOAD_PLATFORMS = frozenset(("windows", "macos"))
 
 
-def register_landing_routes(app, account_origin):
+def register_landing_routes(app, account_origin, *, credit_legal=None):
     folder = Path(__file__).with_name("landing")
     content = (folder / "index.html").read_text(encoding="utf-8").replace("{{logo}}", logo("/"))
+
+    # Credit deployments show their configured, approved consent documents.
+    # Missing configuration must not silently advertise historical token terms.
+    if credit_legal is not None:
+        for kind, label in (("terms", "Trial terms"), ("privacy", "Privacy")):
+            old = f'<a href="/legal/trial-{kind}-2026-10-03-v1">{label}</a>'
+            document = credit_legal.get(kind) if isinstance(credit_legal, dict) else None
+            link = (f'<a href="{html.escape(document["url"], quote=True)}">{label}</a>'
+                    if credit_document_ready(document) else "")
+            content = content.replace(old, link)
 
     # The public site can use a separate domain; authentication stays on its canonical origin.
     for route in ("/sign-in", "/account", "/cloud"):
