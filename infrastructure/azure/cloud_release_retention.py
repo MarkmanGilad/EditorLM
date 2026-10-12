@@ -158,7 +158,7 @@ def _inspect_locked(raw, keyring_raw, trust_anchor, *, root, home, state, folder
 
 
 def observation_clock():
-    """A reboot restarts observation; wall-clock changes cannot satisfy it."""
+    """Read boot-scoped monotonic time; wall-clock changes cannot satisfy a window."""
     require(os.name == 'posix', 'retention_observation_clock_unavailable')
     boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
     require(str(uuid.UUID(boot)) == boot, 'retention_observation_clock_invalid')
@@ -171,8 +171,9 @@ def observe_retention(raw, keyring_raw, trust_anchor, *, root, home, state_dir,
 
     The trusted caller supplies the configured window and a real health probe.
     Health is checked at observations, not claimed continuously between calls.
-    A changed installation/policy, reboot, clock reversal or unhealthy/unknown
-    probe starts a new window. Activity and in-use checks remain separate gates.
+    A changed installation/policy, clock reversal or unhealthy/unknown probe
+    starts a new window. Reboot restarts incomplete windows; a completed
+    observation remains historical evidence only after fresh healthy checks. Activity and in-use checks remain separate gates.
     """
     require(type(observation_seconds) is int and 0 < observation_seconds <= 2147483647,
             'retention_observation_policy_invalid')
@@ -242,8 +243,16 @@ def observe_retention(raw, keyring_raw, trust_anchor, *, root, home, state_dir,
                 first = previous['firstHealthyNs']
         record = {'schemaVersion':1, 'kind':'software-retention-observation',
                   'bindingSha256':digest, 'bootId':boot, 'firstHealthyNs':first, 'lastObservedNs':now}
+        completed = (healthy and previous is not None and previous['bindingSha256']==digest
+            and previous['firstHealthyNs'] is not None
+            and previous['lastObservedNs']-previous['firstHealthyNs']>=observation_seconds*1000000000
+            and (previous['bootId']!=boot or previous['lastObservedNs']<=started_ns))
+        if completed:
+            # Retain the already completed same-boot interval. Never subtract
+            # monotonic times across boots or invent elapsed powered-off time.
+            record = previous
         save_json(path, record)
-        elapsed = 0 if first is None else (now-first)//1000000000
+        elapsed = 0 if record['firstHealthyNs'] is None else (record['lastObservedNs']-record['firstHealthyNs'])//1000000000
         satisfied = healthy and elapsed >= observation_seconds
         result = dict(selected, observation={'status':'satisfied' if satisfied else 'deferred',
             'reason':None if satisfied else ('observation_window_pending' if healthy else 'health_unverified'),

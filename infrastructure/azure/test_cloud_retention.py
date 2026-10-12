@@ -236,5 +236,21 @@ class RetentionTests(unittest.TestCase):
         self.assertIsNone(json.loads(self.observation_path().read_bytes())['firstHealthyNs'])
         path.write_bytes(original)
 
+    def test_completed_observation_survives_new_boot_only_after_fresh_health(self):
+        self.observe(100);self.observe(160)
+        original=self.observation_path().read_bytes()
+        boot='11234567-89ab-cdef-0123-456789abcdef'
+        result=self.observe(1,boot=boot)
+        self.assertEqual(result['observation']['status'],'satisfied')
+        self.assertEqual(self.observation_path().read_bytes(),original)
+        self.assertEqual(self.observe(2,boot=boot,healthy=False)['observation']['reason'],'health_unverified')
+        self.assertEqual(self.observe(3,boot=boot)['observation']['elapsedSeconds'],0)
+
+    def test_completed_observation_does_not_survive_same_boot_clock_reversal(self):
+        self.observe(100);self.observe(160)
+        result=self.observe(120)
+        self.assertEqual(result['observation']['status'],'deferred')
+        self.assertEqual(result['observation']['elapsedSeconds'],0)
+
 
 if __name__=='__main__':unittest.main()

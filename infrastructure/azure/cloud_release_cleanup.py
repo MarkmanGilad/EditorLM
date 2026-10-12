@@ -304,8 +304,11 @@ def cleanup_release(raw,keyring,anchor,*,root,home,state_dir,generation,node,cha
             and type(observation['schemaVersion']) is int and observation['schemaVersion']==1,'cleanup_observation_unverified')
         boot,now=observation_clock();first=observation.get('firstHealthyNs');last=observation.get('lastObservedNs')
         require(observation.get('kind')=='software-retention-observation' and observation.get('bindingSha256')==digest(serialized(binding))
-            and observation.get('bootId')==boot and type(first) is int and type(last) is int
-            and 0<=first<=last<=now and now-first>=observation_seconds*1000000000,'cleanup_observation_unverified')
+            and isinstance(observation.get('bootId'),str)
+            and re.fullmatch('[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}',observation['bootId'])
+            and type(first) is int and type(last) is int and 0<=first<=last
+            and last-first>=observation_seconds*1000000000
+            and (observation['bootId']!=boot or last<=now),'cleanup_observation_unverified')
         names=[c['path'] for c in selected['candidateDirectories']]
         require(inspect_references(root=root,home=home,candidate_directories=names)['status']=='clear','cleanup_references_unverified')
         operation=uuid.uuid4().hex

@@ -9,7 +9,7 @@ import time
 from uuid import UUID
 
 from cloud_release_contract import require
-from cloud_release_installer import locked, plain, save_json
+from cloud_release_installer import assert_cleanup_settled, locked, plain, save_json
 from cloud_release_inspection import inspect_guest, inspect_identity, inspect_installation
 from workspace_billing_install import closed_admission, PERMIT
 from workspace_billing_funding import ACTIVATION_ROOT, activation_funding, digest as funding_digest, publish_activation_funding
@@ -98,6 +98,7 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
     runtime, permit = plain(Path(runtime)), plain(Path(permit))
     with locked(runtime):
         identity(expected); configuration(binding)
+        assert_cleanup_settled(Path(state)/'generations'/str(expected['generation']))
         boot_id = boot()
         claim = {'activationId': grant['activationId'], 'binding': binding, 'cycleId': grant['cycleId'],
                  'bootId': boot_id, 'trust': expected['trust'], 'releaseId': expected['releaseId']}

@@ -42,6 +42,8 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
 # Retain the approved PDF repair in fresh workspaces, as well as existing ones.
 for name in ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_release_download.py',
              'cloud_release_installer.py', 'cloud_release_generation.py', 'cloud_release_inspection.py',
+             'cloud_release_retention.py', 'cloud_release_references.py', 'cloud_release_cleanup.py',
+             'workspace_billing_cleanup.py',
              'workspace_billing_install.py', 'workspace_billing_activation_guest.py', 'workspace_billing_editor.py',
              'workspace_billing_funding.py', 'workspace_billing_storage.py', 'workspace_disk_usage.py', 'workspace_filesystem_growth.py',
              'workspace_trial_history.py', 'workspace_trial_history_guest.py', 'workspace_trial_history_service.py',

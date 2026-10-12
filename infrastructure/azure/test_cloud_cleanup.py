@@ -140,10 +140,17 @@ class CleanupTests(unittest.TestCase):
             with self.assertRaisesRegex(ReleaseError,'cleanup_references_unverified'):self.run_cleanup()
         self.assertFalse((self.r.journal().parent/'cleanup-current.json').exists());self.assertTrue(self.old.exists())
 
-    def test_reboot_or_changed_policy_cannot_reuse_observation(self):
-        with patch('cloud_release_cleanup.observation_clock',return_value=('11234567-89ab-cdef-0123-456789abcdef',200000000000)):
-            with self.assertRaisesRegex(ReleaseError,'cleanup_observation_unverified'):self.run_cleanup()
+    def test_completed_observation_survives_normal_wake_but_changed_policy_cannot_reuse_it(self):
         with self.assertRaisesRegex(ReleaseError,'cleanup_observation_unverified'):self.run_cleanup(observation_seconds=30)
+        with patch('cloud_release_cleanup.observation_clock',return_value=('11234567-89ab-cdef-0123-456789abcdef',1000000000)):
+            self.assertEqual(self.run_cleanup()['phase'],'complete')
+
+    def test_unobserved_time_and_incomplete_previous_boot_do_not_satisfy_window(self):
+        self.r.observe(200,healthy=False);self.r.observe(201)
+        for boot,now in [('01234567-89ab-cdef-0123-456789abcdef',1000000000000),
+                         ('11234567-89ab-cdef-0123-456789abcdef',1000000000000)]:
+            with patch('cloud_release_cleanup.observation_clock',return_value=(boot,now)):
+                with self.assertRaisesRegex(ReleaseError,'cleanup_observation_unverified'):self.run_cleanup()
 
     def test_interrupted_cleanup_blocks_update_before_watermark_advances(self):
         self.committed_crash();before=(self.f.state/'watermark.json').read_bytes()

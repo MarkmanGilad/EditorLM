@@ -130,6 +130,13 @@ class ActivationTests(unittest.TestCase):
         s = self.s
         return s.provisioner.activate(USER, EMAIL, AGENT, s.release_configuration, s.raw, s.f.keyring)
 
+    def test_pending_cleanup_cannot_open_admission_or_start_services(self):
+        folder=self.s.f.state/'generations/1'
+        save_json(folder/'cleanup-current.json',{'schemaVersion':1,'kind':'signed-software-cleanup','phase':'committed'})
+        with self.assertRaisesRegex(ReleaseError,'cleanup_recovery_required'):self.advance()
+        self.assertFalse(self.permit.exists());self.assertEqual(self.starts,[])
+        self.assertEqual(self.funding_calls,[])
+
     def prior_history(self,*,completed=True):
         from workspace_rebuild import disk_binding
         from workspace_trial_history import advance

@@ -68,14 +68,21 @@ def inspection_result(output, expected):
     return result
 
 
-def installation_script(expected, configuration, delivery, *, prepared=False, action="install", previous=None, previous_boot=None):
+def installation_script(expected, configuration, delivery, *, prepared=False, action="install", previous=None, previous_boot=None, observation_seconds=None):
     """Reuse the authenticated overlay; verify its installer before importing it."""
-    require(type(prepared) is bool and action in ('install','preflight','recover'), 'bootstrap_mode_invalid')
+    retention = action in ('observe','cleanup','cleanup_recover')
+    require(type(prepared) is bool and action in ('install','preflight','recover','observe','cleanup','cleanup_recover'), 'bootstrap_mode_invalid')
+    if retention:
+        require(delivery=={} and not prepared and previous is None and previous_boot is None
+            and type(observation_seconds) is int and 0<observation_seconds<=2147483647,'retention_guest_policy_invalid')
+    else:require(observation_seconds is None,'retention_guest_policy_invalid')
     folder = Path(__file__).parent
     names = ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_release_download.py',
              'cloud_release_installer.py', 'cloud_release_generation.py', 'cloud_release_inspection.py',
              'workspace_billing_install.py', 'install-cloud-codex-update.py']
-    if action == 'recover' and 'activationAbort' in expected:
+    if retention:
+        names += ['cloud_release_retention.py','cloud_release_references.py','cloud_release_cleanup.py','workspace_billing_cleanup.py']
+    if retention or action == 'recover' and 'activationAbort' in expected:
         names += ['workspace_billing_activation_guest.py','workspace_billing_funding.py','workspace_billing_storage.py',
                   'workspace_disk_usage.py','workspace_filesystem_growth.py','workspace_trial_history.py',
                   'workspace_trial_history_guest.py','workspace_trial_history_service.py','workspace_trial_history_lifecycle.py',
@@ -84,6 +91,7 @@ def installation_script(expected, configuration, delivery, *, prepared=False, ac
     hashes['profile.py'] = hashlib.sha256((folder / 'workspace-profile.py').read_text(encoding='utf-8').encode()).hexdigest()
     payload = {'configuration': {key: configuration[key] for key in ('trustAnchor', 'base')},
                'delivery': delivery, 'expected': expected, 'hashes': hashes}
+    if retention: payload['observationSeconds'] = observation_seconds
     if prepared: payload['prepared'] = True
     if action == 'preflight': payload.update(previous=previous, previousBootId=previous_boot)
     raw = json.dumps(payload, separators=(',', ':')).encode()
@@ -104,14 +112,14 @@ try:
    s=part.stat();assert s.st_uid==0 and s.st_mode & 0o022==0
   assert p.is_file() and p.stat().st_nlink==1 and hashlib.sha256(p.read_bytes()).hexdigest()==digest
  sys.path.insert(0,str(root))
- from workspace_billing_install import __ENTRY__
+ from __MODULE__ import __ENTRY__
  result=__ENTRY__(payload)
  __RECEIPT__
 except Exception:
  print('EDITORLM_RELEASE_INSTALL_FAILED')
  sys.exit(1)
 EDITORLM_SIGNED_INSTALL
-'''.replace('__PAYLOAD__', encoded).replace('__ENTRY__', action + '_guest').replace('__RECEIPT__',
+'''.replace('__PAYLOAD__', encoded).replace('__MODULE__','workspace_billing_cleanup' if retention else 'workspace_billing_install').replace('__ENTRY__', action + '_guest').replace('__RECEIPT__',
         "print('EDITORLM_RELEASE_INSTALLED='+payload['expected']['nonce'])" if action == 'install' else
         "print('EDITORLM_RELEASE_" + action.upper() + "='+json.dumps(result,sort_keys=True))")
 
