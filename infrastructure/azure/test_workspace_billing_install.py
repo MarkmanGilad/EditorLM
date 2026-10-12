@@ -401,11 +401,14 @@ class IsolatedHealthTests(unittest.TestCase):
         self.assertIn('/usr/bin/python3 -I -B', script)
 
     def test_probe_uses_disposable_profile_private_socket_and_always_reaps_children(self):
-        for status in ('alive', 'bad', 'admission-changed'):
+        for status in ('alive', 'expired', 'bad', 'bad-heartbeat', 'bad-http', 'admission-changed'):
             with self.subTest(status=status), tempfile.TemporaryDirectory() as folder:
                 temporary = tempfile.TemporaryDirectory
                 process = Mock(pid=424242); process.poll.return_value = None
-                response = Mock(status=200); response.read.return_value = json.dumps({'status': status}).encode()
+                response = Mock(status=503 if status == 'bad-http' else 200)
+                response.read.return_value = json.dumps({
+                    'status': 'expired' if status in {'bad-heartbeat', 'bad-http'} else status,
+                    'lastHeartbeat': True if status == 'bad-heartbeat' else 0}).encode()
                 connection = Mock(); connection.getresponse.return_value = response
                 admission = Mock(return_value=False)
                 if status == 'admission-changed': admission.side_effect = [False, ValueError('changed')]
@@ -424,10 +427,16 @@ class IsolatedHealthTests(unittest.TestCase):
                     if status == 'admission-changed':
                         with self.assertRaisesRegex(ValueError, 'changed'): guest.isolated_health(None)
                     else:
-                        self.assertEqual(guest.isolated_health(None), status == 'alive')
+                        self.assertEqual(guest.isolated_health(None), status in {'alive', 'expired'})
                     args, kw = start.call_args
+                    self.assertEqual(args[0][0], '/usr/sbin/runuser')
+                    self.assertEqual(kw['env']['PATH'], '/usr/bin:/bin')
                     self.assertIn('--socket', args[0]); self.assertNotIn('--bind-addr', args[0])
-                    self.assertIn('--disable-extensions', args[0])
+                    self.assertNotIn('--disable-extensions', args[0])
+                    extension_dir = Path(args[0][args[0].index('--extensions-dir') + 1])
+                    self.assertEqual(extension_dir.name, 'extensions')
+                    self.assertTrue(extension_dir.is_relative_to(Path(folder)))
+                    self.assertNotIn('/opt/editorlm/extensions', args[0])
                     self.assertNotIn('/srv/editorlm/user', kw['env'].values())
                     self.assertTrue(kw['start_new_session'])
                     self.assertGreaterEqual(kill.call_count, 2)

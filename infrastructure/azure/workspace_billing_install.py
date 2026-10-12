@@ -218,10 +218,10 @@ def isolated_health(_manifest):
         sock = path / 'editor.sock'
         # runuser does not load a login shell. CLI config/data/socket paths
         # override the user's settings without touching their personal disk.
-        command = ['runuser', '-u', 'editorlm', '--', '/opt/editorlm/code-server/bin/code-server',
+        command = ['/usr/sbin/runuser', '-u', 'editorlm', '--', '/opt/editorlm/code-server/bin/code-server',
                    '--config', str(config), '--socket', str(sock), '--auth', 'none',
-                   '--user-data-dir', str(path / 'data'), '--extensions-dir', '/opt/editorlm/extensions',
-                   '--disable-telemetry', '--disable-update-check', '--disable-extensions']
+                   '--user-data-dir', str(path / 'data'), '--extensions-dir', str(path / 'extensions'),
+                   '--disable-telemetry', '--disable-update-check']
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, start_new_session=True,
             env={'PATH': '/usr/bin:/bin', 'HOME': str(path), 'XDG_CONFIG_HOME': str(path / 'config'),
@@ -238,7 +238,13 @@ def isolated_health(_manifest):
                     connection.request('GET', '/healthz')
                     response = connection.getresponse()
                     body = response.read(65537)
-                    healthy = response.status == 200 and len(body) <= 65536 and json.loads(body).get('status') == 'alive'
+                    # /healthz reports browser heartbeat, not process liveness.
+                    # A fresh private probe has no browser and normally reports expired.
+                    # https://github.com/coder/code-server/blob/main/docs/FAQ.md#what-is-the-healthz-endpoint
+                    value = json.loads(body) if len(body) <= 65536 else None
+                    healthy = (response.status == 200 and isinstance(value, dict)
+                        and value.get('status') in {'alive', 'expired'}
+                        and type(value.get('lastHeartbeat')) is int and value['lastHeartbeat'] >= 0)
                     if healthy: break
                 except (OSError, ValueError, http.client.HTTPException):
                     pass
