@@ -2,6 +2,9 @@
 
 ## Authorization and current position
 
+**2026-10-12 — Native Word test portability corrected:** the newly merged native DOCX test selected a Windows Python path on Linux unless an override was set. It now follows the cloud XDG/HOME private-runtime alias, preserving the existing explicit test override. Candidate CI explicitly installs Ubuntu Writer and Noto fonts so actual Word page rendering is exercised rather than skipped. Compilation and all four focused Word page tests pass locally without skips. Initial 2.6.54 candidate `38296778697` remains tied to its original source; the corrected candidate will be dispatched only after that run is terminal. No provider credential helper was implemented, no approved artifact was altered and no old service was changed.
+
+
 **2026-10-12 — Next cloud candidate includes current main and Linux support:** upstream `5c70c2cc` is merged into the isolated branch at `d44b8865`, including version-bound Word page citations from `e5a34662`. The only merge conflict was the verification history; both histories were retained. Compilation passed; focused Word/reference/source-text/renderer tests passed 41 cases with one Linux-only skip on Windows, and all six Python Word matching checks passed. Version 2.6.54 prepares these changes for the next unsigned Sandbox candidate, sequence 3. Candidate verification, exact ID/hash approval and publication are still pending. The 2.6.53 channel and old services remain unchanged. The separate startup-credential helper remains unimplemented pending its explicit approval.
 
 

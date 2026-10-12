@@ -116,7 +116,9 @@ test("metadata demand renders missing Word pages once and preserves stale-read f
 });
 
 test("native DOCX receives exact page links without any DOC conversion", async t => {
-  const runtime = process.env.EDITORLM_TEST_PYTHON ?? path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe");
+  const runtime = process.env.EDITORLM_TEST_PYTHON ?? (process.platform === "win32"
+    ? path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe")
+    : path.join(process.env.XDG_DATA_HOME || path.join(process.env.HOME ?? "", ".local/share"), "EditorLM/runtime/python-3.12.10/bin/python3"));
   const run = promisify(execFile);
   await run(runtime, ["-B", "test/docx_page_view_test.py"]);
   const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-word-native-"));
