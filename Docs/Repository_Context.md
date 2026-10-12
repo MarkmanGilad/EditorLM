@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+2026-10-13: New Azure browser entry and automatic account connection succeeded; combined CI 38321000311 passed. Five existing signed Linux capability releases were published only to the new Sandbox, resolving setup catalog failure. EditorLM-Test is open awaiting folder trust; initialization and candidate 2.6.55 promotion remain pending. See the dedicated Azure record and both chapter 11 editions for receipts and scope.
+
 2026-10-13: New editor proxy now validates the complete OCR bootstrap binding; reproduced failure and 65 passing checks are recorded in the dedicated Azure setup record/chapter 11. Package 2900b73b is active; browser acceptance and candidate promotion remain open.
 
 2026-10-13: The new Azure dormant-owner entry ordering is fixed and deployed after 81 tests. Browser handoff reaches the personal editor hostname but visible editor acceptance remains open. See the dedicated Azure record and current-state verification for exact receipts.
