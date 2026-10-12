@@ -25,6 +25,9 @@ test("DOCX mapping validators agree on source, occurrence, snapshot and crop ide
 
 test("Writer renderer isolates source/output and retains unresolved mapping", async () => {
   const result = await promisify(execFile)("python", ["-B", "-m", "unittest", "discover", "-s", "test", "-p", "document_renderer_test.py"]);
+  const environment = await promisify(execFile)("python", ["-B", "test/office_renderer_environment_test.py"]);
+  assert.match(environment.stderr, /Ran 4 tests/);
+  assert.match(environment.stderr, /OK/);
   assert.match(result.stderr, /Ran 12 tests/);
   assert.match(result.stderr, /OK/);
 });

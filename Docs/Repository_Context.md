@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+**Ubuntu renderer compatibility:** the separation checkpoint records native failure diagnosis, protected linked-resource fingerprint support, canonical probe regeneration and passing WSL/local regressions. Full Linux candidate acceptance remains pending.
+
 **New Sandbox monitor:** native restricted-authority verification passed; root-only pending configuration is staged, timer/email remain disabled pending owner approval. See the separation execution checkpoint.
 
 Current unsigned candidate: `38298840089`, isolated source `0247b714`; full verification is running after 52 relevant local checks passed. See the new-environment execution checkpoint.

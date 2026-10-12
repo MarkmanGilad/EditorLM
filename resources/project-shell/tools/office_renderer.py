@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import hashlib
 import platform
 import posixpath
+import stat as stat_module
 from urllib.parse import unquote
 
 
@@ -226,32 +227,70 @@ def document_font_environment():
             'substitutionPolicy': 'none; actual Writer font selection is not verified'}
 
 
-def document_renderer_environment(executable):
-    """Fingerprint renderer file identities/timestamps, including resources.
+LINUX_OFFICE_ROOT = Path('/usr/lib/libreoffice')
+LINUX_OFFICE_RESOURCE_ROOTS = (LINUX_OFFICE_ROOT, Path('/usr/share/libreoffice'), Path('/etc/libreoffice'))
 
-    Version text alone cannot detect an in-place library/configuration update.
-    The compact digest is independent of filesystem enumeration order.
-    """
+
+def root_protected_path(path):
+    for item in (path, *path.parents):
+        info = item.lstat()
+        if info.st_uid != 0 or (not stat_module.S_ISLNK(info.st_mode) and info.st_mode & 0o022):
+            return False
+    return True
+
+
+def linked_office_directory(child, root):
+    target = child.resolve(strict=True)
+    if (platform.system() != 'Linux' or root != LINUX_OFFICE_ROOT
+            or not any(target == allowed or target.is_relative_to(allowed) for allowed in LINUX_OFFICE_RESOURCE_ROOTS)
+            or not root_protected_path(child) or not root_protected_path(target)):
+        raise ValueError('writer_environment_directory_link')
+    return target
+
+
+def document_renderer_environment(executable):
+    """Fingerprint the installation and protected Ubuntu resource links in full."""
     executable = Path(executable).resolve(strict=True)
     root = executable.parent.parent
-    files = []
-    total = 0
-    def traversal_error(error): raise error
-    for directory, children, names in os.walk(root, followlinks=False, onerror=traversal_error):
-        for name in children:
-            child = Path(directory) / name
-            if child.is_symlink() or getattr(child, 'is_junction', lambda: False)(): raise ValueError('writer_environment_directory_link')
-        for name in names:
-            file = Path(directory) / name
-            if not file.is_file(): raise ValueError('writer_environment_special_file')
-            stat = file.stat()
-            total += stat.st_size
-            if len(files) >= 50000 or total > 4 * 1024 * 1024 * 1024: raise ValueError('writer_environment_resource_limit')
-            files.append((file.relative_to(root).as_posix(), stat.st_size,
-                          str(stat.st_mtime_ns), str(stat.st_ctime_ns), str(stat.st_ino)))
+    files, links = [], []
+    total, directories = 0, 0
+
+    def visit(directory, relative, ancestors):
+        nonlocal total, directories
+        canonical = directory.resolve(strict=True)
+        if canonical in ancestors:
+            raise ValueError('writer_environment_directory_cycle')
+        directories += 1
+        if directories > 50000:
+            raise ValueError('writer_environment_resource_limit')
+        ancestors = ancestors | {canonical}
+        for child in sorted(directory.iterdir()):
+            name = relative / child.name
+            is_link = child.is_symlink() or getattr(child, 'is_junction', lambda: False)()
+            if child.is_dir():
+                if is_link:
+                    target = linked_office_directory(child, root)
+                    info = child.lstat()
+                    links.append((name.as_posix(), str(target), str(info.st_mtime_ns), str(info.st_ctime_ns), str(info.st_ino)))
+                visit(child, name, ancestors)
+            else:
+                if not child.is_file(): raise ValueError('writer_environment_special_file')
+                info = child.stat()
+                total += info.st_size
+                if len(files) >= 50000 or total > 4 * 1024 * 1024 * 1024:
+                    raise ValueError('writer_environment_resource_limit')
+                files.append((name.as_posix(), info.st_size, str(info.st_mtime_ns),
+                              str(info.st_ctime_ns), str(info.st_ino)))
+                if is_link:
+                    link_info = child.lstat()
+                    links.append((name.as_posix(), str(child.resolve(strict=True)), str(link_info.st_mtime_ns),
+                                  str(link_info.st_ctime_ns), str(link_info.st_ino)))
+    visit(root, Path(), set())
     digest = hashlib.sha256()
     for row in sorted(files):
         digest.update(json.dumps(row, ensure_ascii=False, separators=(',', ':')).encode('utf-8') + b'\n')
+    for row in sorted(links):
+        digest.update(b'link:' + json.dumps(row, ensure_ascii=False, separators=(',', ':')).encode('utf-8') + b'\n')
     return {'schemaVersion': 1, 'basis': 'file-metadata-v1', 'executable': str(executable), 'installationRoot': str(root),
             'fileCount': len(files), 'sizeBytes': total, 'sha256': digest.hexdigest()}
 
