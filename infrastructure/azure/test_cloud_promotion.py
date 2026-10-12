@@ -37,6 +37,15 @@ class PromotionBoundaryTests(unittest.TestCase):
         with patch('cloud_release_promotion.subprocess.run', return_value=SimpleNamespace(stdout=json.dumps(response).encode())):
             with self.assertRaises(ReleaseError): key_vault_signer(uri, 'key')(b'd'*32)
 
+    def test_deployed_keyring_binds_es256_to_configured_release_key(self):
+        from cloud_release_contract import envelope
+        config = json.loads(Path(__file__).with_name('test-release-signing.json').read_bytes())
+        ring, _, _ = envelope(json.dumps(config['keyring']).encode(), config['trustAnchor'], fixtures.NODE)
+        key = next(item for item in ring['keys'] if item['keyId'] == config['keyId'])
+        self.assertEqual(key['algorithm'], 'ES256')
+        self.assertFalse(key['revoked'])
+        self.assertEqual(config['keyUri'].rsplit('/', 1)[1], key['keyId'])
+
     def test_storage_conditional_writes_and_no_account_key(self):
         calls = []
         def run(args, **kwargs):
