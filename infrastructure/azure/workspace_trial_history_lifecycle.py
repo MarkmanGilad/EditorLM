@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import stat
 import tempfile
 import time
 
@@ -83,8 +84,35 @@ def prepare(binding, boot, *, continuity=None, runtime=RUNTIME, origin_path=ORIG
             sleep(0.1)
 
 
+def ensure_runtime_dependency(*, folder=Path('/opt/editorlm/provision'), source=None):
+    """Add the omitted controller error module without replacing bootstrap bytes.
+
+    Source is the protected controller-delivered module beside this helper;
+    neither the browser nor a workspace user can select it. Existing bytes must
+    match exactly. New overlays already contain it and need no file write.
+    """
+    require(os.name=='posix' and os.geteuid()==0)
+    folder=Path(folder)
+    for parent in (folder,*folder.parents):
+        info=parent.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid==0 and info.st_mode&0o022==0)
+    origin=Path(source) if source is not None else Path(__file__).with_name('workspace_http.py')
+    info=origin.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_uid==0 and info.st_nlink==1
+            and info.st_mode&0o022==0 and 0<info.st_size<=16384)
+    body=origin.read_bytes();destination=folder/'workspace_http.py'
+    if destination.exists() or destination.is_symlink():
+        info=destination.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_uid==0 and info.st_nlink==1
+                and info.st_mode&0o022==0 and info.st_size==len(body) and destination.read_bytes()==body)
+    else:
+        save_private(destination,body)
+    return destination
+
+
 def before_admission(binding,boot,*,continuity=None):
     require(os.name=='posix' and os.geteuid()==0)
+    ensure_runtime_dependency()
     return prepare(binding,boot,continuity=continuity)
 
 

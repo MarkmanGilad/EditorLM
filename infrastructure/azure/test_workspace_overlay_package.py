@@ -35,6 +35,16 @@ class WorkspaceOverlayPackageTests(unittest.TestCase):
                 self.assertFalse(any('/out/src/impairmentSchedule/' in item.name for item in members))
                 self.assertEqual(len({item.name for item in members}), len(members))
                 self.assertTrue({'provision/'+name for name in ('cloud_release_retention.py','cloud_release_references.py','cloud_release_cleanup.py','workspace_billing_cleanup.py')} <= {item.name for item in members})
+                # Import the actual packaged persistent monitor in isolation;
+                # checking file names alone missed a controller dependency.
+                provision=folder/'provision';provision.mkdir()
+                for item in members:
+                    if item.name.startswith('provision/') and item.name.endswith('.py'):
+                        (provision/Path(item.name).name).write_bytes(archive.extractfile(item).read())
+                probe=subprocess.run([sys.executable,'-I','-B','-c',
+                    'import sys;sys.path.insert(0,'+repr(str(provision))+');import workspace_trial_history_service'],
+                    cwd=folder,capture_output=True,text=True,timeout=20)
+                self.assertEqual(probe.returncode,0,probe.stderr)
                 manifest = json.load(archive.extractfile('overlay-manifest.json'))
                 self.assertEqual({v['path'] for v in manifest}, {v.name for v in members} - {'overlay-manifest.json'})
                 self.assertTrue(any(v['path'].startswith('extensions/editorlm.editorlm-' + version + '/out/src/') for v in manifest))

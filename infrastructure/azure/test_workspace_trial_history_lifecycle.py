@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from test_workspace_trial_history import BINDING
 from workspace_trial_history import start, advance, receipt
-from workspace_trial_history_lifecycle import prepare, suspend, UNIT_BODY
+from workspace_trial_history_lifecycle import prepare, suspend, UNIT_BODY, ensure_runtime_dependency
 
 
 class HistoryAdmissionTests(unittest.TestCase):
@@ -178,6 +178,41 @@ class HistoryStopTests(unittest.TestCase):
     def test_existing_incomplete_history_is_preserved_as_incomplete(self):
         self.value=advance(self.value,gap=True)
         self.assertFalse(self.suspend()['completeHistory'])
+
+
+
+
+
+@unittest.skipUnless(os.name=='posix' and os.geteuid()==0,'native root dependency files')
+class HistoryDependencyTests(unittest.TestCase):
+    def test_missing_dependency_is_added_exactly_and_replay_preserves_inode(self):
+        with tempfile.TemporaryDirectory(dir='/root') as temporary:
+            root=Path(temporary);source=root/'source.py';source.write_bytes(b'# protected fixture\n');source.chmod(0o600)
+            folder=root/'provision';folder.mkdir(mode=0o755)
+            target=ensure_runtime_dependency(folder=folder,source=source)
+            self.assertEqual(target.read_bytes(),source.read_bytes())
+            self.assertEqual(target.stat().st_mode&0o077,0)
+            inode=target.stat().st_ino
+            ensure_runtime_dependency(folder=folder,source=source)
+            self.assertEqual(target.stat().st_ino,inode)
+            target.chmod(0o644) # An already-packaged protected overlay file.
+            ensure_runtime_dependency(folder=folder,source=source)
+            self.assertEqual(target.stat().st_ino,inode)
+
+    def test_conflicting_or_unprotected_dependency_is_never_replaced(self):
+        with tempfile.TemporaryDirectory(dir='/root') as temporary:
+            root=Path(temporary);source=root/'source.py';source.write_bytes(b'# protected fixture\n');source.chmod(0o600)
+            for case in ('different','symlink','hardlink','writable'):
+                with self.subTest(case=case):
+                    folder=root/case;folder.mkdir(mode=0o755);target=folder/'workspace_http.py'
+                    if case=='symlink':target.symlink_to(source)
+                    elif case=='hardlink':os.link(source,target)
+                    else:target.write_bytes(b'# different\n' if case=='different' else source.read_bytes())
+                    if case=='writable':target.chmod(0o666)
+                    before=target.read_bytes()
+                    with self.assertRaises(ValueError):ensure_runtime_dependency(folder=folder,source=source)
+                    self.assertEqual(target.read_bytes(),before)
+                    if case=='hardlink':target.unlink()
 
 
 if __name__=='__main__':unittest.main()

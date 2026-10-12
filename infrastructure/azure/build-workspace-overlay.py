@@ -47,7 +47,7 @@ for name in ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_
              'workspace_billing_install.py', 'workspace_billing_activation_guest.py', 'workspace_billing_editor.py',
              'workspace_billing_funding.py', 'workspace_billing_storage.py', 'workspace_disk_usage.py', 'workspace_filesystem_growth.py',
              'workspace_trial_history.py', 'workspace_trial_history_guest.py', 'workspace_trial_history_service.py',
-             'workspace_trial_history_lifecycle.py', 'workspace_rebuild.py', 'workspace_target.py']:
+             'workspace_trial_history_lifecycle.py', 'workspace_rebuild.py', 'workspace_target.py', 'workspace_http.py']:
     sources.append((root/'infrastructure/azure'/name, 'provision/'+name))
 # Keep the managed processing runtime together. Selecting only entry points left
 # fresh workspaces without Azure OCR and on-demand review helper dependencies.

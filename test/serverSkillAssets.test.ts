@@ -11,12 +11,15 @@ import { initializeTestProject as initializeProject } from "./projectFixture.js"
 test("approved production cores and references have one canonical file and no automatic append catalog", async () => {
   const manifest = JSON.parse(await readFile("gateway/skill-service/manifest.json", "utf8"));
   assert.equal(Object.keys(manifest.skills).length, 12);
-  assert.equal(Object.keys(manifest.references).length, 8);
+  assert.equal(Object.keys(manifest.references).length, 9);
   assert.equal(manifest.projectToolGuide, undefined);
   const specification = (await readFile("Docs/Archive/Corrections/10A_Exact_Managed_Skill_Changes.md", "utf8")).replace(/\r\n/g, "\n");
   const edits = [...specification.matchAll(/### 2\.\d+ [^\n]+\n\nTarget: `([^`]+)`\n\nBefore:\n```markdown\n([\s\S]*?)\n```\n\nAfter:\n```markdown\n([\s\S]*?)\n```/g)];
   assert.equal(edits.length, 36);
+  const pdfChanges = JSON.parse(await readFile("test/fixtures/pdfLayoutGuidance.json", "utf8")) as Array<{file: string; before: string | null; after: string}>;
   const expectedBody = async (relative: string) => {
+    const addedReference = pdfChanges.find(change => change.file === relative && change.before === null);
+    if (addedReference) return addedReference.after;
     let body = relative === "shared-references/medical-regulation-matching.md"
       ? /## 3\. New shared regulation reference[\s\S]*?```markdown\n([\s\S]*?)\n```/.exec(specification)![1] + "\n"
       : (await readFile(join("Docs/Archive/Corrections/06_Skill_Delivery", relative), "utf8")).replace(/\r\n/g, "\n");
@@ -122,6 +125,10 @@ test("approved production cores and references have one canonical file and no au
       assert.equal(body.split(change.before).length - 1, 1, relative);
       body = body.replace(change.before, change.after);
     }
+    for (const change of pdfChanges.filter(change => change.file === relative && change.before !== null)) {
+      assert.equal(body.split(change.before!).length - 1, 1, relative);
+      body = body.replace(change.before!, change.after);
+    }
     return body;
   };
   assert.equal((await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8")).replace(/\r\n/g, "\n"), await expectedBody("workflow/WORKFLOW.md"));
@@ -170,11 +177,14 @@ test("Workflow 15 preserves the approved routing and every skill's cumulative wo
   const baselines: Record<string, number> = { embedding: 465, "source-processing": 688, draft: 727, plan: 279,
     "medical-committee-argument": 317, "medical-evidence-classification": 1001, corpus: 506,
     "document-review": 372, "evidence-assessment": 336, finalize: 389 };
-  const azureChanges = JSON.parse(await readFile("test/fixtures/azureOcrGuidance.json", "utf8")) as Array<{file: string; before: string; after: string}>;
+  const approvedChanges = [
+    ...JSON.parse(await readFile("test/fixtures/azureOcrGuidance.json", "utf8")),
+    ...JSON.parse(await readFile("test/fixtures/pdfLayoutGuidance.json", "utf8")),
+  ] as Array<{file: string; before: string | null; after: string}>;
   for (const [skill, baseline] of Object.entries(baselines)) {
-    // Count only the exact approved Azure/on-demand-review amendments.
-    const approvedDelta = azureChanges.filter(change => change.file === `skills/${skill}/SKILL.md`)
-      .reduce((sum, change) => sum + (change.after.match(/\S+/g) ?? []).length - (change.before.match(/\S+/g) ?? []).length, 0);
+    // Count only the exact approved Azure/OCR and PDF layout amendments.
+    const approvedDelta = approvedChanges.filter(change => change.file === `skills/${skill}/SKILL.md` && change.before !== null)
+      .reduce((sum, change) => sum + (change.after.match(/\S+/g) ?? []).length - (change.before!.match(/\S+/g) ?? []).length, 0);
     const body = await read(`skills/${skill}/SKILL.md`);
     assert.ok((body.match(/\S+/g) ?? []).length <= baseline + 25 + approvedDelta, skill);
     assert.doesNotMatch(body, /Workflow's ordered choices|Workflow's evidence-use rule|workflow's shared scope rule|Workflow's Writing readiness rule/);

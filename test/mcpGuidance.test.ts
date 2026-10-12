@@ -230,7 +230,7 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
           measure('references', refs);
         }
         assert.equal(cores.size, 12);
-        assert.equal(referenceBodies.size, 8);
+        assert.equal(referenceBodies.size, 9);
         t.diagnostic(JSON.stringify({ host, measurement: 'complete JSON-RPC response including native host representation', measurements }));
       } finally { encoder.free(); }
     } finally {
