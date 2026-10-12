@@ -30,6 +30,7 @@ const managedToolAssets = [
   "azure_ocr.py",
   "azure_ocr_layout.py",
   "docx_source.py",
+  "docx_page_view.py",
   "xlsx_source.py",
   "xlsx_inventory_contract.py",
   "extract-source.py",

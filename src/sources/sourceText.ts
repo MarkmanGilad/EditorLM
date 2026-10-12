@@ -1,3 +1,4 @@
+import { currentDocxPageView, wordPageLimitation } from "./docxPageView.js";
 import { assertCanonicalWriterAvailable } from "./sourceRegistry.js";
 import { inspectCanonicalTextReadiness } from "./canonicalTextReadiness.js";
 import { buildPdfPageLink } from "../integrations/pdfPageNavigation.js";
@@ -215,7 +216,7 @@ export async function readSourceText(root: string, source: string, request: Sour
 
 export async function getSourceLineMetadata(root: string, source: string, request: SourceLineMetadataRequest) {
   source = source.normalize("NFC");
-  const { version, lines, entries } = await inspectCanonicalTextReadiness(root, source);
+  const { record, version, lines, entries } = await inspectCanonicalTextReadiness(root, source);
   if (!request.version || request.version.sourceId !== version.sourceId) throw new SourceTextError("The requested version belongs to a different source.");
   const detail = metadataDetail(request.detail);
   const versionStatus = samePublicationVersion(request.version, version) ? "current" : "changed";
@@ -235,12 +236,34 @@ export async function getSourceLineMetadata(root: string, source: string, reques
     }
   }
   const locations: any[] = [...mapped].map(([entry, requestedLines]) => mappingLocation(source, version, entry, requestedLines, detail));
+  let pagination: { status: string; limitation: string; renderId?: string } | undefined;
+  if (source.toLowerCase().endsWith(".docx")) {
+    pagination = { status: "unavailable", limitation: "No verified page mapping is available. The source link opens the Word file without a page target." };
+    const view = await currentDocxPageView(root, version, record).catch(() => undefined);
+    if (view) {
+      pagination = { status: "available", renderId: view.renderId, limitation: wordPageLimitation };
+      for (const location of locations) {
+        const match = view.locations.find(item => item.sourceLocation === location.sourceLocation
+          && location.requestedRanges.every((range: { start: number; end: number }) => range.start >= item.lineStart && range.end <= item.lineEnd));
+        if (match?.status === "matched") {
+          location.originalLink = source;
+          location.link = buildPdfPageLink(view.pdfPath, match.pageStart!, { sourceId: version.sourceId!, versionId: version.versionId!,
+            canonicalRevision: version.canonicalRevision!, renderId: view.renderId });
+          location.pageStart = match.pageStart;
+          location.pageEnd = match.pageEnd;
+          location.pageBasis = view.pageBasis;
+          location.mappingBasis = match.basis;
+        } else location.pageMappingStatus = "unresolved";
+      }
+    }
+  }
   if (unmapped.size) {
     const location = { requestedRanges: rangesFromLines(unmapped), sourceLocation: null, link: source };
     locations.push(detail === "links" ? location : { ...location, parsedTextLineStart: null, parsedTextLineEnd: null });
   }
   const result = {
     source, requestedVersion: request.version, version, versionStatus, detail, requestedRanges: ranges,
+    ...(pagination ? { pagination } : {}),
     ...(unavailable.size ? { unavailableRanges: rangesFromLines(unavailable) } : {}), locations,
     ...(versionStatus === "changed" ? {
       currentLineTexts: [...wanted].sort((a, b) => a - b).map(line => ({ line, text: lines[line - 1] })),

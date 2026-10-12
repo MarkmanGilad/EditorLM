@@ -162,6 +162,10 @@ export async function checkReferences(root: string, documents: string[]) {
           if (resolved.status === "version_changed") { add(link.offset, link.target, "stale", resolved.reason); continue; }
           const { relativePath: source, page } = resolved.target;
           if (resolved.status === "path_only") { add(link.offset, link.target, "unverifiable", "Path-only evidence link: source identity and replacement cannot be verified. No document was opened."); continue; }
+          if (resolved.pageBasis === "retained_writer_render") {
+            add(link.offset, link.target, "valid", "Retained Word view identity, publication, PDF hash and physical page bounds checked. Printed page labels, visual fidelity and claim support were not checked.");
+            continue;
+          }
           const record = registry.sources[source]!;
           const current = record.versions[record.currentVersion];
           const actual = await inspect(source, link.offset, link.target, { sourceId: record.sourceId, versionId: record.currentVersion, canonicalRevision: current.canonicalRevision, sourceSha256: current.sourceSha256, canonicalTextSha256: current.canonicalTextSha256 });
@@ -179,7 +183,10 @@ export async function checkReferences(root: string, documents: string[]) {
           if (relative.includes("\\") || path.posix.isAbsolute(relative)) throw new Error("Invalid local link path.");
           const target = relative ? path.posix.normalize(path.posix.join(path.posix.dirname(document), relative)) : document;
           const file = await safeProjectFile(root, target);
-          if (encodedAnchor === undefined) add(link.offset, link.target, "valid", "Local target exists; this is not evidence verification.");
+          if (encodedAnchor === undefined && /\.docx$/i.test(target) && canonicalEvidenceSourcePath(target) === target) {
+            add(link.offset, link.target, "not_checked", "Word source exists, but this link has no exact page target. Obtain current source-line metadata for a mapped page link.");
+          }
+          else if (encodedAnchor === undefined) add(link.offset, link.target, "valid", "Local target exists; this is not evidence verification.");
           else if (/\.html?$/i.test(target)) {
             const anchor = decodeURIComponent(encodedAnchor).normalize("NFC");
             const html = (await fs.readFile(file, "utf8")).replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");

@@ -11,13 +11,14 @@ export interface PdfEvidenceIdentity {
   sourceId: string;
   versionId: string;
   canonicalRevision?: number;
+  renderId?: string;
 }
 
 /** Decode once, reject ambiguous parameters, and keep path hints separate from identity. */
 export function parsePdfEvidenceQuery(workspaceRoot: string, query: string) {
   for (const pair of query.replace(/^\?/, "").split("&")) decodeURIComponent(pair.replace(/\+/g, " "));
   const parameters = new URLSearchParams(query);
-  const allowed = ["path", "page", "sourceId", "versionId", "canonicalRevision"];
+  const allowed = ["path", "page", "sourceId", "versionId", "canonicalRevision", "renderId"];
   if ([...parameters.keys()].some(key => !allowed.includes(key) || parameters.getAll(key).length !== 1)) {
     throw new Error("Invalid or duplicate PDF parameters.");
   }
@@ -26,7 +27,7 @@ export function parsePdfEvidenceQuery(workspaceRoot: string, query: string) {
   if (!/^[1-9]\d*$/.test(pageText) || !Number.isSafeInteger(page)) throw new Error("The PDF page number must be a positive integer.");
   if (parameters.get("path")?.includes("\\")) throw new Error("Use a project-relative PDF path with forward slashes.");
   const hint = parameters.has("path") ? resolvePdfPageTarget(workspaceRoot, new URLSearchParams({ path: parameters.get("path")!, page: pageText }).toString()) : undefined;
-  if (!parameters.has("sourceId") && !parameters.has("versionId") && !parameters.has("canonicalRevision")) {
+  if (!parameters.has("sourceId") && !parameters.has("versionId") && !parameters.has("canonicalRevision") && !parameters.has("renderId")) {
     if (!hint) throw new Error("The PDF path or source identity is required.");
     return { page, hint, identity: undefined };
   }
@@ -36,7 +37,9 @@ export function parsePdfEvidenceQuery(workspaceRoot: string, query: string) {
   const revisionText = parameters.get("canonicalRevision");
   const canonicalRevision = revisionText === null ? undefined : Number(revisionText);
   if (revisionText !== null && (!/^(0|[1-9]\d*)$/.test(revisionText) || !Number.isSafeInteger(canonicalRevision))) throw new Error("Invalid canonical revision.");
-  return { page, hint, identity: { sourceId, versionId, ...(canonicalRevision !== undefined ? { canonicalRevision } : {}) } as PdfEvidenceIdentity };
+  const renderId = parameters.get("renderId");
+  if (renderId !== null && !/^[a-f0-9]{64}$/.test(renderId)) throw new Error("Invalid retained page view identity.");
+  return { page, hint, identity: { sourceId, versionId, ...(renderId ? { renderId } : {}), ...(canonicalRevision !== undefined ? { canonicalRevision } : {}) } as PdfEvidenceIdentity };
 }
 
 export function resolvePdfPageTarget(workspaceRoot: string, query: string): PdfPageTarget {
@@ -85,6 +88,7 @@ export function buildPdfPageLink(relativePath: string, page: number, identity?: 
   if (identity) {
     parameters.set("sourceId", identity.sourceId);
     parameters.set("versionId", identity.versionId);
+    if (identity.renderId) parameters.set("renderId", identity.renderId);
     if (identity.canonicalRevision !== undefined) parameters.set("canonicalRevision", String(identity.canonicalRevision));
   }
   parsePdfEvidenceQuery(path.resolve("."), parameters.toString());
