@@ -92,7 +92,7 @@ class BillingProvisioner:
             owner_id = identifier(record['coderOwnerId']); workspace_id = identifier(record['workspaceId'])
         owner = self.c.coder.call('GET', '/users/' + owner_id)
         require(isinstance(owner, dict) and owner.get('id') == owner_id and owner.get('email', '').casefold() == email
-                and owner.get('status') == 'active' and owner.get('login_type') == 'oidc'
+                and owner.get('status') in {'active', 'dormant'} and owner.get('login_type') == 'oidc'
                 and isinstance(owner.get('roles'), list)
                 and all(isinstance(role, dict) and role.get('name') not in {'owner', 'user-admin', 'template-admin'} for role in owner['roles']))
         workspace = self.c.coder.call('GET', '/workspaces/' + workspace_id)
@@ -103,6 +103,17 @@ class BillingProvisioner:
         require(isinstance(build, dict) and build.get('workspace_id') == workspace_id and build.get('status') == 'running'
                 and (build.get('job') or {}).get('status') == 'succeeded')
         build_id = identifier(build.get('id'))
+        if owner['status'] == 'dormant':
+            # Authenticated retries must reactivate the same OIDC member just
+            # as initial provisioning does. Suspended users never reach this
+            # branch. Use the existing scoped client, not the startup helper.
+            require(self.c.verify.identity(owner_token) == (user, email))
+            self.c.coder.call('PUT', '/users/' + owner_id + '/status/activate')
+            activated = self.c.coder.call('GET', '/users/' + owner_id)
+            require(isinstance(activated, dict) and activated.get('status') == 'active'
+                    and all(activated.get(key) == owner.get(key)
+                            for key in ('id', 'email', 'login_type', 'roles')))
+            owner = activated
         state = self.c.coder.call('GET', '/workspacebuilds/' + build_id + '/state')
         require(isinstance(state, dict) and isinstance(state.get('resources'), list))
         agents = [instance.get('attributes') for resource in state['resources']

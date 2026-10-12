@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+**2026-10-13 — Dormant-user startup correction and latest main:** the separation record and both verification chapters now document the exact live dormant-member finding, narrowly authenticated resume correction, active NEW controller `f24e304b...`, passing focused regressions, and merge of main `4a0d64cf`. End-to-end editor acceptance and a newer signed client build remain pending; old services are unchanged.
+
 **2026-10-13 — Corrected installer controller activated:** the separation record and both verification chapters record activation of `24089c74...`, passing focused/native tests, preserved configuration/bootstrap/rollback and outstanding ordinary browser acceptance. Fresh source CI remains pending.
 
 **2026-10-13 — Authenticated installer delivery staged:** the separation record and both verification chapters describe bounded private temporary delivery of the existing installer, native transport and packaged dependency checks, unchanged bootstrap/application identities, and pending activation of candidate `24089c74...`.

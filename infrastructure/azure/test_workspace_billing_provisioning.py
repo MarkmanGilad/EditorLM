@@ -252,6 +252,73 @@ class ProvisioningTests(unittest.TestCase):
         self.assertEqual(len(self.accounts.reserve_calls),2)
         self.assertEqual(len(self.calls),1)
 
+    def test_authenticated_resume_reactivates_only_same_dormant_member(self):
+        self.launch()
+        self.owner['status']='dormant'
+        original=self.store.coder.call.side_effect
+        writes=[]
+        def activate(method,path,body=None):
+            if method=='PUT':
+                self.assertEqual(path,'/users/'+CONTROLLER+'/status/activate')
+                self.assertIsNone(body)
+                self.owner['status']='active';writes.append(path)
+                return deepcopy(self.owner)
+            return original(method,path,body)
+        self.store.coder.call.side_effect=activate
+        result=self.provisioner.credentials(USER,EMAIL,OWNER)
+        self.assertEqual(result.agent_token,AGENT)
+        self.assertEqual(len(writes),1)
+        self.assertEqual(len(self.coder_writes),1)
+        self.assertEqual(len(self.calls),1)
+
+    def test_resume_rejects_suspended_foreign_or_privileged_member_before_activation(self):
+        self.launch()
+        original=deepcopy(self.owner)
+        cases=[('status','suspended'),('email','other@example.com'),('login_type','password'),
+               ('roles',[{'name':'owner'}]),('id',USER)]
+        for key,value in cases:
+            self.owner=deepcopy(original);self.owner['status']='dormant';self.owner[key]=value
+            self.store.coder.call.reset_mock()
+            with self.subTest(key=key),self.assertRaises(BillingStateError):
+                self.provisioner.credentials(USER,EMAIL,OWNER)
+            self.assertFalse(any(c.args[0]!='GET' or c.args[1].endswith('/state')
+                                 for c in self.store.coder.call.call_args_list))
+
+    def test_resume_rechecks_identity_and_activation_before_reading_secret(self):
+        self.launch();self.owner['status']='dormant'
+        original=self.store.coder.call.side_effect
+        def unchanged(method,path,body=None):
+            if method=='PUT':return deepcopy(self.owner)
+            return original(method,path,body)
+        self.store.coder.call.side_effect=unchanged
+        self.store.coder.call.reset_mock()
+        with self.assertRaises(BillingStateError):self.provisioner.credentials(USER,EMAIL,OWNER)
+        self.assertFalse(any(c.args[1].endswith('/state') for c in self.store.coder.call.call_args_list))
+        self.store.coder.call.reset_mock()
+        self.store.verify.identity.side_effect=[(USER,EMAIL),(CONTROLLER,EMAIL)]
+        with self.assertRaises(BillingStateError):self.provisioner.credentials(USER,EMAIL,OWNER)
+        self.assertFalse(any(c.args[0]!='GET' for c in self.store.coder.call.call_args_list))
+
+    def test_dormant_resume_rejects_foreign_build_before_any_write(self):
+        self.launch();self.owner['status']='dormant'
+        self.workspace['latest_build']['workspace_id']=USER
+        self.store.coder.call.reset_mock()
+        with self.assertRaises(BillingStateError):self.provisioner.credentials(USER,EMAIL,OWNER)
+        self.assertFalse(any(c.args[0]!='GET' or c.args[1].endswith('/state')
+                             for c in self.store.coder.call.call_args_list))
+
+    def test_changed_member_after_activation_cannot_reveal_agent_secret(self):
+        self.launch();self.owner['status']='dormant'
+        original=self.store.coder.call.side_effect
+        def changed(method,path,body=None):
+            if method=='PUT':
+                self.owner.update(status='active',roles=[{'name':'owner'}])
+                return deepcopy(self.owner)
+            return original(method,path,body)
+        self.store.coder.call.side_effect=changed;self.store.coder.call.reset_mock()
+        with self.assertRaises(BillingStateError):self.provisioner.credentials(USER,EMAIL,OWNER)
+        self.assertFalse(any(c.args[1].endswith('/state') for c in self.store.coder.call.call_args_list))
+
     def test_foreign_build_cannot_expose_agent_credentials_or_start_machine(self):
         self.workspace['latest_build']['workspace_id']=USER
         self.metadata=[deepcopy(self.workspace)]
