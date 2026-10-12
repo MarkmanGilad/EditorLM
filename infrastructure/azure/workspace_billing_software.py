@@ -87,10 +87,10 @@ def installation_script(expected, configuration, delivery, *, prepared=False, ac
                   'workspace_disk_usage.py','workspace_filesystem_growth.py','workspace_trial_history.py',
                   'workspace_trial_history_guest.py','workspace_trial_history_service.py','workspace_trial_history_lifecycle.py',
                   'workspace_rebuild.py','workspace_target.py']
-    hashes = {name: hashlib.sha256((folder / name).read_text(encoding='utf-8').encode()).hexdigest() for name in names}
-    hashes['profile.py'] = hashlib.sha256((folder / 'workspace-profile.py').read_text(encoding='utf-8').encode()).hexdigest()
+    from workspace_installer_delivery import bundle, GUEST
+    installer, hashes = bundle(folder, names + ['profile.py'])
     payload = {'configuration': {key: configuration[key] for key in ('trustAnchor', 'base')},
-               'delivery': delivery, 'expected': expected, 'hashes': hashes}
+               'delivery': delivery, 'expected': expected, 'hashes': hashes, 'installer': installer}
     if retention: payload['observationSeconds'] = observation_seconds
     if prepared: payload['prepared'] = True
     if action == 'preflight': payload.update(previous=previous, previousBootId=previous_boot)
@@ -102,24 +102,13 @@ umask 077
 /usr/bin/python3 -I -B - <<'EDITORLM_SIGNED_INSTALL'
 import base64,hashlib,json,os,pathlib,sys
 try:
- assert os.geteuid()==0
  payload=json.loads(base64.b64decode('__PAYLOAD__'))
- root=pathlib.Path('/opt/editorlm/provision')
- for name,digest in payload['hashes'].items():
-  p=root/name
-  for part in [p,*p.parents]:
-   assert not part.is_symlink()
-   s=part.stat();assert s.st_uid==0 and s.st_mode & 0o022==0
-  assert p.is_file() and p.stat().st_nlink==1 and hashlib.sha256(p.read_bytes()).hexdigest()==digest
- sys.path.insert(0,str(root))
- from __MODULE__ import __ENTRY__
- result=__ENTRY__(payload)
- __RECEIPT__
+__INSTALLER__
 except Exception:
  print('EDITORLM_RELEASE_INSTALL_FAILED')
  sys.exit(1)
 EDITORLM_SIGNED_INSTALL
-'''.replace('__PAYLOAD__', encoded).replace('__MODULE__','workspace_billing_cleanup' if retention else 'workspace_billing_install').replace('__ENTRY__', action + '_guest').replace('__RECEIPT__',
+'''.replace('__PAYLOAD__', encoded).replace('__INSTALLER__', '\n'.join(' '+line for line in GUEST.strip().splitlines())).replace('__EXECUTE__', "from __MODULE__ import __ENTRY__\n  result=__ENTRY__(payload)\n  __RECEIPT__").replace('__MODULE__','workspace_billing_cleanup' if retention else 'workspace_billing_install').replace('__ENTRY__', action + '_guest').replace('__RECEIPT__',
         "print('EDITORLM_RELEASE_INSTALLED='+payload['expected']['nonce'])" if action == 'install' else
         "print('EDITORLM_RELEASE_" + action.upper() + "='+json.dumps(result,sort_keys=True))")
 

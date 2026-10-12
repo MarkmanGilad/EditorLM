@@ -43,6 +43,8 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn('controller.json', names); self.assertNotIn('credentials.json', names)
         self.assertNotIn('install-workspace-control.py', names)
         self.assertIn('workspace_closure_inspect.py',names)
+        self.assertIn('workspace_installer_delivery.py',names)
+        self.assertIn('workspace_billing_cleanup.py',names)
         self.assertIn('workspace_billing_archive_runner.py',names)
         self.assertIn('workspace_resource_steps.py',names)
         self.assertIn('workspace_coder_inventory.py',names)

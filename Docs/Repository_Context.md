@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+**2026-10-13 — Authenticated installer delivery staged:** the separation record and both verification chapters describe bounded private temporary delivery of the existing installer, native transport and packaged dependency checks, unchanged bootstrap/application identities, and pending activation of candidate `24089c74...`.
+
 **2026-10-13 — Health probe correction verified:** the separation record and both verification chapters document the three native startup-probe defects, source fix, passing local/native tests, successful preceding integration CI, and the still-pending protected helper rollout. No installed helper, published release or old environment changed during diagnostic verification.
 
 **2026-10-13 — NEW startup activation and onboarding readback:** the separation record and both verification chapters now record the activated restricted helper, newly created credit workspace, signed-install rollback awaiting diagnosis, and exact normalized source match of the deployed onboarding files. This is not complete live acceptance; old services remain unchanged.

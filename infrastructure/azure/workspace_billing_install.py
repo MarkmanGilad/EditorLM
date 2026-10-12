@@ -18,7 +18,7 @@ from cloud_release_contract import PROFILES, require, verify_release
 from cloud_release_download import cached_release, download_release
 from cloud_release_generation import install_generation, recover_generation
 from cloud_release_installer import archive_files, fingerprints, idle, locked, plain, software_space
-from cloud_release_inspection import inspect_identity, inspect_installation, stopped_services
+from cloud_release_inspection import inspect_identity, inspect_installation, stopped_services, editor_health_status
 
 PERMIT = '/run/editorlm-admission/permit'
 CONDITION = '[Unit]\nConditionPathExists=' + PERMIT + '\n'
@@ -242,9 +242,7 @@ def isolated_health(_manifest):
                     # A fresh private probe has no browser and normally reports expired.
                     # https://github.com/coder/code-server/blob/main/docs/FAQ.md#what-is-the-healthz-endpoint
                     value = json.loads(body) if len(body) <= 65536 else None
-                    healthy = (response.status == 200 and isinstance(value, dict)
-                        and value.get('status') in {'alive', 'expired'}
-                        and type(value.get('lastHeartbeat')) is int and value['lastHeartbeat'] >= 0)
+                    healthy = response.status == 200 and editor_health_status(value)
                     if healthy: break
                 except (OSError, ValueError, http.client.HTTPException):
                     pass
@@ -274,5 +272,5 @@ def install_guest(payload):
         root='/opt/editorlm', home='/srv/editorlm/user', state='/srv/editorlm/.editorlm-system/releases',
         runtime='/root/.editorlm-billing-release', activity=closed_admission, prepared=prepared,
         identity=inspect_identity, health=isolated_health,
-        initialize=lambda: subprocess.run(['/usr/bin/python3', '/opt/editorlm/provision/profile.py'],
+        initialize=lambda: subprocess.run(['/usr/bin/python3', str(Path(__file__).with_name('profile.py'))],
                                          check=True, capture_output=True, timeout=60))

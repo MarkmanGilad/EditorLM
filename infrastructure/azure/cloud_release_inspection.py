@@ -29,6 +29,12 @@ def inventory_fingerprint(files, *, posix=True):
             'sha256': hashlib.sha256(raw).hexdigest()}
 
 
+def editor_health_status(value):
+    """code-server liveness; expired means no recent browser heartbeat."""
+    return (isinstance(value, dict) and value.get('status') in {'alive', 'expired'}
+            and type(value.get('lastHeartbeat')) is int and value['lastHeartbeat'] >= 0)
+
+
 def check(condition):
     if not condition:
         raise ValueError('installed_release_unverified')
@@ -186,8 +192,9 @@ def inspect_guest(expected, *, require_running=True):
         connection.request('GET', '/healthz')
         response = connection.getresponse()
         check(response.status == 200)
-        health = json.loads(response.read(65537))
-        check(isinstance(health, dict) and health.get('status') == 'alive')
+        raw = response.read(65537)
+        check(len(raw) <= 65536)
+        check(editor_health_status(json.loads(raw)))
     finally:
         connection.close()
     return dict(result, nonce=expected['nonce'], generation=expected['generation'], vmId=expected['vmId'],

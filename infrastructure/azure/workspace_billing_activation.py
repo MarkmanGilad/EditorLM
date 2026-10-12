@@ -52,11 +52,12 @@ def activation_script(expected, grant, *, continuity=None, abort_recovery=None):
              'workspace_billing_funding.py', 'workspace_billing_storage.py', 'workspace_disk_usage.py', 'workspace_filesystem_growth.py',
              'workspace_trial_history.py', 'workspace_trial_history_guest.py', 'workspace_trial_history_service.py',
              'workspace_trial_history_lifecycle.py', 'workspace_rebuild.py', 'workspace_target.py']
-    hashes = {name: hashlib.sha256((folder / name).read_text(encoding='utf-8').encode()).hexdigest() for name in names}
+    from workspace_installer_delivery import bundle, GUEST
+    installer, hashes = bundle(folder, names)
     if continuity is not None:
         from workspace_trial_history import checked_receipt
         checked_receipt(continuity,expected['diskBinding'])
-    payload = {'expected': expected, 'grant': grant, 'hashes': hashes, 'historyContinuity':continuity}
+    payload = {'expected': expected, 'grant': grant, 'hashes': hashes, 'historyContinuity':continuity, 'installer':installer}
     if abort_recovery is not None:payload['recoveryProof']=abort_recovery
     encoded = base64.b64encode(json.dumps(payload, separators=(',', ':')).encode()).decode()
     return '''set -eu
@@ -64,24 +65,13 @@ umask 077
 /usr/bin/python3 -I -B - <<'EDITORLM_ACTIVATION'
 import base64,hashlib,json,os,pathlib,sys
 try:
- assert os.geteuid()==0
  payload=json.loads(base64.b64decode('__PAYLOAD__'))
- root=pathlib.Path('/opt/editorlm/provision')
- for name,digest in payload['hashes'].items():
-  p=root/name
-  for part in [p,*p.parents]:
-   assert not part.is_symlink()
-   s=part.stat();assert s.st_uid==0 and s.st_mode & 0o022==0
-  assert p.is_file() and p.stat().st_nlink==1 and hashlib.sha256(p.read_bytes()).hexdigest()==digest
- sys.path.insert(0,str(root))
- from workspace_billing_activation_guest import __ENTRY__
- result=__ENTRY__(payload)
- print('__PREFIX__'+json.dumps(result,sort_keys=True))
+__INSTALLER__
 except Exception:
  print('EDITORLM_WORKSPACE_ACTIVATION_PENDING')
  sys.exit(1)
 EDITORLM_ACTIVATION
-'''.replace('__PAYLOAD__', encoded).replace('__ENTRY__','activate_guest' if abort_recovery is None else 'abort_guest').replace(
+'''.replace('__PAYLOAD__', encoded).replace('__INSTALLER__', '\n'.join(' '+line for line in GUEST.strip().splitlines())).replace('__EXECUTE__', "from workspace_billing_activation_guest import __ENTRY__\n  result=__ENTRY__(payload)\n  print('__PREFIX__'+json.dumps(result,sort_keys=True))").replace('__ENTRY__','activate_guest' if abort_recovery is None else 'abort_guest').replace(
     '__PREFIX__','EDITORLM_WORKSPACE_ACTIVATED=' if abort_recovery is None else 'EDITORLM_RELEASE_ABORT=')
 
 

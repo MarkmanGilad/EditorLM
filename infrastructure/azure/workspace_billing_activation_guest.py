@@ -10,7 +10,7 @@ from uuid import UUID
 
 from cloud_release_contract import require
 from cloud_release_installer import assert_cleanup_settled, locked, plain, save_json
-from cloud_release_inspection import inspect_guest, inspect_identity, inspect_installation
+from cloud_release_inspection import inspect_guest, inspect_identity, inspect_installation, editor_health_status
 from workspace_billing_install import closed_admission, PERMIT
 from workspace_billing_funding import ACTIVATION_ROOT, activation_funding, digest as funding_digest, publish_activation_funding
 from workspace_trial_history import checked_receipt
@@ -61,7 +61,7 @@ def editor_health():
     try:
         connection.request('GET', '/healthz')
         response = connection.getresponse(); raw = response.read(65537)
-        return response.status == 200 and len(raw) <= 65536 and json.loads(raw).get('status') == 'alive'
+        return response.status == 200 and len(raw) <= 65536 and editor_health_status(json.loads(raw))
     except (OSError, ValueError, AttributeError, http.client.HTTPException):
         return False
     finally:
