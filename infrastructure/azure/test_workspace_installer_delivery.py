@@ -14,6 +14,13 @@ from workspace_installer_delivery import bundle, GUEST
 
 
 class BundleTests(unittest.TestCase):
+    def test_diagnostics_never_emit_exception_messages_or_unknown_codes(self):
+        from workspace_installer_delivery import diagnostic
+        sources={'entry.py':"require(False, 'known_failure')"}
+        result=diagnostic(ValueError('private-token-DO-NOT-PRINT'),sources)
+        self.assertIsNone(result['code']);self.assertNotIn('private-token',json.dumps(result))
+        self.assertEqual(diagnostic(ValueError('known_failure'),sources)['code'],'known_failure')
+
     def test_dependencies_and_profile_are_normalized_and_bound(self):
         with tempfile.TemporaryDirectory() as temporary:
             p=Path(temporary)

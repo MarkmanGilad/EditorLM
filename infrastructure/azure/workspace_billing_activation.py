@@ -52,7 +52,7 @@ def activation_script(expected, grant, *, continuity=None, abort_recovery=None):
              'workspace_billing_funding.py', 'workspace_billing_storage.py', 'workspace_disk_usage.py', 'workspace_filesystem_growth.py',
              'workspace_trial_history.py', 'workspace_trial_history_guest.py', 'workspace_trial_history_service.py',
              'workspace_trial_history_lifecycle.py', 'workspace_rebuild.py', 'workspace_target.py']
-    from workspace_installer_delivery import bundle, GUEST
+    from workspace_installer_delivery import bundle, GUEST, failure_report
     installer, hashes = bundle(folder, names)
     if continuity is not None:
         from workspace_trial_history import checked_receipt
@@ -67,11 +67,12 @@ import base64,hashlib,json,os,pathlib,sys
 try:
  payload=json.loads(base64.b64decode('__PAYLOAD__'))
 __INSTALLER__
-except Exception:
+except Exception as error:
  print('EDITORLM_WORKSPACE_ACTIVATION_PENDING')
+__DIAGNOSTIC__
  sys.exit(1)
 EDITORLM_ACTIVATION
-'''.replace('__PAYLOAD__', encoded).replace('__INSTALLER__', '\n'.join(' '+line for line in GUEST.strip().splitlines())).replace('__EXECUTE__', "from workspace_billing_activation_guest import __ENTRY__\n  result=__ENTRY__(payload)\n  print('__PREFIX__'+json.dumps(result,sort_keys=True))").replace('__ENTRY__','activate_guest' if abort_recovery is None else 'abort_guest').replace(
+'''.replace('__PAYLOAD__', encoded).replace('__DIAGNOSTIC__', '\n'.join(' '+line for line in failure_report().splitlines())).replace('__INSTALLER__', '\n'.join(' '+line for line in GUEST.strip().splitlines())).replace('__EXECUTE__', "from workspace_billing_activation_guest import __ENTRY__\n  result=__ENTRY__(payload)\n  print('__PREFIX__'+json.dumps(result,sort_keys=True))").replace('__ENTRY__','activate_guest' if abort_recovery is None else 'abort_guest').replace(
     '__PREFIX__','EDITORLM_WORKSPACE_ACTIVATED=' if abort_recovery is None else 'EDITORLM_RELEASE_ABORT=')
 
 

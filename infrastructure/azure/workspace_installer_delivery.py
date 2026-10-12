@@ -77,3 +77,32 @@ with tempfile.TemporaryDirectory(prefix='editorlm-installer-',dir='/run') as tem
  sys.path.insert(0,str(root))
  __EXECUTE__
 """
+
+
+def diagnostic(error, sources):
+    """Only literal source-defined codes and known source basenames may leave."""
+    import ast
+    from pathlib import Path
+    import re
+    import traceback
+    codes=set()
+    for source in sources.values():
+        try:tree=ast.parse(source)
+        except (SyntaxError,ValueError,TypeError):continue
+        for node in ast.walk(tree):
+            if (isinstance(node,ast.Call) and isinstance(node.func,ast.Name)
+                    and node.func.id=='require' and len(node.args)>1
+                    and isinstance(node.args[1],ast.Constant)):
+                value=node.args[1].value
+                if isinstance(value,str) and re.fullmatch('[a-z][a-z0-9_]{2,100}',value):codes.add(value)
+    types={'ReleaseError','ValueError','AssertionError','Fault','BillingStateError','OSError',
+           'FileNotFoundError','PermissionError','ModuleNotFoundError','TimeoutExpired','CalledProcessError'}
+    frames=[{'file':Path(frame.filename).name,'line':frame.lineno}
+            for frame in traceback.extract_tb(error.__traceback__) if Path(frame.filename).name in sources]
+    return {'type':type(error).__name__ if type(error).__name__ in types else 'Error',
+            'code':str(error) if str(error) in codes else None,'frames':frames[-8:]}
+
+
+def failure_report():
+    import inspect
+    return inspect.getsource(diagnostic)+"\nprint('EDITORLM_INSTALLER_DIAGNOSTIC='+json.dumps(diagnostic(error,locals().get('sources',{})),sort_keys=True))"

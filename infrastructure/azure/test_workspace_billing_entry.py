@@ -16,6 +16,20 @@ from workspace_billing_lifecycle import BillingLifecycle
 from workspace_control import Control, Fault
 
 
+class EntryDiagnosticTests(unittest.TestCase):
+    def test_worker_failure_redacts_tokens_and_still_releases_unused_slot(self):
+        import contextlib,io
+        entry=object.__new__(BillingEntry)
+        entry.advance=Mock(side_effect=ValueError('private-bearer-token'))
+        entry.release_unused=Mock()
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(entry.run('user','email','private-bearer-token'),{'action':'wait'})
+        entry.release_unused.assert_called_once_with('user','email')
+        self.assertIn('EDITORLM_ENTRY_DIAGNOSTIC=',output.getvalue())
+        self.assertNotIn('private-bearer-token',output.getvalue())
+
+
 class EntryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls): activation.ActivationTests.setUpClass()

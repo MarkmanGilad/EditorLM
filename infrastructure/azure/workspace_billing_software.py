@@ -87,7 +87,7 @@ def installation_script(expected, configuration, delivery, *, prepared=False, ac
                   'workspace_disk_usage.py','workspace_filesystem_growth.py','workspace_trial_history.py',
                   'workspace_trial_history_guest.py','workspace_trial_history_service.py','workspace_trial_history_lifecycle.py',
                   'workspace_rebuild.py','workspace_target.py']
-    from workspace_installer_delivery import bundle, GUEST
+    from workspace_installer_delivery import bundle, GUEST, failure_report
     installer, hashes = bundle(folder, names + ['profile.py'])
     payload = {'configuration': {key: configuration[key] for key in ('trustAnchor', 'base')},
                'delivery': delivery, 'expected': expected, 'hashes': hashes, 'installer': installer}
@@ -104,11 +104,12 @@ import base64,hashlib,json,os,pathlib,sys
 try:
  payload=json.loads(base64.b64decode('__PAYLOAD__'))
 __INSTALLER__
-except Exception:
+except Exception as error:
  print('EDITORLM_RELEASE_INSTALL_FAILED')
+__DIAGNOSTIC__
  sys.exit(1)
 EDITORLM_SIGNED_INSTALL
-'''.replace('__PAYLOAD__', encoded).replace('__INSTALLER__', '\n'.join(' '+line for line in GUEST.strip().splitlines())).replace('__EXECUTE__', "from __MODULE__ import __ENTRY__\n  result=__ENTRY__(payload)\n  __RECEIPT__").replace('__MODULE__','workspace_billing_cleanup' if retention else 'workspace_billing_install').replace('__ENTRY__', action + '_guest').replace('__RECEIPT__',
+'''.replace('__PAYLOAD__', encoded).replace('__DIAGNOSTIC__', '\n'.join(' '+line for line in failure_report().splitlines())).replace('__INSTALLER__', '\n'.join(' '+line for line in GUEST.strip().splitlines())).replace('__EXECUTE__', "from __MODULE__ import __ENTRY__\n  result=__ENTRY__(payload)\n  __RECEIPT__").replace('__MODULE__','workspace_billing_cleanup' if retention else 'workspace_billing_install').replace('__ENTRY__', action + '_guest').replace('__RECEIPT__',
         "print('EDITORLM_RELEASE_INSTALLED='+payload['expected']['nonce'])" if action == 'install' else
         "print('EDITORLM_RELEASE_" + action.upper() + "='+json.dumps(result,sort_keys=True))")
 
