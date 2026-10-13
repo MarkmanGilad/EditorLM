@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+2026-10-13: The dedicated Azure record and both chapter 11 editions now include a fresh, read-only native Sandbox readiness audit: Paddle credentials work, but approved sales documents, purchase configuration, offers and monitor activation remain absent. The NEW UI has only the Gmail administrator; office signup/two-user acceptance remain open. No runtime or old environment was changed.
+
 2026-10-13: Added `workspace_software_cleanup_wake.py` to recover interrupted cleanup through authenticated owner entry, ordinary billing/start reconciliation and atomic restoration of its operation fence. The dedicated Azure record and both chapter 11 editions document local and native checks, staged package b4f1dcff, unchanged active controller and remaining live acceptance gates.
 
 2026-10-13: Added `workspace_software_cleanup_control.py` for explicitly enabled, fenced cleanup before ordinary editor entry and exact-operation recovery. The dedicated Azure record and both chapter 11 editions document local verification, package 6ab1ebf8, disabled runtime, and the still-open owner-entry recovery case after unexpected deallocation.
