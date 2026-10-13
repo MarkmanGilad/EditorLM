@@ -179,9 +179,13 @@ class SignedReleaseTests(unittest.TestCase):
 
     def test_install_preserves_user_state_and_repeated_install_is_verified(self):
         self.assertTrue(self.install()['protectedStateUnchanged'])
+        registry=self.user_registry.read_bytes()
         self.assertTrue(self.old_python.is_symlink());self.assertFalse(self.install()['changed'])
+        self.assertEqual(self.user_registry.read_bytes(),registry)
         for name,value in self.personal.items():self.assertEqual(Path(name).read_bytes(),value)
-        rows=json.loads(self.user_registry.read_bytes());self.assertEqual(rows[1]['metadata'],{'model':'user-choice'});self.assertEqual(rows[0]['metadata'],{'userChoice':'keep'})
+        rows=json.loads(registry)
+        self.assertEqual(rows[1]['metadata'],{'model':'user-choice'})
+        self.assertEqual(rows[0]['metadata'],{'userChoice':'keep','pinned':True})
 
     def test_failed_health_rolls_back_software_not_user_data_and_keeps_sequence(self):
         with self.assertRaisesRegex(contract.ReleaseError,'health_unknown_or_failed'):self.install(health=lambda _:False)

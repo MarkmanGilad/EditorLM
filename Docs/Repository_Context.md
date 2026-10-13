@@ -1,6 +1,6 @@
 # EditorLM Repository Context
 
-2026-10-13: Added controller-side software retention observation and private external receipt readback, opt-in and test-allowlisted. The dedicated Azure record and both chapter 11 editions distinguish tested local implementation from unactivated runtime and still-open destructive cleanup/cycle evidence/archive acceptance.
+2026-10-13: Added controller-side software retention observation and private external receipt readback, opt-in and test-allowlisted. The dedicated Azure record and both chapter 11 editions distinguish tested local implementation from unactivated runtime and still-open destructive cleanup/cycle evidence/archive acceptance. The same records document CI 38325837375’s stale managed-pin assertion, its correction and 44 passing signed-release module tests.
 
 2026-10-13: Signed installation now journals managed extension pins, preserving exact rollback and retention metadata; activation only validates. The dedicated Azure record and both chapter 11 editions document the reproduced gap, native 64-test pass, a successful 130-test local run with one native-covered POSIX skip, staged controller 581b6738 and still-open activation/cleanup integration gates. No old deployment changed.
 
