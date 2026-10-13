@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+2026-10-13: The dedicated Azure record and both chapter 11 editions record the first private external test-cycle packet: 16 evidence files plus a manifest, independently hash/ACL verified outside the disposable VM. This preserves completed and failed observations, not full-cycle acceptance or cleanup authority; live update/archive/provider/copy gates remain open.
+
 2026-10-13: The dedicated Azure record and both chapter 11 editions now include a fresh, read-only native Sandbox readiness audit: Paddle credentials work, but approved sales documents, purchase configuration, offers and monitor activation remain absent. The NEW UI has only the Gmail administrator; office signup/two-user acceptance remain open. No runtime or old environment was changed.
 
 2026-10-13: Added `workspace_software_cleanup_wake.py` to recover interrupted cleanup through authenticated owner entry, ordinary billing/start reconciliation and atomic restoration of its operation fence. The dedicated Azure record and both chapter 11 editions document local and native checks, staged package b4f1dcff, unchanged active controller and remaining live acceptance gates.
