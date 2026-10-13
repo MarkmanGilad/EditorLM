@@ -4,7 +4,8 @@ const adapter = require('../infrastructure/azure/cloud-claude-login.cjs');
 const fixture = process.env.EDITORLM_CLAUDE_LOGIN_FIXTURE;
 function flow(text) {
   const start = text.indexOf('async loginViaQuery('), end = text.indexOf('async logout(){', start);
-  const Controller = vm.runInNewContext('(class {' + text.slice(start, end) + '})', { xF: (promise, signal) => signal.aborted ? Promise.reject(new Error('Aborted')) : promise, vD: (promise, signal) => signal.aborted ? Promise.reject(new Error('Aborted')) : promise, tX: Error, cX: Error, lX: Error, Error, Promise });
+  const wait = (promise, signal) => signal.aborted ? Promise.reject(new Error('Aborted')) : promise;
+  const Controller = vm.runInNewContext('(class {' + text.slice(start, end) + '})', { xF: wait, vD: wait, wL: wait, QY: Error, tX: Error, cX: Error, lX: Error, Error, Promise });
   return new Controller();
 }
 test('unknown Claude bundles fail closed', () => assert.throws(() => adapter.patch('await xF(this.openURL(W),Q)'), /Unknown pinned/));

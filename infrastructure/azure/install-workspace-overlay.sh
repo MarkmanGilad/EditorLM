@@ -33,6 +33,7 @@ PY
 python3 /opt/editorlm/provision/install-cloud-codex-update.py
 /opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-codex-login.cjs /opt/editorlm
 /opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-claude-login.cjs /opt/editorlm
+/opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-agent-update.cjs /opt/editorlm
 chmod 0755 /opt/editorlm/provision
 install -m 0644 /opt/editorlm/provision/editor.service /etc/systemd/system/editorlm-editor.service
 install -m 0644 /opt/editorlm/provision/agent.service /etc/systemd/system/editorlm-agent.service

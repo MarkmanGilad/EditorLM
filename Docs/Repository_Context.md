@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+Cloud agent sign-in repair (2026-10-13): [verification record](Project_Book/11_Current_State_Verification.md) documents the Claude gallery-update regression, the native pre-activation compatibility guard for Claude and Codex, fleet repair, deferred activation for connected sessions and retained bootstrap assets selected through controller configuration. Automatic updates remain enabled for versions with verified adapters; unknown versions preserve the installed working copy.
+
 Development branch organization (2026-10-11): [branch map and backups](Implementation_Plans/Development_Branch_Organization_2026-10-11_HE.md). Four local branches remain. [Local main source alignment](Implementation_Plans/Old_Production_Source_Alignment_2026-10-11_HE.md) reproduces the inspected owner extension while preserving deployed service code/catalog 185; remote main and production are unchanged. The new-environment branch retains its newer behavior. Historical-code regression failures are documented; this is not a release approval.
 
 Current delivery policy: cloud-only on Azure. Windows/macOS development and installer distribution are retired by owner decision; existing desktop documents and artifacts are historical. See [the approved cloud-only decision](Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md). This overrides older desktop packaging/parity instructions; source history and test assets are preserved.
