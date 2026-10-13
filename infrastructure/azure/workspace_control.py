@@ -501,7 +501,7 @@ class Control:
             raise Fault('workspace_download_unavailable', 403)
         # Only compiled, verified product assets; no operator data or project files.
         data = (Path(self.configuration['assets']) / 'workspace-overlay.tar.gz').read_bytes()
-        if len(data) > 600_000 or hashlib.sha256(data).hexdigest() != self.configuration['overlayHash']:
+        if len(data) > 2_000_000 or hashlib.sha256(data).hexdigest() != self.configuration['overlayHash']:
             raise Fault('workspace_overlay_invalid')
         return data
 

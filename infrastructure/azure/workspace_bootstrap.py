@@ -11,7 +11,7 @@ from uuid import UUID
 
 def initial_script(assets: Path, overlay_hash: str, download_nonce: str):
     archive = (assets / 'workspace-overlay.tar.gz').read_bytes()
-    if len(archive) > 600_000 or hashlib.sha256(archive).hexdigest() != overlay_hash:
+    if len(archive) > 2_000_000 or hashlib.sha256(archive).hexdigest() != overlay_hash:
         raise ValueError('workspace_overlay_invalid')
     if not re.fullmatch(r'[A-Za-z0-9_-]{43}', download_nonce):
         raise ValueError('workspace_download_invalid')

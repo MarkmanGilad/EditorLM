@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import requests
 from workspace_control import AUTH, BILLING, SCOPE, Handler, Coder, Control, Fault, Server, Verify, checked_configuration
-from workspace_bootstrap import finish_script
+from workspace_bootstrap import finish_script, initial_script
 
 USER = '77000000-0000-4000-8000-000000000001'
 OTHER = '77000000-0000-4000-8000-000000000002'
@@ -185,6 +185,32 @@ class StateTests(unittest.TestCase):
             with self.assertRaises(Fault):
                 control.issue_download(OTHER)
             control.executor.shutdown()
+
+    def test_converter_sized_overlay_bootstraps_and_downloads_but_limit_and_digest_remain_enforced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            assets = root / 'assets'; assets.mkdir()
+            (assets / 'install-workspace-overlay.sh').write_text('python3 - "$ARCHIVE"\n# Coder is fixed\n')
+            data = b'x' * 1_100_000
+            archive = assets / 'workspace-overlay.tar.gz'; archive.write_bytes(data)
+            digest = hashlib.sha256(data).hexdigest()
+            self.assertIn(digest, initial_script(assets, digest, TOKEN))
+            control = Control({**configuration(), 'assets': str(assets), 'overlayHash': digest},
+                              root / 'state', verifier=Mock(), azure=Mock(), coder=Mock())
+            try:
+                control.save({'userId': USER, 'email': EMAIL, 'status': 'pending'})
+                self.assertEqual(control.asset(control.issue_download(USER)), data)
+                for rejected in [b'tampered', b'x' * 2_000_001]:
+                    archive.write_bytes(rejected)
+                    expected = hashlib.sha256(rejected).hexdigest() if len(rejected) > 2_000_000 else digest
+                    control.configuration['overlayHash'] = expected
+                    with self.assertRaisesRegex(ValueError, 'workspace_overlay_invalid'):
+                        initial_script(assets, expected, TOKEN)
+                    with self.assertRaises(Fault) as error:
+                        control.asset(control.issue_download(USER))
+                    self.assertEqual(error.exception.code, 'workspace_overlay_invalid')
+            finally:
+                control.executor.shutdown()
 
 
 class HttpBoundaryTests(unittest.TestCase):
