@@ -104,9 +104,115 @@ class CleanupControlTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):self.worker.begin(USER)
         op=deepcopy(self.c.read(USER)['operation'])
         self.f.s.vm['properties']['instanceView']['statuses']=[{'code':'PowerState/deallocated'}]
-        with self.assertRaisesRegex(ReleaseError,'cleanup_machine_unavailable'):self.worker.resume(USER)
+        self.assertEqual(self.worker.resume(USER),{'action':'wait'})
         self.assertEqual(self.c.read(USER)['operation'],op)
         self.assertEqual(len(self.requests),1)
+
+    def stop_with_pending_cleanup(self):
+        self.lose=True
+        with self.assertRaises(TimeoutError):self.worker.begin(USER)
+        self.f.s.vm['properties']['instanceView']['statuses']=[{'code':'PowerState/deallocated'}]
+        return deepcopy(self.c.read(USER)['operation'])
+
+    def test_owner_wakes_same_machine_and_recovers_original_cleanup(self):
+        from test_workspace_registration import OWNER
+        op=self.stop_with_pending_cleanup();before=self.c.read(USER)
+        self.assertIsNone(self.worker.resume(USER,owner_token=OWNER))
+        after=self.c.read(USER)
+        self.assertIsNone(after['operation']);self.assertNotIn('billingSoftwareCleanupWake',after)
+        self.assertEqual(after['billingCompute'],before['billingCompute'])
+        self.assertEqual(after['generation'],before['generation'])
+        self.assertEqual(after['billingSoftwareCleanupLast']['operationId'],op['id'])
+        self.assertNotEqual(after['billing']['cycle_id'],before['billing']['cycle_id'])
+        self.assertFalse(after['bootstrapped']);self.assertNotIn('billingAdmission',after)
+        self.assertEqual(self.requests[0]['cleanupRequest'],self.requests[1]['cleanupRequest'])
+
+    def test_unknown_owner_cannot_wake_pending_cleanup(self):
+        self.stop_with_pending_cleanup();before=self.c.read(USER)
+        self.c.verify.identity.return_value=(BOOT,'other@example.com')
+        with self.assertRaisesRegex(ReleaseError,'owner_invalid'):self.worker.resume(USER,owner_token='not-the-owner')
+        self.assertEqual(self.c.read(USER)['operation'],before['operation'])
+        self.assertEqual(self.f.s.vm['properties']['instanceView']['statuses'],[{'code':'PowerState/deallocated'}])
+        self.assertEqual(len(self.requests),1)
+
+    def test_lost_start_reply_is_observed_without_repeating_start(self):
+        from test_workspace_registration import OWNER
+        op=self.stop_with_pending_cleanup();calls=len(self.f.s.calls)
+        self.f.s.lost=True
+        self.assertEqual(self.worker.resume(USER,owner_token=OWNER),{'action':'wait'})
+        current=self.c.read(USER)
+        self.assertEqual(current['operation']['kind'],'billing-power')
+        self.assertEqual(current['operation']['phase'],'submitted')
+        self.assertEqual(current['billingSoftwareCleanupWake']['cleanup'],op)
+        self.f.s.lost=False
+        self.assertIsNone(self.worker.resume(USER))
+        self.assertEqual(len(self.f.s.calls),calls+1)
+        self.assertEqual(self.c.read(USER)['billingSoftwareCleanupLast']['operationId'],op['id'])
+
+    def test_denied_credits_leave_original_cleanup_and_machine_stopped(self):
+        from test_workspace_registration import OWNER
+        op=self.stop_with_pending_cleanup();calls=len(self.f.s.calls)
+        self.f.s.accounts.admission_denied=True
+        self.assertEqual(self.worker.resume(USER,owner_token=OWNER),{'action':'denied'})
+        self.assertEqual(self.c.read(USER)['operation'],op)
+        self.assertNotIn('billingSoftwareCleanupWake',self.c.read(USER))
+        self.assertEqual(len(self.f.s.calls),calls);self.assertEqual(len(self.requests),1)
+
+    def test_power_completion_never_persists_an_empty_operation_slot(self):
+        from test_workspace_registration import OWNER
+        op=self.stop_with_pending_cleanup();writes=[];write=self.c._write_record
+        def tracked(record):
+            writes.append(deepcopy(record));return write(record)
+        with patch.object(self.c,'_write_record',side_effect=tracked):
+            self.assertIsNone(self.worker.resume(USER,owner_token=OWNER))
+        child=[i for i,r in enumerate(writes) if r.get('billingSoftwareCleanupWake') is not None]
+        self.assertTrue(child)
+        restored=writes[max(child)+1]
+        self.assertEqual(restored['operation'],op)
+        self.assertNotIn('billingSoftwareCleanupWake',restored)
+        self.assertTrue(all(r.get('operation') is not None or r.get('billingSoftwareCleanupLast') is not None for r in writes))
+
+    def test_corrupt_exported_observation_prevents_owner_wake(self):
+        from test_workspace_registration import OWNER
+        op=self.stop_with_pending_cleanup();calls=len(self.f.s.calls)
+        path=self.worker.evidence.root/USER/op['observationReceipt'];path.write_bytes(b'{}')
+        with self.assertRaisesRegex(ReleaseError,'cleanup_evidence_invalid'):self.worker.resume(USER,owner_token=OWNER)
+        self.assertEqual(len(self.f.s.calls),calls)
+        self.assertEqual(self.c.read(USER)['operation'],op)
+
+    def test_corrupt_cleanup_parent_blocks_prepared_start_before_dispatch(self):
+        from test_workspace_registration import OWNER
+        self.stop_with_pending_cleanup();calls=len(self.f.s.calls)
+        self.f.s.accounts.idle_unavailable=True
+        self.assertEqual(self.worker.resume(USER,owner_token=OWNER),{'action':'wait'})
+        record=self.c.read(USER);self.assertEqual(record['operation']['phase'],'prepared')
+        record['billingSoftwareCleanupWake']['vmId']=BOOT;self.c._write_record(record)
+        self.f.s.accounts.idle_unavailable=False
+        with self.assertRaisesRegex(ReleaseError,'cleanup_wake_invalid'):self.p.power.tick(USER)
+        self.assertEqual(len(self.f.s.calls),calls)
+
+    def test_new_coordinator_resumes_persisted_owner_intent_and_same_cleanup(self):
+        from test_workspace_registration import OWNER
+        op=self.stop_with_pending_cleanup()
+        self.f.s.accounts.idle_unavailable=True
+        self.assertEqual(self.worker.resume(USER,owner_token=OWNER),{'action':'wait'})
+        self.assertEqual(self.c.read(USER)['operation']['phase'],'prepared')
+        replacement=BillingSoftwareCleanup(self.c,self.p,self.f.release)
+        self.f.s.accounts.idle_unavailable=False
+        self.assertIsNone(replacement.resume(USER))
+        self.assertEqual(self.c.read(USER)['billingSoftwareCleanupLast']['operationId'],op['id'])
+        self.assertNotIn('billingSoftwareCleanupWake',self.c.read(USER))
+
+    def test_generic_power_store_cannot_clear_or_replace_cleanup_child(self):
+        from test_workspace_registration import OWNER
+        from workspace_control import Fault
+        self.stop_with_pending_cleanup();self.f.s.accounts.idle_unavailable=True
+        self.assertEqual(self.worker.resume(USER,owner_token=OWNER),{'action':'wait'})
+        original=self.c.read(USER);op=deepcopy(original['operation'])
+        for proposed in (None,dict(op,id=BOOT)):
+            record=deepcopy(original);record['operation']=proposed
+            with self.assertRaises(Fault):self.c.save_billing_power(record,op)
+            self.assertEqual(self.c.read(USER)['operation'],op)
 
     def test_changed_generation_cannot_receive_historical_cleanup_result(self):
         def changed():

@@ -46,6 +46,9 @@ class BillingPower:
     def _operation(self, record):
         operation=record.get('operation')
         if operation is None: return None
+        if record.get('billingSoftwareCleanupWake') is not None:
+            from workspace_software_cleanup_wake import checked_wake
+            checked_wake(record)
         fields={'kind','id','instanceId','cycleId','action','phase','request','requestSha256','responseCode'}
         require(isinstance(operation,dict) and fields<=set(operation)<=fields|{'monitor','activity'})
         require(operation['kind']=='billing-power' and operation['action'] in ('create','start')
@@ -72,6 +75,9 @@ class BillingPower:
         return deepcopy(operation)
 
     def _save(self, record, value, expected):
+        if value is None and record.get('billingSoftwareCleanupWake') is not None:
+            from workspace_software_cleanup_wake import restore_after_power
+            return restore_after_power(self,record,expected)
         record['operation']=deepcopy(value)
         self.c.save_billing_power(record,expected)
 

@@ -192,7 +192,7 @@ class EntryTests(unittest.TestCase):
         self.store.billing_cleanup.resume.return_value={'action':'wait'}
         with patch.object(self.s.provisioner,'launch',side_effect=AssertionError('launch while cleanup pending')):
             self.assertEqual(self.entry.advance(USER,EMAIL,OWNER),{'action':'wait'})
-        self.store.billing_cleanup.resume.assert_called_once_with(USER)
+        self.store.billing_cleanup.resume.assert_called_once_with(USER,owner_token=OWNER)
         self.assertTrue(self.entry.reserve(USER,EMAIL))
         self.assertFalse(any(self.a.services.values()))
 

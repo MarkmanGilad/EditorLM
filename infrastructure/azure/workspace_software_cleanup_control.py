@@ -90,19 +90,39 @@ class BillingSoftwareCleanup:
             current.pop('billingAdmission',None);self.c._write_record(current)
         return self.resume(user)
 
-    def resume(self,user):
+    def resume(self,user,owner_token=None):
         user=identifier(user)
         with self.c.lock:
             if user in self.running:return {'action':'wait'}
             self.running.add(user)
-        try:return self._resume(user)
+        try:return self._resume(user,owner_token)
         finally:
             with self.c.lock:self.running.remove(user)
 
-    def _resume(self,user):
+    def _resume(self,user,owner_token):
+        from workspace_software_cleanup_wake import WAKE, checked_wake, owner_start
         with self.c.lock:
-            record=self.c.read(user);op=(record or {}).get('operation') or {}
+            record=self.c.read(user)
+            if (record or {}).get(WAKE) is not None:
+                checked_wake(record)
+                self.p.power.tick(user)
+                record=self.c.read(user)
+                if record.get(WAKE) is not None:return {'action':'wait'}
+            op=(record or {}).get('operation') or {}
             if op.get('kind')!=KIND:return None
+            proof=self.p.power.observer(record)
+            if proof['power']=='deallocated' and owner_token is not None:
+                observed=self._observation(record,op['policy'])
+                require(observed==(op['observationReceipt'],op['observation']),'cleanup_evidence_changed')
+                decision=owner_start(self.c,self.p.power,user,owner_token)
+                record=self.c.read(user)
+                if record.get(WAKE) is not None:return {'action':'wait'}
+                proof=self.p.power.observer(record)
+                if proof['power']!='running':return decision
+                op=record.get('operation') or {}
+            if proof['power']!='running':
+                self.p.power.tick(user)
+                return {'action':'wait'}
             require(set(op)=={'kind','id','nonce','observationReceipt','observation','policy','releaseId','trust','binding','createdAtUs'}
                 and isinstance(op['id'],str) and re.fullmatch('[a-f0-9]{32}',op['id'])
                 and isinstance(op['nonce'],str) and re.fullmatch('[a-f0-9]{64}',op['nonce'])

@@ -209,8 +209,9 @@ class BillingEntry:
             require(record.get('computeReserved') is True)
             if (record.get('operation') or {}).get('kind') == 'billing-idle': return {'action': 'wait'}
         cleanup=getattr(self.c,'billing_cleanup',None)
-        if cleanup is not None and (record.get('operation') or {}).get('kind')=='billing-software-cleanup':
-            pending=cleanup.resume(user)
+        if cleanup is not None and ((record.get('operation') or {}).get('kind')=='billing-software-cleanup'
+                or record.get('billingSoftwareCleanupWake') is not None):
+            pending=cleanup.resume(user,owner_token=token)
             if pending is not None:return pending
             with self.c.lock:record=self._record(user,email)
         if record.get('bootstrapped') is True and record.get('operation') is None and self._ready(user, email, token):

@@ -263,6 +263,9 @@ class MachineObserver:
             compute['azureVmId']=actual
             compute['azureDiskUniqueId']=disk_properties['uniqueId']
             self.c.save_billing_fields(record,{'billingCompute'})
+        if terminal and power=='deallocated':
+            from workspace_software_cleanup_wake import stopped_cleanup
+            local_terminal=local_terminal or stopped_cleanup(record)
         proof.update(power=power,infrastructure_terminal=terminal,operation_terminal=terminal and local_terminal)
         if terminal and power in {'running','deallocated'}:
             proof['physical_disk']={'disk_id':expected_disk,'disk_unique_id':disk_properties['uniqueId'],

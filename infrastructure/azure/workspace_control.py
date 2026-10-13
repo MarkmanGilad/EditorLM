@@ -1070,6 +1070,15 @@ class Control:
                     or expected is not None and expected.get('kind') != 'billing-power'
                     or record.get('operation') is not None and record['operation'].get('kind') != 'billing-power'):
                 raise Fault('workspace_operation_pending', 409)
+            if current.get('billingSoftwareCleanupWake') is not None:
+                from workspace_software_cleanup_wake import checked_wake
+                wake=checked_wake(current)
+                proposed=record.get('operation') or {}
+                if (proposed.get('kind')!='billing-power' or proposed.get('id')!=wake['powerOperationId']
+                        or proposed.get('action')!='start'):
+                    # Only restore_after_power may atomically replace this
+                    # child operation with its original cleanup fence.
+                    raise Fault('workspace_operation_pending',409)
             current['operation'] = record.get('operation')
             if current['operation'] is not None:
                 current.pop('billingDeallocation', None)

@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+2026-10-13: Added `workspace_software_cleanup_wake.py` to recover interrupted cleanup through authenticated owner entry, ordinary billing/start reconciliation and atomic restoration of its operation fence. The dedicated Azure record and both chapter 11 editions document local and native checks, staged package b4f1dcff, unchanged active controller and remaining live acceptance gates.
+
 2026-10-13: Added `workspace_software_cleanup_control.py` for explicitly enabled, fenced cleanup before ordinary editor entry and exact-operation recovery. The dedicated Azure record and both chapter 11 editions document local verification, package 6ab1ebf8, disabled runtime, and the still-open owner-entry recovery case after unexpected deallocation.
 
 2026-10-13: Added controller-side software retention observation and private external receipt readback, opt-in and test-allowlisted. The dedicated Azure record and both chapter 11 editions distinguish tested local implementation from unactivated runtime and still-open destructive cleanup/cycle evidence/archive acceptance. The same records document CI 38325837375’s stale managed-pin assertion, its correction and 44 passing signed-release module tests.
