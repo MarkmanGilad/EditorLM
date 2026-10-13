@@ -35,7 +35,7 @@ const structuredTextExtensions = new Set([
   ".tex", ".bib",
 ]);
 const specialFormatExtensions = new Set([
-  ".html", ".htm", ".rtf", ".csv", ".xls", ".xlsx", ".pdf", ".doc", ".docx", ".pptx", ".ipynb",
+  ".html", ".htm", ".rtf", ".csv", ".xls", ".xlsx", ".pdf", ".msg", ".doc", ".docx", ".pptx", ".ipynb",
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff",
 ]);
 
@@ -72,6 +72,7 @@ export function getSourceFormat(relativePath: string): SourceFormat {
     case ".xlsx": return "excel";
     case ".pdf": return "pdf";
     // Binary DOC stays opaque until conversion publishes a separate DOCX source.
+    case ".msg":
     case ".doc": return "opaque";
     case ".docx": return "docx";
     case ".pptx": return "pptx";

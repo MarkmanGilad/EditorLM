@@ -19,7 +19,7 @@ import { projectPdfReview, validPdfInventoryBinding, pdfInventoryNeedsContinuati
 import { reviewSubmissionArguments } from "./sourceReviewRequest.js";
 import { samePublicationVersion, sourceVersionMismatch, readSourceRegistry, refreshCorpus, withRegistryLock, updateSourceNavigation, currentSourceVersion, type SourceVersion, fileSha256, type RegistryRecord } from "../sources/sourceRegistry.js";
 import { resolveSourceIdentity, sourceIdentityInquiry } from "../sources/sourceIdentity.js";
-import { processBasicTextSource } from "../sources/basicProcessing.js";
+import { processBasicTextSource, processExistingBasicTextSources } from "../sources/basicProcessing.js";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readRenderedImages, type RenderedSourcePage } from "./renderedSourcePage.js";
@@ -289,7 +289,7 @@ export class ManagedToolService {
       try { notebookLimits = notebookOutputLimits(limits); }
       catch { throw new ManagedToolError("invalid_notebook_limits", "Invalid notebook output limits."); }
     }
-    return this.processingQueue().submit(sourcePath, { processor: sourcePath.toLowerCase().endsWith(".doc") ? "convert_doc" : "extract", mode: "ocr", languages: [],
+    return this.processingQueue().submit(sourcePath, { processor: sourcePath.toLowerCase().endsWith(".msg") ? "convert_msg" : sourcePath.toLowerCase().endsWith(".doc") ? "convert_doc" : "extract", mode: "ocr", languages: [],
       ...(notebookLimits === undefined ? {} : { notebookLimits }) });
   }
 
@@ -884,7 +884,7 @@ export class ManagedToolService {
       return;
     }
     const python = privatePythonPath();
-    const script = request.processor === "convert_doc" ? "convert-doc.py" : request.processor === "extract" ? "extract-source.py" : "ocr-source.py";
+    const script = request.processor === "convert_msg" ? "convert-msg.py" : request.processor === "convert_doc" ? "convert-doc.py" : request.processor === "extract" ? "extract-source.py" : "ocr-source.py";
     const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
     await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", `EditorLM managed tool ${script} is unavailable. Refresh the project assets.`); });
     const args = ["--source", source];
@@ -904,6 +904,7 @@ export class ManagedToolService {
         cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000, killSignal: "SIGKILL", signal,
         env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion,
+          EDITORLM_NODE_EXECUTABLE: process.execPath,
           EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1", EDITORLM_OCR_REQUEST_ID: request.id,
           EDITORLM_PROCESS_DEADLINE: String((Date.now() + (script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000)) / 1000) },
       });
@@ -927,7 +928,11 @@ export class ManagedToolService {
       // Re-enter through the same fencing/descriptor checks before publication.
       return this.runQueuedSource(source, request, operation, signal);
     }
-    if (script === "convert-doc.py") {
+    if (script === "convert-msg.py") {
+      // The body and each attachment use ordinary source registration/extraction.
+      await processExistingBasicTextSources(this.projectRoot);
+      await enqueueAutomaticSourceExtraction(this.projectRoot);
+    } else if (script === "convert-doc.py") {
       // Register through the ordinary identity path and immediately enqueue the
       // DOCX. Do not depend on filesystem watcher delivery for the next step.
       const converted = source.slice(0, -4) + ".docx";
@@ -1082,6 +1087,12 @@ export class ManagedToolService {
 export function sourceProcessingDiagnostic(stderr: string): { code: string; message: string } | undefined {
   const docErrors: Record<string, string> = {
     doc_converter_missing: "LibreOffice is unavailable. Repair the EditorLM installation and retry DOC conversion.",
+    msg_converter_missing: "The local MSG converter is unavailable. Refresh the EditorLM project tools and retry.",
+    msg_conversion_timeout: "MSG conversion timed out. The original was retained.",
+    msg_conversion_conflict: "The email output folder already exists or has changed. Rename the MSG source and retry; existing files were preserved.",
+    msg_conversion_invalid: "The MSG body or an attachment could not be safely converted. The original was retained.",
+    msg_conversion_changed: "The MSG changed during conversion. Wait for current registration and retry.",
+    msg_conversion_archive_changed: "The retained MSG or conversion receipt changed. Preserve the archive and request recovery.",
     doc_conversion_timeout: "DOC conversion timed out. The original was retained.",
     doc_conversion_render_failed: "LibreOffice could not convert this DOC. The original was retained.",
     doc_conversion_conflict: "The target DOCX already exists or has changed. Rename one source and retry; existing files were preserved.",

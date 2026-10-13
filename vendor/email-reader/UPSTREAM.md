@@ -15,3 +15,10 @@ Local changes (EditorLM 0.2.7):
    `editorlm-email-reader.eml|msg`, commands `editorlm-email-reader.*`, file-system schemes `editorlm-eml|msg`.
 
 Build: `npm run package:email` (bundles `out/extension.js` with esbuild into `dist/extension.js`).
+
+The automatic MSG converter shares `out/msgParser.js` and `out/emailMarkdown.js`
+with the viewer. `out/convertMsg.js` writes the body and indexed, sanitized
+attachment names without VS Code or network access. Strict automatic parsing
+fails on unreadable attachments instead of silently omitting them. Rebuild its
+checked-in managed runtime with `node scripts/build-msg-converter.cjs` from the
+repository root using the already installed Email Reader dependencies.

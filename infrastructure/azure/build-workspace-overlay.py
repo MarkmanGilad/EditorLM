@@ -33,7 +33,8 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
     sources.append((root/'infrastructure/azure'/source, 'provision/'+target))
 # Keep the managed processing runtime together. Selecting only entry points left
 # fresh workspaces without Azure OCR and on-demand review helper dependencies.
-for tool in sorted((root/'resources/project-shell/tools').glob('*.py')):
+tool_root = root/'resources/project-shell/tools'
+for tool in sorted([*tool_root.glob('*.py'), tool_root/'msg-converter.cjs']):
     sources.append((tool, core+'/resources/project-shell/tools/'+tool.name))
 manifest = []
 with tarfile.open(destination, 'w:gz') as archive:

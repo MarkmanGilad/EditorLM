@@ -29,7 +29,7 @@ export async function enqueueAutomaticSourceExtraction(root: string): Promise<nu
     const languages = sourceOcrLanguages(record, defaults);
     const format = getSourceFormat(source);
     try {
-      await enqueueSourceProcessingRequest(root, source, { processor: source.toLowerCase().endsWith(".doc") ? "convert_doc" : format === "pdf" || format === "image" ? "ocr" : "extract", mode: "ocr", languages });
+      await enqueueSourceProcessingRequest(root, source, { processor: source.toLowerCase().endsWith(".msg") ? "convert_msg" : source.toLowerCase().endsWith(".doc") ? "convert_doc" : format === "pdf" || format === "image" ? "ocr" : "extract", mode: "ocr", languages });
       queued++;
     } catch (error) {
       if (!["ENOENT", "EACCES", "EPERM", "EBUSY", "source_registration_pending"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;

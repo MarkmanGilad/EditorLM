@@ -10,7 +10,7 @@ export interface SourceProcessingRequest {
   versionId: string;
   sourceSha256: string;
   requestedAt: string;
-  processor?: "ocr" | "extract" | "pdf_inventory" | "convert_doc";
+  processor?: "ocr" | "extract" | "pdf_inventory" | "convert_doc" | "convert_msg";
   mode: "ocr" | "agent_vision" | "agent_vision_pages";
   languages: string[];
   pages?: string;
@@ -21,8 +21,8 @@ export type SourceProcessingRequestInput = Pick<SourceProcessingRequest, "proces
 const fields = new Set(["processor", "id", "sourceId", "versionId", "sourceSha256", "requestedAt", "mode", "languages", "pages", "operationId", "notebookLimits"]);
 
 function normalize(input: SourceProcessingRequestInput): SourceProcessingRequestInput {
-  if (input.processor !== undefined && !["ocr", "extract", "pdf_inventory", "convert_doc"].includes(input.processor)) throw new Error("Invalid local processor.");
-  if (["extract", "pdf_inventory", "convert_doc"].includes(input.processor ?? "") && (input.mode !== "ocr" || input.pages !== undefined)) throw new Error("Extraction does not accept vision selections.");
+  if (input.processor !== undefined && !["ocr", "extract", "pdf_inventory", "convert_doc", "convert_msg"].includes(input.processor)) throw new Error("Invalid local processor.");
+  if (["extract", "pdf_inventory", "convert_doc", "convert_msg"].includes(input.processor ?? "") && (input.mode !== "ocr" || input.pages !== undefined)) throw new Error("Extraction does not accept vision selections.");
   if (input.notebookLimits !== undefined && input.processor !== "extract") throw new Error("Notebook limits require extraction.");
   if (!["ocr", "agent_vision", "agent_vision_pages"].includes(input.mode)) throw new Error("Invalid OCR mode.");
   if (input.mode === "agent_vision_pages") {
@@ -32,7 +32,7 @@ function normalize(input: SourceProcessingRequestInput): SourceProcessingRequest
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end! < start!) throw new Error("Invalid OCR page range.");
     }
   } else if (input.pages !== undefined) throw new Error("A page selection requires agent_vision_pages mode.");
-  return { processor: input.processor ?? "ocr", mode: input.mode, languages: ["extract", "pdf_inventory", "convert_doc"].includes(input.processor ?? "") && Array.isArray(input.languages) && input.languages.length === 0 ? [] : validateOcrLanguages(input.languages).sort(), ...(input.pages === undefined ? {} : { pages: input.pages }),
+  return { processor: input.processor ?? "ocr", mode: input.mode, languages: ["extract", "pdf_inventory", "convert_doc", "convert_msg"].includes(input.processor ?? "") && Array.isArray(input.languages) && input.languages.length === 0 ? [] : validateOcrLanguages(input.languages).sort(), ...(input.pages === undefined ? {} : { pages: input.pages }),
     ...(input.notebookLimits === undefined ? {} : { notebookLimits: notebookOutputLimits(input.notebookLimits) }) };
 }
 
@@ -53,7 +53,7 @@ export function registeredProcessingRequest(record: RegistryRecord): SourceProce
 export function sourceOcrLanguages(record: RegistryRecord | undefined, defaults: unknown): string[] {
   if (record?.ocrLanguageSelection !== undefined) return validateOcrLanguages(record.ocrLanguageSelection);
   const request = record && registeredProcessingRequest(record);
-  if (request && request.sourceId === record!.sourceId && !["extract", "pdf_inventory", "convert_doc"].includes(request.processor ?? "") && request.mode !== "agent_vision") {
+  if (request && request.sourceId === record!.sourceId && !["extract", "pdf_inventory", "convert_doc", "convert_msg"].includes(request.processor ?? "") && request.mode !== "agent_vision") {
     return validateOcrLanguages(request.languages);
   }
   const prior = record?.lastProcessed?.ocrLanguages ?? record?.ocrPending?.languages;
@@ -74,6 +74,7 @@ export async function enqueueSourceProcessingRequest(root: string, source: strin
     if (registry.unresolvedIdentities[source]) throw Object.assign(new Error("Resolve the source identity before extraction."), { code: "source_identity_unresolved" });
     if (!record) throw Object.assign(new Error("Register the source before extraction."), { code: "source_not_registered" });
     if (normalized.processor === "convert_doc" && !source.toLowerCase().endsWith(".doc")) throw new Error("DOC conversion requires a DOC source.");
+    if (normalized.processor === "convert_msg" && !source.toLowerCase().endsWith(".msg")) throw new Error("MSG conversion requires a MSG source.");
     const revision = sourceRevision(record);
     if (await fileSha256(await safeProjectFile(root, source)) !== revision.sourceSha256) throw Object.assign(new Error("Source changed; wait for current registration before extraction."), { code: "source_registration_pending" });
     const previous = registeredProcessingRequest(record);

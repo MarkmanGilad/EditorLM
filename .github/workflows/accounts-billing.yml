@@ -10,6 +10,17 @@ on:
       - "gateway/skill-service/deployment*.py"
       - "src/gateway/**"
       - "src/shared/publicError.ts"
+      - "src/shared/sourceFormats.ts"
+      - "src/sources/**"
+      - "src/tools/managedToolService.ts"
+      - "src/project/projectAssets.ts"
+      - "resources/project-shell/tools/**"
+      - "vendor/email-reader/out/**"
+      - "scripts/build-msg-converter.cjs"
+      - "test/automaticMsgProcessing.test.ts"
+      - "test/emailReaderCompatibility.test.cjs"
+      - "test/msg_conversion_test.py"
+      - "test/fixtures/email-*.msg"
       - "src/integrations/editorLmBridge.ts"
       - "src/mcp/bridgeClient.ts"
       - "test/mcpBridgeRegistry.test.ts"
@@ -79,6 +90,17 @@ on:
       - "gateway/skill-service/deployment*.py"
       - "src/gateway/**"
       - "src/shared/publicError.ts"
+      - "src/shared/sourceFormats.ts"
+      - "src/sources/**"
+      - "src/tools/managedToolService.ts"
+      - "src/project/projectAssets.ts"
+      - "resources/project-shell/tools/**"
+      - "vendor/email-reader/out/**"
+      - "scripts/build-msg-converter.cjs"
+      - "test/automaticMsgProcessing.test.ts"
+      - "test/emailReaderCompatibility.test.cjs"
+      - "test/msg_conversion_test.py"
+      - "test/fixtures/email-*.msg"
       - "src/integrations/editorLmBridge.ts"
       - "src/mcp/bridgeClient.ts"
       - "test/mcpBridgeRegistry.test.ts"
@@ -215,6 +237,10 @@ jobs:
           node scripts/prepare-accounts-baseline.cjs --check "$RUNNER_TEMP/editorlm-accounts-deployment"
           node scripts/prepare-accounts-beta-reset.cjs "$RUNNER_TEMP/editorlm-beta-reset"
           node scripts/prepare-accounts-beta-reset.cjs --check "$RUNNER_TEMP/editorlm-beta-reset"
+      - name: Automatic MSG conversion and original retention
+        run: |
+          python -B test/msg_conversion_test.py
+          node --test out/test/automaticMsgProcessing.test.js test/emailReaderCompatibility.test.cjs
       - name: Client accounting and local persistence
         run: node --test out/test/embedding*.test.js out/test/gatewayDeployment.test.js out/test/gatewaySecurity.test.js out/test/account*.test.js out/test/managedServiceOutage.test.js out/test/publicError.test.js out/test/capabilityService.test.js out/test/installerPublication.test.js out/test/mcpBridgeRegistry.test.js test/websiteCodeInput.test.cjs
       - name: Offline Edge runtime and failure paths
