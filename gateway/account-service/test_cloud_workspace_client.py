@@ -114,7 +114,9 @@ class AutomaticWorkspaceTests(unittest.TestCase):
         self.assertIn('src="/assets/cloud-navigation.js"', response.text)
         self.assertIn('editorlm--my-workspace--owner.workspaces.editorlm.com', response.text)
         self.assertNotIn('private-token', response.text)
-        self.assertNotIn('cloud-spinner', response.text)
+        self.assertIn('cloud-spinner', response.text)
+        self.assertIn('Please wait. Your editor will open automatically when the environment is ready.', response.text)
+        self.assertNotIn('class="button"', response.text)
         self.assertNotIn('Refresh', response.headers)
 
     def test_hebrew_preparation_explains_the_wait_and_stops_on_failure(self):

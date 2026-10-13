@@ -58,6 +58,8 @@ export function sourceFeedback(source: string, record?: RegistryRecord, stats?: 
     ocrPages: null, visualItems: null };
   if (!record) return { ...base, extraction: "pending", automaticPending: !unresolvedIdentity && isSupportedSourcePath(source),
     ...(unresolvedIdentity ? { detail: "identity" } : {}) };
+  if (isSystemSource(source, record) && !unresolvedIdentity) return { ...base, system: true, color: "green",
+    checksComplete: true, extraction: "not_required", embedding: "not_required", ocrPages: 0, visualItems: 0 };
   const lifecycle = record as RegistryRecord & SourceLifecycle;
   const version = lifecycle.versions?.[lifecycle.currentVersion];
   if (!version) return base;
@@ -153,6 +155,8 @@ export function projectSourceFeedback(registry: SourceRegistry, paths: Iterable<
 
 export function sourceFeedbackTooltip(source: SourceFeedback, he: boolean): string {
   const t = (en: string, hebrew: string) => he ? hebrew : en;
+  if (source.system) return t("EditorLM system reference: supplied by an installed capability. Ready; no embedding or source review is required.",
+    "מקור מערכת של EditorLM מחבילה מותקנת. זמין לשימוש; אינו דורש הטמעה או בדיקת מקור.");
   const status = (value: DomainStatus | "unknown") => ({ pending: t("Waiting", "ממתין"), processing: t("In progress", "מתבצע"),
     finished: t("Finished", "הסתיים"), not_required: t("Not required", "לא נדרש"), failed: t("Failed", "נכשל"), unknown: t("Not yet known", "טרם נקבע") })[value];
   const lines = ["EditorLM", `${t("Text processing", "עיבוד טקסטואלי")}: ${source.textAvailable ? t("Text available", "הטקסט זמין") : source.conversionQueued ? t("Conversion in progress (including queue and cloud wait)", "בתהליך המרה (כולל תור והמתנה לענן)") : status(source.extraction)}`,

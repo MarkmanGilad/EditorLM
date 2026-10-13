@@ -234,12 +234,22 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         return page("Cloud connection unavailable", "The connection could not be completed. Please try again.",
                     form='<p><a class="button" href="/cloud/workspaces">Try again</a></p><p><a href="/sign-in">Use another account</a></p>', status=503)
 
-    def navigate(target):
+    def navigate(target, locale="en"):
         # End a form's redirect chain at a same-origin document. Chromium applies
         # form-action to redirects too; a new top-level GET is not a form submit.
-        return page("Opening EditorLM", "Your editor is opening. If it does not open automatically, choose Continue.",
-                    form='<p><a class="button" id="cloud-continue" href="' + html.escape(target, quote=True)
-                         + '">Continue</a></p><script src="/assets/cloud-navigation.js" defer></script>')
+        he = locale == "he"
+        return page("פותחים את EditorLM" if he else "Opening EditorLM",
+                    "יש להמתין. העורך ייפתח אוטומטית כשהסביבה תהיה מוכנה." if he else
+                    "Please wait. Your editor will open automatically when the environment is ready.", locale=locale,
+                    # Keep the navigation target for the existing script, but do
+                    # not offer a second request while the handoff is in progress.
+                    form='<a id="cloud-continue" href="' + html.escape(target, quote=True) + '" hidden></a>'
+                         + '<div class="cloud-preparation" role="status"><span class="cloud-spinner" aria-hidden="true"></span><span>'
+                         + ("ממתינים לפתיחת העורך…" if he else "Waiting for your editor to open…")
+                         + '</span></div><noscript><p>'
+                         + ("יש לאפשר JavaScript בדפדפן כדי לפתוח את העורך אוטומטית." if he else
+                            "Enable JavaScript in your browser to open the editor automatically.")
+                         + '</p></noscript><script src="/assets/cloud-navigation.js" defer></script>')
 
     @app.get("/assets/cloud-navigation.js")
     def navigation_script():
@@ -299,7 +309,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
                 # Re-establish Coder identity through the verified EditorLM session.
                 # A stale Coder/app cookie may belong to a different account.
                 destination = "/api/v2/applications/auth-redirect?" + urlencode({"redirect_uri": url})
-                return navigate(configuration.callback + "?" + urlencode({"redirect": destination}))
+                return navigate(configuration.callback + "?" + urlencode({"redirect": destination}), context.locale)
             # Provisioning is operator-managed for now. Never claim a machine
             # exists or expose another account's editor while it is being prepared.
             he = getattr(context, "locale", "en") == "he"
@@ -386,10 +396,10 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             details = provider.oauth_authorization_details(context.access_token, identity)
             redirect = checked_details(details, configuration, context.user_id)
             if redirect:
-                return navigate(redirect)
+                return navigate(redirect, context.locale)
             if has_approval(sessions, context, configuration):
                 result = provider.oauth_authorization_decision(context.access_token, identity, "approve")
-                return navigate(checked_redirect(result.get("redirect_url"), configuration))
+                return navigate(checked_redirect(result.get("redirect_url"), configuration), context.locale)
             form = ('<form method="post" action="/oauth/consent">'
                     f'<input type="hidden" name="csrf" value="{html.escape(context.csrf, quote=True)}">'
                     f'<input type="hidden" name="authorization_id" value="{identity}">'
@@ -413,9 +423,9 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             if redirect:
                 if fields["decision"] == "deny":
                     return page("Connection cancelled", "No new authorization was approved.")
-                return navigate(redirect)
+                return navigate(redirect, context.locale)
             result = await run_in_threadpool(provider.oauth_authorization_decision,
                                             context.access_token, identity, fields["decision"])
-            return navigate(checked_redirect(result.get("redirect_url"), configuration))
+            return navigate(checked_redirect(result.get("redirect_url"), configuration), context.locale)
         except (BrowserFault, AuthFault, AccountFault) as error:
             return unavailable(error)

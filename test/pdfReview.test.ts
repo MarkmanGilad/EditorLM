@@ -154,3 +154,22 @@ test("complete v3 remains readable while v4 unknown pages never certify absence 
     assert.equal(validPdfPageInventory(invalid, invalid.sourceSha256), false);
   }
 });
+
+test("Azure handwriting OCR remains reviewable and unknown reasons return a precise public error", async () => {
+  const value = await inventory();
+  const ocr = { sourceSha256: value.sourceSha256,
+    pages: value.pages.map((p: any) => ({page: p.pageNumber, mode: "ocr", ocrReviewReasons: p.pageNumber === 2 ? ["azure-handwriting-low-confidence"] : []})),
+    queued: new Set(["page-0002"]), corrections: new Map<string, any>() };
+  const rows = projectPdfReview(value, new Set(value.pages.map((p: any) => p.pageNumber)), {}, ocr);
+  assert.equal(rows[1]!.transcription.status, "pending");
+  assert.deepEqual(rows[1]!.transcription.reviewReasons, ["azure-handwriting-low-confidence"]);
+  ocr.pages[1].ocrReviewReasons = ["future-reason"];
+  const { publicError } = await import("../src/shared/publicError.js");
+  assert.throws(() => projectPdfReview(value, new Set([1,2,3]), {}, ocr), (error: unknown) => {
+    const failure = publicError(error, "bridge_error");
+    assert.equal(failure.code, "pdf_review_state_invalid");
+    assert.match(failure.message, /Page 2.*future-reason/);
+    assert.match(failure.message, /producer and review reader/);
+    return true;
+  });
+});

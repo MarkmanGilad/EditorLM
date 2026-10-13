@@ -508,9 +508,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 
   // Account/setup visibility must not wait for a remote account/catalog response.
-  if (!getWorkspaceRoot()) void vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar")
-    .then(() => vscode.commands.executeCommand("editorlm.home.focus"))
-    .then(undefined, () => { /* The registered view remains available from the activity bar. */ });
+  if (!getWorkspaceRoot()) void focusEntryNavigation()
+    .catch(() => { /* The registered views remain available from the activity bar. */ });
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
     const root = getWorkspaceRoot();
     if (root && event.affectsConfiguration("files.exclude", root)) {
@@ -995,9 +994,17 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
   }
 }
 
-async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
+async function focusEntryNavigation(): Promise<void> {
+  if (!getWorkspaceRoot() && cloudDocumentsRoot(process.platform, true, homedir())) {
+    await vscode.commands.executeCommand("editorlm.manageProjectFolders");
+    return;
+  }
   await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
   await vscode.commands.executeCommand("editorlm.home.focus");
+}
+
+async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
+  await focusEntryNavigation();
   if (revealCapabilitySetup()) return;
   if (activeWelcomePanel) {
     activeWelcomePanel.reveal(vscode.ViewColumn.Active);

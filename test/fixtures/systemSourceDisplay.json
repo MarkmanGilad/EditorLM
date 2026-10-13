@@ -234,5 +234,39 @@
       "observedSourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     },
     "expected": true
+  },
+  {
+    "name": "generic managed law",
+    "source": "sources/laws/other.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "legal.other",
+        "packageVersion": "1",
+        "sourceVersion": "1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourcePaths": [
+          "sources/laws/other.html"
+        ]
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "copied generic law",
+    "source": "sources/copied.html",
+    "record": {
+      "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "managedSourceIdentity": {
+        "packageId": "legal.other",
+        "packageVersion": "1",
+        "sourceVersion": "1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourcePaths": [
+          "sources/laws/other.html"
+        ]
+      }
+    },
+    "expected": false
   }
 ]

@@ -289,3 +289,12 @@ test("capability dependency resolution rejects cycles, missing versions, duplica
   const b2 = release({ id: "package.b", version: "2.0.0" });
   assert.throws(() => resolveCapabilityReleases([...requested, { id: b2.id, version: b2.version }], [a, b1, b2], target), /capability_dependency_conflict/);
 });
+
+test("signed project assets can declare generic system-source paths without allowing traversal", () => {
+  const asset = {path: "law.html", size: 10, sha256: "a".repeat(64)};
+  const candidate = release({assets: [asset], components: [{type: "project-assets", handlerVersion: 1,
+    config: {asset: asset.path, destination: "law/other/law.html", sourcePath: "sources/laws/other.html"}}]});
+  assert.doesNotThrow(() => validateRelease(candidate));
+  for (const invalid of ["work/law.html", "sources/../work/law.html", "sources/", "/sources/law.html"])
+    assert.throws(() => validateRelease({...candidate, components: [{...candidate.components[0], config: {...candidate.components[0]!.config, sourcePath: invalid}}]}));
+});

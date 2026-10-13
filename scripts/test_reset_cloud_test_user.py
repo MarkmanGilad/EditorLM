@@ -76,11 +76,13 @@ class GuardTests(unittest.TestCase):
         self.assertNotIn('lifecycle',row)
         for change in (dict(status='pending'),dict(bootstrapped=False),dict(lifecycle='starting')):
             self.assertFalse(r.stable_record({**row,**change},UID))
-    def test_both_approved_test_accounts_reset_repeat_trial_protection(self):
-        with patch.object(r, 'EMAIL', 'markman@mt-law.co.il'):
-            sql = r.finalize_sql(UID, ACTOR)
-            self.assertIn('delete from editorlm_private.trial_redemptions', sql)
-            r.validate_account({**account(), 'email': 'markman@mt-law.co.il'})
+    def test_all_approved_test_accounts_reset_repeat_trial_protection(self):
+        self.assertIn('gilad.markman@weizmann.ac.il', r.APPROVED_EMAILS)
+        for email in r.APPROVED_EMAILS:
+            with self.subTest(email=email), patch.object(r, 'EMAIL', email):
+                sql = r.finalize_sql(UID, ACTOR)
+                self.assertIn('delete from editorlm_private.trial_redemptions', sql)
+                r.validate_account({**account(), 'email': email})
         self.assertNotIn('gilad@markman.co.il', r.APPROVED_EMAILS)
 
     def test_only_ordinary_oidc_members_are_resettable(self):

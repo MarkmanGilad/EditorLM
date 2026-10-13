@@ -50,7 +50,7 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
   const inspections = await Promise.all(registeredPaths.map(source => inspectSourceReadiness(
     root, source, registry.sources[source]!, isSystemSource(source, registry.sources[source]!)
   )));
-  const complete = inspections.map(item => item.complete && !recordMigrationHold(item.record));
+  const complete = inspections.map((item, i) => (isSystemSource(registeredPaths[i]!, item.record) || item.complete) && !recordMigrationHold(item.record));
   const completedPaths = registeredPaths.filter((_, i) => complete[i]);
   const reconciledRegistry = await readSourceRegistry(root);
   // Map presence is diagnostic only; completion never depends on generated Markdown.
@@ -105,6 +105,7 @@ export async function loadEmbeddableSources(projectRoot: string, requestedPaths?
 class SourceReadinessError extends Error {}
 
 async function loadEmbeddableSourceRecord(root: string, relativePath: string, record: SourceRecord | undefined): Promise<EmbeddableSource> {
+  if (record && isSystemSource(relativePath, record)) throw new SourceReadinessError("Managed system sources do not require embedding.");
   if (recordMigrationHold(record)) throw new SourceReadinessError("Saved corrections need binding recovery.");
   let snapshot;
   try { snapshot = await inspectCanonicalTextReadiness(root, relativePath, record); }
@@ -142,7 +143,7 @@ async function loadEmbeddableSourceRecord(root: string, relativePath: string, re
 
 export interface SearchSourceExclusion {
   sourcePath: string;
-  reason: "unregistered" | "missing_file" | "not_ready" | "not_indexed" | "source_migration_hold";
+  reason: "unregistered" | "missing_file" | "not_ready" | "not_indexed" | "source_migration_hold" | "system_source";
   detail?: string;
 }
 
@@ -157,6 +158,7 @@ export async function loadSearchSources(projectRoot: string, requestedPaths: rea
   const excluded: SearchSourceExclusion[] = [];
   for (const sourcePath of selected) {
     const record = registry.sources[sourcePath];
+    if (record && isSystemSource(sourcePath, record)) { excluded.push({ sourcePath, reason: "system_source" }); continue; }
     const hold = recordMigrationHold(record);
     if (hold) { excluded.push({ sourcePath, reason: "source_migration_hold", detail: hold.reason }); continue; }
     if (!record) { excluded.push({ sourcePath, reason: "unregistered" }); continue; }

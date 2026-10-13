@@ -316,7 +316,7 @@ class InventoryTests(unittest.TestCase):
         self.assertIn('VISIBLE RESULT AFTER FIELD', text)
         self.assertEqual(len(result['visuals']), 5)
         self.assertTrue(any(e['reason'] == 'field_instruction_content' for e in result['excluded']))
-        self.assertTrue(any(g['reason'].startswith('unsupported_semantic_component:') for g in result['gaps']))
+        self.assertTrue(any(g['reason'] == 'field_result_requires_review' for g in result['gaps']))
         self.assertFalse(any(g['reason'] == 'missing_or_ambiguous_note_relationship' for g in result['gaps']))
         import runpy
         extractor = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'resources/project-shell/tools/extract-source.py'))['extract_docx']

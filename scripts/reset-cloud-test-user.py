@@ -5,7 +5,7 @@ This module has no standalone credential-reading or host credential-storage mode
 Apply requires the reviewed fingerprint, identity, data-deletion and brief
 controller-maintenance confirmations. Apply blocks the account and releases
 only its reviewed VM before deleting it; this explicit reset interrupts test work.
-Both approved test identities receive a full application-account purge, including
+Approved test identities receive a full application-account purge, including
 trial eligibility and reviewed prior registrations. Provider backups/logs are not
 an application database and are not claimed to be erased by this tool.
 """
@@ -24,7 +24,7 @@ from uuid import UUID, uuid4
 
 EMAIL = 'markman.gilad@gmail.com'
 TEST_EMAIL = EMAIL
-APPROVED_EMAILS = frozenset((TEST_EMAIL, 'markman@mt-law.co.il'))
+APPROVED_EMAILS = frozenset((TEST_EMAIL, 'markman@mt-law.co.il', 'gilad.markman@weizmann.ac.il'))
 PROJECT = 'kggaqypblwbpttlovtns'
 AUTH = f'https://{PROJECT}.supabase.co/auth/v1/admin/users/'
 SCOPE = '/subscriptions/0066c9e7-8dbb-4ceb-b33a-4db95c4e89ce/resourceGroups/rg-editorlm-cloud-pilot'

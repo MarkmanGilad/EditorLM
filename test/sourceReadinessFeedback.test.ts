@@ -164,3 +164,16 @@ test("hover ends with actionable OCR and budget diagnostics, never raw private e
   publishDomainState(record as any, revision, "embedding", { status: "finished", note: "" });
   assert.equal(sourceFeedback("sources/test.txt", record, stats).errors, undefined);
 });
+
+test("any authenticated managed source is green without embedding or visual work; copies remain ordinary", () => {
+  const source = "sources/laws/other-law.html", record = pdf();
+  record.managedSourceIdentity = { packageId: "legal.other-laws", packageVersion: "2", sourceVersion: "2", sha256: a, sourcePaths: [source] };
+  record.lastProcessed.visualCoverage.pendingCount = 2;
+  const row = projectFeedback(source, record, stats);
+  assert.equal(row.color, "green"); assert.equal(row.system, true); assert.equal(row.embedded, false);
+  assert.equal(row.embedding, "not_required"); assert.equal(row.visualReview, false);
+  assert.match(sourceFeedbackTooltip(row, false), /no embedding or source review/);
+  assert.equal(projectFeedback("sources/copy.html", record, stats).system, false);
+  record.observedSourceSha256 = c;
+  assert.equal(projectFeedback(source, record, stats).system, false);
+});

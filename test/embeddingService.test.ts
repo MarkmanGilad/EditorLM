@@ -2039,7 +2039,7 @@ test("project status exposes userSources separately for ready system content and
     await promisify(execFile)("python", ["-B", path.join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source]);
     const pending = await service.projectStatus();
     assert.equal(pending.registeredSources, 1);
-    assert.equal(pending.embeddableSources, 1);
+    assert.equal(pending.embeddableSources, 0);
     assert.equal(pending.userSources, 0);
     assert.equal((await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source)).sources[0]!.systemSource, true);
     registry = await readSourceRegistry(root);
@@ -2048,7 +2048,7 @@ test("project status exposes userSources separately for ready system content and
     await saveSourceRegistry(root, registry);
     const complete = await service.projectStatus();
     assert.equal(complete.processedSources, 1);
-    assert.equal(complete.embeddableSources, 1);
+    assert.equal(complete.embeddableSources, 0);
     assert.equal(complete.userSources, 0);
     await writeFile(path.join(root, "sources/user.html"), "<p>User evidence awaiting conversion</p>");
     await processBasicTextSource(root, "sources/user.html");
@@ -2346,4 +2346,24 @@ for (const change of ["finished", "active_owner"] as const) test(`transient time
     if (operation) await operations.finishRegisteredSourceOperation(root, "embedding", operation);
     coordinator.dispose(); await rm(root, { recursive: true, force: true });
   }
+});
+
+test("managed sources from any package are excluded from automatic embedding", async () => {
+  const root = await createProject();
+  const source = "sources/other-law.txt";
+  try {
+    await writeFile(path.join(root, source), "Managed statute text");
+    await processBasicTextSource(root, source);
+    const registry = await readSourceRegistry(root), record = registry.sources[source]!;
+    applyManagedSourceDescription(record, {packageId: "legal.other", packageVersion: "1", sourceVersion: "1", sha256: record.sourceSha256!, sourcePaths: [source]});
+    await saveSourceRegistry(root, registry);
+    const { selectEmbeddableSources, loadSearchSources } = await import("../src/embedding/projectCorpus.js");
+    const automatic = await selectEmbeddableSources(root);
+    assert.ok(!automatic.sources.some(item => item.relativePath === source));
+    assert.ok(automatic.excluded.some(item => item.sourcePath === source && item.reason === "system_source"));
+    assert.equal((await loadSearchSources(root, [source])).sources.length, 0);
+    await assert.rejects(loadEmbeddableSources(root, [source]), /do not require embedding/);
+    const status = await new ManagedToolService(root, async () => {}).sourceProcessingStatus(source);
+    assert.equal(status.sources[0]!.state, "system_source");
+  } finally { await rm(root, {recursive: true, force: true}); }
 });

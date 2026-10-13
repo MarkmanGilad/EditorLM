@@ -156,7 +156,7 @@ test('a supplied new-project path uses the same validated folder-opening handoff
  }finally{await f.remove();}
 });
 
-test('cloud setup uses native folder selection, retains beforeOpen and leaves cancellation untouched',async()=>{
+test('cloud setup delegates folder selection, retains beforeOpen and leaves cancellation untouched',async()=>{
  const f=await fixture();try{
   const source=await fs.readFile('out/src/extension.js','utf8');
   const start=source.indexOf('async function openEditorLmProjectFolder('),end=source.indexOf('async function discoverSourceInventory(',start);
@@ -166,18 +166,18 @@ test('cloud setup uses native folder selection, retains beforeOpen and leaves ca
    node_os_1:{homedir:()=>f.home},interfaceLocale_js_1:{getInterfaceLocale:()=> 'en'},
    setupFolder_js_1:{...setup,cloudProjectRoot:()=>f.home,cloudDocumentsRoot:()=>f.documents},usageConsent_js_1:{editorLmApplicationDataRoot:()=>path.join(f.root,'app-data')},
    editorLmProfile_js_1:require('../out/src/core/editorLmProfile.js'),
-   vscode:{Uri:{file:fsPath=>({scheme:'file',fsPath})},window:{showOpenDialog:async()=>{calls.push(['dialog']);return selected?[{scheme:'file',fsPath:selected}]:undefined;}},
+   vscode:{Uri:{file:fsPath=>({scheme:'file',fsPath})},window:{showOpenDialog:async()=>{calls.push(['editorlm.selectProjectFolder']);return selected?[{scheme:'file',fsPath:selected}]:undefined;}},
     commands:{executeCommand:async(...args)=>{calls.push(args);if(args[0]==='editorlm.selectProjectFolder')return selected;}}}
   });
   assert.equal(await open(async target=>calls.push(['setup',target])),true);
-  assert.deepEqual(calls.map(row=>row[0]),['dialog','setup','vscode.openFolder']);
+  assert.deepEqual(calls.map(row=>row[0]),['editorlm.selectProjectFolder','setup','vscode.openFolder']);
   assert.equal(calls[1][1],f.project);
   calls.length=0;selected=undefined;
   assert.equal(await open(async()=>assert.fail('Cancelled selection must not enter setup')),false);
-  assert.deepEqual(calls.map(row=>row[0]),['dialog']);
+  assert.deepEqual(calls.map(row=>row[0]),['editorlm.selectProjectFolder']);
   calls.length=0;selected=f.documents;
   await assert.rejects(open(async()=>assert.fail('Documents must not enter setup')),/protected/);
-  assert.deepEqual(calls.map(row=>row[0]),['dialog']);
+  assert.deepEqual(calls.map(row=>row[0]),['editorlm.selectProjectFolder']);
  }finally{await f.remove();}
 });
 
@@ -220,10 +220,10 @@ test('each cloud project entry reveals Projects once and respects hiding until t
  }finally{await f.remove();}
 });
 
-test('startup does not reveal Projects for desktop, no-folder or invalid cloud workspaces',async()=>{
+test('startup does not reveal Projects for desktop or invalid cloud workspaces',async()=>{
  const f=await fixture();try{
   for(const options of [{cloud:false,roots:[{uri:{scheme:'file',fsPath:f.project}}]},
-   {},{roots:[{uri:{scheme:'file',fsPath:f.documents}}]}]){
+   {roots:[{uri:{scheme:'file',fsPath:f.documents}}]}]){
    const h=await harness(f,options);await h.settle();
    assert.ok(!h.calls.some(row=>row[0]==='editorlm.projects.focus'));
   }
@@ -248,4 +248,52 @@ test('renaming the open project reports an error without closing it or starting 
   assert.equal(h.calls.find(row=>row[0]==='rename')[1],other);
   assert.equal(h.errors.length,2);
  }finally{await f.remove();}
+});
+
+
+test('empty cloud window reveals named projects and opens one directly',async()=>{
+ const f=await fixture();try{
+  const h=await harness(f);await h.settle();
+  assert.equal(h.calls.filter(row=>row[0]==='editorlm.projects.focus').length,1);
+  assert.deepEqual(await h.tree().getChildren(),['Project']);
+  assert.ok(h.tree().getTreeItem('Project').label.includes('Project'));
+  await h.command('editorlm.project.open','Project');
+  assert.equal(h.calls.find(row=>row[0]==='vscode.openFolder')[1].fsPath,f.project);
+  assert.ok(!h.calls.some(row=>row[0]==='dialog'));
+ }finally{await f.remove();}
+});
+
+test('deleting the open project resumes into a visible list with another project available',async()=>{
+ const f=await fixture();try{
+  const next=path.join(f.documents,'Other');await fs.mkdir(next);
+  const active=await harness(f,{roots:[{uri:{scheme:'file',fsPath:f.project}}]});
+  await active.command('editorlm.project.delete','Project');
+  assert.ok(active.calls.some(row=>row[0]==='workbench.action.closeFolder'));
+  const empty=await harness(f,{state:active.state,confirm:'Delete permanently'});await empty.settle();
+  assert.equal(empty.calls.filter(row=>row[0]==='editorlm.projects.focus').length,1);
+  assert.equal(empty.calls.find(row=>row[0]==='delete')[1],f.project);
+  assert.equal(empty.state.get('editorlm.projectManagement'),undefined);
+  await empty.command('editorlm.project.open','Other');
+  assert.equal(empty.calls.find(row=>row[0]==='vscode.openFolder')[1].fsPath,next);
+  assert.ok(!empty.calls.some(row=>row[0]==='dialog'));
+ }finally{await f.remove();}
+});
+
+
+test('delayed welcome keeps Projects visible in an empty cloud window',async()=>{
+ const source=await fs.readFile('out/src/extension.js','utf8');
+ const start=source.indexOf('async function focusEntryNavigation('),end=source.indexOf('async function openWelcome(',start);
+ assert.ok(start>=0&&end>start);
+ for(const cloud of [true,false])for(const hasProject of [true,false]){
+  const calls=[];
+  const focus=vm.runInNewContext('('+source.slice(start,end).trim()+')',{
+   process:{platform:'linux'},getWorkspaceRoot:()=>hasProject?{}:undefined,node_os_1:{homedir:()=>'/home/user'},
+   setupFolder_js_1:{cloudDocumentsRoot:()=>cloud?'/home/user/Documents':undefined},
+   vscode:{commands:{executeCommand:async command=>calls.push(command)}}
+  });
+  await focus();
+  assert.deepEqual(calls,cloud&&!hasProject?['editorlm.manageProjectFolders']:['workbench.view.extension.editorlm-activitybar','editorlm.home.focus']);
+ }
+ assert.match(source.slice(end,end+230),/await focusEntryNavigation\(\)/);
+ assert.match(source,/if \(!getWorkspaceRoot\(\)\)\s+void focusEntryNavigation\(\)/);
 });
