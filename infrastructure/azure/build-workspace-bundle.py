@@ -186,6 +186,7 @@ def build(repo, tested_assets, output, *, credit_browser=False):
         content(archive, 'provision/cloud-documents-trust.cjs', (repo/'infrastructure/azure/cloud-documents-trust.cjs').read_bytes())
         content(archive, 'provision/cloud-codex-login.cjs', (repo/'infrastructure/azure/cloud-codex-login.cjs').read_bytes())
         content(archive, 'provision/cloud-claude-login.cjs', (repo/'infrastructure/azure/cloud-claude-login.cjs').read_bytes())
+        content(archive, 'provision/cloud-agent-update.cjs', (repo/'infrastructure/azure/cloud-agent-update.cjs').read_bytes())
         content(archive, 'provision/install-cloud-codex-update.py', (repo/'infrastructure/azure/install-cloud-codex-update.py').read_bytes())
         content(archive, 'provision/codex-cloud-release.json', (repo/'infrastructure/azure/codex-cloud-release.json').read_bytes())
         content(archive, 'asset-manifest.json', json.dumps(metadata, separators=(',', ':')).encode())

@@ -35,6 +35,7 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
                        ('cloud-codex-login.cjs', 'cloud-codex-login.cjs'),
                        ('cloud-claude-login.cjs', 'cloud-claude-login.cjs'),
                        ('cloud-claude-activity.cjs', 'cloud-claude-activity.cjs'),
+                       ('cloud-agent-update.cjs', 'cloud-agent-update.cjs'),
                        ('install-cloud-codex-update.py', 'install-cloud-codex-update.py'),
                        ('install-cloud-html-preview.sh', 'install-cloud-html-preview.sh'),
                        ('codex-cloud-release.json', 'codex-cloud-release.json')]:
