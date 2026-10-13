@@ -278,3 +278,22 @@ test('deleting the open project resumes into a visible list with another project
   assert.ok(!empty.calls.some(row=>row[0]==='dialog'));
  }finally{await f.remove();}
 });
+
+
+test('delayed welcome keeps Projects visible in an empty cloud window',async()=>{
+ const source=await fs.readFile('out/src/extension.js','utf8');
+ const start=source.indexOf('async function focusEntryNavigation('),end=source.indexOf('async function openWelcome(',start);
+ assert.ok(start>=0&&end>start);
+ for(const cloud of [true,false])for(const hasProject of [true,false]){
+  const calls=[];
+  const focus=vm.runInNewContext('('+source.slice(start,end).trim()+')',{
+   process:{platform:'linux'},getWorkspaceRoot:()=>hasProject?{}:undefined,node_os_1:{homedir:()=>'/home/user'},
+   setupFolder_js_1:{cloudDocumentsRoot:()=>cloud?'/home/user/Documents':undefined},
+   vscode:{commands:{executeCommand:async command=>calls.push(command)}}
+  });
+  await focus();
+  assert.deepEqual(calls,cloud&&!hasProject?['editorlm.manageProjectFolders']:['workbench.view.extension.editorlm-activitybar','editorlm.home.focus']);
+ }
+ assert.match(source.slice(end,end+230),/await focusEntryNavigation\(\)/);
+ assert.match(source,/if \(!getWorkspaceRoot\(\)\)\s+void focusEntryNavigation\(\)/);
+});
