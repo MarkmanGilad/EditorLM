@@ -255,10 +255,17 @@ def recover_cleanup(raw,keyring,anchor,*,root,home,state_dir,generation,node,cha
     with activity_barrier() as guard,locked(state),locked(folder):
         assert_guard(guard);assert_health(health)
         record=checked_record(folder,root,home,state,generation)
-        if record['phase'] in ('complete','rolled_back'):
-            return {'phase':record['phase'],'changed':False,'userDataChanged':False}
         components=authority(raw,keyring,anchor,record,root=root,home=home,state=state,folder=folder,
                              generation=generation,node=node,channel=channel,base=base)
+        if record['phase'] in ('complete','rolled_back'):
+            # A lost successful response must remain exportable on retry.
+            # Read the immutable receipt; do not invent a replacement outcome.
+            name=digest(serialized(record))+'.json'
+            require(private_document(plain(folder/'cleanup-history'/name))==serialized(record),
+                'cleanup_history_conflict')
+            assert_health(health);assert_guard(guard)
+            return {'phase':record['phase'],'changed':False,'userDataChanged':False,
+                'directoriesRemoved':len(record['targets']) if record['phase']=='complete' else 0,'receipt':name}
         check=lambda: _inspect_locked(raw,keyring,anchor,root=root,home=home,state=state,folder=folder,
             generation=generation,node=node,channel=channel,base=base)
         if record['phase']=='committed':return forward(record,components,root=root,home=home,folder=folder,guard=guard,check=check)
@@ -284,7 +291,9 @@ def recover_cleanup(raw,keyring,anchor,*,root,home,state_dir,generation,node,cha
 
 
 def cleanup_release(raw,keyring,anchor,*,root,home,state_dir,generation,node,channel,base,
-                    observation_seconds,activity_barrier,health):
+                    observation_seconds,activity_barrier,health,operation_id=None):
+    if operation_id is not None:
+        require(isinstance(operation_id,str) and re.fullmatch("[a-f0-9]{32}",operation_id),"cleanup_operation_invalid")
     root,home,state,folder=paths(root,home,state_dir,generation)
     require(type(observation_seconds) is int and 0<observation_seconds<=2147483647,'cleanup_observation_invalid')
     with activity_barrier() as guard,locked(state),locked(folder):
@@ -292,7 +301,7 @@ def cleanup_release(raw,keyring,anchor,*,root,home,state_dir,generation,node,cha
         active=plain(folder/'cleanup-current.json')
         if active.exists():
             old=checked_record(folder,root,home,state,generation)
-            require(old['phase'] in ('complete','rolled_back'),'cleanup_recovery_required')
+            require(old['phase'] in ('complete','rolled_back') and old['operationId']!=operation_id,'cleanup_recovery_required')
         selected=_inspect_locked(raw,keyring,anchor,root=root,home=home,state=state,folder=folder,
                                  generation=generation,node=node,channel=channel,base=base)
         require(selected['status']=='selected','cleanup_selection_unverified')
@@ -311,7 +320,7 @@ def cleanup_release(raw,keyring,anchor,*,root,home,state_dir,generation,node,cha
             and (observation['bootId']!=boot or last<=now),'cleanup_observation_unverified')
         names=[c['path'] for c in selected['candidateDirectories']]
         require(inspect_references(root=root,home=home,candidate_directories=names)['status']=='clear','cleanup_references_unverified')
-        operation=uuid.uuid4().hex
+        operation=operation_id if operation_id is not None else uuid.uuid4().hex
         targets=[{'path':name,'quarantine':name.split('/')[0]+'/.cleanup-'+operation+'-'+str(i),
                   'mode':stat.S_IMODE(plain(root/name).stat().st_mode)} for i,name in enumerate(names)]
         asset=plain(root/'asset-manifest.json').read_bytes();journal=private_document(folder/'transaction.json')

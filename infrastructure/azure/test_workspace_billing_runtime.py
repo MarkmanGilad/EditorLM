@@ -65,6 +65,14 @@ class RuntimeTests(unittest.TestCase):
             with self.subTest(emails=emails), self.assertRaises(ValueError):
                 checked_configuration({**self.config, 'allowedEmails': emails})
 
+    def test_software_cleanup_requires_explicit_flag_and_observation_policy(self):
+        self.assertNotIn('softwareCleanupEnabled',checked_configuration(self.config))
+        self.assertIs(checked_configuration(dict(self.config,softwareCleanupEnabled=False))['softwareCleanupEnabled'],False)
+        with self.assertRaises(ValueError):checked_configuration(dict(self.config,softwareCleanupEnabled=True))
+        config=dict(self.config,softwareRetention={'observationSeconds':600,'sampleSeconds':60})
+        self.assertIs(checked_configuration(dict(config,softwareCleanupEnabled=True))['softwareCleanupEnabled'],True)
+        with self.assertRaises(ValueError):checked_configuration(dict(config,softwareCleanupEnabled=1))
+
     def test_software_observation_policy_is_optional_and_explicit(self):
         self.assertNotIn('softwareRetention',checked_configuration(self.config))
         value={'observationSeconds':3600,'sampleSeconds':300}

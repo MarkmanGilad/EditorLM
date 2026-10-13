@@ -77,7 +77,7 @@ class BillingEntry:
             record = self._record(user, email)
             operation = record.get('operation') or {}
             if operation.get('kind') not in {None, 'billing-identity', 'billing-power', 'billing-disk', 'billing-disk-grow', 'billing-compute-change',
-                                           'billing-bootstrap', 'billing-software', 'billing-activation'}:
+                                           'billing-bootstrap', 'billing-software', 'billing-activation', 'billing-software-cleanup'}:
                 return False
             reserved = record.get('computeReserved', bool(record.get('vmName')))
             require(type(reserved) is bool)
@@ -208,6 +208,11 @@ class BillingEntry:
             record = self._record(user, email)
             require(record.get('computeReserved') is True)
             if (record.get('operation') or {}).get('kind') == 'billing-idle': return {'action': 'wait'}
+        cleanup=getattr(self.c,'billing_cleanup',None)
+        if cleanup is not None and (record.get('operation') or {}).get('kind')=='billing-software-cleanup':
+            pending=cleanup.resume(user)
+            if pending is not None:return pending
+            with self.c.lock:record=self._record(user,email)
         if record.get('bootstrapped') is True and record.get('operation') is None and self._ready(user, email, token):
             if self.prepared_updates is not None:self.prepared_updates.finish(user)
             return {'action': 'ready'}
@@ -227,6 +232,9 @@ class BillingEntry:
             elif action == 'bootstrap':
                 decision = self.p.configure(user, email, agent)
             elif action == 'verify-software':
+                if cleanup is not None:
+                    pending=cleanup.begin(user)
+                    if pending is not None:return pending
                 if self.prepared_updates is not None:
                     updated = self.prepared_updates.advance(user, agent)
                     if updated is not None:

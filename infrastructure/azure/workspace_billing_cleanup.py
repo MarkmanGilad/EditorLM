@@ -11,10 +11,10 @@ import json
 from contextlib import contextmanager
 from pathlib import Path
 
-from cloud_release_contract import parse, require
+from cloud_release_contract import parse, require, ReleaseError
 from cloud_release_installer import assert_cleanup_settled, locked, plain
-from cloud_release_retention import history, observe_retention, private_document
-from cloud_release_cleanup import cleanup_release, recover_cleanup
+from cloud_release_retention import history, observe_retention, private_document, _inspect_locked
+from cloud_release_cleanup import cleanup_release, recover_cleanup, checked_record, serialized, digest
 from cloud_release_inspection import inspect_identity, inspect_installation
 from workspace_billing_install import closed_admission, isolated_health, wake_identity, PERMIT
 from workspace_billing_funding import ACTIVATION_ROOT
@@ -134,8 +134,86 @@ def maintain_stopped(expected,configuration,observation_seconds,*,root,home,stat
         return result
 
 
+
+def cleanup_cycle(expected,configuration,observation_seconds,request,*,root,home,state,runtime,activation,
+                  identity,closed,quiet,health,boot):
+    """One controller intent, including recovery of a lost completed response.
+
+    The observation must already have been exported and read back by the
+    controller. Its exact local hashes are checked before any fresh cleanup.
+    A retry recovers only the cleanup journal carrying this operation ID.
+    """
+    import re
+    checked_expected(expected)
+    require(isinstance(request,dict) and set(request)=={'operationId','observation'}
+        and isinstance(request['operationId'],str) and re.fullmatch('[a-f0-9]{32}',request['operationId']),
+        'retention_cleanup_request_invalid')
+    proof=request['observation']
+    require(isinstance(proof,dict) and set(proof)=={'selectionSha256','observationRecordSha256','bootId'}
+        and all(isinstance(proof[k],str) and re.fullmatch('[a-f0-9]{64}',proof[k])
+            for k in ('selectionSha256','observationRecordSha256'))
+        and isinstance(proof['bootId'],str) and re.fullmatch('[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}',proof['bootId']),
+        'retention_cleanup_request_invalid')
+    root,home,state=Path(root),Path(home),Path(state)
+    with stopped_barrier(expected,runtime=runtime,activation=activation,identity=identity,
+            closed=closed,quiet=quiet,boot=boot) as guard:
+        require(boot()!=proof['bootId'],'retention_cleanup_requires_new_boot')
+        raw,ring=current_release(expected,configuration,root=root,state=state)
+        folder=plain(state/'generations'/str(expected['generation']))
+        @contextmanager
+        def held():
+            guard();yield guard;guard()
+        options=dict(root=root,home=home,state_dir=state,generation=expected['generation'],
+            node=configuration['node'],channel='sandbox',base=configuration['base'],activity_barrier=held,health=health)
+        pending=None
+        # The outer runtime lock is also held by every software installation.
+        # Validate evidence under the normal state/generation locks as well.
+        with locked(state),locked(folder):
+            current=plain(folder/'cleanup-current.json')
+            if current.exists():pending=checked_record(folder,root,home,state,expected['generation'])
+            recover=pending is not None and pending['operationId']==request['operationId']
+            if not recover:
+                require(pending is None or pending['phase'] in ('complete','rolled_back'),'cleanup_recovery_required')
+                selection=_inspect_locked(raw,ring,configuration['trustAnchor'],root=root,home=home,state=state,
+                    folder=folder,generation=expected['generation'],node=configuration['node'],channel='sandbox',base=configuration['base'])
+                require(digest(serialized(selection))==proof['selectionSha256']
+                    and digest(private_document(folder/'retention-observation.json'))==proof['observationRecordSha256'],
+                    'retention_cleanup_evidence_changed')
+                observation=parse(private_document(folder/'retention-observation.json'))
+                require(observation.get('bootId')==proof['bootId'],'retention_cleanup_evidence_changed')
+        result=(recover_cleanup(raw,ring,configuration['trustAnchor'],**options) if recover else
+            cleanup_release(raw,ring,configuration['trustAnchor'],observation_seconds=observation_seconds,
+                operation_id=request['operationId'],**options))
+        inspect_installation(expected,root=root,home=home,state=state);guard()
+        return dict(result,operationId=request['operationId'],bootId=boot())
+
+
+
+def cleanup_cycle_attempt(expected,configuration,observation_seconds,request,**paths):
+    """Optional cleanup may defer before mutation; an interrupted one may not."""
+    try:return cleanup_cycle(expected,configuration,observation_seconds,request,**paths)
+    except ReleaseError as error:
+        reasons={'retention_guest_admission_open','bootstrap_admission_open','retention_guest_user_work_present',
+            'retention_cleanup_requires_new_boot','retention_cleanup_evidence_changed',
+            'cleanup_observation_unverified','cleanup_selection_unverified','cleanup_references_unverified'}
+        if str(error) not in reasons:raise
+        with locked(paths['activation']),locked(paths['runtime']):
+            paths['identity'](expected)
+            folder=plain(Path(paths['state'])/'generations'/str(expected['generation']))
+            with locked(Path(paths['state'])),locked(folder):
+                current=plain(folder/'cleanup-current.json')
+                if current.exists():
+                    journal=checked_record(folder,Path(paths['root']),Path(paths['home']),Path(paths['state']),expected['generation'])
+                    require(journal['operationId']!=request['operationId'],'cleanup_recovery_required')
+                assert_cleanup_settled(folder)
+                inspect_installation(expected,root=paths['root'],home=paths['home'],state=paths['state'])
+            return {'phase':'deferred','directoriesRemoved':0,'operationId':request['operationId'],
+                'bootId':paths['boot'](),'reason':str(error)}
+
+
 def guest(payload,action):
-    require(set(payload)=={'configuration','expected','delivery','hashes','observationSeconds'},'retention_guest_payload_invalid')
+    require(set(payload)=={'configuration','expected','delivery','hashes','observationSeconds'} |
+        ({'cleanupRequest'} if action=='cleanup_cycle' else set()),'retention_guest_payload_invalid')
     require(payload['delivery']=={},'retention_guest_payload_invalid')
     expected=payload['expected'];checked_expected(expected)
     seconds=payload['observationSeconds']
@@ -147,6 +225,10 @@ def guest(payload,action):
         from workspace_billing_activation_guest import editor_health
         result=observe_running(expected,configuration,seconds,permit=Path(PERMIT),health=editor_health,**paths)
         details={key:result[key] for key in ('observation','selectionSha256','observationRecordSha256')}
+    elif action=='cleanup_cycle':
+        result=cleanup_cycle_attempt(expected,configuration,seconds,payload['cleanupRequest'],closed=closed_admission,
+            quiet=quiet_user_processes,health=lambda:isolated_health(None),**paths)
+        details={key:result[key] for key in ('phase','directoriesRemoved','operationId','receipt','reason') if key in result}
     else:
         require(action in ('cleanup','cleanup_recover'),'retention_guest_mode_invalid')
         result=maintain_stopped(expected,configuration,seconds,closed=closed_admission,
@@ -161,3 +243,5 @@ def guest(payload,action):
 def observe_guest(payload):return guest(payload,'observe')
 def cleanup_guest(payload):return guest(payload,'cleanup')
 def cleanup_recover_guest(payload):return guest(payload,'cleanup_recover')
+
+def cleanup_cycle_guest(payload):return guest(payload,'cleanup_cycle')

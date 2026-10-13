@@ -68,14 +68,16 @@ def inspection_result(output, expected):
     return result
 
 
-def installation_script(expected, configuration, delivery, *, prepared=False, action="install", previous=None, previous_boot=None, observation_seconds=None):
+def installation_script(expected, configuration, delivery, *, prepared=False, action="install", previous=None, previous_boot=None, observation_seconds=None, cleanup_request=None):
     """Reuse the authenticated overlay; verify its installer before importing it."""
-    retention = action in ('observe','cleanup','cleanup_recover')
-    require(type(prepared) is bool and action in ('install','preflight','recover','observe','cleanup','cleanup_recover'), 'bootstrap_mode_invalid')
+    retention = action in ('observe','cleanup','cleanup_recover','cleanup_cycle')
+    require(type(prepared) is bool and action in ('install','preflight','recover','observe','cleanup','cleanup_recover','cleanup_cycle'), 'bootstrap_mode_invalid')
     if retention:
         require(delivery=={} and not prepared and previous is None and previous_boot is None
             and type(observation_seconds) is int and 0<observation_seconds<=2147483647,'retention_guest_policy_invalid')
     else:require(observation_seconds is None,'retention_guest_policy_invalid')
+    require((action=='cleanup_cycle' and isinstance(cleanup_request,dict))
+        or (action!='cleanup_cycle' and cleanup_request is None),'retention_guest_policy_invalid')
     folder = Path(__file__).parent
     names = ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_release_download.py',
              'cloud_release_installer.py', 'cloud_release_generation.py', 'cloud_release_inspection.py',
@@ -92,6 +94,7 @@ def installation_script(expected, configuration, delivery, *, prepared=False, ac
     payload = {'configuration': {key: configuration[key] for key in ('trustAnchor', 'base')},
                'delivery': delivery, 'expected': expected, 'hashes': hashes, 'installer': installer}
     if retention: payload['observationSeconds'] = observation_seconds
+    if action=='cleanup_cycle':payload['cleanupRequest']=cleanup_request
     if prepared: payload['prepared'] = True
     if action == 'preflight': payload.update(previous=previous, previousBootId=previous_boot)
     raw = json.dumps(payload, separators=(',', ':')).encode()

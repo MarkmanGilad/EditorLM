@@ -221,6 +221,10 @@ class BillingLifecycle(Lifecycle):
                     coordinator.ready(user, snapshot['email'])
                 with self.c.lock:
                     record = self._record(user); operation = self._operation(record)
+                    if (record.get('operation') or {}).get('kind')=='billing-software-cleanup':
+                        cleanup=getattr(self.c,'billing_cleanup',None)
+                        if cleanup is not None:self._submit(user,cleanup.resume)
+                        continue
                     if (record.get('operation') or {}).get('kind')=='billing-archive':
                         self._submit(user,self.archive_runner.step)
                         continue

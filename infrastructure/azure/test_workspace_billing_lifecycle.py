@@ -244,6 +244,16 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):self.lifecycle.maintain(USER)
         self.lifecycle.probe.assert_not_called()
 
+    def test_pending_cleanup_uses_existing_lifecycle_worker_without_opening_editor(self):
+        record=self.store.read(USER)
+        record.update(operation={'kind':'billing-software-cleanup'},bootstrapped=False,status='pending')
+        record.pop('billingAdmission',None);self.store._write_record(record)
+        self.store.billing_cleanup=Mock()
+        self.lifecycle._submit=Mock(return_value=True)
+        self.lifecycle.tick()
+        self.lifecycle._submit.assert_called_once_with(USER,self.store.billing_cleanup.resume)
+        self.assertFalse(self.store.read(USER)['bootstrapped'])
+
     def test_software_observation_runs_after_idle_probe_and_cannot_fail_idle_result(self):
         calls=[]
         self.lifecycle.funding.sync=Mock(return_value={'action':'current'})

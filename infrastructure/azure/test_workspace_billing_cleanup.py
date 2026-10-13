@@ -132,6 +132,67 @@ class GuestCleanupTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError,'cleanup_recovery_required'):self.observe()
         self.health.assert_not_called()
 
+    def cycle_request(self):
+        self.observe();self.now=160;value=self.observe()
+        return {'operationId':'1'*32,'observation':{k:value[k] for k in ('selectionSha256','observationRecordSha256','bootId')}}
+
+    def cycle(self,request):
+        with patch('cloud_release_cleanup.observation_clock',return_value=(self.boot,self.now*1000000000)),patch(
+                'cloud_release_cleanup.inspect_references',return_value={'status':'clear'}):
+            return guest.cleanup_cycle(self.expected,self.configuration,60,request,closed=self.closed,
+                quiet=self.quiet,health=self.health,**self.args)
+
+    def test_cycle_recovers_lost_success_with_same_durable_receipt(self):
+        request=self.cycle_request();self.permit.unlink();self.boot=NEW_BOOT;self.now=1
+        first=self.cycle(request);second=self.cycle(request)
+        self.assertEqual(first['phase'],'complete');self.assertEqual(first['directoriesRemoved'],1)
+        self.assertEqual(first['receipt'],second['receipt']);self.assertEqual(second['directoriesRemoved'],1)
+        self.assertEqual(second['operationId'],request['operationId'])
+        self.assertFalse(self.permit.exists())
+        for name,data in self.personal.items():self.assertEqual(Path(name).read_bytes(),data)
+
+    def test_cycle_rejects_changed_exported_evidence_and_same_boot_before_cleanup(self):
+        request=self.cycle_request();self.permit.unlink()
+        with self.assertRaisesRegex(ReleaseError,'requires_new_boot'):self.cycle(request)
+        self.boot=NEW_BOOT;self.now=1
+        for field in ('selectionSha256','observationRecordSha256'):
+            invalid=deepcopy(request);invalid['observation'][field]='0'*64
+            with self.assertRaisesRegex(ReleaseError,'evidence_changed'):self.cycle(invalid)
+        self.assertFalse((self.r.journal().parent/'cleanup-current.json').exists())
+        self.assertEqual(len(self.r.inspect()['candidateDirectories']),1)
+
+    def test_cycle_crash_after_commit_recovers_exact_operation(self):
+        request=self.cycle_request();self.permit.unlink();self.boot=NEW_BOOT;self.now=1
+        with patch('cloud_release_cleanup.forward',side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):self.cycle(request)
+        other=deepcopy(request);other['operationId']='2'*32
+        with self.assertRaisesRegex(ReleaseError,'recovery_required'):self.cycle(other)
+        self.assertEqual(self.cycle(request)['phase'],'complete')
+        self.assertEqual(self.r.inspect()['candidateDirectories'],[])
+
+    def test_completed_cycle_receipt_corruption_is_not_silently_recreated(self):
+        request=self.cycle_request();self.permit.unlink();self.boot=NEW_BOOT;self.now=1
+        result=self.cycle(request)
+        receipt=self.r.journal().parent/'cleanup-history'/result['receipt'];receipt.write_bytes(b'{}')
+        with self.assertRaisesRegex(ReleaseError,'history_conflict'):self.cycle(request)
+        self.assertEqual(receipt.read_bytes(),b'{}')
+
+    def attempt(self,request):
+        return guest.cleanup_cycle_attempt(self.expected,self.configuration,60,request,closed=self.closed,
+            quiet=self.quiet,health=self.health,**self.args)
+
+    def test_user_activity_defers_only_before_this_operation_mutates_software(self):
+        request=self.cycle_request();self.permit.unlink();self.boot=NEW_BOOT;self.now=1
+        self.quiet.return_value=False
+        result=self.attempt(request);self.assertEqual(result['phase'],'deferred')
+        self.assertEqual(result['reason'],'retention_guest_user_work_present')
+        self.assertFalse((self.r.journal().parent/'cleanup-current.json').exists())
+        self.quiet.return_value=True
+        with patch('cloud_release_cleanup.forward',side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):self.cycle(request)
+        self.quiet.return_value=False
+        with self.assertRaisesRegex(ReleaseError,'cleanup_recovery_required'):self.attempt(request)
+
     def test_recovery_keeps_admission_closed_and_returns_verified_state(self):
         self.observed();self.permit.unlink()
         with patch('cloud_release_cleanup.forward',side_effect=KeyboardInterrupt):
@@ -161,8 +222,9 @@ class QuietProcessTests(unittest.TestCase):
 class CleanupTransportTests(unittest.TestCase):
     def test_transport_hashes_every_new_module_and_never_embeds_download_credentials(self):
         expected={'generation':1,'releaseId':'fixture'};configuration={'trustAnchor':'public','base':{}}
-        for action in ('observe','cleanup','cleanup_recover'):
-            script=installation_script(expected,configuration,{},action=action,observation_seconds=60)
+        for action in ('observe','cleanup','cleanup_recover','cleanup_cycle'):
+            script=installation_script(expected,configuration,{},action=action,observation_seconds=60,
+                cleanup_request={'operationId':'a'*32,'observation':{}} if action=='cleanup_cycle' else None)
             body=script.split("<<'EDITORLM_SIGNED_INSTALL'\n",1)[1].rsplit('\nEDITORLM_SIGNED_INSTALL',1)[0]
             compile(body,'<retention-guest>','exec')
             payload=json.loads(base64.b64decode(re.findall(r"base64.b64decode\('([^']+)'\)",script)[0]))

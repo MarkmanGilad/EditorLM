@@ -177,6 +177,25 @@ class EntryTests(unittest.TestCase):
         stored = (self.store.root / (USER + '.json')).read_text()
         self.assertNotIn(OWNER, stored); self.assertNotIn(AGENT, stored)
 
+    def test_cleanup_is_checked_before_software_update_or_editor_activation(self):
+        self.prepare();self.store.billing_cleanup=Mock()
+        self.store.billing_cleanup.begin.return_value={'action':'wait'}
+        self.assertEqual(self.entry.advance(USER,EMAIL,OWNER),{'action':'wait'})
+        self.store.billing_cleanup.begin.assert_called_once_with(USER)
+        self.assertFalse(any(self.a.services.values()))
+        self.store.billing_cleanup.begin.return_value=None
+        self.assertEqual(self.entry.advance(USER,EMAIL,OWNER),{'action':'ready'})
+
+    def test_pending_cleanup_resumes_before_launch_and_keeps_editor_closed(self):
+        self.prepare();record=self.store.read(USER);record['operation']={'kind':'billing-software-cleanup'}
+        self.store._write_record(record);self.store.billing_cleanup=Mock()
+        self.store.billing_cleanup.resume.return_value={'action':'wait'}
+        with patch.object(self.s.provisioner,'launch',side_effect=AssertionError('launch while cleanup pending')):
+            self.assertEqual(self.entry.advance(USER,EMAIL,OWNER),{'action':'wait'})
+        self.store.billing_cleanup.resume.assert_called_once_with(USER)
+        self.assertTrue(self.entry.reserve(USER,EMAIL))
+        self.assertFalse(any(self.a.services.values()))
+
     def test_restart_resumes_activation_with_existing_agent_without_metadata_writes(self):
         self.prepare(); self.a.lost = True
         with self.assertRaises(TimeoutError): self.entry.advance(USER, EMAIL, OWNER)

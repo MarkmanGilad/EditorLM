@@ -37,7 +37,7 @@ def checked_configuration(value):
     required = {'deploymentTarget', 'accountDeployment', 'publishableKey', 'skillsOrigin', 'billingControllerId',
                 'billingMachineSizes', 'templateId', 'imageVersionId', 'sshPublicKey', 'overlayHash', 'assets',
                 'idleEnabled', 'releaseBroker', 'activeLimit'}
-    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'coderStartupHelper', 'softwareRetention'})
+    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'coderStartupHelper', 'softwareRetention', 'softwareCleanupEnabled'})
     result = deepcopy(value)
     if 'allowedEmails' in result:
         emails = result['allowedEmails']
@@ -59,6 +59,9 @@ def checked_configuration(value):
         policy(result)
     from workspace_software_retention_control import policy as retention_policy
     retention_policy(result)
+    if 'softwareCleanupEnabled' in result:
+        require(type(result['softwareCleanupEnabled']) is bool
+            and (result['softwareCleanupEnabled'] is False or result.get('softwareRetention') is not None))
     identity_target(result); bootstrap_manifest(result); machine_sizes(result)
     identifier(result['billingControllerId']); identifier(result['templateId'])
     selected = target(result)
@@ -236,6 +239,8 @@ class BillingControl(Control):
             self.billing_releases = BillingRelease(self, self.configuration['releaseBroker'], storage=self.release_storage)
             from workspace_software_retention_control import BillingRetention
             self.billing_retention = BillingRetention(self, self.billing_provisioner, self.billing_releases)
+            from workspace_software_cleanup_control import BillingSoftwareCleanup
+            self.billing_cleanup = BillingSoftwareCleanup(self, self.billing_provisioner, self.billing_releases)
             self.billing_entry = BillingEntry(self, self.billing_provisioner, self.billing_releases)
             self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix='credit-entry')
             resources.callback(self.executor.shutdown, wait=True, cancel_futures=True)
