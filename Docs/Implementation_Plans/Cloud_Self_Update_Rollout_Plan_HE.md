@@ -1,5 +1,18 @@
 # הפצת עדכונים עצמאית וחבילת הקמה אחידה
 
+## החלטת בעלים — 2026-10-13: מסלול יחיד להקמה ולעדכון, תיעוד בלבד
+
+הבעלים החליט לאחד את עדכוני סביבות המשתמש ב־Azure החדשה עם מנגנון החלפת המכונה וחיבור הדיסק האישי הקיים. החלפת מכונה תוך שימור הדיסק היא הבסיס הארכיטקטוני שכבר נבחר, ולא חלופה חדשה לארכיטקטורה. אין להמשיך לפתח מסלול נפרד לשדרוג התוכנה במקום על מכונה קיימת כפתרון הקבוע.
+
+- כאשר אין מכונה לאחר ארכוב, מנגנון ההקמה יקים מכונה מהשחרור המאושר ויחבר את הדיסק האישי הקיים.
+- כאשר המכונה הקיימת מעודכנת, הכניסה תמשיך כרגיל, ללא החלפה מיותרת.
+- כאשר ממתין שחרור מאושר חדש, אותה פעולת החלפה תשמש לעדכון בכניסה בטוחה הבאה, לפני פתיחת העבודה ובהיעדר עבודה פעילה. אין להמתין רק לארכוב עקב חוסר פעילות, ואין להפסיק עבודה פעילה לצורך עדכון.
+- חשבון המשתמש והדיסק האישי אינם נמחקים. מסמכים, טקסט מעובד, אינדקסים, הגדרות ומצב סוכנים נשארים במסגרת חוזה השימור הקיים; אין שינוי סכמות או הגירת נתונים במסגרת ההחלטה.
+- נשמרים שחרורים חתומים, אימות זהות ובעלות הדיסק, נעילה, בדיקות תקינות ומסלול התאוששות באמצעות אותו מנגנון הקמה. אין לפרש איחוד מסלולים כביטול הגנות או כאישור למחיקת נתוני משתמש.
+- בדיקות שימור ורציפות הן בדיקות המימוש הרגילות של מנגנון ההחלפה המשותף; אין צורך להוכיח מחדש את עצם הארכיטקטורה או להקים מסלול בדיקות כפול לעדכון.
+
+**גבול הביצוע:** הבעלים ביקש לתעד בלבד ולא לממש עדיין. הקוד הקיים עדיין כולל שני מסלולים; אין להסירו, להפעיל החלפה לצורך עדכון, למחוק מכונה או לפרוס שינוי בעקבות רשומה זו. ההחלטה חלה על Azure החדשה בלבד; הסביבה הישנה נשארת ללא שינוי. לפני מימוש יש למפות את קוד השדרוג במקום שמתייתר ואת הרכיבים המשותפים שנשמרים. סעיפים היסטוריים בהמשך המתארים שני מסלולים אינם גוברים על החלטה זו.
+
 **Approved isolated release exception — 2026-10-12:** the owner explicitly approved signing releases for the new Azure deployment from `codex/azure-integrated-rollout`. The two manual-only candidate/promotion workflows are registered on default `main` solely for GitHub dispatch discovery; application code and existing deployment workflows on main are not changed by that registration. Separate `dedicated-cloud-candidate` and `dedicated-cloud-releases` environments allow only the exact integration branch and use dedicated passwordless Azure identities scoped respectively to the new input container and new release key/container. Existing `cloud-releases`, old identities, services and resources remain unchanged. Exact owner/triggering-owner, workflow, source commit, run/attempt, Sandbox channel and release ID/manifest hash checks continue to apply. This supersedes main-only restrictions below only for this isolated new-environment route; it is not customer cutover, production-channel or arbitrary-branch approval.
 
 ## מטרה, היקף ומצב אישור
