@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+2026-10-13: Added owner-review candidates [Sandbox test terms](Billing/15_New_Azure_Sandbox_Terms_Candidate_HE_EN.html) and [Sandbox test privacy](Billing/15_New_Azure_Sandbox_Privacy_Candidate_HE_EN.html). They are unpublished bilingual HTML drafts outside the website package, with the applicability of seven-year billing retention to Sandbox awaiting an owner decision. The dedicated Azure record and both chapter 11 editions distinguish structural checks from unverified visual rendering and preserve all deployment/checkout gates.
+
 2026-10-13: The dedicated Azure record and both chapter 11 editions record the first private external test-cycle packet: 16 evidence files plus a manifest, independently hash/ACL verified outside the disposable VM. This preserves completed and failed observations, not full-cycle acceptance or cleanup authority; live update/archive/provider/copy gates remain open. Combined CI 38328462255 subsequently passed on fc63b481; later tracked changes are documentation only.
 
 2026-10-13: The dedicated Azure record and both chapter 11 editions now include a fresh, read-only native Sandbox readiness audit: Paddle credentials work, but approved sales documents, purchase configuration, offers and monitor activation remain absent. The NEW UI has only the Gmail administrator; office signup/two-user acceptance remain open. No runtime or old environment was changed.
