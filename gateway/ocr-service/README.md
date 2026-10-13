@@ -1,5 +1,15 @@
 # Dedicated Azure OCR data plane
 
+## Approved legacy-cloud token route — 2026-10-14 restoration
+
+The owner's later decision replaces the legacy 1,000-page allowance with **50 tokens per successfully delivered OCR page**, drawn from the same balance as embedding and semantic queries. A new trial keeps its existing 500,000-token grant; this change grants no extra balance. The older page-trial and USD tariff sections below are historical context, not the current legacy activation target. The separate new-Azure credit implementation is outside this restoration.
+
+`shared-tokens-50` explicitly selects `TokenPolicy` in the existing runtime. Its server-only ledger credential reserves and settles through the existing shared account journal; `016_ocr_tokens.sql` adds two callable functions without new tables, data conversion or historical backfill. Never apply the full fresh-account baseline to a live database. Account activation records the versioned OCR/provider/token-price consent. Token clients reuse that record and never show the old free 1,000-page popup. Existing users without this version of consent need to confirm the updated activation form; consent is never fabricated.
+
+New jobs require no manually enrolled account list or separate page cap. Each job reserves 50 tokens per page before Azure dispatch and settles once after the workspace's durable acknowledgement. Duplicate acknowledgement/polling does not debit again, failed work releases its hold, and uncertain submissions retain their job and hold. Existing trial jobs retain the old uncharged contract through their original journal; do not delete or rewrite it. Existing OCR results, visual-review rules and automatic embedding remain unchanged.
+
+Verification: existing `test-accounts-db.cjs --ocr-only` checks real local PostgreSQL permissions, exact charging, duplicate receipt, cross-account isolation and concurrent embedding reservations. `ocr_token_test.py`, `ocr_trial_test.py` and `azureOcr.test.ts` cover policy, historical work and account-bound approval. Live activation and acceptance must be recorded separately in Project Book chapter 11.
+
 Implementation on `codex/azure-ocr`. The bounded trial gateway is deployed in the old cloud environment; four clients are installed and two active workspaces await idle installation. Paid activation remains disabled. See the plan’s dated partial-acceptance record.
 
 `Application(database, Azure(endpoint, credential), policy)` is the WSGI entry point. Run behind the existing approved Azure service ingress, with TLS, a 32 MiB request limit, bounded workers, request timeouts and body/header logging disabled. Supply a private persistent SQLite path on a durable volume; run one service instance against that journal. Horizontal replicas with independent journals are unsupported. The service persists opaque account/job identifiers, hashes, page counts, provider operation IDs, settlement receipts and timestamps only. Source bytes/results live in memory in transit, and durably in the personal workspace; never in this journal or the account service.

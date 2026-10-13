@@ -80,6 +80,7 @@ test('trial consent precedes upload and concurrent requests share one session-bo
   let prompts=0, consented=false, uploads=0, accepted!:()=>void;
   const gate=new Promise<void>(r=>accepted=r);
   const client=new OcrGatewayClient({getActiveAccessToken:async()=> 'account-a'},async(url,init)=>{
+    if(String(url).endsWith('/status')) return Response.json({consented:false,consentVersion:'ocr-trial-2026-10-10'});
     if(String(url).endsWith('/consent')) { consented=true; return Response.json({consented:true,consentVersion:'ocr-trial-2026-10-10'}); }
     if(!consented) return Response.json({code:'azure_ocr_consent_required'},{status:403});
     if(init?.method==='PUT') { uploads++;return Response.json({status:'running'}); }
@@ -94,6 +95,7 @@ test('trial consent precedes upload and concurrent requests share one session-bo
 test('declined trial and changed session never upload or inherit another account consent',async()=>{
   let token='a',prompts=0;const grants:string[]=[];let accept=false;
   const client=new OcrGatewayClient({getActiveAccessToken:async()=>token},async(url,init)=>{
+    if(String(url).endsWith('/status')) return Response.json({consented:false,consentVersion:'ocr-trial-2026-10-10'});
     assert.notEqual(init?.method,'PUT');
     if(String(url).endsWith('/consent')) {grants.push((init!.headers as Record<string,string>).Authorization);return Response.json({consented:true,consentVersion:'ocr-trial-2026-10-10'});}
     return Response.json({code:'azure_ocr_consent_required'},{status:403});
@@ -110,4 +112,32 @@ test('exhausted trial allowance is a terminal denial before upload',async()=>{
   },async()=>{throw Error('Must not prompt');});
   await assert.rejects(client.submit(randomUUID(),Buffer.from('private'),sha('private'),1,'application/pdf',signal()),
     (error:unknown)=>error instanceof OcrGatewayError && error.code==='azure_ocr_allowance_required' && !error.retryable);
+});
+
+
+test('token-price consent is read from account activation without a legacy popup',async()=>{
+  let admissions=0,uploads=0,prompts=0;
+  const client=new OcrGatewayClient({getActiveAccessToken:async()=> 'account-a'},async(url,init)=>{
+    if(String(url).endsWith('/status')) return Response.json({consented:true,consentVersion:'ocr-tokens-50-2026-10-11',tokensPerPage:50});
+    assert.ok(!String(url).endsWith('/consent'));
+    if(init?.method==='PUT'){uploads++;return Response.json({status:'running'});}
+    admissions++;return admissions===1?Response.json({code:'azure_ocr_consent_required'},{status:403}):Response.json({status:'admitted'});
+  },async()=>{prompts++;throw Error('Legacy popup must not be used');});
+  await client.submit(randomUUID(),Buffer.from('synthetic'),sha('synthetic'),1,'application/pdf',signal());
+  assert.equal(uploads,1);assert.equal(prompts,0);
+});
+
+test('unaccepted token price or a changed account never falls back to free-trial consent',async()=>{
+  for(const changeAccount of [false,true]){
+    let token='account-a';
+    const client=new OcrGatewayClient({getActiveAccessToken:async()=>token},async(url,init)=>{
+      assert.notEqual(init?.method,'PUT');assert.ok(!String(url).endsWith('/consent'));
+      if(String(url).endsWith('/status')){
+        if(changeAccount)token='account-b';
+        return Response.json({consented:changeAccount,consentVersion:'ocr-tokens-50-2026-10-11',tokensPerPage:50});
+      }
+      return Response.json({code:'azure_ocr_consent_required'},{status:403});
+    },async()=>{throw Error('Legacy popup must not be used');});
+    await assert.rejects(client.submit(randomUUID(),Buffer.from('private'),sha('private'),1,'application/pdf',signal()),/consent_required/);
+  }
 });

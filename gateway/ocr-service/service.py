@@ -117,9 +117,19 @@ class Service:
         with self.db() as db:
             claimed = db.execute("UPDATE jobs SET state='submitting',updated=? WHERE id=? AND state='reserving'", (self.clock(),job)).rowcount
         if not claimed: return self.poll(owner,job)
-        try:
-            if hasattr(self.policy, 'before_submit'):
+        if hasattr(self.policy, 'before_submit'):
+            try:
                 self.policy.before_submit(owner,job)
+            except Fault as error:
+                # No provider call has happened. A lost billing reply can be
+                # retried under the same idempotent reservation/dispatch ID.
+                if 400 <= error.status < 500 and error.status != 429:
+                    self.update(job,state='failed',failure=error.code)
+                    self.policy.release(owner,job)
+                else:
+                    self.update(job,state='reserving')
+                raise
+        try:
             result_id = self.provider.submit(data,media,locale)
             identifier(result_id)
         except Fault as error:

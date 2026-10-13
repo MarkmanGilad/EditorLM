@@ -169,11 +169,16 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             return error_page(context)
         content = '<ul class="history usage-history">'
         for row in rows:
-            title = text("Recovery — no charge", "שחזור — ללא חיוב") if row["is_recovery"] else text("Embedding", "הטמעה")
+            ocr = row["model"] == "azure-document-intelligence-prebuilt-read"
+            title = text("Text recognition (OCR)", "זיהוי טקסט (OCR)") if ocr else (
+                text("Recovery — no charge", "שחזור — ללא חיוב") if row["is_recovery"] else text("Embedding", "הטמעה"))
             charge = text("No charge", "ללא חיוב") if row["charged_tokens"] == 0 else text(
                 f'{row["charged_tokens"]:,} tokens charged', f'נוכו {row["charged_tokens"]:,} טוקנים')
             basis = text("Provider usage not reported", "הספק לא דיווח על היקף השימוש") if row["usage_basis"] == "unknown" else text(
                 f'Provider-reported usage: {row["actual_tokens"]:,} tokens', f'שימוש לפי דיווח הספק: {row["actual_tokens"]:,} טוקנים')
+            if ocr:
+                basis = text(f'{row["actual_tokens"] // 50:,} pages × 50 tokens per page',
+                             f'{row["actual_tokens"] // 50:,} עמודים × 50 טוקנים לעמוד')
             with localcontext() as decimal_context:
                 decimal_context.prec = 60
                 cost = format(row["provider_cost_microusd"] / Decimal(1000000), "f")
@@ -189,16 +194,17 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
                         + text("This is not an extra customer charge.", "זה אינו חיוב נוסף למשתמש.") + '</p>'
                         f'<p class="small">{html.escape(row["model"])}<br>'
                         + text("Pricing version", "גרסת תמחור") + f': <bdi>{html.escape(row["pricing_version"])}</bdi><br>'
-                        + text("Rate (micro-USD per million tokens)", "תעריף (מיקרו־דולר למיליון טוקנים)")
-                        + f': <bdi>{row["input_microusd_per_million_tokens"]:,}</bdi></p></details></li>')
+                        + (text("Estimated rate: USD 1.50 per 1,000 pages", "תעריף משוער: 1.50 דולר ל־1,000 עמודים") if ocr else
+                           text("Rate (micro-USD per million tokens)", "תעריף (מיקרו־דולר למיליון טוקנים)")
+                           + f': <bdi>{row["input_microusd_per_million_tokens"]:,}</bdi>') + '</p></details></li>')
         content += '</ul>'
         if not rows:
-            content += '<p>' + text("No completed embedding requests on this page.", "אין בקשות הטמעה שהושלמו בעמוד זה.") + '</p>'
+            content += '<p>' + text("No completed requests on this page.", "אין בקשות שהושלמו בעמוד זה.") + '</p>'
         if len(rows) == 25:
             cursor = urlencode({"before_at": rows[-1]["completed_at"], "before_id": rows[-1]["request_id"]})
             content += f'<a href="/account/usage?{html.escape(cursor, quote=True)}">' + text("Older activity", "פעילות קודמת") + '</a>'
         content += '<nav><a href="/account">' + text("My Account", "החשבון שלי") + '</a></nav>'
-        response = page(text("Embedding usage", "שימוש בהטמעה"), text(
+        response = page(text("Token usage", "שימוש בטוקנים"), text(
             "Usage includes work covered by EditorLM at no charge to you.", "הפירוט כולל גם שימוש ש־EditorLM מממנת ללא חיוב שלך."),
             locale=context.locale, form=content, nav=account_shell(context, "/account/usage"))
         set_session_cookie(response, cookie)

@@ -22,6 +22,19 @@ export class OcrGatewayClient implements OcrGateway {
     if (!this.requestTrialConsent) throw new OcrGatewayError("azure_ocr_consent_required");
     // Consent is bound to the session that saw the prompt, even if sign-in changes.
     const token = await this.session.getActiveAccessToken();
+    const statusResponse = await this.transport(`${ocrGatewayOrigin}/v1/trial/status`, {
+      headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal,
+    });
+    const status = await boundedJson(statusResponse, 8192) as Record<string, unknown>;
+    if (!statusResponse.ok) throw new OcrGatewayError("azure_ocr_unavailable", statusResponse.status >= 500);
+    if (status.consentVersion === "ocr-tokens-50-2026-10-11") {
+      // The activation form owns token-price/provider consent. Never replace it
+      // with the obsolete uncharged-trial popup or silently accept on its behalf.
+      if (status.consented !== true || status.tokensPerPage !== 50) throw new OcrGatewayError("azure_ocr_consent_required");
+      if (await this.session.getActiveAccessToken() !== token) throw new OcrGatewayError("azure_ocr_consent_required");
+      return;
+    }
+    if (status.consentVersion !== "ocr-trial-2026-10-10" || !this.requestTrialConsent) throw new OcrGatewayError("azure_ocr_consent_required");
     let prompt = this.consentPrompt;
     if (!prompt || prompt.token !== token) {
       const result = (async () => {

@@ -23,7 +23,8 @@ const admin = '77000000-0000-4000-8000-000000000003';
 const req = n => `77000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const fingerprint = 'a'.repeat(64);
 const billingOnly = process.argv.length === 3 && process.argv[2] === '--billing-only';
-if (process.argv.length > 2 && !billingOnly) throw new Error('Only --billing-only is supported');
+const ocrOnly = process.argv.length === 3 && process.argv[2] === '--ocr-only';
+if (process.argv.length > 2 && !billingOnly && !ocrOnly) throw new Error('Only --billing-only or --ocr-only is supported');
 let assertions = 0;
 
 function sql(statement, db = database) {
@@ -82,6 +83,12 @@ async function main() {
       create function auth.role() returns text language sql stable as $$ select auth.jwt()->>'role' $$;
       grant usage on schema auth to anon, authenticated, service_role;`);
     const baseline = await prepareBaseline(root);
+    if (ocrOnly) {
+      await sql(baseline.sql);
+      await require('./test-ocr-token-billing.cjs').testOcrTokenBilling({sql,asRole,check});
+      process.stdout.write(`PASS ${assertions} OCR token billing checks on a disposable localhost database.\n`);
+      return;
+    }
     if (billingOnly) {
       await sql(baseline.sql);
       await require('./test-billing-schema.cjs').testBillingSchema({ sql, database, baseline, postgresTool, pgDump, pgRestore, check });
@@ -1140,6 +1147,7 @@ async function main() {
     await require('./test-free-allocations.cjs').testFreeAllocations({ sql, asRole, check });
     await require('./test-trial-activation.cjs').testTrialActivation({ sql, asRole, check, database, postgresTool, pgDump, pgRestore });
     await require('./test-trial-access-requests.cjs').testTrialAccessRequests({ sql, asRole, check });
+    await require('./test-ocr-token-billing.cjs').testOcrTokenBilling({sql,asRole,check});
     process.stdout.write(`PASS ${assertions} real PostgreSQL billing checks, including concurrent sessions and backup/restore.\n`);
   } finally {
     // Exact database created above; no path, production URL or user input enters DROP.

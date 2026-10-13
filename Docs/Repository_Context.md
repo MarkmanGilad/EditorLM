@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+Legacy OCR token restoration (2026-10-14): [service contract](../gateway/ocr-service/README.md) and [verification record](Project_Book/11_Current_State_Verification.md) distinguish the owner-approved 50 tokens/page shared balance from the still-active historical page trial. Source restoration and live activation are recorded separately; no new-Azure billing change or user-data migration is included.
+
 Development branch organization (2026-10-13, completed): only `main` (legacy), `codex/azure-integrated-rollout` (new Azure) and `feature/issue-reporting` remain locally and remotely. The [recovery/handoff plan](Implementation_Plans/Legacy_Cloud_Recovery_New_Azure_Handoff_2026-10-11_HE.md) now owns the cleanup receipt, preserved unfinished work, recovery map and operating procedure. The primary checkout is clean on main; secondary checkouts remain detached and preserved. This dated record supersedes earlier statements below that remote main or branch cleanup remained unchanged; it does not claim a new cloud deployment.
 
 Cloud agent sign-in repair (2026-10-13): [verification record](Project_Book/11_Current_State_Verification.md) documents the Claude gallery-update regression, the native pre-activation compatibility guard for Claude and Codex, fleet repair, deferred activation for connected sessions and retained bootstrap assets selected through controller configuration. Automatic updates remain enabled for versions with verified adapters; unknown versions preserve the installed working copy.
