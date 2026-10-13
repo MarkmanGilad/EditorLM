@@ -54,6 +54,9 @@ class CloudAccessTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn('location', response.headers)
         self.assertIn('src="/assets/cloud-navigation.js"', response.text)
+        self.assertRegex(response.text, r'<a id="cloud-continue" href="[^"]+" hidden></a>')
+        self.assertNotIn('class="button"', response.text)
+        self.assertNotIn('choose Continue', response.text)
         self.assertIn("form-action 'self' vscode:", response.headers['content-security-policy'])
         return html.unescape(re.search(r'id="cloud-continue" href="([^"]+)"', response.text)[1])
 
