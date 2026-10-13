@@ -5,21 +5,31 @@ const assets = require('./cloud-codex-login.cjs');
 const version = '2.1.292';
 const relative = `extensions/anthropic.claude-code-${version}/extension.js`;
 const originalHash = 'f45e0797b9d683af3c066e9f86e6342a1be2b5b83c434908798c172e18ba31b7';
-const releases = [
-  { version, relative, originalHash },
-  { version: '2.1.294', relative: 'extensions/anthropic.claude-code-2.1.294/extension.js',
-    originalHash: '12db3415ac3fcc4d27892299b8d1f0b4e34773fbd0ffc25997d947239935fc56' },
-];
 const before = 'await xF(this.openURL(W),Q)';
 const after = 'await xF(this.openURL(Y),Q)';
-const injected = '/*EDITORLM-CLOUD-CLAUDE-LOGIN*/' + after + '/*EDITORLM-CLOUD-CLAUDE-LOGIN-END*/';
-function strip(text) { return text.replaceAll(injected, before); }
+const releases = [
+  { version, relative, originalHash, before, after },
+  { version: '2.1.294', relative: 'extensions/anthropic.claude-code-2.1.294/extension.js',
+    originalHash: '12db3415ac3fcc4d27892299b8d1f0b4e34773fbd0ffc25997d947239935fc56', before, after },
+  { version: '2.1.295', relative: 'extensions/anthropic.claude-code-2.1.295/extension.js',
+    originalHash: '23f91879a93db01805307472aeb648ebd0b4b06ee625aa6cfe5dca724ae1c902',
+    before: 'await vD(this.openURL(W),Q)', after: 'await vD(this.openURL(Y),Q)' },
+  { version: '2.1.296', relative: 'extensions/anthropic.claude-code-2.1.296/extension.js',
+    originalHash: '1ce72af34e8df9d4545a645d5d0d7f225dfad54b88f93fe9b7942416a3f32353',
+    before: 'await wL(this.openURL(W),Q)', after: 'await wL(this.openURL(Y),Q)' },
+];
+const injected = after => '/*EDITORLM-CLOUD-CLAUDE-LOGIN*/' + after + '/*EDITORLM-CLOUD-CLAUDE-LOGIN-END*/';
+function strip(text) {
+  for (const release of releases) text = text.replaceAll(injected(release.after), release.before);
+  return text;
+}
 function patch(text) {
   const original = strip(text);
-  if (!releases.some(release => crypto.createHash('sha256').update(original).digest('hex') === release.originalHash) || original.split(before).length !== 2) {
+  const release = releases.find(release => crypto.createHash('sha256').update(original).digest('hex') === release.originalHash);
+  if (!release || original.split(release.before).length !== 2) {
     throw Error('Unknown pinned Claude login bundle; no files changed');
   }
-  return original.replace(before, injected);
+  return original.replace(release.before, injected(release.after));
 }
 function prepare(root) {
   const fs = require('node:fs'), path = require('node:path');
