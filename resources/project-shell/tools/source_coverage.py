@@ -140,7 +140,13 @@ def extraction_coverage(original, record, location_map):
             next(d for d in rows if d['id'] == 'objects').update(inventoryLocation='docxInventory.visuals',
                 occurrenceCount=len(visuals), presence='present' if visuals else 'unknown',
                 capabilities=['detect'], note='Detected visual occurrences require mapping and review; zero detected occurrences does not prove absence of unsupported components.')
-            next(d for d in rows if d['id'] == 'presentation')['note'] = 'Writer derivative mapping and visual review remain required; logical source locations are not physical page numbers.'
+            next(d for d in rows if d['id'] == 'presentation')['note'] = 'Resolve detected extraction gaps or attached-image obligations; ordinary Word formatting does not require visual review. Logical source locations are not physical page numbers.'
+            if not inventory.get('gaps') and not visuals and isinstance(inventory.get('gaps'), list):
+                resolved('text', 'Current-view text and stored page fields extracted with logical locations; no detected content gaps. Automatic extraction, not agent verification.')
+                resolved('structure', 'OOXML stories, table cells and relationships scanned without detected unsupported components.')
+                resolved('objects', 'Complete source inventory found no visual occurrences or unsupported-content gaps.', 'absent')
+                resolved('presentation', 'No detected visual or semantic-formatting obligations. Ordinary formatting does not require agent review; physical pagination is resolved separately.', 'absent')
+
     if fmt == 'html':
         inventory = location_map.get('htmlInventory') or {}
         if inventory.get('version') == 4 and inventory.get('scanComplete') is True:

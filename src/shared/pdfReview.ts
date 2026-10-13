@@ -6,7 +6,7 @@ export const pdfInventoryVersion = 4;
 export function pdfInventoryNeedsContinuation(inventory: any): boolean {
   return !inventory.scanComplete || inventory.gaps.some((gap: any) => gap.reason === "attachment_scan_time_limit");
 }
-const ocrReasons = new Set(["empty-output", "character-noise", "low-confidence-rate", "azure-low-confidence", "layout-association-review", "layout-overlap", "layout-column-order-review", "layout-merged-cells-review", "layout-image-alignment-review", "medication-status-review"]);
+const ocrReasons = new Set(["empty-output", "character-noise", "low-confidence-rate", "azure-low-confidence", "azure-handwriting-low-confidence", "layout-association-review", "layout-overlap", "layout-column-order-review", "layout-merged-cells-review", "layout-image-alignment-review", "medication-status-review"]);
 
 type Point = [number, number];
 const area = (p: Point[]) => p.reduce((sum, a, i) => { const b = p[(i + 1) % p.length]!; return sum + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
@@ -125,25 +125,33 @@ export function validPdfAppearanceDecision(value: any, page: any, sourceSha256: 
  */
 export function projectPdfReview(inventory: any, canonicalPages: ReadonlySet<number>, appearance: Partial<Record<string, PdfAppearanceDecision>>,
   ocr?: { sourceSha256: string; pages: Array<{ page: number; mode: string; ocrReviewReasons?: string[] }>; queued: ReadonlySet<string>; corrections: ReadonlyMap<string, any> }) {
-  const fail = (): never => { throw new Error("Invalid PDF review identity or state."); };
-  if (!validPdfPageInventory(inventory, inventory?.sourceSha256)) fail();
+  const fail = (detail = "PDF page inventory, source identity or review state is inconsistent."): never => {
+    throw Object.assign(new Error(`Invalid PDF review state. ${detail} Preserve the source and saved review evidence; report this diagnostic to the EditorLM operator.`),
+      { code: "pdf_review_state_invalid", publicMessage: true });
+  };
+  if (!validPdfPageInventory(inventory, inventory?.sourceSha256)) fail("The saved PDF page inventory fails structural validation.");
   if ([...canonicalPages].some(page => !Number.isSafeInteger(page) || page < 1 || page > inventory.pageCount)) fail();
   const ids = new Set<string>(inventory.pages.map((p: any) => p.elementId));
   if (!object(appearance) || Object.keys(appearance).some(id => !ids.has(id))) fail();
   const modes = new Map<number, string>();
   const reasons = new Map<number, string[]>();
   if (ocr) {
-    if (ocr.sourceSha256 !== inventory.sourceSha256 || ocr.pages.length !== inventory.pageCount) fail();
+    if (ocr.sourceSha256 !== inventory.sourceSha256) fail("OCR and PDF inventory belong to different source versions.");
+    if (ocr.pages.length !== inventory.pageCount) fail("OCR and PDF inventory have different physical page counts.");
     for (const page of ocr.pages) {
       if (!Number.isSafeInteger(page.page) || page.page < 1 || page.page > inventory.pageCount
         || modes.has(page.page) || !["selectable", "ocr", "agent-vision"].includes(page.mode)) fail();
       modes.set(page.page, page.mode);
       if (page.mode === "ocr") {
-        if (!Array.isArray(page.ocrReviewReasons) || page.ocrReviewReasons.some(reason => !ocrReasons.has(reason))) fail();
+        if (!Array.isArray(page.ocrReviewReasons)) fail(`Page ${page.page}: OCR review reasons are missing or malformed.`);
+        for (const reason of page.ocrReviewReasons!) if (!ocrReasons.has(reason)) {
+          const label = typeof reason === "string" && /^[a-z][a-z0-9-]{0,79}$/.test(reason) ? reason : "invalid reason value";
+          fail(`Page ${page.page}: unsupported OCR review reason (${label}). The OCR producer and review reader must support the same reasons.`);
+        }
         reasons.set(page.page, page.ocrReviewReasons!);
         const id = `page-${String(page.page).padStart(4, "0")}`;
-        if (page.ocrReviewReasons!.length && !ocr.queued.has(id) && !ocr.corrections.has(id)) fail();
-        if (!page.ocrReviewReasons!.length && ocr.queued.has(id)) fail();
+        if (page.ocrReviewReasons!.length && !ocr.queued.has(id) && !ocr.corrections.has(id)) fail(`Page ${page.page}: required OCR review is absent from both the queue and saved decisions.`);
+        if (!page.ocrReviewReasons!.length && ocr.queued.has(id)) fail(`Page ${page.page}: OCR queue item has no recorded review reason.`);
       }
     }
     for (const id of new Set([...ocr.queued, ...ocr.corrections.keys()])) {

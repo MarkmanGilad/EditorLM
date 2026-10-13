@@ -14,7 +14,7 @@ export interface CapabilityRelease {
   targets: { os: "win32" | "darwin" | "linux"; arch: "x64" | "arm64" }[];
   dependencies: { id: string; version: string }[];
   components: { type: "managed-skills" | "managed-data" | "project-assets" | "provider" | "node-handler" | "ocr-language"; handlerVersion: 1;
-    config?: { host?: AgentHost; locale?: string; language?: string; asset?: string; destination?: string;
+    config?: { host?: AgentHost; locale?: string; language?: string; asset?: string; destination?: string; sourcePath?: string;
       skills?: { name: string; description: string }[]; handler?: string } }[];
   assets: { path: string; size: number; sha256: string }[];
 }
@@ -124,12 +124,13 @@ export function validateRelease(value: unknown): CapabilityRelease {
     if (component.config !== undefined) {
       record(component.config);
       const config = component.config;
-      requireContract(Object.keys(config).every(key => ["host", "locale", "language", "asset", "destination", "skills", "handler"].includes(key)));
+      requireContract(Object.keys(config).every(key => ["host", "locale", "language", "asset", "destination", "sourcePath", "skills", "handler"].includes(key)));
       if (config.host !== undefined) requireContract(isAgentHost(String(config.host)));
       if (config.locale !== undefined) { text(config.locale, 32); requireContract(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(config.locale)); }
       if (config.language !== undefined) requireContract(typeof config.language === "string" && /^[a-z]{3}(?:_[a-z]{3,8})?$/.test(config.language));
       if (config.asset !== undefined) validateAssetPath(config.asset);
       if (config.destination !== undefined) validateAssetPath(config.destination);
+      if (config.sourcePath !== undefined) { validateAssetPath(config.sourcePath); requireContract(String(config.sourcePath).startsWith("sources/"), "capability_source_path_invalid"); }
       if (config.handler !== undefined) requireContract(isCapabilityId(config.handler));
       if (config.skills !== undefined) {
         requireContract(Array.isArray(config.skills) && config.skills.length <= 100);
@@ -163,12 +164,12 @@ export function validateRelease(value: unknown): CapabilityRelease {
     const config = component.config as Record<string, unknown> | undefined;
     const fields: Record<string, string[]> = {
       "managed-skills": ["skills"], "managed-data": ["asset"], provider: ["host"],
-      "project-assets": ["asset", "destination"], "node-handler": ["asset", "handler"], "ocr-language": ["asset", "language", "locale"],
+      "project-assets": ["asset", "destination", "sourcePath"], "node-handler": ["asset", "handler"], "ocr-language": ["asset", "language", "locale"],
     };
     requireContract(config !== undefined || component.type === "managed-data", "capability_component_config_invalid");
     if (!config) continue;
     requireContract(Object.keys(config).every(key => fields[String(component.type)].includes(key)), "capability_component_config_invalid");
-    if (component.type !== "managed-data") requireContract(fields[String(component.type)].every(key => config[key] !== undefined), "capability_component_config_invalid");
+    if (component.type !== "managed-data") requireContract(fields[String(component.type)].filter(key => key !== "sourcePath").every(key => config[key] !== undefined), "capability_component_config_invalid");
     if (config.asset !== undefined) requireContract(value.assets.some(asset => asset.path === config.asset), "capability_asset_missing");
     if (component.type === "managed-skills") {
       const skills = config.skills as { name: string }[];

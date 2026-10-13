@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as d: print(json.dumps(inventory_docx(build_f
     (v: any) => { v.packageParts = []; },
     (v: any) => { v.packageParts.push(v.packageParts[0]); },
     (v: any) => { v.packageParts.find((p: any) => p.sourcePart === v.visuals[0].images[0].sourcePart).sha256 = '0'.repeat(64); },
-    (v: any) => { v.gaps = v.gaps.filter((g: any) => g.reason !== 'uninterpreted_package_part'); },
+    (v: any) => { v.packageParts[0].status = 'uninterpreted_part'; },
     (v: any) => v.visuals.push(v.visuals[0]),
     (v: any) => { v.paragraphs[0].visualParent = {}; },
     (v: any) => { v.visuals[0].parentElementId = []; },
@@ -97,4 +97,9 @@ test("DOCX source inventory fixtures preserve text, occurrences and dependency i
   const result = await promisify(execFile)("python", ["-B", "-m", "unittest", "discover", "-s", "test", "-p", "docx_source_*test.py"]);
   assert.match(result.stderr, /Ran 25 tests/);
   assert.match(result.stderr, /OK/);
+});
+
+test("DOCX automatic completion covers tables and stored fields without waiving images or unsupported content", async () => {
+  const result = await promisify(execFile)("python", ["-B", "-m", "unittest", "discover", "-s", "test", "-p", "docx_auto_completion_test.py"]);
+  assert.match(result.stderr, /Ran 3 tests/); assert.match(result.stderr, /OK/);
 });

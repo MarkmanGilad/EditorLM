@@ -224,7 +224,7 @@ async function completeFixtureSource(root: string, source: string) {
   await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), { description: "Synthetic evidence", complete: true });
 }
 
-test('plain mixed-language DOCX completes through explicit coverage without a render or zero-asset bypass', async () => {
+test('plain mixed-language DOCX and merged table complete automatically without agent review or rendering', async () => {
   const root = await fs.mkdtemp(path.join(tmpdir(), 'editorlm-docx-text-only-'));
   const source = 'sources/plain.docx', heading = 'כותרת English 42', body = 'שלום world 123';
   try {
@@ -251,11 +251,10 @@ d.save(sys.argv[1])`, path.join(root, source), JSON.stringify([heading, body])])
     const map = JSON.parse(await fs.readFile(path.join(root, record.lastProcessed.locationMapPath), 'utf8'));
     assert.equal(map.docxInventory.scanComplete, true);
     assert.equal(map.docxInventory.visuals.length, 0);
-    const q = await request(root, source);
-    q.domains = q.domains.map(d => ({ ...d, canonicalRanges: [[1, record.lastProcessed.lineCount]],
-      basis: 'Synthetic full producer/XML fixture known: two text paragraphs, one merged cell, no visual objects' }));
-    await submitSourceCoverage(root, source, q);
-    await completeFixtureSource(root, source);
+    assert.deepEqual(map.docxInventory.gaps, []);
+    assert.equal(sourceCoverageComplete(record, source), true);
+    assert.equal(record.versions[record.currentVersion]!.domains.completion.status, 'not_required');
+    assert.equal((await service.getSourceReviewQueue(source, 'all', { item_type: 'all' })).items.length, 0);
     const corpus = await loadEmbeddableSources(root, [source]);
     assert.equal(corpus.length, 1); assert.ok(corpus[0].text.includes(body));
     await assert.rejects(fs.access(path.join(root, '.editorlm/tmp/render')), { code: 'ENOENT' });
@@ -497,7 +496,7 @@ d.save(sys.argv[1])`, path.join(root, source)]);
         for (const id of ["text", "structure"]) {
           assert.equal(r.lastProcessed.coverage.domains.find((d: any) => d.id === id).inventoryLocation, "docxInventory");
         }
-        assert.ok(map.docxInventory.gaps.some((g: any) => g.reason === 'unsupported_semantic_component:instrText'));
+        assert.ok(map.docxInventory.gaps.some((g: any) => g.reason === 'field_result_requires_review'));
         assert.equal(r.lastProcessed.processorVersion, 4);
       }
       for (const text of missing) assert.ok(!extracted.includes(text), `Fixture must exercise omitted text: ${text}`);

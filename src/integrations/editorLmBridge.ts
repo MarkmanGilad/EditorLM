@@ -1,3 +1,4 @@
+import { writeLocalError, localErrorLogNotice } from "../shared/localErrorLog.js";
 import { createBridgeEndpoint } from "./bridgeEndpoint.js";
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
 import { agentHosts, isAgentHost, parseAgentHost, type AgentHost } from "../core/agentHosts.js";
@@ -143,7 +144,16 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
   }
   const operation = managedReadOperation(request.method);
   const run = () => handleWorkspaceBridgeRequest(request, workspace, accountService, context, openSourcePage);
-  return operation ? withManagedReadDeadline(operation, run) : run();
+  try { return await (operation ? withManagedReadDeadline(operation, run) : run()); }
+  catch (error) {
+    const failure = publicError(error, "bridge_error", context.globalState.get<string>("editorlm.interfaceLocale", "en"));
+    const phase = typeof request.method === "string" && /^[a-z_]{1,80}$/.test(request.method) ? request.method : "bridge_dispatch";
+    const diagnostic = fallbackErrorDiagnostic(error, "bridge_error", phase);
+    if (!diagnostic) throw error;
+    const saved = await writeLocalError(workspace, { operation: phase, phase: "bridge_dispatch" }, error);
+    throw new EmbeddingBridgeError(failure.code,
+      `${failure.message} Operation: ${phase}; error type: ${diagnostic.errorClass}; underlying code: ${diagnostic.code}.` + localErrorLogNotice(saved));
+  }
 }
 
 async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: string, accountService: EditorLmAccountService,

@@ -56,7 +56,7 @@ export function publicError(error: unknown, fallbackCode: string, locale = "en")
     !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(error.message);
   return {
     code,
-    message: (locale === "he" ? hebrewBillingMessages[code] : undefined) ?? publicMessages[code] ?? (authored ? error.message : `EditorLM request failed (${code}).`),
+    message: (locale === "he" ? hebrewBillingMessages[code] : undefined) ?? (authored && ["bridge_error", "tool_error", "internal_error"].includes(code) ? String(error.message) : publicMessages[code]) ?? (authored ? String(error.message) : `EditorLM request failed (${code}).`),
   };
 }
 

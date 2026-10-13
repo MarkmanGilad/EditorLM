@@ -184,7 +184,7 @@ def link(value):
 
 def is_system_source(source, record):
     identity = record.get("managedSourceIdentity")
-    if not isinstance(identity, dict) or identity.get("packageId") != "medical.il-disability":
+    if not isinstance(identity, dict) or not isinstance(identity.get("packageId"), str) or not identity["packageId"].strip():
         return False
     if any(not isinstance(identity.get(key), str) or not identity[key].strip()
            for key in ("packageVersion", "sourceVersion")):
@@ -194,9 +194,11 @@ def is_system_source(source, record):
         return False
     if "observedSourceSha256" in record and record["observedSourceSha256"] != digest:
         return False
-    return unicodedata.normalize("NFC", source) in (
-        "sources/regulations/DisabilityStatue.html",
-        "sources/regulations/DisabilityStatue-" + digest + ".html")
+    canonical = unicodedata.normalize("NFC", source)
+    if not canonical.startswith('sources/') or '\\' in canonical or any(p in ('', '.', '..') for p in canonical.split('/')): return False
+    paths = identity.get('sourcePaths', ['sources/regulations/DisabilityStatue.html',
+        'sources/regulations/DisabilityStatue-' + digest + '.html'] if identity['packageId'] == 'medical.il-disability' else [])
+    return isinstance(paths, list) and canonical in paths
 
 
 def render_corpus(registry):

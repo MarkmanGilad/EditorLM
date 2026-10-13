@@ -7,6 +7,7 @@ from visual_source_contract import DOCX_INVENTORY_VERSION
 import hashlib
 import json
 import posixpath
+import re
 import zipfile
 from lxml import etree as XML
 
@@ -30,7 +31,7 @@ FIELD_CONTENT = {tag('w', name) for name in ('t', 'drawing', 'pict', 'object', '
 OLD_REVISION_PROPERTIES = {tag('w', name) for name in ('rPrChange', 'pPrChange', 'sectPrChange',
     'tblPrChange', 'trPrChange', 'tcPrChange', 'tblGridChange', 'tblPrExChange', 'numberingChange')}
 HANDLED_RUN_CHILDREN = {tag('w', name) for name in (
-    'rPr', 't', 'drawing', 'pict', 'object', 'instrText', 'sym',
+    'rPr', 't', 'drawing', 'pict', 'object', 'instrText', 'fldChar', 'sym',
     'footnoteReference', 'endnoteReference', 'commentReference',
     # Reference markers contain no body text; their note content is read separately.
     'footnoteRef', 'endnoteRef', 'annotationRef', 'lastRenderedPageBreak',
@@ -255,7 +256,10 @@ def inventory_docx(source):
                 gap('uninterpreted_run_component:' + XML.QName(node).localname, location)
             in_properties = any(ancestor.tag in WORD_PROPERTY_ROOTS for ancestor in node.iterancestors())
             if node.tag in WORD_PROPERTY_ROOTS and not in_properties:
-                gap('word_properties_require_review', location)
+                # Ordinary formatting is not a missing-content obligation.
+                for prop in node.iter():
+                    if prop.tag in {tag('w', n) for n in ('strike', 'dstrike', 'vanish', 'webHidden', 'specVanish')} and prop.get(tag('w', 'val'), 'true') not in ('0', 'false', 'off'):
+                        gap('semantic_formatting_requires_review:' + XML.QName(prop).localname, location)
             elif (namespace == NS['w'] and not in_properties and node.tag not in WORD_CONTENT_NODES
                   and (parent is None or parent.tag != tag('w', 'r'))):
                 gap('uninterpreted_word_component:' + local_name, location)
@@ -311,8 +315,12 @@ def inventory_docx(source):
                     and embedded_image_review_eligible(node)
                     and all(k == occurrence['images'][0]['sourcePart'] for k in deps))
                 visual_by_id[visual_parent] = occurrence
-            if node.tag in tuple(tag("w", name) for name in ("object", "altChunk", "instrText", "fldSimple", "sym")) or node.tag.startswith("{http://schemas.openxmlformats.org/officeDocument/2006/math}"):
+            if node.tag in tuple(tag("w", name) for name in ("object", "altChunk", "sym")) or node.tag.startswith("{http://schemas.openxmlformats.org/officeDocument/2006/math}"):
                 gap("unsupported_semantic_component:" + XML.QName(node).localname, location)
+            if node.tag in (tag('w', 'instrText'), tag('w', 'fldSimple')):
+                instruction = node.text if node.tag == tag('w', 'instrText') else node.get(tag('w', 'instr'), '')
+                if not re.fullmatch(r'\s*(PAGE|NUMPAGES|SECTIONPAGES|FILENAME)(?:\s+\\p)?(?:\s+\\\*\s+[A-Za-z]+)*\s*', instruction or '', re.I):
+                    gap('field_result_requires_review', location)
             if node.tag == tag("w", "tc"):
                 # Preserve merge/grid metadata even when a cell contains no text.
                 properties = node.find(tag("w", "tcPr"))
@@ -431,6 +439,11 @@ def inventory_docx(source):
         excluded_parts = {p['sourcePart'] for p in result['excluded'] if 'sourcePart' in p}
         support = {'word/styles.xml', 'word/stylesWithEffects.xml', 'word/settings.xml',
                    'word/webSettings.xml', 'word/fontTable.xml', 'word/numbering.xml'}
+        # Inherited semantic formatting needs the same guard as direct formatting.
+        for part in sorted(support & set(names)):
+            for prop in xml(part).iter():
+                if prop.tag in {tag('w', n) for n in ('strike', 'dstrike', 'vanish', 'webHidden', 'specVanish')} and prop.get(tag('w', 'val'), 'true') not in ('0', 'false', 'off'):
+                    gap('semantic_formatting_requires_review:' + XML.QName(prop).localname, {'sourcePart': part})
         result['packageParts'] = []
         for member in package.infolist():
             part = member.filename
@@ -439,6 +452,12 @@ def inventory_docx(source):
             elif part in dependencies_seen: status = 'visual_dependency'
             elif part in excluded_parts: status = 'excluded_from_selected_view'
             elif part == '[Content_Types].xml' or part.endswith('.rels'): status = 'package_relationship_metadata'
+            elif part.startswith('customXml/') and part.endswith('.xml') and XML.QName(xml(part)).namespace in (
+                    'http://schemas.openxmlformats.org/officeDocument/2006/bibliography',
+                    'http://schemas.openxmlformats.org/officeDocument/2006/customXml'):
+                # Bibliography stores and item properties are package metadata.
+                # Bound content controls remain explicit unsupported components.
+                status = 'document_metadata_not_body_evidence'
             elif part in support or part.startswith('word/theme/'): status = 'presentation_support_requires_review'
             elif part.startswith('docProps/'): status = 'document_metadata_not_body_evidence'
             elif part.startswith('word/media/'): status = 'media_without_selected_occurrence'

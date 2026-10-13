@@ -174,6 +174,14 @@ export class ManagedToolService {
         } else evaluated = await inspectSourceReadiness(this.projectRoot, item.path, record, Boolean(selected), false);
         record = evaluated.record;
         item.systemSource = isSystemSource(item.path, record);
+        if (isSystemSource(item.path, record)) {
+          item.systemSource = true; item.state = "system_source";
+          item.nextAction = "Managed system reference is ready; no corpus embedding or source review is required.";
+          delete item.nextActionArgs;
+          if (detail === "record") item.record = record;
+          continue;
+        }
+
         item.sourceState = sourceStateSnapshot(record as RegistryRecord & SourceLifecycle);
         const textReadiness = await inspectCanonicalTextReadiness(this.projectRoot, item.path, record).catch(() => undefined);
         item.canonicalText = { usable: textReadiness?.usableText ?? false, verification: "not_assessed",

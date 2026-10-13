@@ -38,3 +38,10 @@ test("known plain-error codes preserve actionable guidance across the bridge", (
   }
   assert.equal(publicError(new Error("private path C:\\secret"), "bridge_error").code, "bridge_error");
 });
+
+// The bridge returns an authored diagnostic; MCP must not replace it with its generic fallback.
+test("bridge diagnostics survive the MCP error boundary without exposing arbitrary exceptions", () => {
+  const detail = "Operation: get_source_review_queue; error type: TypeError; underlying code: unclassified. Local diagnostic: .editorlm/.logs/errors.log (error ID test).";
+  assert.equal(publicError(Object.assign(new Error(detail), {code: "bridge_error", publicMessage: true}), "tool_error").message, detail);
+  assert.doesNotMatch(publicError(new Error("private-token-and-source-content"), "bridge_error").message, /private-token/);
+});
