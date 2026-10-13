@@ -222,6 +222,8 @@ def predicted_metadata(component, prepared, root, home):
     rows=json.loads(values[str(paths[0])]);registry=json.loads(values[str(paths[1])])
     if publisher:
         old=next(e for e in registry if e['id'].lower()==publisher+'.'+ext)
+        if values[str(paths[2])] is not None:
+            values[str(paths[2])]=codex.pinned_registration(values[str(paths[2])],publisher+'.'+ext)
         if old['version']==component['version'] and old['directory']==name:return values
         registry=[dict(e,version=component['version'],directory=name) if e is old else e for e in registry]
         for path in sorted(dest/rel for rel in prepared):
@@ -460,7 +462,7 @@ def install_release(raw, keyring_raw, trust_anchor, artifacts, *, root, home, st
                     release = {'version': c['version'], 'targetPlatform': 'linux-x64', 'prerelease': False,
                                'sha256': c['artifact']['sha256'], 'bytes': c['artifact']['bytes']}
                     codex.install(root, home, artifacts[c['id']], release, apply_patch=False, publisher=publisher,
-                                  extension_name=ext, directory=name, prepared_files=prepared[c['id']])
+                                  extension_name=ext, directory=name, prepared_files=prepared[c['id']], pin_managed=True)
                 else:
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     if not dest.exists():

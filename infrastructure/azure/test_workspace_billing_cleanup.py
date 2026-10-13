@@ -59,6 +59,20 @@ class GuestCleanupTests(unittest.TestCase):
     def observed(self):
         self.observe();self.now=160;self.observe()
 
+    def test_signed_installation_pins_extensions_inside_rollback_metadata(self):
+        import hashlib
+        registry=self.f.home/'.local/share/code-server/extensions/extensions.json'
+        rows=json.loads(registry.read_bytes())
+        selected={c['extensionId'] for c in self.expected['components'] if 'extensionId' in c}
+        for row in rows:
+            if row.get('identifier',{}).get('id','').lower() in selected:
+                self.assertIs(row.get('metadata',{}).get('pinned'),True)
+        journal=json.loads(self.r.journal().read_bytes())
+        self.assertEqual(journal['afterMetadata'][str(registry)],hashlib.sha256(registry.read_bytes()).hexdigest())
+        self.observed();self.permit.unlink();self.boot=NEW_BOOT;self.now=1
+        self.assertEqual(self.maintain()['phase'],'complete')
+        self.assertEqual(self.r.inspect()['candidateDirectories'],[])
+
     def test_running_observation_never_closes_admission_or_changes_user_files(self):
         before=self.permit.read_bytes();result=self.observe()
         self.assertEqual(result['observation']['reason'],'observation_window_pending')

@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+2026-10-13: Signed installation now journals managed extension pins, preserving exact rollback and retention metadata; activation only validates. The dedicated Azure record and both chapter 11 editions document the reproduced gap, native 64-test pass, a successful 130-test local run with one native-covered POSIX skip, staged controller 581b6738 and still-open activation/cleanup integration gates. No old deployment changed.
+
 2026-10-13: Added `infrastructure/azure/workspace_update_package.py` for a complete standalone signed-update preparation worker. The dedicated Azure record and both verification chapters document 54 passing local checks, native staging/scheduler verification, a private configuration-path correction, and the explicit pending approval for enrollment/restart/timer activation. No new software or old service was activated.
 
 2026-10-13: NEW idle deallocation, billing settlement and resumed-editor file preservation verified. Signed managed-extension registration drift was repaired without changing software bytes; per-extension pinning is deployed in controller 41717832 after local/native checks. The dedicated Azure record and both verification chapters retain receipts and the remaining trust, release, archive/rebuild, copy, cleanup and payment/provider gates. Old services unchanged.

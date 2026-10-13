@@ -49,6 +49,28 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(previous['releaseId'], 'second-completed')
         self.assertEqual(previous['trust']['highestSequence'], 2)
 
+    def test_same_version_pin_is_journaled_and_failure_restores_exact_profile(self):
+        import hashlib
+        self.install(1)
+        path = self.f.user_registry
+        rows = json.loads(path.read_bytes())
+        row = next(item for item in rows if item['identifier']['id'] == 'editorlm.office-open-xml-viewer')
+        row['metadata'] = {'pinned': False, 'userPreference': 'keep'}
+        unrelated = {'identifier': {'id': 'user.unrelated'}, 'version': '7.0.0', 'metadata': {'pinned': False}}
+        rows.append(unrelated); path.write_text(json.dumps(rows)); before = path.read_bytes()
+        failed = {**self.f.manifest, 'sequence': 2, 'releaseId': 'pin-transaction-fails'}
+        with self.assertRaises(ReleaseError): self.install(1, failed, health=lambda _: False)
+        self.assertEqual(path.read_bytes(), before)
+        successful = {**self.f.manifest, 'sequence': 3, 'releaseId': 'pin-transaction-succeeds'}
+        self.install(1, successful)
+        current = json.loads(path.read_bytes())
+        pinned = next(item for item in current if item['identifier']['id'] == 'editorlm.office-open-xml-viewer')
+        self.assertEqual(pinned['metadata'], {'pinned': True, 'userPreference': 'keep'})
+        self.assertEqual(current[-1], unrelated)
+        journal = json.loads((self.f.state/'generations/1/transaction.json').read_bytes())
+        self.assertEqual(journal['afterMetadata'][str(path)], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertIn(journal['afterMetadata'][str(path)], journal['allowedMetadata'][str(path)])
+
     def test_failed_attempt_does_not_become_retention_predecessor(self):
         self.install(1)
         failed = {**self.f.manifest, 'sequence': 2, 'releaseId': 'failed-update'}

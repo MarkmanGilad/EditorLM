@@ -52,9 +52,26 @@ def protected(home):
     return {str(path): sha(path) if path.is_file() else None for path in paths}
 
 
+def pinned_registration(raw, extension_id):
+    """Preserve unrelated metadata and exact bytes when no pin change is needed."""
+    rows = json.loads(raw)
+    assert isinstance(rows, list)
+    changed = False
+    for item in rows:
+        if item.get('identifier', {}).get('id', '').lower() != extension_id:
+            continue
+        metadata = item.get('metadata', {})
+        assert isinstance(metadata, dict)
+        if metadata.get('pinned') is not True:
+            item['metadata'] = dict(metadata, pinned=True)
+            changed = True
+    return json.dumps(rows).encode() if changed else raw
+
+
 def install(root, home, archive, release, apply_patch=True, *,
-            publisher="openai", extension_name="chatgpt", directory=None, prepared_files=None):
+            publisher="openai", extension_name="chatgpt", directory=None, prepared_files=None, pin_managed=False):
     root, home, archive = Path(root).resolve(), Path(home).resolve(), Path(archive).resolve()
+    assert type(pin_managed) is bool and (not pin_managed or prepared_files is not None)
     version = release['version']
     assert (publisher, extension_name) in {('openai', 'chatgpt'), ('anthropic', 'claude-code'),
         ('editorlm', 'editorlm'), ('editorlm', 'office-open-xml-viewer')}
@@ -78,6 +95,13 @@ def install(root, home, archive, release, apply_patch=True, *,
         for item in assets:
             if item['path'].startswith('extensions/' + destination.name + '/'):
                 assert sha(root / item['path']) == item['sha256']
+        if pin_managed:
+            user_registry = home / '.local/share/code-server/extensions/extensions.json'
+            if user_registry.exists():
+                original = user_registry.read_bytes()
+                pinned = pinned_registration(original, extension_id)
+                if pinned != original:
+                    atomic(user_registry, pinned, stat.S_IMODE(user_registry.stat().st_mode))
         return {'changed': False, 'version': version, 'protectedStateUnchanged': before == protected(home)}
     assert not destination.exists()
     user_extensions = home / '.local/share/code-server/extensions'
@@ -150,7 +174,10 @@ def install(root, home, archive, release, apply_patch=True, *,
         atomic(registry, json.dumps(new_entries).encode())
         atomic(manifest, json.dumps(new_assets).encode())
         if previous_user is not None:
-            atomic(user_registry, json.dumps(changed_registrations).encode(), stat.S_IMODE(user_registry.stat().st_mode))
+            changed_raw = json.dumps(changed_registrations).encode()
+            if pin_managed:
+                changed_raw = pinned_registration(changed_raw, extension_id)
+            atomic(user_registry, changed_raw, stat.S_IMODE(user_registry.stat().st_mode))
         if apply_patch:
             assert extension_id == 'openai.chatgpt'
             subprocess.run([str(root / 'code-server/lib/node'), str(root / 'provision/cloud-codex-login.cjs'), str(root)], check=True)

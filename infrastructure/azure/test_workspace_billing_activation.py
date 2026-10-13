@@ -130,14 +130,17 @@ class ActivationTests(unittest.TestCase):
         s = self.s
         return s.provisioner.activate(USER, EMAIL, AGENT, s.release_configuration, s.raw, s.f.keyring)
 
-    def test_stopped_activation_pins_only_signed_extensions_and_preserves_profile(self):
+    def test_stopped_activation_preserves_installer_pins_and_profile_bytes(self):
         path = self.s.f.user_registry
         rows = json.loads(path.read_bytes())
-        rows[0]['metadata'] = {'isApplicationScoped': True, 'customPreference': 'preserved'}
+        self.assertIs(rows[0]['metadata']['pinned'], True)
+        rows[0]['metadata']['customPreference'] = 'preserved'
         unrelated = {'identifier': {'id': 'user.custom'}, 'version': '9.0.0', 'metadata': {'pinned': False}}
         rows.append(unrelated); path.write_text(json.dumps(rows))
         before_mode = path.stat().st_mode
+        before_bytes = path.read_bytes()
         self.assertEqual(self.advance(), {'action': 'ready'})
+        self.assertEqual(path.read_bytes(), before_bytes)
         current = json.loads(path.read_bytes())
         self.assertIs(current[0]['metadata']['pinned'], True)
         self.assertEqual(current[0]['metadata']['customPreference'], 'preserved')
@@ -146,6 +149,13 @@ class ActivationTests(unittest.TestCase):
         for name, data in self.s.f.personal.items(): self.assertEqual(Path(name).read_bytes(), data)
         unchanged = path.read_bytes(); self.advance()
         self.assertEqual(path.read_bytes(), unchanged)
+
+    def test_unpinned_registration_cannot_be_silently_rewritten_after_installation(self):
+        path = self.s.f.user_registry; rows = json.loads(path.read_bytes())
+        rows[0]['metadata']['pinned'] = False; path.write_text(json.dumps(rows)); before = path.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'activation_registration_unpinned'): self.advance()
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(self.permit.exists()); self.assertEqual(self.starts, [])
 
     def test_marketplace_version_drift_stays_blocked_before_pin_or_admission(self):
         path = self.s.f.user_registry; rows = json.loads(path.read_bytes())
