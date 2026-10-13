@@ -220,10 +220,10 @@ test('each cloud project entry reveals Projects once and respects hiding until t
  }finally{await f.remove();}
 });
 
-test('startup does not reveal Projects for desktop, no-folder or invalid cloud workspaces',async()=>{
+test('startup does not reveal Projects for desktop or invalid cloud workspaces',async()=>{
  const f=await fixture();try{
   for(const options of [{cloud:false,roots:[{uri:{scheme:'file',fsPath:f.project}}]},
-   {},{roots:[{uri:{scheme:'file',fsPath:f.documents}}]}]){
+   {roots:[{uri:{scheme:'file',fsPath:f.documents}}]}]){
    const h=await harness(f,options);await h.settle();
    assert.ok(!h.calls.some(row=>row[0]==='editorlm.projects.focus'));
   }
@@ -247,5 +247,34 @@ test('renaming the open project reports an error without closing it or starting 
   await h.command('editorlm.project.rename','Other');
   assert.equal(h.calls.find(row=>row[0]==='rename')[1],other);
   assert.equal(h.errors.length,2);
+ }finally{await f.remove();}
+});
+
+
+test('empty cloud window reveals named projects and opens one directly',async()=>{
+ const f=await fixture();try{
+  const h=await harness(f);await h.settle();
+  assert.equal(h.calls.filter(row=>row[0]==='editorlm.projects.focus').length,1);
+  assert.deepEqual(await h.tree().getChildren(),['Project']);
+  assert.ok(h.tree().getTreeItem('Project').label.includes('Project'));
+  await h.command('editorlm.project.open','Project');
+  assert.equal(h.calls.find(row=>row[0]==='vscode.openFolder')[1].fsPath,f.project);
+  assert.ok(!h.calls.some(row=>row[0]==='dialog'));
+ }finally{await f.remove();}
+});
+
+test('deleting the open project resumes into a visible list with another project available',async()=>{
+ const f=await fixture();try{
+  const next=path.join(f.documents,'Other');await fs.mkdir(next);
+  const active=await harness(f,{roots:[{uri:{scheme:'file',fsPath:f.project}}]});
+  await active.command('editorlm.project.delete','Project');
+  assert.ok(active.calls.some(row=>row[0]==='workbench.action.closeFolder'));
+  const empty=await harness(f,{state:active.state,confirm:'Delete permanently'});await empty.settle();
+  assert.equal(empty.calls.filter(row=>row[0]==='editorlm.projects.focus').length,1);
+  assert.equal(empty.calls.find(row=>row[0]==='delete')[1],f.project);
+  assert.equal(empty.state.get('editorlm.projectManagement'),undefined);
+  await empty.command('editorlm.project.open','Other');
+  assert.equal(empty.calls.find(row=>row[0]==='vscode.openFolder')[1].fsPath,next);
+  assert.ok(!empty.calls.some(row=>row[0]==='dialog'));
  }finally{await f.remove();}
 });

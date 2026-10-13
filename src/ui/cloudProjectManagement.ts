@@ -122,18 +122,16 @@ export async function registerCloudProjectManagement(context: vscode.ExtensionCo
     });
     return true;
   }
-  // A new project restores its own Explorer layout, which may have this view
-  // collapsed. Reveal it once on entry; later refreshes must respect manual hiding.
-  if (roots?.length) {
-    void tree.show().catch(error => {
-      void vscode.window.showErrorMessage(String(error));
-    });
-  }
+  // Every cloud window needs a way back to its projects, including an empty
+  // window after closing/deleting one. Later refreshes still respect manual hiding.
+  void tree.show().catch(error => {
+    void vscode.window.showErrorMessage(String(error));
+  });
   const pending = context.globalState.get<Pending>(pendingKey);
   if (pending && !roots?.length && Number.isFinite(pending.createdAt)
     && Date.now() - pending.createdAt >= 0 && Date.now() - pending.createdAt < 120_000
     && (!pending.action || ["open", "rename", "delete"].includes(pending.action))) {
-    void context.globalState.update(pendingKey, undefined).then(() => pending.action ? run(pending, false, true) : tree?.show());
+    void context.globalState.update(pendingKey, undefined).then(() => pending.action ? run(pending, false, true) : undefined);
   } else if (pending) {
     void context.globalState.update(pendingKey, undefined);
   }
