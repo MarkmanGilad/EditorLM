@@ -2,9 +2,9 @@ name: Dedicated Azure billing verification
 
 on:
   pull_request:
-    branches: [codex/dedicated-azure-release]
+    branches: [codex/azure-integrated-rollout]
   push:
-    branches: [codex/billing-implementation, codex/dedicated-azure-release, codex/azure-integrated-rollout]
+    branches: [codex/azure-integrated-rollout]
   workflow_dispatch:
 
 # This workflow only verifies source. It has no deployment credentials, cloud
@@ -19,9 +19,7 @@ concurrency:
 jobs:
   isolated-verification:
     if: >-
-      github.base_ref == 'codex/dedicated-azure-release' ||
-      github.ref == 'refs/heads/codex/billing-implementation' ||
-      github.ref == 'refs/heads/codex/dedicated-azure-release' ||
+      github.base_ref == 'codex/azure-integrated-rollout' ||
       github.ref == 'refs/heads/codex/azure-integrated-rollout'
     runs-on: ubuntu-24.04
     timeout-minutes: 45

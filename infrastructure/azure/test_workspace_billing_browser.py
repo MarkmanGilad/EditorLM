@@ -79,7 +79,7 @@ class BrowserImageTests(unittest.TestCase):
         self.write(self.repo / 'resources/synthetic.txt', 'synthetic managed asset')
         for name in ['cloud-folder-picker.cjs', 'cloud-project-titlebar.cjs', 'cloud-source-hover.cjs',
                      'cloud-documents-trust.cjs', 'cloud-codex-login.cjs', 'cloud-claude-login.cjs', 'cloud-claude-activity.cjs', 'cloud-claude-funding.cjs', 'cloud-codex-activity.cjs', 'cloud-funding-admission.cjs',
-                     'install-cloud-codex-update.py', 'codex-cloud-release.json']:
+                     'install-cloud-codex-update.py', 'codex-cloud-release.json', 'cloud-agent-update.cjs']:
             self.write(self.repo / 'infrastructure/azure' / name, 'synthetic provision asset')
         self.write(self.repo / 'infrastructure/azure/cloud-idle-activity.cjs',
                    Path(__file__).with_name('cloud-idle-activity.cjs').read_text(encoding='utf-8'))
