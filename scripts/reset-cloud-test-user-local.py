@@ -28,6 +28,31 @@ def child(args, *, env=None, timeout=180):
     return result.stdout
 
 
+def previous_accounts(folder, email, uid, actor):
+    """Closed registration identities are proved by operator receipts, not guesses.
+
+    Never infer account IDs from e-mail fragments, audit prose, or unrelated data.
+    In-progress receipts must be resumed before resetting another registration.
+    """
+    found = []
+    for path in sorted(folder.glob('*.json')):
+        r.require(not path.is_symlink(), 'private_path_invalid')
+        value = json.loads(path.read_text())
+        plan = value.get('plan', {})
+        if plan.get('email') != email or plan.get('account') == uid:
+            continue
+        account = r.uuid(plan['account'])
+        r.require(path.stem == account and plan.get('operator') == actor
+                  and value.get('review') == r.fingerprint(plan), 'historical_receipt_invalid')
+        r.require(value.get('state') == 'complete'
+                  and set(value.get('deletedResources', [])) == {item['id'] for item in plan['resources']}
+                  and (plan['coderUser'] is None or value.get('coderDeletionStarted') is True),
+                  'historical_reset_incomplete_resume_first')
+        found.append(account)
+        found.extend(plan.get('previousAccounts', []))
+    return sorted(r.reset_account_ids(uid, sorted(set(found)))[1:])
+
+
 class LocalCoder:
     def __init__(self, backend): self.backend = backend
     def call(self, method, route, body=None):
@@ -60,9 +85,9 @@ class LocalBackend(r.Backend):
         r.require(self.arm_expires > time.time() + 90, 'azure_operator_token_expired_or_expiring')
         return self.arm_token
 
-    def remote(self, operation):
+    def remote(self, operation, previous=None):
         source = base64.b64encode((ROOT / 'scripts/cloud-test-reset-control.py').read_bytes()).decode()
-        args = base64.b64encode(json.dumps([operation, self.uid, self.email]).encode()).decode()
+        args = base64.b64encode(json.dumps([operation, self.uid, self.email, previous or []]).encode()).decode()
         script = f"""set -eu
 /usr/bin/python3 - <<'PY'
 import base64,contextlib,io,json
@@ -125,6 +150,12 @@ PY
 
     def stable_fleet(self, target=None): r.require(self.meta['stable'], 'fleet_operation_in_progress_no_reset')
 
+    def verify_history(self, previous):
+        r.require(self.remote('verify-history', previous)['verified'], 'historical_cloud_cleanup_unverified')
+
+    def purge_history_data(self, previous):
+        r.require(self.remote('purge-history-data', previous)['purged'], 'historical_data_cleanup_pending')
+
     def verify_coder(self, plan):
         owner = self.meta['owner']
         if owner is None:
@@ -179,7 +210,7 @@ def main(argv=None):
         receipt = json.loads(path.read_text())
         r.require(receipt['plan']['email'] == args.email and receipt['plan']['operator'] == actor
                   and args.review == receipt['review'] == r.fingerprint(receipt['plan']), 'review_fingerprint_mismatch')
-        if receipt['state'] == 'complete': print(json.dumps({'state':'already_complete','account':uid})); return
+        r.require(receipt['plan'].get('resetContract') == r.RESET_CONTRACT, 'full_reset_requires_new_preview')
     else:
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', suffix='.sql', dir=ROOT / '.test-runtime', delete=False) as stream:
             stream.write(r.account_query()); query = Path(stream.name)
@@ -192,16 +223,31 @@ def main(argv=None):
         finally: query.unlink(missing_ok=True)
     backend=LocalBackend(args.email,uid,actor)
     if not args.apply:
-        plan=backend.inventory(uid);plan.update(balance=row['balance'],licenses=row['licenses'],operator=actor)
+        previous_ids=previous_accounts(folder,args.email,uid,actor)
+        backend.verify_history(previous_ids)
+        backend.sql('begin;' + r.purge_guard_sql(uid,actor,previous_ids) + 'commit;')
+        plan=backend.inventory(uid);plan.update(balance=row['balance'],licenses=row['licenses'],operator=actor,
+                                               resetContract=r.RESET_CONTRACT,previousAccounts=previous_ids)
         if path.exists():
             previous=json.loads(path.read_text());r.require(previous['state']=='reviewed' and not previous.get('deletedResources'),
                                                          'existing_receipt_resume_or_operator_review_required')
         receipt={'plan':plan,'review':r.fingerprint(plan),'action':str(uuid4()),'state':'reviewed'}
         r.private_save(path,receipt);print(json.dumps(receipt,indent=2));return
     def persist(value):
-        if value['state']=='complete': backend.remote('cleanup-binding')
+        if value['state']=='cloud-cleaned': backend.remote('cleanup-binding')
         r.private_save(path,value)
     r.reset(backend,receipt,persist)
+    # Keep the resumable identity journal until both purge and service restoration
+    # succeeded. Completion evidence contains no e-mail or account/resource IDs.
+    r.require(backend.remote('forget-history',receipt['plan']['previousAccounts'])['forgotten'],
+              'reset_binding_cleanup_pending')
+    completed = folder / 'completed'; completed.mkdir(exist_ok=True)
+    r.private_save(completed / (r.uuid(receipt['action']) + '.json'),
+                   {'state':'complete','resetContract':r.RESET_CONTRACT,'review':receipt['review']})
+    for account in r.reset_account_ids(uid,receipt['plan']['previousAccounts']):
+        old = folder / (account + '.json')
+        r.require(old.parent.resolve() == folder.resolve() and not old.is_symlink(), 'private_path_invalid')
+        old.unlink(missing_ok=True)
     print(json.dumps({'state':receipt['state'],'account':uid,'email':args.email,'credentialsStayedLocal':True}))
 
 

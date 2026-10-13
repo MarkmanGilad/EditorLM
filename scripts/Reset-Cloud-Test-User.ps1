@@ -1,7 +1,7 @@
 # Private operator launcher. Preview by default. Never installs credentials/packages.
 [CmdletBinding()]
 param(
-    [ValidateSet('markman.gilad@gmail.com','markman@mt-law.co.il')][string]$Email = 'markman.gilad@gmail.com',
+    [ValidateSet('markman.gilad@gmail.com','markman@mt-law.co.il','gilad.markman@weizmann.ac.il')][string]$Email = 'markman.gilad@gmail.com',
     [switch]$Apply,
     [string]$AccountId,
     [string]$Review,
@@ -24,7 +24,7 @@ if ($Apply) {
     throw 'Preview takes no apply arguments.'
 }
 Write-Host "Target: $Email. Operator credentials remain on this computer."
-if ($Apply) { Write-Host 'Permanent approved data deletion; new cloud entries may wait during maintenance.' }
+if ($Apply) { Write-Host 'Permanent full test-account deletion, including prior reviewed registrations and trial eligibility. Cloud entry pauses briefly; OCR configuration may reload.' }
 else { Write-Host 'Preview only. No user, license or cloud disk will be deleted.' }
 & $azurePython -B (Join-Path $PSScriptRoot 'reset-cloud-test-user-local.py') @operatorArgs
 if ($LASTEXITCODE -ne 0) { throw 'Reset did not complete. Check the protected receipt before retrying.' }

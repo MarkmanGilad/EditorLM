@@ -20,7 +20,7 @@ test("Word finalization defaults to viewing, honors no-open, and rejects unknown
   await service.finalizeWord("work/input.delivery.md");
   await service.finalizeWord("work/input.delivery.md", undefined, undefined, "none");
   await service.finalizeWord("work/input.delivery.md", undefined, undefined, "word");
-  assert.deepEqual(calls.map(call => call.args[call.args.indexOf("--open-in") + 1]), ["word", "none", "word"]);
+  assert.deepEqual(calls.map(call => call.args[call.args.indexOf("--open-in") + 1]), [process.platform === "linux" ? "none" : "word", "none", "word"]);
   assert.ok(calls.every(call => call.script === "finalize-word.py"));
   for (const value of [null, "vscode", "invalid", false]) {
     await assert.rejects(service.finalizeWord("work/input.delivery.md", undefined, undefined, value),

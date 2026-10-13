@@ -5,7 +5,9 @@ This module has no standalone credential-reading or host credential-storage mode
 Apply requires the reviewed fingerprint, identity, data-deletion and brief
 controller-maintenance confirmations. Apply blocks the account and releases
 only its reviewed VM before deleting it; this explicit reset interrupts test work.
-Accounting/audit history is retained; only this email's trial eligibility is reset.
+Approved test identities receive a full application-account purge, including
+trial eligibility and reviewed prior registrations. Provider backups/logs are not
+an application database and are not claimed to be erased by this tool.
 """
 import argparse
 import fnmatch
@@ -22,13 +24,14 @@ from uuid import UUID, uuid4
 
 EMAIL = 'markman.gilad@gmail.com'
 TEST_EMAIL = EMAIL
-APPROVED_EMAILS = frozenset((TEST_EMAIL, 'markman@mt-law.co.il'))
+APPROVED_EMAILS = frozenset((TEST_EMAIL, 'markman@mt-law.co.il', 'gilad.markman@weizmann.ac.il'))
 PROJECT = 'kggaqypblwbpttlovtns'
 AUTH = f'https://{PROJECT}.supabase.co/auth/v1/admin/users/'
 SCOPE = '/subscriptions/0066c9e7-8dbb-4ceb-b33a-4db95c4e89ce/resourceGroups/rg-editorlm-cloud-pilot'
 RECORDS = Path('/srv/editorlm/control-workspaces')
 JOURNALS = Path('/root/editorlm-test-resets')
 SERVICE = 'editorlm-workspace-control'
+RESET_CONTRACT = 'full-test-account-reset-v2'
 
 
 class Refused(Exception):
@@ -140,6 +143,121 @@ def validate_account(row):
     require(row['status'] == 'active' and row['everPaid'] is False and row['customer'] is None
             and all(row[name] == 0 for name in ('admins', 'holds', 'incidents', 'pending', 'reserved')),
             'account_not_resettable')
+
+
+def reset_account_ids(uid, previous=()):
+    require(EMAIL in APPROVED_EMAILS, 'email_not_approved')
+    ids = [uuid(uid), *(uuid(value) for value in previous)]
+    require(len(ids) <= 100 and len(ids) == len(set(ids)), 'reset_identity_scope_invalid')
+    return ids
+
+
+def purge_guard_sql(uid, actor, previous=(), *, closed=False):
+    """No retention-date rewriting, schema changes, or disabled constraints.
+
+    Prior IDs come only from complete, fingerprint-checked operator receipts.
+    Recheck all protected conditions before removing any cloud resources and
+    again inside the final database transaction. Never discover by email on retry.
+    """
+    ids = reset_account_ids(uid, previous)
+    require(uuid(actor) not in ids, 'operator_cannot_reset_self')
+    scope = ','.join("'" + item + "'::uuid" for item in ids)
+    return f"""
+set local lock_timeout='5s'; set local statement_timeout='30s';
+select pg_advisory_xact_lock(hashtextextended('editorlm-manual-retention',0));
+lock table auth.users in share mode;
+do $purge_guard$ declare a public.editorlm_accounts%rowtype;
+ ids uuid[]:=array[{scope}]; begin
+ if current_user<>session_user or current_user not in ('postgres','supabase_admin') then
+  raise exception 'test_reset_operator_required'; end if;
+ perform editorlm_private.retention_operator('{actor}');
+ if exists(select 1 from auth.users where lower(email)='{EMAIL}' and id<>'{uid}') then
+  raise exception 'test_reset_email_registered_again'; end if;
+ if exists(select 1 from auth.users where id=any(ids)
+   and (id<>'{uid}' or lower(email)<>'{EMAIL}' or {str(closed).lower()})) then
+  raise exception 'test_reset_auth_cleanup_pending'; end if;
+ for a in select * from public.editorlm_accounts where id=any(ids) order by id for update loop
+  if a.ever_paid or a.billing_customer_id is not null
+   or exists(select 1 from public.editorlm_admins where account_id=a.id)
+   or exists(select 1 from public.editorlm_legal_holds where account_id=a.id and released_at is null)
+   or exists(select 1 from public.editorlm_incidents where (account_id=a.id or trigger_account_id=a.id) and resolved_at is null)
+   or exists(select 1 from public.embedding_requests where account_id=a.id and state in ('reserved','dispatched','reconciliation_pending'))
+   or not exists(select 1 from public.embedding_entitlements where account_id=a.id and reserved_tokens=0)
+   or (a.id<>'{uid}' or {str(closed).lower()}) and (a.status<>'deleted' or a.auth_user_id is not null)
+   or a.id='{uid}' and not {str(closed).lower()} and a.status not in ('active','suspended','deleted') then
+    raise exception 'test_reset_history_unsafe'; end if;
+  if (a.id<>'{uid}' or {str(closed).lower()}) and (
+   not exists(select 1 from public.editorlm_account_closures where account_id=a.id and closed_at is not null and not auth_cleanup_pending)
+   or exists(select 1 from public.embedding_entitlements where account_id=a.id and allowance_tokens<>used_tokens)
+   or (select coalesce(sum(delta_tokens),0) from public.credit_ledger where account_id=a.id)<>0) then
+    raise exception 'test_reset_history_not_closed'; end if;
+ end loop;
+ if exists(select 1 from public.credit_ledger other join public.credit_ledger own on own.id=other.related_entry_id
+   where own.account_id=any(ids) and not other.account_id=any(ids))
+  or exists(select 1 from public.credit_ledger where actor_id=any(ids) and not account_id=any(ids))
+  or exists(select 1 from public.editorlm_admin_audit where actor_id=any(ids) and not coalesce(target_id=any(ids),false))
+  or exists(select 1 from public.editorlm_incidents where
+    (account_id=any(ids) or trigger_account_id=any(ids) or review_owner_id=any(ids))
+    and (account_id is not null and not account_id=any(ids) or trigger_account_id is not null and not trigger_account_id=any(ids)))
+  or exists(select 1 from public.editorlm_invites where email='{EMAIL}' and redeemed_by is not null and not redeemed_by=any(ids))
+  or exists(select 1 from public.editorlm_trial_invitations where email='{EMAIL}' and redeemed_by is not null and not redeemed_by=any(ids)) then
+   raise exception 'test_reset_cross_account_reference'; end if;
+end $purge_guard$;
+"""
+
+
+def purge_account_sql(uid, actor, previous=()):
+    """Atomic, retry-safe purge of the reviewed test accounts, after Auth cleanup.
+
+    Explicit ownership predicates preserve other users. New UUID references in
+    application tables cause rollback instead of a false complete result.
+    """
+    ids = reset_account_ids(uid, previous)
+    scope = 'array[' + ','.join("'" + item + "'::uuid" for item in ids) + ']'
+    predicate = 'account_id=any(' + scope + ')'
+    tables = [
+        'editorlm_office.records', 'editorlm_web.records',
+        'editorlm_private.trial_access_request_receipts', 'public.editorlm_trial_access_requests',
+        'editorlm_private.trial_transfers', 'public.editorlm_trial_activations',
+        'editorlm_private.trial_redemptions',  # cascades every rotated-key trial identity
+        'public.editorlm_request_allocations', 'public.editorlm_free_allocations',
+        'public.editorlm_capability_grants', 'public.editorlm_plan_assignments',
+        'public.account_capability_entitlements', 'public.skill_entitlements',
+        'public.editorlm_rate_limits', 'public.editorlm_credit_requests',
+        'public.editorlm_legal_holds', 'public.embedding_requests',
+        'public.credit_ledger', 'public.editorlm_account_closures', 'public.embedding_entitlements',
+    ]
+    # Office is an independently deployed component; no table/schema is created.
+    deletes = []
+    for table in tables:
+        if table == 'editorlm_office.records':
+            deletes.append(f"do $$ begin if to_regclass('{table}') is not null then execute 'delete from {table} where account_id=any($1)' using {scope}; end if; end $$;")
+        else:
+            deletes.append(f'delete from {table} where {predicate};')
+    return ('begin;' + purge_guard_sql(uid, actor, previous, closed=True) + f"""
+delete from public.editorlm_invites where redeemed_by=any({scope}) or email='{EMAIL}';
+delete from public.editorlm_trial_invitations where redeemed_by=any({scope}) or email='{EMAIL}';
+""" + '\n'.join(deletes) + f"""
+delete from public.editorlm_incidents where account_id=any({scope}) or trigger_account_id=any({scope}) or review_owner_id=any({scope});
+delete from editorlm_private.admin_operation_receipts where target_id=any({scope})
+ or operation_key in (select operation_key from public.editorlm_admin_audit where target_id=any({scope}));
+delete from public.editorlm_admin_audit where target_id=any({scope});
+delete from public.editorlm_accounts where id=any({scope});
+do $verify_purge$ declare col record; remaining boolean; begin
+ for col in select n.nspname,c.relname,a.attname from pg_attribute a
+  join pg_class c on c.oid=a.attrelid join pg_namespace n on n.oid=c.relnamespace
+  where n.nspname in ('public','editorlm_private','editorlm_web','editorlm_office')
+   and c.relkind in ('r','p') and a.attnum>0 and not a.attisdropped and a.atttypid='uuid'::regtype loop
+  execute format('select exists(select 1 from %I.%I where %I=any($1))',col.nspname,col.relname,col.attname)
+   into remaining using {scope};
+  if remaining then raise exception 'test_reset_account_reference_remains'; end if;
+ end loop;
+ if exists(select 1 from public.editorlm_invites where email='{EMAIL}')
+  or exists(select 1 from public.editorlm_trial_invitations where email='{EMAIL}') then
+   raise exception 'test_reset_email_reference_remains'; end if;
+end $verify_purge$;
+commit;
+""")
 
 
 class Backend:
@@ -386,8 +504,8 @@ end $close$;
 
 
 def finalize_sql(uid, actor):
-    trial_cleanup = (f"delete from editorlm_private.trial_redemptions where account_id='{uuid(uid)}';"
-                     if EMAIL == TEST_EMAIL else '-- Normal repeat-trial protection is retained for the second approved account.')
+    require(EMAIL in APPROVED_EMAILS, 'email_not_approved')
+    trial_cleanup = f"delete from editorlm_private.trial_redemptions where account_id='{uuid(uid)}';"
     return 'begin;' + guarded_sql(uid, actor) + f"""
 do $final$ begin
  if exists(select 1 from auth.users where id='{uid}') or
@@ -406,8 +524,23 @@ def reset(backend, receipt, persist):
     """Resume only immutable reviewed identifiers; never rediscover by email."""
     plan, uid = receipt['plan'], receipt['plan']['account']
     require(plan['email'] == EMAIL and uid == uuid(uid), 'receipt_identity_invalid')
+    require(plan.get('resetContract') == RESET_CONTRACT, 'full_reset_requires_new_preview')
+    previous = plan['previousAccounts']
+    reset_account_ids(uid, previous)
     was_active = backend.service('is-active')
     require(was_active, 'controller_not_active_operator_review_required')
+    # The durable checkpoint precedes the atomic purge. A lost SQL response can
+    # retry the purge without rerunning account closure on an already absent row.
+    if receipt['state'] == 'complete':
+        return  # Only non-identifying receipt cleanup remains; do not rediscover users.
+    if receipt['state'] == 'cloud-cleaned':
+        backend.purge_history_data(previous)
+        backend.sql(purge_account_sql(uid, backend.actor, previous))
+        receipt['state'] = 'complete'
+        persist(receipt)
+        return
+    backend.sql('begin;' + purge_guard_sql(uid, backend.actor, previous) + 'commit;')
+    backend.verify_history(previous)
     backend.require_delete_authority(plan)
     backend.stable_fleet(uid)
     try:
@@ -419,7 +552,8 @@ def reset(backend, receipt, persist):
             require(len(rows) == 1, 'test_identity_absent_or_ambiguous')
             validate_account(rows[0])
             current = backend.inventory(uid)
-            current.update(balance=rows[0]['balance'], licenses=rows[0]['licenses'], operator=backend.actor)
+            current.update(balance=rows[0]['balance'], licenses=rows[0]['licenses'], operator=backend.actor,
+                           resetContract=RESET_CONTRACT, previousAccounts=previous)
             require(current == plan, 'reviewed_plan_changed_request_new_review')
         backend.verify_coder({**plan, 'coderDeletionStarted': receipt.get('coderDeletionStarted', False)})
         # All cloud creation/wake/idle jobs are stopped; existing user VMs are not stopped.
@@ -481,6 +615,10 @@ def reset(backend, receipt, persist):
             for grant in downloads.glob('*.json'):
                 if protected_json(grant).get('userId') == uid:
                     grant.unlink()
+        receipt['state'] = 'cloud-cleaned'
+        persist(receipt)
+        backend.purge_history_data(previous)
+        backend.sql(purge_account_sql(uid, backend.actor, previous))
         receipt['state'] = 'complete'
         persist(receipt)
     finally:
