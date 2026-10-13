@@ -65,6 +65,13 @@ class RuntimeTests(unittest.TestCase):
             with self.subTest(emails=emails), self.assertRaises(ValueError):
                 checked_configuration({**self.config, 'allowedEmails': emails})
 
+    def test_software_observation_policy_is_optional_and_explicit(self):
+        self.assertNotIn('softwareRetention',checked_configuration(self.config))
+        value={'observationSeconds':3600,'sampleSeconds':300}
+        self.assertEqual(checked_configuration(dict(self.config,softwareRetention=value))['softwareRetention'],value)
+        for invalid in ({},dict(value,sampleSeconds=True),dict(value,observationSeconds=0),dict(value,delete=True)):
+            with self.assertRaises(ValueError):checked_configuration(dict(self.config,softwareRetention=invalid))
+
     def test_update_enrollment_allowlist_is_optional_explicit_and_canonical(self):
         self.assertNotIn('updateTestUsers',checked_configuration(self.config))
         for users in ([],[USER]):

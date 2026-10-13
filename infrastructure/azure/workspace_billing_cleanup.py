@@ -6,6 +6,8 @@ and no user processes, holding the activation and installation runtime locks.
 There is no scheduler, network fetch, provider credential or direct user route.
 """
 import base64
+import hashlib
+import json
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -104,7 +106,11 @@ def observe_running(expected,configuration,observation_seconds,*,root,home,state
             observation_seconds=observation_seconds,health=healthy)
         identity(expected)
         require(admitted(expected,permit=permit,activation=activation,boot=boot)==first,'retention_guest_activation_changed')
-        return dict(result,bootId=first['bootId'])
+        selection={k:v for k,v in result.items() if k not in ('observation','references')}
+        selection_hash=hashlib.sha256(json.dumps(selection,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        observation_hash=(hashlib.sha256(private_document(Path(state)/'generations'/str(expected['generation'])/
+            'retention-observation.json')).hexdigest() if result['status']=='selected' else None)
+        return dict(result,bootId=first['bootId'],selectionSha256=selection_hash,observationRecordSha256=observation_hash)
 
 
 def maintain_stopped(expected,configuration,observation_seconds,*,root,home,state,runtime,activation,
@@ -140,7 +146,7 @@ def guest(payload,action):
     if action=='observe':
         from workspace_billing_activation_guest import editor_health
         result=observe_running(expected,configuration,seconds,permit=Path(PERMIT),health=editor_health,**paths)
-        details={'observation':result['observation']}
+        details={key:result[key] for key in ('observation','selectionSha256','observationRecordSha256')}
     else:
         require(action in ('cleanup','cleanup_recover'),'retention_guest_mode_invalid')
         result=maintain_stopped(expected,configuration,seconds,closed=closed_admission,

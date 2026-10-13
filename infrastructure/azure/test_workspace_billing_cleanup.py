@@ -76,6 +76,10 @@ class GuestCleanupTests(unittest.TestCase):
     def test_running_observation_never_closes_admission_or_changes_user_files(self):
         before=self.permit.read_bytes();result=self.observe()
         self.assertEqual(result['observation']['reason'],'observation_window_pending')
+        import hashlib
+        self.assertEqual(result['observationRecordSha256'],hashlib.sha256(self.r.observation_path().read_bytes()).hexdigest())
+        selection={k:v for k,v in result.items() if k not in ('observation','references','bootId','selectionSha256','observationRecordSha256')}
+        self.assertEqual(result['selectionSha256'],hashlib.sha256(json.dumps(selection,sort_keys=True,separators=(',',':')).encode()).hexdigest())
         self.assertEqual(self.permit.read_bytes(),before)
         self.quiet.assert_not_called()
         for name,data in self.personal.items():self.assertEqual(Path(name).read_bytes(),data)

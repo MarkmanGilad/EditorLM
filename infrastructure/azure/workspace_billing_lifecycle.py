@@ -276,7 +276,14 @@ class BillingLifecycle(Lifecycle):
         # It must not prevent independent funding drain or safe idle shutdown.
         try:self.storage.sync(user)
         except Exception:print('Workspace storage policy refresh pending.',flush=True)
-        return self.probe(user) if self.enabled or delivered.get('state')=='draining' else {'action':'funding-refreshed'}
+        result=self.probe(user) if self.enabled or delivered.get('state')=='draining' else {'action':'funding-refreshed'}
+        # Give funding/idle shutdown priority. Observation checks admission and
+        # operation again, and never delays an already-claimed idle operation.
+        retention=getattr(self.c,'billing_retention',None)
+        if retention is not None:
+            try:retention.observe(user)
+            except Exception:print('Software retention observation pending.',flush=True)
+        return result
 
     def recover_activation(self,user):
         delivered=self.funding.revoke_activation(user)

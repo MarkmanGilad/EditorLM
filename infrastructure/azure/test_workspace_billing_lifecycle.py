@@ -244,6 +244,19 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):self.lifecycle.maintain(USER)
         self.lifecycle.probe.assert_not_called()
 
+    def test_software_observation_runs_after_idle_probe_and_cannot_fail_idle_result(self):
+        calls=[]
+        self.lifecycle.funding.sync=Mock(return_value={'action':'current'})
+        self.lifecycle.storage.sync=Mock(return_value={'action':'current'})
+        self.lifecycle.probe=Mock(side_effect=lambda user:calls.append('idle') or {'action':'holding'})
+        self.store.billing_retention=Mock()
+        def observe(user):
+            calls.append('observation')
+            raise TimeoutError('synthetic observation failure')
+        self.store.billing_retention.observe.side_effect=observe
+        self.assertEqual(self.lifecycle.maintain(USER),{'action':'holding'})
+        self.assertEqual(calls,['idle','observation'])
+
     def test_usage_policy_is_only_in_probe_and_failure_does_not_block_idle_handoff(self):
         with patch('workspace_billing_warning_policy.read', return_value=dict(revision=9, intervalMs=420000)) as read:
             self.assertEqual(self.lifecycle.probe(USER), {'action': 'holding'})

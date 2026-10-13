@@ -37,7 +37,7 @@ def checked_configuration(value):
     required = {'deploymentTarget', 'accountDeployment', 'publishableKey', 'skillsOrigin', 'billingControllerId',
                 'billingMachineSizes', 'templateId', 'imageVersionId', 'sshPublicKey', 'overlayHash', 'assets',
                 'idleEnabled', 'releaseBroker', 'activeLimit'}
-    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'coderStartupHelper'})
+    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'coderStartupHelper', 'softwareRetention'})
     result = deepcopy(value)
     if 'allowedEmails' in result:
         emails = result['allowedEmails']
@@ -57,6 +57,8 @@ def checked_configuration(value):
     if 'coderStartupHelper' in result:
         from workspace_coder_startup import policy
         policy(result)
+    from workspace_software_retention_control import policy as retention_policy
+    retention_policy(result)
     identity_target(result); bootstrap_manifest(result); machine_sizes(result)
     identifier(result['billingControllerId']); identifier(result['templateId'])
     selected = target(result)
@@ -232,6 +234,8 @@ class BillingControl(Control):
             self.billing_closure_execution = ClosureExecutionPreparation(self.billing_closure_delivery)
             self.billing_closure_runner = ClosureRunner(self.billing_closure_execution)
             self.billing_releases = BillingRelease(self, self.configuration['releaseBroker'], storage=self.release_storage)
+            from workspace_software_retention_control import BillingRetention
+            self.billing_retention = BillingRetention(self, self.billing_provisioner, self.billing_releases)
             self.billing_entry = BillingEntry(self, self.billing_provisioner, self.billing_releases)
             self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix='credit-entry')
             resources.callback(self.executor.shutdown, wait=True, cancel_futures=True)
