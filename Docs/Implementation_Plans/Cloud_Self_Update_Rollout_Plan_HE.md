@@ -13,6 +13,23 @@
 
 **גבול הביצוע:** הבעלים ביקש לתעד בלבד ולא לממש עדיין. הקוד הקיים עדיין כולל שני מסלולים; אין להסירו, להפעיל החלפה לצורך עדכון, למחוק מכונה או לפרוס שינוי בעקבות רשומה זו. ההחלטה חלה על Azure החדשה בלבד; הסביבה הישנה נשארת ללא שינוי. לפני מימוש יש למפות את קוד השדרוג במקום שמתייתר ואת הרכיבים המשותפים שנשמרים. סעיפים היסטוריים בהמשך המתארים שני מסלולים אינם גוברים על החלטה זו.
 
+## מיפוי לפני מימוש — 2026-10-14
+
+נבדק מקור האיחוד `e0bd2724`; זהו מיפוי קוד בלבד, ולא הפעלת החלטת ההחלפה. האישור להמשך התחזוקה התקבל, אך הוראת התיעוד בלבד לעיל טרם הוחלפה באישור מפורש למימוש המסלול המאוחד. נשלחה שאלה ממוקדת לבעלים; אין להסיק ממנה שכבר נענתה.
+
+| תחום | מימוש קיים והמשך נדרש |
+| --- | --- |
+| כניסה ואימות משתמש | `workspace_billing_entry.py` הוא נקודת החיבור הקיימת. יש לבחור שחרור חתום ולבדוק אם נדרשת החלפה לפני פתיחת העורך, בלי להפריע למכונה מעודכנת או לעבודה פעילה. |
+| החלפת משאבי המחשוב | `workspace_billing_archive.py` ו־`workspace_billing_archive_runner.py` כיום דורשים רצף כיבוי מאומת לפי מדיניות הארכוב. `workspace_resource_steps.py` מחזיק את פעולות המשאבים המתאוששות. יש לשתף את הביצוע עם סיבת עדכון נפרדת ומאומתת; אין לזייף את זמן הארכוב או לבטל את דרישת חוסר הפעילות במסלול הארכוב. |
+| דיסק אישי ודור מכונה | `BillingPower._prepare_restore` ב־`workspace_billing_power.py` מאמת היעדר מכונה, סיום חיוב וזהות דיסק מנותק, ואז מגדיל דור. `workspace_billing_provisioning.py` ו־`workspace_rebuild.py` מאמתים בעלות, UUID וקישור דיסק. אלה רכיבים משותפים לשימור. |
+| חתימה והתקנה | `workspace_billing_release.py`, `workspace_billing_software.py` ומתקין השחרור החתום נשמרים. בחירת היעד חייבת להישמר באופן עמיד לפני פעולות ההחלפה; אין לאפשר לשינוי בערוץ באמצע ניסיון לשנות את השחרור שנבחר. רצפת האמון אינה מתאפסת. |
+| המעדכן הנפרד | `workspace_billing_prepared_update.py` מבצע כיום התקנה במקום וחזרה בתוך אותה מכונה. `workspace_billing_updates.py`, `workspace_updates.py` וטיימר ההכנה משרתים את המסלול הזה. אין להפעיל אותם כפתרון הקבוע שנבחר; יש להפריד במפורש רכיבי אימות/הורדה שימושיים ממסלול ההפעלה המתייתר לפני שינוי או הסרה. |
+| קבלה והתאוששות | הבסיס הוא בדיקות הארכוב, השחזור, הכניסה, ההתקנה והחיוב הקיימות. הרחבה נדרשת לסיבה ״שחרור חדש״, עבודה פעילה, אובדן תשובת ספק, שינוי ערוץ, תקלה בהקמה ושימור קבצים ומצב משתמש. בדיקת קוד אינה קבלה חיה. |
+
+בבדיקה חיה לקריאה בלבד ב־14/10 נמצא בקר בגרסה `4171783268a06c2fbcd77851f06adc8c8871310a05200a042bcd2d6cb0eae14e`, שירות לא פעיל עם יציאה תקינה ב־13/10 12:31:39 UTC, וסביבת Gmail במצב sleeping בדור 1. לא קיימת הרשאת התחזוקה המתוכננת. גיבוב ההגדרה הנוכחית הוא `d1d6f0638e4007f75ce50bc9f6bb3945cfe67ac6f2050e1f6f9a642e3a0f3daf`, שונה מהגיבוב המקובע בסקריפטים שהוכנו קודם. לכן אין להריץ את סקריפטי ההפעלה הישנים ללא בירור והתאמה. קבלות פרטיות: `current-startup-status-native-receipt.json` ו־`maintenance-preflight-20261014-receipt.json`. לא בוצעו הרשאה חדשה, אתחול, התקנה, מחיקה או שינוי בסביבה הישנה במסגרת בדיקה זו.
+
+**המשך הבדיקה באותו יום:** בדיקת ההגדרה הנוכחית עברה, כולל ארכיון ההקמה המקובע בנתיב `editorlm-msg-bootstrap`. בהתאם לאישור האתחול, שירות הבקר הקיים הוחזר לפעולה עם אותה גרסה והגדרה; גיבובי ההגדרה, פרטי ההזדהות ויחידת השירות נשמרו, וכך גם תהליכי Coder ו־nginx. סביבת המשתמש נשארה sleeping בדור 1 וללא פעולת החלפה. קבלת הפעלה: `resume-approved-new-controller-20261014-receipt.json`. בדיקה עצמאית לאחר ההפעלה אישרה שהשירות פעיל, בקשה אנונימית נדחית ב־400 `request_invalid`, השחרור נותר 2.6.52 והמשתמש נשאר sleeping בדור 1; קבלה: `verify-resumed-new-controller-20261014-receipt.json`. הרשאת התחזוקה לא נוצרה והטיימר לא הופעל: סביבת המשתמש אינה במצב פעיל, והמסלול המאוחד ממתין להחלטה המפורשת שנשלחה. האישור הקודם ל־24 שעות לא בוטל; אין להפעילו אוטומטית לשדרוג במקום אחרי החלטת האיחוד.
+
 **Approved isolated release exception — 2026-10-12:** the owner explicitly approved signing releases for the new Azure deployment from `codex/azure-integrated-rollout`. The two manual-only candidate/promotion workflows are registered on default `main` solely for GitHub dispatch discovery; application code and existing deployment workflows on main are not changed by that registration. Separate `dedicated-cloud-candidate` and `dedicated-cloud-releases` environments allow only the exact integration branch and use dedicated passwordless Azure identities scoped respectively to the new input container and new release key/container. Existing `cloud-releases`, old identities, services and resources remain unchanged. Exact owner/triggering-owner, workflow, source commit, run/attempt, Sandbox channel and release ID/manifest hash checks continue to apply. This supersedes main-only restrictions below only for this isolated new-environment route; it is not customer cutover, production-channel or arbitrary-branch approval.
 
 ## מטרה, היקף ומצב אישור
