@@ -2,13 +2,37 @@ import { MermaidBlock } from '../types';
 import * as path from 'path';
 import * as he from 'he';
 import { fileURLToPath } from 'url';
+const TurndownService = require('turndown');
 
 /**
  * Convert HTML back to Markdown
  * Preserves inline styles and block formatting including tables, code blocks, and images
  */
 export function htmlToMarkdown(html: string, mermaidSources: Record<string, string>, documentPath?: string): string {
-  let markdown = html;
+  // Protect complete list trees before the legacy tag substitutions can flatten them.
+  // Turndown is already an editor dependency; it handles list kind, start and nesting.
+  const lists: string[] = [];
+  let listMarker = 'EDITORLMLISTBLOCK';
+  while (html.includes(listMarker)) listMarker += 'X';
+  const listConverter = new TurndownService({
+    bulletListMarker: '-', codeBlockStyle: 'fenced', headingStyle: 'atx',
+    // Empty metadata spans and named anchors must survive Turndown's blank-node rule.
+    blankReplacement: (_content: string, node: any) =>
+      node.hasAttribute('data-editorlm-comment') || (node.nodeName === 'A' && node.hasAttribute('id'))
+        ? htmlToMarkdown(node.outerHTML, mermaidSources, documentPath)
+        : node.isBlock ? '\n\n' : ''
+  });
+  listConverter.addRule('editorlmListAssets', {
+    filter: (node: any) => node.nodeName === 'IMG' || node.nodeName === 'TABLE' ||
+      (node.nodeName === 'A' && node.hasAttribute('id') && !node.hasAttribute('href')) ||
+      node.hasAttribute('data-editorlm-comment') || node.getAttribute('data-mdwe') === 'mermaid' ||
+      /(?:^|\s)math-(?:inline|display)(?:\s|$)/.test(node.getAttribute('class') || ''),
+    replacement: (_content: string, node: any) => htmlToMarkdown(node.outerHTML, mermaidSources, documentPath)
+  });
+  let markdown = replaceListTrees(html, list => {
+    const index = lists.push(listConverter.turndown(list)) - 1;
+    return '\n\n' + listMarker + index + 'END\n\n';
+  });
   
   console.log('[htmlToMarkdown] Input HTML length:', html.length);
   console.log('[htmlToMarkdown] First 500 chars:', html.substring(0, 500));
@@ -292,12 +316,6 @@ export function htmlToMarkdown(html: string, mermaidSources: Record<string, stri
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n\n')
     .replace(/<p[^>]*>/gi, '')
-    .replace(/<\/li>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '- ')
-    .replace(/<ul[^>]*>/gi, '')
-    .replace(/<\/ul>/gi, '')
-    .replace(/<ol[^>]*>/gi, '')
-    .replace(/<\/ol>/gi, '')
     .replace(/<[^>]*>/g, ''); // Remove any remaining HTML tags
 
   comments.forEach((comment, index) => { markdown = markdown.replace(`EDITORLMCOMMENT${index}END`, comment); });
@@ -335,10 +353,53 @@ export function htmlToMarkdown(html: string, mermaidSources: Record<string, stri
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
+  // Restore last so code, paragraphs and nested indentation inside lists are intact.
+  lists.forEach((list, index) => {
+    const marker = listMarker + index + 'END';
+    markdown = markdown.replace(new RegExp('(^|\\n)([ \t>]*?)' + marker, 'g'),
+      (_match, newline, prefix) => newline + list.split('\n').map(line => prefix + line).join('\n'));
+    // Inline HTML containers (for example a table cell) may not put the marker at line start.
+    markdown = markdown.replace(marker, list);
+  });
+
   console.log('[htmlToMarkdown] Final markdown length:', markdown.length);
   console.log('[htmlToMarkdown] First 500 chars of output:', markdown.substring(0, 500));
 
   return markdown;
+}
+
+/** Extract balanced outer list trees, skipping tags inside code/raw-text elements.
+ * The serializer receives the original HTML, including all nested lists and attributes. */
+function replaceListTrees(html: string, replace: (list: string) => string): string {
+  const tags = /<!--[\s\S]*?-->|<(?:[^<>"']|"[^"]*"|'[^']*')*>/g;
+  const spans: Array<{ start: number; end: number }> = [];
+  const stack: string[] = [];
+  let protectedTag = '', start = 0;
+  for (const token of html.matchAll(tags)) {
+    const match = /^<\s*(\/?)\s*([a-z][a-z0-9]*)\b/i.exec(token[0]);
+    if (!match) continue;
+    const closing = Boolean(match[1]), tag = match[2].toLowerCase();
+    if (protectedTag) {
+      if (closing && tag === protectedTag) protectedTag = '';
+      continue;
+    }
+    if (!closing && ['pre', 'code', 'script', 'style', 'textarea'].includes(tag)) { protectedTag = tag; continue; }
+    if (tag !== 'ol' && tag !== 'ul') continue;
+    if (!closing) {
+      if (!stack.length) start = token.index!;
+      stack.push(tag);
+    } else {
+      if (stack.pop() !== tag) throw new Error('Cannot save malformed HTML list structure.');
+      if (!stack.length) spans.push({ start, end: token.index! + token[0].length });
+    }
+  }
+  if (stack.length) throw new Error('Cannot save an unclosed HTML list.');
+  let result = '', offset = 0;
+  for (const span of spans) {
+    result += html.slice(offset, span.start) + replace(html.slice(span.start, span.end));
+    offset = span.end;
+  }
+  return result + html.slice(offset);
 }
 
 /**

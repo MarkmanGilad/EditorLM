@@ -180,7 +180,7 @@ Place this discovery instruction before the startup get_project_workflow call; o
 | `search_impairment_schedule` | Search or retrieve provisions of the Israeli impairment schedule. |
 | `editorlm_build_evidence_pdf` | Build an evidence PDF from an approved page selection. |
 | `editorlm_finalize_document` | Create or validate an HTML or PDF deliverable. |
-| `editorlm_finalize_word` | Create or render a Word (DOCX) deliverable. |
+| `editorlm_finalize_word` | Create, prepare or render a Word (DOCX) deliverable. |
 
 **Length ceiling.** The reported Claude Code probe observed a 2,048-character tool-description cutoff in its tested configuration. Keep every final tool description at or below **1,900 characters**, including its purpose sentence and all W6 text. The two long descriptions in section 4 are now consolidated below that limit, rather than postponing shortening to implementation. Retain call forms, required fields, limits/IDs, version rules, correction duty and evidence-status qualifications. Compress repetition first; never move the sole copy of a necessary rule to a property comment, which Codex may omit. Do not raise the host truncation limit. Test actual delivered descriptions as well as source lengths.
 

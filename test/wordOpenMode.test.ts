@@ -31,4 +31,11 @@ test("Word finalization defaults to viewing, honors no-open, and rejects unknown
   await service.finalizeWord("work/existing.docx", undefined, "sources/templates/chosen.docx", "none", true);
   assert.ok(calls[4].args.includes("--template"));
   await assert.rejects(service.finalizeWord("work/existing.docx", "work/new.docx", undefined, "none", true));
+  await service.finalizeWord("sources/templates/plain.docx", "work/copy.docx", undefined, "none", false, true);
+  assert.deepEqual(calls[5].args, ["--prepare-template", "--source", "sources/templates/plain.docx", "--output", "work/copy.docx", "--open-in", "none"]);
+  await assert.rejects(service.finalizeWord("sources/templates/plain.docx", undefined, undefined, "none", false, true));
+  await assert.rejects(service.finalizeWord("sources/templates/plain.docx", "sources/copy.docx", undefined, "none", false, true));
+  await assert.rejects(service.finalizeWord("sources/templates/plain.docx", "work/copy.docx", undefined, "none", true, true));
+  await assert.rejects(service.finalizeWord("sources/templates/plain.docx", "work/copy.docx", undefined, "none", false, "true"));
+
 });
