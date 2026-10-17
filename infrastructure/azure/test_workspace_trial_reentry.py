@@ -119,6 +119,7 @@ class TrialReentryTests(unittest.TestCase):
         self.c.active_limit = 2; self.c.executor = Mock()
         self.c.executor.submit.return_value = Future()
         entry = object.__new__(BillingEntry); entry.c = self.c
+        entry.releases = None
         entry.p = Mock(power=self.t.fixture.power)
         with patch('workspace_trial_resource_runner.TrialResourceRunner',return_value=self.t.runner):
             result = entry.prepare(OWNER)

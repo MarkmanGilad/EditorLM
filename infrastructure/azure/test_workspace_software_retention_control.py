@@ -112,6 +112,7 @@ class RetentionEvidenceTests(unittest.TestCase):
         self.store.root.symlink_to(other,target_is_directory=True)
         with self.assertRaises(ValueError):self.store.save(USER,{'synthetic':True})
         self.store.root.unlink();self.store.root.mkdir(mode=0o755)
+        self.store.root.chmod(0o755)  # Exercise public permissions even under umask 077.
         with self.assertRaises(ValueError):self.store.save(USER,{'synthetic':True})
         self.assertEqual(list(other.iterdir()),[])
 

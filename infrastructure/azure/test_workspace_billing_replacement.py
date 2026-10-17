@@ -366,5 +366,36 @@ class ReplacementTests(unittest.TestCase):
         with patch.object(self.a.fixture.power, 'launch', side_effect=restore):
             self.a.test_real_archive_then_restore_keeps_disk_and_creates_new_metered_incarnation()
 
+    def test_uncertain_rebuild_keeps_target_and_disk_without_duplicate_create(self):
+        from test_workspace_registration import OWNER
+        self.begin(); self.complete()
+        archived = self.c.read(USER)
+        self.c.configuration.update(
+            imageVersionId=self.f.root+'Microsoft.Compute/galleries/editorlmTestGallery/images/editorlmWorkspace/versions/2.6.48',
+            sshPublicKey='ssh-ed25519 '+'a'*44)
+        self.f.accounts.provisioning_offer = self.f.registry.provisioning_offer
+        self.f.accounts.bind_workspace = self.f.registry.bind_workspace
+        original = self.c.azure.call
+        creates = []
+        def transport(method, path, body=None):
+            if method == 'GET': return original(method, path)
+            self.assertEqual(method, 'PUT')
+            self.assertEqual(self.c.read(USER)['operation']['phase'], 'submitted')
+            creates.append(deepcopy(body))
+            raise TimeoutError('synthetic uncertain creation')
+        self.c.azure.call = transport
+        power = self.a.fixture.power
+        self.assertEqual(power.launch(USER, OWNER)['action'], 'reconcile')
+        self.publish(3)
+        self.assertEqual(self.releases.select(USER)['pointer'], self.target)
+        power.launch(USER, OWNER)
+        self.assertEqual(len(creates), 1)
+        pending = self.c.read(USER)
+        self.assertEqual(pending['generation'], archived['generation'] + 1)
+        self.assertEqual(pending['lifecycle'], 'restoring')
+        for key in ('diskId','diskUniqueId','filesystemUuid','releaseTrust','billingRelease'):
+            self.assertEqual(pending[key], archived[key])
+        self.assertFalse(pending['bootstrapped'])
+
 
 if __name__ == '__main__': unittest.main()
