@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from cloud_release_contract import ReleaseError
-from workspace_release_check import _run, _encode, _decode, bounded_check, METADATA_SECONDS
+from workspace_release_check import _run, _encode, _decode, bounded_check, bounded_replacement, METADATA_SECONDS
 
 
 class MetadataProcessTests(unittest.TestCase):
@@ -68,6 +68,21 @@ class MetadataProcessTests(unittest.TestCase):
             with self.assertRaisesRegex(ReleaseError,'update_metadata_request_invalid'):
                 bounded_check({'configuration':'x'*(1024*1024)})
             run.assert_not_called()
+
+    def test_replacement_discovery_includes_channel_read_in_the_existing_deadline(self):
+        selected = self.result()[0]
+        result = selected, dict(selected), {'mode':'replace-compute'}
+        with patch('workspace_release_check._run', return_value=_encode(result)) as run:
+            self.assertEqual(bounded_replacement(selected['configuration'], {'highestSequence':1}), selected)
+        _, payload, seconds = run.call_args.args
+        self.assertEqual(seconds, 15)
+        self.assertEqual(json.loads(payload), dict(mode='replacement',configuration=selected['configuration'],
+                                                floor={'highestSequence':1},target=None))
+
+    def test_replacement_worker_response_cannot_claim_a_rollback_grant(self):
+        selected = self.result()[0]
+        with patch('workspace_release_check._run', return_value=_encode((selected,dict(selected),{'mode':'rollback'}))):
+            with self.assertRaises(ReleaseError): bounded_replacement(selected['configuration'], {})
 
 
 if __name__=='__main__':unittest.main()

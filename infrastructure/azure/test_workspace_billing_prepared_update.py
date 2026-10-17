@@ -261,7 +261,7 @@ class PreparedUpdateTests(unittest.TestCase):
             self.assertEqual(after[key],current[key])
         self.admit(selected)
 
-    def test_normal_entry_runs_prepared_update_and_only_then_marks_ready(self):
+    def test_normal_entry_keeps_installed_release_instead_of_starting_prepared_update(self):
         from workspace_billing_entry import BillingEntry
         self.wake();record=self.c.read(USER);record.update(computeReserved=True,bootstrapped=False)
         self.c._write_record(record);self.c.active_limit=1
@@ -269,7 +269,9 @@ class PreparedUpdateTests(unittest.TestCase):
         entry=BillingEntry(self.c,self.s.provisioner,self.releases)
         with patch.object(self.s.provisioner,'launch',return_value=SimpleNamespace(decision={'action':'verify-software'},agent_token=AGENT)):
             self.assertEqual(entry.advance(USER,EMAIL,'fixture-owner-token'),{'action':'ready'})
-        self.assertEqual(self.c.read(USER)['billingPreparedUpdate']['outcome'],'complete')
+        self.assertNotIn('billingPreparedUpdate', self.c.read(USER))
+        self.assertEqual(self.c.read(USER)['releaseTrust'], self.original_record['releaseTrust'])
+        self.assertNotIn('install', self.commands)
         self.assertTrue(all(self.a.services.values()))
 
     def test_activation_after_another_reboot_can_finish_from_fresh_admission(self):
@@ -346,7 +348,7 @@ class PreparedUpdateTests(unittest.TestCase):
         self.assertNotIn('billingRecovery',self.c.read(USER))
         self.assertFalse(any(self.a.services.values()));self.assertFalse(self.a.permit.exists())
 
-    def test_normal_entry_recovers_failed_new_editor_before_returning_ready(self):
+    def test_old_candidate_health_failure_does_not_affect_installed_entry(self):
         from workspace_billing_entry import BillingEntry
         self.wake();self.fail_editor_health=True
         record=self.c.read(USER);record.update(computeReserved=True,bootstrapped=False)
@@ -355,8 +357,10 @@ class PreparedUpdateTests(unittest.TestCase):
         new_work=self.f.home/'created-after-install-before-failure.txt';new_work.write_bytes(b'new personal bytes')
         with patch.object(self.s.provisioner,'launch',return_value=SimpleNamespace(decision={'action':'verify-software'},agent_token=AGENT)):
             self.assertEqual(entry.advance(USER,EMAIL,'fixture-owner-token'),{'action':'ready'})
-        self.assertEqual(self.c.read(USER)['billingPreparedUpdate']['outcome'],'rolled_back')
-        self.assertEqual(self.c.read(USER)['releaseTrust']['highestSequence'],2)
+        self.assertNotIn('billingPreparedUpdate', self.c.read(USER))
+        self.assertEqual(self.c.read(USER)['releaseTrust'], self.original_record['releaseTrust'])
+        self.assertNotIn('install', self.commands)
+        self.assertNotIn('recover', self.commands)
         self.assertEqual(new_work.read_bytes(),b'new personal bytes');self.assertTrue(all(self.a.services.values()))
 
 

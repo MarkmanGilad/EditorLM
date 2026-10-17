@@ -18,6 +18,8 @@ MAX_RESULT = 96 * 1024 * 1024
 
 def check(request, *, storage=None):
     """Verify both releases and recovery authority; never read/write account state."""
+    if isinstance(request, dict) and request.get('mode') == 'replacement':
+        return check_replacement(request, storage=storage)
     from workspace_billing_release import BillingRelease
     from workspace_release_storage import ReleaseStorage
     require(isinstance(request, dict) and set(request) == {
@@ -50,6 +52,27 @@ def check(request, *, storage=None):
             previous['keyring'], config['trustAnchor'], config['node'], channel='sandbox', base=config['base'],
             failed_state=selected['trust'], previous_state=previous['trust'])
         return previous, selected, proof
+    finally:
+        if owned: storage.close()
+
+
+def check_replacement(request, *, storage=None):
+    """Check the signed target/channel inside the same total metadata deadline."""
+    from workspace_billing_release import BillingRelease
+    from workspace_release_storage import ReleaseStorage
+    require(set(request) == {'mode', 'configuration', 'floor', 'target'}
+            and request['mode'] == 'replacement', 'update_metadata_request_invalid')
+    control = SimpleNamespace(configuration={'deploymentTarget': 'dedicated-test'})
+    owned = storage is None
+    storage = ReleaseStorage() if owned else storage
+    try:
+        releases = BillingRelease(control, request['configuration'], storage=storage)
+        pointer = request['target']
+        if pointer is None: pointer = parse(storage.read('channels/sandbox.json'))
+        selected = releases._checked(pointer, request['floor'])
+        # The existing private worker protocol transports signed bytes. No
+        # previous-software rollback grant is invented for a new machine.
+        return selected, deepcopy(selected), {'mode': 'replace-compute'}
     finally:
         if owned: storage.close()
 
@@ -105,6 +128,13 @@ def bounded_check(request):
     require(all(item['configuration'] == request['configuration'] for item in result[:2]),
             'update_metadata_response_invalid')
     return result
+
+
+def bounded_replacement(configuration, floor, pointer=None):
+    previous, selected, proof = bounded_check(dict(mode='replacement', configuration=configuration,
+                                                  floor=floor, target=pointer))
+    require(previous == selected and proof == {'mode': 'replace-compute'}, 'update_metadata_response_invalid')
+    return selected
 
 
 if __name__ == '__main__':

@@ -25,7 +25,8 @@ def binding(record):
 
 
 def eligible(control, record):
-    if (not Rebuild(control).eligible(record) or record.get('billingEntry') is not True
+    if (record.get('userId') in control.configuration.get('replacementTestUsers', [])
+            or not Rebuild(control).eligible(record) or record.get('billingEntry') is not True
             or (record.get('billingPreparedUpdate') or {}).get('phase') in ('installing','recovering','installed','aborting','recovered')):
         return False
     software=record.get('billingSoftware') or {}; installed=software.get('binding')

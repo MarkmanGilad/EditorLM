@@ -63,6 +63,14 @@ class PreparationTests(unittest.TestCase):
         self.assertIsNone(self.c.read(USER)['billingMaintenance']['operation'])
         self.storage.read_link.assert_not_called()
 
+    def test_replacement_opt_in_disables_the_old_preparation_identity(self):
+        self.c.configuration['replacementTestUsers'] = [USER]
+        before = self.c.read(USER)
+        with self.assertRaises(Fault): self.updates.enroll(USER)
+        with self.assertRaises(Fault): self.broker.poll(self.identity, {})
+        self.assertEqual(self.c.read(USER), before)
+        self.storage.read_link.assert_not_called()
+
     def test_preparation_leases_do_not_occupy_financial_operation_or_close_editor(self):
         before=self.c.read(USER);reply=self.candidate();ticket=reply['ticket']
         self.assertEqual(reply['status'],'assigned')

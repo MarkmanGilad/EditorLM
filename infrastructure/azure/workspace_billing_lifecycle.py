@@ -19,7 +19,7 @@ from workspace_billing_identity import identity_target
 from workspace_billing_funding_control import FundingDelivery
 from workspace_billing_storage_control import StorageDelivery
 from workspace_billing_deallocation import DeallocationTracker
-from workspace_billing_archive import ArchivePreparation
+from workspace_billing_archive import ArchivePreparation, stopped_replacement
 from workspace_billing_archive_runner import ArchiveRunner
 from workspace_lifecycle import Lifecycle, credit_probe_script, hold_script
 from workspace_target import target
@@ -64,8 +64,9 @@ def idle_binding(record, activation=None):
 def idle_operation(record, value):
     recovery=isinstance(value,dict) and 'activation' in value
     owner=isinstance(value,dict) and 'ownerStop' in value
+    replacement=isinstance(value,dict) and 'replacement' in value
     require(isinstance(value, dict) and set(value) == {'kind', 'id', 'binding', 'ticket', 'policy',
-            'phase', 'requestedAt', 'attempt', 'submittedAtUs', 'responseCode'} | ({'activation','activationLifecycle'} if recovery else set()) | ({'ownerStop'} if owner else set())
+            'phase', 'requestedAt', 'attempt', 'submittedAtUs', 'responseCode'} | ({'activation','activationLifecycle'} if recovery else set()) | ({'ownerStop'} if owner else set()) | ({'replacement'} if replacement else set())
             and value['kind'] == 'billing-idle' and value['binding'] == idle_binding(record,value.get('activation'))
             and isinstance(value['ticket'], str) and re.fullmatch(r'[a-f0-9]{64}', value['ticket'])
             and value['phase'] in {'holding', 'committed', 'submitted'}
@@ -77,6 +78,14 @@ def idle_operation(record, value):
         from workspace_owner_stop import permit, binding as owner_binding
         consent=permit(value['ownerStop'])
         require(not recovery and consent['binding']==owner_binding(record,consent['binding']['deploymentId']))
+    if replacement:
+        selected=value['replacement']
+        require(not owner and not recovery and isinstance(selected,dict)
+            and set(selected)=={'schemaVersion','pointer','trust'}
+            and type(selected['schemaVersion']) is int and selected['schemaVersion']==1
+            and isinstance(selected['pointer'],dict) and isinstance(selected['trust'],dict)
+            and type(selected['trust'].get('highestSequence')) is int
+            and selected['trust']['highestSequence']>record['releaseTrust']['highestSequence'])
     if recovery: require(value['activationLifecycle'] is None or isinstance(value['activationLifecycle'],str)
         and value['activationLifecycle'] not in ('holding','stopping','sleeping'))
     if value['phase'] == 'submitted':
@@ -228,6 +237,9 @@ class BillingLifecycle(Lifecycle):
                     if (record.get('operation') or {}).get('kind')=='billing-archive':
                         self._submit(user,self.archive_runner.step)
                         continue
+                    if interval is not None and record.get('lifecycle')=='sleeping' and stopped_replacement(record) is not None:
+                        self._submit(user,self.archive_runner.step)
+                        continue
                     if interval is not None and interval['policy'] is not None and record.get('lifecycle')=='sleeping':
                         duration=interval['policy']['definition']['archive_after_hours']*HOUR_US
                         elapsed=interval['observationClock']['lastNs']-interval['observationClock']['startNs']
@@ -316,10 +328,16 @@ class BillingLifecycle(Lifecycle):
     def owner_probe(self,user,consent,requested_at):
         return self.probe(user,owner_stop=consent,owner_requested_at=requested_at)
 
-    def probe(self, user, *, activation_recovery=False, owner_stop=None, owner_requested_at=None):
+    def probe(self, user, *, activation_recovery=False, owner_stop=None, owner_requested_at=None, replacement=None):
         with self.c.lock:
             record = self._record(user)
             previous=deepcopy(record.get('operation'))
+            if replacement is not None:
+                from workspace_billing_archive import validate_replacement
+                require(not activation_recovery and owner_stop is None)
+                validate_replacement(self.c,record,replacement)
+                active=self.c.jobs.get(user)
+                if active is not None and not active.done():return {'action':'wait'}
             if owner_stop is not None:
                 from workspace_owner_stop import permit, binding as owner_binding
                 consent=permit(owner_stop)
@@ -377,6 +395,10 @@ class BillingLifecycle(Lifecycle):
             if activation_recovery:
                 operation.update(activation=previous,activationLifecycle=current.get('lifecycle'))
             if owner_stop is not None:operation['ownerStop']=deepcopy(owner_stop)
+            if replacement is not None:
+                require(all(current.get(k)==record.get(k) for k in
+                    ('billingRelease','releaseTrust','billingSoftware','billingRecovery','billingPreparedUpdate')))
+                operation['replacement']=deepcopy(replacement)
             grant = {'userId': user, 'workspaceId': current['workspaceId'], 'binding': binding, 'operationId': operation['id'],
                      'expiresAt': owner_stop['expiresAtUs']/1000000 if owner_stop is not None else self.now() + 300,
                      'state': 'holding', 'launchReady': False}

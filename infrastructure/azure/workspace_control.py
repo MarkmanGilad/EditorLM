@@ -756,6 +756,9 @@ class Control:
             if proposed is not None and (expected is None or recovering):
                 from workspace_billing_idle_policy import checked, scope, editor_policy
                 cached = checked(current.get('billingIdlePolicy'),scope(current,self.configuration['billingControllerId']))
+                if 'replacement' in proposed:
+                    from workspace_billing_archive import validate_replacement
+                    validate_replacement(self,current,proposed['replacement'])
                 if proposed['policy'] != editor_policy(cached):
                     raise Fault('workspace_operation_pending',409)
             if expected is not None and not recovering: idle_operation(current, expected)
@@ -781,7 +784,7 @@ class Control:
                 else:
                     immutable = ('kind', 'id', 'binding', 'ticket', 'policy', 'requestedAt')
                     valid = all(proposed[key] == expected[key] for key in immutable)
-                    valid = valid and all(proposed.get(key)==expected.get(key) for key in ('activation','activationLifecycle','ownerStop'))
+                    valid = valid and all(proposed.get(key)==expected.get(key) for key in ('activation','activationLifecycle','ownerStop','replacement'))
                     before, after = expected['phase'], proposed['phase']
                     if before == 'holding': valid = valid and after == 'committed'
                     elif before == 'committed': valid = valid and after == 'submitted' and proposed['attempt'] == 1

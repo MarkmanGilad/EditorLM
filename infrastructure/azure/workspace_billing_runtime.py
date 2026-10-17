@@ -37,14 +37,14 @@ def checked_configuration(value):
     required = {'deploymentTarget', 'accountDeployment', 'publishableKey', 'skillsOrigin', 'billingControllerId',
                 'billingMachineSizes', 'templateId', 'imageVersionId', 'sshPublicKey', 'overlayHash', 'assets',
                 'idleEnabled', 'releaseBroker', 'activeLimit'}
-    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'coderStartupHelper', 'softwareRetention', 'softwareCleanupEnabled'})
+    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'replacementTestUsers', 'coderStartupHelper', 'softwareRetention', 'softwareCleanupEnabled'})
     result = deepcopy(value)
     if 'allowedEmails' in result:
         emails = result['allowedEmails']
         require(isinstance(emails, list) and 1 <= len(emails) <= 50
                 and all(isinstance(email, str) and re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+', email) for email in emails)
                 and len({email.casefold() for email in emails}) == len(emails))
-    for field,limit in (('updateTestUsers',50),('updateActivationTestUsers',5)):
+    for field,limit in (('updateTestUsers',50),('updateActivationTestUsers',5),('replacementTestUsers',5)):
         if field not in result:continue
         users = result[field]
         require(isinstance(users, list) and len(users) <= limit

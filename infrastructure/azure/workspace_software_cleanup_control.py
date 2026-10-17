@@ -56,7 +56,8 @@ class BillingSoftwareCleanup:
 
     def begin(self,user):
         user=identifier(user)
-        if (self.c.configuration.get('softwareCleanupEnabled') is not True
+        if (user in self.c.configuration.get('replacementTestUsers', [])
+                or self.c.configuration.get('softwareCleanupEnabled') is not True
                 or user not in self.c.configuration.get('updateActivationTestUsers',[])):return None
         selected_policy=policy(self.c.configuration)
         if selected_policy is None:return None

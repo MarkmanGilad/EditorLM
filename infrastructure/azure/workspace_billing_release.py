@@ -114,6 +114,11 @@ class BillingRelease:
             'target': deepcopy(pointer)}
         return bounded_check(request)
 
+    def replacement(self, record, pointer=None):
+        """Read-only bounded discovery; a later fenced claim owns assignment."""
+        from workspace_release_check import bounded_replacement
+        return bounded_replacement(self.configuration, record.get('releaseTrust'), pointer)
+
     def delivery(self, user, selected):
         require(isinstance(selected, dict), 'release_assignment_invalid')
         require('recovery' not in selected, 'release_recovery_requires_existing_software')

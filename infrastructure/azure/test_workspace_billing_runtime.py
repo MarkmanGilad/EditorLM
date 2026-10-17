@@ -100,6 +100,15 @@ class RuntimeTests(unittest.TestCase):
         users=[str(uuid4()) for _ in range(6)]
         with self.assertRaises(ValueError):checked_configuration({**self.config,'updateTestUsers':users,'updateActivationTestUsers':users})
 
+    def test_replacement_is_separate_opt_in_and_bounded_to_five_accounts(self):
+        self.assertNotIn('replacementTestUsers', checked_configuration(self.config))
+        for users in ([], [USER]):
+            self.assertEqual(checked_configuration(dict(self.config, replacementTestUsers=users))['replacementTestUsers'], users)
+        from uuid import uuid4
+        for users in (None, USER, [USER, USER], ['invalid'], [True], [str(uuid4()) for _ in range(6)]):
+            with self.subTest(users=users), self.assertRaises(ValueError):
+                checked_configuration(dict(self.config, replacementTestUsers=users))
+
     def make(self, **changes):
         args = dict(verifier=self.verify, azure=self.azure, coder=self.coder,
                     client=self.client, storage=self.storage)

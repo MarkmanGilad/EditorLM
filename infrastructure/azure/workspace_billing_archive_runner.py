@@ -8,7 +8,7 @@ import re
 from uuid import uuid4
 
 from workspace_billing import identifier, integer, HOUR_US
-from workspace_billing_archive import ArchivePreparation, require
+from workspace_billing_archive import ArchivePreparation, require, validate_replacement
 from workspace_billing_deallocation import binding, checked
 from workspace_closure_execution import PINNED
 from workspace_closure_inventory import digest
@@ -25,9 +25,10 @@ class ArchiveRunner:
                 and type(journal['schemaVersion']) is int and journal['schemaVersion']==1)
         identifier(journal['id'])
         plan=journal['plan']
+        replacement=isinstance(plan,dict) and plan.get('purpose')=='release-update-compute'
         require(isinstance(plan,dict) and set(plan)=={'schemaVersion','purpose','accountId','controllerId','scope',
-            'context','resources','deallocation','notBeforeUs','observedAtUs','inventorySha256'}
-            and type(plan['schemaVersion']) is int and plan['schemaVersion']==1 and plan['purpose']=='archive-compute'
+            'context','resources','deallocation','notBeforeUs','observedAtUs','inventorySha256'} | ({'targetRelease'} if replacement else set())
+            and type(plan['schemaVersion']) is int and plan['schemaVersion']==1 and plan['purpose'] in {'archive-compute','release-update-compute'}
             and plan['controllerId']==self.p.inventory.controller and plan['scope']==self.p.inventory.target.scope
             and journal['planSha256']==digest(plan))
         identifier(plan['accountId'])
@@ -36,8 +37,11 @@ class ArchiveRunner:
             and plan['context'].get('bootstrapped') is False
             and isinstance(plan['inventorySha256'],str) and re.fullmatch('[a-f0-9]{64}',plan['inventorySha256']))
         interval=checked(plan['deallocation'],self.p.inventory.controller)
-        require(interval['policy'] is not None)
-        duration=interval['policy']['definition']['archive_after_hours']*HOUR_US
+        if replacement:
+            validate_replacement(self.c,plan['context'],plan['targetRelease'],verify=False,authorize=False)
+        else:
+            require(interval['policy'] is not None)
+        duration=0 if replacement else interval['policy']['definition']['archive_after_hours']*HOUR_US
         require(integer(plan['notBeforeUs'])==interval['sinceUs']+duration
             and integer(plan['observedAtUs'])>=plan['notBeforeUs']
             and interval['lastObservedUs']<=plan['observedAtUs']
@@ -72,6 +76,10 @@ class ArchiveRunner:
             and all(record.get(k)==plan['context'].get(k) for k in PINNED)
             and record.get('billingDeallocation')==plan['deallocation']
             and binding(record)==plan['deallocation']['binding'])
+        if plan['purpose']=='release-update-compute':
+            require(all(record.get(k)==plan['context'].get(k) for k in
+                ('releaseTrust','billingRelease','billingSoftware','billingRecovery','billingPreparedUpdate')))
+            validate_replacement(self.c,record,plan['targetRelease'],verify=False)
         billing=record['billing']
         require(billing.get('phase')=='closed' and not any(billing.get(k) for k in ('current','pending','queue')))
         job=self.c.jobs.get(user)
@@ -85,8 +93,8 @@ class ArchiveRunner:
         current['billingArchive']=deepcopy(value)
         self.c._write_record(current)
 
-    def _begin(self,user):
-        candidate=self.p.candidate(user)
+    def _begin(self,user,release=None):
+        candidate=self.p.candidate(user) if release is None else self.p.replacement_candidate(user,release)
         if candidate['action']!='candidate':return candidate
         plan=candidate['plan'];record=self.c.read(user)
         require(record.get('operation') is None and record.get('billingDeallocation')==plan['deallocation']
@@ -114,7 +122,10 @@ class ArchiveRunner:
         # Only verified archive completion ends this boot's release assignment.
         # The next build pins the current signed channel before provisioning;
         # retained releaseTrust still rejects replay and conflicting sequences.
-        record.pop('billingRelease',None)
+        if journal['plan']['purpose']=='release-update-compute':
+            record['billingRelease']=deepcopy(journal['plan']['targetRelease'])
+        else:
+            record.pop('billingRelease',None)
         # A discarded OS cannot resume a software transaction or admit a
         # restored inventory from that machine. Retain its receipts as history.
         for field,history in (('billingPreparedUpdate','billingPreparedUpdateHistory'),
@@ -125,7 +136,7 @@ class ArchiveRunner:
         self.c._write_record(record)
         return {'action':'archived'}
 
-    def step(self,user):
+    def step(self,user,*,release=None):
         with self.c.lock:
             record=self.c.read(identifier(user));require(isinstance(record,dict))
             if record.get('lifecycle')=='archived':
@@ -135,9 +146,13 @@ class ArchiveRunner:
                     and all(record.get(k)==journal['plan']['context'].get(k) for k in PINNED))
                 return {'action':'archived'}
             operation=record.get('operation')
-            if operation is None:return self._begin(user)
+            if operation is None:return self._begin(user,release)
             if operation.get('kind')!='billing-archive':return {'action':'wait'}
             journal=record.get('billingArchive');self._fence(user,journal)
+            if journal['plan']['purpose']=='release-update-compute':
+                # Once per serialized continuation, before any provider write.
+                # Subsequent fences compare the same immutable authority.
+                validate_replacement(self.c,record,journal['plan']['targetRelease'])
             if journal['completion'] is not None:return self._finish(user,journal)
             result=advance_resource_steps(self.p.resources,journal['plan'],journal,
                 clock_us=lambda:integer(self.p.power.meter.clock()),authorize=lambda:self._fence(user,journal),
