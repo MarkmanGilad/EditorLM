@@ -34,3 +34,35 @@ Native macOS execution and a fresh Windows installer run were not performed. His
 | EditorLM-Setup-2.5.19-macOS.zip | 31745158 | ae14da3bb92baac2a7803759f06dd7b30a427c0f386514648ca54b9f6b889647 |
 
 Private receipts and logs: `.test-runtime/retrieval-2000/product-eval.json`, `paging-results.json`, `live-batch-receipt.json`, `packaged-mcp-receipt.json`, `native-smoke/receipt.json`, `release/verified-2.5.19.json`, and isolated worktree `.test-runtime/retrieval-release`. Generated installers and private corpus files are not committed.
+
+## Post-publication real-corpus MCP trial — 24 September 2026
+
+At the user's request, the installed 2.5.19 MCP stdio server was exercised against an isolated copy of the actual Osmo registry, canonical artifacts, originals and regulations: three sources, 606 current chunks, 66 frozen queries. This run used real SQLite publication, production source loading and installed MCP response serialization without mocking those paths. Exact previously paid source/query vectors were reused locally; zero provider calls were made. The canonical text was checked byte-for-byte against the frozen corpus. The three academic papers were not included in this additional run.
+
+All 66 first-50 rankings matched the frozen experiment, including coordinates and order. Every page fit the 9,500-token serialized-response budget (maximum 9,498); 41 queries had at least one budget-shortened page. Twelve is a requested maximum per page, so the budget may return fewer. Continuation recovered the remaining ranked results without gaps. Coverage below means the predefined complete evidence target was reached, not that an agent wrote a correct answer.
+
+| Scope | Queries | First response | Through rank 50 |
+| --- | ---: | ---: | ---: |
+| Osmo medical | 26 | 12 | 21 |
+| Regulations only | 20 | 14 | 20 |
+| Regulations with medical sources | 20 | 13 | 20 |
+
+Paging added medical targets including the dated EMG result (rank 45), Lyrica dose (41), HbA1c (23), sleep context (14), creatinine (19), elastography (21) and vaccination (30). It also recovered regulation targets for occupation/age adjustment, temporary recognition, document-only determination and rounding. The initial scorer reported seven incomplete medical query targets; the audit below supersedes that count (two were false negatives): `ozempic_exact`, `ozempic_semantic`, `emg_code`, `lyrica_boundary`, `hold_lumbar_ct_exact`, `hold_lumbar_ct_semantic`, `hold_vaccine_exact`. This confirms functioning retrieval and useful continuation, but not exhaustive recall or autonomous agent paging decisions.
+
+Private reproducible runner and receipt: `.test-runtime/retrieval-2000/real-mcp-trial.cjs` and `real-mcp-trial.json`. No product code changed and no rebuild was required. For an existing working installation, this retrieval update requires the 2.5.19 VSIX in the active VS Code profile followed by Reload Window; the full platform installer is not required for this trial.
+## Miss diagnosis and scoring correction — 24 September 2026
+
+The previous claim of seven retrieval failures was too broad. The original checker required each complete gold line to occur inside one chunk unless the target already carried normalized character coordinates. Two Ozempic queries falsely failed even over all candidates: the short medication row was split between adjacent chunks, and both fragments were retrieved (ranks 5+16 for the exact query; 19+24 for the semantic query). Re-evaluating all 26 Osmo queries using unions of canonical character intervals changes complete target coverage through rank 50 from 19/26 to 21/26, with first-response coverage unchanged at 12/26. Queries, text, vectors and rankings were unchanged; the original receipt is retained for audit.
+
+The five remaining strict query-target misses concern four topics:
+
+- `emg_code`: literal `18749-2`, medical page 116, line 7278, ranked 259. The exact code occurs once in canonical text and local literal search finds it. A short numerical identifier has poor semantic discrimination; no missing text or vector was found.
+- `lyrica_boundary`: the treatment continuation on claim page 93 ranks 12, but the preceding clinical history on page 92 ranks 293. The target requires both. The first page is dominated by letterhead, administrative text and diagnoses; the second is medically focused. The query does not identify a date or physician. The result itself says it is a continuation, so reading the preceding original/canonical page is a justified next step. No text was lost; page-bounded retrieval does not automatically return adjacent context.
+- `hold_lumbar_ct_exact` and `hold_lumbar_ct_semantic`: the CT recommendation on medical page 59, line 3830, ranks 196 and 186 respectively. The short recommendation and new visit heading share a chunk with a long medication table from the preceding visit. This is a plausible explanation for semantic dilution, supported by inspecting the actual chunk; a controlled re-embedding ablation was not performed. Literal search for the query's date `01/10/2021` finds three lines on pages 59–60, including the visit heading directly above the recommendation.
+- `hold_vaccine_exact`: the designated nursing entry on medical page 140 ranks 62. However, result 4 (page 85, lines 5172–5228) already contains a parallel vaccination record with the same date 22/01/2020, INFLUENZA A+B, dose 1 and performed=yes. Thus the exact nursing-location target is missed, but the requested vaccination facts are retrieved. Do not count this as absence of an answer. The broad semantic vaccination query reaches the designated nursing entry at rank 30.
+
+The chunker code explains the Ozempic fragmentation: `splitLongUnit` splits a long paragraph at the maximum character boundary without preferring an existing newline; even a short table row may be cut. `overlapUnits` only retains complete units that fit 200 characters, so large split units get no overlap. A page without blank lines can therefore combine distinct visits and split a short row. These are product improvement candidates, not changes implemented by this audit.
+
+Recommended next experiment: keep 1,500/12 fixed; measure retrieval plus existing local literal search for codes/dates and focused adjacent-page reading for continuation results. Separately evaluate newline-aware splitting before changing the production chunker or re-embedding. An integrated lexical index is not required to establish whether the agent's existing file-search tools solve these examples. No new provider calls, production changes or package rebuild occurred.
+
+Evidence: `.test-runtime/retrieval-2000/miss-diagnosis.json`, `audit-misses.cjs`, `miss-audit.json`; production `src/embedding/chunker.ts`, especially `splitLongUnit` and `overlapUnits`. The audit verifies canonical text and retrieval mechanics, not a new visual review of original PDF pages.

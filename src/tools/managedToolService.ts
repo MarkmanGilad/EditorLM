@@ -1,3 +1,4 @@
+import { writeLocalError, localErrorLogNotice } from "../shared/localErrorLog.js";
 import { assertCanonicalWriterAvailable } from "../sources/sourceRegistry.js";
 import { enqueueAutomaticSourceExtraction } from "../sources/automaticSourceExtraction.js";
 import { SourceProcessingQueue } from "../sources/sourceProcessingQueue.js";
@@ -760,11 +761,11 @@ export class ManagedToolService {
 
   private async run(script: string, args: string[]): Promise<{ stdout: string; version?: SourceVersion; refreshError?: string }> {
     const changesRegistry = ["extract-source.py", "ocr-source.py"].includes(script);
-    if (changesRegistry) await readSourceRegistry(this.projectRoot);
-    const python = privatePythonPath();
-    const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
-    await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", `EditorLM managed tool ${script} is unavailable. Refresh the project assets.`); });
     try {
+      if (changesRegistry) await readSourceRegistry(this.projectRoot);
+      const python = privatePythonPath();
+      const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
+      await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", `EditorLM managed tool ${script} is unavailable. Refresh the project assets.`); });
       const result = await execFileAsync(python, [...(script === "render-source-page.py" ? ["-B"] : []), scriptPath, "--project-root", this.projectRoot, ...args], {
         cwd: this.projectRoot,
         windowsHide: true,
@@ -778,15 +779,21 @@ export class ManagedToolService {
       const refresh = changesRegistry ? await withRegistryLock(this.projectRoot, () => refreshCorpus(this.projectRoot)) : undefined;
       return { stdout: result.stdout.trim(), ...(version ? { version } : {}), ...(refresh?.refreshError ? { refreshError: refresh.refreshError } : {}) };
     } catch (error: unknown) {
+      const log = await writeLocalError(this.projectRoot, {
+        operation: script, phase: "managed_tool_run",
+        capture: { maxBufferBytes: maxOutputBytes, outputMayBeTruncated: (error as NodeJS.ErrnoException | null)?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" },
+      }, error);
+      const loggedError = (code: string, message: string) => new ManagedToolError(code, message.slice(0, 700) + localErrorLogNotice(log));
+      if (error instanceof ManagedToolError) throw loggedError(error.code, error.message);
       const stderr = typeof error === "object" && error !== null && "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
       if (script === "render-source-page.py") {
         let diagnostic: { code?: unknown; message?: unknown } = {};
         try { diagnostic = JSON.parse(stderr.trim()); } catch { /* Runtime failures use a bounded generic message. */ }
         if (typeof diagnostic.code === "string" && typeof diagnostic.message === "string") {
-          throw new ManagedToolError(diagnostic.code, diagnostic.message);
+          throw loggedError(diagnostic.code, diagnostic.message);
         }
         const fallback = managedProcessDiagnostic(script, error);
-        throw new ManagedToolError(fallback.code, fallback.message);
+        throw loggedError(fallback.code, fallback.message);
       }
       let refreshError: string | undefined;
       if (changesRegistry) {
@@ -795,10 +802,10 @@ export class ManagedToolService {
       }
       if (script === "build-evidence-pdf.py") {
         const diagnostic = evidencePdfDiagnostic(stderr);
-        if (diagnostic) throw new ManagedToolError(diagnostic.code, diagnostic.message);
+        if (diagnostic) throw loggedError(diagnostic.code, diagnostic.message);
       }
       const diagnostic = managedProcessDiagnostic(script, error);
-      throw new ManagedToolError(diagnostic.code, diagnostic.message + (refreshError ? ` ${refreshError}` : ""));
+      throw loggedError(diagnostic.code, diagnostic.message + (refreshError ? ` ${refreshError}` : ""));
     }
   }
 
@@ -980,6 +987,23 @@ export function sourceProcessingDiagnostic(stderr: string): { code: string; mess
   return undefined;
 }
 
+function wordProcessDiagnostic(stderr: string): { code: string; message: string } | undefined {
+  // Only authored messages cross the public boundary; never echo source text or paths.
+  const cases: Array<[RegExp, string, string]> = [
+    [/EDITORLM_WORD_DIAGNOSTIC word_template_dot_requires_conversion/, "word_template_dot_requires_conversion", "DOT templates are not supported. Open the template in Microsoft Word and use Save As to create a separate Word Template (*.dotx) copy, then select that copy and retry. Preserve the original; renaming the extension is not a conversion."],
+    [/Word templates must be existing DOTX files\./, "word_template_format_unsupported", "Select an existing DOTX template. For a DOT template, use Microsoft Word Save As to create a separate DOTX copy; do not just rename the extension."],
+    [/Template must contain EditorLMContent or EDITORLM_CONTENT\./, "word_template_insertion_point_missing", "The template needs an EditorLMContent content control or an EDITORLM_CONTENT bookmark. Prepare a separate compatible template copy; preserve the original."],
+    [/Template lacks existing numbering definitions|Template lacks a compatible existing list definition|Template lists support only existing definitions restarted at 1|Generated content lacks its (?:numbering instance|abstract numbering)/, "word_template_numbering_incompatible", "The selected template cannot support the generated lists with its existing numbering definitions. No final document was published; review list formatting in a separate template copy."],
+    [/Template lacks the generated content style:/, "word_template_style_missing", "The selected template lacks a style required by the document. No final document was published."],
+    [/DOCX validation failed; no output was published/, "word_validation_failed", "The generated DOCX failed structural, template, directionality or reference validation. No final document was published."],
+    [/Pandoc could not create the intermediate HTML:/, "word_html_conversion_failed", "The document could not be converted to intermediate HTML. Check delivery formatting and the installed Pandoc runtime."],
+    [/Microsoft Word could not import the HTML and create the DOCX:/, "word_import_failed", "Microsoft Word could not import the document into the selected template. No final document was published."],
+    [/Output already exists; choose a new DOCX filename\./, "word_output_exists", "The output DOCX already exists. Choose a new filename; the existing document was preserved."],
+  ];
+  const match = cases.find(([pattern]) => pattern.test(stderr));
+  return match ? { code: match[1], message: match[2] } : undefined;
+}
+
 /** Report actionable causes without returning source text or raw Python tracebacks. */
 export function managedProcessDiagnostic(script: string, error: unknown): { code: string; message: string } {
   const failure = (typeof error === "object" && error !== null ? error : {}) as { code?: unknown; killed?: unknown; stderr?: unknown };
@@ -994,7 +1018,7 @@ export function managedProcessDiagnostic(script: string, error: unknown): { code
   } else if (["EPERM", "EACCES", "EBUSY"].includes(String(failure.code))) {
     diagnostic = { code: "source_file_access_failed", message: "The operation was denied access to a local file or process. Check permissions and applications holding files open before retrying." };
   } else {
-    diagnostic = sourceProcessingDiagnostic(stderr) ?? {
+    diagnostic = (script === "finalize-word.py" ? wordProcessDiagnostic(stderr) : undefined) ?? sourceProcessingDiagnostic(stderr) ?? {
       code: "managed_tool_failed",
       message: `The process failed${typeof failure.code === "number" ? ` with exit code ${failure.code}` : ""}; no recognized cause was reported. Check processing status and request an EditorLM diagnostic check before repeating the operation.`,
     };

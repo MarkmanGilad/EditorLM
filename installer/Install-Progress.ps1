@@ -28,10 +28,37 @@ function Publish-InstallerStatus {
   } catch { Write-Warning 'Live status could not be updated; installation continues. See the installation log.' }
 }
 
+# Expected seconds per phase on a clean machine, in Set-InstallerStep order. These are
+# estimates for the overall bar only (D5), calibrated from native runs, never measurements.
+$script:InstallerPhaseSeconds = @{
+  13 = @(90, 600, 60, 30, 30, 240, 20, 20, 15, 15, 30, 10, 60)
+  5 = @(600, 30, 60, 30, 240)
+}
+
+# Estimated overall progress in permille. Completed phases count fully only after the
+# worker publishes the next step; the active phase eases towards 90% of its share with
+# elapsed active time (or half of a known download), and the result stays below 99%.
+function Get-InstallerEstimatedPermille {
+  param([int]$Step, [int]$TotalSteps, [double]$PhaseSeconds, [long]$DownloadBytes = -1, [long]$DownloadTotalBytes = -1)
+  if (-not $script:InstallerPhaseSeconds.ContainsKey($TotalSteps)) { return -1 }
+  $weights = $script:InstallerPhaseSeconds[$TotalSteps]
+  if ($Step -lt 1 -or $Step -gt $weights.Count) { return -1 }
+  $total = 0.0; foreach ($weight in $weights) { $total += $weight }
+  $before = 0.0; for ($index = 0; $index -lt $Step - 1; $index++) { $before += $weights[$index] }
+  $share = [double]$weights[$Step - 1]
+  $fraction = 0.9 * (1.0 - [Math]::Exp(-[Math]::Max(0.0, $PhaseSeconds) / $share))
+  if ($DownloadTotalBytes -gt 0 -and $DownloadBytes -ge 0) {
+    $fraction = [Math]::Max($fraction, 0.5 * [Math]::Min(1.0, $DownloadBytes / [double]$DownloadTotalBytes))
+  }
+  $fraction = [Math]::Min(0.9, $fraction)
+  return [int][Math]::Min(990, [Math]::Floor(1000.0 * ($before + $share * $fraction) / $total))
+}
+
 function Get-InstallerProgressText {
-  param([string]$Message, [int]$ElapsedSeconds, [int]$QuietSeconds, [long]$DownloadBytes = -1, [bool]$Waiting = $false, [long]$DownloadTotalBytes = -1, [string]$Component = '', [int]$Step = 0, [int]$TotalSteps = 0, [string]$FileProgress = '')
+  param([string]$Message, [int]$ElapsedSeconds, [int]$QuietSeconds, [long]$DownloadBytes = -1, [bool]$Waiting = $false, [long]$DownloadTotalBytes = -1, [string]$Component = '', [int]$Step = 0, [int]$TotalSteps = 0, [string]$FileProgress = '', [int]$EstimatedPermille = -1)
   # A heartbeat means the supervisor is alive, not that the worker is advancing.
   $detail = 'Elapsed: {0}m {1}s' -f [int][Math]::Floor($ElapsedSeconds / 60), ($ElapsedSeconds % 60)
+  if ($EstimatedPermille -ge 0) { $detail = ('Estimated progress: {0}% | ' -f [int][Math]::Floor($EstimatedPermille / 10)) + $detail }
   if ($DownloadBytes -ge 0) {
     $detail += ' | Downloaded: {0:N1} MB' -f ($DownloadBytes / 1MB)
     if ($DownloadTotalBytes -gt 0 -and $DownloadBytes -le $DownloadTotalBytes) {
@@ -50,7 +77,9 @@ function Get-InstallerProgressText {
   if ($Step -gt 0 -and $TotalSteps -ge $Step) { $safeMessage = ('Step {0} of {1}: ' -f $Step, $TotalSteps) + $safeMessage }
   # A separate machine-readable signal lets the wizard yield to Trust prompts.
   # Do not infer focus policy from translated/user-visible status text.
-  return @('EDITORLM_STATUS:' + $safeMessage; 'EDITORLM_DETAIL:' + $detail; 'EDITORLM_WARNING:' + $warning; 'EDITORLM_WAITING:' + [int]$Waiting)
+  $records = @('EDITORLM_STATUS:' + $safeMessage; 'EDITORLM_DETAIL:' + $detail; 'EDITORLM_WARNING:' + $warning; 'EDITORLM_WAITING:' + [int]$Waiting)
+  if ($EstimatedPermille -ge 0) { $records += 'EDITORLM_PROGRESS:' + [Math]::Min(1000, $EstimatedPermille) }
+  return $records
 }
 
 # Stream the response that supplies the actual bytes. Do not guess a total or
@@ -175,6 +204,7 @@ function Invoke-InstallerMonitor {
   $message = 'Starting installation'; $downloadPath = ''; $activityPath = ''; $lastExtraSignature = ''; $waiting = $false; $windowHandle = 0L; $downloadTotal = -1L
   $installDirectory = ''; $fileProgress = ''; $nextFileScan = [DateTime]::MinValue
   $step = 0; $totalSteps = 0
+  $phaseStep = -1; $phaseSeconds = 0.0; $lastTick = $started; $bestPermille = -1
   $completed = $false
   try {
     do {
@@ -214,11 +244,18 @@ function Invoke-InstallerMonitor {
           if ($downloadSize -ne $lastDownloadSize) { $lastActivity = $now; $lastDownloadSize = $downloadSize }
         }
       } catch { } # Files may be replaced/deleted between observation and stat.
+      # Estimated overall progress: time advances only while no user action is awaited,
+      # a new step restarts the phase clock, and the value never moves backwards.
+      if ($step -ne $phaseStep) { $phaseStep = $step; $phaseSeconds = 0.0 }
+      elseif (-not $waiting) { $phaseSeconds += ($now - $lastTick).TotalSeconds }
+      $lastTick = $now
+      $permille = Get-InstallerEstimatedPermille -Step $step -TotalSteps $totalSteps -PhaseSeconds $phaseSeconds -DownloadBytes $downloadSize -DownloadTotalBytes $downloadTotal
+      if ($permille -gt $bestPermille) { $bestPermille = $permille }
       if ($now -ge $nextFileScan) {
         $fileProgress = Get-InstallerFileProgress $installDirectory
         $nextFileScan = $now.AddSeconds(5)
       }
-      Get-InstallerProgressText -Message $message -ElapsedSeconds ([int]($now - $started).TotalSeconds) -QuietSeconds ([int]($now - $lastActivity).TotalSeconds) -DownloadBytes $downloadSize -DownloadTotalBytes $downloadTotal -Component (Get-InstallerComponent $activityPath) -Step $step -TotalSteps $totalSteps -FileProgress $fileProgress -Waiting $waiting | ForEach-Object { [Console]::WriteLine($_) }
+      Get-InstallerProgressText -Message $message -ElapsedSeconds ([int]($now - $started).TotalSeconds) -QuietSeconds ([int]($now - $lastActivity).TotalSeconds) -DownloadBytes $downloadSize -DownloadTotalBytes $downloadTotal -Component (Get-InstallerComponent $activityPath) -Step $step -TotalSteps $totalSteps -FileProgress $fileProgress -Waiting $waiting -EstimatedPermille $bestPermille | ForEach-Object { [Console]::WriteLine($_) }
       if ($waiting -and $windowHandle -ne 0) { [Console]::WriteLine('EDITORLM_FOCUS:' + $windowHandle) }
     } until ($completed)
     $worker.WaitForExit()

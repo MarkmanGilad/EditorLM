@@ -120,13 +120,15 @@ html[dir="rtl"] .toolbar-group:first-child {
 .ProseMirror [dir="rtl"] {
   direction: rtl;
   text-align: right;
-  unicode-bidi: plaintext;
+  /* Respect the block's explicit direction, including a manual override.
+     plaintext independently infers a base direction from the first character. */
+  unicode-bidi: isolate;
 }
 
 .ProseMirror [dir="ltr"] {
   direction: ltr;
   text-align: left;
-  unicode-bidi: plaintext;
+  unicode-bidi: isolate;
 }
 
 /* Inside an RTL block, lists and blockquote indentation flip to the

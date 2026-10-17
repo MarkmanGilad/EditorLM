@@ -1,10 +1,14 @@
 # 08 — Implementation plan: tool-contract error reduction
 
-Status: **implementation approved and implemented in client 2.5.14 on 23.09.2026; repository verification recorded below; final live-host acceptance and release remain pending.** It supersedes the proposal in [Tool_Contract_Error_Reduction_Proposal_HE.md](Tool_Contract_Error_Reduction_Proposal_HE.md), which remains as the evidence record. Every cause below was re-checked against the audit logs and the code on 23.09.2026, on top of client 2.5.13.
+Status: **completed and closed by user decision on 23.09.2026. W1–W9 and 08A were implemented in 2.5.14, with follow-up fixes deployed and published in 2.5.15.** It supersedes the proposal in [Tool_Contract_Error_Reduction_Proposal_HE.md](Tool_Contract_Error_Reduction_Proposal_HE.md), which remains as the evidence record. Every cause below was re-checked against the audit logs and the code on 23.09.2026, on top of client 2.5.13.
 
 Precondition removed: the user cancelled the Astra Low/High comparison on 23.09.2026. No new tool, agent-management mechanism, migration, or limit increase.
 
-## Implementation verification — 23.09.2026
+## Closure — 23.09.2026
+
+The user closed plan 08 as completed. The unimplemented separate-output router rule, its clipped-content recovery sentence and associated content/live-host checks are transferred to [plan 11](11_Tool_Result_Aggregation_Plan.md), which now owns their implementation and acceptance. No remaining implementation is assigned to plan 08. Historical verification limitations remain recorded as limitations, not as passed checks; closure does not claim native Mac or compaction verification. Earlier pending-release statements below describe the 2.5.14 checkpoint and are superseded by the published 2.5.15 follow-up and completed comparison.
+
+## Implementation verification — 23.09.2026 (historical checkpoint)
 
 Deployment follow-up: production now runs commit `95c615fb` with catalog 163; live health, authenticated signed capability catalog and anonymous-access rejection passed. Windows 2.5.14 installation and its Codex MCP registration are confirmed. Fresh-session and compaction acceptance remain open. See the 23.09.2026 deployment entry in Project Book chapter 11 and `.test-runtime/08-deployment-check.json`.
 
@@ -20,7 +24,7 @@ W1–W9 and companion 08A are implemented on `main`. Client version is 2.5.14; c
 - The subsequent packaging gate ran the full Node test command with a migration/legacy/upgrade name filter: **865 passed, 0 failed, 4 conditional skips** (869 selected tests), plus the service's 122 Python tests. The three new Python publication/retention/CLI tests passed separately. A transient Windows `EBUSY` in Mac-consent test cleanup was fixed with bounded removal retries; no product behaviour or assertion was bypassed. Final packaging log: `.test-runtime/08-package-release-final.log`.
 - Generated Codex and Claude routers are tested for discovery before workflow loading. Final-description delivery and exact-router behaviour in freshly loaded model sessions, including compaction recovery, are still unverified; the existing Codex session exposes the old installed descriptions (`08-existing-host-observation.json`). Programmatic MCP transport checks are not a substitute for those observations. See 08A for measured overhead.
 
-The implementation is ready for final host acceptance; do not mark the release or the original complete acceptance checklist verified until those checks run.
+At this historical checkpoint, final host acceptance was pending. The subsequent 2.5.15 release and comparison are recorded below; unperformed checks remain unverified despite administrative closure.
 
 ## Original diagnostic evidence
 
@@ -239,13 +243,7 @@ The historical baseline has 19 clipped output messages, but all 49 guidance-cont
 
 ## Approved follow-up — separate tool outputs (23.09.2026)
 
-Decision (user-approved): EditorLM responses must reach the model as separate tool outputs. Parallel or sequential calls stay the agent's choice; only combining several responses into one output is excluded. Reason: the host clips each function output separately (Codex default 10,000 tokens, middle removed). The per-response 9,500 ceiling cannot prevent clipping of an aggregate, as seen in baseline source08 (15,411 tokens, 5,411 omitted) and in the new run's source07 full-catalog print (see [08B](08B_Osmo_Comparison.md)).
-
-Location: one sentence in the generated router `resources/project-shell/AGENTS.md` (also produces CLAUDE.md), directly after startup item 1, so it covers both source text and tool definitions without repeating it in individual tool descriptions:
-
-`Keep each EditorLM response in its own tool output; do not print several responses, or complete tool definitions, together in one output — hosts clip long outputs.`
-
-Timing: not part of 2.5.15 or the completed comparison; implement in the next release round with a router-content test, then check a later run for aggregate clipping of EditorLM responses.
+Transferred to [plan 11, section B](11_Tool_Result_Aggregation_Plan.md#b-scope-and-transferred-router-rule) on 23.09.2026 at the user's request when closing plan 08. The approved router location and separate-output decision are preserved there, together with the recovery sentence and all related implementation and acceptance work. This rule was not implemented in 2.5.15; it is no longer an open task under plan 08.
 
 ## Completed comparison result — 23.09.2026
 

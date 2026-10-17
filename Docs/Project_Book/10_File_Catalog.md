@@ -756,3 +756,7 @@ Current manual acceptance additions: `test/prepare06BehaviorAcceptance.cjs`, `te
 - `scripts/promote-installers.cjs`: live authenticated release gate and paired Windows/Mac promotion, followed by automatic installer upload.
 - `scripts/upload-installers.cjs`: receipt-bound, installer-only GitHub draft upload, hash verification, publication and safe retry to the downloads repository.
 - `scripts/verify-macos-installer.py`: archive integrity, executable mode and exact shared VSIX validation, without a native-platform claim.
+
+
+- `src/shared/localErrorLog.ts`: reusable append-only hidden project error log with owned-file locking, error IDs and non-masking write failures; initially connected to managed direct subprocess execution.
+- `test/localErrorLog.test.ts`: complete captured diagnostic retention, concurrent append, unsafe/unwritable paths and managed-process failure integration.

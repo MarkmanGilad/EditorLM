@@ -107,8 +107,8 @@ test("managed render launch, lease release and MCP image pairs", async () => {
     await fs.writeFile(registryPath, JSON.stringify(registry));
     await fs.writeFile(path.join(ocr, "manifest.json"), JSON.stringify({ sourceBinding: await fixtureSourceBinding(root, "sources/test.png"), sourcePath: "sources/test.png", sourceFingerprint: result.images[0].sourceSha256,
       pages: [{ page: 1, imagePath: ".editorlm/processed/test/ocr/missing.png" }] }));
-    await assert.rejects(service.getRenderedPage("sources/test.png", 1), { code: "rendered_page_not_found", message: "The OCR snapshot is unavailable. Do not substitute the current source." });
+    await assert.rejects(service.getRenderedPage("sources/test.png", 1), { code: "rendered_page_not_found", message: /^The OCR snapshot is unavailable\. Do not substitute the current source\. Local diagnostic: \.editorlm\/\.logs\/errors\.log \(error ID [a-f0-9-]+\)\.$/ });
     await fs.unlink(path.join(ocr, "manifest.json"));
-    await assert.rejects(service.getRenderedPage("sources/test.png", 1), { code: "invalid_ocr_state", message: "The registered OCR manifest is unavailable. Restore the OCR state; do not substitute the current source." });
+    await assert.rejects(service.getRenderedPage("sources/test.png", 1), { code: "invalid_ocr_state", message: /^The registered OCR manifest is unavailable\. Restore the OCR state; do not substitute the current source\. Local diagnostic: \.editorlm\/\.logs\/errors\.log \(error ID [a-f0-9-]+\)\.$/ });
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
