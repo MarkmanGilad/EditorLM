@@ -1,8 +1,8 @@
 {
-  "skillCatalogRevision": "166",
+  "skillCatalogRevision": "167",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
-    "version": "1.0.28",
+    "version": "1.0.29",
     "minimumClientVersion": "2.5.17"
   },
   "minimumClientVersion": "2.5.17",
@@ -29,7 +29,7 @@
     "editorlm-draft": {
       "capability": "editorlm.core",
       "directory": "draft",
-      "version": "1.0.24",
+      "version": "1.0.25",
       "minimumClientVersion": "2.5.17",
       "references": {
         "shared.hebrew": "Required for Hebrew or mixed-direction Markdown in Draft and HTML/PDF creation or validation in Finalize.",
@@ -76,7 +76,7 @@
     "editorlm-medical-committee-argument": {
       "capability": "medical.il-disability",
       "directory": "medical-committee-argument",
-      "version": "1.1.31",
+      "version": "1.1.32",
       "minimumClientVersion": "2.5.17",
       "references": {
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before original-link lookup or cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, before creating or changing citations, checking original passages, or looking up an original link; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links.",
@@ -97,7 +97,7 @@
     "editorlm-plan": {
       "capability": "editorlm.core",
       "directory": "plan",
-      "version": "1.0.25",
+      "version": "1.0.26",
       "minimumClientVersion": "2.5.17",
       "references": {
         "shared.source-references": "Required before the consumer creates, revises, reviews, reports, or delivers cited material; for Corpus, before original-link lookup or cited findings, not ordinary navigation or state inspection; for Medical Committee Argument, before creating or changing citations, checking original passages, or looking up an original link; for Draft, when creating or changing citations; for Evidence Packet, before creating or revising linked contents; for Plan, only when it records citations, versions, or user-facing source links."
@@ -106,7 +106,7 @@
     "editorlm-project-subject": {
       "capability": "editorlm.core",
       "directory": "project-subject",
-      "version": "1.0.9",
+      "version": "1.0.10",
       "minimumClientVersion": "2.5.17",
       "references": []
     },

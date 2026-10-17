@@ -1,5 +1,6 @@
 from pathlib import Path
 import hashlib
+import json
 import re
 import unittest
 
@@ -34,6 +35,12 @@ class SkillStoreTests(unittest.TestCase):
             if relative == "skills/source-processing/SKILL.md":
                 anchor = "Do not resubmit a source that is queued or processing."
                 body = body.replace(anchor, anchor + " " + rule)
+            # Owner-approved optional planning amendment shared with the client asset test.
+            amendments = json.loads((ROOT.parents[1] / "test/fixtures/optionalPlanningGuidance.json").read_text(encoding="utf-8"))
+            for change in amendments.get(relative, []):
+                self.assertTrue(change["before"])
+                self.assertEqual(body.count(change["before"]), 1, relative)
+                body = body.replace(change["before"], change["after"])
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"

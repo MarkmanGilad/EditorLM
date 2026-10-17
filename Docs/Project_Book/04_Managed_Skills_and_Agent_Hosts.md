@@ -46,7 +46,7 @@ For `get_skill_reference`, Codex receives each complete reference body once in t
 
 ### 2. Shared workflow and tool contracts
 
-`workflow/WORKFLOW.md` owns startup, approvals, continuation, source protection, questions answered in chat, corrections and handoffs. Source Processing completes automatic conversion; Source Summary separately owns summaries. The recommended sequence includes Evidence Assessment and Document Review. Draft requires a plan; the user may waive plan review, including by already requesting immediate writing. The agent creates a working plan, records the waiver and continues without another permission question.
+`workflow/WORKFLOW.md` owns startup, approvals, continuation, source protection, questions answered in chat, corrections and handoffs. Source Processing completes automatic conversion; Source Summary separately owns summaries. The recommended sequence includes Evidence Assessment and Document Review. Always briefly offer planning before drafting unless already offered or decided for the document. Create or revise a plan only after an explicit request or approval of planning. Without approval, or when the user declines or requests immediate writing, continue the requested document without a plan or substitute outline. Permission to create a plan is separate from approval of its contents. This also applies to medical arguments.
 
 The Tool Guide and its topic routes/assets are retired. MCP descriptions and schemas own tool purpose, input shapes, response meanings, limits and recovery. Skills own the decisions requiring agent judgment. A review request alone does not authorize rewriting; multiple corrections proceed one at a time unless the user authorizes applying them together.
 
@@ -76,7 +76,7 @@ There are 12 core capability skills and two medical capability skills. Reference
 | --- | --- | --- | --- |
 | `editorlm-corpus` | `editorlm.core` | `shared.source-references` | Navigates the automatically generated map, its status legend and canonical source records; owns citation guidance for answers in chat. |
 | `editorlm-document-review` | `editorlm.core` | `handwriting.transcription`, `shared.source-references` | Reviews document quality and source support within the requested scope; a review alone does not authorize rewriting. |
-| `editorlm-draft` | `editorlm.core` | `shared.hebrew`, `shared.source-references` | Requires a working plan before writing; review may be waived. Writes cited Markdown and continues approved creation without section-by-section pauses. |
+| `editorlm-draft` | `editorlm.core` | `shared.hebrew`, `shared.source-references` | Offers planning; creates a plan only with explicit planning approval. Writes cited Markdown and continues approved creation without section-by-section pauses. |
 | `editorlm-embedding` | `editorlm.core` | — | Selects explicit useful source scopes and maintains local semantic retrieval under the standing service consent. |
 | `editorlm-evidence-assessment` | `editorlm.core` | `evidence.medical-gaps`, `shared.source-references` | Finds material open gaps; creates EVIDENCE_GAPS.md only when needed, updates the existing file and removes verified resolved gaps. |
 | `editorlm-evidence-packet` | `editorlm.core` | `shared.source-references` | Creates an approved original-page packet with document-aware main and local contents; the complete technical input belongs to the MCP schema. |

@@ -33,6 +33,13 @@ test("approved production cores and references have one canonical file and no au
     if (relative === "skills/source-processing/SKILL.md") body = body.replace(
       "Do not resubmit a source that is queued or processing.",
       "Do not resubmit a source that is queued or processing. " + waitingRule);
+    // Owner-approved optional planning: creation needs consent, including medical arguments.
+    const planningChanges = JSON.parse(await readFile("test/fixtures/optionalPlanningGuidance.json", "utf8"));
+    for (const change of planningChanges[relative] ?? []) {
+      assert.ok(change.before.length > 0, "Planning amendment must identify its original text");
+      assert.equal(body.split(change.before).length, 2, relative);
+      body = body.replace(change.before, change.after);
+    }
     return body;
   };
   assert.equal(await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8"), await expectedBody("workflow/WORKFLOW.md"));
