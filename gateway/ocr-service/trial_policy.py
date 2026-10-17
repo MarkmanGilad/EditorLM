@@ -52,8 +52,8 @@ class AccountAuthority:
 
 
 class TrialPolicy:
-    def __init__(self, database, accounts, authority, *, enabled=False, account_limits=None):
-        if not enabled or not accounts or len(accounts) != len(set(accounts)):
+    def __init__(self, database, accounts, authority, *, enabled=False, account_limits=None, historical_only=False):
+        if not enabled or (not accounts and not historical_only) or len(accounts) != len(set(accounts)):
             raise ValueError('explicit trial activation and account list required')
         self.accounts = frozenset(identifier(a) for a in accounts)
         if account_limits is None:

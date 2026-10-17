@@ -80,6 +80,7 @@ test('trial consent precedes upload and concurrent requests share one session-bo
   let prompts=0, consented=false, uploads=0, accepted!:()=>void;
   const gate=new Promise<void>(r=>accepted=r);
   const client=new OcrGatewayClient({getActiveAccessToken:async()=> 'account-a'},async(url,init)=>{
+    if(String(url).endsWith('/status')) return Response.json({consented:false,consentVersion:'ocr-trial-2026-10-10'});
     if(String(url).endsWith('/consent')) { consented=true; return Response.json({consented:true,consentVersion:'ocr-trial-2026-10-10'}); }
     if(!consented) return Response.json({code:'azure_ocr_consent_required'},{status:403});
     if(init?.method==='PUT') { uploads++;return Response.json({status:'running'}); }
@@ -94,6 +95,7 @@ test('trial consent precedes upload and concurrent requests share one session-bo
 test('declined trial and changed session never upload or inherit another account consent',async()=>{
   let token='a',prompts=0;const grants:string[]=[];let accept=false;
   const client=new OcrGatewayClient({getActiveAccessToken:async()=>token},async(url,init)=>{
+    if(String(url).endsWith('/status')) return Response.json({consented:false,consentVersion:'ocr-trial-2026-10-10'});
     assert.notEqual(init?.method,'PUT');
     if(String(url).endsWith('/consent')) {grants.push((init!.headers as Record<string,string>).Authorization);return Response.json({consented:true,consentVersion:'ocr-trial-2026-10-10'});}
     return Response.json({code:'azure_ocr_consent_required'},{status:403});

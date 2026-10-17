@@ -16,7 +16,7 @@ ADMIN_LINKS = (
 )
 ACCOUNT_LINKS = (
     ("/account", "My Account", "החשבון שלי"),
-    ("/account/usage", "Embedding usage", "שימוש בהטמעה"),
+    ("/account/usage", "Token usage", "שימוש בטוקנים"),
 )
 ADMINISTRATION_LINK = ("/admin", "Administration", "ניהול")
 

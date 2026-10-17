@@ -365,7 +365,8 @@ class AccountGateway:
                 raise AccountFault("account_response_invalid")
             previous = key
             basis, cost_basis = row.get("usage_basis"), row.get("cost_basis")
-            if basis not in {"measured", "unknown"} or cost_basis != ("measured" if basis == "measured" else "estimated"):
+            ocr = row.get("model") == "azure-document-intelligence-prebuilt-read"
+            if basis not in {"measured", "unknown"} or cost_basis != ("estimated" if ocr else "measured" if basis == "measured" else "estimated"):
                 raise AccountFault("account_response_invalid")
             actual = integer(row.get("actual_tokens")) if basis == "measured" else None
             charged = integer(row.get("charged_tokens"))
@@ -374,9 +375,12 @@ class AccountGateway:
                     or charged > 0 and charged != actual):
                 raise AccountFault("account_response_invalid")
             price = row.get("pricing_version")
-            if (row.get("model") != "text-embedding-3-large" or not isinstance(price, str)
+            if (row.get("model") not in {"text-embedding-3-large", "azure-document-intelligence-prebuilt-read"} or not isinstance(price, str)
                     or not 1 <= len(price) <= 128 or re.search(r"[\x00-\x1f\x7f]", price)):
                 raise AccountFault("account_response_invalid")
+            if ocr and (price != 'ocr-tokens-50-2026-10-11' or basis != 'measured'
+                        or actual is None or actual <= 0 or actual % 50 or row['is_recovery']):
+                raise AccountFault('account_response_invalid')
             cost = row.get("provider_cost_microusd")
             if not isinstance(cost, str) or not re.fullmatch(r"[0-9]{1,24}(?:\.[0-9]{1,24})?", cost):
                 raise AccountFault("account_response_invalid")

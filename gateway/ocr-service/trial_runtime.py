@@ -33,11 +33,15 @@ class ManagedIdentity:
 def create_app():
     config_path=Path(os.environ['EDITORLM_OCR_TRIAL_CONFIG'])
     config=json.loads(config_path.read_text())
-    if config.get('mode')!='account-trial-1000' or config.get('region')!='northeurope':
+    if config.get('mode') not in ('account-trial-1000','shared-tokens-50') or config.get('region')!='northeurope':
         raise ValueError('Explicit approved trial mode and region required')
     state=Path(config['stateDirectory'])
     if not state.is_absolute() or not state.is_dir():raise ValueError('Persistent state directory required')
     authority=AccountAuthority(config['accountOrigin'],config['publishableKey'])
-    policy=TrialPolicy(state/'trial.sqlite',config['accounts'],authority,enabled=True,
-                       account_limits=config.get('accountPageLimits'))
+    policy=TrialPolicy(state/'trial.sqlite',config.get('accounts',[]),authority,enabled=True,
+                       account_limits=config.get('accountPageLimits'),
+                       historical_only=config['mode']=='shared-tokens-50')
+    if config['mode']=='shared-tokens-50':
+        from token_policy import TokenAuthority, TokenPolicy
+        policy=TokenPolicy(authority,TokenAuthority(authority,config['workerKey']),policy)
     return Application(state/'jobs.sqlite',Azure(config['azureEndpoint'],ManagedIdentity()),policy)

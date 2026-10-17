@@ -10,6 +10,7 @@ import logging
 import re
 from urllib.parse import urlsplit, parse_qs, urlencode
 from uuid import UUID
+from types import SimpleNamespace
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
@@ -19,11 +20,11 @@ from cloud_workspace_client import prepare_workspace
 
 from account_gateway import AccountFault
 from auth_provider import AuthFault
-from browser_routes import SESSION_COOKIE, form_fields
+from browser_routes import SESSION_COOKIE, form_fields, bearer
 from browser_sessions import BrowserFault
 from cloud_preferences import AGENTS, read_preferences, validate_preferences, preferences_form
 from cloud_signout import register_cloud_signout
-from cloud_onboarding import has_approval, approve, consent_fields
+from cloud_onboarding import has_approval, approve, consent_fields, OCR_PRICE_VERSION
 
 CLOUD_RETURN_COOKIE = "__Host-editorlm-cloud-return"
 
@@ -156,6 +157,16 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         return context_for_cookie(request.cookies.get(SESSION_COOKIE, ""))
 
     bridge = CloudAccountBridge(sessions, provider, context_for_cookie, configuration.bridge_keys)
+
+    @app.get("/api/cloud/ocr-approval")
+    def ocr_approval(request: Request):
+        token = bearer(request)
+        user = provider.verified_user(token)['id']
+        if gateway is None or gateway.billing(token)['overview']['status'] != 'active':
+            raise BrowserFault('request_not_allowed')
+        approved = has_approval(sessions, SimpleNamespace(user_id=user), configuration)
+        return JSONResponse({'approved': approved, 'priceVersion': OCR_PRICE_VERSION, 'tokensPerPage': 50},
+                            headers={'Cache-Control': 'no-store'})
 
     @app.post("/api/cloud/account/redeem")
     def redeem_cloud_account(request: Request):

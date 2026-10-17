@@ -57,6 +57,20 @@ class CloudAccessTests(unittest.TestCase):
         self.assertIn("form-action 'self' vscode:", response.headers['content-security-policy'])
         return html.unescape(re.search(r'id="cloud-continue" href="([^"]+)"', response.text)[1])
 
+    def test_ocr_approval_is_current_account_bound_and_requires_new_price_disclosure(self):
+        headers={'Authorization':'Bearer private-token'}
+        value=self.client.get('/api/cloud/ocr-approval',headers=headers)
+        self.assertEqual(value.status_code,200)
+        self.assertEqual(value.json(),dict(approved=True,priceVersion='ocr-tokens-50-2026-10-11',tokensPerPage=50))
+        with self.sessions.store.transaction() as tx:
+            key=record_id('cloud-onboarding:'+USER)
+            saved=tx.get('website_trial',key)
+            saved['version']='cloud-onboarding-2026-10-11'
+            tx.put('website_trial',key,saved,99999999999,account_id=USER)
+        self.assertFalse(self.client.get('/api/cloud/ocr-approval',headers=headers).json()['approved'])
+        self.context.user_id=OTHER
+        self.assertFalse(self.client.get('/api/cloud/ocr-approval',headers=headers).json()['approved'])
+
     def assert_editor_handoff(self, response):
         callback = urlsplit(self.navigation_target(response))
         self.assertEqual(callback.scheme + '://' + callback.netloc + callback.path, CONFIG.callback)
