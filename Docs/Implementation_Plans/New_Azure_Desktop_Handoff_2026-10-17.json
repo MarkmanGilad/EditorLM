@@ -1,0 +1,1147 @@
+{
+  "date": "2026-10-17",
+  "repository": "https://github.com/MarkmanGilad/EditorLM",
+  "cloudPage": "https://chatgpt.com/space/page_7a819bc8d52c8191944fa7c312567dbf",
+  "runtimeLastVerified": "2026-10-14",
+  "sessionAuditScope": "31 other EditorLM project threads in the available recent list; archived threads not inspected",
+  "sessions": [
+    {
+      "id": "01a11622-2612-7b50-b0d6-aa5b0e00e6ee",
+      "title": "עדכון סביבה עצמית",
+      "hostId": "local",
+      "status": "idle",
+      "updatedAt": 1792260104,
+      "inspectedTurns": [
+        {
+          "id": "01a14b05-a8e5-7723-9eb8-4d82289f31c5",
+          "status": "completed",
+          "startedAt": 1792260024,
+          "completedAt": 1792260104
+        },
+        {
+          "id": "01a138fd-c62d-7d63-8831-523003fab338",
+          "status": "completed",
+          "startedAt": 1791957517,
+          "completedAt": 1791957917
+        }
+      ]
+    },
+    {
+      "id": "01a12ab7-50d6-78a2-ae1e-eb43ad88eae1",
+      "title": "סידור סביבת הפיתוח",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791928118,
+      "inspectedTurns": [
+        {
+          "id": "01a13721-cd63-7153-802f-ce366b3b3208",
+          "status": "completed",
+          "startedAt": 1791926324,
+          "completedAt": 1791928118
+        },
+        {
+          "id": "01a1371e-7707-7140-b297-5e8c76e25268",
+          "status": "completed",
+          "startedAt": 1791926106,
+          "completedAt": 1791926294
+        }
+      ]
+    },
+    {
+      "id": "01a13524-3fbc-7ac3-9f68-ebfef177f0b5",
+      "title": "בדוק שגיאת חיבור לקלוד בחשבון",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791900452,
+      "inspectedTurns": [
+        {
+          "id": "01a1356a-a0f4-7112-ae1e-c6f13f1638a4",
+          "status": "completed",
+          "startedAt": 1791897542,
+          "completedAt": 1791900452
+        },
+        {
+          "id": "01a13558-42a1-7b63-9c09-bb2830226863",
+          "status": "completed",
+          "startedAt": 1791896339,
+          "completedAt": 1791897462
+        }
+      ]
+    },
+    {
+      "id": "01a130e8-d163-7162-abb0-b4d398770d12",
+      "title": "בדוק כשלי עיבוד",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791918986,
+      "inspectedTurns": [
+        {
+          "id": "01a1349f-73c0-7561-8a4c-471797c3ed5a",
+          "status": "completed",
+          "startedAt": 1791884227,
+          "completedAt": 1791884432
+        },
+        {
+          "id": "01a13424-23e5-7321-9a8d-136e003af74f",
+          "status": "completed",
+          "startedAt": 1791876146,
+          "completedAt": 1791877813
+        }
+      ]
+    },
+    {
+      "id": "01a12a08-e1ad-7270-9206-01f32fe8aee6",
+      "title": "בדוק ושפר את תוכנית הקונטיינרים",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791842275,
+      "inspectedTurns": [
+        {
+          "id": "01a1320e-1973-7ea0-905f-a26d993e829e",
+          "status": "completed",
+          "startedAt": 1791841147,
+          "completedAt": 1791842268
+        },
+        {
+          "id": "01a1320a-a1ff-7623-b491-a4ae4ac163b5",
+          "status": "completed",
+          "startedAt": 1791840920,
+          "completedAt": 1791840954
+        }
+      ]
+    },
+    {
+      "id": "01a12145-aa93-71b3-9e42-10142586f0c9",
+      "title": "OCR-Azure",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791730667,
+      "inspectedTurns": [
+        {
+          "id": "01a12b78-38d2-7a02-b4e8-6a80a1c3b346",
+          "status": "completed",
+          "startedAt": 1791730661,
+          "completedAt": 1791730667
+        },
+        {
+          "id": "01a12b47-250c-7480-aef9-aa425bd6ea06",
+          "status": "completed",
+          "startedAt": 1791727445,
+          "completedAt": 1791727484
+        }
+      ]
+    },
+    {
+      "id": "01a1291e-fd19-7de2-a0ff-53f3b259cf4a",
+      "title": "סדר את ענפי הפיתוח ומזג",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791730664,
+      "inspectedTurns": [
+        {
+          "id": "01a12b78-2e11-7be1-87a0-84be79aafeb1",
+          "status": "completed",
+          "startedAt": 1791730658,
+          "completedAt": 1791730664
+        },
+        {
+          "id": "01a12abd-4ee7-7e72-8bbb-d76bf0819bff",
+          "status": "completed",
+          "startedAt": 1791718412,
+          "completedAt": 1791718416
+        }
+      ]
+    },
+    {
+      "id": "01a120bc-3965-77e0-969f-a795c94de8e8",
+      "title": "תוכנית Billing",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791730675,
+      "inspectedTurns": [
+        {
+          "id": "01a12b5c-8e16-7c32-b20c-bf657adf7540",
+          "status": "completed",
+          "startedAt": 1791728848,
+          "completedAt": 1791730675
+        },
+        {
+          "id": "01a12b5c-017c-71e2-b9e1-ede8d9d1011e",
+          "status": "completed",
+          "startedAt": 1791728812,
+          "completedAt": 1791728828
+        }
+      ]
+    },
+    {
+      "id": "01a1299c-44bb-7150-9a47-9834a49f25a7",
+      "title": "בדוק תלות בחשבון הישן",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791706404,
+      "inspectedTurns": [
+        {
+          "id": "01a129fd-a991-7602-a8a9-ec6e04d04532",
+          "status": "completed",
+          "startedAt": 1791705852,
+          "completedAt": 1791705856
+        },
+        {
+          "id": "01a129f4-2f5a-7bd0-8a0f-c7bb5832d59b",
+          "status": "completed",
+          "startedAt": 1791705231,
+          "completedAt": 1791705405
+        }
+      ]
+    },
+    {
+      "id": "01a12564-f063-7b22-9802-9fa7f9af6421",
+      "title": "בדוק עריכת Office בענן",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791669921,
+      "inspectedTurns": [
+        {
+          "id": "01a127d9-538c-7f93-932d-9d728d787d19",
+          "status": "completed",
+          "startedAt": 1791669916,
+          "completedAt": 1791669921
+        }
+      ]
+    },
+    {
+      "id": "01a12774-5ed3-7b63-8231-fd2493ede095",
+      "title": "בדוק המתנה להטמעה בענן",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791663582,
+      "inspectedTurns": [
+        {
+          "id": "01a12774-cd95-77a3-9ecb-b80df0750ae2",
+          "status": "completed",
+          "startedAt": 1791663328,
+          "completedAt": 1791663582
+        }
+      ]
+    },
+    {
+      "id": "01a12769-7184-75f2-8f69-2a0bfddd0b8c",
+      "title": "בדוק ונקה קובצי EditorLM מיותרים",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791662853,
+      "inspectedTurns": [
+        {
+          "id": "01a1276b-35ca-7be2-a50e-ef6d53cf0f33",
+          "status": "completed",
+          "startedAt": 1791662700,
+          "completedAt": 1791662853
+        }
+      ]
+    },
+    {
+      "id": "01a1256b-3cef-78a0-9113-f0b6661eff59",
+      "title": "הפוך משפט ראשון ל RTL",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791629163,
+      "inspectedTurns": [
+        {
+          "id": "01a1256b-599f-7631-ba3a-f49853afc5de",
+          "status": "completed",
+          "startedAt": 1791629154,
+          "completedAt": 1791629163
+        }
+      ]
+    },
+    {
+      "id": "01a122fe-0f47-7b31-8075-b55fbbfa7b06",
+      "title": "בדוק עלות הוספת אופיס לסביבה",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791590110,
+      "inspectedTurns": [
+        {
+          "id": "01a12316-b2e9-7c42-8b0c-6a30588a814f",
+          "status": "completed",
+          "startedAt": 1791590052,
+          "completedAt": 1791590099
+        }
+      ]
+    },
+    {
+      "id": "01a12229-97a8-7820-9a2f-a2678a1c464c",
+      "title": "הבדל בין מחיקת סביבה להקפאה",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791588079,
+      "inspectedTurns": [
+        {
+          "id": "01a122f8-8c98-7771-9fc4-96fd407f0547",
+          "status": "completed",
+          "startedAt": 1791588076,
+          "completedAt": 1791588079
+        }
+      ]
+    },
+    {
+      "id": "01a12296-91fa-70c3-8349-b99b5e8aa0ca",
+      "title": "הגדר חשבונות Paddle ל־EditorLM",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791586174,
+      "inspectedTurns": [
+        {
+          "id": "01a122d9-390a-7c41-b5d9-8c90e6f357c3",
+          "status": "completed",
+          "startedAt": 1791586023,
+          "completedAt": 1791586174
+        }
+      ]
+    },
+    {
+      "id": "01a12075-7b66-7fb2-901d-03b4cd837fe0",
+      "title": "הערך את תוכנית סביבת העבודה",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791574282,
+      "inspectedTurns": [
+        {
+          "id": "01a120a7-9457-71e3-bb81-d71c56cac4c0",
+          "status": "completed",
+          "startedAt": 1791549215,
+          "completedAt": 1791549219
+        }
+      ]
+    },
+    {
+      "id": "01a11d96-f74f-7913-98ea-62dbd163c4a1",
+      "title": "בדוק עורך Word מוצלח ל-VS Code",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791498800,
+      "inspectedTurns": [
+        {
+          "id": "01a11da6-090b-7453-96c8-662709867d88",
+          "status": "completed",
+          "startedAt": 1791498783,
+          "completedAt": 1791498800
+        }
+      ]
+    },
+    {
+      "id": "01a11d43-56d4-7683-a92c-9318abe461d5",
+      "title": "סקור מימוש שיתוף",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791670194,
+      "inspectedTurns": [
+        {
+          "id": "01a11d9a-24be-7b33-9c07-9520cebdb4fa",
+          "status": "completed",
+          "startedAt": 1791498003,
+          "completedAt": 1791498393
+        }
+      ]
+    },
+    {
+      "id": "01a11c46-2a86-7132-b3e8-3d75c2c81e6c",
+      "title": "בדוק כשל באינדוקס השירות",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791477560,
+      "inspectedTurns": [
+        {
+          "id": "01a11c54-5bb6-7d40-8b4c-087181560d17",
+          "status": "completed",
+          "startedAt": 1791476653,
+          "completedAt": 1791477560
+        }
+      ]
+    },
+    {
+      "id": "01a119d9-5904-7de3-8e9d-c579b1e39c7d",
+      "title": "עדכן תיעוד לגרסת הענן",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791476018,
+      "inspectedTurns": [
+        {
+          "id": "01a11c3b-7629-78b2-b8b9-2c342753320a",
+          "status": "completed",
+          "startedAt": 1791475021,
+          "completedAt": 1791476018
+        }
+      ]
+    },
+    {
+      "id": "01a11b7b-6dff-7402-80d8-5392444b2ff1",
+      "title": "החלף בחירת ספרייה לחלון דמוי סייר",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791469145,
+      "inspectedTurns": [
+        {
+          "id": "01a11bc1-68e1-7ce1-9a79-761a18b00cbe",
+          "status": "completed",
+          "startedAt": 1791467022,
+          "completedAt": 1791469145
+        }
+      ]
+    },
+    {
+      "id": "01a11329-7abd-7601-acc2-32f824ed13b2",
+      "title": "Billing",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791462407,
+      "inspectedTurns": [
+        {
+          "id": "01a11b7a-ab91-7fb3-94c0-c5390b23c477",
+          "status": "completed",
+          "startedAt": 1791462386,
+          "completedAt": 1791462407
+        }
+      ]
+    },
+    {
+      "id": "01a11aa7-7556-73d3-8846-79b8e0dab639",
+      "title": "תקן המרת PDF עם קידומת פגומה",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791450508,
+      "inspectedTurns": [
+        {
+          "id": "01a11abd-2439-71b3-b81e-4064c1d0aadc",
+          "status": "completed",
+          "startedAt": 1791449965,
+          "completedAt": 1791450508
+        }
+      ]
+    },
+    {
+      "id": "01a117cc-f7c1-7661-842f-66ed807416d1",
+      "title": "שנה תצוגת פרויקטים באקספלורר",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791449413,
+      "inspectedTurns": [
+        {
+          "id": "01a11881-78c0-7cb2-b249-422ca0836aae",
+          "status": "interrupted",
+          "startedAt": 1791412500,
+          "completedAt": 1791412561
+        }
+      ]
+    },
+    {
+      "id": "01a117e3-e219-7c93-9a90-b74bed2fc9d5",
+      "title": "עדכן את תוכנית החיוב",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791403713,
+      "inspectedTurns": [
+        {
+          "id": "01a117e4-cf60-7b12-9180-3ebbf2800541",
+          "status": "completed",
+          "startedAt": 1791402233,
+          "completedAt": 1791403713
+        }
+      ]
+    },
+    {
+      "id": "01a11449-e4e5-7d42-ad6b-abb79d2b7b45",
+      "title": "תקן את תפריט דף הנחיתה",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791403296,
+      "inspectedTurns": [
+        {
+          "id": "01a11499-6184-7a11-8e95-85363b9ce0dc",
+          "status": "completed",
+          "startedAt": 1791346958,
+          "completedAt": 1791346976
+        }
+      ]
+    },
+    {
+      "id": "01a11330-61a4-7e92-9301-c51e80119e89",
+      "title": "הסבר מהו Coder",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791323453,
+      "inspectedTurns": [
+        {
+          "id": "01a11332-6992-7c61-92f3-bd84a6cce6ae",
+          "status": "completed",
+          "startedAt": 1791323433,
+          "completedAt": 1791323453
+        }
+      ]
+    },
+    {
+      "id": "01a11197-0bd5-7672-a817-9288ab18336c",
+      "title": "סקירת פיתוחים שנותרו למימוש",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791321237,
+      "inspectedTurns": [
+        {
+          "id": "01a1130f-e63f-7b31-8c35-3fdd2afa89f3",
+          "status": "completed",
+          "startedAt": 1791321171,
+          "completedAt": 1791321237
+        }
+      ]
+    },
+    {
+      "id": "01a112d8-e0b6-7ce1-a7ca-7a3793fd3ebe",
+      "title": "בדוק שגיאות כלים בפרויקט אודליה2",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791321168,
+      "inspectedTurns": [
+        {
+          "id": "01a1130e-4350-7120-9d33-31eaf521c442",
+          "status": "completed",
+          "startedAt": 1791321066,
+          "completedAt": 1791321168
+        }
+      ]
+    },
+    {
+      "id": "01a1116b-62e8-78b0-aee0-6b204be68ebd",
+      "title": "אבחן חריגת PDF inventory",
+      "hostId": "local",
+      "status": "notLoaded",
+      "updatedAt": 1791320679,
+      "inspectedTurns": [
+        {
+          "id": "01a11308-32e6-7561-ae0f-e11e784e063a",
+          "status": "completed",
+          "startedAt": 1791320666,
+          "completedAt": 1791320679
+        }
+      ]
+    }
+  ],
+  "gitBackup": {
+    "date": "2026-10-17",
+    "snapshots": [
+      {
+        "tag": "backup/20261017-handoff/snapshots/legacy-onboarding-release",
+        "commit": "0af2e8ae29e84c52029f1c2dfd455ef2275214ae",
+        "tree": "173000fcb30615dcba5059ce4875426dcc46884f",
+        "sourceHead": "cb2e2b284957ffc147d286f61899a73fe817a296",
+        "sourceWorktree": "C:\\Users\\Gilad\\.codex\\worktrees\\legacy-onboarding-release\\EditorLM",
+        "changedFiles": 17,
+        "files": [
+          "gateway/account-service/account_gateway.py",
+          "gateway/account-service/account_routes.py",
+          "gateway/account-service/cloud_access.py",
+          "gateway/account-service/cloud_onboarding.py",
+          "gateway/account-service/site_layout.py",
+          "gateway/account-service/test_cloud_access.py",
+          "gateway/ocr-service/service.py",
+          "gateway/ocr-service/token_policy.py",
+          "gateway/ocr-service/trial_policy.py",
+          "gateway/ocr-service/trial_runtime.py",
+          "gateway/supabase/baseline/016_ocr_tokens.sql",
+          "scripts/prepare-accounts-baseline.cjs",
+          "scripts/test-accounts-db.cjs",
+          "scripts/test-ocr-token-billing.cjs",
+          "src/gateway/ocrGatewayClient.ts",
+          "test/azureOcr.test.ts",
+          "test/ocr_token_test.py"
+        ],
+        "patchSha256": "6c2aacea5e5c505cb9c278714c134424980ce5fba196c11a6d92a694eb0f9a33"
+      },
+      {
+        "tag": "backup/20261017-handoff/snapshots/chat-tab-only",
+        "commit": "edd14ed32c93d2d032af62a8af9407b42336c0fb",
+        "tree": "0d17c4ebab8bc5bb416cef1e0cab37e37437aeeb",
+        "sourceHead": "0c890e6605f8741a2fc48b17ed3a80076766e924",
+        "sourceWorktree": "C:\\Users\\Gilad\\Markman Dropbox\\Gilad Markman\\Python\\EditorLM\\.test-runtime\\chat-tab-only",
+        "changedFiles": 1,
+        "files": [
+          "diagnostic.cjs"
+        ],
+        "patchSha256": "199059f9eb7a0aab76f12e123b673be767cd279d66f2682ceef5b8f54cb6b28f"
+      },
+      {
+        "tag": "backup/20261017-handoff/snapshots/release-2.5.18-build",
+        "commit": "0b37e4acc5ca41e70ee7dc215aed4fd052d49f73",
+        "tree": "c95729e107087de2c0eeb8af149355a701498ca9",
+        "sourceHead": "04b17b43df8366f2f76f06fac02f88b56258b691",
+        "sourceWorktree": "C:\\Users\\Gilad\\Markman Dropbox\\Gilad Markman\\Python\\EditorLM\\.test-runtime\\release-2.5.18-build",
+        "changedFiles": 13,
+        "files": [
+          "gateway/skill-service/manifest.json",
+          "gateway/skill-service/skills/source-processing/SKILL.md",
+          "gateway/skill-service/test_skill_store.py",
+          "gateway/skill-service/workflow/WORKFLOW.md",
+          "package-lock.json",
+          "package.json",
+          "src/extension.ts",
+          "src/project/projectInitializer.ts",
+          "src/shared/publicError.ts",
+          "src/sources/sourceProcessingRequests.ts",
+          "src/tools/managedToolService.ts",
+          "test/preexistingSources.test.ts",
+          "test/serverSkillAssets.test.ts"
+        ],
+        "patchSha256": "b6e31edd61a937f4344e627b9c5c446ba0780e31d6d7c43e9bec4b2938432f45"
+      },
+      {
+        "tag": "backup/20261017-handoff/snapshots/release-2.5.20",
+        "commit": "754417f0b38759d1d2ea9b8c2192d7c9293f825f",
+        "tree": "ed0f6e96d0db939b0d79bef2efe17478e346271f",
+        "sourceHead": "ff5b67543ea421b47a2d414b362d648d00bc1653",
+        "sourceWorktree": "C:\\Users\\Gilad\\Markman Dropbox\\Gilad Markman\\Python\\EditorLM\\.test-runtime\\release-2.5.20",
+        "changedFiles": 43,
+        "files": [
+          "Docs/Corrections/08_Tool_Contract_Error_Reduction.md",
+          "Docs/Corrections/11_Tool_Result_Aggregation_Plan.md",
+          "Docs/Corrections/11_Tool_Result_Aggregation_Plan_HE.md",
+          "Docs/Corrections/12_Implementation_Verification.md",
+          "Docs/Corrections/RTF_Caret_Direction_Verification.md",
+          "Docs/Installation/00_Windows_Installer_Repair_Plan.md",
+          "Docs/Installation/01_HyperV_Clean_Install_Test_Plan.md",
+          "Docs/Project_Book/06_MCP_and_Local_Tools.md",
+          "Docs/Project_Book/08_Testing_Build_Installation_and_Operations.md",
+          "Docs/Project_Book/10_File_Catalog.md",
+          "Docs/Project_Book/11_Current_State_Verification.md",
+          "Docs/Project_Book_Hebrew/06_MCP_וכלים_מקומיים.md",
+          "Docs/Project_Book_Hebrew/08_בדיקות_בנייה_התקנה_ותפעול.md",
+          "Docs/Project_Book_Hebrew/10_קטלוג_הקבצים.md",
+          "Docs/Project_Book_Hebrew/11_אימות_המצב_הנוכחי.md",
+          "Docs/Repository_Context.md",
+          "installer/EditorLM.iss",
+          "installer/Install-EditorLM.ps1",
+          "installer/Install-Progress.ps1",
+          "package-lock.json",
+          "package.json",
+          "resources/project-shell/tools/finalize-word.py",
+          "resources/rtf-editor/upstream.json",
+          "scripts/build-installer.ps1",
+          "scripts/build-macos-installer.py",
+          "scripts/hyperv/Deliver-Latest-Installer.cmd",
+          "scripts/hyperv/Deliver-Latest-Installer.ps1",
+          "scripts/hyperv/Start-Clean-Test.cmd",
+          "scripts/hyperv/Start-Clean-Test.ps1",
+          "scripts/test-rtf-direction.cjs",
+          "scripts/test-rtf-editor.cjs",
+          "src/shared/localErrorLog.ts",
+          "src/tools/managedToolService.ts",
+          "test/installerProgress.test.ts",
+          "test/localErrorLog.test.ts",
+          "test/managedProcessDiagnostics.test.ts",
+          "test/renderedSourcePage.test.ts",
+          "test/runAutomaticParsingHostAcceptance.cjs",
+          "test/wordRender.test.ts",
+          "test/word_creation_validation_test.py",
+          "vendor/rtf-markdown-editor/media/editor.css",
+          "vendor/rtf-markdown-editor/package-lock.json",
+          "vendor/rtf-markdown-editor/package.json"
+        ],
+        "patchSha256": "903db7328781cee2475229941c94f7c2300e93a25187dd40203df68738ec626f"
+      },
+      {
+        "tag": "backup/20261017-handoff/snapshots/release-2.5.21",
+        "commit": "3ad42f544799b748a9eeac101dfedbbca5d4a0eb",
+        "tree": "d4554451e7e5eb149d80e89a71d5a428390001e0",
+        "sourceHead": "ff3b293892f4f79d6392ad884db7c26f3d21cf83",
+        "sourceWorktree": "C:\\Users\\Gilad\\Markman Dropbox\\Gilad Markman\\Python\\EditorLM\\.test-runtime\\release-2.5.21",
+        "changedFiles": 33,
+        "files": [
+          "Docs/Corrections/06_Skill_Delivery/skills/finalize/references/docx-templates.md",
+          "Docs/Corrections/08A_Tool_Description_Revision.md",
+          "Docs/Project_Book/06_MCP_and_Local_Tools.md",
+          "Docs/Project_Book/08_Testing_Build_Installation_and_Operations.md",
+          "Docs/Project_Book_Hebrew/06_MCP_וכלים_מקומיים.md",
+          "Docs/Project_Book_Hebrew/08_בדיקות_בנייה_התקנה_ותפעול.md",
+          "gateway/skill-service/manifest.json",
+          "gateway/skill-service/skills/finalize/references/docx-templates.md",
+          "installer/EditorLM.iss",
+          "installer/Install-EditorLM.ps1",
+          "package-lock.json",
+          "package.json",
+          "resources/project-shell/tools/finalize-word.py",
+          "resources/rtf-editor/upstream.json",
+          "scripts/build-installer.ps1",
+          "scripts/build-macos-installer.py",
+          "scripts/test-rtf-editor.cjs",
+          "scripts/test-rtf-save.cjs",
+          "src/integrations/claudeMcpRegistration.ts",
+          "src/integrations/editorLmBridge.ts",
+          "src/mcp/server.ts",
+          "src/tools/managedToolService.ts",
+          "test/capabilities.test.ts",
+          "test/claudeMcpConfig.test.ts",
+          "test/codexMigrationIntegration.test.ts",
+          "test/macosCapabilities.test.ts",
+          "test/runAutomaticParsingHostAcceptance.cjs",
+          "test/wordOpenMode.test.ts",
+          "test/wordRender.test.ts",
+          "test/word_creation_validation_test.py",
+          "vendor/rtf-markdown-editor/package-lock.json",
+          "vendor/rtf-markdown-editor/package.json",
+          "vendor/rtf-markdown-editor/src/utils/htmlProcessor.ts"
+        ],
+        "patchSha256": "b7518cefde50f0f958fe03ae44a75abbe72cac5c9b1b59120a4235f13b2a8f49"
+      },
+      {
+        "tag": "backup/20261017-handoff/snapshots/release-2.5.22",
+        "commit": "e2416e65de8ad77721dbb7046b637d390e89f055",
+        "tree": "a1e3e3e6b4245bc7481287d8ebb9c7103ac0d32f",
+        "sourceHead": "7e9c6bb34855618e559af10f56d0ff32926ed44e",
+        "sourceWorktree": "C:\\Users\\Gilad\\Markman Dropbox\\Gilad Markman\\Python\\EditorLM\\.test-runtime\\release-2.5.22",
+        "changedFiles": 24,
+        "files": [
+          "Docs/Project_Book/01_Product_Overview.md",
+          "Docs/Project_Book/02_User_Workflow.md",
+          "Docs/Project_Book/03_Technical_Architecture_and_Repository.md",
+          "Docs/Project_Book/04_Managed_Skills_and_Agent_Hosts.md",
+          "Docs/Project_Book/12_Glossary.md",
+          "Docs/Project_Book_Hebrew/01_סקירת_המוצר.md",
+          "Docs/Project_Book_Hebrew/02_תהליך_העבודה_של_המשתמש.md",
+          "Docs/Project_Book_Hebrew/03_הארכיטקטורה_הטכנית_ומבנה_המאגר.md",
+          "Docs/Project_Book_Hebrew/04_מיומנויות_מנוהלות_ומארחי_סוכנים.md",
+          "Docs/Project_Book_Hebrew/12_מילון_מונחים.md",
+          "Docs/Repository_Context.md",
+          "gateway/skill-service/manifest.json",
+          "gateway/skill-service/skills/draft/SKILL.md",
+          "gateway/skill-service/skills/medical-committee-argument/SKILL.md",
+          "gateway/skill-service/skills/plan/SKILL.md",
+          "gateway/skill-service/skills/project-subject/SKILL.md",
+          "gateway/skill-service/test_skill_store.py",
+          "gateway/skill-service/workflow/WORKFLOW.md",
+          "package-lock.json",
+          "package.json",
+          "resources/project-shell/PROJECT_MAP.md",
+          "test/codexMigrationIntegration.test.ts",
+          "test/fixtures/optionalPlanningGuidance.json",
+          "test/serverSkillAssets.test.ts"
+        ],
+        "patchSha256": "98b0f54e173423804f7a3959b71ed25f61acc8307404ea8b390505e0b21d443b"
+      },
+      {
+        "tag": "backup/20261017-handoff/snapshots/release-2.6.42",
+        "commit": "d8f08c53f8501b8074d91d11d491aaeca523c7cf",
+        "tree": "427f05ed660c045074dea8f6ddc101714b9b10e4",
+        "sourceHead": "2f1b10da71d887435de08a6927cbd15673b3ed9f",
+        "sourceWorktree": "C:\\Users\\Gilad\\Markman Dropbox\\Gilad Markman\\Python\\EditorLM\\.test-runtime\\release-2.6.42",
+        "changedFiles": 1,
+        "files": [
+          "browser-qa-preload.cjs"
+        ],
+        "patchSha256": "24811c38c98587c51b7301996769f29286db4e2c9b67937c182ab6664d4e03d1"
+      }
+    ],
+    "worktreeHeads": [
+      {
+        "tag": "backup/20261017-handoff/worktrees/00",
+        "commit": "0237bbddeafb681492d0e3515a601e9e158017e7",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM",
+        "branch": "refs/heads/main"
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/01",
+        "commit": "effb47367b5ca9470eaf5943bb4a6ce05e35dea0",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/automatic-msg/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/02",
+        "commit": "9c3bd3fe7fb669488a25f0c6ca1f5234d23b3733",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/azure-integrated-release/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/03",
+        "commit": "9c9afe0f8bb0bbd9cb4bccaa2d35db5a4c71029f",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/azure-ocr/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/04",
+        "commit": "03ec25a6afe680b70aecab2ddd96d67cdeaa2a94",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/billing/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/05",
+        "commit": "f775de0a479ab284ff91214c8cc93ffd91336dd9",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/cloud-agent-setup/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/06",
+        "commit": "41a7eea6229a843295ea5e898ba759ed9c27e0df",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/cloud-only-website/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/07",
+        "commit": "96922846973019ce93559f5f6da4c4541056fb36",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/cloud-signin-deploy/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/08",
+        "commit": "e99dca5f61e9dd7f8550c388cb19bde6c897f054",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/dedicated-azure-release/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/09",
+        "commit": "e10d486621b7bdbceb2f7b54e84ce0348bdf937b",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/email-code-only/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/10",
+        "commit": "cb2e2b284957ffc147d286f61899a73fe817a296",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/legacy-onboarding-release/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/11",
+        "commit": "f775de0a479ab284ff91214c8cc93ffd91336dd9",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/main-clean/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/12",
+        "commit": "f63758dc2d908ce37646571bed991cf569d187cb",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/new-user-cloud-access/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/13",
+        "commit": "5904dd3705f7fc93c7ce043c3e701d55bce894f8",
+        "sourceWorktree": "C:/Users/Gilad/.codex/worktrees/office-web-wopi/EditorLM",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/14",
+        "commit": "89c77b8bb3b33ac6e58f8ce86d41a700087b039a",
+        "sourceWorktree": "C:/Users/Gilad/AppData/Local/Temp/claude/c--Users-Gilad-Markman-Dropbox-Gilad-Markman-Python-EditorLM/359ea983-cb4c-4a99-b3e8-b95e75203efd/scratchpad/mw",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/15",
+        "commit": "0c890e6605f8741a2fc48b17ed3a80076766e924",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/chat-tab-only",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/16",
+        "commit": "9d89d6cb64426c90a79d603b40d2c2254cd25077",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/combined-signin",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/17",
+        "commit": "82ab8fd60a60f289ff0e721261b4cc9fd0af3242",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/copilot-macos",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/18",
+        "commit": "4272b921826ac4db93cd936409d6067c8ea87216",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/copilot-release-2.0.26",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/19",
+        "commit": "94e4411a99f5d311be9df4291e48f31c9c4e6140",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/group-code-protection",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/20",
+        "commit": "4f6a7f8c91cd7d8896afd5c154fad1fd8185e399",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/group-code-release",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/21",
+        "commit": "be9009f6c3cff20c39ca3e420aab3bebc60f62b2",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/installer-downloads",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/22",
+        "commit": "f613503b97fc1b5a653099120766f9a15569d7c4",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/macos-publication-2.3.1",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/23",
+        "commit": "ce4d24919ccc7b0063a4e7f9d531568748738c9f",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/medical-skill-release",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/24",
+        "commit": "82974739ba43d807cc6ed8035d8b5eaa9564b3ca",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/native-download-site",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/25",
+        "commit": "d54db1d199cb0aa3613256705001a21fabda69e4",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/ocr-token-restoration-20261014",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/26",
+        "commit": "50c7f9fb47f59e9426709ca3dc0bc1e60faf4da6",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/production-alignment",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/27",
+        "commit": "04b17b43df8366f2f76f06fac02f88b56258b691",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/release-2.5.18-build",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/28",
+        "commit": "ff5b67543ea421b47a2d414b362d648d00bc1653",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/release-2.5.20",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/29",
+        "commit": "ff3b293892f4f79d6392ad884db7c26f3d21cf83",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/release-2.5.21",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/30",
+        "commit": "7e9c6bb34855618e559af10f56d0ff32926ed44e",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/release-2.5.22",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/31",
+        "commit": "b0a826bf5c5f60213f53a2577a6fda83c588c274",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/release-2.6.41",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/32",
+        "commit": "2f1b10da71d887435de08a6927cbd15673b3ed9f",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/release-2.6.42",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/33",
+        "commit": "65e43ddadf2ff955e074ff7ddf78e8450c44c105",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/release-build-2.0.24",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/34",
+        "commit": "04b17b43df8366f2f76f06fac02f88b56258b691",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/release-correction10-2517",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/35",
+        "commit": "6c9bb9907556be2f2fc93879ff78661ccb4ac667",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/release07-publish",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/36",
+        "commit": "ff5b67543ea421b47a2d414b362d648d00bc1653",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/retrieval-release",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/37",
+        "commit": "9888c92e631d21bb0fe9f25594b5a3ed2776cde9",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/rtf-release-2.0.25",
+        "branch": null
+      },
+      {
+        "tag": "backup/20261017-handoff/worktrees/38",
+        "commit": "603bc74896af19eb66b164813751be139072b624",
+        "sourceWorktree": "C:/Users/Gilad/Markman Dropbox/Gilad Markman/Python/EditorLM/.test-runtime/rtf-save-release-2.0.27",
+        "branch": null
+      }
+    ],
+    "excluded": "Ignored runtime/credentials/binaries/logs; mass deletion from empty temporary Claude checkout not committed. All original worktrees remain unchanged.",
+    "published": true,
+    "remoteReadbackVerified": true,
+    "branches": {
+      "codex/azure-integrated-rollout": "9c3bd3fe7fb669488a25f0c6ca1f5234d23b3733",
+      "feature/issue-reporting": "285a778408ec54be295a303eb953dbdd33ae8df4",
+      "main": "0237bbddeafb681492d0e3515a601e9e158017e7"
+    }
+  },
+  "selectedRuntimeReceipts": {
+    "verify-resumed-new-controller-20261014-receipt.json": {
+      "operation": "verify-resumed-new-controller-20261014",
+      "observedAt": 1791926713,
+      "active": true,
+      "anonymousStatus": 400,
+      "anonymousError": "request_invalid",
+      "generation": 1,
+      "lifecycle": "sleeping",
+      "operationKind": null,
+      "maintenanceEnrolled": false,
+      "releaseId": "editorlm-new-azure-2.6.52-20261012",
+      "readOnly": true
+    },
+    "resume-approved-new-controller-20261014-receipt.json": {
+      "operation": "resume-approved-new-controller-20261014",
+      "observedAt": 1791926657,
+      "active": true,
+      "release": "4171783268a06c2fbcd77851f06adc8c8871310a05200a042bcd2d6cb0eae14e",
+      "configurationSha256": "d1d6f0638e4007f75ce50bc9f6bb3945cfe67ac6f2050e1f6f9a642e3a0f3daf",
+      "configurationCredentialsUnitUnchanged": true,
+      "otherServicesUnchanged": true,
+      "maintenanceCredentialCreated": false,
+      "workspaceLifecycle": "sleeping",
+      "workspaceOperationKind": null,
+      "softwareReleaseUnchanged": true
+    },
+    "maintenance-preflight-20261014-receipt.json": {
+      "operation": "maintenance-preflight-20261014",
+      "observedAt": 1791926448,
+      "release": "4171783268a06c2fbcd77851f06adc8c8871310a05200a042bcd2d6cb0eae14e",
+      "configurationSha256": "d1d6f0638e4007f75ce50bc9f6bb3945cfe67ac6f2050e1f6f9a642e3a0f3daf",
+      "services": {
+        "workspace-billing.service": {
+          "Result": "success",
+          "ExecMainStartTimestamp": "Mon 2026-10-12 23:45:05 UTC",
+          "ExecMainExitTimestamp": "Tue 2026-10-13 12:31:39 UTC",
+          "ExecMainCode": "1",
+          "ExecMainStatus": "0",
+          "ActiveState": "inactive",
+          "SubState": "dead",
+          "UnitFileState": "enabled",
+          "ActiveExitTimestamp": "Tue 2026-10-13 12:31:39 UTC",
+          "InactiveEnterTimestamp": "Tue 2026-10-13 12:31:39 UTC"
+        },
+        "coder.service": {
+          "Result": "success",
+          "ExecMainStartTimestamp": "Fri 2026-10-09 13:55:55 UTC",
+          "ExecMainExitTimestamp": "",
+          "ExecMainCode": "0",
+          "ExecMainStatus": "0",
+          "ActiveState": "active",
+          "SubState": "running",
+          "UnitFileState": "enabled",
+          "ActiveExitTimestamp": "Fri 2026-10-09 13:55:55 UTC",
+          "InactiveEnterTimestamp": "Fri 2026-10-09 13:55:55 UTC"
+        },
+        "coder-credit.service": {
+          "Result": "success",
+          "ExecMainStartTimestamp": "Mon 2026-10-12 18:35:52 UTC",
+          "ExecMainExitTimestamp": "",
+          "ExecMainCode": "0",
+          "ExecMainStatus": "0",
+          "ActiveState": "active",
+          "SubState": "running",
+          "UnitFileState": "enabled",
+          "ActiveExitTimestamp": "Mon 2026-10-12 18:35:52 UTC",
+          "InactiveEnterTimestamp": "Mon 2026-10-12 18:35:52 UTC"
+        },
+        "nginx.service": {
+          "Result": "success",
+          "ExecMainStartTimestamp": "Sat 2026-10-10 06:45:29 UTC",
+          "ExecMainExitTimestamp": "",
+          "ExecMainCode": "0",
+          "ExecMainStatus": "0",
+          "ActiveState": "active",
+          "SubState": "running",
+          "UnitFileState": "enabled",
+          "ActiveExitTimestamp": "Sat 2026-10-10 06:45:24 UTC",
+          "InactiveEnterTimestamp": "Sat 2026-10-10 06:45:29 UTC"
+        }
+      },
+      "recentLogMarkers": {
+        "Started": 0,
+        "Stopped": 1,
+        "Stopping": 1,
+        "Failed": 0,
+        "Traceback": 0,
+        "ModuleNotFoundError": 0,
+        "PermissionError": 0,
+        "Configuration": 0,
+        "maintenance": 0,
+        "KeyboardInterrupt": 0,
+        "SIGTERM": 0
+      },
+      "updatePreparationAllowed": true,
+      "inPlaceUpdateActivationAllowed": true,
+      "softwareCleanupEnabled": false,
+      "maintenanceEnrolled": false,
+      "enrollmentFilePresent": false,
+      "record": {
+        "lifecycle": "sleeping",
+        "status": "pending",
+        "generation": 1,
+        "bootstrapped": false
+      },
+      "vmId": "6af79f68-45c9-4409-b604-d399c3ba7b30",
+      "operationKind": null
+    },
+    "controller-safe-configuration-audit-20261014-receipt.json": {
+      "operation": "controller-safe-configuration-audit-20261014",
+      "configKeys": [
+        "accountDeployment",
+        "activeLimit",
+        "allowedEmails",
+        "assets",
+        "billingControllerId",
+        "billingMachineSizes",
+        "coderStartupHelper",
+        "deploymentTarget",
+        "idleEnabled",
+        "imageVersionId",
+        "ocrOrigin",
+        "overlayHash",
+        "publishableKey",
+        "releaseBroker",
+        "skillsOrigin",
+        "sshPublicKey",
+        "templateId",
+        "updateActivationTestUsers",
+        "updateTestUsers"
+      ],
+      "safeConfiguration": {
+        "deploymentTarget": "dedicated-test",
+        "accountDeployment": {
+          "name": "credits-new-azure",
+          "projectRef": "yjpsfrrhmjhaxqwjakgr",
+          "origin": "https://test-account.editorlm.com",
+          "ledgerUnit": "microcredits"
+        },
+        "skillsOrigin": "https://test-skills.editorlm.com",
+        "ocrOrigin": "https://test-ocr.editorlm.com",
+        "billingMachineSizes": {
+          "standard": "Standard_D2as_v5"
+        },
+        "assets": "/opt/editorlm-msg-bootstrap/90a55354557e716adeeea71304ad273567aca5302dd7b51af33ed56039635c34/assets",
+        "idleEnabled": true,
+        "activeLimit": 2,
+        "softwareCleanupEnabled": null
+      },
+      "configModified": 1791900088.3449647,
+      "preflightPassed": true,
+      "diagnosticsSha256": "8b83fb5920835373ad9a9b9950e7685ad2112247901e4c6c94beda4cee8fa874",
+      "backupNames": [
+        "controller-startup-9cc3ab0c8bca89b217440444122196f934882a28af3bb17bf8997b3e7c587494.json",
+        "controller-before-startup-9cc3ab0c8bca89b217440444122196f934882a28af3bb17bf8997b3e7c587494.json",
+        "controller.json"
+      ],
+      "readOnly": true
+    }
+  }
+}
