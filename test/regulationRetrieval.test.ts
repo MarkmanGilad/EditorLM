@@ -38,8 +38,11 @@ test("registered full regulations support scoped retrieval, identity comparison 
     const state = await readProjectCapabilities(root);
     state.enabled[medical.id] = { version: medical.version, enabledAt: new Date().toISOString() };
     await writeProjectCapabilities(root, state);
-    const source = (await registerMedicalSource(root, options))!;
-    assert.equal(source, "sources/regulations/DisabilityStatue.html");
+    const managedSource = (await registerMedicalSource(root, options))!;
+    assert.equal(managedSource, "sources/regulations/DisabilityStatue.html");
+    const source = "sources/regulations/complete-edition.html";
+    await copyFile(join(root, managedSource), join(root, source));
+    await processBasicTextSource(root, source);
     await exec("python", ["-B", join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", source]);
     const lawManifest = JSON.parse(await readFile("gateway/skill-service/law/editorlm_manifest.json", "utf8"));
     const read = await readSourceText(root, source, { query: "סוכרת" });
@@ -60,6 +63,7 @@ test("registered full regulations support scoped retrieval, identity comparison 
     assert.equal(missing.status, "no_eligible_candidates");
     assert.equal(calls.length, 0, "Missing index must not send a semantic query");
     await service.projectStatus();
+    await assert.rejects(service.quoteEmbedding([managedSource]), /Managed system sources do not require embedding/);
     const quote = await service.quoteEmbedding([source]);
     assert.ok(quote.chunkCount > 10, "Index the complete original, not only a selected provision");
     await service.embedSources(quote.quoteId);
@@ -106,5 +110,6 @@ test("registered full regulations support scoped retrieval, identity comparison 
     const otherRead = await readSourceText(root, other);
     assert.notEqual(otherRead.version.sourceSha256, full.sourceSha256);
     assert.deepEqual(await readFile(join(root, source)), await readFile("resources/Law/DisabilityStatue.html"));
+    assert.deepEqual(await readFile(join(root, managedSource)), await readFile("resources/Law/DisabilityStatue.html"));
   } finally { await rm(root, { recursive: true, force: true }); }
 });

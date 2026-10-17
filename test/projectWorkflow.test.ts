@@ -2475,7 +2475,7 @@ test("registration does not inherit a saved setup language", async () => {
 test("no-folder startup opens EditorLM immediately and logout returns to registration without removing projects", async () => {
   const source = await readFile("src/extension.ts", "utf8");
   const registration = source.slice(source.indexOf('registerWebviewViewProvider("editorlm.home"'), source.indexOf("vscode.workspace.onDidChangeConfiguration", source.indexOf('registerWebviewViewProvider("editorlm.home"')));
-  assert.match(registration, /if \(!getWorkspaceRoot\(\)\) void vscode.commands.executeCommand\("workbench.view.extension.editorlm-activitybar"\)/);
+  assert.match(registration, /if \(!getWorkspaceRoot\(\)\) void focusEntryNavigation\(\)/);
   assert.doesNotMatch(registration, /await accountService|await .*catalog/);
   const logout = source.slice(source.indexOf('registerCommand("editorlm.signOut"'), source.indexOf('registerCommand("editorlm.testEmbeddingGateway"'));
   assert.match(logout, /createSignOutAction\(/);
