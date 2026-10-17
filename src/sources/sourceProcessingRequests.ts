@@ -71,7 +71,8 @@ export async function enqueueSourceProcessingRequest(root: string, source: strin
   return withRegistryLock(root, async () => {
     const registry = await readSourceRegistry(root);
     const record = registry.sources[source] as RegistryRecord & SourceLifecycle;
-    if (!record || registry.unresolvedIdentities[source]) throw new Error("Register and resolve the source before OCR.");
+    if (registry.unresolvedIdentities[source]) throw Object.assign(new Error("Resolve the source identity before extraction."), { code: "source_identity_unresolved" });
+    if (!record) throw Object.assign(new Error("Register the source before extraction."), { code: "source_not_registered" });
     const revision = sourceRevision(record);
     if (await fileSha256(await safeProjectFile(root, source)) !== revision.sourceSha256) throw Object.assign(new Error("Source changed; wait for current registration before extraction."), { code: "source_registration_pending" });
     const previous = registeredProcessingRequest(record);

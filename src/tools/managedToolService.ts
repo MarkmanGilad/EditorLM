@@ -257,6 +257,7 @@ export class ManagedToolService {
     if (getSourceFormat(sourcePath) === "image") {
       throw new ManagedToolError("source_ocr_required", "Images require editorlm_start_source_ocr with OCR or agent vision, followed by visual review; editorlm_extract_source does not support images.");
     }
+    await this.ensureSourceRegistration(sourcePath);
     if (await this.hasCanonicalOcr(sourcePath)) {
       throw new ManagedToolError("source_already_processed", "This source already has current canonical OCR text. Check its pending reviews and registered summary policy; do not replace it with basic extraction.");
     }
@@ -274,10 +275,20 @@ export class ManagedToolService {
 
   async startSourceOcr(source: string, mode: "ocr" | "agent_vision" | "agent_vision_pages", pages?: string, languages?: unknown): Promise<unknown> {
     const sourcePath = this.evidenceSource(source);
+    await this.ensureSourceRegistration(sourcePath);
     const selected = languages !== undefined ? validateOcrLanguages(languages)
       : sourceOcrLanguages((await readSourceRegistry(this.projectRoot)).sources[sourcePath],
         (await readProjectSettings(this.projectRoot))?.ocrLanguages ?? ["eng", "heb"]);
     return this.processingQueue().submit(sourcePath, { mode, languages: selected, ...(pages === undefined ? {} : { pages }) });
+  }
+
+  private async ensureSourceRegistration(source: string): Promise<void> {
+    const registry = await readSourceRegistry(this.projectRoot);
+    if (registry.unresolvedIdentities[source]) throw new ManagedToolError("source_identity_unresolved", "Resolve the source identity before extraction.");
+    if (registry.sources[source]) return;
+    const result = await processBasicTextSource(this.projectRoot, source);
+    if (result.outcome === "identity-unresolved") throw new ManagedToolError("source_identity_unresolved", "Resolve the source identity before extraction.");
+    if (result.outcome !== "processed" || result.refreshError) throw new ManagedToolError("source_registration_failed", "EditorLM could not register this source. Check that the local file is available and retry.");
   }
 
   private processingQueue(): SourceProcessingQueue {

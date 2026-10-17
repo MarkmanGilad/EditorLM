@@ -26,6 +26,14 @@ class SkillStoreTests(unittest.TestCase):
                 if target == "gateway/skill-service/" + relative:
                     self.assertEqual(body.count(before), 1, target)
                     body = body.replace(before, after)
+            # Owner-approved OCR waiting amendment after catalog 164.
+            rule = 'For every source format, read the available canonical text before opening or rendering the original. If conversion or OCR is queued or running, wait for that source and continue other ready sources in parallel. Use originals only for required verification or information absent or unclear in the canonical text; if conversion fails or produces no usable text, follow its recovery action. Do not repeat a completed review of unchanged content unless the user asks.'
+            if relative == "workflow/WORKFLOW.md":
+                anchor = "- Within an approved scope, how work is organized is the agent's decision, including parallel steps and sub-agents."
+                body = body.replace(anchor, anchor + "\n- " + rule)
+            if relative == "skills/source-processing/SKILL.md":
+                anchor = "Do not resubmit a source that is queued or processing."
+                body = body.replace(anchor, anchor + " " + rule)
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"

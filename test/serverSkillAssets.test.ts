@@ -25,6 +25,14 @@ test("approved production cores and references have one canonical file and no au
       assert.equal(body.split(before!).length, 2, target);
       body = body.replace(before!, after!);
     }
+    // Owner-approved OCR cost-control amendment after the catalog 164 baseline.
+    const waitingRule = "For every source format, read the available canonical text before opening or rendering the original. If conversion or OCR is queued or running, wait for that source and continue other ready sources in parallel. Use originals only for required verification or information absent or unclear in the canonical text; if conversion fails or produces no usable text, follow its recovery action. Do not repeat a completed review of unchanged content unless the user asks.";
+    if (relative === "workflow/WORKFLOW.md") body = body.replace(
+      "- Within an approved scope, how work is organized is the agent's decision, including parallel steps and sub-agents.",
+      "- Within an approved scope, how work is organized is the agent's decision, including parallel steps and sub-agents.\n- " + waitingRule);
+    if (relative === "skills/source-processing/SKILL.md") body = body.replace(
+      "Do not resubmit a source that is queued or processing.",
+      "Do not resubmit a source that is queued or processing. " + waitingRule);
     return body;
   };
   assert.equal(await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8"), await expectedBody("workflow/WORKFLOW.md"));
