@@ -93,6 +93,9 @@ def build(environment):
                   'runId': int(environment['GITHUB_RUN_ID']), 'runAttempt': int(environment['GITHUB_RUN_ATTEMPT']),
                   'releaseId': receipt['releaseId'], 'manifestSha256': receipt['manifestSha256']}
     (output / 'provenance.json').write_text(json.dumps(provenance, sort_keys=True, indent=2), encoding='utf-8')
+    # Job logs remain readable when the Actions artifact download endpoint is unavailable.
+    print('CANDIDATE_RELEASE_ID=' + receipt['releaseId'], flush=True)
+    print('CANDIDATE_MANIFEST_SHA256=' + receipt['manifestSha256'], flush=True)
     with Path(environment['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:
         summary.write('Unsigned test candidate (not deployed)\n\nRelease: `' + receipt['releaseId']
                       + '`\n\nManifest SHA-256: `' + receipt['manifestSha256'] + '`\n')
