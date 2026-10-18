@@ -296,10 +296,10 @@ class CloudAccessTests(unittest.TestCase):
         self.assertEqual(self.client.post("/oauth/consent", headers={"Origin": "https://evil.invalid"}).status_code, 403)
         self.assertEqual(self.decisions, [])
 
-    def test_login_return_is_local_allowlisted_and_revalidated_at_consent(self):
+    def test_login_return_starts_fresh_authorization_after_email_code(self):
         request = SimpleNamespace(cookies={CLOUD_RETURN_COOKIE: AUTHORIZATION})
         response = cloud_return_response(request, cloud_enabled=True)
-        self.assertEqual(response.headers['location'], '/oauth/consent?authorization_id=' + AUTHORIZATION)
+        self.assertEqual(response.headers['location'], '/cloud/workspaces')
         self.assertIn('Max-Age=0', response.headers['set-cookie'])
         self.assertEqual(cloud_return_response(request, cloud_enabled=False).headers['location'], '/account')
         request.cookies[CLOUD_RETURN_COOKIE] = 'https://evil.invalid'

@@ -137,7 +137,8 @@ class ClosureInventoryObserver:
                 and value.get('location') == self.target.location
                 and isinstance(value.get('properties'), dict)
                 and value['properties'].get('provisioningState') == 'Succeeded'
-                and isinstance(value.get('etag'), str) and 1 <= len(value['etag']) <= 512)
+                and ((isinstance(value.get('etag'), str) and 1 <= len(value['etag']) <= 512)
+                     or (api == DISK_API and value.get('etag') is None)))
         return value
 
     def collect(self, user, *, email=None):
@@ -225,7 +226,7 @@ class ClosureInventoryObserver:
                 else:
                     require(compute['azureVmId'] is None and record.get('diskId') is None)
             # Do not store VM osProfile/customData, addresses, or provider replies.
-            evidence = [{'id': rid, 'kind': kind, 'etag': details[rid]['etag'],
+            evidence = [{'id': rid, 'kind': kind, 'etag': details[rid].get('etag'),
                          'identity': details[rid]['properties'].get('vmId' if kind == 'vm' else 'resourceGuid' if kind == 'network' else 'uniqueId')}
                         for rid, kind, _ in specs if details[rid] is not None]
             for rid, _, api in specs:

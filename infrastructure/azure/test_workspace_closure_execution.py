@@ -10,7 +10,7 @@ import test_workspace_closure_delivery as delivery_tests
 from test_workspace_billing import USER,CONTROLLER
 from test_workspace_billing_identity import closing_snapshot
 from workspace_billing import BillingConflict,BillingStateError
-from workspace_closure_execution import ClosureExecutionPreparation
+from workspace_closure_execution import ClosureExecutionPreparation, incarnations
 from workspace_closure_inventory import digest
 
 
@@ -44,6 +44,16 @@ class ExecutionPreparationTests(unittest.TestCase):
         self.assertEqual(restarted.prepare(self.fixture.token,self.fixture.inventory_id),value)
         self.assertEqual(self.fixture.observer.collect.call_count,1)
         self.assertNotIn(self.fixture.token,self.path.read_text())
+
+    def test_disk_incarnations_use_physical_ids_when_azure_omits_etags(self):
+        source=self.fixture.fixture
+        source.fixture.disk.pop('etag')
+        source.os.pop('etag')
+        observation=source.collector.collect(USER)
+        rows=incarnations(observation)
+        self.assertEqual({row['kind'] for row in rows},
+                         {'workspace','vm','documents_disk','os_disk','network'})
+        self.assertTrue(all(row['identity'] for row in rows))
 
     def test_explicit_delete_scope_is_pinned_without_issuing_deletions(self):
         self.authority['closure']['scope']='delete_documents'

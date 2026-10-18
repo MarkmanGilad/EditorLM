@@ -29,7 +29,7 @@ def checked_workspace(value, user_id, *, deployment=None):
             or not re.fullmatch(r'[a-f0-9]{64}', value['bridgeKeyHash'])):
         raise AccountFault('account_response_invalid')
     allowed = {'schemaVersion', 'userId', 'status', 'bridgeKeyHash'} | ({'url'} if value['status'] == 'ready' else set())
-    if value['status'] == 'pending' and value.get('reason') == 'capacity':
+    if value['status'] == 'pending' and value.get('reason') in {'capacity', 'release-update'}:
         allowed.add('reason')
     if set(value) != allowed or type(value['schemaVersion']) is not int:
         raise AccountFault('account_response_invalid')

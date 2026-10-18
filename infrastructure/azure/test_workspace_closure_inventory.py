@@ -140,9 +140,9 @@ class ClosureInventoryTests(unittest.TestCase):
 
     def test_missing_etag_pending_provider_and_unpinned_vm_fail_without_record_mutation(self):
         before = self.store.read(USER)
-        self.os.pop('etag')
+        self.fixture.vm.pop('etag')
         with self.assertRaises(BillingStateError): self.collect()
-        self.os['etag'] = 'os-1'
+        self.fixture.vm['etag'] = 'vm-1'
         self.os['properties']['provisioningState'] = 'Updating'
         with self.assertRaises(BillingStateError): self.collect()
         self.os['properties']['provisioningState'] = 'Succeeded'
@@ -152,6 +152,16 @@ class ClosureInventoryTests(unittest.TestCase):
         saved = self.store.read(USER)
         with self.assertRaises(BillingStateError): self.collect()
         self.assertEqual(self.store.read(USER), saved)
+
+    def test_azure_disks_without_etag_keep_unique_id_evidence(self):
+        self.fixture.disk.pop('etag')
+        self.os.pop('etag')
+        result = self.collect()
+        rows = {item['kind']: item for item in result['evidence']['resources']}
+        self.assertIsNone(rows['documents_disk']['etag'])
+        self.assertIsNone(rows['os_disk']['etag'])
+        self.assertEqual(rows['documents_disk']['identity'], self.fixture.disk['properties']['uniqueId'])
+        self.assertEqual(rows['os_disk']['identity'], self.os['properties']['uniqueId'])
 
     def test_record_or_provider_change_during_collection_cannot_authorize_inventory(self):
         def changed():

@@ -38,7 +38,8 @@ def incarnations(observation):
         require(isinstance(item,dict) and set(item)=={'id','kind','etag','identity'}
             and item['kind'] in {'vm','documents_disk','os_disk','network'}
             and isinstance(item['id'],str) and item['id'].casefold() not in seen
-            and isinstance(item['etag'],str) and bool(item['etag']))
+            and ((isinstance(item['etag'],str) and bool(item['etag']))
+                 or (item['kind'] in {'documents_disk','os_disk'} and item['etag'] is None)))
         identifier(item['identity'])
         seen.add(item['id'].casefold())
         result.append({key:item[key] for key in ('id','kind','identity')})

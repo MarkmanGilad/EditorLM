@@ -30,12 +30,9 @@ CLOUD_RETURN_COOKIE = "__Host-editorlm-cloud-return"
 
 
 def cloud_return_response(request, *, cloud_enabled=False):
-    target = "/account"
-    if cloud_enabled:
-        target = "/cloud/workspaces"
-        identity = request.cookies.get(CLOUD_RETURN_COOKIE, "")
-        if re.fullmatch(r"[A-Za-z0-9_-]{16,256}", identity):
-            target = "/oauth/consent?authorization_id=" + identity
+    # The original OAuth authorization can expire while the user reads the
+    # email code. Start a fresh workspace/OIDC entry after sign-in instead.
+    target = "/cloud/workspaces" if cloud_enabled else "/account"
     response = RedirectResponse(target, 303)
     response.delete_cookie(CLOUD_RETURN_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
     return response

@@ -52,6 +52,13 @@ class WorkspaceClientTests(unittest.TestCase):
         for change in [{'url': ready()['url']}, {'reason': 'anything'}, {'status': 'ready'}]:
             with self.assertRaises(AccountFault): checked_workspace({**pending, **change}, USER)
 
+    def test_release_replacement_is_a_bounded_pending_response(self):
+        pending = {key: value for key, value in ready().items() if key != 'url'}
+        pending.update(status='pending', reason='release-update')
+        self.assertEqual(checked_workspace(pending, USER), pending)
+        with self.assertRaises(AccountFault):
+            checked_workspace({**pending, 'url': ready()['url']}, USER)
+
     def test_verified_response_after_twenty_seconds_is_not_cut_off_at_fifteen(self):
         def slow_verification(request):
             # Model a 20-second identity/billing check without sleeping in tests.
