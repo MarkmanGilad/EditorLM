@@ -42,7 +42,7 @@ class InstallationTests(unittest.TestCase):
         self.objects = {}; self.http = Mock(); self.http.get.side_effect = self.response
         self.delivery = self.assign(s.raw, f.keyring, f.manifest)
         self.health = Mock(return_value=True); self.activity = Mock(return_value=False)
-        self.identity = Mock(); self.initialize = Mock(); self.guest_calls = 0
+        self.identity = Mock(); self.initialize = Mock(); self.runtime_profile = Mock(); self.guest_calls = 0
         self.lost = False; self.bad_nonce = False
         self.original_command = s.store.azure.command.side_effect
         self.before = {str(p): p.read_bytes() for p in f.home.rglob('*') if p.is_file() and not p.is_symlink()}
@@ -61,7 +61,8 @@ class InstallationTests(unittest.TestCase):
                     expected, root=f.root, home=f.home, state=f.state, runtime=f.base / 'runtime-control',
                     activity=self.activity, identity=self.identity, health=self.health, initialize=self.initialize,
                     session=self.http, prepared=native['prepared'])
-            with patch.object(guest, 'install_stopped_release', side_effect=native_install):
+            with patch.object(guest, 'install_stopped_release', side_effect=native_install), \
+                    patch.object(guest, 'maintain_runtime_profile', self.runtime_profile):
                 guest.install_guest(payload)
             if self.lost:
                 self.lost = False; raise TimeoutError('synthetic lost ARM reply')
@@ -101,6 +102,7 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(self.guest_calls, 1)
         self.assertEqual(len(self.s.inspected), 1)
         self.health.assert_called_once(); self.initialize.assert_not_called()
+        self.runtime_profile.assert_called_once()
         self.assertFalse(self.s.store.read(USER)['bootstrapped'])
         self.assertEqual(self.s.store.read(USER)['status'], 'pending')
         self.assertNotIn('sig=fixture', (self.s.store.root / (USER + '.json')).read_text(encoding='utf-8'))
@@ -109,6 +111,7 @@ class InstallationTests(unittest.TestCase):
     def test_health_failure_rolls_back_and_same_assignment_retries_without_touching_user_files(self):
         self.health.return_value = False
         with self.assertRaisesRegex(ReleaseError, 'health_unknown_or_failed'): self.install()
+        self.runtime_profile.assert_not_called()
         self.assertNotIn('billingSoftware', self.s.store.read(USER))
         self.assertEqual(json.loads((self.s.f.state / 'watermark.json').read_bytes())['highestSequence'], 1)
         self.assertEqual(json.loads((self.s.f.state / 'generations/1/transaction.json').read_bytes())['phase'], 'rolled_back')

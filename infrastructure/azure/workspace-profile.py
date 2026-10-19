@@ -4,10 +4,23 @@ import json
 import os
 from pathlib import Path
 import pwd
+import sys
 
 user = pwd.getpwnam('editorlm')
 home = Path(user.pw_dir)
 assert home == Path('/srv/editorlm/user') and user.pw_uid != 0
+
+# A signed release replaces root-owned application files after the ordinary
+# boot profile has run. Keep this runtime-only repair separate from the
+# retained personal profile.
+rtl = Path('/opt/editorlm/code-server/lib/vscode/out/vs/code/browser/workbench/vscode-copilot-rtl/copilot-rtl-config.json')
+if sys.argv[1:] == ['--runtime-only']:
+    assert rtl.is_file() and not rtl.is_symlink()
+    rtl.chmod(0o644)
+    os.chown(rtl, user.pw_uid, user.pw_gid)
+    print('Runtime editor configuration ready; personal profile preserved.')
+    raise SystemExit(0)
+assert not sys.argv[1:], 'Unknown profile mode'
 
 def directory(path):
     path.mkdir(parents=True, exist_ok=True)
@@ -51,7 +64,6 @@ missing(home / '.local/share/code-server/User/settings.json', json.dumps({
     'workbench.startupEditor': 'none',
 }, indent=2))
 # Only the maintained RTL configuration is writable; code assets stay root-owned.
-rtl = Path('/opt/editorlm/code-server/lib/vscode/out/vs/code/browser/workbench/vscode-copilot-rtl/copilot-rtl-config.json')
 rtl.chmod(0o644)
 os.chown(rtl, user.pw_uid, user.pw_gid)
 print('Isolated editor profile initialized; existing profile files preserved.')
