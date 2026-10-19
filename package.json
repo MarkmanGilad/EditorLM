@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.6.56",
+  "version": "2.6.57",
   "publisher": "editorlm",
   "repository": {
     "type": "git",
