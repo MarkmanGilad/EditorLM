@@ -1,5 +1,9 @@
 # הפצת עדכונים עצמאית וחבילת הקמה אחידה
 
+## בדיקות זמינות שירותים ב־Azure החדש — 2026-10-19
+
+בדיקות GET אנונימיות וממוקדות בכתובות סביבת הניסוי החזירו: `test-account.editorlm.com/healthz` — HTTP 200 עם `editorlm-account`; `test-skills.editorlm.com/healthz` — HTTP 200, `skillCatalogRevision=186`, `datasetVersion=1.0.1`; `test-account.editorlm.com/healthz/payments` ו־`/healthz/trial-notifications` — HTTP 503 עם `unavailable`. אלה בדיקות זמינות בלבד; הן אינן קבלת מיומנות מאומתת, checkout, ניטור תשלומים או התראות. לא בוצעה פעולה בחשבון, בתשלום או בסביבה הישנה.
+
 ## בדיקת נתיב OCR ב־Azure החדש — 2026-10-19
 
 בדיקת קוד ממוקדת הראתה ששירות ה־OCR אינו מגדיר `/healthz`; הנתיב החוזי ב־WSGI הוא `/v1/jobs/{job-id}` עם אימות Bearer, לצד נתיבי `/ack` ו־`/admission`. לכן תשובת `/healthz` אינה בדיקת בריאות מוסמכת. בקשת GET אנונימית אחת ל־`https://test-ocr.editorlm.com/v1/jobs/00000000-0000-0000-0000-000000000000` החזירה HTTP 503 מדף nginx, לפני שגיאת האימות שהיישום אמור להשיב אילו היה פעיל. לא הועלה מסמך, לא בוצעה קריאת ספק ולא חויבו קרדיטים. השירות עדיין אינו מוכן לקבלת OCR חיה; נדרשים תצורת ספק, מדיניות/הסכמה ואקטיבציה ייעודית בסביבה החדשה.
