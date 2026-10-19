@@ -23,6 +23,7 @@ from cloud_release_installer import save_json
 from workspace_billing_funding import publish, decision, activation_funding, activation_denial, deny_activation, digest as funding_digest
 from workspace_billing import BillingStateError
 from workspace_billing_activation_guest import activate
+from workspace_billing_activation import coder_ready
 import workspace_billing_activation_guest as guest
 from workspace_billing_guest import service_manifest
 from workspace_trial_history import start as history_start, receipt as history_receipt
@@ -223,6 +224,15 @@ class ActivationTests(unittest.TestCase):
         self.assertEqual(self.s.launch().decision['action'], 'continue')
         self.assertEqual(self.s.store.azure.command.call_count, calls)
         for path, data in self.s.f.personal.items(): self.assertEqual(Path(path).read_bytes(), data)
+
+    def test_ready_accepts_omitted_deleted_flag_only_for_healthy_running_workspace(self):
+        self.assertEqual(self.advance(), {'action': 'ready'})
+        record=self.s.store.read(USER)
+        self.s.workspace.pop('deleted')
+        self.assertTrue(coder_ready(self.s.store,record))
+        self.s.workspace['deleted']=True
+        with self.assertRaisesRegex(ReleaseError,'activation_workspace_changed'):
+            coder_ready(self.s.store,record)
 
     def test_lost_reply_and_controller_restart_do_not_restart_a_working_editor(self):
         self.lost = True

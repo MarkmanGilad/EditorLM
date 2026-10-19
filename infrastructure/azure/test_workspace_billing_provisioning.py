@@ -271,6 +271,14 @@ class ProvisioningTests(unittest.TestCase):
         self.assertEqual(len(self.coder_writes),1)
         self.assertEqual(len(self.calls),1)
 
+    def test_authenticated_resume_accepts_omitted_deleted_flag_on_running_workspace(self):
+        self.launch()
+        self.workspace.pop('deleted')
+        self.assertEqual(self.provisioner.credentials(USER,EMAIL,OWNER).agent_token,AGENT)
+        self.workspace['deleted']=True
+        with self.assertRaises(BillingStateError):
+            self.provisioner.credentials(USER,EMAIL,OWNER)
+
     def test_resume_rejects_suspended_foreign_or_privileged_member_before_activation(self):
         self.launch()
         original=deepcopy(self.owner)

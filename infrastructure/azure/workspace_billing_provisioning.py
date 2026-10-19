@@ -98,7 +98,7 @@ class BillingProvisioner:
         workspace = self.c.coder.call('GET', '/workspaces/' + workspace_id)
         require(isinstance(workspace, dict) and workspace.get('id') == workspace_id and workspace.get('owner_id') == owner_id
                 and workspace.get('template_id') == self.template_id and workspace.get('name') == 'integration-workspace'
-                and workspace.get('deleted') is False)
+                and workspace.get('deleted', False) is False)
         build = workspace.get('latest_build')
         require(isinstance(build, dict) and build.get('workspace_id') == workspace_id and build.get('status') == 'running'
                 and (build.get('job') or {}).get('status') == 'succeeded')

@@ -29,7 +29,7 @@ def coder_ready(control, record):
     require(isinstance(workspace, dict) and workspace.get('id') == record['workspaceId']
             and workspace.get('owner_id') == owner['id'] and workspace.get('name') == 'integration-workspace'
             and workspace.get('template_id') == control.configuration['templateId']
-            and workspace.get('deleted') is False, 'activation_workspace_changed')
+            and workspace.get('deleted', False) is False, 'activation_workspace_changed')
     build = workspace.get('latest_build')
     require(isinstance(build, dict) and build.get('workspace_id') == record['workspaceId'], 'activation_build_changed')
     build_id = identifier(build.get('id'))
