@@ -58,6 +58,13 @@ def role(exe, args, editor_main, agent_main, pid):
             return 'base'
         if any(value in ('/opt/editorlm/code-server/lib/vscode/out/server-main.js', '/opt/editorlm/code-server/lib/vscode/out/server-main', '/opt/editorlm/code-server/out/node/entry', '/opt/editorlm/code-server/out/node/entry.js') for value in scripts):
             return 'base'
+        if (args.count('--type=ptyHost') == 1
+                and not any(value.startswith('--type=') and value != '--type=ptyHost' for value in args)
+                and len(scripts) == 1 and scripts[0] in {
+                    '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork',
+                    '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork.js'}
+                and trusted(scripts[0])):
+            return 'terminal-host'
         if '--type=agentHost' in args and any(value.endswith(('/out/bootstrap-fork', '/out/bootstrap-fork.js')) for value in scripts):
             return 'native'
     if exe == RUNTIME and trusted(exe):
@@ -158,11 +165,12 @@ def editor_hosts(*, proc=Path('/proc'), uid=None):
 
 def workload_state(*, check_native=True, prepared_hosts=None, prepared_agents=None, check_connections=True, proc=Path('/proc'), uid=None):
     try:
+        owner_uid = pwd.getpwnam('editorlm').pw_uid if uid is None else uid
         editor, agent = unit(UNITS[0]), unit(UNITS[1])
         editor_main, agent_main = int(editor['MainPID']), int(agent['MainPID'])
         if not editor_main or not agent_main or check_connections and editor_connected():
             return 'busy'
-        natives, children = [], []
+        natives, children, terminal_hosts, base_processes = [], [], {}, set()
         observed_hosts, observed_agents=set(),set()
         if prepared_agents is not None:
             from workspace_billing_agents import attribute_process
@@ -170,7 +178,7 @@ def workload_state(*, check_native=True, prepared_hosts=None, prepared_agents=No
             require(isinstance(prepared_hosts,dict) and isinstance(prepared_agents,dict) and len(prepared_agents)<=64)
         if prepared_hosts is not None:
             from workspace_billing_editor import process_identity, require
-            expected_uid = pwd.getpwnam('editorlm').pw_uid if uid is None else uid
+            expected_uid = owner_uid
             require(type(expected_uid) is int and expected_uid >= 1000 and isinstance(prepared_hosts, dict)
                     and len(prepared_hosts) <= 32
                     and all(type(pid) is int and pid > 0 and isinstance(start, str) and start.isdigit()
@@ -213,6 +221,18 @@ def workload_state(*, check_native=True, prepared_hosts=None, prepared_agents=No
                     kind = role(exe, args, editor_main, agent_main, pid)
                 if kind == 'work':
                     return 'busy'
+                if kind == 'base':
+                    base_processes.add(pid)
+                if kind == 'terminal-host':
+                    from workspace_billing_editor import process_identity
+                    expected_uid = owner_uid
+                    owners = next(line for line in status.splitlines() if line.startswith('Uid:')).split()[1:]
+                    group = editor['ControlGroup']
+                    if (owners != [str(expected_uid)] * 4 or group != '/system.slice/editorlm-editor.service'
+                            or (p / 'cgroup').read_text().splitlines() != ['0::' + group]):
+                        return 'unknown'
+                    parent = int(next(line for line in status.splitlines() if line.startswith('PPid:')).split()[1])
+                    terminal_hosts[pid] = (process_identity(proc, pid), parent)
                 if kind == 'native':
                     natives.append(int(p.name))
                 if kind == 'native-child':
@@ -222,6 +242,24 @@ def workload_state(*, check_native=True, prepared_hosts=None, prepared_agents=No
                 continue
         if prepared_hosts is not None and observed_hosts!=set(prepared_hosts): return 'unknown'
         if prepared_agents is not None and observed_agents!=set(prepared_agents): return 'unknown'
+        if terminal_hosts:
+            from workspace_billing_editor import process_identity
+            if len(terminal_hosts) > 1 or any(parent not in base_processes for _, parent in terminal_hosts.values()):
+                return 'unknown'
+            for p in proc.iterdir():
+                if not p.name.isdigit(): continue
+                try:
+                    parent = int(next(line for line in (p / 'status').read_text().splitlines()
+                                      if line.startswith('PPid:')).split()[1])
+                except FileNotFoundError: continue
+                if parent in terminal_hosts: return 'busy'
+            for pid, (identity, _) in terminal_hosts.items():
+                p = proc / str(pid)
+                if process_identity(proc, pid) != identity or not (p / 'fd').is_dir(): return 'unknown'
+                for fd in (p / 'fd').iterdir():
+                    target = str(fd.readlink())
+                    if target == '/dev/ptmx' or target.startswith('/dev/pts/'): return 'busy'
+                if process_identity(proc, pid) != identity: return 'unknown'
         if len(natives) > 1 or any(parent not in natives for parent in children):
             return 'unknown'
         if check_native and natives and not native_idle(natives[0]):

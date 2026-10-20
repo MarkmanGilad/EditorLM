@@ -33,7 +33,7 @@ class EditorProcessInventoryTests(unittest.TestCase):
     def host(self, pid, *, host=True, uid=1000, start='101', group=None, args=None):
         folder = self.proc / str(pid)
         folder.mkdir(exist_ok=True)
-        (folder / 'status').write_text('Name:\tnode\nUid:\t' + '\t'.join([str(uid)] * 4) + '\n')
+        (folder / 'status').write_text('Name:\tnode\nUid:\t' + '\t'.join([str(uid)] * 4) + '\nPPid:\t10\n')
         (folder / 'stat').write_text(str(pid) + ' (synthetic node) ' + ' '.join(['S'] + ['0'] * 18 + [start]))
         self.executables[pid] = idle_guard.NODE
         values = args or [idle_guard.NODE, '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork',
@@ -72,6 +72,28 @@ class EditorProcessInventoryTests(unittest.TestCase):
         self.assertEqual(self.workload(), 'busy')
         self.executables[30] = '/opt/editorlm/extensions/openai.chatgpt/codex'
         self.assertEqual(self.workload(), 'busy', 'No CPU-idle inference for an unobserved agent')
+
+    def test_childless_terminal_host_is_idle_but_its_shell_or_wrong_group_blocks_shutdown(self):
+        self.host(30, args=[idle_guard.NODE, '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork',
+                            '--type=ptyHost'])
+        (self.proc / '30/fd').mkdir()
+        self.assertEqual(self.workload(), 'idle')
+        (self.proc / '30/fd/4').touch()
+        with patch.object(Path, 'readlink', return_value=PurePosixPath('/dev/pts/4')):
+            self.assertEqual(self.workload(), 'busy', 'An open terminal remains active evidence')
+        (self.proc / '30/fd/4').unlink()
+        self.host(31, args=['/usr/bin/bash'])
+        (self.proc / '31/status').write_text('Name:\tbash\nUid:\t1000\t1000\t1000\t1000\nPPid:\t30\n')
+        self.executables[31] = '/usr/bin/bash'
+        self.assertEqual(self.workload(), 'busy')
+        (self.proc / '31/status').unlink()
+        (self.proc / '31/cmdline').unlink()
+        (self.proc / '31/stat').unlink()
+        (self.proc / '31/cgroup').unlink()
+        (self.proc / '31').rmdir()
+        self.host(30, group='/user.slice/untracked.service',
+                  args=[idle_guard.NODE, '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork', '--type=ptyHost'])
+        self.assertEqual(self.workload(), 'unknown')
 
     def test_all_extension_hosts_are_counted_without_reading_bridge_descriptors(self):
         self.host(21, start='102')
