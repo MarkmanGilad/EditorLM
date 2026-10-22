@@ -148,7 +148,7 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
         content += '<nav><a href="/account">' + text("Refresh", "רענון") + '</a>'
         if purchases and credits:
             content += '<a href="/account/purchases">' + text("Plans and credits", "מנויים וקרדיטים") + '</a>'
-        if storage_status and credits:
+        if storage_status and credits and overview["status"] == "active":
             content += '<a href="/cloud/status">' + text("Environment status", "מצב הסביבה") + '</a>'
             content += '<a href="/cloud/storage">' + text("Storage expansion status", "מצב הרחבת האחסון") + '</a>'
         if portal and credits:
