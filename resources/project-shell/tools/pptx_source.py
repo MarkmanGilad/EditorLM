@@ -3,6 +3,9 @@ import posixpath
 import hashlib
 import xml.etree.ElementTree as ET
 import zipfile
+import re
+from urllib.parse import unquote
+from office_renderer import PRESENTATION_MEDIA_TYPES
 
 from visual_source_contract import VisualAssets, SCHEMA_VERSION, valid_visual_map
 
@@ -15,6 +18,7 @@ REL = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationshi
 
 def extract_pptx(path):
     assets, entries, lines, slides = VisualAssets(), [], [], []
+    media_coverage = []
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         if len(names) != len(set(names)) or len(names) > 100000 or sum(i.file_size for i in archive.infolist()) > 512000000:
@@ -37,14 +41,17 @@ def extract_pptx(path):
                 key, target = relation.get("Id"), relation.get("Target", "")
                 if not key or key in result:
                     raise ValueError("Invalid presentation relationship identity.")
-                external = relation.get("TargetMode") == "External"
+                kind = relation.get("Type", "").rsplit("/", 1)[-1]
+                media_relation = relation.get('Type') in PRESENTATION_MEDIA_TYPES
+                external = relation.get("TargetMode", '').lower() == "external" or bool(re.match(r'^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|\\)', target))
                 if not external:
                     if "\\" in target:
                         raise ValueError("Invalid presentation part path.")
+                    target = unquote(target)
                     target = posixpath.normpath(posixpath.join(folder, target)) if not target.startswith("/") else target[1:]
-                    if target.startswith("../") or target not in names:
+                    if target.startswith("../") or (target not in names and not media_relation):
                         raise ValueError("Missing presentation part.")
-                result[key] = (target, relation.get("Type", "").rsplit("/", 1)[-1], external)
+                result[key] = (target, kind, external)
             return result
 
         def append(text, location, kind):
@@ -192,9 +199,12 @@ def extract_pptx(path):
                             ("bldLst", "anim", "animEffect", "animMotion", "animRot", "animScale", "animClr", "set", "audio", "video", "cmd") for e in child.iter())):
                         candidate(child, {**base, "sourceLocation": prefix + f"/dynamic[{ordinal}]", "elementId": prefix + f"/dynamic[{ordinal}]"}, "Dynamic or extension content; static rendering may be insufficient.")
                 for key, (target, relation_type, external) in part_rels.items():
-                    if external or relation_type in ("audio", "video", "oleObject"):
+                    if external or relation_type in ("audio", "video", "media", "oleObject"):
                         loc = {**base, "sourceLocation": prefix + f"/relationship[{key}]", "elementId": prefix + f"/relationship[{key}]"}
                         candidate(ET.Element("relationship", {"id": key, "target": target, "type": relation_type}), loc, "External link or active/media content; never execute or fetch.")
+                        if relation_type in ('audio', 'video', 'media'):
+                            media_coverage.append({**loc, 'target': target, 'referenceKind': 'external' if external else 'internal',
+                                                   'assetPresent': not external and target in names, 'coverage': 'not-reviewed'})
                 return part_rels
 
             slide_rels = scan(part, slide, "slide")
@@ -215,8 +225,11 @@ def extract_pptx(path):
                 container.extend(layout_nodes)
                 loc = {**base, "sourceLocation": f"slide[{index}]/layout", "elementId": f"slide[{index}]/layout"}
                 append(assets.candidate(ET.tostring(container), loc, "Slide layout: connectors, shapes and styled/merged tables; inspect relationships and meaningful colors."), loc, "visual-candidate")
-        result = {"schemaVersion": SCHEMA_VERSION, "extractionRevision": 2, "format": "pptx", "slideCount": len(slides), "slides": slides,
+        result = {"schemaVersion": SCHEMA_VERSION, "extractionRevision": 3, "format": "pptx", "slideCount": len(slides), "slides": slides,
                   "slideWidthEmu": width, "slideHeightEmu": height, "entries": entries, "visualAssets": list(assets.records.values())}
+        if media_coverage:
+            result['mediaCoverage'] = {'scope': 'static-slides-only', 'excludedMedia': media_coverage}
+            result['extractionWarnings'] = ['Audio/video content is not reviewed. Static slide images and video posters do not establish media coverage.']
         if not valid_visual_map(result):
             raise ValueError("Presentation extraction produced invalid visual locations.")
         return "\n".join(lines) + "\n", result, assets.files

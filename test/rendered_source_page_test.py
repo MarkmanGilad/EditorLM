@@ -24,6 +24,20 @@ spec.loader.exec_module(r)
 
 
 class RenderTests(unittest.TestCase):
+    def test_presentation_media_gaps_survive_render_and_cached_tool_response(self):
+        from pptx_media_test import fixture
+        path = self.root / 'fixture.pptx'
+        fixture(path)
+        source = self.register('mixed-media.pptx', path.read_bytes())
+        original = (self.root / source).read_bytes()
+        first = self.call(source, page=1)[0]
+        last = self.call(source, page=48)[0]
+        self.assertEqual(first['mediaCoverage'], last['mediaCoverage'])
+        self.assertEqual(first['mediaCoverage']['scope'], 'static-slides-only')
+        self.assertEqual(len(first['mediaCoverage']['excludedMedia']), 6)
+        self.assertEqual(last['unitIndex'], 48)
+        self.assertEqual((self.root / source).read_bytes(), original)
+
     def retained_fixture(self, extension, embedded):
         import runpy
         if extension == 'docx':

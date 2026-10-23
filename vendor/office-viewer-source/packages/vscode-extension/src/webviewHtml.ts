@@ -209,7 +209,8 @@ export function getWebviewHtml(
       z-index: 10;
     }
     #status[data-state="error"] {
-      pointer-events: auto;
+      /* Diagnostics must not swallow scrolling or zoom input. */
+      pointer-events: none;
       color: var(--vscode-errorForeground, #f44747);
       font-size: 13px;
       padding: 16px;

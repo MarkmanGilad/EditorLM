@@ -1,4 +1,5 @@
 import * as esbuild from 'esbuild';
+import { patchPptxMedia } from './pptx-media-patch.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +9,6 @@ const published = path.join(here, 'node_modules/@silurus/ooxml/dist');
 const out = path.join(here, 'extension');
 await fs.mkdir(path.join(out, 'dist'), { recursive: true });
 const packageJson = JSON.parse(await fs.readFile(path.join(source, 'package.json'), 'utf8'));
-packageJson.version = '0.86.5';
 packageJson.publisher = 'editorlm';
 packageJson.displayName = 'EditorLM Office Viewer';
 delete packageJson.dependencies;
@@ -34,6 +34,14 @@ await esbuild.build({
   banner: { js: 'var __ooxmlModuleUrl = document.currentScript.src;' },
   define: { 'import.meta.url': '__ooxmlModuleUrl' },
   plugins: [{ name: 'published-renderer-0.86.1', setup(build) {
+    let patchedPptx = false;
+    build.onResolve({ filter: /^editorlm-pptx-media$/ }, () => ({ path: path.join(source, 'src/webview/pptxMedia.ts') }));
+    build.onLoad({ filter: /pptx-BxJ_RBSY\.js$/ }, async args => {
+      const contents = patchPptxMedia(await fs.readFile(args.path, 'utf8'));
+      patchedPptx = true;
+      return { contents, loader: 'js', resolveDir: path.dirname(args.path) };
+    });
+    build.onEnd(() => { if (!patchedPptx) throw new Error('Pinned PPTX media adapter was not applied'); });
     build.onResolve({ filter: /^@silurus\/ooxml-(docx|xlsx|pptx)$/ }, args => ({ path: path.join(published, args.path.split('-').pop() + '.mjs') }));
     build.onResolve({ filter: /^@silurus\/ooxml-core$/ }, () => ({ path: path.join(here, 'core-shim.ts') }));
     build.onResolve({ filter: /^@silurus\/ooxml-core\/mathjax-stix2$/ }, () => ({ path: path.join(published, 'mathjax-stix2.js') }));
@@ -45,4 +53,4 @@ for (const name of await fs.readdir(published)) {
   if (name.endsWith('.wasm')) await fs.copyFile(path.join(published, name), path.join(out, 'dist', name));
 }
 await fs.cp(path.join(published, 'assets'), path.join(out, 'dist/assets'), { recursive: true });
-console.log('Built EditorLM Office Viewer 0.86.5 from maintained source + pinned 0.86.1 renderer.');
+console.log('Built EditorLM Office Viewer 0.86.6 from maintained source + pinned 0.86.1 renderer.');

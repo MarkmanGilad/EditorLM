@@ -353,6 +353,7 @@ class Source:
                               anchorBasis='Original worksheet anchor; not verified full object bounds or a printed page.')
         if self.pptx:
             result.update(unitKind='slide', officeRendererVersion=getattr(self, 'office_version', None), renderer='impress', visualFidelity='limited')
+            result['mediaCoverage'] = getattr(self, 'media_coverage', {'scope': 'static-slides-only'})
         if (self.docx or self.xlsx) and not self.asset:
             result.update(unitKind='calc-page' if self.xlsx else 'writer-page', renderer='calc' if self.xlsx else 'writer', officeRendererVersion=self.office_version,
                           visualFidelity='limited', derivative=self.derivative,
@@ -381,7 +382,7 @@ def prepare_presentation(source, cache):
     def office_fail(code):
         fail(code, 'Presentation rendering is unavailable or unsafe, or slide mapping failed. Keep this source partial; inspect the diagnostic code.')
     renderer = PresentationRenderer(cache.parent, office_fail)
-    identity = dict(kind='impress-pdf', version=2, sourceSha256=source.sha, renderer=renderer.version, options=renderer.OPTIONS, themePolicy=renderer.theme_policy)
+    identity = dict(kind='impress-pdf', version=3, sourceSha256=source.sha, renderer=renderer.version, options=renderer.OPTIONS, themePolicy=renderer.theme_policy)
     key = hashlib.sha256(json_bytes(identity)).hexdigest()
     name = f'{source.sha[:12]}/{key}'
     entry = cache/name
@@ -393,7 +394,7 @@ def prepare_presentation(source, cache):
     else:
         with tempfile.TemporaryDirectory(prefix='.office-', dir=cache) as temporary:
             output = renderer.render(source.original, Path(temporary))
-            state = dict(identity=identity, sha256=digest(output))
+            state = dict(identity=identity, sha256=digest(output), mediaCoverage=renderer.media_coverage)
             source.verify()
             state_bytes = json_bytes(state)
             # The temporary output already occupies its bytes; reserve the small manifest.
@@ -403,6 +404,7 @@ def prepare_presentation(source, cache):
             manifest.write_bytes(state_bytes)
     source.path, source.pdf = pdf, True
     source.office_version = renderer.version
+    source.media_coverage = state['mediaCoverage']
     source.cache_entries = [name]
     source.track(pdf)
 

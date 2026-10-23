@@ -24,6 +24,7 @@ import { DocxDocument, DocxScrollViewer } from '@silurus/ooxml-docx';
 import { createDocumentLinkHandler } from './documentLinks';
 import { preserveExternalAnchors } from './docxAnchors';
 import { loadParserAsset } from './parserAsset';
+import { preparePptxMedia } from './pptxMedia';
 import { PptxScrollViewer } from '@silurus/ooxml-pptx';
 import { svgExtents, type ZoomableViewer } from '@silurus/ooxml-core';
 import { loadAtContainerFit } from './naturalScale';
@@ -289,6 +290,7 @@ async function initDocx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
 // ── PPTX (virtualized continuous scroll) ─────────────────────────────────────
 
 async function initPptx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<void> {
+  await preparePptxMedia(buffer);
   const viewer = new PptxScrollViewer(viewerContainer, {
     wasmUrl: await loadParserAsset('pptx'),
     math,

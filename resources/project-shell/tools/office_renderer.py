@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import hashlib
 import platform
 import posixpath
+from copy import deepcopy
 from urllib.parse import unquote
 
 
@@ -99,17 +100,63 @@ def run_office(exe, args, timeout, fail, prefix="office"):
     return result
 
 
-def check_package(archive, fail, depth=0, passive_word_links=False, passive_word_template=False):
+PRESENTATION_MEDIA_TYPES = {
+    ns + '/' + kind for ns in (
+        'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+        'http://purl.oclc.org/ooxml/officeDocument/relationships') for kind in ('audio', 'video')
+} | {'http://schemas.microsoft.com/office/2007/relationships/media'}
+
+
+def presentation_media_relation(part, relation):
+    return (part.startswith('ppt/') and part.endswith('.xml.rels')
+            and relation.get('Type') in PRESENTATION_MEDIA_TYPES)
+
+
+def presentation_hyperlink_relation(part, relation):
+    return (part.startswith('ppt/') and part.endswith('.xml.rels')
+            and relation.get('Type') in {
+                'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink',
+                'http://purl.oclc.org/ooxml/officeDocument/relationships/hyperlink'})
+
+
+def presentation_object_relation(part, relation):
+    return (part.startswith('ppt/slides/') and part.endswith('.xml.rels')
+            and relation.get('Type') in {
+                'http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject',
+                'http://purl.oclc.org/ooxml/officeDocument/relationships/oleObject'})
+
+
+def relationship_part_target(relpart, target):
+    folder = posixpath.dirname(posixpath.dirname(relpart))
+    return posixpath.normpath(posixpath.join(folder, unquote(target))) if not target.startswith('/') else unquote(target)[1:]
+
+
+def check_package(archive, fail, depth=0, passive_word_links=False, passive_word_template=False,
+                  passive_presentation_media=False):
     """Only passive OOXML parts; chart workbooks are checked recursively."""
     if depth > 1:
         fail('office_active_content')
     if len(archive.namelist()) != len(set(archive.namelist())) or sum(i.file_size for i in archive.infolist()) > 512000000:
         fail('office_resource_limit')
+    passive_objects = set()
+    if passive_presentation_media:
+        for name in archive.namelist():
+            if not name.startswith('ppt/slides/') or not name.endswith('.xml.rels'): continue
+            data = archive.read(name)
+            if b'<!DOCTYPE' in data.replace(b'\0', b'').upper() or b'<!ENTITY' in data.replace(b'\0', b'').upper():
+                fail('office_active_content')
+            for relation in ET.fromstring(data):
+                if presentation_object_relation(name, relation) and relation.get('TargetMode', '').lower() != 'external':
+                    target = relationship_part_target(name, relation.get('Target', ''))
+                    if target.startswith('ppt/embeddings/') and target.endswith('.bin'):
+                        passive_objects.add(target)
     for entry in archive.infolist():
         lower = entry.filename.lower()
         if any(part in lower for part in ('vbaproject', '/activex/')):
             fail('office_active_content')
         if '/embeddings/' in lower:
+            if entry.filename in passive_objects:
+                continue  # Removed in full; only the checked cached picture reaches Office.
             if not lower.endswith('.xlsx'):
                 fail('office_active_content')
             with zipfile.ZipFile(io.BytesIO(archive.read(entry))) as workbook:
@@ -126,6 +173,9 @@ def check_package(archive, fail, depth=0, passive_word_links=False, passive_word
                 fail('office_active_content')
             for rel in ET.fromstring(data):
                 if rel.get('TargetMode', '').lower() == 'external' or re.match(r'^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|\\)', rel.get('Target', '')):
+                    if passive_presentation_media and (presentation_media_relation(entry.filename, rel)
+                                                       or presentation_hyperlink_relation(entry.filename, rel)):
+                        continue  # Removed from a private rendering input before Office starts.
                     if (passive_word_links and lower.startswith('word/') and lower.endswith('.xml.rels')
                         and rel.get('Type') == 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink'):
                         continue
@@ -135,10 +185,10 @@ def check_package(archive, fail, depth=0, passive_word_links=False, passive_word
                     fail('office_external_reference')
 
 
-def presentation_info(source, fail):
+def presentation_info(source, fail, *, passive_media=False):
     """Reject active/link-bearing packages before launching Office, without fetching."""
     with zipfile.ZipFile(source) as archive:
-        check_package(archive, fail)
+        check_package(archive, fail, passive_presentation_media=passive_media)
         data = archive.read('ppt/presentation.xml')
         declaration = data.replace(b'\0', b'').upper()
         if b'<!DOCTYPE' in declaration or b'<!ENTITY' in declaration:
@@ -153,6 +203,122 @@ def presentation_info(source, fail):
         if width <= 0 or height <= 0:
             fail('office_invalid_presentation')
         return count, width, height
+
+
+def prepare_presentation_copy(source, target, fail):
+    """Create a passive disposable render input, preserving posters and text.
+
+    Media/links are disabled; OLE binaries are removed and replaced only when
+    an unambiguous local cached preview and frame geometry are available.
+    The sanitized archive is checked again with no exemptions before use.
+    """
+    # python-pptx already requires lxml. Preserve namespace declarations used
+    # by OOXML mc:Requires/Ignorable values, which ElementTree drops on write.
+    from lxml import etree as ET
+    with zipfile.ZipFile(source) as archive:
+        check_package(archive, fail, passive_presentation_media=True)
+        parts = {entry.filename: archive.read(entry) for entry in archive.infolist()}
+        excluded = []
+        disabled_links = []
+        excluded_objects = []
+        remove_parts = set()
+        for name, data in list(parts.items()):
+            if not name.startswith('ppt/') or not name.endswith('.xml.rels'): continue
+            rels = ET.fromstring(data)
+            removed = set()
+            media_ids = set()
+            folder, filename = posixpath.split(name)
+            part = posixpath.join(posixpath.dirname(folder), filename[:-5])
+            for relation in list(rels):
+                is_media = presentation_media_relation(name, relation)
+                is_link = presentation_hyperlink_relation(name, relation)
+                is_object = presentation_object_relation(name, relation)
+                if not is_media and not is_link and not is_object: continue
+                media_target = relation.get('Target', '')
+                external = relation.get('TargetMode', '').lower() == 'external' or bool(
+                    re.match(r'^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|\\)', media_target))
+                resolved = relationship_part_target(name, media_target)
+                if is_link and not external: continue
+                if is_object:
+                    if external or not resolved.startswith('ppt/embeddings/') or not resolved.endswith('.bin'):
+                        fail('office_active_content')
+                    remove_parts.add(resolved)
+                    excluded_objects.append(dict(sourcePart=part, relationshipId=relation.get('Id'),
+                        coverage='cached-preview-only', target=media_target))
+                elif is_media:
+                    media_ids.add(relation.get('Id'))
+                    excluded.append(dict(sourcePart=part, relationshipId=relation.get('Id'), target=media_target,
+                        referenceKind='external' if external else 'internal',
+                        assetPresent=False if external else resolved in parts, coverage='not-reviewed'))
+                else:
+                    disabled_links.append(dict(sourcePart=part, relationshipId=relation.get('Id'), target=media_target))
+                removed.add(relation.get('Id'))
+                rels.remove(relation)
+            if not removed: continue
+            if part not in parts: fail('office_invalid_presentation')
+            tree = ET.fromstring(parts[part])
+            drawing = ('http://schemas.openxmlformats.org/drawingml/2006/main', 'http://purl.oclc.org/ooxml/drawingml/main')
+            presentation = ('http://schemas.openxmlformats.org/presentationml/2006/main', 'http://purl.oclc.org/ooxml/presentationml/main')
+            remove_tags = {'{' + ns + '}' + tag for ns in drawing for tag in ('videoFile', 'audioFile', 'quickTimeFile', 'wavAudioFile', 'snd')}
+            remove_tags |= {'{http://schemas.microsoft.com/office/powerpoint/2010/main}media'}
+            if media_ids: remove_tags |= {'{' + ns + '}timing' for ns in presentation}
+            rel_ns = ('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'http://purl.oclc.org/ooxml/officeDocument/relationships')
+            def clean(parent):
+                for child in list(parent):
+                    if child.tag in {'{' + ns + '}graphicFrame' for ns in presentation} and any(
+                            node.tag in {'{' + ns + '}oleObj' for ns in presentation} for node in child.iter()):
+                        pictures = [pic for obj in child.iter() if obj.tag in {'{' + ns + '}oleObj' for ns in presentation}
+                                    for pic in obj if pic.tag in {'{' + ns + '}pic' for ns in presentation}]
+                        if len(pictures) != 1: fail('office_object_preview_missing')
+                        picture = deepcopy(pictures[0])
+                        blips = [node for node in picture.iter() if node.tag in {'{' + ns + '}blip' for ns in drawing}]
+                        picture_ids = [node.get('{' + ns + '}embed') for node in blips for ns in rel_ns if node.get('{' + ns + '}embed')]
+                        if not picture_ids: fail('office_object_preview_missing')
+                        for identity in picture_ids:
+                            image = next((r for r in rels if r.get('Id') == identity), None)
+                            if image is None or not image.get('Type', '').endswith('/image') or image.get('TargetMode', '').lower() == 'external' or relationship_part_target(name, image.get('Target', '')) not in parts:
+                                fail('office_object_preview_missing')
+                        # Preserve the frame's position/size in its passive replacement.
+                        transform = next((node for node in child if node.tag in {'{' + ns + '}xfrm' for ns in presentation}), None)
+                        properties = next((node for node in picture if node.tag in {'{' + ns + '}spPr' for ns in presentation}), None)
+                        if transform is None or properties is None: fail('office_object_preview_missing')
+                        for node in list(properties):
+                            if node.tag in {'{' + ns + '}xfrm' for ns in drawing}: properties.remove(node)
+                        transform = deepcopy(transform)
+                        namespace_index = presentation.index(child.tag.split('}')[0][1:])
+                        transform.tag = '{' + drawing[namespace_index] + '}xfrm'
+                        properties.insert(0, transform)
+                        position = list(parent).index(child)
+                        parent.remove(child); parent.insert(position, picture)
+                        clean(picture)
+                        continue
+                    is_hyperlink = child.tag in {'{' + ns + '}' + tag for ns in drawing for tag in ('hlinkClick', 'hlinkMouseOver')}
+                    disabled_hyperlink = is_hyperlink and (child.get('action', '').lower().startswith('ppaction://media')
+                        or any(child.get('{' + ns + '}id') in removed for ns in rel_ns))
+                    if child.tag in remove_tags or disabled_hyperlink:
+                        parent.remove(child)
+                    else:
+                        clean(child)
+            clean(tree)
+            if any(value in removed and any(key.startswith('{' + ns + '}') for ns in rel_ns)
+                   for node in tree.iter() for key, value in node.attrib.items()):
+                fail('office_unsupported_media_reference')
+            parts[part] = ET.tostring(tree, encoding='utf-8', xml_declaration=True)
+            parts[name] = ET.tostring(rels, encoding='utf-8', xml_declaration=True)
+        for name in remove_parts: parts.pop(name, None)
+        if remove_parts:
+            content_types = ET.fromstring(parts['[Content_Types].xml'])
+            for node in list(content_types):
+                if node.get('PartName', '').lstrip('/') in remove_parts: content_types.remove(node)
+            parts['[Content_Types].xml'] = ET.tostring(content_types, encoding='utf-8', xml_declaration=True)
+        with zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_DEFLATED) as derivative:
+            for name, data in parts.items(): derivative.writestr(name, data)
+    with zipfile.ZipFile(target) as derivative:
+        check_package(derivative, fail)
+    return dict(scope='static-slides-only', excludedMedia=excluded, disabledHyperlinks=disabled_links,
+                embeddedObjects=excluded_objects,
+                note='Video/audio playback and dynamic content are not covered; posters are static images only.',
+                renderInputSha256=hashlib.sha256(Path(target).read_bytes()).hexdigest())
 
 
 class PresentationRenderer:
@@ -175,10 +341,13 @@ class PresentationRenderer:
 
     def render(self, source, directory):
         from pypdf import PdfReader
-        count, width, height = presentation_info(source, self.fail)
+        count, width, height = presentation_info(source, self.fail, passive_media=True)
         with tempfile.TemporaryDirectory(prefix='lo-', dir=self.directory, ignore_cleanup_errors=True) as profile:
             temporary_source = Path(profile) / source.name
-            prepare_theme_copy(source, temporary_source, self.theme_policy)
+            static_source = Path(profile) / 'static-input.pptx'
+            self.media_coverage = prepare_presentation_copy(source, static_source, self.fail)
+            prepare_theme_copy(static_source, temporary_source, self.theme_policy)
+            self.media_coverage['renderInputSha256'] = hashlib.sha256(temporary_source.read_bytes()).hexdigest()
             run_office(self.exe, ['-env:UserInstallation=' + Path(profile).as_uri(), '--headless', '--norestore', '--nodefault',
                        '--convert-to', 'pdf:impress_pdf_Export:' + json.dumps(self.OPTIONS, separators=(',', ':')),
                        '--outdir', str(directory), str(temporary_source)], min(600, max(80, count * 5)), self.fail)

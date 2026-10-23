@@ -7,7 +7,7 @@ from zipfile import ZipFile
 with ZipFile(sys.argv[1]) as archive:
     names = archive.namelist()
     manifest = json.loads(archive.read('extension/package.json'))
-    assert (manifest['publisher'], manifest['name'], manifest['version']) == ('editorlm', 'office-open-xml-viewer', '0.86.5')
+    assert (manifest['publisher'], manifest['name'], manifest['version']) == ('editorlm', 'office-open-xml-viewer', '0.86.6')
     for name in ('LICENSE.txt', 'JSZIP_LICENSE.md', 'THIRD_PARTY_NOTICES.md', 'dist/extension.js', 'dist/webview.js'):
         assert len(archive.read('extension/' + name)) > 0, name
     for file_type in ('docx', 'xlsx', 'pptx'):
