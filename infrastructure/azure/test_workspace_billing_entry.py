@@ -177,6 +177,32 @@ class EntryTests(unittest.TestCase):
         stored = (self.store.root / (USER + '.json')).read_text()
         self.assertNotIn(OWNER, stored); self.assertNotIn(AGENT, stored)
 
+    def test_completed_denial_is_reported_once_before_an_explicit_retry(self):
+        self.s.vm['properties']['instanceView']['statuses'] = [{'code': 'PowerState/deallocated'}]
+        self.s.now += 100
+        self.assertEqual(self.s.provisioner.power.tick(USER)['action'], 'closed')
+        record = self.store.read(USER)
+        record.update(lifecycle='sleeping', bootstrapped=False, computeReserved=False)
+        self.store._write_record(record)
+        self.assertEqual(self.prepare()['status'], 'pending')
+        self.s.accounts.deny = True
+        outcome = self.entry.run(USER, EMAIL, OWNER)
+        self.assertEqual(outcome, {'action': 'denied'})
+        self.assertFalse(self.a.starts)
+        self.assertFalse(self.store.read(USER)['computeReserved'])
+        self.future.set_result(outcome)
+        with self.assertRaises(Fault) as raised:
+            self.prepare()
+        self.assertEqual(raised.exception.code, 'workspace_start_denied')
+        self.assertEqual(raised.exception.status, 402)
+        self.assertEqual(self.store.executor.submit.call_count, 1)
+        self.assertNotIn(USER, self.store.jobs)
+        self.s.accounts.deny = False
+        self.store.executor.submit.return_value = Future()
+        self.assertEqual(self.prepare()['status'], 'pending')
+        self.assertEqual(self.store.executor.submit.call_count, 2)
+        self.assertEqual(self.entry.run(USER, EMAIL, OWNER)['action'], 'ready')
+
     def test_cleanup_is_checked_before_software_update_or_editor_activation(self):
         self.prepare();self.store.billing_cleanup=Mock()
         self.store.billing_cleanup.begin.return_value={'action':'wait'}

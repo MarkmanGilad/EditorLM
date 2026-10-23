@@ -238,6 +238,14 @@ class BillingEntry:
             ready = ready and admission_current(current, self.p.power.meter.clock())
             if not ready:
                 job = self.c.jobs.get(user)
+                if job is not None and job.done() and not job.cancelled():
+                    outcome = job.result()
+                    if isinstance(outcome, dict) and outcome.get('action') == 'denied':
+                        # Deliver the completed worker's refusal before scheduling
+                        # another reservation. A later explicit retry starts fresh.
+                        self.c.jobs.pop(user)
+                        from workspace_control import Fault
+                        raise Fault('workspace_start_denied', 402)
                 if (not job or job.done()) and self.reserve(user, email):
                     self.c.jobs[user] = self.c.executor.submit(self.run, user, email, token)
                 current = self._record(user, email)

@@ -185,12 +185,12 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         except (BrowserFault, AuthFault, AccountFault):
             return JSONResponse({"error": "cloud_account_connection_unavailable"}, 403)
 
-    def unavailable(error, request=None):
+    def unavailable(error, request=None, locale="en"):
         # Only known fixed codes may enter logs; never exception messages,
         # provider payloads, cookies, access tokens or account identifiers.
         safe_codes = {"account_service_unavailable", "account_rate_limited", "account_response_invalid",
                       "account_configuration_invalid", "authentication_unavailable", "authentication_rate_limited",
-                      "authentication_response_invalid", "request_not_allowed", "browser_sign_in_required"}
+                      "authentication_response_invalid", "request_not_allowed", "browser_sign_in_required", "workspace_start_denied"}
         code = getattr(error, "code", None)
         origins = {"cloud_access.py", "cloud_workspace_client.py", "cloud_account_bridge.py",
                    "cloud_onboarding.py", "account_gateway.py", "auth_provider.py", "browser_sessions.py"}
@@ -222,6 +222,14 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
                     form='<p><a class="button" href="' + html.escape(manual_target, quote=True) + '">Retry now</a></p><p><a href="/sign-in">Use another account</a></p>')
                 response.headers["Refresh"] = "5; url=" + target + "?" + urlencode(retry_query)
                 return response
+        if isinstance(error, AccountFault) and error.code == "workspace_start_denied":
+            he = locale == "he"
+            return page("לא ניתן להפעיל את העורך" if he else "Cannot start your editor",
+                "הפעלת העורך נדחתה. יש לוודא שקיימת יתרת קרדיטים פנויה מספקת לשריון זמן מכונה ותוכנית ענן פעילה, ואז לנסות שוב." if he else
+                "Starting the editor was refused. Check that you have enough available credits to reserve machine time and an active cloud plan, then try again.",
+                form='<p><a class="button" href="/account">' + ("בדיקת החשבון והיתרה" if he else "Check account and balance")
+                + '</a></p><p><a href="/cloud/workspaces">' + ("ניסיון נוסף" if he else "Try again") + '</a></p>',
+                locale=locale, status=402)
         if isinstance(error, (BrowserFault, AccountFault)) and error.code == "request_not_allowed":
             return page("Cloud access unavailable", "Cloud access is not enabled for this account.",
                         form='<a class="button" href="/sign-in">Use another account</a>', status=403)
@@ -277,6 +285,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
     @app.get("/cloud/workspaces")
     @app.get("/cloud/open")
     def open_editor(request: Request):
+        context = None
         try:
             context = context_for(request)
             owners = request.query_params.getlist('owner')
@@ -332,7 +341,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             response.headers["Refresh"] = "15"
             return response
         except (BrowserFault, AuthFault, AccountFault) as error:
-            return unavailable(error, request)
+            return unavailable(error, request, locale=getattr(context, "locale", "en"))
 
     @app.get("/cloud/new")
     def legacy_new_workspace(request: Request):

@@ -70,6 +70,7 @@ class WorkspaceClientTests(unittest.TestCase):
 
     def test_access_denial_and_invalid_response_are_not_treated_as_temporary(self):
         for status, code in [(401, 'request_not_allowed'), (403, 'request_not_allowed'),
+                             (402, 'workspace_start_denied'),
                              (302, 'account_response_invalid'), (503, 'account_service_unavailable')]:
             with self.subTest(status=status), self.assertRaises(AccountFault) as error:
                 prepare_workspace('private-token', USER,
@@ -159,6 +160,20 @@ class AutomaticWorkspaceTests(unittest.TestCase):
         with patch('cloud_access.prepare_workspace') as prepare:
             response=self.client.get('/cloud/workspaces?connection_retry=1&owner=another-account')
         self.assertEqual(response.status_code,403);prepare.assert_not_called()
+
+    def test_start_denial_stops_polling_and_offers_account_and_manual_retry(self):
+        for locale, title in [('en', 'Cannot start your editor'), ('he', 'לא ניתן להפעיל את העורך')]:
+            with self.subTest(locale=locale):
+                self.sessions.read.return_value.locale = locale
+                with patch('cloud_access.prepare_workspace', side_effect=AccountFault('workspace_start_denied')) as prepare:
+                    response = self.client.get('/cloud/workspaces?connection_retry=1')
+                self.assertEqual(response.status_code, 402)
+                self.assertIn(title, response.text)
+                self.assertNotIn('Refresh', response.headers)
+                self.assertNotIn('cloud-spinner', response.text)
+                self.assertIn('href="/account"', response.text)
+                self.assertIn('href="/cloud/workspaces"', response.text)
+                prepare.assert_called_once()
 
     def test_capacity_wait_keeps_polling_without_an_editor_redirect(self):
         pending = {key: value for key, value in ready().items() if key != 'url'}

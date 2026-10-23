@@ -57,6 +57,8 @@ def prepare_workspace(access_token, user_id, *, transport=None, deployment=None)
                     data.extend(chunk)
                     if len(data) > 8192:
                         raise AccountFault('account_response_invalid')
+                if response.status_code == 402:
+                    raise AccountFault('workspace_start_denied')
                 if response.status_code in (401, 403):
                     raise AccountFault('request_not_allowed')
                 if response.status_code in (408, 429) or response.status_code >= 500:
