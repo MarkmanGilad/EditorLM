@@ -112,7 +112,7 @@ def agent_evidence(value, deployment, request):
     for process in value['processes']:
         require(isinstance(process,dict) and set(process)=={'provider','version','pid','start'}
             and type(process['provider']) is str and type(process['version']) is str
-            and (process['provider'],process['version']) in {('claude','2.1.292'),('codex','26.1002.51308')}
+            and (process['provider'],process['version']) in {('claude','2.1.294'),('codex','26.1002.51308')}
             and (not hold or process['provider'] in value['fenceProviders'])
             and type(process['pid']) is int and 1<process['pid']<=2147483647
             and isinstance(process['start'],str) and re.fullmatch(r'[0-9]{1,32}',process['start'])

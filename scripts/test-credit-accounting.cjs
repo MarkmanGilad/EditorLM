@@ -312,6 +312,7 @@ async function testCreditAccounting({ sql, database, check }) {
     await require('./test-machine-credit.cjs').testMachineCredit({query,manage,worker,role,check,plan});
     await require('./test-ocr-credit.cjs').testOcrCredit({query,manage,worker,role,check,plan});
     await require('./test-ocr-policy.cjs').testOcrPolicy({query,manage,worker,role,check,plan});
+    await require('./test-ocr-consent.cjs').testOcrConsent({query,manage,role,check,plan});
     await require('./test-payment-events.cjs').testPaymentEvents({query,role,check});
     await require('./test-paid-funding.cjs').testPaidFunding({query,manage,worker,role,check,plan});
     await require('./test-credit-periods.cjs').testCreditPeriods({query,role,check});

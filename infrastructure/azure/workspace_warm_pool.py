@@ -1,0 +1,174 @@
+"""Bounded anonymous-slot reconciliation, separate from user admission.
+
+The controller owns one process lease and this coordinator has one worker.
+Network and guest checks never hold the shared account/catalog lock. Submitted
+creates/deletes are observed after lost replies, never blindly resubmitted.
+No method here attaches a personal disk or changes a user workspace.
+"""
+from copy import deepcopy
+import hashlib
+import json
+import secrets
+import threading
+import time
+from uuid import uuid4
+
+from workspace_target import target
+from workspace_warm_pool_contract import creation_request, observe_standby, require, slot_intent
+
+
+class WarmPool:
+    def __init__(self, catalog, azure, guest_ready, *, clock=lambda: time.time_ns() // 1000, new_id=lambda: str(uuid4())):
+        self.catalog, self.azure, self.guest_ready = catalog, azure, guest_ready
+        self.clock, self.new_id = clock, new_id
+        self.configuration = catalog.configuration
+        self.scope = target(self.configuration).scope
+        require(getattr(azure, 'scope', None) == self.scope)
+        self.worker = threading.Lock()
+
+    def _paths(self, intent):
+        root = self.scope + '/providers/'
+        name = intent['vmName']
+        return [root + 'Microsoft.Compute/virtualMachines/' + name + '?api-version=2024-03-01&$expand=instanceView',
+                root + 'Microsoft.Compute/disks/' + name + '-os?api-version=2024-03-02',
+                root + 'Microsoft.Network/networkInterfaces/' + name + '-nic?api-version=2024-05-01',
+                root + 'Microsoft.Resources/deployments/editorlm-warm-' + intent['slotId'].replace('-', '') + '?api-version=2022-09-01']
+
+    def _get(self, path):
+        code, _, value = self.azure.call('GET', path)
+        require(type(code) is int and code in (200, 404))
+        return code, value
+
+    def _change(self, slot, **changes):
+        with self.catalog.lock:
+            previous = self.catalog.read()
+            value = deepcopy(previous)
+            found = next(s for s in value['slots'] if s['intent']['slotId'] == slot['intent']['slotId'])
+            if found != slot:
+                return False
+            found.update(changes)
+            value['revision'] += 1
+            self.catalog.save(previous, value)
+            return True
+
+    def _plan(self, previous, now):
+        selected = self.catalog.selected
+        if not selected['enabled'] or now >= selected['expiresAtUs'] or len(previous['slots']) >= 256:
+            return {'action': 'disabled'}
+        # Quarantine occupies capacity. Never create another resource to hide
+        # uncertainty about a prior deployment or deletion.
+        if any(s['claim'] is None and s['phase'] != 'retired' for s in previous['slots']):
+            return {'action': 'wait'}
+        intent = slot_intent(self.configuration, self.new_id(), now)
+        with self.catalog.lock:
+            if self.catalog.read() != previous:
+                return {'action': 'wait'}
+            value = deepcopy(previous)
+            value['slots'].append(dict(intent=intent, phase='planned', observation=None, claim=None))
+            value['revision'] += 1
+            self.catalog.save(previous, value)
+        return {'action': 'planned', 'slotId': intent['slotId']}
+
+    def advance(self):
+        if not self.worker.acquire(blocking=False):
+            return {'action': 'wait'}
+        try:
+            previous = self.catalog.read()
+            slot = next((s for s in previous['slots'] if s['claim'] is None and s['phase'] != 'retired'), None)
+            if slot is None:
+                return self._plan(previous, self.clock())
+            return self._advance(slot)
+        except (OSError, TimeoutError):
+            return {'action': 'wait'}
+        finally:
+            self.worker.release()
+
+    def _advance(self, slot):
+        intent, phase = slot['intent'], slot['phase']
+        now = self.clock()
+        expired = now >= intent['expiresAtUs'] or not self.catalog.selected['enabled']
+        paths = self._paths(intent)
+        if phase == 'quarantined':
+            return {'action': 'quarantined', 'slotId': intent['slotId']}
+        if phase == 'planned':
+            if expired:
+                self._change(slot, phase='retired')
+                return {'action': 'retired'}  # No request was ever submitted.
+            if any(self._get(p)[0] != 404 for p in paths):
+                self._change(slot, phase='quarantined')
+                return {'action': 'quarantined'}
+            request = creation_request(self.configuration, intent, now_us=self.clock())
+            if not self._change(slot, phase='creating'):
+                return {'action': 'wait'}
+            # This durable boundary also covers a crash before the network call.
+            # A subsequent 404 is uncertainty, not authority to repeat PUT.
+            self.azure.call(request['method'], request['path'], body=request['body'])
+            return {'action': 'submitted'}
+        if phase == 'retiring':
+            # ARM deployment records are retained as evidence, not deleted.
+            if all(self._get(p)[0] == 404 for p in paths[:3]):
+                self._change(slot, phase='retired')
+                return {'action': 'retired'}
+            return {'action': 'wait'}
+        require(phase in ('creating', 'ready'))
+        code, vm = self._get(paths[0])
+        if code == 404:
+            if expired:
+                self._change(slot, phase='quarantined')
+                return {'action': 'quarantined'}
+            return {'action': 'wait'}
+        # Nonterminal deployments must never supply ready or deletion evidence.
+        if vm.get('properties', {}).get('provisioningState') != 'Succeeded':
+            if expired:
+                self._change(slot, phase='quarantined')
+                return {'action': 'quarantined'}
+            return {'action': 'wait'}
+        try:
+            # Expiry bars assignment, not verification of the exact anonymous
+            # object for retirement. This synthetic time is never saved as a
+            # fresh readiness observation and never passed to claim().
+            proof = observe_standby(self.configuration, intent, vm, now_us=min(now, intent['expiresAtUs'] - 1))
+            old = slot['observation']
+            require(old is None or old['azureVmId'] == proof['azureVmId'])
+            if expired:
+                return self._retire(slot, vm)
+            challenge = secrets.token_hex(32)
+            receipt = self.guest_ready(intent, proof['azureVmId'], challenge)
+            if receipt is None:
+                if phase == 'ready':
+                    self._change(slot, phase='quarantined')
+                    return {'action': 'quarantined'}
+                return {'action': 'wait'}
+            require(receipt == dict(schemaVersion=1, slotId=intent['slotId'], azureVmId=proof['azureVmId'],
+                                    challenge=challenge, state='fenced-ready'))
+            # Guest verification may take time. Recheck physical identity and
+            # expiry afterwards, without extending the original slot lifetime.
+            code, fresh = self._get(paths[0])
+            require(code == 200)
+            if self.clock() >= intent['expiresAtUs']:
+                return {'action': 'wait'}
+            final = observe_standby(self.configuration, intent, fresh, now_us=self.clock())
+            require(final['azureVmId'] == proof['azureVmId'] and final['etag'] == proof['etag'])
+            final['guestReceiptSha256'] = hashlib.sha256(json.dumps(receipt, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+            if not self._change(slot, phase='ready', observation=final):
+                return {'action': 'wait'}
+            return {'action': 'ready', 'slotId': intent['slotId']}
+        except (ValueError, KeyError, TypeError):
+            self._change(slot, phase='quarantined')
+            return {'action': 'quarantined'}
+
+    def _retire(self, slot, vm):
+        # No personal disk, owner tags or assignment may enter this path.
+        # Azure deletes the anonymous OS disk and NIC with this VM. There are
+        # no individual disk/NIC deletes and no force-delete option.
+        require(slot['claim'] is None)
+        interfaces = vm['properties']['networkProfile']['networkInterfaces']
+        require(interfaces[0].get('properties', {}).get('deleteOption') == 'Delete')
+        if not self._change(slot, phase='retiring'):
+            return {'action': 'wait'}
+        code, fresh = self._get(self._paths(slot['intent'])[0])
+        if code != 200 or fresh != vm:
+            self._change(dict(slot, phase='retiring'), phase='quarantined')
+            return {'action': 'quarantined'}
+        self.azure.call('DELETE', vm['id'] + '?api-version=2024-03-01')
+        return {'action': 'retiring'}

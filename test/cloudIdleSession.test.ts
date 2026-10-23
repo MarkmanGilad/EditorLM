@@ -168,7 +168,7 @@ test("funding drain retains save failure and user-activity cancellation safeguar
 });
 
 test("root agent attribution contains only native identity and a current matching hold", async () => {
-  const f = fixture(), process: IdleAgentProcess = { provider: "claude", version: "2.1.292", pid: 123, start: "456" };
+  const f = fixture(), process: IdleAgentProcess = { provider: "claude", version: "2.1.294", pid: 123, start: "456" };
   f.env.agents = async id => { assert.ok(id === undefined || id === holdId); return { state: "idle", processes: [process], fenceProviders: id ? ["claude"] : [] }; };
   assert.deepEqual((await f.call("agents")).processes, [process]);
   assert.equal((await f.call("agents", { holdId })).state, "unknown");
@@ -184,7 +184,7 @@ test("root agent attribution contains only native identity and a current matchin
 });
 
 test("malformed or missing native identity cannot cross the root metadata boundary", async () => {
-  const f = fixture(), process: IdleAgentProcess = { provider: "claude", version: "2.1.292", pid: 123, start: "456" };
+  const f = fixture(), process: IdleAgentProcess = { provider: "claude", version: "2.1.294", pid: 123, start: "456" };
   for (const processes of [[{ ...process, path: "/tmp/untrusted" }], [process, process],
     [{ ...process, start: "" }], [{ ...process, pid: 1 }], Array.from({ length: 65 }, (_, i) => ({ ...process, pid: i + 2 }))]) {
     f.env.agents = async () => ({ state: "idle", processes, fenceProviders: [] });

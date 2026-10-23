@@ -14,7 +14,7 @@ from workspace_billing_editor import EditorClient, EditorEvidenceError, agent_ev
 POLICY={'revision':1,'warningMs':1800000,'disconnectMs':2700000}
 DEPLOYMENT='credits-new-azure:synthetic'
 HOLD='b'*64
-PROCESS={'provider':'claude','version':'2.1.292','pid':30,'start':'303'}
+PROCESS={'provider':'claude','version':'2.1.294','pid':30,'start':'303'}
 
 
 class ProcessTests(unittest.TestCase):
@@ -52,7 +52,7 @@ class ProcessTests(unittest.TestCase):
     def check(self): return agents.attribute_process(PROCESS,20,'202',1000,proc=self.proc)
 
     def test_exact_managed_parent_uid_incarnation_and_binary_are_attributed(self):
-        self.assertEqual(self.check(),{'pid':30,'start':'303','hostPid':20,'hostStart':'202','device':1,'inode':30,'provider':'claude','version':'2.1.292'})
+        self.assertEqual(self.check(),{'pid':30,'start':'303','hostPid':20,'hostStart':'202','device':1,'inode':30,'provider':'claude','version':'2.1.294'})
         self.assertEqual({call.args[0] for call in self.protected.call_args_list},{agents.NODE,agents.CLAUDE})
 
     def test_codex_requires_its_own_pinned_binary_and_preserves_provider_for_frozen_recheck(self):
@@ -76,7 +76,7 @@ class ProcessTests(unittest.TestCase):
                 patch.object(idle_guard,'editor_connected',return_value=False):
             read=lambda:idle_guard.workload_state(proc=self.proc,uid=1000,prepared_hosts={20:'202'},prepared_agents={30:proof})
             self.assertEqual(read(),'idle')
-            proof.update(provider='claude',version='2.1.292')
+            proof.update(provider='claude',version='2.1.294')
             self.assertEqual(read(),'unknown')
 
     def test_wrong_uid_parent_namespace_group_tracer_capability_or_state_cannot_be_idle(self):
@@ -166,7 +166,7 @@ class ReceiptTests(unittest.TestCase):
             {'holdRemainingMs':0},{'holdRemainingMs':True},{'sequence':True},{'state':'unknown'},
             {'processes':[PROCESS,PROCESS]},{'processes':[PROCESS|{'provider':'other'}]},
             {'processes':[PROCESS|{'pid':True}]},{'processes':[PROCESS|{'start':'../status'}]},
-            {'processes':[PROCESS|{'version':'2.1.294'}]},{'processes':[PROCESS|{'path':'/tmp/tool'}]}]
+            {'processes':[PROCESS|{'version':'2.1.295'}]},{'processes':[PROCESS|{'path':'/tmp/tool'}]}]
         for change in changes:
             with self.subTest(change=change),self.assertRaises(EditorEvidenceError):
                 agent_evidence(self.result(params)|change,DEPLOYMENT,params)

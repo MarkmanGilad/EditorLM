@@ -39,6 +39,25 @@ class RuntimeTests(unittest.TestCase):
         self.storage = Mock()
         self.enterContext(patch('requests.sessions.Session.request', side_effect=AssertionError('network forbidden')))
 
+    def test_warm_policy_is_explicit_and_disabled_catalog_cannot_create(self):
+        self.assertNotIn('warmPool', checked_configuration(self.config))
+        control = self.make()
+        self.assertIsNone(control.warm_pool)
+        self.assertFalse((self.root / 'warm-pool').exists())
+        control.close()
+        self.config['warmPool'] = dict(enabled=False, poolId=CONTROLLER, targetReady=1,
+            maximumUnclaimed=1, slotTtlSeconds=600, expiresAtUs=2_000_000_000,
+            resource='standard', allowedUsers=[USER])
+        control = self.make()
+        self.assertIsNotNone(control.warm_pool)
+        self.assertEqual(control.warm_pool.pool.advance(), {'action':'disabled'})
+        self.azure.call.assert_not_called()
+        control.close()
+        self.assertFalse(control.warm_pool.schedule())
+        for change in ({'maximumUnclaimed':2},{'enabled':1},{'resource':'unknown'}):
+            with self.assertRaises(ValueError):
+                checked_configuration(dict(self.config,warmPool=self.config['warmPool'] | change))
+
     def test_release_base_uses_the_actual_signed_candidate_contract(self):
         from cloud_release_contract import validate_manifest
         from test_cloud_release import SignedReleaseTests

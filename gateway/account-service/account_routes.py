@@ -19,7 +19,7 @@ from browser_sessions import BrowserFault
 from site_layout import account_shell
 
 
-def register_account_routes(app, sessions, gateway, origin, page, *, plan_changes=False, purchases=False, portal=False, storage_status=False, office_enabled=None):
+def register_account_routes(app, sessions, gateway, origin, page, *, plan_changes=False, purchases=False, portal=False, storage_status=False, office_enabled=None, ocr_consent=False):
     credits = getattr(gateway, "ledger_unit", "tokens") == "microcredits"
     def amount_key(name):
         return name + ("_credit_units" if credits else "_tokens")
@@ -79,6 +79,8 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             "deleted": text("This account is closed.", "החשבון נסגר."),
         }
         content = ''
+        if ocr_consent:
+            content += '<p><a href="/account/ocr-consent">' + text('OCR processing approval', 'אישור עיבוד OCR') + '</a></p>'
         if office_enabled and office_enabled(context.user_id):
             content += '<p><a href="/account/office">' + text('Microsoft Office connection', 'חיבור Microsoft Office') + '</a></p>'
         if credits and overview['status']=='active':

@@ -37,7 +37,7 @@ def checked_configuration(value):
     required = {'deploymentTarget', 'accountDeployment', 'publishableKey', 'skillsOrigin', 'billingControllerId',
                 'billingMachineSizes', 'templateId', 'imageVersionId', 'sshPublicKey', 'overlayHash', 'assets',
                 'idleEnabled', 'releaseBroker', 'activeLimit'}
-    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'replacementTestUsers', 'coderStartupHelper', 'softwareRetention', 'softwareCleanupEnabled'})
+    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'replacementTestUsers', 'coderStartupHelper', 'softwareRetention', 'softwareCleanupEnabled', 'warmPool'})
     result = deepcopy(value)
     if 'allowedEmails' in result:
         emails = result['allowedEmails']
@@ -62,6 +62,8 @@ def checked_configuration(value):
     if 'softwareCleanupEnabled' in result:
         require(type(result['softwareCleanupEnabled']) is bool
             and (result['softwareCleanupEnabled'] is False or result.get('softwareRetention') is not None))
+    from workspace_warm_pool_contract import policy as warm_policy
+    warm_policy(result)
     identity_target(result); bootstrap_manifest(result); machine_sizes(result)
     identifier(result['billingControllerId']); identifier(result['templateId'])
     selected = target(result)
@@ -247,6 +249,9 @@ class BillingControl(Control):
             from workspace_resource_cost_delivery import ResourceCostDelivery, ResourceCostScheduler
             self.resource_costs = ResourceCostScheduler(ResourceCostDelivery(self, self.billing_client, clock=self.billing_provisioner.power.meter.clock))
             resources.callback(self.resource_costs.close)
+            from workspace_warm_pool_runtime import compose as warm_pool_runtime
+            self.warm_pool = warm_pool_runtime(self, clock=self.billing_provisioner.power.meter.clock)
+            if self.warm_pool is not None: resources.callback(self.warm_pool.close)
             self.lifecycle_manager = BillingLifecycle(self, Fault, self.billing_provisioner.power)
             resources.callback(self.lifecycle_manager.executor.shutdown, wait=True, cancel_futures=True)
             from workspace_billing_updates import preparation_services
@@ -378,6 +383,7 @@ class BillingControl(Control):
             # Serialize against the scheduler's admission check and submit.
             with self.lock: self.lifecycle_manager.quiescing.set()
             self.resource_costs.quiesce()
+            if self.warm_pool is not None: self.warm_pool.quiesce()
             with self._runtime_lock:
                 # An admitted request can still enqueue its entry worker.
                 # Reject new requests, then wait before shutting its executor.
@@ -386,6 +392,7 @@ class BillingControl(Control):
             self.executor.shutdown(wait=True, cancel_futures=True)
             self.lifecycle_manager.executor.shutdown(wait=True, cancel_futures=True)
             self.resource_costs.close()
+            if self.warm_pool is not None: self.warm_pool.close()
             self.lifecycle_manager.shutdown.set()
             if self.lifecycle_manager.thread is not None: self.lifecycle_manager.thread.join()
             # Guest callbacks and downloads stay available until workers have

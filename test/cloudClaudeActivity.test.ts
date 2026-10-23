@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import * as path from "node:path";
 
 async function fixture() {
-  let extension: any = { isActive: true, packageJSON: { version: "2.1.292" } };
+  let extension: any = { isActive: true, packageJSON: { version: "2.1.294" } };
   let now = 0, calls = 0;
   let respond = (nonce: string, _request?: any): any => ({ schemaVersion: 1, nonce, state: "idle", processes: [{ pid: 123, start: "456" }] });
   const localRequire = createRequire(__filename), exports: any = {};
@@ -60,7 +60,7 @@ test("inactive native extension is never activated and unpinned active versions 
   for (const value of [undefined, { isActive: false }]) {
     f.setExtension(value); assert.deepEqual(await f.read(), { state: "idle", processes: [] });
   }
-  f.setExtension({ isActive: true, packageJSON: { version: "2.1.294" } });
+  f.setExtension({ isActive: true, packageJSON: { version: "2.1.295" } });
   assert.equal((await f.read()).state, "unknown"); assert.equal(f.calls, 0);
 });
 

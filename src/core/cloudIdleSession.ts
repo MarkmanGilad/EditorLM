@@ -2,7 +2,7 @@
  * session, process and native agent before disconnecting or stopping compute. */
 export type IdleWorkState = "idle" | "busy" | "unknown";
 export type IdleAgentProvider = "claude" | "codex";
-export type IdleAgentProcess = ({ provider: "claude"; version: "2.1.292" } | { provider: "codex"; version: "26.1002.51308" }) & { pid: number; start: string };
+export type IdleAgentProcess = ({ provider: "claude"; version: "2.1.294" } | { provider: "codex"; version: "26.1002.51308" }) & { pid: number; start: string };
 export interface IdlePolicy { revision: number; warningMs: number; disconnectMs: number }
 export interface IdleEnvironment {
   now(): number;
@@ -149,7 +149,7 @@ export class CloudIdleSession {
         && (!!r.holdId || agents.fenceProviders.length === 0)
         && Array.isArray(agents.processes) && agents.processes.length <= 64
         && agents.processes.every(p => p && Object.keys(p).sort().join() === "pid,provider,start,version"
-          && (p.provider === "claude" && p.version === "2.1.292" || p.provider === "codex" && p.version === "26.1002.51308")
+          && (p.provider === "claude" && p.version === "2.1.294" || p.provider === "codex" && p.version === "26.1002.51308")
           && (!r.holdId || agents.fenceProviders.includes(p.provider)) && Number.isSafeInteger(p.pid) && p.pid > 1 && p.pid <= 2147483647
           && typeof p.start === "string" && /^[0-9]{1,32}$/.test(p.start) && !seen.has(p.pid) && !!seen.add(p.pid))
         && state.background === "idle" && before.sequence === after.sequence && !this.disposed

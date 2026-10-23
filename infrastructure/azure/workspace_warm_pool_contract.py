@@ -88,6 +88,8 @@ def standby_template(configuration, intent):
     vm = next(r for r in rendered['resources'] if r['type'] == 'Microsoft.Compute/virtualMachines')
     vm['properties']['hardwareProfile']['vmSize'] = intent['vmSize']
     vm['properties']['storageProfile']['dataDisks'] = []
+    for nic in vm['properties']['networkProfile']['networkInterfaces']:
+        nic.setdefault('properties', {})['deleteOption'] = 'Delete'
     vm['dependsOn'] = [r for r in vm['dependsOn'] if 'networkInterfaces' in r]
     bootstrap = '#!/bin/bash\nset -euo pipefail\n' + admission_script()
     bootstrap += '''

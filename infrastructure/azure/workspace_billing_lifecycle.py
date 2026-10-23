@@ -178,6 +178,8 @@ class BillingLifecycle(Lifecycle):
         from workspace_billing_health import event
         costs = getattr(self.c, 'resource_costs', None)
         if costs is not None: errors += costs.errors()
+        warm = getattr(self.c, 'warm_pool', None)
+        if warm is not None: errors += warm.errors()
         try:
             with self.c.lock:
                 value = event(self.c.records(), errors)
@@ -190,6 +192,8 @@ class BillingLifecycle(Lifecycle):
     def tick(self):
         errors = 0
         snapshots=self.c.records()
+        warm=getattr(self.c,'warm_pool',None)
+        if warm is not None: warm.schedule()
         costs=getattr(self.c,'resource_costs',None)
         if costs is not None:
             try:

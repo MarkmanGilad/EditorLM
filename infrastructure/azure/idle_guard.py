@@ -49,6 +49,26 @@ def trusted(path):
     return v.st_uid == 0 and v.st_mode & 0o022 == 0
 
 
+def trusted_bootstrap(path):
+    """Match Node's exact-file then .js resolution for this one pinned script.
+
+    A present but untrusted file must never fall through to a trusted sibling.
+    No directories, packages, alternate extensions or user paths are resolved.
+    """
+    bare = '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork'
+    if path not in (bare, bare + '.js'):
+        return False
+    try:
+        return trusted(path)
+    except FileNotFoundError:
+        if path != bare:
+            return False
+        try:
+            return trusted(bare + '.js')
+        except FileNotFoundError:
+            return False
+
+
 def role(exe, args, editor_main, agent_main, pid):
     if exe == '/usr/local/bin/coder' and pid == agent_main and args[1:] == ['agent']:
         return 'base'
@@ -63,7 +83,7 @@ def role(exe, args, editor_main, agent_main, pid):
                 and len(scripts) == 1 and scripts[0] in {
                     '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork',
                     '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork.js'}
-                and trusted(scripts[0])):
+                and trusted_bootstrap(scripts[0])):
             return 'terminal-host'
         if '--type=agentHost' in args and any(value.endswith(('/out/bootstrap-fork', '/out/bootstrap-fork.js')) for value in scripts):
             return 'native'
@@ -151,7 +171,7 @@ def editor_hosts(*, proc=Path('/proc'), uid=None):
         expected = {'/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork',
                     '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork.js'}
         require(exe == NODE and trusted(exe) and len(scripts) == 1 and scripts[0] in expected
-                and trusted(scripts[0]))
+                and trusted_bootstrap(scripts[0]))
         lines = (path / 'cgroup').read_text().splitlines()
         require(len(lines) == 1 and lines[0] == '0::' + group)
         require(process_identity(proc, int(path.name)) == incarnation)

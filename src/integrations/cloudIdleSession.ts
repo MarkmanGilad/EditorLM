@@ -33,7 +33,7 @@ export function registerCloudIdleSession(context: vscode.ExtensionContext, backg
     if (hold && results[0].fenced) fenceProviders.push("claude");
     if (hold && results[1].fenced) fenceProviders.push("codex");
     const processes: IdleAgentProcess[] = [
-      ...results[0].processes.map(p => ({ ...p, provider: "claude" as const, version: "2.1.292" as const })),
+      ...results[0].processes.map(p => ({ ...p, provider: "claude" as const, version: "2.1.294" as const })),
       ...results[1].processes.map(p => ({ ...p, provider: "codex" as const, version: "26.1002.51308" as const })),
     ];
     return { state, processes, fenceProviders, remaining };

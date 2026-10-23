@@ -32,7 +32,9 @@ test("native cloud idle evidence uses the existing authenticated bridge, events 
   installBrowser({ document, location: { replace: (url: string) => navigations.push(url) }, crypto: localRequire("node:crypto"), performance: { now: () => now }, setTimeout, clearTimeout,
     addEventListener: (name: string, listener: (event: unknown) => void) => browserEvents.set(name, listener) },
   { registerCommand: (name: string, listener: any) => browserCommands.set(name, listener) });
-  const claudeExtension = { isActive: false, packageJSON: { version: "2.1.292" } };
+  const releaseInputs = JSON.parse(await readFile(path.resolve(__dirname, "../../infrastructure/azure/cloud-release-inputs.json"), "utf8"));
+  const claudeVersion = releaseInputs.components.find((c: { id: string }) => c.id === "claude-code").version;
+  const claudeExtension = { isActive: false, packageJSON: { version: claudeVersion } };
   const codexExtension = { isActive: false, packageJSON: { version: "26.1002.51308" } };
   let claudeState = "busy", claudeCommandMissing = false;
   const nativeCommands = new Map<string, (request: unknown) => any>(), nativeContext: any = { subscriptions: [] };

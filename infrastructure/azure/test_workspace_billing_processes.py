@@ -108,6 +108,27 @@ class EditorProcessInventoryTests(unittest.TestCase):
         self.host(21, group='/user.slice/untracked.service')
         with self.assertRaises(EditorEvidenceError): self.inventory()
 
+    def test_node_extensionless_bootstrap_uses_only_root_trusted_js_when_exact_file_is_absent(self):
+        bare = '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork'
+        def trust(path):
+            if path == bare: raise FileNotFoundError()
+            return path in (idle_guard.NODE, bare + '.js')
+        self.trust_mock.side_effect = trust
+        self.assertEqual(self.inventory(), {20: '101'})
+        self.assertEqual(idle_guard.role(idle_guard.NODE, [idle_guard.NODE,bare,'--type=ptyHost'],10,11,30), 'terminal-host')
+        self.trust_mock.assert_any_call(bare + '.js')
+        self.trust_mock.side_effect = lambda path: path == idle_guard.NODE
+        with self.assertRaises(EditorEvidenceError): self.inventory()
+        self.assertFalse(idle_guard.trusted_bootstrap('/tmp/bootstrap-fork'))
+
+    def test_missing_js_or_permission_failure_never_supplies_trusted_bootstrap(self):
+        bare = '/opt/editorlm/code-server/lib/vscode/out/bootstrap-fork'
+        self.trust_mock.side_effect = FileNotFoundError()
+        self.assertFalse(idle_guard.trusted_bootstrap(bare))
+        self.assertFalse(idle_guard.trusted_bootstrap(bare + '.js'))
+        self.trust_mock.side_effect = PermissionError()
+        with self.assertRaises(PermissionError): idle_guard.trusted_bootstrap(bare)
+
     def test_untrusted_executable_or_unrecognized_bootstrap_cannot_supply_a_host(self):
         self.executables[20] = '/tmp/user-node'
         with self.assertRaises(EditorEvidenceError): self.inventory()

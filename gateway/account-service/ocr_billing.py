@@ -125,7 +125,7 @@ def checked_response(value, service, deployment, action, request):
         if (set(receipt) != {'service_id','deployment_id','policy_revision','resource','region','consent_action_id','consent_source','consent_version'}
                 or receipt['service_id'] != service or receipt['deployment_id'] != deployment
                 or type(receipt['policy_revision']) is not int or receipt['policy_revision'] < 1
-                or receipt['consent_source'] not in ('trial_activation','trial_transfer')
+                or receipt['consent_source'] not in ('trial_activation','trial_transfer','account_consent')
                 or receipt['consent_version'] != f"ocr-policy:{service}:{receipt['policy_revision']}"):
             raise ValueError('ocr_response_invalid')
         identifier(receipt['consent_action_id'])

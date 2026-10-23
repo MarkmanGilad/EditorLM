@@ -116,7 +116,7 @@ class Billing:
                     or receipt['service_id']!=self.service_id or receipt['deployment_id']!=self.deployment_id
                     or type(receipt['policy_revision']) is not int or receipt['policy_revision']<1
                     or receipt['consent_version']!=f"ocr-policy:{self.service_id}:{receipt['policy_revision']}"
-                    or receipt['consent_source'] not in ('trial_activation','trial_transfer')): raise ValueError()
+                    or receipt['consent_source'] not in ('trial_activation','trial_transfer','account_consent')): raise ValueError()
             try: identifier(receipt['consent_action_id'])
             except Fault: raise ValueError() from None
         elif action=='reject':

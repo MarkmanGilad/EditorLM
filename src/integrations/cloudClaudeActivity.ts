@@ -11,7 +11,7 @@ export type ClaudeHold = { action: "prepare" | "status" | "cancel"; holdId: stri
  * Never activate it, start a turn or inspect messages. Process identities
  * still require independent root checks; this cannot authorize VM shutdown. */
 export async function cloudClaudeActivity(hold?: ClaudeHold): Promise<ClaudeActivity> {
-  return nativeActivity("anthropic.claude-code", "2.1.292", "claude", hold);
+  return nativeActivity("anthropic.claude-code", "2.1.294", "claude", hold);
 }
 
 export async function cloudCodexActivity(hold?: ClaudeHold): Promise<ClaudeActivity> {

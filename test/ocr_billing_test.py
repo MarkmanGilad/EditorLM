@@ -191,6 +191,14 @@ class OcrBillingClientTests(unittest.TestCase):
         self.transport.value=envelope('upload',value)
         self.assertEqual(self.client.admit(OWNER,JOB),value)
         self.assertEqual(json.loads(self.transport.calls[-1]['body']),{'account_id':OWNER,'id':JOB})
+        for source in ('trial_transfer','account_consent'):
+            approved=value|{'consent_source':source}
+            self.transport.value=envelope('admit',approved)
+            self.assertEqual(self.client.admit(OWNER),approved)
+            self.transport.value=envelope('upload',approved)
+            self.assertEqual(self.client.admit(OWNER,JOB),approved)
+        self.transport.value=envelope('admit',value|{'consent_source':'administrator_gift'})
+        with self.assertRaises(Fault):self.client.admit(OWNER)
         self.transport.value=envelope('admit',value|{'consent_version':'user-supplied'})
         with self.assertRaises(Fault):self.client.admit(OWNER)
 
