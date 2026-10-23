@@ -1,3 +1,4 @@
+import { bridgeAncestorPids } from "./bridgeProcessAffinity.js";
 import { defaultAgentHost, type AgentHost } from "../core/agentHosts.js";
 import * as fs from "node:fs/promises";
 import * as net from "node:net";
@@ -13,6 +14,7 @@ import { sameWorkspace } from "../shared/workspaceIdentity.js";
 import { managedReadOperation, MANAGED_READ_BRIDGE_TIMEOUT_MS } from "../gateway/managedReadDeadline.js";
 
 interface BridgeDescriptor {
+  pid?: number;
   schemaVersion: 1 | 2;
   workspaceRoot?: string | null;
   pipeName: string;
@@ -30,7 +32,8 @@ interface BridgeResponse {
 class BridgeConnectionUnavailableError extends EmbeddingBridgeError {}
 
 export class LocalExtensionBridgeClient implements EmbeddingBridge {
-  constructor(private readonly registryPath: string, private readonly host: AgentHost = defaultAgentHost) {}
+  constructor(private readonly registryPath: string, private readonly host: AgentHost = defaultAgentHost,
+    private readonly ancestorPids: () => Promise<readonly number[]> = bridgeAncestorPids) {}
 
   async extractLawProvision(projectRoot: string, request: import("../impairmentSchedule/sourceExtractor.js").LawSourceRequest): Promise<import("../impairmentSchedule/sourceExtractor.js").ExtractedLawProvision> {
     return this.request(projectRoot, "extract_law_provision", request) as Promise<import("../impairmentSchedule/sourceExtractor.js").ExtractedLawProvision>;
@@ -151,10 +154,16 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
       const descriptors = await Promise.all(fileNames
         .filter((name) => /^bridge-.+\.json$/i.test(name))
         .map((name) => this.readDescriptorFile(path.join(this.registryPath, name))));
-      return descriptors
+      const matching = descriptors
         .filter((descriptor): descriptor is BridgeDescriptor => Boolean(descriptor))
         .filter((descriptor) => sameWorkspace(descriptor.workspaceRoot, projectRoot))
         .sort((left, right) => descriptorTime(right) - descriptorTime(left));
+      const ancestors = await this.ancestorPids();
+      const owner = ancestors.find(pid => matching.some(descriptor => descriptor.pid === pid));
+      // A connected but detached browser host can still answer IPC while its
+      // SecretStorage never replies. Never route this host's work to another tab,
+      // even after connection failure; a lost reply must never replay an action.
+      return owner === undefined ? matching : matching.filter(descriptor => descriptor.pid === owner);
     } catch {
       return [];
     }

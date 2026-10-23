@@ -108,6 +108,7 @@ async function startFakeBridge(
   createdAt = new Date().toISOString(),
   behavior: "reply" | "close" | "error" = "reply",
   observed?: () => void,
+  pid?: number,
 ): Promise<{ dispose(): Promise<void> }> {
   const secret = `${id}-secret`;
   const pipeName = localPipeName(`${id}-${randomBytes(6).toString("hex")}`, registry);
@@ -132,7 +133,7 @@ async function startFakeBridge(
     server.once("error", reject);
     server.listen(pipeName, () => { server.off("error", reject); resolve(); });
   });
-  const descriptorPath = await writeDescriptor(registry, id, workspaceRoot, pipeName, secret, createdAt);
+  const descriptorPath = await writeDescriptor(registry, id, workspaceRoot, pipeName, secret, createdAt, pid);
   return {
     async dispose() {
       await new Promise<void>((resolve) => server.close(() => resolve())).catch(() => {});
@@ -165,10 +166,11 @@ test("a lost or rejected reply never repeats managed reads or embedding in anoth
   }
 });
 
-async function writeDescriptor(registry: string, id: string, workspaceRoot: string, pipeName: string, secret: string, createdAt: string): Promise<string> {
+async function writeDescriptor(registry: string, id: string, workspaceRoot: string, pipeName: string, secret: string, createdAt: string, pid?: number): Promise<string> {
   const descriptorPath = join(registry, `bridge-${id}.json`);
   await writeFile(descriptorPath, JSON.stringify({
     schemaVersion: 2,
+    ...(pid === undefined ? {} : { pid }),
     bridgeId: id,
     workspaceRoot,
     pipeName,
@@ -201,3 +203,32 @@ function tokenAllowance(snapshot: AccountAllowanceSnapshot): number {
   assert(snapshot.balanceUnit !== "microcredits");
   return snapshot.allowanceTokens;
 }
+
+// Both windows have a working IPC socket: ordering by creation time alone is wrong.
+test("cloud MCP uses its nearest owning host instead of a newer window of the same project", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "editorlm-affinity-"));
+  const registry = join(temporary, "registry"), workspace = join(temporary, "project");
+  await mkdir(registry);
+  let unrelatedCalls = 0;
+  const own = await startFakeBridge(registry, workspace, 11, "own", "2026-10-23T19:18:00Z", "reply", undefined, 1301);
+  const newer = await startFakeBridge(registry, workspace, 22, "newer", "2026-10-23T19:25:00Z", "reply", () => { unrelatedCalls++; }, 4132);
+  try {
+    const client = new LocalExtensionBridgeClient(registry, "codex", async () => [5555, 1301, 4132]);
+    assert.equal(tokenAllowance(await client.accountSnapshot(workspace)), 11);
+    assert.equal(unrelatedCalls, 0);
+  } finally { await own.dispose(); await newer.dispose(); await rm(temporary, { recursive: true, force: true }); }
+});
+
+test("an unavailable owning host never sends work to another same-project window", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "editorlm-affinity-failure-"));
+  const registry = join(temporary, "registry"), workspace = join(temporary, "project");
+  await mkdir(registry);
+  let unrelatedCalls = 0;
+  const other = await startFakeBridge(registry, workspace, 22, "other", undefined, "reply", () => { unrelatedCalls++; }, 4132);
+  await writeDescriptor(registry, "own", workspace, localPipeName("missing", temporary), "own-secret", "2026-10-23T19:18:00Z", 1301);
+  try {
+    const client = new LocalExtensionBridgeClient(registry, "codex", async () => [1301]);
+    await assert.rejects(client.accountSnapshot(workspace), error => error instanceof EmbeddingBridgeError && error.code === "extension_unavailable");
+    assert.equal(unrelatedCalls, 0);
+  } finally { await other.dispose(); await rm(temporary, { recursive: true, force: true }); }
+});

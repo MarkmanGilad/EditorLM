@@ -1,5 +1,9 @@
 # EditorLM Repository Context
 
+2026-10-23: The [new-Azure rollout record](Implementation_Plans/Cloud_Self_Update_Rollout_Plan_HE.md) diagnoses both agents’ managed-guidance timeouts as routing to a disconnected newer editor window. The obsolete descriptor was preserved outside discovery; authenticated guidance and the installed MCP client succeeded in about one second without restart. A Linux process-ancestry routing fix is implemented and compiled locally (25 focused tests pass, two platform skips; four native Linux checks pass), but is not yet packaged/deployed. Owner UI retry remains pending.
+
+2026-10-23: The [new-Azure rollout record](Implementation_Plans/Cloud_Self_Update_Rollout_Plan_HE.md) records moving the visible lifecycle test evidence into the existing hidden project state area, preserving all three files and source hashes. Explorer visibility was checked; no editor restart or legacy change. Managed-guidance loading is under live investigation; warm-pool and provider acceptance remain open.
+
 עדכון 2026-10-23 בערב: [תוכנית העדכון](Implementation_Plans/Cloud_Self_Update_Rollout_Plan_HE.md) מתעדת פריסת חלון חיבור 120 שניות לפני כיבוי idle בסביבה החדשה בלבד, הפסקת polling אחרי עשר דקות עם HTTP 504, בדיקות רגרסיה וקבלה חיה של כניסה חוזרת. מאגר חם אינו מחובר למסלול הקיים; בדיקת cold-start נוספת, OCR והטמעה נשארו פתוחים.
 
 2026-10-23: The [evening acceptance record](Implementation_Plans/Cloud_Self_Update_Rollout_Plan_HE.md) records a separately approved additional 120-credit test grant and a deployed HTTP 402 startup-denial fix on NEW Azure only. It stops automatic polling and permits explicit retry, with 73 passing local tests, native Linux checks, preserved configuration and rollback releases. A later read verified transient readiness, followed by another automatic idle deallocation before the browser opened the editor; stable wake-to-editor acceptance and provider setup remain incomplete.
