@@ -5,7 +5,7 @@ import threading
 import unittest
 import test_workspace_warm_pool_contract as fixtures
 USER, SLOT = fixtures.USER, fixtures.SLOT
-from workspace_warm_pool_contract import observe_standby
+from workspace_warm_pool_contract import observe_standby, slot_intent
 from workspace_warm_pool_catalog import WarmCatalog
 
 
@@ -104,6 +104,20 @@ class WarmCatalogTests(unittest.TestCase):
         bad['slots']=self.store.read()['slots']
         with self.assertRaises(ValueError):store.save(old,bad)
         self.assertEqual(store.read(),old)
+
+    def test_claimed_machine_can_be_quarantined_after_standby_replenishment(self):
+        self.store.claim(USER,USER,SLOT,USER,102)
+        old=self.store.read();planned=deepcopy(old);planned['revision']+=1
+        planned['slots'].append(dict(intent=slot_intent(self.config,USER,110),
+                                     phase='planned',observation=None,claim=None))
+        self.store.save(old,planned)
+        quarantined=deepcopy(planned);quarantined['revision']+=1
+        quarantined['slots'][0]['phase']='quarantined'
+        self.store.save(planned,quarantined)
+        reopened=WarmCatalog(self.folder,self.config,self.lock)
+        self.assertEqual(reopened.read()['slots'][0]['claim'],old['slots'][0]['claim'])
+        with self.assertRaises(ValueError):reopened.claim(USER,USER,SLOT,USER,111)
+        self.assertEqual(reopened.read(),quarantined)
 
 
 if __name__=='__main__':unittest.main()

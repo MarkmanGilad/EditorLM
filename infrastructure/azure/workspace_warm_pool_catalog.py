@@ -90,7 +90,9 @@ class WarmCatalog:
                 key=(claim['userId'],claim['instanceId'],claim['cycleId']);require(key not in claims);claims.add(key)
                 require(slot['phase'] in ('claimed','quarantined'))
             else:require(slot['phase']!='claimed')
-        require(sum(s['phase'] not in ('claimed','retired') for s in value['slots'])<=self.selected['maximumUnclaimed'])
+        # Quarantining an already assigned machine must remain possible after
+        # its replacement standby was planned. Its durable claim still bars reuse.
+        require(sum(s['claim'] is None and s['phase']!='retired' for s in value['slots'])<=self.selected['maximumUnclaimed'])
 
     def save(self, previous, value):
         with self.lock:
