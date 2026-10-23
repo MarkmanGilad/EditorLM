@@ -14,7 +14,7 @@ from runtime import configured_application
 
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=Path.home() if os.name=='posix' else None)))
         self.config = self.root/'runtime.json'
         self.token,self.key = self.root/'billing-token',self.root/'azure-key'
         self.token.write_text('a'*43); self.key.write_text('b'*32)
@@ -30,7 +30,6 @@ class RuntimeTests(unittest.TestCase):
         for path in (self.config,self.token,self.key): path.chmod(0o600)
 
     def test_constructs_same_journal_with_credit_policy_and_rotates_files_without_network(self):
-        if os.name=='posix': self.skipTest('Linux protected-path acceptance uses the deployment directory, not world-writable /tmp')
         app = configured_application(str(self.config))
         self.assertEqual(app.policy.service_id,self.value['serviceId']); self.assertIsNotNone(app.operator)
         self.assertEqual(app.policy.credential(),'a'*43)
@@ -43,6 +42,24 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,'^ocr_runtime_configuration_invalid$'):
             configured_application(str(self.config))
         self.assertEqual(Path(self.value['database']).read_bytes(),before)
+
+    @unittest.skipUnless(os.name=='posix','POSIX permission contract')
+    def test_first_start_with_permissive_umask_remains_private_and_restartable(self):
+        old = os.umask(0o022)
+        try:
+            configured_application(str(self.config))
+        finally:
+            os.umask(old)
+        database = Path(self.value['database'])
+        self.assertEqual(database.stat().st_mode & 0o777,0o600)
+        before = database.read_bytes()
+        configured_application(str(self.config))
+        self.assertEqual(database.read_bytes(),before)
+        database.chmod(0o644)
+        with self.assertRaisesRegex(RuntimeError,'^ocr_runtime_configuration_invalid$'):
+            configured_application(str(self.config))
+        self.assertEqual(database.stat().st_mode & 0o777,0o644)
+        self.assertEqual(database.read_bytes(),before)
 
     def test_bad_secret_or_old_destination_never_creates_journal_or_exposes_details(self):
         for field,value in (('origin','https://cloud.editorlm.com'),('origin','https://app.editorlm.com'),

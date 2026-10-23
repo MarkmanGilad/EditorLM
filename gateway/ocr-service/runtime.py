@@ -73,6 +73,15 @@ def configured_application(config_path=None):
                 info = database.stat()
                 if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_mode & 0o077:
                     raise ValueError()
+        # SQLite otherwise inherits the operator's umask. A first validation
+        # outside systemd must not create a 0644 journal that the next start
+        # correctly rejects. Create only a new file; never chmod existing data.
+        try:
+            fd = os.open(database, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os,'O_NOFOLLOW',0), 0o600)
+        except FileExistsError:
+            pass
+        else:
+            os.close(fd)
         return Application(database,provider,policy,operator_confirmation_seconds=confirmation)
     except Exception:
         raise RuntimeError('ocr_runtime_configuration_invalid') from None
