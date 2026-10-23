@@ -23,7 +23,7 @@ async function fixture(action: (root: string) => Promise<void>): Promise<void> {
   // the separately pinned Copilot envelope as retained inventory, never reset SQL.
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-baseline-"));
   try {
-    for (const item of ["gateway/supabase/baseline", "gateway/supabase/credit-baseline.sql", "gateway/supabase/credit-ocr.sql", "gateway/supabase/credit-ocr-policy.sql", "gateway/supabase/credit-payments.sql", "gateway/supabase/credit-paid-funding.sql", "gateway/supabase/credit-sales-catalog.sql", "gateway/supabase/credit-purchases.sql", "gateway/supabase/credit-payment-settlement.sql", "gateway/supabase/credit-subscription-lifecycle.sql", "gateway/supabase/credit-admin-dashboard.sql", "gateway/supabase/credit-account-closure.sql", "gateway/supabase/credit-paddle-checkout.sql", "resources/capability-trust.json", ...[...RELEASES, "provider.github-copilot"].map((id: string) => `gateway/skill-service/capability-releases/${id}`)]) {
+    for (const item of ["gateway/supabase/baseline", "gateway/supabase/credit-baseline.sql", "gateway/supabase/credit-ocr.sql", "gateway/supabase/credit-ocr-policy.sql", "gateway/supabase/credit-ocr-consent.sql", "gateway/supabase/credit-payments.sql", "gateway/supabase/credit-paid-funding.sql", "gateway/supabase/credit-sales-catalog.sql", "gateway/supabase/credit-purchases.sql", "gateway/supabase/credit-payment-settlement.sql", "gateway/supabase/credit-subscription-lifecycle.sql", "gateway/supabase/credit-admin-dashboard.sql", "gateway/supabase/credit-account-closure.sql", "gateway/supabase/credit-paddle-checkout.sql", "resources/capability-trust.json", ...[...RELEASES, "provider.github-copilot"].map((id: string) => `gateway/skill-service/capability-releases/${id}`)]) {
       await fs.cp(item, join(root, item), { recursive: true });
     }
     await fs.copyFile("gateway/supabase/credit-paddle-worker.sql", join(root, "gateway/supabase/credit-paddle-worker.sql"));
@@ -146,13 +146,15 @@ test("fresh credit installation is explicit, fingerprinted and cannot validate a
     const folder = join(root, "credit-handoff"), options = { ledgerUnit: "microcredits" };
     const manifest = await writeBaseline(folder, root, options);
     assert.equal(manifest.kind, "editorlm-fresh-credit-accounts");
-    assert.equal(manifest.modules.length, 73);
+    assert.equal(manifest.modules.length, 74);
     assert.deepEqual(await checkBaseline(folder, root, options), manifest);
     await assert.rejects(checkBaseline(folder, root), /baseline_artifact_stale_or_modified/);
     await assert.rejects(prepareBaseline(root, { ledgerUnit: "credits" }), /baseline_ledger_unit_invalid/);
     const current = await prepareBaseline(root, options);
     assert.ok(current.sql.indexOf("credit_contract_requires_fresh_installation") < current.sql.indexOf("add column reserved_credit_units"));
     assert.ok(current.sql.includes("signup_grant_tokens=0"));
+    assert.ok(current.sql.includes("create table editorlm_private.ocr_account_consents"));
+    assert.ok(current.sql.indexOf("create table editorlm_private.ocr_service_policies") < current.sql.indexOf("create table editorlm_private.ocr_account_consents"));
     const token = await prepareBaseline(root);
     assert.ok(!token.sql.includes("add column reserved_credit_units"));
     assert.ok(!token.sql.includes("create table editorlm_private.accounting_contract"));

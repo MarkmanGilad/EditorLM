@@ -156,7 +156,7 @@
   },
   {
     "file": "src/core/cloudIdleSession.ts",
-    "line": "export type IdleAgentProcess = ({ provider: \"claude\"; version: \"2.1.292\" } | { provider: \"codex\"; version: \"26.1002.51308\" }) & { pid: number; start: string };",
+    "line": "export type IdleAgentProcess = ({ provider: \"claude\"; version: \"2.1.294\" } | { provider: \"codex\"; version: \"26.1002.51308\" }) & { pid: number; start: string };",
     "reason": "Pinned root-guard process evidence uses the native adapter protocol provider IDs, separately from managed workflow host selection."
   },
   {
@@ -166,7 +166,7 @@
   },
   {
     "file": "src/core/cloudIdleSession.ts",
-    "line": "&& (p.provider === \"claude\" && p.version === \"2.1.292\" || p.provider === \"codex\" && p.version === \"26.1002.51308\")",
+    "line": "&& (p.provider === \"claude\" && p.version === \"2.1.294\" || p.provider === \"codex\" && p.version === \"26.1002.51308\")",
     "reason": "Pinned root-guard process evidence uses the native adapter protocol provider IDs, separately from managed workflow host selection."
   },
   {
