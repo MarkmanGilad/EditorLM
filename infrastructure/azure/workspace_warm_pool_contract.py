@@ -1,0 +1,161 @@
+"""Anonymous warm-machine contracts for the dedicated environment only.
+
+These builders perform no cloud calls, attach no disk, and grant no admission.
+The pool coordinator must persist a single-use claim before using the attach
+request. An existing workspace or a VM with any personal data is never a slot.
+"""
+import base64
+from copy import deepcopy
+import hashlib
+import re
+
+from workspace import template
+from workspace_billing import identifier
+from workspace_billing_guest import admission_script
+from workspace_target import target
+
+
+def require(condition):
+    if not condition:
+        raise ValueError('workspace_warm_pool_contract_invalid')
+
+
+def policy(configuration):
+    value = configuration.get('warmPool')
+    if value is None:
+        return None
+    require(configuration.get('deploymentTarget') == 'dedicated-test')
+    fields = {'enabled', 'poolId', 'targetReady', 'maximumUnclaimed', 'slotTtlSeconds', 'expiresAtUs', 'resource', 'allowedUsers'}
+    require(isinstance(value, dict) and set(value) == fields)
+    identifier(value['poolId'])
+    require(type(value['enabled']) is bool
+            and type(value['targetReady']) is int and value['targetReady'] == 1
+            and type(value['maximumUnclaimed']) is int and value['maximumUnclaimed'] == 1
+            and type(value['slotTtlSeconds']) is int and 300 <= value['slotTtlSeconds'] <= 7200
+            and type(value['expiresAtUs']) is int and 0 < value['expiresAtUs'] < 2**63)
+    users = value['allowedUsers']
+    require(isinstance(users, list) and 1 <= len(users) <= 5 and all(isinstance(u,str) for u in users) and len(set(users)) == len(users))
+    for user in users:
+        identifier(user)
+    sizes = configuration.get('billingMachineSizes', {})
+    require(isinstance(value['resource'], str) and value['resource'] in sizes)
+    sku = sizes[value['resource']]
+    require(isinstance(sku, str) and re.fullmatch(r'Standard_[A-Za-z0-9_]{2,60}', sku))
+    return deepcopy(value)
+
+
+def slot_intent(configuration, slot_id, now_us):
+    selected = policy(configuration)
+    require(selected is not None and selected['enabled'])
+    identifier(slot_id)
+    require(type(now_us) is int and 0 <= now_us < selected['expiresAtUs'])
+    controller = identifier(configuration.get('billingControllerId'))
+    scope = target(configuration).scope
+    prefix = scope + '/providers/Microsoft.Compute/galleries/' + target(configuration).gallery + '/images/editorlmWorkspace/versions/'
+    image = configuration.get('imageVersionId')
+    require(isinstance(image, str) and image.startswith(prefix) and re.fullmatch(r'\d+\.\d+\.\d+', image[len(prefix):]))
+    ssh = configuration.get('sshPublicKey')
+    require(isinstance(ssh,str) and 30<=len(ssh)<=8192 and ssh.startswith('ssh-') and '\n' not in ssh and '\r' not in ssh)
+    return dict(schemaVersion=1, sshPublicKeySha256=hashlib.sha256(ssh.encode()).hexdigest(), slotId=slot_id, poolId=selected['poolId'], controllerId=controller,
+                vmName='editorlm-ws-' + slot_id[:8], imageVersionId=image,
+                vmSize=configuration['billingMachineSizes'][selected['resource']], resource=selected['resource'],
+                createdAtUs=now_us, expiresAtUs=min(selected['expiresAtUs'], now_us + selected['slotTtlSeconds'] * 1_000_000))
+
+
+def checked_intent(configuration, value):
+    require(isinstance(value, dict))
+    verification = deepcopy(configuration)
+    verification['warmPool']['enabled'] = True
+    expected = slot_intent(verification, value.get('slotId'), value.get('createdAtUs'))
+    require(value == expected)
+    return expected
+
+
+def slot_tags(intent):
+    return dict(product='EditorLM', warmPoolId=intent['poolId'], warmSlotId=intent['slotId'],
+                warmControllerId=intent['controllerId'], warmExpiresAtUs=str(intent['expiresAtUs']))
+
+
+def standby_template(configuration, intent):
+    intent = checked_intent(configuration, intent)
+    rendered = template()
+    # No owner/workspace parameter, personal disk, identity or agent credential.
+    for name in ('ownerId', 'workspaceId'):
+        del rendered['parameters'][name]
+    rendered['resources'] = [r for r in rendered['resources'] if r['type'] != 'Microsoft.Compute/disks']
+    for resource in rendered['resources']:
+        resource['tags'] = slot_tags(intent)
+    vm = next(r for r in rendered['resources'] if r['type'] == 'Microsoft.Compute/virtualMachines')
+    vm['properties']['hardwareProfile']['vmSize'] = intent['vmSize']
+    vm['properties']['storageProfile']['dataDisks'] = []
+    vm['dependsOn'] = [r for r in vm['dependsOn'] if 'networkInterfaces' in r]
+    bootstrap = '#!/bin/bash\nset -euo pipefail\n' + admission_script()
+    bootstrap += '''
+# Never initialize, mount or format a personal disk during warm-up.
+test ! -e /dev/disk/azure/scsi1/lun0
+! mountpoint -q /srv/editorlm
+test ! -e /etc/editorlm/agent.env
+test ! -e /etc/editorlm/account-bridge.json
+test ! -e /run/editorlm-admission/permit
+'''
+    vm['properties']['osProfile']['customData'] = base64.b64encode(bootstrap.encode()).decode()
+    return rendered
+
+
+def observe_standby(configuration, intent, vm, *, now_us):
+    """Physical proof only, not guest/software readiness or claim permission."""
+    intent = checked_intent(configuration, intent)
+    require(type(now_us) is int and intent['createdAtUs'] <= now_us < intent['expiresAtUs'])
+    selected = target(configuration)
+    root = selected.scope + '/providers/'
+    require(isinstance(vm, dict) and vm.get('id') == root + 'Microsoft.Compute/virtualMachines/' + intent['vmName']
+            and vm.get('location') == selected.location and not vm.get('identity')
+            and vm.get('tags') == slot_tags(intent))
+    p = vm.get('properties')
+    require(isinstance(p, dict) and p.get('provisioningState') == 'Succeeded'
+            and p.get('hardwareProfile', {}).get('vmSize') == intent['vmSize'])
+    actual = identifier(p.get('vmId'))
+    storage = p.get('storageProfile', {})
+    require(storage.get('dataDisks') == [] and storage.get('imageReference', {}).get('id') == intent['imageVersionId'])
+    os_disk = storage.get('osDisk', {})
+    require(os_disk.get('managedDisk', {}).get('id') == root + 'Microsoft.Compute/disks/' + intent['vmName'] + '-os'
+            and os_disk.get('deleteOption') == 'Delete')
+    nics = p.get('networkProfile', {}).get('networkInterfaces')
+    require(isinstance(nics, list) and len(nics) == 1 and isinstance(nics[0], dict)
+            and nics[0].get('id') == root + 'Microsoft.Network/networkInterfaces/' + intent['vmName'] + '-nic')
+    states = p.get('instanceView', {}).get('statuses', [])
+    require(isinstance(states, list) and all(isinstance(s, dict) for s in states))
+    require([s.get('code') for s in states if str(s.get('code', '')).startswith('PowerState/')] == ['PowerState/running'])
+    etag = vm.get('etag')
+    require(isinstance(etag, str) and 1 <= len(etag) <= 256 and not any(c in etag for c in '\r\n'))
+    return dict(slotId=intent['slotId'], azureVmId=actual, etag=etag, observedAtUs=now_us)
+
+
+def creation_request(configuration, intent, *, now_us):
+    intent = checked_intent(configuration,intent)
+    selected = policy(configuration)
+    require(selected['enabled'] and type(now_us) is int and intent['createdAtUs']<=now_us<intent['expiresAtUs'])
+    parameters = dict(workspaceName=intent['vmName'],imageVersionId=intent['imageVersionId'],sshPublicKey=configuration['sshPublicKey'])
+    return dict(method='PUT',path=target(configuration).scope+'/providers/Microsoft.Resources/deployments/editorlm-warm-'+intent['slotId'].replace('-','')+'?api-version=2022-09-01',
+                body={'properties':{'mode':'Incremental','template':standby_template(configuration,intent),
+                                    'parameters':{key:{'value':value} for key,value in parameters.items()}}})
+
+
+def claim_request(configuration, intent, observation, binding, *, now_us):
+    """Build only. Caller must hold a durable claim, admission and detached-disk proof."""
+    intent=checked_intent(configuration,intent)
+    require(isinstance(binding,dict) and set(binding)=={'userId','workspaceId','instanceId','cycleId'})
+    for value in binding.values():identifier(value)
+    require(isinstance(observation,dict) and observation.get('slotId')==intent['slotId'])
+    identifier(observation.get('azureVmId'))
+    observed=observation.get('observedAtUs');etag=observation.get('etag')
+    require(type(observed) is int and type(now_us) is int and 0<=now_us-observed<=30_000_000
+            and intent['createdAtUs']<=observed<intent['expiresAtUs'] and now_us<intent['expiresAtUs']
+            and isinstance(etag,str) and 1<=len(etag)<=256 and '\n' not in etag and '\r' not in etag)
+    root=target(configuration).scope+'/providers/Microsoft.Compute/'
+    disk='editorlm-ws-'+binding['workspaceId'][:8]+'-data'
+    tags=slot_tags(intent)|dict(ownerId=binding['userId'],workspaceId=binding['workspaceId'],billingInstanceId=binding['instanceId'])
+    return dict(method='PATCH',path=root+'virtualMachines/'+intent['vmName']+'?api-version=2024-03-01',
+                headers={'If-Match':etag},body={'tags':tags,'properties':{'storageProfile':{'dataDisks':[
+                    {'lun':0,'name':disk,'createOption':'Attach','deleteOption':'Detach','managedDisk':{'id':root+'disks/'+disk}}
+                ]}}})
