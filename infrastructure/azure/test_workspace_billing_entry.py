@@ -379,6 +379,8 @@ class EntryTests(unittest.TestCase):
         return manager
 
     def hold(self, manager):
+        # Model a closed editor after the authenticated entry handoff expires.
+        self.s.now = max(self.s.now, int(self.store.read(USER)['requestedAt'] * 1000000) + 120000000)
         with patch.object(self.store.azure, 'command', side_effect=[
                 '{"schemaVersion":1,"state":"idle","blocker":"none"}', 'EDITORLM_IDLE_GUARD_STARTED']), \
                 patch('workspace_billing_lifecycle.secrets.token_urlsafe', return_value='x' * 43):

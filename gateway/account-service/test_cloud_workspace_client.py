@@ -115,7 +115,7 @@ class AutomaticWorkspaceTests(unittest.TestCase):
         self.assertIn('First-time setup, or starting again after a long period of inactivity, can take a few minutes.', response.text)
         self.assertIn('class="cloud-spinner" aria-hidden="true"', response.text)
         self.assertIn('role="status"', response.text)
-        self.assertEqual(response.headers['Refresh'], '15')
+        self.assertTrue(response.headers['Refresh'].startswith('15; url=/cloud/workspaces?preparation_started='))
         with patch('cloud_access.prepare_workspace', return_value=ready()):
             response = self.client.get('/cloud/open')
         self.assertEqual(response.status_code, 200)
@@ -181,12 +181,45 @@ class AutomaticWorkspaceTests(unittest.TestCase):
         with patch('cloud_access.prepare_workspace', return_value=pending):
             response = self.client.get('/cloud/open')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers['Refresh'], '15')
+        self.assertTrue(response.headers['Refresh'].startswith('15; url=/cloud/workspaces?preparation_started='))
         self.assertIn('capacity becomes available', response.text)
         self.assertIn('Waiting for an available environment…', response.text)
         self.assertIn('cloud-spinner', response.text)
         self.assertNotIn('Preparing your environment in the background', response.text)
         self.assertNotIn('editorlm--', response.text)
+
+    def test_pending_poll_deadline_survives_refresh_outage_and_stops_before_wake(self):
+        pending = {key: value for key, value in ready().items() if key != 'url'}
+        pending['status'] = 'pending'
+        with patch('cloud_access.time.time', return_value=1000), patch('cloud_access.prepare_workspace', return_value=pending):
+            first = self.client.get('/cloud/workspaces?owner=' + USER)
+        target = first.headers['Refresh'].split('url=', 1)[1]
+        self.assertIn('preparation_started=1000', target)
+        self.assertIn('owner=' + USER, target)
+        with patch('cloud_access.time.time', return_value=1599), patch('cloud_access.prepare_workspace', side_effect=AccountFault()):
+            retry = self.client.get(target)
+        self.assertIn('preparation_started=1000', retry.headers['Refresh'])
+        for locale, title in [('en', 'Editor preparation timed out'), ('he', 'הכנת העורך לא הושלמה בזמן')]:
+            self.sessions.read.return_value.locale = locale
+            with patch('cloud_access.time.time', return_value=1600), patch('cloud_access.prepare_workspace') as prepare:
+                ended = self.client.get(retry.headers['Refresh'].split('url=', 1)[1])
+            self.assertEqual(ended.status_code, 504)
+            self.assertIn(title, ended.text)
+            self.assertNotIn('Refresh', ended.headers)
+            self.assertNotIn('cloud-spinner', ended.text)
+            prepare.assert_not_called()
+        with patch('cloud_access.prepare_workspace', return_value=ready()) as prepare:
+            restarted = self.client.get('/cloud/workspaces')
+        self.assertEqual(restarted.status_code, 200)
+        prepare.assert_called_once()
+
+    def test_invalid_poll_deadlines_cannot_create_an_automatic_loop(self):
+        for value in ('x', '-1', '9' * 100, '999999999999', '1000&preparation_started=1000'):
+            with patch('cloud_access.prepare_workspace') as prepare:
+                response = self.client.get('/cloud/workspaces?preparation_started=' + value)
+            self.assertEqual(response.status_code, 504)
+            self.assertNotIn('Refresh', response.headers)
+            prepare.assert_not_called()
 
     def test_unauthorized_account_never_calls_provisioner(self):
         self.status = 'suspended'

@@ -351,6 +351,18 @@ class BillingLifecycle(Lifecycle):
                 denied_activation(record,previous)
             elif previous is not None or record.get('lifecycle') != 'active' or not record.get('bootstrapped'):
                 return {'action':'wait'}
+            # An authenticated entry poll can precede the browser's first
+            # extension host. Give that handoff a short, renewable window;
+            # funding drain, explicit stop and safe replacement keep priority.
+            billing = record.get('billing') or {}
+            now_us = integer(self.power.meter.clock())
+            since_entry = now_us / 1000000 - record.get('requestedAt', 0)
+            if (record.get('billingEntry') is True and not activation_recovery
+                    and owner_stop is None and replacement is None
+                    and billing.get('phase') == 'running' and billing.get('drain') is False
+                    and now_us < billing.get('coverage_end', 0)
+                    and 0 <= since_entry < 120):
+                return {'action': 'wait'}
             binding = idle_binding(record); requested = record.get('requestedAt', 0)
             proof = self.power.observer(record)
             if proof['power'] != 'running' or not proof['infrastructure_terminal']: return {'action': 'wait'}

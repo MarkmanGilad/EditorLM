@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+עדכון 2026-10-23 בערב: [תוכנית העדכון](Implementation_Plans/Cloud_Self_Update_Rollout_Plan_HE.md) מתעדת פריסת חלון חיבור 120 שניות לפני כיבוי idle בסביבה החדשה בלבד, הפסקת polling אחרי עשר דקות עם HTTP 504, בדיקות רגרסיה וקבלה חיה של כניסה חוזרת. מאגר חם אינו מחובר למסלול הקיים; בדיקת cold-start נוספת, OCR והטמעה נשארו פתוחים.
+
 2026-10-23: The [evening acceptance record](Implementation_Plans/Cloud_Self_Update_Rollout_Plan_HE.md) records a separately approved additional 120-credit test grant and a deployed HTTP 402 startup-denial fix on NEW Azure only. It stops automatic polling and permits explicit retry, with 73 passing local tests, native Linux checks, preserved configuration and rollback releases. A later read verified transient readiness, followed by another automatic idle deallocation before the browser opened the editor; stable wake-to-editor acceptance and provider setup remain incomplete.
 
 2026-10-23: The [live new-environment test](Implementation_Plans/Cloud_Self_Update_Rollout_Plan_HE.md) is blocked by a verified 33.004061-credit balance below the 40-credit startup reserve; another grant awaits explicit approval. It identifies misleading preparation polling, confirms the missing OpenAI secret by names-only metadata, and corrects OCR readiness: source/runtime dependencies are installed, but runtime and account-service configuration are absent. No service, credential, balance or legacy change occurred.

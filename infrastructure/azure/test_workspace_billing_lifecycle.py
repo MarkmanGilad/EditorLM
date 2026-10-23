@@ -300,6 +300,34 @@ class LifecycleTests(unittest.TestCase):
         self.lifecycle.tick()
         self.assertEqual(self.lifecycle._submit.call_args.args,(USER,self.lifecycle.recover_activation))
 
+    def test_authenticated_entry_handoff_survives_idle_probe_and_restart_then_expires(self):
+        record = self.store.read(USER); record['billingEntry'] = True
+        self.store._write_record(record)
+        self.assertEqual(self.lifecycle.probe(USER), {'action': 'wait'})
+        self.assertEqual(self.commands, [])
+        self.now += 119000000; self.restart()
+        self.assertEqual(self.lifecycle.probe(USER), {'action': 'wait'})
+        self.now += 1000000
+        self.assertEqual(self.lifecycle.probe(USER), {'action': 'holding'})
+        self.assertEqual(self.posts, [])
+
+    def test_entry_handoff_never_blocks_funding_drain(self):
+        record = self.store.read(USER); record['billingEntry'] = True
+        self.store._write_record(record)
+        self.meter.block_new_work(USER)
+        self.assertEqual(self.lifecycle.probe(USER), {'action': 'holding'})
+
+    def test_new_entry_poll_renews_only_the_bounded_handoff(self):
+        record = self.store.read(USER); record['billingEntry'] = True
+        self.store._write_record(record)
+        self.now += 119000000
+        record = self.store.read(USER); record['requestedAt'] = self.now / 1000000
+        self.store._write_record(record)
+        self.now += 119000000
+        self.assertEqual(self.lifecycle.probe(USER), {'action': 'wait'})
+        self.now += 1000000
+        self.assertEqual(self.lifecycle.probe(USER), {'action': 'holding'})
+
     def test_busy_unknown_and_activity_racing_probe_never_start_guard(self):
         for state in ('busy', 'unknown'):
             self.probe_state = state

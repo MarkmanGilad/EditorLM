@@ -8,6 +8,7 @@ import html
 import json
 import logging
 import re
+import time
 from urllib.parse import urlsplit, parse_qs, urlencode
 from uuid import UUID
 
@@ -216,6 +217,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             target = "/cloud" if request.url.path == "/cloud" else "/cloud/workspaces"
             owner_values = request.query_params.getlist('owner')
             retry_query = [('connection_retry', str(attempt + 1)), *[('owner', v) for v in owner_values]]
+            retry_query.extend(('preparation_started', v) for v in request.query_params.getlist('preparation_started'))
             manual_target = target + ('?' + urlencode([('owner', v) for v in owner_values]) if owner_values else '')
             if attempt < 3:
                 response = page("Connecting to EditorLM", "The connection is taking longer than expected. We will retry automatically.",
@@ -300,6 +302,21 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
                     + '<button>' + ("אישור והפעלת הסביבה" if he else "Accept and activate environment") + '</button></form>'
                     + '<p><a href="/sign-in?locale=' + ("he" if he else "en") + '">'
                     + ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
+            # This timestamp bounds browser polling only; it grants no access
+            # and is never used for billing or machine authorization.
+            started_values = request.query_params.getlist('preparation_started')
+            now = int(time.time())
+            started = now if not started_values else (
+                int(started_values[0]) if len(started_values) == 1
+                and re.fullmatch(r'[0-9]{1,12}', started_values[0]) else -1)
+            if configuration.automatic_workspaces and not 0 <= now - started < 600:
+                he = context.locale == 'he'
+                return page('הכנת העורך לא הושלמה בזמן' if he else 'Editor preparation timed out',
+                    'ההמתנה האוטומטית הופסקה לאחר עשר דקות. אפשר לנסות שוב.' if he else
+                    'Automatic waiting stops after ten minutes. You can try again.',
+                    locale=context.locale, status=504,
+                    form='<p><a class="button" href="/cloud/workspaces">'
+                    + ('ניסיון נוסף' if he else 'Try again') + '</a></p>')
             url = configuration.editors.get(context.user_id)
             waiting_for_capacity = False
             if configuration.automatic_workspaces:
@@ -338,7 +355,8 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             response = page(title, message, locale="he" if he else "en",
                             form=progress + '<p><bdi>' + html.escape(context.email) + '</bdi></p><p><a href="/sign-in">' +
                             ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
-            response.headers["Refresh"] = "15"
+            query = [('preparation_started', str(started)), *[('owner', v) for v in owners]]
+            response.headers["Refresh"] = ("15; url=/cloud/workspaces?" + urlencode(query)) if configuration.automatic_workspaces else "15"
             return response
         except (BrowserFault, AuthFault, AccountFault) as error:
             return unavailable(error, request, locale=getattr(context, "locale", "en"))
