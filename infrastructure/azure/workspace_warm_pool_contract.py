@@ -56,10 +56,14 @@ def slot_intent(configuration, slot_id, now_us):
     require(isinstance(image, str) and image.startswith(prefix) and re.fullmatch(r'\d+\.\d+\.\d+', image[len(prefix):]))
     ssh = configuration.get('sshPublicKey')
     require(isinstance(ssh,str) and 30<=len(ssh)<=8192 and ssh.startswith('ssh-') and '\n' not in ssh and '\r' not in ssh)
-    return dict(schemaVersion=1, sshPublicKeySha256=hashlib.sha256(ssh.encode()).hexdigest(), slotId=slot_id, poolId=selected['poolId'], controllerId=controller,
+    result = dict(schemaVersion=1, sshPublicKeySha256=hashlib.sha256(ssh.encode()).hexdigest(), slotId=slot_id, poolId=selected['poolId'], controllerId=controller,
                 vmName='editorlm-ws-' + slot_id[:8], imageVersionId=image,
                 vmSize=configuration['billingMachineSizes'][selected['resource']], resource=selected['resource'],
                 createdAtUs=now_us, expiresAtUs=min(selected['expiresAtUs'], now_us + selected['slotTtlSeconds'] * 1_000_000))
+    if 'warmPoolRelease' in configuration:
+        from workspace_warm_pool_cache import release_pointer
+        result['release'] = release_pointer(configuration['warmPoolRelease'])
+    return result
 
 
 def checked_intent(configuration, value):
@@ -129,7 +133,7 @@ def observe_standby(configuration, intent, vm, *, now_us):
     require(isinstance(states, list) and all(isinstance(s, dict) for s in states))
     require([s.get('code') for s in states if str(s.get('code', '')).startswith('PowerState/')] == ['PowerState/running'])
     etag = vm.get('etag')
-    require(isinstance(etag, str) and 1 <= len(etag) <= 256 and not any(c in etag for c in '\r\n'))
+    require(isinstance(etag, str) and 1 <= len(etag) <= 256 and not any(c in etag for c in '\r\n') and etag!='*')
     return dict(slotId=intent['slotId'], azureVmId=actual, etag=etag, observedAtUs=now_us)
 
 
@@ -153,7 +157,7 @@ def claim_request(configuration, intent, observation, binding, *, now_us):
     observed=observation.get('observedAtUs');etag=observation.get('etag')
     require(type(observed) is int and type(now_us) is int and 0<=now_us-observed<=30_000_000
             and intent['createdAtUs']<=observed<intent['expiresAtUs'] and now_us<intent['expiresAtUs']
-            and isinstance(etag,str) and 1<=len(etag)<=256 and '\n' not in etag and '\r' not in etag)
+            and isinstance(etag,str) and 1<=len(etag)<=256 and '\n' not in etag and '\r' not in etag and etag!='*')
     root=target(configuration).scope+'/providers/Microsoft.Compute/'
     disk='editorlm-ws-'+binding['workspaceId'][:8]+'-data'
     tags=slot_tags(intent)|dict(ownerId=binding['userId'],workspaceId=binding['workspaceId'],billingInstanceId=binding['instanceId'])

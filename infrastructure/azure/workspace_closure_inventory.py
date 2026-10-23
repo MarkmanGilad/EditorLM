@@ -13,6 +13,7 @@ from foundation import API_NETWORK
 from workspace_billing import BillingStateError, BillingUnavailable, identifier
 from workspace_billing_observer import (MachineObserver, VM_API, DISK_API, same_resource)
 from workspace_registration import registered_binding, registration_state
+from workspace_warm_pool_binding import documents_disk_id
 
 # Contract checked against the installed Azure resource SDK's
 # resources/v2025_04_01/operations/_operations.py (list_by_resource_group).
@@ -172,7 +173,7 @@ class ClosureInventoryObserver:
             first = self._associated(self._collection(), record)
             root = self.target.scope + '/providers/'
             vm_id = root + 'Microsoft.Compute/virtualMachines/' + compute['vmName']
-            data_id = root + 'Microsoft.Compute/disks/' + compute['vmName'] + '-data'
+            data_id = documents_disk_id(record,self.c.configuration)
             os_id = root + 'Microsoft.Compute/disks/' + compute['vmName'] + '-os'
             nic_id = root + 'Microsoft.Network/networkInterfaces/' + compute['vmName'] + '-nic'
             specs = ((vm_id, 'vm', VM_API), (data_id, 'documents_disk', DISK_API),

@@ -84,10 +84,21 @@ class GuestReadiness:
         require(configuration.get('deploymentTarget') == 'dedicated-test'
                 and azure.scope == target(configuration).scope)
         self.configuration, self.azure = configuration, azure
+        self.cache = None
+        if 'warmPoolRelease' in configuration:
+            from workspace_warm_pool_cache import WarmCache
+            self.cache = WarmCache(configuration, azure)
 
     def __call__(self, intent, vm_id, challenge):
         script = readiness_script(self.configuration, intent, vm_id, challenge)
         try:
+            if 'release' in intent:
+                require(self.cache is not None)
+                # One ARM command includes both fence checks and cache proof;
+                # repeated ARM polling must not consume the readiness window.
+                cached = self.cache(intent, vm_id, challenge, probe=script)
+                return dict(schemaVersion=1,slotId=intent['slotId'],azureVmId=vm_id,challenge=challenge,
+                    state='fenced-ready',manifestSha256=cached['manifestSha256'])
             output = self.azure.command(intent['vmName'], script)
             return readiness_receipt(output, intent, vm_id, challenge)
         except Exception:

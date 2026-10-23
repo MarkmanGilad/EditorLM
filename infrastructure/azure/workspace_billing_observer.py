@@ -12,6 +12,7 @@ from uuid import uuid4
 from workspace_billing import MachineBilling, BillingStateError, BillingUnavailable, identifier
 from workspace_registration import infrastructure, registered_binding, registration_state
 from workspace_target import target
+from workspace_warm_pool_binding import machine_name, documents_disk_id, checked_binding
 
 COMPUTE_FIELDS={'schemaVersion','instanceId','vmName','resource','vmSize','diskGiB','azureVmId','azureDiskUniqueId','deploymentName'}
 VM_API='?api-version=2024-03-01&$expand=instanceView'
@@ -130,10 +131,10 @@ class MachineObserver:
                     and record.get('workspaceId')==supplied_record.get('workspaceId'))
             identifier(record.get('workspaceId'))
             compute=record.get('billingCompute')
-            require(isinstance(compute,dict) and set(compute)==COMPUTE_FIELDS
+            require(isinstance(compute,dict) and set(compute) in (COMPUTE_FIELDS, COMPUTE_FIELDS | {'warmBinding'})
                     and type(compute['schemaVersion']) is int and compute['schemaVersion']==1)
             instance=identifier(compute['instanceId'])
-            require(compute['vmName']=='editorlm-ws-'+record['workspaceId'][:8]
+            require(compute['vmName']==machine_name(record,self.c.configuration)
                     and (record.get('vmName')==compute['vmName']
                          or record.get('vmName') is None and record.get('lifecycle')=='archived' and record.get('bootstrapped') is False)
                     and compute['deploymentName']=='editorlm-billing-'+instance.replace('-','')
@@ -213,13 +214,15 @@ class MachineObserver:
         require(isinstance(properties,dict) and isinstance(properties.get('hardwareProfile'),dict)
                 and properties['hardwareProfile'].get('vmSize') in sizes)
         actual=identifier(properties.get('vmId'))
+        warm=checked_binding(record,self.c.configuration)
+        if warm is not None: require(actual==warm['azureVmId'])
         if compute['azureVmId'] is not None: require(actual==compute['azureVmId'])
         storage=properties.get('storageProfile')
         require(isinstance(storage,dict))
         disks=storage.get('dataDisks')
         require(isinstance(disks,list) and len(disks)==1 and isinstance(disks[0],dict)
                 and type(disks[0].get('lun')) is int and disks[0]['lun']==0 and disks[0].get('deleteOption')=='Detach')
-        expected_disk=record.get('diskId',root+'Microsoft.Compute/disks/'+compute['vmName']+'-data')
+        expected_disk=documents_disk_id(record,self.c.configuration)
         require(isinstance(expected_disk,str) and re.fullmatch(re.escape(root)+r'Microsoft.Compute/disks/[A-Za-z0-9_-]{1,80}',expected_disk)
                 and isinstance(disks[0].get('managedDisk'),dict)
                 and same_resource(disks[0]['managedDisk'].get('id'),expected_disk))

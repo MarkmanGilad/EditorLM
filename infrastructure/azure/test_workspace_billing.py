@@ -25,6 +25,7 @@ class Store:
     save_billing_fields = Control.save_billing_fields
     save_billing_closure = Control.save_billing_closure
     save_billing_deallocation = Control.save_billing_deallocation
+    save_billing_warm = Control.save_billing_warm
     save_billing_power = Control.save_billing_power
     save_billing_create_retry = Control.save_billing_create_retry
     save_billing_restore = Control.save_billing_restore

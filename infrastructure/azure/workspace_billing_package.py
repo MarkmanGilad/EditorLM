@@ -14,6 +14,7 @@ from workspace_bootstrap import MAX_OVERLAY_BYTES
 
 # These files are loaded as guest scripts/assets rather than Python imports.
 ROOTS = ('workspace_billing_service.py', 'workspace_billing_package.py', 'idle_guard.py',
+         'workspace_warm_pool_cache_guest.py',
          'workspace_billing_install.py', 'workspace_billing_activation_guest.py', 'workspace_billing_cleanup.py',
          'install-cloud-codex-update.py', 'workspace-profile.py','workspace_closure_inspect.py',
          'workspace_filesystem_growth_control.py','workspace_nginx.py')

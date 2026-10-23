@@ -15,6 +15,7 @@ from workspace_billing_observer import machine_sizes
 from workspace_billing_power import BillingPower
 from workspace_registration import infrastructure
 from workspace_target import target
+from workspace_warm_pool_binding import documents_disk_id
 from workspace_rebuild import disk_binding, disk_binding_script, disk_binding_result
 
 
@@ -170,6 +171,11 @@ class BillingProvisioner:
         # browser cannot choose a workspace, a Coder owner or a deployment.
         require(self.c.verify.identity(owner_token) == (user, email))
         with self.c.lock:
+            pending = self._record(user, email).get('operation') or {}
+        if pending.get('kind') == 'billing-warm':
+            from workspace_warm_pool_handoff import WarmHandoff
+            return ProvisioningResult(WarmHandoff(self.power).advance(user))
+        with self.c.lock:
             record = self._record(user, email)
             operation = record.get('operation')
             if operation and operation.get('kind') == 'billing-power':
@@ -266,7 +272,7 @@ class BillingProvisioner:
             restoring = record.get('diskContract') == 1
             binding = disk_binding(record, restore=True) if restoring else disk_binding({
                 'userId': user, 'workspaceId': record['workspaceId'], 'diskUniqueId': compute['azureDiskUniqueId'],
-                'diskId': self.target.scope + '/providers/Microsoft.Compute/disks/' + compute['vmName'] + '-data'})
+                'diskId': documents_disk_id(record,self.c.configuration)})
             expected = {'kind': 'billing-disk', 'instanceId': compute['instanceId'], 'azureVmId': compute['azureVmId'],
                         'binding': binding, 'restore': restoring}
             if operation is None:

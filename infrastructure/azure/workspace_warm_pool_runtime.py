@@ -16,11 +16,13 @@ from workspace_warm_pool_guest import GuestReadiness
 class WarmScheduler:
     def __init__(self, pool):
         self.pool = pool
+        self.assignment_lock = threading.Lock()
         self.lock = threading.Lock()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='anonymous-warm-pool')
         self.future = None
         self.stopping = False
         self.failed = False
+        self.assignment_failures = set()
 
     def schedule(self):
         with self.lock:
@@ -37,7 +39,12 @@ class WarmScheduler:
 
     def errors(self):
         with self.lock:
-            return int(self.failed)
+            return int(self.failed) + len(self.assignment_failures)
+
+    def assignment_result(self, user, result):
+        with self.lock:
+            if result.get('action')=='failed':self.assignment_failures.add(user)
+            elif result.get('action')=='continue':self.assignment_failures.discard(user)
 
     def quiesce(self):
         with self.lock:
@@ -49,8 +56,14 @@ class WarmScheduler:
 
 
 def compose(control, *, clock):
-    if policy(control.configuration) is None:
+    selected = policy(control.configuration)
+    if selected is None:
         return None
+    # An enabled service must not advertise an OS-only slot as warm. Pure
+    # contract tests may still exercise the disk/identity protocol in isolation.
+    if selected['enabled']:
+        from workspace_warm_pool_cache import release_pointer
+        release_pointer(control.configuration.get('warmPoolRelease'))
     catalog = WarmCatalog(control.root / 'warm-pool', control.configuration, control.lock)
     # Validate the durable catalog before opening the service, even disabled.
     catalog.read()

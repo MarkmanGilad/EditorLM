@@ -165,6 +165,17 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(len(self.filesystem_resizes),1)
         self.assertEqual(self.store.read(USER)['billing']['current']['intent']['resource'],'large')
 
+    def test_unconfirmed_warm_assignment_returns_error_without_another_worker(self):
+        self.prepare()
+        self.future.set_result({'action':'failed','reason':'warm-assignment-unconfirmed'})
+        count=self.store.executor.submit.call_count
+        with self.assertRaises(Fault) as raised:self.prepare()
+        self.assertEqual(raised.exception.code,'workspace_start_failed')
+        self.assertEqual(raised.exception.status,503)
+        self.assertEqual(self.store.executor.submit.call_count,count)
+        with self.assertRaises(Fault):self.prepare()
+        self.assertEqual(self.store.executor.submit.call_count,count)
+
     def test_entry_coalesces_workers_and_opens_only_after_actual_signed_activation(self):
         first = self.prepare(); second = self.prepare()
         self.assertEqual(first, second); self.assertEqual(first['status'], 'pending'); self.assertNotIn('url', first)

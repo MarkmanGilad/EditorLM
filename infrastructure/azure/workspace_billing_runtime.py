@@ -37,7 +37,7 @@ def checked_configuration(value):
     required = {'deploymentTarget', 'accountDeployment', 'publishableKey', 'skillsOrigin', 'billingControllerId',
                 'billingMachineSizes', 'templateId', 'imageVersionId', 'sshPublicKey', 'overlayHash', 'assets',
                 'idleEnabled', 'releaseBroker', 'activeLimit'}
-    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'replacementTestUsers', 'coderStartupHelper', 'softwareRetention', 'softwareCleanupEnabled', 'warmPool'})
+    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'replacementTestUsers', 'coderStartupHelper', 'softwareRetention', 'softwareCleanupEnabled', 'warmPool', 'warmPoolRelease'})
     result = deepcopy(value)
     if 'allowedEmails' in result:
         emails = result['allowedEmails']
@@ -63,7 +63,11 @@ def checked_configuration(value):
         require(type(result['softwareCleanupEnabled']) is bool
             and (result['softwareCleanupEnabled'] is False or result.get('softwareRetention') is not None))
     from workspace_warm_pool_contract import policy as warm_policy
-    warm_policy(result)
+    warm = warm_policy(result)
+    if 'warmPoolRelease' in result or warm is not None and warm['enabled']:
+        from workspace_warm_pool_cache import release_pointer
+        require(warm is not None)
+        release_pointer(result.get('warmPoolRelease'))
     identity_target(result); bootstrap_manifest(result); machine_sizes(result)
     identifier(result['billingControllerId']); identifier(result['templateId'])
     selected = target(result)

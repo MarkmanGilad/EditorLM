@@ -139,8 +139,10 @@ class WarmPool:
                     self._change(slot, phase='quarantined')
                     return {'action': 'quarantined'}
                 return {'action': 'wait'}
-            require(receipt == dict(schemaVersion=1, slotId=intent['slotId'], azureVmId=proof['azureVmId'],
-                                    challenge=challenge, state='fenced-ready'))
+            expected = dict(schemaVersion=1, slotId=intent['slotId'], azureVmId=proof['azureVmId'],
+                            challenge=challenge, state='fenced-ready')
+            if 'release' in intent: expected['manifestSha256'] = intent['release']['manifestSha256']
+            require(receipt == expected)
             # Guest verification may take time. Recheck physical identity and
             # expiry afterwards, without extending the original slot lifetime.
             code, fresh = self._get(paths[0])

@@ -58,6 +58,21 @@ class RuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 checked_configuration(dict(self.config,warmPool=self.config['warmPool'] | change))
 
+    def test_enabled_warm_runtime_requires_an_immutable_release_and_no_network_in_preflight(self):
+        pointer=dict(releaseId='synthetic-warm',highestSequence=1,manifestSha256='a'*64,
+            manifestBlob='manifests/'+'b'*64+'.json',keyringBlobSha256='c'*64)
+        with self.assertRaises(ValueError):checked_configuration(dict(self.config,warmPoolRelease=pointer))
+        self.config['warmPool']=dict(enabled=True,poolId=CONTROLLER,targetReady=1,maximumUnclaimed=1,
+            slotTtlSeconds=600,expiresAtUs=2_000_000_000,resource='standard',allowedUsers=[USER])
+        with self.assertRaises(ValueError):checked_configuration(self.config)
+        self.config['warmPoolRelease']=pointer
+        self.assertEqual(checked_configuration(self.config)['warmPoolRelease'],pointer)
+        control=self.make()
+        self.assertIsNotNone(control.warm_pool.pool.guest_ready.cache)
+        self.azure.call.assert_not_called()
+        self.azure.command.assert_not_called()
+        control.close()
+
     def test_release_base_uses_the_actual_signed_candidate_contract(self):
         from cloud_release_contract import validate_manifest
         from test_cloud_release import SignedReleaseTests

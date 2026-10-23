@@ -217,6 +217,10 @@ class BillingLifecycle(Lifecycle):
                     if kind=='billing-archive':
                         self._submit(user,self.archive_runner.step)
                         continue
+                    if kind=='billing-warm':
+                        from workspace_warm_pool_handoff import WarmHandoff
+                        self._submit(user,WarmHandoff(self.power).advance)
+                        continue
                     if kind in {'billing-disk-grow','billing-compute-change'}:
                         self._submit(user,self.power.tick)
                         continue

@@ -12,6 +12,7 @@ from workspace_billing import identifier
 from workspace_billing_observer import machine_sizes, same_resource, VM_API, DISK_API
 from workspace_registration import registration_state
 from workspace_target import target
+from workspace_warm_pool_binding import machine_name, documents_disk_id
 
 ROLES = ('machine', 'os_disk', 'documents_disk')
 FIELDS = ('physical_id', 'provider_sku', 'region', 'resource', 'capacity_gib', 'power', 'used_bytes')
@@ -91,8 +92,7 @@ class ResourceCostObserver:
         # the gap rather than attach that observation to the wrong binding.
         if state['pending'] is not None or not isinstance(compute, dict) or compute.get('instanceId') != binding['instance_id']:
             return result
-        name = 'editorlm-ws-' + binding['workspace_id'][:8]
-        require(compute.get('vmName') == name)
+        name = machine_name(record,self.c.configuration)
         root = self.target.scope + '/providers/Microsoft.Compute/'
         vm_id = root + 'virtualMachines/' + name
         vm = None
@@ -119,7 +119,7 @@ class ResourceCostObserver:
             vm = None
         for index, role, suffix in ((1, 'os_disk', '-os'), (2, 'documents_disk', '-data')):
             try:
-                disk_id = root + 'disks/' + name + suffix
+                disk_id = documents_disk_id(record,self.c.configuration) if role == 'documents_disk' else root + 'disks/' + name + suffix
                 disk = self._get(disk_id, DISK_API)
                 if disk is None:
                     result['resources'][index] = empty(role, 'absent')

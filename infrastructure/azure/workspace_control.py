@@ -273,6 +273,15 @@ class Azure:
         path=self.scope+'/providers/Microsoft.Compute/virtualMachines/'+name+'/start?api-version=2024-03-01'
         return self._management_request('POST',path,request_id=request_id)
 
+    def attach_warm_disk(self, configuration, intent, observation, binding, *, now_us, request_id):
+        from workspace_warm_pool_contract import claim_request
+        if self.target != target({'deploymentTarget':'dedicated-test'}) or target(configuration) != self.target:
+            raise Fault('azure_scope_invalid')
+        checked_uuid(request_id)
+        request=claim_request(configuration,intent,observation,binding,now_us=now_us)
+        return self._management_request(request['method'],request['path'],request['body'],
+            request_id=request_id,if_match=request['headers']['If-Match'])
+
     def grow_billing_disk(self, disk_id, disk_gib, request_id):
         from workspace_disk_growth import DISK_UPDATE_API
         prefix=self.scope+'/providers/Microsoft.Compute/disks/'
@@ -306,13 +315,17 @@ class Azure:
                                 self.target,resource,request_id,since_us,until_us)
         finally: http.session.close()
 
-    def _management_request(self, method, path, body=None, *, request_id=None, http=None):
+    def _management_request(self, method, path, body=None, *, request_id=None, http=None, if_match=None):
+        if if_match is not None and (not isinstance(if_match,str) or not 1<=len(if_match)<=256
+                or any(c in if_match for c in ('\r','\n')) or if_match=='*'):
+            raise Fault('azure_precondition_invalid')
         http=http or self.http
         status, _, result = http.call('GET', 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F', headers={'Metadata': 'true'})
         if status != 200 or not isinstance(result, dict) or not isinstance(result.get('access_token'), str):
             raise Fault('azure_identity_unavailable')
         headers={'Authorization':'Bearer '+result['access_token']}
         if request_id is not None: headers['x-ms-client-request-id']=request_id
+        if if_match is not None: headers['If-Match']=if_match
         status, headers, value = http.call(method, 'https://management.azure.com' + path,headers=headers,body=body)
         return status, headers, value
 
@@ -635,7 +648,7 @@ class Control:
                 # A retired worker cannot restore a deleted environment while
                 # the returning owner's new identity is being prepared.
                 return
-            if ((current.get('operation') or {}).get('kind') in {'billing-closure','billing-archive','billing-disk-grow','billing-compute-change','billing-trial-removal'}
+            if ((current.get('operation') or {}).get('kind') in {'billing-closure','billing-archive','billing-disk-grow','billing-compute-change','billing-trial-removal','billing-warm'}
                     or current.get('lifecycle')=='archived' and current.get('billingArchive') is not None):
                 # The execution journal owns this terminal fence. An ordinary
                 # stale worker may neither clear it nor revive the workspace.
@@ -661,6 +674,10 @@ class Control:
                 else:
                     saved.pop(field, None)
             if 'billingCompute' in current:
+                if current['billingCompute'].get('warmBinding') is not None:
+                    # A consumed slot has a different VM name. Stale ordinary
+                    # records must not undo the journal's atomic name handoff.
+                    saved['vmName'] = current.get('vmName')
                 if 'releaseTrust' in current: saved['releaseTrust'] = current['releaseTrust']
                 else: saved.pop('releaseTrust', None)
                 # Only the scoped activation writer can attest readiness.
@@ -1065,6 +1082,10 @@ class Control:
             current['operation'] = proposed
             self._write_record(current)
 
+    def save_billing_warm(self, record, expected, *, complete=False):
+        from workspace_warm_pool_assignment import save
+        save(self, record, expected, complete=complete)
+
     def save_billing_power(self, record, expected):
         with self.lock:
             current = self.read(record['userId'])
@@ -1353,7 +1374,7 @@ class Control:
             if (current is None or current.get('userId') != record.get('userId')
                     or current.get('workspaceId') != record.get('workspaceId')):
                 raise Fault('workspace_owner_mismatch', 403)
-            if ((current.get('operation') or {}).get('kind') in {'billing-disk-grow','billing-compute-change'}
+            if ((current.get('operation') or {}).get('kind') in {'billing-disk-grow','billing-compute-change','billing-warm'}
                     and any(current.get(field)!=record.get(field) for field in fields)):
                 raise Fault('workspace_operation_pending',409)
             for field in fields:

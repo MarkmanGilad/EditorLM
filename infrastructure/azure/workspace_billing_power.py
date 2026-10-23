@@ -216,6 +216,10 @@ class BillingPower:
             admission=self.meter.authorize_start(user)
             if admission['action']!='start': return admission
             record=self._record(user)
+            if action=='create':
+                from workspace_warm_pool_admission import select as select_warm
+                selected=select_warm(self,user)
+                if selected is not None:return selected
             operation={'kind':'billing-power','id':str(uuid4()),'instanceId':record['billingCompute']['instanceId'],
                        'cycleId':admission['cycle_id'],'action':action,'phase':'prepared','request':request,
                        'requestSha256':digest(request),'responseCode':None}
@@ -354,6 +358,10 @@ class BillingPower:
     def tick(self, user):
         with self.c.lock:
             record=self._record(user)
+            if (record.get('operation') or {}).get('kind')=='billing-warm':
+                # The assignment keeps its first hold while the canonical VM
+                # remains absent; only the handoff owns this operation fence.
+                return {'action':'wait'}
             if (record.get('operation') or {}).get('kind')=='billing-closure':return {'action':'closed'}
             if (record.get('operation') or {}).get('kind')=='billing-archive':return {'action':'archiving'}
             if (record.get('operation') or {}).get('kind')=='billing-trial-removal':return {'action':'trial-removing'}

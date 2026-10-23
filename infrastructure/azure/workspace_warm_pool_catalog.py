@@ -77,7 +77,7 @@ class WarmCatalog:
                 require(isinstance(proof,dict) and set(proof)=={'slotId','azureVmId','etag','observedAtUs','guestReceiptSha256'}
                         and proof['slotId']==intent['slotId'] and type(proof['observedAtUs']) is int
                         and intent['createdAtUs']<=proof['observedAtUs']<intent['expiresAtUs']
-                        and isinstance(proof['etag'],str) and 1<=len(proof['etag'])<=256 and '\n' not in proof['etag'] and '\r' not in proof['etag'])
+                        and isinstance(proof['etag'],str) and 1<=len(proof['etag'])<=256 and '\n' not in proof['etag'] and '\r' not in proof['etag'] and proof['etag']!='*')
                 identifier(proof['azureVmId'])
                 require(isinstance(proof['guestReceiptSha256'],str) and len(proof['guestReceiptSha256'])==64
                         and all(c in '0123456789abcdef' for c in proof['guestReceiptSha256']))

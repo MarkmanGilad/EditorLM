@@ -54,9 +54,22 @@ class WarmRuntimeTests(unittest.TestCase):
             scheduler.close()
         self.assertFalse(scheduler.schedule())
 
+    def test_assignment_failures_remain_visible_until_verified_handoff_completes(self):
+        scheduler=WarmScheduler(SimpleNamespace(advance=Mock()))
+        try:
+            scheduler.assignment_result('synthetic-user',{'action':'failed'})
+            scheduler.assignment_result('synthetic-user',{'action':'failed'})
+            self.assertEqual(scheduler.errors(),1)
+            scheduler.assignment_result('synthetic-user',{'action':'wait'})
+            self.assertEqual(scheduler.errors(),1)
+            scheduler.assignment_result('synthetic-user',{'action':'continue'})
+            self.assertEqual(scheduler.errors(),0)
+        finally:scheduler.close()
+
     def test_controller_package_contains_runtime_and_guest_contract_without_tests(self):
         files=sources(Path(__file__).parent)
         for name in ('workspace_warm_pool.py','workspace_warm_pool_runtime.py','workspace_warm_pool_guest.py',
+                     'workspace_warm_pool_cache.py','workspace_warm_pool_cache_guest.py',
                      'workspace_warm_pool_catalog.py','workspace_warm_pool_contract.py'):
             self.assertIn(name, files)
         self.assertFalse(any(name.startswith('test_') for name in files))

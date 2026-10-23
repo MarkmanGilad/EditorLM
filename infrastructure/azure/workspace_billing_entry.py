@@ -79,7 +79,7 @@ class BillingEntry:
         with self.c.lock:
             record = self._record(user, email)
             operation = record.get('operation') or {}
-            if operation.get('kind') not in {None, 'billing-identity', 'billing-power', 'billing-disk', 'billing-disk-grow', 'billing-compute-change',
+            if operation.get('kind') not in {None, 'billing-identity', 'billing-power', 'billing-warm', 'billing-disk', 'billing-disk-grow', 'billing-compute-change',
                                            'billing-bootstrap', 'billing-software', 'billing-activation', 'billing-software-cleanup'}:
                 return False
             reserved = record.get('computeReserved', bool(record.get('vmName')))
@@ -240,6 +240,12 @@ class BillingEntry:
                 job = self.c.jobs.get(user)
                 if job is not None and job.done() and not job.cancelled():
                     outcome = job.result()
+                    if (isinstance(outcome,dict) and outcome.get('action')=='failed'
+                            and outcome.get('reason')=='warm-assignment-unconfirmed'):
+                        # Keep the journal/hold for reconciliation, but never
+                        # turn an unconfirmed assignment into endless polling.
+                        from workspace_control import Fault
+                        raise Fault('workspace_start_failed',503)
                     if isinstance(outcome, dict) and outcome.get('action') == 'denied':
                         # Deliver the completed worker's refusal before scheduling
                         # another reservation. A later explicit retry starts fresh.
