@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { trustedServiceUrl, transportOptions, boundedJson } from "./transportPolicy.js";
+import { readAccountSession } from "./accountSessionRead.js";
 import { SignInState } from "./signInState.js";
 import { requireDesktopCallback } from "./desktopCallback.js";
 import { BrowserLinkState } from "./browserLinkState.js";
@@ -582,7 +583,7 @@ export class EditorLmAccountService {
   }
 
   private async readSession(): Promise<AccountSession | undefined> {
-    const raw = await this.secrets.get(sessionSecretKey);
+    const raw = await readAccountSession(() => this.secrets.get(sessionSecretKey));
     if (!raw) return undefined;
     try {
       const session = JSON.parse(raw) as AccountSession;

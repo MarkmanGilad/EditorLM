@@ -29,6 +29,7 @@ const publicMessages: Record<string, string> = {
   editorlm_registration_busy: "Another EditorLM registration change is running. Wait briefly and retry.",
   editorlm_account_refresh_busy: "Another VS Code window is refreshing the EditorLM account. Wait briefly and retry.",
   editorlm_account_refresh_timeout: "EditorLM account refresh timed out. Check the connection and retry.",
+  editorlm_account_session_timeout: "The editor did not respond while reading the EditorLM sign-in session. Open its browser tab and retry.",
   registration_inventory_invalid: "EditorLM registration ownership data is invalid. Preserve it and contact support before resetting registrations.",
   capability_entitlement_required: "Your account no longer has access to this package. Review access in EditorLM: Manage Capabilities; retained files have not been deleted.",
   entitlement_required: "No active EditorLM plan. Open My Account to request an extension. Local files and existing results are preserved.",
@@ -37,6 +38,7 @@ const publicMessages: Record<string, string> = {
 };
 
 const hebrewBillingMessages: Record<string, string> = {
+  editorlm_account_session_timeout: "העורך לא השיב לקריאת ההתחברות ל-EditorLM. פתח את לשונית העורך בדפדפן ונסה שוב.",
   entitlement_required: "אין תוכנית EditorLM בתוקף. פתח את החשבון שלי לבקשת הארכה. הקבצים והתוצאות הקיימים נשמרים.",
   allowance_exhausted: "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הקבצים והתוצאות הקיימים נשמרים.",
   skill_entitlement_required: "נדרשות תוכנית בתוקף והרשאה לכישורים מנוהלים. בדוק את החשבון שלי או פנה לתמיכה. הקבצים המקומיים נשמרים.",

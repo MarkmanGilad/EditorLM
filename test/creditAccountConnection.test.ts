@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 import { parseServiceDeployment } from "../src/gateway/serviceDeployment.js";
+import { readAccountSession } from "../src/gateway/accountSessionRead.js";
 
 const deployment = parseServiceDeployment({ schemaVersion: 1, target: "dedicated-test",
   accountDeployment: { name: "credits-new-azure", projectRef: "abcdefghijklmnopqrst",
@@ -42,6 +43,7 @@ test("cloud binding never sends legacy or foreign credentials to the new account
 
 function accountFixture(warningReply?: (init: RequestInit) => Promise<Response>, billingReply?: (init: RequestInit) => Promise<Response>, stopReply?: (init: RequestInit) => Promise<Response>) {
   const secrets = new Map<string, string>();
+  let secretReader: ((key: string) => Promise<string | undefined>) | undefined;
   const calls: { url: string; init: RequestInit }[] = [];
   const reply = () => ({ balance_unit: "microcredits", units_per_credit: "1000000",
     account: { status: "active", allowance_credit_units: "400000000", used_credit_units: "1", reserved_credit_units: "0",
@@ -58,6 +60,7 @@ function accountFixture(warningReply?: (init: RequestInit) => Promise<Response>,
   };
   const exports = moduleFixture("accountService", {
     vscode: { workspace: { getConfiguration: () => ({ get: () => "https://attacker.example" }) } },
+    "./accountSessionRead.js": { readAccountSession: (read: () => PromiseLike<string | undefined>) => readAccountSession(read, 15) },
     "node:fs/promises": { mkdir: async () => {} },
     "../core/usageConsent.js": { editorLmApplicationDataRoot: () => "fixture" },
     "../shared/ownedFileLock.js": { acquireOwnedFileLock: async () => ({ release: async () => {} }) },
@@ -69,11 +72,31 @@ function accountFixture(warningReply?: (init: RequestInit) => Promise<Response>,
       return { response: { ok: true, status: 200 }, values: { access_token: "rotated-access", refresh_token: "rotated-refresh", expires_in: 3600 } };
     } },
   }, { fetch: transport });
-  const account = new exports.EditorLmAccountService({ get: async (key: string) => secrets.get(key),
+  const account = new exports.EditorLmAccountService({ get: async (key: string) => secretReader ? secretReader(key) : secrets.get(key),
     store: async (key: string, value: string) => secrets.set(key, value), delete: async (key: string) => secrets.delete(key),
     onDidChange: () => ({ dispose() {} }) });
-  return { account, secrets, calls };
+  return { account, secrets, calls, setSecretReader: (reader: typeof secretReader) => { secretReader = reader; } };
 }
+
+test("unresponsive editor session cannot trigger a late account request and a foreground retry recovers", async () => {
+  const f = accountFixture();
+  try {
+    await f.account.connectCloudAccount();
+    const before = f.calls.length;
+    const saved = f.secrets.get("editorlm.accountSession")!;
+    let resume!: (value: string) => void;
+    f.setSecretReader(() => new Promise(resolve => { resume = resolve; }));
+    await assert.rejects(f.account.getAllowanceSnapshot(), /editorlm_account_session_timeout/);
+    assert.equal(f.calls.length, before);
+    resume(saved);
+    await new Promise<void>(done => setImmediate(done));
+    assert.equal(f.calls.length, before);
+    assert.equal(f.secrets.get("editorlm.accountSession"), saved);
+    f.setSecretReader(undefined);
+    assert.equal((await f.account.getAllowanceSnapshot()).accountStatus, "active");
+    assert.equal(f.calls.length, before + 1);
+  } finally { f.account.dispose(); }
+});
 
 const warningEvidence = () => ({ observed_at: "2026-10-11T12:00:00Z", monthly_periods: [], machine_balance: { status: "not_applicable" },
   policy: { revision: 2, effective_at: "2026-10-10T12:00:00Z",
