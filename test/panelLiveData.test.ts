@@ -81,7 +81,7 @@ test("provider posts live data without assigning html and recovers latest data o
   assert.ok(start > 0 && end > start);
   const state = fixture();
   const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
-    process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
+    setTimeout, clearTimeout, process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
       projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state: "current" }) },
     projectMigrationGate_js_1: { isMigrationRunning: () => false },
     panel_js_1: panel, getInitializationSnapshot: async () => ({ initialized: state.initialized }),
@@ -95,7 +95,7 @@ test("provider posts live data without assigning html and recovers latest data o
     refresh() {}, onStateChanged() {} });
   let writes = 0, receive!: (m: any) => Promise<void>;
   const messages: any[] = [];
-  const view = { show() {}, onDidChangeVisibility() {}, webview: {
+  const view = { show() {}, onDidDispose() {}, onDidChangeVisibility() {}, webview: {
     set html(value: string) { assert.match(value, /<!DOCTYPE html>/); writes++; },
     postMessage: (m: any) => { messages.push(m); return Promise.resolve(true); },
     onDidReceiveMessage: (callback: any) => { receive = callback; } } };
@@ -140,7 +140,7 @@ test("source read failures leave the panel usable without fabricated counts and 
     let failing = true, html = "", writes = 0;
     const error = new Error("Unsupported source registry schema: PRIVATE_SOURCE_PATH");
     const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
-      process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
+      setTimeout, clearTimeout, process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
       projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state: "current" }) },
     projectMigrationGate_js_1: { isMigrationRunning: () => false },
     panel_js_1: panel, getInitializationSnapshot: async () => ({ initialized: true }),
@@ -152,7 +152,7 @@ test("source read failures leave the panel usable without fabricated counts and 
     Object.assign(provider, { renderRevision: 0, panelDocument: 0, signInForm: { state: {}, renderRevision: 0 },
       accountService: { getDisplayState: async () => state.accountDisplay }, interfaceLocale: () => locale,
       refresh() {}, onStateChanged() {} });
-    provider.resolveWebviewView({ show() {}, onDidChangeVisibility() {}, webview: {
+    provider.resolveWebviewView({ show() {}, onDidDispose() {}, onDidChangeVisibility() {}, webview: {
       set html(value: string) { html = value; writes++; }, postMessage() {}, onDidReceiveMessage() {},
     } });
     await provider.render();
@@ -241,3 +241,108 @@ function tokenSnapshot(state: panel.EditorLmPanelState) {
   assert(snapshot.balanceUnit !== "microcredits");
   return snapshot;
 }
+
+
+async function pendingPanelFixture() {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("resolveWebviewView(view)"), end = source.indexOf("\n}\n", start);
+  const timers = new Map<object, () => void>();
+  let html = "", receive!: (message: any) => Promise<void>, dispose!: () => void;
+  const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
+    setTimeout(callback: () => void, delay: number) {
+      assert.equal(delay, 15_000);
+      const timer = { unref() {} }; timers.set(timer, callback); return timer;
+    },
+    clearTimeout(timer: object) { timers.delete(timer); },
+    panel_js_1: panel, getInitializationSnapshot: async () => ({ initialized: false }),
+    usageConsent_js_1: { hasUsageConsent: async () => true }, getWorkspaceRoot: () => undefined,
+    projectWorkflow_js_1: { getPrimaryInitializationAction: () => undefined },
+  });
+  Object.assign(provider, { renderRevision: 0, panelDocument: 0, signInForm: { state: {}, renderRevision: 0 },
+    accountService: { getDisplayState: () => new Promise(() => {}) }, interfaceLocale: () => "en",
+    onStateChanged() {} });
+  const view = { show() {}, onDidDispose(callback: () => void) { dispose = callback; }, onDidChangeVisibility() {},
+    webview: { set html(value: string) { html = value; }, postMessage() {},
+      onDidReceiveMessage(callback: any) { receive = callback; } } };
+  provider.resolveWebviewView(view);
+  return { provider, timers, get html() { return html; }, receive: (m: any) => receive(m), dispose: () => dispose(),
+    expire() { const [id, callback] = [...timers.entries()][0]; timers.delete(id); callback(); } };
+}
+
+test("hung initial panel reaches a visible error despite background refresh, then retry recovers", async () => {
+  const f = await pendingPanelFixture();
+  const timer = [...f.timers.keys()][0];
+  f.provider.refresh(); f.provider.refresh();
+  assert.deepEqual([...f.timers.keys()], [timer], "Background events must not postpone the deadline");
+  f.expire();
+  assert.match(f.html, /role="alert"/);
+  assert.match(f.html, /Try again/);
+  assert.doesNotMatch(f.html, /class="metrics"|account-active/);
+  f.provider.accountService.getDisplayState = async () => ({ state: "signed-out", stale: false });
+  await f.receive({ command: "retry-panel" });
+  await f.provider.render();
+  assert.equal(f.timers.size, 0);
+  assert.doesNotMatch(f.html, /Project and account details could not load/);
+  assert.match(f.html, /data-sign-in-command="start-sign-in"/);
+});
+
+test("panel read rejection is visible immediately and does not disclose private errors", async () => {
+  const f = await pendingPanelFixture();
+  f.provider.accountService.getDisplayState = async () => { throw Error("PRIVATE_TOKEN_PATH"); };
+  await f.provider.render();
+  assert.equal(f.timers.size, 0);
+  assert.match(f.html, /role="alert"/);
+  assert.doesNotMatch(f.html, /PRIVATE_TOKEN_PATH/);
+  const hebrew = panel.getPanelLoadErrorHtml("he");
+  assert.match(hebrew, /lang="he" dir="rtl"/);
+  assert.match(hebrew, /ניסיון חוזר/);
+  assert.match(hebrew, /script-src 'nonce-/);
+});
+
+test("closing a panel cancels its deadline and prevents late reads or retry messages from writing", async () => {
+  const f = await pendingPanelFixture();
+  let release!: (value: any) => void;
+  f.provider.accountService.getDisplayState = () => new Promise(resolve => { release = resolve; });
+  const render = f.provider.render();
+  await new Promise(resolve => setImmediate(resolve));
+  f.dispose();
+  assert.equal(f.timers.size, 0);
+  release({ state: "signed-out", stale: false });
+  await render;
+  await f.receive({ command: "retry-panel" });
+  assert.equal(f.html, "");
+  assert.equal(f.timers.size, 0);
+});
+
+
+test("load error retry gives feedback and sends one retry until a new document is rendered", () => {
+  for (const locale of ["en", "he"]) {
+    let click!: () => void;
+    const messages: unknown[] = [];
+    const button = { disabled: false, textContent: "", addEventListener(_event: string, callback: () => void) { click = callback; } };
+    const html = panel.getPanelLoadErrorHtml(locale);
+    const script = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1];
+    runInNewContext(script, { acquireVsCodeApi: () => ({ postMessage: (message: unknown) => messages.push(message) }),
+      document: { getElementById: () => button } });
+    click(); click();
+    assert.equal(button.disabled, true);
+    assert.equal(button.textContent, locale === "he" ? "טוען…" : "Loading…");
+    assert.equal(JSON.stringify(messages), JSON.stringify([{ command: "retry-panel" }]));
+  }
+});
+
+
+test("a stale failed read cannot replace a newer successful panel", async () => {
+  const f = await pendingPanelFixture();
+  let reject!: (error: Error) => void;
+  f.provider.accountService.getDisplayState = () => new Promise((_resolve, no) => { reject = no; });
+  const older = f.provider.render();
+  await new Promise(resolve => setImmediate(resolve));
+  f.provider.accountService.getDisplayState = async () => ({ state: "signed-out", stale: false });
+  await f.provider.render();
+  const accepted = f.html;
+  reject(Error("old failed read"));
+  await older;
+  assert.equal(f.html, accepted);
+  assert.equal(f.timers.size, 0);
+});

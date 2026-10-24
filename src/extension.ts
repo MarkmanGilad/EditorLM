@@ -73,7 +73,7 @@ import {
   scheduleSourceReconciliation,
   type SourceReconciliationState,
 } from "./sources/sourceReconciliation.js";
-import { getEditorLmPanelHtml, getPanelLayoutKey, getPanelData, type PanelAction } from "./ui/panel.js";
+import { getEditorLmPanelHtml, getPanelLoadErrorHtml, getPanelLayoutKey, getPanelData, type PanelAction } from "./ui/panel.js";
 import { SourceReadinessFeedback } from "./ui/sourceReadinessFeedback.js";
 import type { SourceFeedbackSummary } from "./sources/sourceReadinessFeedback.js";
 import { capabilityMessage } from "./ui/capabilityMessages.js";
@@ -1128,6 +1128,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private readonly signInForm: SignInFormController;
   private renderRevision = 0;
+  private panelLoadTimer: ReturnType<typeof setTimeout> | undefined;
   private lastRenderState: string | undefined;
   private lastPanelLayout: string | undefined;
   private panelDocument = 0;
@@ -1258,9 +1259,23 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.lastRenderState = undefined;
     this.lastPanelLayout = undefined;
     this.pendingPanelData = undefined;
+    this.startPanelWatchdog(view);
+    view.onDidDispose(() => {
+      if (this.view !== view) return;
+      clearTimeout(this.panelLoadTimer);
+      this.panelLoadTimer = undefined;
+      this.view = undefined;
+      this.renderRevision++;
+    });
     view.show(true);
     view.webview.options = { enableScripts: true };
     view.webview.onDidReceiveMessage(async (message: { command?: PanelAction | "panel-ready"; language?: string; email?: unknown; documentId?: number }) => {
+      if (this.view !== view) return;
+      if (message.command === "retry-panel") {
+        this.startPanelWatchdog(view);
+        this.refresh();
+        return;
+      }
       if (message.command === "panel-ready") {
         if (this.view === view && message.documentId === this.panelDocument && this.pendingPanelData)
           void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
@@ -1315,6 +1330,26 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.refresh();
   }
 
+  private startPanelWatchdog(view: vscode.WebviewView): void {
+    // Anchor the deadline to opening/retrying, not background refresh events.
+    clearTimeout(this.panelLoadTimer);
+    this.panelLoadTimer = setTimeout(() => {
+      this.panelLoadTimer = undefined;
+      if (this.view === view) this.showPanelLoadError(view);
+    }, 15_000);
+    this.panelLoadTimer.unref?.();
+  }
+
+  private showPanelLoadError(view: vscode.WebviewView): void {
+    clearTimeout(this.panelLoadTimer);
+    this.panelLoadTimer = undefined;
+    this.lastRenderState = undefined;
+    this.lastPanelLayout = undefined;
+    this.pendingPanelData = undefined;
+    this.panelDocument++;
+    view.webview.html = getPanelLoadErrorHtml(this.interfaceLocale());
+  }
+
   refresh(): void {
     this.onStateChanged();
     void this.render();
@@ -1326,7 +1361,14 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     }
     const view = this.view;
     const revision = ++this.renderRevision;
+    try {
+      await this.renderState(view, revision);
+    } catch {
+      if (this.view === view && revision === this.renderRevision) this.showPanelLoadError(view);
+    }
+  }
 
+  private async renderState(view: vscode.WebviewView, revision: number): Promise<void> {
     const snapshot = await getInitializationSnapshot();
     const usageConsentAccepted = await hasUsageConsent();
     const accountDisplay = await this.accountService.getDisplayState();
@@ -1350,6 +1392,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const primaryAction = getPrimaryInitializationAction(snapshot);
 
     if (revision !== this.renderRevision || this.view !== view) return;
+    clearTimeout(this.panelLoadTimer);
+    this.panelLoadTimer = undefined;
     const state: Parameters<typeof getEditorLmPanelHtml>[0] = {
       initialized: snapshot.initialized,
       usageConsentAccepted,
