@@ -30,6 +30,14 @@ class EntryDiagnosticTests(unittest.TestCase):
         entry.advance=Mock(side_effect=Fault('coder_workspace_build_pending'))
         self.assertEqual(entry.run('user','email','private-token'),{'action':'wait'})
 
+    def test_failed_bootstrap_receipt_is_not_reported_as_progress(self):
+        entry=object.__new__(BillingEntry)
+        entry.release_unused=Mock()
+        entry._diagnostic=Mock()
+        entry.advance=Mock(side_effect=ValueError('workspace_bootstrap_receipt_invalid'))
+        self.assertEqual(entry.run('user','email','private-token'),
+                         {'action':'failed','reason':'bootstrap-setup-failed'})
+
     def test_request_failure_is_redacted_and_preserves_the_original_exception(self):
         import contextlib,io
         entry=object.__new__(BillingEntry)
@@ -202,6 +210,14 @@ class EntryTests(unittest.TestCase):
         self.store.executor.submit.return_value=Future()
         self.assertEqual(self.prepare()['status'],'pending')
         self.assertEqual(self.store.executor.submit.call_count,2)
+
+    def test_bootstrap_failure_surfaces_without_restarting_the_worker(self):
+        self.prepare()
+        self.future.set_result({'action':'failed','reason':'bootstrap-setup-failed'})
+        with self.assertRaises(Fault) as raised:self.prepare()
+        self.assertEqual(raised.exception.code,'workspace_start_failed')
+        self.assertEqual(self.store.executor.submit.call_count,1)
+        self.assertNotIn(USER,self.store.jobs)
 
     def test_entry_coalesces_workers_and_opens_only_after_actual_signed_activation(self):
         first = self.prepare(); second = self.prepare()

@@ -71,14 +71,16 @@ rm -f "$ARCHIVE"
         script = script.replace(original, replacement, 1)
     if defer_signed_release:
         from workspace_billing_guest import admission_script
-        browser = '/opt/editorlm/code-server/lib/node /opt/editorlm/provision/install-cloud-idle-browser.cjs'
+        from workspace_bootstrap_browser import script as browser_script
         anchor = '/opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-folder-picker.cjs /opt/editorlm/code-server/lib/vscode /opt/editorlm\n'
         if script.count(anchor) != 1:
             raise ValueError('workspace_browser_bootstrap_contract_invalid')
         # Dedicated fresh/restoring instances only, with services already fenced.
         # Legacy extraction and active personal workspaces never enter this path.
-        script = script.replace(anchor, anchor + browser + ' --install /opt/editorlm\n'
-                                + browser + ' --verify /opt/editorlm\n', 1)
+        # An active generation pins its overlay. Older pinned archives may not
+        # contain the current browser installer, so deliver its complete helper
+        # set from the verified controller in a protected temporary directory.
+        script = script.replace(anchor, anchor + browser_script(), 1)
         # Do not register image extensions over a retained signed release.
         # The assigned installer initializes fresh profiles only after signature
         # verification and handles retained registrations itself.

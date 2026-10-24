@@ -55,6 +55,16 @@ class BootstrapTests(unittest.TestCase):
 
     def configure(self): return self.provisioner.configure(USER, EMAIL, AGENT)
 
+    def test_older_pinned_assets_use_current_browser_delivery_without_overlay_replacement(self):
+        assets = Path(self.store.configuration['assets'])
+        before = {p.name: p.read_bytes() for p in assets.iterdir()}
+        self.assertFalse((assets / 'install-cloud-idle-browser.cjs').exists())
+        self.assertEqual(self.configure(), {'action': 'bootstrap'})
+        command = self.guest.commands[0]
+        self.assertIn('EDITORLM_BOOTSTRAP_BROWSER', command)
+        self.assertNotIn('/opt/editorlm/provision/install-cloud-idle-browser.cjs', command)
+        self.assertEqual({p.name: p.read_bytes() for p in assets.iterdir()}, before)
+
     def test_provisioning_connects_both_steps_and_keeps_editor_pending_software_verification(self):
         self.assertEqual(self.configure(), {'action': 'bootstrap'})
         self.assertEqual(self.store.read(USER)['operation']['step'], 'configure')
