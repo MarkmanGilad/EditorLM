@@ -185,3 +185,24 @@ test('running source processing blocks export and send with a clear message', as
     assert.ok(!he.client.calls.some(call => call[0] === 'create'));
   } finally { await f.remove(); }
 });
+
+test('native import command accepts an ordinary wrapped project ZIP from the old environment', async () => {
+  const f = await fixture();
+  try {
+    const { ZipWriter } = require('../out/src/project/transfer/zip.js');
+    const archive = path.join(f.root, 'old-project.zip'), writer = await ZipWriter.create(archive);
+    for (const relative of await fs.readdir(f.project, { recursive: true })) {
+      const source = path.join(f.project, relative), stat = await fs.stat(source);
+      const name = 'Old Project/' + relative.replace(/\\/g, '/');
+      if (stat.isDirectory()) await writer.addDirectory(name + '/', stat.mtime);
+      else await writer.addFile(name, source, stat.size, stat.mtime);
+    }
+    await writer.finish();
+    const h = await harness(f, { openFile: archive, inputs: ['Imported project'] });
+    await h.command('editorlm.project.import');
+    assert.deepEqual(h.errors, []);
+    assert.equal(await fs.readFile(path.join(f.documents, 'Imported project', 'sources/a.txt'), 'utf8'), 'evidence');
+    assert.match(await fs.readFile(path.join(f.documents, 'Imported project', '.editorlm/WORK_LOG.md'), 'utf8'), /no sender manifest was present/);
+    assert.equal(h.refreshes.length, 1);
+  } finally { await f.remove(); }
+});

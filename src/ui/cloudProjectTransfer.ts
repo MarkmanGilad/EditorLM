@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import { cloudDocumentsRoot } from "../project/setupFolder.js";
 import { listCloudProjects, projectRenameTarget } from "../project/cloudProjects.js";
-import { estimateProjectSize, packProject, packageSuffix, projectTransferBlockers, readTransferManifest, unpackProject, TransferPackageError, type TransferManifest } from "../project/transfer/package.js";
+import { estimateProjectSize, packProject, packageSuffix, projectTransferBlockers, readTransferManifest, readProjectArchive, unpackProject, unpackProjectArchive, TransferPackageError, type ProjectArchive } from "../project/transfer/package.js";
 import { ProjectTransferClient, TransferRequestError, downloadBlob, fileSha256, uploadBlob, type TransferRecordView } from "../project/transfer/transferClient.js";
 import { getInterfaceLocale } from "./interfaceLocale.js";
 
@@ -61,7 +61,7 @@ export function transferErrorMessage(error: unknown, locale: string): string {
     transfer_service_unavailable: ["EditorLM could not reach the transfer service. Try again in a minute.", "לא ניתן להתחבר לשירות ההעברות כרגע. נסה שוב בעוד דקה."],
     transfer_download_corrupt: ["The downloaded package failed verification and was discarded.", "החבילה שהורדה נכשלה באימות ונמחקה."],
     transfer_content_mismatch: ["The package content does not match its manifest. It was not imported.", "תוכן החבילה אינו תואם לתיאור שלה. הייבוא בוטל."],
-    transfer_format_unknown: ["This file is not an EditorLM project package.", "הקובץ אינו חבילת פרויקט של EditorLM."],
+    transfer_format_unknown: ["Choose a ZIP of one complete EditorLM project, including its hidden .editorlm folder.", "בחר ZIP של פרויקט EditorLM שלם אחד, כולל תיקיית ‎.editorlm הנסתרת."],
     transfer_format_version_unsupported: ["This package was created by a newer EditorLM. Update EditorLM before importing it.", "החבילה נוצרה בגרסה חדשה יותר של EditorLM. עדכן את EditorLM לפני הייבוא."],
     transfer_target_exists: ["A folder with this name already exists.", "כבר קיימת תיקייה בשם זה."],
     transfer_symlink_unsupported: ["The project contains a symbolic link, which cannot be transferred.", "הפרויקט מכיל קישור סימבולי שלא ניתן להעביר."],
@@ -143,14 +143,14 @@ export function registerCloudProjectTransfer(context: vscode.ExtensionContext, a
   const withProgress = <T>(title: string, action: (progress: vscode.Progress<{ message?: string; increment?: number }>, token: vscode.CancellationToken) => Promise<T>) =>
     vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, action);
 
-  const importPackage = async (file: string, manifest: TransferManifest, logLines: string[]): Promise<string | undefined> => {
+  const importPackage = async (file: string, manifest: ProjectArchive, logLines: string[], localArchive = false): Promise<string | undefined> => {
     if (!documents) return undefined;
     const name = await chooseNewName(manifest.projectName);
     if (name === undefined) return undefined;
     const target = projectRenameTarget(documents, name);
     await withProgress(t("Importing project…", "מייבא פרויקט…"), async progress => {
       let last = 0;
-      await unpackProject(file, target, {
+      await (localArchive ? unpackProjectArchive : unpackProject)(file, target, {
         logEntry: { title: t("Project received", "התקבל פרויקט"), lines: logLines },
         progress: done => { const percent = manifest.bytes ? Math.min(100, Math.floor(done.bytes / manifest.bytes * 100)) : 100; progress.report({ increment: percent - last, message: `${done.files}/${manifest.files}` }); last = percent; },
       });
@@ -194,16 +194,18 @@ export function registerCloudProjectTransfer(context: vscode.ExtensionContext, a
   const importProject = () => run(async () => {
     if (!documents) return;
     const picked = await vscode.window.showOpenDialog({
-      title: t("Choose a project package", "בחירת חבילת פרויקט"), canSelectMany: false, defaultUri: vscode.Uri.file(documents),
+      title: t("Choose a project ZIP", "בחירת ZIP של פרויקט"), canSelectMany: false, defaultUri: vscode.Uri.file(documents),
       filters: { [t("EditorLM project package", "חבילת פרויקט EditorLM")]: ["zip"] },
     });
     const file = picked?.[0];
     if (!file || file.scheme !== "file") return;
-    const manifest = await readTransferManifest(file.fsPath);
+    const manifest = await readProjectArchive(file.fsPath);
     const name = await importPackage(file.fsPath, manifest, [
-      `Done: imported from package file (${path.basename(file.fsPath)}), created ${manifest.createdAt} by EditorLM ${manifest.editorlmVersion}; index and processing state were transferred as-is.`,
+      manifest.format === "editorlm-folder-zip"
+        ? `Done: imported a project folder ZIP (${path.basename(file.fsPath)}); source and processing records were preserved without a schema upgrade. ZIP checks and index integrity were checked; no sender manifest was present.`
+        : `Done: imported from package file (${path.basename(file.fsPath)}), created ${manifest.createdAt} by EditorLM ${manifest.editorlmVersion}; index and processing state were transferred as-is.`,
       "Decisions/approvals: import requested by the user.", "Exceptions or open gaps: managed skills and tools are restored by this installation.", "Next: ask the agent how to continue.",
-    ]);
+    ], true);
     if (name) await offerOpen(name);
   });
 

@@ -54,6 +54,38 @@ def row(**changes):
     return value
 
 
+class TransferAppRoutingTests(unittest.TestCase):
+    def test_full_app_routes_new_and_legacy_tokens_to_their_own_controller(self):
+        from unittest.mock import patch
+        from account_deployment import AccountDeployment, LEGACY_PROJECT
+        from email_signin import EmailSignIn
+        from test_auth import MemoryStore, FakeProvider
+        from web_app import create_app
+        cases = [
+            (AccountDeployment('legacy', LEGACY_PROJECT, 'https://app.editorlm.com', 'tokens'), 'https://cloud.editorlm.com'),
+            (AccountDeployment('credits-new-azure', 'abcdefghijklmnopqrst', 'https://test-account.editorlm.com', 'microcredits'), 'https://test-cloud.editorlm.com'),
+        ]
+        real_client = httpx.Client
+        for deployment, expected in cases:
+            with self.subTest(deployment=deployment.name):
+                flow = EmailSignIn(MemoryStore(lambda: 100000), FakeProvider(), b'k' * 32, clock=lambda: 100000)
+                gateway = SimpleNamespace(deployment=deployment, ledger_unit=deployment.ledger_unit)
+                app = create_app(flow, deployment.web_origin, gateway)
+                seen = []
+                def controller(request):
+                    seen.append(str(request.url))
+                    self.assertEqual(request.headers['authorization'], 'Bearer synthetic-transfer-token')
+                    return httpx.Response(200, json={'transfers': []})
+                def isolated_client(**kwargs):
+                    kwargs['transport'] = httpx.MockTransport(controller)
+                    return real_client(**kwargs)
+                client = TestClient(app, base_url=deployment.web_origin)
+                with patch('transfer_routes.httpx.Client', side_effect=isolated_client):
+                    response = client.post('/api/transfers/inbox', json={}, headers={'authorization': 'Bearer synthetic-transfer-token'})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(seen, [expected + '/api/editorlm/transfers/inbox'])
+
+
 class TransferWebTests(unittest.TestCase):
     def setUp(self, store=None):
         self.context = SimpleNamespace(user_id=USER, access_token="private-token", csrf="csrf-fixture", locale="en", email="owner@example.invalid")

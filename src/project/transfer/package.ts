@@ -246,6 +246,73 @@ export async function readTransferManifest(file: string): Promise<TransferManife
   finally { await reader.close(); }
 }
 
+/** A plain folder ZIP has CRC checks, but no sender-generated content manifest. */
+export interface FolderZipProject {
+  format: "editorlm-folder-zip";
+  projectName: string;
+  rootPrefix: string;
+  files: number;
+  bytes: number;
+}
+export type ProjectArchive = TransferManifest | FolderZipProject;
+
+async function projectArchiveFromReader(reader: ZipReader, file: string): Promise<ProjectArchive> {
+  if (reader.entries.some(entry => entry.name === manifestEntryName)) return manifestFromReader(reader);
+  const roots = reader.entries.filter(entry => !entry.directory && entry.name.endsWith(registryRelative))
+    .map(entry => entry.name.slice(0, -registryRelative.length))
+    .filter(prefix => !prefix || prefix.endsWith("/"));
+  if (roots.length !== 1) throw new TransferPackageError("transfer_format_unknown", "Choose a ZIP containing one complete EditorLM project, including its hidden .editorlm folder.");
+  const rootPrefix = roots[0]!;
+  if (reader.entries.some(entry => !entry.name.startsWith(rootPrefix)
+    && !(entry.directory && rootPrefix.startsWith(entry.name))))
+    throw new TransferPackageError("transfer_format_unknown", "The ZIP contains material outside the selected project.");
+  const entries = reader.entries.filter(entry => entry.name.startsWith(rootPrefix) && entry.name !== rootPrefix)
+    .filter(entry => !isExcludedPath(entry.name.slice(rootPrefix.length).replace(/\/$/, ""))
+      || entry.name.slice(rootPrefix.length) === ".editorlm/index.sqlite-wal");
+  const bytes = entries.reduce((sum, entry) => sum + entry.uncompressed, 0);
+  if (entries.length > maximumTransferFiles || bytes > maximumExpandedBytes)
+    throw new TransferPackageError("transfer_expansion_limit", "The package exceeds the safe expansion limits.");
+  return { format: "editorlm-folder-zip", rootPrefix,
+    projectName: rootPrefix ? rootPrefix.slice(0, -1).split("/").at(-1)! : path.basename(file).replace(/\.zip$/i, ""),
+    files: entries.filter(entry => !entry.directory).length, bytes };
+}
+
+/** Local file import only. Account-to-account downloads still require a manifest. */
+export async function readProjectArchive(file: string): Promise<ProjectArchive> {
+  const reader = await ZipReader.open(file);
+  try { return await projectArchiveFromReader(reader, file); }
+  finally { await reader.close(); }
+}
+
+async function settleImportedIndex(root: string): Promise<void> {
+  const index = path.join(root, ".editorlm/index.sqlite");
+  const exists = await fs.stat(index).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return false; throw error; });
+  const wal = `${index}-wal`;
+  const hasWal = await fs.stat(wal).then(stat => stat.size > 0, (error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return false; throw error; });
+  if (!exists) {
+    if (hasWal) throw new TransferPackageError("transfer_content_mismatch", "The ZIP contains index updates without the index database.");
+    return;
+  }
+  const database = new DatabaseSync(index, { readOnly: true });
+  const snapshot = `${index}.import-${randomBytes(4).toString("hex")}`;
+  try {
+    const checks = database.prepare("PRAGMA quick_check").all();
+    if (checks.length !== 1 || Object.values(checks[0]!)[0] !== "ok")
+      throw new TransferPackageError("transfer_content_mismatch", "The project index failed integrity checking.");
+    // Preserve committed WAL rows from the archive without copying connection
+    // state. This runs solely in the new private staging folder.
+    if (hasWal) await backup(database, snapshot);
+  } finally { database.close(); }
+  if (hasWal) await fs.rename(snapshot, index);
+  // A backup may retain WAL mode. Finish a self-contained staged database;
+  // the normal index runtime chooses its own journal mode when opened later.
+  const standalone = new DatabaseSync(index);
+  try { standalone.exec("PRAGMA journal_mode=DELETE"); }
+  finally { standalone.close(); }
+  await fs.rm(wal, { force: true });
+  await fs.rm(`${index}-shm`, { force: true });
+}
+
 export interface UnpackOptions {
   progress?: (done: PackProgress) => void;
   now?: () => Date;
@@ -257,6 +324,14 @@ export interface UnpackOptions {
  * parent must. Work happens in a sibling staging folder and finishes with
  * one rename, so a failure never leaves a half-written project. */
 export async function unpackProject(file: string, target: string, options: UnpackOptions = {}): Promise<TransferManifest> {
+  return await unpackArchive(file, target, options, false) as TransferManifest;
+}
+
+export async function unpackProjectArchive(file: string, target: string, options: UnpackOptions = {}): Promise<ProjectArchive> {
+  return unpackArchive(file, target, options, true);
+}
+
+async function unpackArchive(file: string, target: string, options: UnpackOptions, allowFolderZip: boolean): Promise<ProjectArchive> {
   const parent = path.dirname(target);
   if (!(await fs.stat(parent)).isDirectory()) throw new TransferPackageError("transfer_target_invalid", "The destination parent folder does not exist.");
   const exists = await fs.lstat(target).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return false; throw error; });
@@ -264,8 +339,14 @@ export async function unpackProject(file: string, target: string, options: Unpac
   const staging = path.join(parent, `.${path.basename(target)}.importing-${randomBytes(4).toString("hex")}`);
   const reader = await ZipReader.open(file);
   try {
-    const manifest = await manifestFromReader(reader);
-    const entries = reader.entries.filter(entry => entry.name !== manifestEntryName && !isExcludedPath(entry.name.replace(/\/$/, "")));
+    const manifest = allowFolderZip ? await projectArchiveFromReader(reader, file) : await manifestFromReader(reader);
+    const plain = manifest.format === "editorlm-folder-zip";
+    const prefix = plain ? manifest.rootPrefix : "";
+    const entries = reader.entries.filter(entry => entry.name.startsWith(prefix) && entry.name !== prefix)
+      .map(entry => ({ entry, name: entry.name.slice(prefix.length) }))
+      .filter(({ entry, name }) => name !== manifestEntryName && (!isExcludedPath(name.replace(/\/$/, ""))
+        || plain && name === ".editorlm/index.sqlite-wal"))
+      .map(({ entry, name }) => ({ ...entry, name, archiveEntry: entry }));
     const total = entries.reduce((sum, entry) => sum + entry.uncompressed, 0);
     if (entries.length > maximumTransferFiles || total > maximumExpandedBytes)
       throw new TransferPackageError("transfer_expansion_limit", "The package exceeds the safe expansion limits.");
@@ -289,13 +370,19 @@ export async function unpackProject(file: string, target: string, options: Unpac
         }
         await fs.mkdir(path.dirname(destination), { recursive: true });
         const hash = createHash("sha256");
-        await reader.extract(entry, destination, chunk => { hash.update(chunk); progress.bytes += chunk.length; });
+        await reader.extract(entry.archiveEntry, destination, chunk => { hash.update(chunk); progress.bytes += chunk.length; });
         await fs.utimes(destination, entry.mtime, entry.mtime).catch(() => undefined);
         content.file(entry.name, hash.digest("hex"));
         progress.files += 1;
         options.progress?.({ ...progress });
       }
-      if (content.hex() !== manifest.contentSha256) throw new TransferPackageError("transfer_content_mismatch", "The package content does not match its manifest.");
+      if (manifest.format === transferFormat && content.hex() !== manifest.contentSha256)
+        throw new TransferPackageError("transfer_content_mismatch", "The package content does not match its manifest.");
+      if (plain) {
+        await settleImportedIndex(staging);
+        const blockers = await projectTransferBlockers(staging);
+        if (blockers.length) throw new TransferPackageError(blockers[0]!, "The archived project is not ready to import.");
+      }
       if (options.logEntry) await appendWorkLog(staging, options.logEntry, (options.now ?? (() => new Date()))());
       await fs.rename(staging, target);
     } catch (error) {

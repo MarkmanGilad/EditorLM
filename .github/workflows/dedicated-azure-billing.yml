@@ -47,6 +47,8 @@ jobs:
         run: python -m unittest discover -s test -p 'workspace_overlay_test.py'
       - name: Documents-only project setup
         run: node --test out/test/setupFolder.test.js out/test/setupFolderTree.test.js out/test/capabilitySetupInteraction.test.js
+      - name: Project transfer and ordinary ZIP import contracts
+        run: node --test out/test/projectTransferPackage.test.js out/test/projectTransferZip.test.js out/test/projectTransferClient.test.js test/cloudProjectTransfer.test.cjs
       - name: Account service contracts and HTTP failures
         run: python -m unittest discover -s gateway/account-service -p 'test_*.py'
       - name: Managed service authorization and content-free usage records

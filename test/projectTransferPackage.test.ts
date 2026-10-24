@@ -5,7 +5,7 @@ import * as path from "node:path";
 import test from "node:test";
 import { initializeTestProject } from "./projectFixture.js";
 import { registryRelative } from "../src/sources/sourceRegistry.js";
-import { estimateProjectSize, isExcludedPath, manifestEntryName, packProject, projectTransferBlockers, readTransferManifest, unpackProject, validateTransferManifest, TransferPackageError } from "../src/project/transfer/package.js";
+import { estimateProjectSize, isExcludedPath, manifestEntryName, packProject, projectTransferBlockers, readTransferManifest, readProjectArchive, unpackProjectArchive, unpackProject, validateTransferManifest, TransferPackageError } from "../src/project/transfer/package.js";
 import { ZipReader, ZipWriter } from "../src/project/transfer/zip.js";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -207,5 +207,98 @@ test("untrusted expansion sizes and incorrect manifest counts fail before extrac
       await assert.rejects(unpackProject(archive, target), { code: bytes === 1 ? "transfer_content_mismatch" : "transfer_expansion_limit" });
       assert.deepEqual(await fs.readdir(f.documents), ["Case"]);
     }
+  } finally { await f.remove(); }
+});
+
+async function folderZip(project: string, archive: string, prefix = "", extra?: [string, string]) {
+  const writer = await ZipWriter.create(archive);
+  for (const relative of await tree(project)) {
+    if (relative.endsWith("/")) await writer.addDirectory(prefix + relative, new Date());
+    else {
+      const source = path.join(project, relative), stat = await fs.stat(source);
+      await writer.addFile(prefix + relative, source, stat.size, stat.mtime);
+    }
+  }
+  if (extra) {
+    const stat = await fs.stat(extra[1]); await writer.addFile(extra[0], extra[1], stat.size, stat.mtime);
+  }
+  await writer.finish();
+}
+
+test("ordinary folder ZIP imports a root or wrapped old-environment project without credentials or format changes", async () => {
+  const f = await fixture();
+  try {
+    const registry = await fs.readFile(path.join(f.project, registryRelative));
+    const source = await fs.readFile(path.join(f.project, "sources/report.pdf"));
+    for (const prefix of ["", "Case/"]) {
+      const archive = path.join(f.root, prefix ? "wrapped.zip" : "Case.zip");
+      await folderZip(f.project, archive, prefix);
+      const preview = await readProjectArchive(archive);
+      assert.equal(preview.format, "editorlm-folder-zip"); assert.equal(preview.projectName, "Case");
+      await assert.rejects(readTransferManifest(archive), { code: "transfer_format_unknown" });
+      await assert.rejects(unpackProject(archive, path.join(f.documents, "Strict")), { code: "transfer_format_unknown" });
+      const target = path.join(f.documents, prefix ? "Wrapped copy" : "Root copy");
+      await unpackProjectArchive(archive, target);
+      assert.deepEqual(await fs.readFile(path.join(target, registryRelative)), registry);
+      assert.deepEqual(await fs.readFile(path.join(target, "sources/report.pdf")), source);
+      assert.equal(await fs.readFile(path.join(target, "work/draft.md"), "utf8"), "# Draft\n\nText.\n");
+      assert.equal(await fs.readFile(path.join(target, ".editorlm/skills/user/my-skill/SKILL.md"), "utf8"), "custom skill\n");
+      for (const name of [".codex/auth.json", ".editorlm/state/account-snapshot.json", ".editorlm/tmp/scratch.txt"])
+        await assert.rejects(fs.stat(path.join(target, name)), { code: "ENOENT" });
+      await assert.rejects(unpackProjectArchive(archive, target), { code: "transfer_target_exists" });
+    }
+    assert.deepEqual(await fs.readFile(path.join(f.project, registryRelative)), registry);
+    assert.deepEqual(await fs.readFile(path.join(f.project, "sources/report.pdf")), source);
+  } finally { await f.remove(); }
+});
+
+test("folder ZIP preserves committed index WAL rows and drops only copied connection sidecars", async () => {
+  const f = await fixture(); let database: DatabaseSync | undefined;
+  try {
+    const store = new EmbeddingIndexStore(f.project); store.close();
+    database = new DatabaseSync(path.join(f.project, ".editorlm/index.sqlite"));
+    database.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE transfer_fixture(value TEXT); INSERT INTO transfer_fixture VALUES('committed');");
+    const archive = path.join(f.root, "wal-folder.zip"), target = path.join(f.documents, "WAL copy");
+    await folderZip(f.project, archive, "Case/");
+    await unpackProjectArchive(archive, target);
+    const copied = new DatabaseSync(path.join(target, ".editorlm/index.sqlite"), { readOnly: true });
+    try { assert.equal(copied.prepare("SELECT value FROM transfer_fixture").get()!.value, "committed"); }
+    finally { copied.close(); }
+    assert.equal(database.prepare("SELECT value FROM transfer_fixture").get()!.value, "committed");
+    const entries = await fs.readdir(path.join(target, ".editorlm"));
+    assert.ok(!entries.some(name => name.endsWith("-wal") || name.endsWith("-shm") || name.includes(".import-")));
+  } finally { database?.close(); await f.remove(); }
+});
+
+test("folder import rejects unrelated contents, in-progress processing, corrupt index and invalid package manifests", async () => {
+  const f = await fixture();
+  try {
+    const target = path.join(f.documents, "Rejected"), archive = path.join(f.root, "rejected.zip");
+    await folderZip(f.project, archive, "Case/", ["outside.txt", path.join(f.project, "work/draft.md")]);
+    await assert.rejects(readProjectArchive(archive), { code: "transfer_format_unknown" });
+    const registryFile = path.join(f.project, registryRelative), original = await fs.readFile(registryFile);
+    const busy = JSON.parse(original.toString()); busy.sources = { "sources/report.pdf": { ocrPending: {} } };
+    await fs.writeFile(registryFile, JSON.stringify(busy));
+    await folderZip(f.project, archive);
+    await assert.rejects(unpackProjectArchive(archive, target), { code: "processing_in_progress" });
+    await fs.writeFile(registryFile, original);
+    await fs.writeFile(path.join(f.project, ".editorlm/index.sqlite"), "not a database");
+    await folderZip(f.project, archive);
+    await assert.rejects(unpackProjectArchive(archive, target));
+    await fs.rm(path.join(f.project, ".editorlm/index.sqlite"));
+    await fs.writeFile(path.join(f.project, manifestEntryName), "{}");
+    await folderZip(f.project, archive);
+    await assert.rejects(readProjectArchive(archive), { code: "transfer_format_unknown" });
+    assert.deepEqual(await fs.readdir(f.documents), ["Case"]);
+  } finally { await f.remove(); }
+});
+
+test("ZIP reader refuses symbolic-link attributes instead of importing their link text as source content", async () => {
+  const f = await fixture();
+  try {
+    const archive = path.join(f.root, "link.zip"); await folderZip(f.project, archive);
+    const data = await fs.readFile(archive), at = data.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    assert.ok(at >= 0); data.writeUInt32LE((0xa1ff << 16) >>> 0, at + 38); await fs.writeFile(archive, data);
+    await assert.rejects(readProjectArchive(archive), { code: "zip_unsupported" });
   } finally { await f.remove(); }
 });

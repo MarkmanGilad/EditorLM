@@ -259,7 +259,13 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
         if getattr(flow.store, "ledger_unit", "tokens") == "microcredits" else None)
     sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
     register_cloud_routes(app, sessions, flow.provider, gateway, web_origin, page, cloud_options)
-    register_transfer_routes(app, sessions, gateway, web_origin, page, store=flow.store)
+    from cloud_workspace_client import workspace_target
+    transfer_deployment = getattr(gateway, 'deployment', None) or getattr(cloud_options, 'deployment', None)
+    if transfer_deployment is not None and transfer_deployment.web_origin != web_origin:
+        raise ValueError('transfer_account_target_invalid')
+    transfer_endpoint, _ = workspace_target(transfer_deployment)
+    register_transfer_routes(app, sessions, gateway, web_origin, page, store=flow.store,
+                             controller_origin=transfer_endpoint.removesuffix('/api/editorlm/workspace'))
     handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)
     office_connect = register_office_routes(app, office, sessions, flow.provider, web_origin, page, gateway)
     register_browser_routes(app, handoff, sessions, web_origin, page, office_connect=office_connect)
