@@ -13,6 +13,9 @@ import { createSourceLifecycle, sourceRevision, type SourceLifecycle } from "../
 import { readSourceRegistry, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { acquireRegisteredEmbeddingOperations } from "../src/sources/sourceOperationRegistry.js";
 import { EmbeddingIndexStore } from "../src/embedding/indexStore.js";
+import { processBasicTextSource } from "../src/sources/basicProcessing.js";
+import { EditorLmEmbeddingService, type EmbeddingBridge } from "../src/embedding/embeddingService.js";
+import { loadEmbeddableSources } from "../src/embedding/projectCorpus.js";
 
 async function fixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "editorlm-transfer-"));
@@ -224,6 +227,58 @@ async function folderZip(project: string, archive: string, prefix = "", extra?: 
   }
   await writer.finish();
 }
+
+test("folder and managed ZIP preserve registered canonical locations and avoid re-embedding unchanged sources", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "editorlm-transfer-reuse-"));
+  const project = path.join(root, "Original"), source = "sources/transfer.txt";
+  const calls: string[][] = [];
+  const bridge: EmbeddingBridge = {
+    async accountSnapshot() { return {
+      schemaVersion: 1, fetchedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      accountStatus: "active", allowanceTokens: 100_000, usedTokens: 0, reservedTokens: 0,
+      model: "text-embedding-3-large", pricingVersion: "transfer-fixture",
+    }; },
+    async embed(_project, request) {
+      calls.push(request.chunks);
+      return { embeddings: request.chunks.map(() => [1, ...Array(3071).fill(0)]),
+        usage: { totalTokens: 10, basis: "measured", chargedTokens: 10 } };
+    },
+  };
+  try {
+    await fs.mkdir(project); await initializeTestProject(project);
+    await fs.writeFile(path.join(project, source), "Synthetic transfer source.\nSecond paragraph with preserved evidence.\n");
+    await processBasicTextSource(project, source);
+    const service = new EditorLmEmbeddingService(project, bridge);
+    await service.projectStatus();
+    await service.embedSources((await service.quoteEmbedding([source])).quoteId);
+    assert.equal(calls.length, 1);
+    const canonical = await loadEmbeddableSources(project, [source]);
+    assert.equal(canonical.length, 1);
+    const original = new EmbeddingIndexStore(project);
+    const vectors = original.allVectors(), generation = original.indexGeneration(); original.close();
+    assert.ok(vectors.length > 0 && vectors.every(chunk => chunk.lineStart >= 1 && chunk.lineEnd >= chunk.lineStart));
+    const registry = await fs.readFile(path.join(project, registryRelative));
+    const index = await fs.readFile(path.join(project, ".editorlm/index.sqlite"));
+    for (const format of ["folder", "managed"]) {
+      const archive = path.join(root, `${format}.zip`), target = path.join(root, `${format}-copy`);
+      if (format === "folder") await folderZip(project, archive, "Original/");
+      else await packProject(project, archive, { projectName: "Original", editorlmVersion: "2.6.61" });
+      await unpackProjectArchive(archive, target);
+      assert.deepEqual(await fs.readFile(path.join(target, registryRelative)), registry);
+      const copied = await loadEmbeddableSources(target, [source]);
+      assert.equal(copied[0]!.text, canonical[0]!.text);
+      assert.deepEqual(copied[0]!.locations, canonical[0]!.locations);
+      assert.deepEqual(copied[0]!.sourceRevision, canonical[0]!.sourceRevision);
+      assert.equal((await new EditorLmEmbeddingService(target, bridge).maintainSourceEmbedding(source)).status, "skipped");
+      assert.equal(calls.length, 1, "import and automatic maintenance must not repeat paid embedding");
+      const restored = new EmbeddingIndexStore(target);
+      try { assert.deepEqual(restored.allVectors(), vectors); assert.equal(restored.indexGeneration(), generation); }
+      finally { restored.close(); }
+    }
+    assert.deepEqual(await fs.readFile(path.join(project, registryRelative)), registry);
+    assert.deepEqual(await fs.readFile(path.join(project, ".editorlm/index.sqlite")), index);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 
 test("ordinary folder ZIP imports a root or wrapped old-environment project without credentials or format changes", async () => {
   const f = await fixture();
