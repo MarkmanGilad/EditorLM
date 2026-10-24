@@ -57,7 +57,7 @@ async function harness(f, options = {}) {
       showSaveDialog: async () => options.saveTo ? { fsPath: options.saveTo, scheme: 'file' } : undefined,
       showOpenDialog: async () => options.openFile ? [{ fsPath: options.openFile, scheme: 'file' }] : undefined,
       showWarningMessage: async (message, _opts, confirm) => { calls.push(['confirm', message]); return options.confirm === false ? undefined : confirm; },
-      showInformationMessage: async (message, ...choices) => { infos.push(message); return options.open ? choices[0] : undefined; },
+      showInformationMessage: async (message, ...choices) => { infos.push(message); return options.informationMessage ? options.informationMessage(message, ...choices) : options.open ? choices[0] : undefined; },
       showErrorMessage: message => errors.push(message),
     },
   };
@@ -103,6 +103,30 @@ test('export writes a verified package and import restores it as a new project',
     assert.equal(foreign.errors.length, 1);
     assert.ok(!(await fs.readdir(f.documents)).includes('X'));
   } finally { await f.remove(); }
+});
+
+test('a completed import releases the transfer lock while its open-project notification is unanswered', { timeout: 10000 }, async () => {
+  const f = await fixture();
+  let answer, shown, importing;
+  const choice = new Promise(resolve => { answer = resolve; });
+  const notification = new Promise(resolve => { shown = resolve; });
+  try {
+    const archive = path.join(f.root, 'incoming.zip'), exported = path.join(f.root, 'exported.zip');
+    await packProject(f.project, archive, { projectName: 'Case', editorlmVersion: '2.6.61' });
+    const h = await harness(f, { openFile: archive, saveTo: exported, inputs: ['Received'],
+      informationMessage: (_message, ...choices) => { if (choices.includes('Open project')) { shown(); return choice; } },
+    });
+    importing = h.command('editorlm.project.import');
+    await notification;
+    await new Promise(resolve => setImmediate(resolve));
+    await h.command('editorlm.project.export', 'Received');
+    assert.equal((await readTransferManifest(exported)).projectName, 'Received');
+    assert.deepEqual(h.errors, []);
+    assert.ok(!h.infos.some(message => message.includes('Another project transfer')));
+    answer('Open project'); await importing;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(h.calls.at(-1), ['editorlm.project.open', 'Received']);
+  } finally { answer(); await importing; await f.remove(); }
 });
 
 test('send packs, uploads through the issued link and completes with the package hash; cancellation and failures release the transfer', async () => {

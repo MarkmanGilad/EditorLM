@@ -134,10 +134,16 @@ export function registerCloudProjectTransfer(context: vscode.ExtensionContext, a
     });
   };
 
-  const offerOpen = async (name: string) => {
+  const offerOpen = (name: string) => {
     const open = t("Open project", "פתיחת הפרויקט");
-    const choice = await vscode.window.showInformationMessage(t(`Project “${name}” is ready in Documents.`, `הפרויקט ״${name}״ מוכן ב־Documents.`), open);
-    if (choice === open) await vscode.commands.executeCommand("editorlm.project.open", name);
+    // The completed import must release its transfer lock even while this
+    // nonmodal notification remains in the notification center.
+    void Promise.resolve(vscode.window.showInformationMessage(t(`Project “${name}” is ready in Documents.`, `הפרויקט ״${name}״ מוכן ב־Documents.`), open))
+      .then(async choice => {
+        if (choice === open) await vscode.commands.executeCommand("editorlm.project.open", name);
+      }).catch(error => {
+        void vscode.window.showErrorMessage(t("Could not open the imported project: ", "לא ניתן לפתוח את הפרויקט שיובא: ") + transferErrorMessage(error, getInterfaceLocale()));
+      });
   };
 
   const withProgress = <T>(title: string, action: (progress: vscode.Progress<{ message?: string; increment?: number }>, token: vscode.CancellationToken) => Promise<T>) =>
@@ -206,7 +212,7 @@ export function registerCloudProjectTransfer(context: vscode.ExtensionContext, a
         : `Done: imported from package file (${path.basename(file.fsPath)}), created ${manifest.createdAt} by EditorLM ${manifest.editorlmVersion}; index and processing state were transferred as-is.`,
       "Decisions/approvals: import requested by the user.", "Exceptions or open gaps: managed skills and tools are restored by this installation.", "Next: ask the agent how to continue.",
     ], true);
-    if (name) await offerOpen(name);
+    if (name) offerOpen(name);
   });
 
   const shareProject = (argument?: unknown) => run(async () => {
@@ -306,7 +312,7 @@ export function registerCloudProjectTransfer(context: vscode.ExtensionContext, a
           `הפרויקט ״${name}״ יובא, אך אישור הקבלה נכשל. אל תייבא שוב; בטל את המשלוח בחשבון שלי כדי למחוק את העותק המאוחסן.`));
       }
       await refreshInbox();
-      await offerOpen(name);
+      offerOpen(name);
     } finally {
       await fs.rm(file, { force: true });
     }
