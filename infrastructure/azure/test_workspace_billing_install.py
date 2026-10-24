@@ -57,6 +57,7 @@ class InstallationTests(unittest.TestCase):
                     entry['inventory'] = inventory_fingerprint(component['files'], posix=False)
             def native_install(delivery, configuration, actual_expected, **native):
                 self.assertEqual(actual_expected, payload['expected'])
+                self.assertEqual(native['native_adapters'], Path(guest.__file__).parent)
                 return install_stopped_release(delivery, dict(configuration, node=software.releases.NODE),
                     expected, root=f.root, home=f.home, state=f.state, runtime=f.base / 'runtime-control',
                     activity=self.activity, identity=self.identity, health=self.health, initialize=self.initialize,
@@ -398,8 +399,11 @@ class IsolatedHealthTests(unittest.TestCase):
         compile(source, '<signed-install-dispatch>', 'exec')
         payload = json.loads(base64.b64decode(re.findall(r"base64.b64decode\('([^']+)'\)", script)[0]))
         folder = Path(guest.__file__).parent
+        from workspace_installer_delivery import source_file
+        from cloud_release_contract import ACTIVITY_HELPERS
+        self.assertTrue(set().union(*ACTIVITY_HELPERS.values()) <= set(payload['hashes']))
         for name, digest in payload['hashes'].items():
-            path = folder / ('workspace-profile.py' if name == 'profile.py' else name)
+            path = source_file(folder, name)
             self.assertEqual(hashlib.sha256(path.read_text(encoding='utf-8').encode()).hexdigest(), digest)
         self.assertIn('/usr/bin/python3 -I -B', script)
 

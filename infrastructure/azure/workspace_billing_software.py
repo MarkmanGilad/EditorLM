@@ -11,7 +11,7 @@ from pathlib import Path
 import secrets
 from uuid import uuid4
 
-from cloud_release_contract import PROFILES, parse, require, verify_release
+from cloud_release_contract import ACTIVITY_HELPERS, PROFILES, parse, require, verify_release
 from cloud_release_installer import directory
 from cloud_release_inspection import inventory_fingerprint
 from workspace_billing_bootstrap import BillingBootstrap
@@ -82,6 +82,8 @@ def installation_script(expected, configuration, delivery, *, prepared=False, ac
     names = ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_release_download.py',
              'cloud_release_installer.py', 'cloud_release_generation.py', 'cloud_release_inspection.py',
              'workspace_billing_install.py', 'install-cloud-codex-update.py']
+    if action == 'install':
+        names += sorted(set().union(*ACTIVITY_HELPERS.values()))
     if retention:
         names += ['cloud_release_retention.py','cloud_release_references.py','cloud_release_cleanup.py','workspace_billing_cleanup.py']
     if retention or action == 'recover' and 'activationAbort' in expected:

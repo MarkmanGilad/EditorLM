@@ -136,7 +136,7 @@ def archive_files(component, path):
     return contents
 
 
-def prepare(component, archive, root, node):
+def prepare(component, archive, root, node, *, native_adapters=None):
     files = archive_files(component, archive)
     publisher, extension, helper = PROFILES[component['id']]
     if helper:
@@ -153,7 +153,8 @@ def prepare(component, archive, root, node):
         require(patched.returncode == 0 and hash_bytes(patched.stdout) == custom['installedBundleSha256'], 'adapter_failed')
         files[custom['bundlePath']] = (patched.stdout, mode)
     if 'nativeActivity' in component:
-        files, _ = apply_activity(component, files, root / 'provision', node, expected=component['nativeActivity'])
+        adapters = root / 'provision' if native_adapters is None else plain(Path(native_adapters))
+        files, _ = apply_activity(component, files, adapters, node, expected=component['nativeActivity'])
     for f in component['files']:
         data, mode = files[f['path']]
         require(len(data) == f['bytes'] and hash_bytes(data) == f['sha256'] and mode == f['mode'], 'installed_file_mismatch')
@@ -377,7 +378,7 @@ def previous_installation(state, journal, root, home, metadata):
 
 
 def install_release(raw, keyring_raw, trust_anchor, artifacts, *, root, home, state_dir,
-                    node, channel, base, activity, health=None, free_space=shutil.disk_usage):
+                    node, channel, base, activity, health=None, free_space=shutil.disk_usage, native_adapters=None):
     """Trusted embedding API. No unsigned mode and no unattended CLI apply path."""
     root, home, folder = plain(root).resolve(), plain(home).resolve(), plain(state_dir).resolve()
     require(root != home and not folder.is_relative_to(home) and not root.is_relative_to(home), 'installation_scope_invalid')
@@ -405,7 +406,7 @@ def install_release(raw, keyring_raw, trust_anchor, artifacts, *, root, home, st
                         require(fold not in seen or seen[fold]==path,'filesystem_case_conflict')
                         seen[fold]=path
             require(c['id'] in artifacts, 'artifact_missing')
-            prepared[c['id']] = prepare(c, Path(artifacts[c['id']]), root, node)
+            prepared[c['id']] = prepare(c, Path(artifacts[c['id']]), root, node, native_adapters=native_adapters)
         before_protected = fingerprints(home)
         metadata = [root/'asset-manifest.json', root/'extensions-manifest.json', home/'.local/share/code-server/extensions/extensions.json']
         require(metadata[0].is_file() and metadata[1].is_file(), 'base_installation_missing')

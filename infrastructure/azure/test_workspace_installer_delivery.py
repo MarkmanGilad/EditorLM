@@ -41,6 +41,22 @@ class BundleTests(unittest.TestCase):
         for name in ('../escape.py','/root/private.py','test_secret.py','entry.txt'):
             with self.subTest(name=name),self.assertRaises(ValueError):bundle(Path('.'),[name])
 
+    def test_native_helpers_survive_flat_controller_packaging_and_private_transport(self):
+        from cloud_release_contract import ACTIVITY_HELPERS
+        from workspace_billing_package import sources
+        names = sorted(set().union(*ACTIVITY_HELPERS.values()))
+        original = Path(__file__).parent
+        first, hashes = bundle(original, names)
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            packaged = sources(original)
+            for name in names: (folder / name).write_bytes(packaged[name])
+            transported, actual = bundle(folder, names)
+            self.assertEqual((transported, actual), (first, hashes))
+            decoded = json.loads(zlib.decompress(base64.b64decode(transported['data'])))
+            self.assertNotIn("require('../../src/", decoded['cloud-funding-admission.cjs'])
+            self.assertIn('function', decoded['cloud-funding-admission.cjs'])
+
 
 @unittest.skipUnless(os.name=='posix' and hasattr(os,'geteuid') and os.geteuid()==0,'real Linux root extraction')
 class NativeDeliveryTests(unittest.TestCase):

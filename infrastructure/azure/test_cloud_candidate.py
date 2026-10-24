@@ -128,6 +128,22 @@ class CandidateTests(unittest.TestCase):
         native = next(c for c in checked['components'] if c['id'] == 'codex')
         with self.assertRaisesRegex(ReleaseError, 'native_activity_helper_mismatch'):
             prepare(native, self.f.base / 'codex.archive', self.f.root, fixtures.NODE)
+        # A running generation keeps its pinned bootstrap overlay. The stopped
+        # installer may use authenticated temporary helpers, still bound to the
+        # signed receipt, without rewriting that overlay or falling back to it.
+        retained = {p.name: p.read_bytes() for p in provision.iterdir()}
+        result = prepare(native, self.f.base / 'codex.archive', self.f.root, fixtures.NODE,
+                         native_adapters=adapters)
+        self.assertEqual(hashlib.sha256(result['out/extension.js'][0]).hexdigest(),
+                         native['nativeActivity']['files'][0]['installedSha256'])
+        self.assertEqual({p.name: p.read_bytes() for p in provision.iterdir()}, retained)
+        # An invalid explicit transport cannot silently fall back to an otherwise
+        # valid installed helper set.
+        (provision / 'cloud-funding-admission.cjs').write_bytes((adapters / 'cloud-funding-admission.cjs').read_bytes())
+        (adapters / 'cloud-funding-admission.cjs').write_text('// untrusted helper', encoding='utf-8')
+        with self.assertRaisesRegex(ReleaseError, 'native_activity_helper_mismatch'):
+            prepare(native, self.f.base / 'codex.archive', self.f.root, fixtures.NODE,
+                    native_adapters=adapters)
 
     def test_malformed_archive_and_wrong_extension_identity_are_rejected(self):
         self.spec['components'][0]['version'] = 'wrong-version'

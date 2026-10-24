@@ -16,6 +16,18 @@ LIMIT = 2 * 1024 * 1024
 NAME = re.compile(r'[A-Za-z0-9_-]+\.(?:py|cjs)')
 
 
+def source_file(folder, name):
+    path = Path(folder) / ('workspace-profile.py' if name == 'profile.py' else name)
+    # Resolve the repository's build-time shim before transport. Packaged
+    # controllers already contain the complete reader in their flat directory.
+    if name == 'cloud-funding-admission.cjs':
+        require(path.is_file() and not path.is_symlink(), 'installer_source_invalid')
+        if "require('../../src/gateway/cloudFundingReader.js')" in path.read_text(encoding='utf-8'):
+            path = Path(folder).resolve().parent.parent / 'src/gateway/cloudFundingReader.js'
+    require(path.is_file() and not path.is_symlink(), 'installer_source_invalid')
+    return path
+
+
 def bundle(folder, names):
     folder = Path(folder)
     pending = list(names)
@@ -25,7 +37,7 @@ def bundle(folder, names):
         if name in sources: continue
         require(isinstance(name, str) and NAME.fullmatch(name) and not name.startswith('test_'),
                 'installer_source_invalid')
-        path = folder / ('workspace-profile.py' if name == 'profile.py' else name)
+        path = source_file(folder, name)
         require(path.is_file() and not path.is_symlink(), 'installer_source_invalid')
         value = path.read_text(encoding='utf-8')
         require(len(value.encode()) <= LIMIT, 'installer_source_invalid')

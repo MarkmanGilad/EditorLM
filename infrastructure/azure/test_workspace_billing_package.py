@@ -42,6 +42,11 @@ class PackageTests(unittest.TestCase):
             self.assertFalse(name.startswith('test_'))
         self.assertNotIn('controller.json', names); self.assertNotIn('credentials.json', names)
         self.assertNotIn('install-workspace-control.py', names)
+        from cloud_release_contract import ACTIVITY_HELPERS
+        self.assertTrue(set().union(*ACTIVITY_HELPERS.values()) <= set(names))
+        reader = (extracted / 'cloud-funding-admission.cjs').read_bytes()
+        self.assertEqual(reader, (self.source.parent.parent / 'src/gateway/cloudFundingReader.js').read_bytes().replace(b'\r\n', b'\n'))
+        self.assertNotIn(b"require('../../src/", reader)
         self.assertIn('workspace_warm_pool_binding.py',names)
         self.assertIn('workspace_warm_pool_assignment.py',names)
         self.assertIn('workspace_warm_pool_admission.py',names)
@@ -83,8 +88,8 @@ class PackageTests(unittest.TestCase):
 
     def test_missing_dynamic_or_imported_helper_prevents_output(self):
         copied = self.folder / 'source'; copied.mkdir()
-        for name in sources(self.source):
-            if '/' not in name: shutil.copyfile(self.source / name, copied / name)
+        for name, data in sources(self.source).items():
+            if '/' not in name: (copied / name).write_bytes(data)
         shutil.copyfile(self.source / 'install-workspace-overlay.sh', copied / 'install-workspace-overlay.sh')
         for name in ('idle-agent-status.cjs', 'workspace_billing_identity.py', 'install-cloud-idle-browser.cjs'):
             path = copied / name; data = path.read_bytes(); path.unlink()

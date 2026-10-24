@@ -10,6 +10,8 @@ import sys
 import tarfile
 
 from workspace_bootstrap import MAX_OVERLAY_BYTES
+from cloud_release_contract import ACTIVITY_HELPERS
+from workspace_installer_delivery import source_file
 
 
 # These files are loaded as guest scripts/assets rather than Python imports.
@@ -52,6 +54,8 @@ def sources(folder):
                 elif root not in sys.stdlib_module_names and root != 'requests':
                     raise ValueError('controller_dependency_missing: ' + root)
     for name in ASSETS: result[name] = source_bytes(folder / name)
+    for name in set().union(*ACTIVITY_HELPERS.values()):
+        result[name] = source_bytes(source_file(folder, name))
     result['assets/install-workspace-overlay.sh'] = source_bytes(folder / 'install-workspace-overlay.sh')
     return result
 

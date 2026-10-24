@@ -49,7 +49,7 @@ def closed_admission():
 
 
 def install_stopped_release(delivery, configuration, expected, *, root, home, state, runtime,
-                            activity, identity, health, initialize, session=None, prepared=False):
+                            activity, identity, health, initialize, session=None, prepared=False, native_adapters=None):
     """Trusted local API; callbacks/mode are operator code, never guest reports.
 
     prepared=True accepts the controller's immutable release pointer and reads
@@ -102,7 +102,7 @@ def install_stopped_release(delivery, configuration, expected, *, root, home, st
         result = install_generation(raw, ring, configuration['trustAnchor'], artifacts,
             generation=expected['generation'], state_dir=state, root=root, home=home,
             node=configuration['node'], channel='sandbox', base=configuration['base'],
-            activity=activity, health=health)
+            activity=activity, health=health, native_adapters=native_adapters)
         idle(activity); identity(expected)
         evidence = inspect_installation(expected, root=root, home=home, state=state)
         require(fingerprints(home) == before, 'protected_settings_changed')
@@ -276,6 +276,7 @@ def install_guest(payload):
     result = install_stopped_release(payload['delivery'], configuration, payload['expected'],
         root='/opt/editorlm', home='/srv/editorlm/user', state='/srv/editorlm/.editorlm-system/releases',
         runtime='/root/.editorlm-billing-release', activity=closed_admission, prepared=prepared,
+        native_adapters=Path(__file__).parent,
         identity=inspect_identity, health=isolated_health,
         initialize=lambda: subprocess.run(['/usr/bin/python3', str(Path(__file__).with_name('profile.py'))],
                                          check=True, capture_output=True, timeout=60))
