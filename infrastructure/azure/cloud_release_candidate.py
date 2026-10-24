@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 import zipfile
 
-from cloud_release_contract import (MAX_DOCUMENT, MAX_MANIFEST, PROFILES, digest, fields, integer,
+from cloud_release_contract import (ACTIVITY_HELPERS, NATIVE_ACTIVITY, MAX_DOCUMENT, MAX_MANIFEST, PROFILES, digest, fields, integer,
                                     name, parse, require, safe_path, validate_manifest)
 from cloud_release_installer import plain, prepare
 
@@ -122,13 +122,17 @@ def component_from_archive(item, *, inputs, adapters, node):
 
 def build_candidate(specification, inputs, output, *, adapters, node, source_commit):
     required = ['schemaVersion', 'releaseId', 'sequence', 'base', 'components']
-    fields(specification, required + ['failureRecovery'], required)
+    fields(specification, required + ['failureRecovery', 'nativeActivity'], required)
+    activity = specification.get('nativeActivity', False)
+    require(type(activity) is bool, 'native_activity_invalid')
     require(type(specification['schemaVersion']) is int and specification['schemaVersion'] == 1,
             'candidate_invalid')
     require(isinstance(source_commit, str) and __import__('re').fullmatch('[a-f0-9]{40}', source_commit), 'candidate_source_invalid')
     require(isinstance(specification['components'], list) and 2 <= len(specification['components']) <= len(PROFILES), 'components_invalid')
     ids = [c.get('id') for c in specification['components']]
     require(len(set(ids)) == len(ids) and {'editorlm-core', 'office-viewer'} <= set(ids), 'candidate_core_required')
+    if activity:
+        require(set(NATIVE_ACTIVITY) <= set(ids), 'native_activity_components_missing')
     output = plain(Path(output)); require(not output.exists(), 'candidate_output_exists')
     output.parent.mkdir(parents=True, exist_ok=True)
     # The temporary directory contains only newly created candidate files. A failed
@@ -136,13 +140,25 @@ def build_candidate(specification, inputs, output, *, adapters, node, source_com
     with tempfile.TemporaryDirectory(prefix='.cloud-candidate-', dir=output.parent) as temporary:
         stage = Path(temporary); payload = stage / 'candidate'; payload.mkdir()
         software = stage / 'validation'; (software / 'provision').mkdir(parents=True)
-        for helper in ('cloud-codex-login.cjs', 'cloud-claude-login.cjs'):
+        helpers = {'cloud-codex-login.cjs', 'cloud-claude-login.cjs'}
+        if activity:
+            helpers.update(set().union(*ACTIVITY_HELPERS.values()))
+        for helper in sorted(helpers):
             shutil.copyfile(plain(Path(adapters) / helper), software / 'provision' / helper)
         components = []; archives = []
         for item in specification['components']:
             component, archive = component_from_archive(item, inputs=inputs, adapters=adapters, node=node)
             if component['id'] == 'editorlm-core':
                 require(component.get('buildId') == source_commit, 'candidate_source_mismatch')
+            if activity and component['id'] in NATIVE_ACTIVITY:
+                from cloud_release_activity import apply_activity
+                original = prepare(component, archive, software, node)
+                prepared, receipt = apply_activity(component, original, software / 'provision', node)
+                component['nativeActivity'] = receipt
+                for row in component['files']:
+                    if row['path'] in NATIVE_ACTIVITY[component['id']][1]:
+                        data, _ = prepared[row['path']]
+                        row.update(sha256=hashlib.sha256(data).hexdigest(), bytes=len(data))
             components.append(component); archives.append(archive)
         manifest = {'schemaVersion': 1, 'releaseId': specification['releaseId'], 'sequence': specification['sequence'],
                     'channel': 'sandbox', 'platform': 'linux-x64', 'base': specification['base'],

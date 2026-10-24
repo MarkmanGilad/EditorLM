@@ -7,6 +7,7 @@ const login = require('./cloud-claude-login.cjs');
 const { createReader } = require('./cloud-funding-admission.cjs');
 const { createGate } = require('./cloud-claude-funding.cjs');
 const originalHash = 'f45e0797b9d683af3c066e9f86e6342a1be2b5b83c434908798c172e18ba31b7';
+const currentHash = '12db3415ac3fcc4d27892299b8d1f0b4e34773fbd0ffc25997d947239935fc56';
 const command = '_editorlm.cloudIdle.claude';
 
 // Metadata-only startup proof. Any activity not explicitly reviewed ends the
@@ -258,8 +259,12 @@ const changes = [
     'async processRequest($,J){let editorlmFundingResult=this.editorlmFunding.request($);if(editorlmFundingResult)return editorlmFundingResult;switch($.request.type){'],
 ];
 const wrapped = (after, index) => `/*EDITORLM-CLAUDE-ACTIVITY-${index}*/${after}/*EDITORLM-CLAUDE-ACTIVITY-${index}-END*/`;
+// 2.1.294 retains the reviewed task/turn contracts with renamed minified helpers.
+const currentChanges = changes.map(pair => pair.map(value => value.replaceAll('kc1(U1)', 'fc1(U1)')
+  .replaceAll('Sc1(', 'bc1(').replaceAll(')(P1,$,V,', ')(w1,$,V,')));
 function strip(text) {
-  for (const [index, [before, after]] of changes.entries()) text = text.replaceAll(wrapped(after, index), before);
+  for (const variant of [changes, currentChanges])
+    for (const [index, [before, after]] of variant.entries()) text = text.replaceAll(wrapped(after, index), before);
   return text;
 }
 function patch(text) {
@@ -267,16 +272,17 @@ function patch(text) {
   // Cooperates with the existing URL-only login adapter without changing its
   // behavior. Reject other versions and any unrecognized edits before writing.
   const pristine = login.strip(input);
-  if (crypto.createHash('sha256').update(pristine).digest('hex') !== originalHash
-    || changes.some(([before]) => input.split(before).length !== 2)) {
+  const digest = crypto.createHash('sha256').update(pristine).digest('hex');
+  const selected = digest === originalHash ? changes : digest === currentHash ? currentChanges : undefined;
+  if (!selected || selected.some(([before]) => input.split(before).length !== 2)) {
     throw Error('Unknown pinned Claude activity bundle; no files changed');
   }
   let output = input;
-  for (const [index, [before, after]] of changes.entries()) output = output.replace(before, wrapped(after, index));
+  for (const [index, [before, after]] of selected.entries()) output = output.replace(before, wrapped(after, index));
   return output;
 }
 
-module.exports = { install, patch, strip, command, originalHash };
+module.exports = { install, patch, strip, command, originalHash, currentHash };
 // Read-only preparer. The image builder owns writing the returned transformed
 // asset; never patch an installed extension or the cached source in place.
 if (require.main === module) {

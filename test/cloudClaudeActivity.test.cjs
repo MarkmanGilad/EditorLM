@@ -256,6 +256,44 @@ test('unknown extension source is rejected without a best-effort patch', () => {
 });
 
 const source = process.env.EDITORLM_CLAUDE_TEST_BUNDLE;
+const currentSource = process.env.EDITORLM_CLAUDE_CURRENT_TEST_BUNDLE;
+test('Claude 2.1.294 retains login, exact native completion and paired funding preparation',
+  { skip: !currentSource && 'Pass EDITORLM_CLAUDE_CURRENT_TEST_BUNDLE for the current pinned distribution' }, () => {
+    const original = fs.readFileSync(currentSource, 'utf8');
+    assert.equal(createHash('sha256').update(original).digest('hex'), adapter.currentHash);
+    const patched = adapter.patch(login.patch(original));
+    new vm.Script(patched);
+    assert.equal(adapter.patch(patched), patched);
+    assert.equal(login.patch(patched), patched);
+    assert.equal(login.strip(adapter.strip(patched)), original);
+    assert.ok(patched.includes('_editorlm.cloudIdle.claude'));
+    assert.ok(original.includes('var w1=C(require("vscode"))'));
+    const begin = '/*EDITORLM-CLAUDE-ACTIVITY-0*/', end = '/*EDITORLM-CLAUDE-ACTIVITY-0-END*/';
+    const activation = patched.slice(patched.indexOf(begin) + begin.length, patched.indexOf(end));
+    const registrations = new Map(), context = { subscriptions: [] };
+    vm.runInNewContext(activation, { w1: { commands: { registerCommand(name, fn) {
+      registrations.set(name, fn); return { dispose() {} }; } } }, $: context,
+      V: { allComms: new Set(), ownLogoutInFlight: false }, process: { platform: 'win32' },
+      require, setTimeout, clearTimeout, Map, Set });
+    assert.ok(registrations.has('_editorlm.cloudIdle.claude'));
+    for (const item of context.subscriptions) item.dispose?.();
+    assert.throws(() => adapter.patch(original + '\n// drift'), /Unknown pinned/);
+    const native = vm.runInNewContext('(' + original.slice(original.indexOf('function bc1('), original.indexOf('function kc1(')) + ')');
+    assert.equal(native(false, { type: 'result' }, 0, 0), true);
+    assert.equal(native(false, { type: 'result' }, 1, 0), false);
+    assert.equal(native(false, { type: 'result' }, 0, 1), false);
+    assert.equal(native(true, { type: 'result', is_error: true }, 0, 0), false);
+    assert.equal(native(true, { type: 'command_lifecycle', state: 'started' }, 0, 0), false);
+    assert.equal(native(true, { type: 'system', subtype: 'session_state_changed', state: 'busy' }, 0, 0), false);
+    assert.equal(native(true, { type: 'system', subtype: 'background_tasks_changed' }, 0, 1), false);
+    const funding = require('../infrastructure/azure/cloud-claude-funding.cjs');
+    const webview = fs.readFileSync(require('node:path').join(require('node:path').dirname(currentSource), 'webview/index.js'), 'utf8');
+    assert.equal(createHash('sha256').update(webview).digest('hex'), funding.currentHash);
+    const changed = funding.patch(webview);
+    assert.equal(funding.patch(changed), changed);
+    assert.equal(funding.strip(changed), webview);
+    assert.throws(() => funding.patch(webview + '\n// drift'), /Unknown pinned/);
+  });
 test('pinned SDK proves fresh idle, error completion and invalidation by a later send',
   { skip: !source && 'Pass EDITORLM_CLAUDE_TEST_BUNDLE to exercise the pinned SDK' }, async () => {
     const original = fs.readFileSync(source, 'utf8'), patched = adapter.patch(original);

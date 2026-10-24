@@ -37,6 +37,9 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
                        ('cloud-codex-login.cjs', 'cloud-codex-login.cjs'),
                        ('cloud-claude-login.cjs', 'cloud-claude-login.cjs'),
                        ('cloud-claude-activity.cjs', 'cloud-claude-activity.cjs'),
+                       ('cloud-codex-activity.cjs', 'cloud-codex-activity.cjs'),
+                       ('cloud-claude-funding.cjs', 'cloud-claude-funding.cjs'),
+                       ('cloud-funding-admission.cjs', 'cloud-funding-admission.cjs'),
                        ('cloud-agent-update.cjs', 'cloud-agent-update.cjs'),
                        ('install-cloud-codex-update.py', 'install-cloud-codex-update.py'),
                        ('install-cloud-html-preview.sh', 'install-cloud-html-preview.sh'),
@@ -44,7 +47,7 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
     sources.append((root/'infrastructure/azure'/source, 'provision/'+target))
 # Retain the approved PDF repair in fresh workspaces, as well as existing ones.
 for name in ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_release_download.py',
-             'cloud_release_installer.py', 'cloud_release_generation.py', 'cloud_release_inspection.py',
+             'cloud_release_installer.py', 'cloud_release_activity.py', 'cloud_release_generation.py', 'cloud_release_inspection.py',
              'cloud_release_retention.py', 'cloud_release_references.py', 'cloud_release_cleanup.py',
              'workspace_billing_cleanup.py',
              'workspace_billing_install.py', 'workspace_billing_activation_guest.py', 'workspace_billing_editor.py',

@@ -15,6 +15,7 @@ import tarfile
 import tempfile
 import uuid
 import zipfile
+from cloud_release_activity import apply_activity
 
 from cloud_release_contract import PROFILES, ReleaseError, require, safe_path, verify_release
 
@@ -151,6 +152,8 @@ def prepare(component, archive, root, node):
             raise ReleaseError('adapter_failed') from None
         require(patched.returncode == 0 and hash_bytes(patched.stdout) == custom['installedBundleSha256'], 'adapter_failed')
         files[custom['bundlePath']] = (patched.stdout, mode)
+    if 'nativeActivity' in component:
+        files, _ = apply_activity(component, files, root / 'provision', node, expected=component['nativeActivity'])
     for f in component['files']:
         data, mode = files[f['path']]
         require(len(data) == f['bytes'] and hash_bytes(data) == f['sha256'] and mode == f['mode'], 'installed_file_mismatch')

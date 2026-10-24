@@ -95,6 +95,7 @@ function rejectInput(session, message) {
 
 const crypto = require('node:crypto');
 const originalHash = '2757a323fa67a644970a6f9deb576543c3f502d993e8ee6c0a1fa658020a784f';
+const currentHash = '06a79015d100c4ce4c0e8ec37beb01f301be961702986c13c0aeb324f3813ef2';
 const changes = [
   ['async send($,J,Z,X,Y){let Q=', `async send($,J,Z,X,Y){await (${preflight.toString()})(this);let Q=`],
   ['processIncomingMessage($){if(this.loadFailed.peek())',
@@ -107,14 +108,14 @@ function strip(text) {
 }
 function patch(text) {
   const input = strip(text);
-  if (crypto.createHash('sha256').update(input).digest('hex') !== originalHash
+  if (![originalHash, currentHash].includes(crypto.createHash('sha256').update(input).digest('hex'))
     || changes.some(([before]) => input.split(before).length !== 2))
     throw Error('Unknown pinned Claude funding webview; no files changed');
   let output = input;
   for (const [index, [before, after]] of changes.entries()) output = output.replace(before, wrapped(after, index));
   return output;
 }
-module.exports = { createGate, preflight, rejectInput, patch, strip, originalHash };
+module.exports = { createGate, preflight, rejectInput, patch, strip, originalHash, currentHash };
 if (require.main === module) {
   if (process.argv.length !== 4 || process.argv[2] !== '--prepare-asset') throw Error('Expected --prepare-asset FILE');
   const fs = require('node:fs'), file = process.argv[3], info = fs.lstatSync(file);

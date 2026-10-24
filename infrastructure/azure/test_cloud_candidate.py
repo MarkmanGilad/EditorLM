@@ -10,6 +10,8 @@ import test_cloud_release as fixtures
 from cloud_release_candidate import build_candidate, component_from_archive
 from cloud_release_contract import ReleaseError, verify_release
 from cloud_release_ci import WORKFLOW, REPOSITORY, check_run, verify_candidate_provenance
+from cloud_release_contract import ACTIVITY_HELPERS
+from cloud_release_installer import prepare
 
 
 class CandidateTests(unittest.TestCase):
@@ -84,6 +86,46 @@ class CandidateTests(unittest.TestCase):
         receipt = self.build()
         with self.assertRaisesRegex(ReleaseError, 'candidate_output_exists'): self.build()
         self.assertEqual(json.loads((self.output / 'candidate.json').read_bytes()), receipt)
+
+    def test_credit_candidate_requires_and_replays_both_native_activity_adapters(self):
+        self.spec['nativeActivity'] = True
+        with self.assertRaisesRegex(ReleaseError, 'native_activity_components_missing'): self.build()
+        adapters = self.f.base / 'native-adapters'; adapters.mkdir()
+        for name in set().union(*ACTIVITY_HELPERS.values()):
+            (adapters / name).write_text("exports.patch=s=>s+'\\n// activity';", encoding='utf-8')
+        for identity, publisher, extension, version, entry, login in [
+            ('codex', 'openai', 'chatgpt', '26.1002.51308', 'out/extension.js', 'webview/login.js'),
+            ('claude-code', 'anthropic', 'claude-code', '2.1.294', 'extension.js', 'extension.js')]:
+            original = b'exports.activate=()=>{};'
+            files = {entry: original, login: original, 'webview/index.js': b'const view=1;',
+                     'package.json': json.dumps({'publisher': publisher, 'name': extension, 'version': version}).encode()}
+            c = self.f.component(identity, version, files, 'vsix')
+            self.spec['components'].append({'id': identity, 'version': version, 'artifact': {
+                'file': identity + '.archive', **{k: c['artifact'][k] for k in ['format', 'sha256', 'bytes']}}})
+            name = 'cloud-codex-login.cjs' if identity == 'codex' else 'cloud-claude-login.cjs'
+            mapping = [{'version': version, 'relative': f'extensions/{publisher}.{extension}-{version}/{login}',
+                        'originalHash': hashlib.sha256(original).hexdigest()}]
+            (adapters / name).write_text('exports.releases=' + json.dumps(mapping)
+                + ";exports.patch=s=>s+'\\n// login';", encoding='utf-8')
+        originals = {x['id']: (self.f.base / x['artifact']['file']).read_bytes() for x in self.spec['components']}
+        build_candidate(self.spec, self.f.base, self.output, adapters=adapters, node=fixtures.NODE, source_commit=self.commit)
+        manifest = json.loads((self.output / 'manifest.json').read_bytes())
+        checked, _ = verify_release(self.f.sign(manifest), self.f.keyring, self.f.anchor['public'], fixtures.NODE,
+                                    channel='sandbox', base=fixtures.BASE)
+        provision = self.f.root / 'provision'; provision.mkdir(exist_ok=True)
+        import shutil
+        for p in adapters.iterdir(): shutil.copyfile(p, provision / p.name)
+        for c in checked['components']:
+            self.assertEqual((self.f.base / (c['id'] + '.archive')).read_bytes(), originals[c['id']])
+            result = prepare(c, self.f.base / (c['id'] + '.archive'), self.f.root, fixtures.NODE)
+            if c['id'] in ('codex', 'claude-code'):
+                self.assertIn('nativeActivity', c)
+                for row in c['nativeActivity']['files']:
+                    self.assertEqual(hashlib.sha256(result[row['path']][0]).hexdigest(), row['installedSha256'])
+        (provision / 'cloud-funding-admission.cjs').write_text('// changed dependency', encoding='utf-8')
+        native = next(c for c in checked['components'] if c['id'] == 'codex')
+        with self.assertRaisesRegex(ReleaseError, 'native_activity_helper_mismatch'):
+            prepare(native, self.f.base / 'codex.archive', self.f.root, fixtures.NODE)
 
     def test_malformed_archive_and_wrong_extension_identity_are_rejected(self):
         self.spec['components'][0]['version'] = 'wrong-version'

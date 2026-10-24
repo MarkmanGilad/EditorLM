@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import zipfile
 
 from cloud_release_candidate import build_candidate, sha
 from cloud_release_contract import MAX_MANIFEST, digest, fields, integer, name, parse, require
@@ -13,6 +14,31 @@ WORKFLOW = '.github/workflows/cloud-release-candidate.yml'
 REPOSITORY = 'MarkmanGilad/EditorLM'
 SUBSCRIPTION = 'c05ec920-9a4d-4735-a244-dea788a58964'
 TENANT = '9a01805e-e524-4232-9a08-e1fac3b477de'
+
+
+def verify_native_inputs(components, inputs, temporary):
+    """Exercise exact cached vendor code without activating an extension/provider."""
+    folder = temporary / 'native-activity-verification'
+    folder.mkdir(mode=0o700)
+    for identity, paths in {'codex': ['out/extension.js'],
+                            'claude-code': ['extension.js', 'webview/index.js']}.items():
+        selected = [c for c in components if c['id'] == identity]
+        require(len(selected) == 1, 'native_activity_components_missing')
+        artifact = selected[0]['artifact']; archive = inputs / artifact['file']
+        require(archive.stat().st_size == artifact['bytes'] and sha(archive) == artifact['sha256'], 'artifact_hash_mismatch')
+        with zipfile.ZipFile(archive) as package:
+            for path in paths:
+                info = package.getinfo('extension/' + path)
+                require(0 < info.file_size <= 12 * 1024 * 1024, 'native_activity_file_invalid')
+                destination = folder / identity / path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(package.read(info))
+    environment = dict(os.environ,
+        EDITORLM_CLAUDE_CURRENT_TEST_BUNDLE=str(folder / 'claude-code/extension.js'),
+        EDITORLM_CODEX_TEST_BUNDLE=str(folder / 'codex/out/extension.js'))
+    result = subprocess.run([shutil.which('node'), '--test', 'test/cloudClaudeActivity.test.cjs',
+                             'test/cloudCodexActivity.test.cjs'], env=environment, timeout=120)
+    require(result.returncode == 0, 'native_activity_verification_failed')
 
 
 def check_run(run):
@@ -80,12 +106,14 @@ def build(environment):
             capture_output=True, timeout=300)
         require(fetched.returncode == 0, 'candidate_input_unavailable')
         components.append({**item, 'artifact': dict(artifact, file=file)})
+    verify_native_inputs(components, inputs, temporary)
     core = inputs / 'editorlm-core.vsix'; shutil.copyfile(temporary / 'editorlm-core.vsix', core)
     components.append({'id': 'editorlm-core', 'version': version, 'buildId': commit,
                        'artifact': {'file': core.name, 'format': 'vsix', 'sha256': sha(core), 'bytes': core.stat().st_size}})
     output = temporary / 'cloud-release-candidate'
     specification = {'schemaVersion': 1, 'releaseId': environment['RELEASE_ID'],
-        'sequence': int(environment['RELEASE_SEQUENCE']), 'base': lock['base'], 'components': components}
+        'sequence': int(environment['RELEASE_SEQUENCE']), 'base': lock['base'], 'components': components,
+        'nativeActivity': True}
     if 'failureRecovery' in lock: specification['failureRecovery'] = lock['failureRecovery']
     receipt = build_candidate(specification, inputs, output,
         adapters=Path('infrastructure/azure').resolve(), node=shutil.which('node'), source_commit=commit)

@@ -33,6 +33,9 @@ class WorkspaceOverlayPackageTests(unittest.TestCase):
             with tarfile.open(outputs[0], 'r:gz') as archive:
                 members = archive.getmembers()
                 self.assertFalse(any('/out/src/impairmentSchedule/' in item.name for item in members))
+                self.assertTrue({'provision/' + name for name in ('cloud_release_activity.py',
+                    'cloud-codex-activity.cjs', 'cloud-claude-activity.cjs', 'cloud-claude-funding.cjs',
+                    'cloud-funding-admission.cjs')} <= {item.name for item in members})
                 self.assertEqual(len({item.name for item in members}), len(members))
                 self.assertTrue({'provision/'+name for name in ('cloud_release_retention.py','cloud_release_references.py','cloud_release_cleanup.py','workspace_billing_cleanup.py')} <= {item.name for item in members})
                 # Import the actual packaged persistent monitor in isolation;

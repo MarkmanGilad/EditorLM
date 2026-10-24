@@ -20,6 +20,41 @@ PROFILES = {
     'pandoc': (None, 'pandoc', None),
 }
 
+# Exact reviewed native activity surfaces. Older signed releases remain readable;
+# new credit candidates require these records before they can be promoted.
+NATIVE_ACTIVITY = {
+    'codex': ('26.1002.51308', {'out/extension.js': 'cloud-codex-activity.cjs'}),
+    'claude-code': ('2.1.294', {'extension.js': 'cloud-claude-activity.cjs',
+                             'webview/index.js': 'cloud-claude-funding.cjs'}),
+}
+ACTIVITY_HELPERS = {
+    'codex': {'cloud-codex-activity.cjs', 'cloud-funding-admission.cjs'},
+    'claude-code': {'cloud-claude-activity.cjs', 'cloud-claude-funding.cjs',
+                    'cloud-funding-admission.cjs', 'cloud-claude-login.cjs', 'cloud-codex-login.cjs'},
+}
+
+
+def validate_activity(component):
+    receipt = component['nativeActivity']
+    require(component['id'] in NATIVE_ACTIVITY, 'native_activity_invalid')
+    version, targets = NATIVE_ACTIVITY[component['id']]
+    require(component['version'] == version, 'native_activity_version')
+    fields(receipt, ['schemaVersion', 'helpers', 'files'])
+    require(type(receipt['schemaVersion']) is int and receipt['schemaVersion'] == 1, 'native_activity_invalid')
+    helpers = receipt['helpers']
+    require(isinstance(helpers, dict) and set(helpers) == ACTIVITY_HELPERS[component['id']]
+            and all(digest(value) for value in helpers.values()), 'native_activity_helpers')
+    rows = receipt['files']
+    require(isinstance(rows, list) and len(rows) == len(targets), 'native_activity_files')
+    seen = set()
+    for row in rows:
+        fields(row, ['path', 'inputSha256', 'installedSha256'])
+        require(isinstance(row['path'], str) and row['path'] in targets and row['path'] not in seen
+                and digest(row['inputSha256']) and digest(row['installedSha256']), 'native_activity_files')
+        seen.add(row['path'])
+        matches = [f for f in component['files'] if f['path'] == row['path']]
+        require(len(matches) == 1 and matches[0]['sha256'] == row['installedSha256'], 'native_activity_files')
+
 class ReleaseError(ValueError):
     """Constant diagnostic code; never include credentials or artifact locators."""
 
@@ -156,7 +191,7 @@ def validate_manifest(manifest, *, channel, base, state=None, payload_sha=None):
     require(isinstance(components, list) and 0 < len(components) <= len(PROFILES), 'components_invalid')
     ids = set()
     for c in components:
-        fields(c, ['id', 'version', 'artifact', 'files', 'customization', 'buildId'], ['id', 'version', 'artifact', 'files'])
+        fields(c, ['id', 'version', 'artifact', 'files', 'customization', 'buildId', 'nativeActivity'], ['id', 'version', 'artifact', 'files'])
         require(isinstance(c['id'], str) and c['id'] in PROFILES and c['id'] not in ids and name(c['version']), 'component_unknown')
         ids.add(c['id'])
         if c['id']=='editorlm-core':require(name(c.get('buildId')), 'core_build_identity_missing')
@@ -199,6 +234,8 @@ def validate_manifest(manifest, *, channel, base, state=None, payload_sha=None):
                     'customization_invalid')
         else:
             require('customization' not in c, 'customization_invalid')
+        if 'nativeActivity' in c:
+            validate_activity(c)
     return manifest
 
 
