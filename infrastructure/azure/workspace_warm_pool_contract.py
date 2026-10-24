@@ -66,13 +66,52 @@ def slot_intent(configuration, slot_id, now_us):
     return result
 
 
-def checked_intent(configuration, value):
-    require(isinstance(value, dict))
+def intent_configurations(configuration):
+    """Validate bounded operator-pinned history, without modifying any evidence."""
+    require(policy(configuration) is not None)
     verification = deepcopy(configuration)
     verification['warmPool']['enabled'] = True
-    expected = slot_intent(verification, value.get('slotId'), value.get('createdAtUs'))
-    require(value == expected)
-    return expected
+    candidates = [verification]
+    history = configuration.get('warmPoolHistory', [])
+    require(isinstance(history, list) and len(history) <= 32)
+    seen = []
+    for previous in history:
+        require(isinstance(previous, dict) and set(previous) == {'expiresAtUs', 'slotTtlSeconds', 'release'})
+        from workspace_warm_pool_cache import release_pointer
+        pointer = release_pointer(previous['release'])
+        current = release_pointer(configuration.get('warmPoolRelease'))
+        require(pointer['highestSequence'] <= current['highestSequence'])
+        require(pointer['highestSequence'] != current['highestSequence'] or pointer == current)
+        require(previous not in seen)
+        seen.append(previous)
+        historical = deepcopy(verification)
+        historical['warmPool'].update({k: previous[k] for k in ('expiresAtUs', 'slotTtlSeconds')})
+        historical['warmPoolRelease'] = pointer
+        policy(historical)
+        candidates.append(historical)
+    return candidates
+
+
+def checked_intent(configuration, value):
+    require(isinstance(value, dict))
+    # Preserve immutable catalog evidence across an explicitly configured release
+    # or window refresh. All other identity/resource/SSH constraints stay current.
+    # History authorizes validation and recovery, never new creation or selection.
+    for candidate in intent_configurations(configuration):
+        if type(value.get('createdAtUs')) is int and 0 <= value['createdAtUs'] < candidate['warmPool']['expiresAtUs']:
+            expected = slot_intent(candidate, value.get('slotId'), value['createdAtUs'])
+            if value == expected:
+                return expected
+    require(False)
+
+
+def current_intent(configuration, value):
+    """Whether validated evidence belongs to the current preparation policy."""
+    verification = deepcopy(configuration)
+    verification['warmPool']['enabled'] = True
+    if value['createdAtUs'] >= verification['warmPool']['expiresAtUs']:
+        return False
+    return value == slot_intent(verification, value['slotId'], value['createdAtUs'])
 
 
 def slot_tags(intent):
@@ -140,7 +179,8 @@ def observe_standby(configuration, intent, vm, *, now_us):
 def creation_request(configuration, intent, *, now_us):
     intent = checked_intent(configuration,intent)
     selected = policy(configuration)
-    require(selected['enabled'] and type(now_us) is int and intent['createdAtUs']<=now_us<intent['expiresAtUs'])
+    require(selected['enabled'] and current_intent(configuration, intent)
+            and type(now_us) is int and intent['createdAtUs']<=now_us<intent['expiresAtUs'])
     parameters = dict(workspaceName=intent['vmName'],imageVersionId=intent['imageVersionId'],sshPublicKey=configuration['sshPublicKey'])
     return dict(method='PUT',path=target(configuration).scope+'/providers/Microsoft.Resources/deployments/editorlm-warm-'+intent['slotId'].replace('-','')+'?api-version=2022-09-01',
                 body={'properties':{'mode':'Incremental','template':standby_template(configuration,intent),

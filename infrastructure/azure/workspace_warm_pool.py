@@ -14,7 +14,7 @@ import time
 from uuid import uuid4
 
 from workspace_target import target
-from workspace_warm_pool_contract import creation_request, observe_standby, require, slot_intent
+from workspace_warm_pool_contract import creation_request, current_intent, observe_standby, require, slot_intent
 
 
 class WarmPool:
@@ -86,7 +86,8 @@ class WarmPool:
     def _advance(self, slot):
         intent, phase = slot['intent'], slot['phase']
         now = self.clock()
-        expired = now >= intent['expiresAtUs'] or not self.catalog.selected['enabled']
+        expired = (now >= intent['expiresAtUs'] or not self.catalog.selected['enabled']
+                   or not current_intent(self.configuration, intent))
         paths = self._paths(intent)
         if phase == 'quarantined':
             return {'action': 'quarantined', 'slotId': intent['slotId']}

@@ -12,7 +12,7 @@ import stat
 import tempfile
 
 from workspace_billing import identifier
-from workspace_warm_pool_contract import checked_intent, policy, require
+from workspace_warm_pool_contract import checked_intent, current_intent, intent_configurations, policy, require
 
 TRANSITIONS = {
     'planned': {'planned', 'creating', 'retired', 'quarantined'},
@@ -29,6 +29,7 @@ class WarmCatalog:
     def __init__(self, folder, configuration, lock):
         self.folder = Path(folder)
         self.configuration, self.lock = configuration, lock
+        intent_configurations(configuration)
         require(self.folder.is_absolute() and all(not p.is_symlink() for p in (self.folder,*self.folder.parents)))
         self.folder.mkdir(mode=0o700,parents=True,exist_ok=True)
         info = self.folder.stat()
@@ -104,6 +105,7 @@ class WarmCatalog:
             require(set(before)<=set(after))
             for key in set(after)-set(before):
                 require(after[key]['phase']=='planned' and after[key]['observation'] is None and after[key]['claim'] is None)
+                require(current_intent(self.configuration, after[key]['intent']))
             for key,old in before.items():
                 current=after[key];require(current['intent']==old['intent'])
                 require(current['phase'] in TRANSITIONS[old['phase']])
@@ -142,6 +144,7 @@ class WarmCatalog:
             if not self.selected['enabled'] or now_us>=self.selected['expiresAtUs']:return None
             require(user in self.selected['allowedUsers'])
             ready=[s for s in previous['slots'] if s['phase']=='ready' and s['intent']['expiresAtUs']>now_us
+                   and current_intent(self.configuration, s['intent'])
                    and 0<=now_us-s['observation']['observedAtUs']<=30_000_000]
             if not ready:return None
             chosen=min(ready,key=lambda s:(s['intent']['createdAtUs'],s['intent']['slotId']))

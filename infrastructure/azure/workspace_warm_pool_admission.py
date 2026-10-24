@@ -6,6 +6,7 @@ normal cold path. Once claimed, errors retain that exact claim for recovery.
 from workspace_billing import BillingDenied, BillingUnavailable
 from workspace_billing_idle_policy import IdlePolicies
 from workspace_warm_pool_assignment import prepare, reserved, require
+from workspace_warm_pool_contract import current_intent
 
 
 def select(power,user):
@@ -26,6 +27,7 @@ def select(power,user):
         pointer=catalog.configuration.get('warmPoolRelease')
         if not claimed and pointer is not None and (record.get('billingRelease') or {}).get('pointer')!=pointer:return None
         if not claimed and not any(s['phase']=='ready' and s['intent']['expiresAtUs']>power.meter.clock()
+                and current_intent(catalog.configuration, s['intent'])
                 and 0<=power.meter.clock()-s['observation']['observedAtUs']<=30_000_000 for s in state['slots']):return None
         intent=reserved(record)
         try:

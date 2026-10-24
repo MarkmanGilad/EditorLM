@@ -73,6 +73,26 @@ class RuntimeTests(unittest.TestCase):
         self.azure.command.assert_not_called()
         control.close()
 
+    def test_warm_history_is_validated_before_starting_a_worker(self):
+        from test_workspace_warm_pool_refresh import pointer
+        with self.assertRaises(ValueError):
+            checked_configuration(dict(self.config, warmPoolHistory=[]))
+        self.config['warmPool'] = dict(enabled=True, poolId=CONTROLLER, targetReady=1, maximumUnclaimed=1,
+            slotTtlSeconds=600, expiresAtUs=2_000_000_000, resource='standard', allowedUsers=[USER])
+        self.config['warmPoolRelease'] = pointer(2, 'b')
+        previous = dict(expiresAtUs=400_000_000, slotTtlSeconds=600, release=pointer(1, 'a'))
+        self.config['warmPoolHistory'] = [previous]
+        self.assertEqual(checked_configuration(self.config)['warmPoolHistory'], [previous])
+        control = self.make()
+        self.assertIsNotNone(control.warm_pool)
+        self.azure.call.assert_not_called()
+        self.azure.command.assert_not_called()
+        control.close()
+        for invalid in (None, [previous] * 2, [dict(previous, release=pointer(3, 'c'))],
+                        [dict(previous, expiresAtUs=True)], [dict(previous, extra=True)]):
+            with self.subTest(history=invalid), self.assertRaises(ValueError):
+                checked_configuration(dict(self.config, warmPoolHistory=invalid))
+
     def test_release_base_uses_the_actual_signed_candidate_contract(self):
         from cloud_release_contract import validate_manifest
         from test_cloud_release import SignedReleaseTests

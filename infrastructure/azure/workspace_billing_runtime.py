@@ -37,7 +37,7 @@ def checked_configuration(value):
     required = {'deploymentTarget', 'accountDeployment', 'publishableKey', 'skillsOrigin', 'billingControllerId',
                 'billingMachineSizes', 'templateId', 'imageVersionId', 'sshPublicKey', 'overlayHash', 'assets',
                 'idleEnabled', 'releaseBroker', 'activeLimit'}
-    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'replacementTestUsers', 'coderStartupHelper', 'softwareRetention', 'softwareCleanupEnabled', 'warmPool', 'warmPoolRelease'})
+    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'replacementTestUsers', 'coderStartupHelper', 'softwareRetention', 'softwareCleanupEnabled', 'warmPool', 'warmPoolRelease', 'warmPoolHistory'})
     result = deepcopy(value)
     if 'allowedEmails' in result:
         emails = result['allowedEmails']
@@ -68,6 +68,9 @@ def checked_configuration(value):
         from workspace_warm_pool_cache import release_pointer
         require(warm is not None)
         release_pointer(result.get('warmPoolRelease'))
+    if 'warmPoolHistory' in result:
+        from workspace_warm_pool_contract import intent_configurations
+        intent_configurations(result)
     identity_target(result); bootstrap_manifest(result); machine_sizes(result)
     identifier(result['billingControllerId']); identifier(result['templateId'])
     selected = target(result)
