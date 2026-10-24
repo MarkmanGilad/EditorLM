@@ -51,6 +51,15 @@ class EntryDiagnosticTests(unittest.TestCase):
         self.assertIn('EDITORLM_ENTRY_DIAGNOSTIC=',output.getvalue())
         self.assertNotIn('private-request-token',output.getvalue())
 
+    def test_failed_release_installation_is_not_reported_as_progress(self):
+        from cloud_release_contract import ReleaseError
+        entry=object.__new__(BillingEntry)
+        entry.release_unused=Mock()
+        entry._diagnostic=Mock()
+        entry.advance=Mock(side_effect=ReleaseError('release_installation_failed'))
+        self.assertEqual(entry.run('user','email','private-token'),
+                         {'action':'failed','reason':'software-setup-failed'})
+
     def test_worker_failure_redacts_tokens_and_still_releases_unused_slot(self):
         import contextlib,io
         entry=object.__new__(BillingEntry)
@@ -218,6 +227,20 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(raised.exception.code,'workspace_start_failed')
         self.assertEqual(self.store.executor.submit.call_count,1)
         self.assertNotIn(USER,self.store.jobs)
+
+    def test_software_failure_surfaces_and_preserves_intent_for_explicit_retry(self):
+        self.prepare()
+        before=deepcopy(self.store.read(USER))
+        self.future.set_result({'action':'failed','reason':'software-setup-failed'})
+        with self.assertRaises(Fault) as raised:self.prepare()
+        self.assertEqual(raised.exception.code,'workspace_start_failed')
+        self.assertEqual(raised.exception.status,503)
+        self.assertEqual(self.store.executor.submit.call_count,1)
+        self.assertNotIn(USER,self.store.jobs)
+        self.assertEqual(self.store.read(USER).get('operation'),before.get('operation'))
+        self.store.executor.submit.return_value=Future()
+        self.assertEqual(self.prepare()['status'],'pending')
+        self.assertEqual(self.store.executor.submit.call_count,2)
 
     def test_entry_coalesces_workers_and_opens_only_after_actual_signed_activation(self):
         first = self.prepare(); second = self.prepare()

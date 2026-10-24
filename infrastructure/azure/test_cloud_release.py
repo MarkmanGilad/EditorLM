@@ -290,6 +290,65 @@ class SignedReleaseTests(unittest.TestCase):
         self.assertTrue(result['protectedStateUnchanged']);self.assertTrue(dest.is_dir())
         for name,value in self.personal.items():self.assertEqual(Path(name).read_bytes(),value)
 
+    def native_codex_fixture(self):
+        from cloud_release_activity import apply_activity
+        version='26.1002.51308';original=b'exports.activate=()=>{};'
+        helper=self.root/'provision';helper.mkdir()
+        login=helper/'cloud-codex-login.cjs'
+        login.write_text('exports.releases=[{version:"'+version+'",originalHash:"'+digest(original)+'"}];exports.patch=s=>s;')
+        for name in contract.ACTIVITY_HELPERS['codex']:
+            (helper/name).write_text("exports.patch=s=>s+'\\n// activity';")
+        files={'package.json':json.dumps({'publisher':'openai','name':'chatgpt','version':version}).encode(),
+               'out/extension.js':original}
+        c=self.component('codex',version,files,'vsix')
+        c['customization']={'bundlePath':'out/extension.js','originalBundleSha256':digest(original),
+                            'installedBundleSha256':digest(original),'adapterSha256':digest(login.read_bytes())}
+        prepared,receipt=apply_activity(c,{k:(v,0o644) for k,v in files.items()},helper,NODE)
+        c['nativeActivity']=receipt
+        c['files']=[{'path':k,'sha256':digest(v),'bytes':len(v),'mode':mode} for k,(v,mode) in prepared.items()]
+        baseline=self.root/'extensions'/('openai.chatgpt-'+version);baseline.mkdir()
+        for k,v in files.items():
+            target=baseline/k;target.parent.mkdir(exist_ok=True,parents=True);target.write_bytes(v)
+        registry=json.loads((self.root/'extensions-manifest.json').read_bytes())
+        registry[1].update(version=version,directory=baseline.name)
+        (self.root/'extensions-manifest.json').write_text(json.dumps(registry))
+        rows=json.loads(self.user_registry.read_bytes());rows[1].update(version=version,relativeLocation=baseline.name,
+            location={'scheme':'file','path':str(self.user_extensions/baseline.name)})
+        self.user_registry.write_text(json.dumps(rows))
+        (self.user_extensions/baseline.name).symlink_to(baseline,target_is_directory=True)
+        m=copy.deepcopy(self.manifest);m['components']=[c]
+        return c,m,baseline,files
+
+    def install_native(self,manifest,**options):
+        return engine.install_release(self.sign(manifest),self.keyring,self.anchor['public'],
+            {'codex':self.base/'codex.archive'},root=self.root,home=self.home,state_dir=self.state,
+            node=NODE,channel='sandbox',base=BASE,activity=lambda:False,health=options.get('health',lambda _:True))
+
+    def test_native_same_vendor_version_preserves_baseline_and_verifies_new_tree(self):
+        c,m,baseline,original=self.native_codex_fixture()
+        self.assertNotEqual(engine.directory(c)[1],baseline.name)
+        changed=copy.deepcopy(c);changed['files'][0]['sha256']='0'*64
+        self.assertNotEqual(engine.directory(c),engine.directory(changed))
+        reordered=copy.deepcopy(c);reordered['files'].reverse()
+        self.assertEqual(engine.directory(c),engine.directory(reordered))
+        result=self.install_native(m);self.assertTrue(result['changed'])
+        self.assertFalse(self.install_native(m)['changed'])
+        for k,v in original.items():self.assertEqual((baseline/k).read_bytes(),v)
+        for k,v in self.personal.items():self.assertEqual(Path(k).read_bytes(),v)
+        dest=self.root.joinpath(*engine.directory(c))
+        self.assertTrue(engine.verify_tree(c,dest))
+        (dest/'out/extension.js').write_bytes(b'tampered')
+        with self.assertRaisesRegex(contract.ReleaseError,'version_directory_conflict'):self.install_native(m)
+
+    def test_native_same_version_health_failure_restores_baseline_registration(self):
+        c,m,baseline,original=self.native_codex_fixture()
+        before=self.user_registry.read_bytes()
+        with self.assertRaises(contract.ReleaseError):self.install_native(m,health=lambda _:False)
+        self.assertEqual(self.user_registry.read_bytes(),before)
+        self.assertEqual((self.user_extensions/baseline.name).resolve(),baseline)
+        for k,v in original.items():self.assertEqual((baseline/k).read_bytes(),v)
+        for k,v in self.personal.items():self.assertEqual(Path(k).read_bytes(),v)
+
     def test_native_adapter_mapping_must_match_declared_version(self):
         original=b'native fixture';patched=original+b' patched';helper=self.root/'provision/cloud-claude-login.cjs';helper.parent.mkdir()
         helper.write_text('exports.releases=[{version:"known",originalHash:"'+digest(original)+'"}];exports.patch=s=>s+" patched";')

@@ -188,6 +188,12 @@ def directory(component):
     folder = (publisher + '.' + name if publisher else name) + '-' + component['version']
     if component['id'] in ('editorlm-core', 'office-viewer'):
         folder += '-' + component['artifact']['sha256'][:16]
+    elif 'nativeActivity' in component:
+        # Vendor version/archive identity does not identify our installed
+        # adaptations. Keep the baseline and each signed byte inventory in
+        # separate immutable trees; never overwrite a same-version directory.
+        from cloud_release_inspection import inventory_fingerprint
+        folder += '-' + inventory_fingerprint(component['files'])['sha256'][:16]
     return ('extensions' if publisher else 'runtime'), folder
 
 

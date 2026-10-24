@@ -247,7 +247,7 @@ class BillingEntry:
                         from workspace_control import Fault
                         raise Fault('workspace_start_failed',503)
                     if (isinstance(outcome, dict) and outcome.get('action') == 'failed'
-                            and outcome.get('reason') in {'coder-setup-failed', 'bootstrap-setup-failed'}):
+                            and outcome.get('reason') in {'coder-setup-failed', 'bootstrap-setup-failed', 'software-setup-failed'}):
                         # A completed identity/build failure is not progress.
                         # Report it before allowing a later explicit retry;
                         # retain the durable intent for duplicate-safe recovery.
@@ -286,6 +286,9 @@ class BillingEntry:
                 return {'action': 'failed', 'reason': 'coder-setup-failed'}
             if isinstance(error, ValueError) and str(error) == 'workspace_bootstrap_receipt_invalid':
                 return {'action': 'failed', 'reason': 'bootstrap-setup-failed'}
+            from cloud_release_contract import ReleaseError
+            if isinstance(error, ReleaseError) and str(error) == 'release_installation_failed':
+                return {'action': 'failed', 'reason': 'software-setup-failed'}
             return {'action': 'wait'}
 
     def advance(self, user, email, token):
