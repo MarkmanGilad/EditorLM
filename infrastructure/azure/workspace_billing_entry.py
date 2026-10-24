@@ -246,6 +246,14 @@ class BillingEntry:
                         # turn an unconfirmed assignment into endless polling.
                         from workspace_control import Fault
                         raise Fault('workspace_start_failed',503)
+                    if (isinstance(outcome, dict) and outcome.get('action') == 'failed'
+                            and outcome.get('reason') == 'coder-setup-failed'):
+                        # A completed identity/build failure is not progress.
+                        # Report it before allowing a later explicit retry;
+                        # retain the durable intent for duplicate-safe recovery.
+                        self.c.jobs.pop(user)
+                        from workspace_control import Fault
+                        raise Fault('workspace_start_failed', 503)
                     if isinstance(outcome, dict) and outcome.get('action') == 'denied':
                         # Deliver the completed worker's refusal before scheduling
                         # another reservation. A later explicit retry starts fresh.
@@ -271,6 +279,11 @@ class BillingEntry:
             print('Credit workspace entry pending reconciliation.', flush=True)
             try: self.release_unused(user, email)
             except Exception: pass
+            from workspace_control import Fault
+            if isinstance(error, Fault) and error.code in {
+                    'coder_member_creation_failed', 'coder_member_activation_failed',
+                    'coder_owner_inactive', 'coder_workspace_build_failed'}:
+                return {'action': 'failed', 'reason': 'coder-setup-failed'}
             return {'action': 'wait'}
 
     def advance(self, user, email, token):

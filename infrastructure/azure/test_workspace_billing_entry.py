@@ -17,6 +17,19 @@ from workspace_control import Control, Fault
 
 
 class EntryDiagnosticTests(unittest.TestCase):
+    def test_terminal_coder_failure_is_reported_but_pending_build_can_continue(self):
+        entry=object.__new__(BillingEntry)
+        entry.release_unused=Mock()
+        entry._diagnostic=Mock()
+        for code in ('coder_member_creation_failed', 'coder_member_activation_failed',
+                     'coder_owner_inactive', 'coder_workspace_build_failed'):
+            with self.subTest(code=code):
+                entry.advance=Mock(side_effect=Fault(code))
+                self.assertEqual(entry.run('user','email','private-token'),
+                                 {'action':'failed','reason':'coder-setup-failed'})
+        entry.advance=Mock(side_effect=Fault('coder_workspace_build_pending'))
+        self.assertEqual(entry.run('user','email','private-token'),{'action':'wait'})
+
     def test_request_failure_is_redacted_and_preserves_the_original_exception(self):
         import contextlib,io
         entry=object.__new__(BillingEntry)
@@ -175,6 +188,20 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(self.store.executor.submit.call_count,count)
         with self.assertRaises(Fault):self.prepare()
         self.assertEqual(self.store.executor.submit.call_count,count)
+
+    def test_coder_setup_failure_stops_polling_before_retry_without_discarding_intent(self):
+        self.prepare()
+        before=deepcopy(self.store.read(USER))
+        self.future.set_result({'action':'failed','reason':'coder-setup-failed'})
+        with self.assertRaises(Fault) as raised:self.prepare()
+        self.assertEqual(raised.exception.code,'workspace_start_failed')
+        self.assertEqual(raised.exception.status,503)
+        self.assertEqual(self.store.executor.submit.call_count,1)
+        self.assertNotIn(USER,self.store.jobs)
+        self.assertEqual(self.store.read(USER).get('operation'),before.get('operation'))
+        self.store.executor.submit.return_value=Future()
+        self.assertEqual(self.prepare()['status'],'pending')
+        self.assertEqual(self.store.executor.submit.call_count,2)
 
     def test_entry_coalesces_workers_and_opens_only_after_actual_signed_activation(self):
         first = self.prepare(); second = self.prepare()
