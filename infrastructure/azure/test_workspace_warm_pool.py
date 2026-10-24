@@ -16,6 +16,7 @@ class Azure:
         self.scope = target(configuration).scope
         self.values, self.writes = {}, []
         self.fail_write = False
+        self.write_status = 202
 
     def call(self, method, path, body=None):
         if method == 'GET':
@@ -23,7 +24,7 @@ class Azure:
         self.writes.append((method, path, deepcopy(body)))
         if self.fail_write:
             raise TimeoutError()
-        return 202, {}, None
+        return self.write_status, {}, None
 
 
 class WarmPoolTests(unittest.TestCase):
@@ -85,6 +86,25 @@ class WarmPoolTests(unittest.TestCase):
                 azure.values[path] = {'foreign':True}
                 self.assertEqual(pool.advance()['action'], 'quarantined')
                 self.assertEqual(azure.writes, [])
+
+    def test_rejected_create_is_durable_failure_not_endless_preparation_or_retry(self):
+        for status in (400, 401, 403, 409, 429, 500, 503, None, True):
+            with self.subTest(status=status):
+                catalog = WarmCatalog(self.folder / str(status), self.config, threading.RLock())
+                azure = Azure(self.config)
+                azure.write_status = status
+                pool = WarmPool(catalog, azure, self.guest, clock=lambda:self.now, new_id=lambda:fixtures.SLOT)
+                pool.advance()
+                self.assertEqual(pool.advance()['action'], 'quarantined')
+                slot = catalog.read()['slots'][0]
+                self.assertEqual(slot['phase'], 'quarantined')
+                self.assertIsNone(slot['claim'])
+                self.assertIsNone(slot['observation'])
+                reopened = WarmPool(WarmCatalog(catalog.folder, self.config, catalog.lock), azure,
+                                    self.guest, clock=lambda:self.now)
+                self.assertEqual(reopened.advance()['action'], 'quarantined')
+                self.assertIsNone(catalog.claim(fixtures.USER, fixtures.USER, fixtures.SLOT, fixtures.USER, 102))
+                self.assertEqual([write[0] for write in azure.writes], ['PUT'])
 
     def test_guest_swap_or_expiry_never_becomes_ready(self):
         self.create()

@@ -103,7 +103,15 @@ class WarmPool:
                 return {'action': 'wait'}
             # This durable boundary also covers a crash before the network call.
             # A subsequent 404 is uncertainty, not authority to repeat PUT.
-            self.azure.call(request['method'], request['path'], body=request['body'])
+            status, _, _ = self.azure.call(request['method'], request['path'], body=request['body'])
+            if type(status) is not int or status not in (200, 201, 202):
+                # A rejected deployment (for example exhausted quota) is not
+                # preparation progress. Preserve its intent, expose failure
+                # through the existing pool health path, and never resubmit or
+                # assume that an unsuccessful response proves resource absence.
+                if not self._change(dict(slot, phase='creating'), phase='quarantined'):
+                    return {'action': 'wait'}
+                return {'action': 'quarantined', 'slotId': intent['slotId']}
             return {'action': 'submitted'}
         if phase == 'retiring':
             # ARM deployment records are retained as evidence, not deleted.
