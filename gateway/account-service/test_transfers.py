@@ -55,6 +55,16 @@ def row(**changes):
 
 
 class TransferAppRoutingTests(unittest.TestCase):
+    def test_wrong_account_origin_fails_before_transfer_routes_are_registered(self):
+        from account_deployment import AccountDeployment
+        from email_signin import EmailSignIn
+        from test_auth import MemoryStore, FakeProvider
+        from web_app import create_app
+        target = AccountDeployment('credits-new-azure', 'abcdefghijklmnopqrst', 'https://test-account.editorlm.com', 'microcredits')
+        flow = EmailSignIn(MemoryStore(lambda: 100000), FakeProvider(), b'k' * 32, clock=lambda: 100000)
+        with self.assertRaisesRegex(ValueError, '^transfer_account_target_invalid$'):
+            create_app(flow, 'https://app.editorlm.com', SimpleNamespace(deployment=target, ledger_unit='microcredits'))
+
     def test_full_app_routes_new_and_legacy_tokens_to_their_own_controller(self):
         from unittest.mock import patch
         from account_deployment import AccountDeployment, LEGACY_PROJECT

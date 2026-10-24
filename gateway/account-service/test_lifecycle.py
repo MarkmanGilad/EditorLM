@@ -16,7 +16,7 @@ class LifecycleTests(unittest.TestCase):
         self.store.verify_authority = Mock()
         self.provider = FakeProvider()
         self.provider.close = Mock()
-        self.gateway = Mock()
+        self.gateway = Mock(deployment=None)
         self.flow = EmailSignIn(self.store, self.provider, secrets.token_bytes(32))
         self.app = create_app(self.flow, "https://app.editorlm.com", self.gateway)
 
