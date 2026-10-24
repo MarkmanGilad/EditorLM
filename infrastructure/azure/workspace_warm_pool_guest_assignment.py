@@ -10,6 +10,7 @@ import json
 from workspace import template
 from workspace_target import target
 from workspace_warm_pool_assignment import checked, require
+from workspace_warm_pool_identity import source as identity_source
 
 PREFIX='EDITORLM_WARM_HOME='
 
@@ -37,12 +38,13 @@ def script(configuration,record,operation):
     return "set -eu\npython3 -B - <<'EDITORLM_WARM_HOME_SCRIPT'\n"+r'''
 import base64,fcntl,json,os,pathlib,stat,subprocess,tempfile,urllib.request
 expected=json.loads(base64.b64decode('__PAYLOAD__'))
+__IDENTITY_CHECK__
 assert os.geteuid()==0
 opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
 with opener.open(urllib.request.Request('http://169.254.169.254/metadata/instance?api-version=2021-02-01',headers={'Metadata':'true'}),timeout=5) as response:
     instance=json.load(response)['compute']
-assert all(instance.get(k)==expected[v] for k,v in (
-    ('subscriptionId','subscription'),('resourceGroupName','group'),('location','location'),('name','vmName'),('vmId','azureVmId')))
+assert matches_identity(instance,{k:expected[v] for k,v in (
+    ('subscriptionId','subscription'),('resourceGroupName','group'),('location','location'),('name','vmName'),('vmId','azureVmId'))})
 
 def protected(path,directory=False):
     p=pathlib.Path(path)
@@ -104,7 +106,7 @@ try:
 finally:
     os.close(lock)
 EDITORLM_WARM_HOME_SCRIPT
-'''.replace('__PAYLOAD__',encoded)
+'''.replace('__PAYLOAD__',encoded).replace('__IDENTITY_CHECK__',identity_source())
 
 
 def receipt(output,operation):

@@ -9,6 +9,7 @@ import json
 from cloud_release_contract import ReleaseError, require
 from cloud_release_download import cached_release, download_release, DownloadPacer
 from cloud_release_installer import locked
+from workspace_warm_pool_identity import matches_identity
 
 
 def anonymous(expected):
@@ -16,7 +17,7 @@ def anonymous(expected):
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
     request=urllib.request.Request('http://169.254.169.254/metadata/instance?api-version=2021-02-01',headers={'Metadata':'true'})
     with opener.open(request,timeout=5) as response:actual=json.load(response)['compute']
-    require(all(actual.get(k)==v for k,v in expected.items()), 'warm_cache_identity_changed')
+    require(matches_identity(actual,expected), 'warm_cache_identity_changed')
     require(not os.path.ismount('/srv/editorlm'), 'warm_cache_personal_disk_present')
     for name in ('/dev/disk/azure/scsi1/lun0','/etc/editorlm/agent.env','/etc/editorlm/account-bridge.json',
                  '/run/editorlm-admission/permit','/var/lib/editorlm-warm-assignment/binding.json'):

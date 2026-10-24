@@ -6,6 +6,7 @@ import re
 from workspace_billing import identifier
 from workspace_target import target
 from workspace_warm_pool_contract import checked_intent, require
+from workspace_warm_pool_identity import source as identity_source
 
 PREFIX = 'EDITORLM_WARM_READY='
 
@@ -22,12 +23,13 @@ def readiness_script(configuration, intent, vm_id, challenge):
     return "set -eu\npython3 -B - <<'EDITORLM_WARM_PROBE'\n" + r'''
 import base64,json,os,pathlib,re,stat,subprocess,urllib.request
 expected=json.loads(base64.b64decode('__PAYLOAD__'))
+__IDENTITY_CHECK__
 assert os.geteuid()==0
 opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
 with opener.open(urllib.request.Request('http://169.254.169.254/metadata/instance?api-version=2021-02-01',headers={'Metadata':'true'}),timeout=5) as response:
     instance=json.load(response)['compute']
-assert all(instance.get(k)==expected[v] for k,v in (
-    ('subscriptionId','subscription'),('resourceGroupName','group'),('location','location'),('name','vmName'),('vmId','azureVmId')))
+assert matches_identity(instance,{k:expected[v] for k,v in (
+    ('subscriptionId','subscription'),('resourceGroupName','group'),('location','location'),('name','vmName'),('vmId','azureVmId'))})
 
 def protected(path, directory=False):
     p=pathlib.Path(path)
@@ -60,7 +62,7 @@ for name in ('editorlm-editor','editorlm-agent'):
 protected('/opt/editorlm/code-server/lib/node')
 print('EDITORLM_WARM_READY='+json.dumps(dict(schemaVersion=1,slotId=expected['slotId'],azureVmId=expected['azureVmId'],challenge=expected['challenge'],state='fenced-ready'),sort_keys=True))
 EDITORLM_WARM_PROBE
-'''.replace('__PAYLOAD__', encoded)
+'''.replace('__PAYLOAD__', encoded).replace('__IDENTITY_CHECK__', identity_source())
 
 
 def readiness_receipt(output, intent, vm_id, challenge):
