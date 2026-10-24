@@ -43,7 +43,9 @@ def delivery(selected,storage,clock):
 def script(configuration,intent,vm_id,challenge,grants):
     scope=target(configuration)
     installer,hashes=bundle(Path(__file__).parent,['workspace_warm_pool_cache_guest.py',
-        'cloud-release-signature.cjs','install-cloud-codex-update.py'])
+        'cloud-release-signature.cjs','install-cloud-codex-update.py',
+        'cloud-idle-activity.cjs','install-cloud-idle-browser.cjs','cloud-folder-picker.cjs',
+        'cloud-documents-trust.cjs','cloud-project-titlebar.cjs','cloud-source-hover.cjs','cloud-source-spinner.cjs'])
     payload=dict(installer=installer,hashes=hashes,pointer=release_pointer(intent['release']),delivery=grants,
         configuration={k:configuration['releaseBroker'][k] for k in ('base','trustAnchor')},
         expected=dict(subscriptionId=scope.scope.split('/')[2],resourceGroupName=scope.scope.split('/')[4],
@@ -85,7 +87,10 @@ class WarmCache:
         lines=[line[len(PREFIX):] for line in output.splitlines() if line.startswith(PREFIX)]
         require(len(lines)==1,'warm_cache_receipt_invalid')
         receipt=parse(lines[0].encode())
+        browser=receipt.get('browserReceiptSha256')
+        require(isinstance(browser,str) and re.fullmatch('[a-f0-9]{64}',browser), 'warm_browser_receipt_invalid')
         require(type(receipt.get('schemaVersion')) is int and receipt==dict(schemaVersion=1,slotId=intent['slotId'],
-            azureVmId=vm_id,challenge=challenge,manifestSha256=pointer['manifestSha256'],state='software-cached'),
+            azureVmId=vm_id,challenge=challenge,manifestSha256=pointer['manifestSha256'],state='software-cached',
+            browserReceiptSha256=browser),
             'warm_cache_receipt_invalid')
         return receipt

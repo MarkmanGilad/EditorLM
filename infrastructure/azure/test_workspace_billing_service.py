@@ -329,7 +329,9 @@ class ServiceTests(unittest.TestCase):
         assets = f.folder / 'assets'; assets.mkdir()
         data = b'synthetic archive'
         (assets / 'workspace-overlay.tar.gz').write_bytes(data)
-        (assets / 'install-workspace-overlay.sh').write_text('python3 - "$ARCHIVE"\n# Coder is fixed\n')
+        (assets / 'install-workspace-overlay.sh').write_text('python3 - "$ARCHIVE"\n'
+            '/opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-folder-picker.cjs /opt/editorlm/code-server/lib/vscode /opt/editorlm\n'
+            '# Coder is fixed\n')
         f.config['overlayHash'] = hashlib.sha256(data).hexdigest()
         node = f.folder / 'node'; node.write_bytes(b'synthetic executable'); node.chmod(0o700)
         config = f.folder / 'controller.json'; config.write_text(json.dumps(f.config)); config.chmod(0o600)

@@ -28,6 +28,8 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
                        ('workspace-editor.sh', 'editor.sh'), ('workspace-editor.service', 'editor.service'),
                        ('workspace-agent.service', 'agent.service'), ('cloud-folder-picker.cjs', 'cloud-folder-picker.cjs'),
                        ('cloud-documents-trust.cjs', 'cloud-documents-trust.cjs'),
+                       ('cloud-idle-activity.cjs', 'cloud-idle-activity.cjs'),
+                       ('install-cloud-idle-browser.cjs', 'install-cloud-idle-browser.cjs'),
                        ('cloud-project-titlebar.cjs', 'cloud-project-titlebar.cjs'),
                        ('cloud-source-hover.cjs', 'cloud-source-hover.cjs'),
                        ('cloud-source-spinner.cjs', 'cloud-source-spinner.cjs'),

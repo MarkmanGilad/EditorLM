@@ -214,9 +214,22 @@ class BootstrapTargetTests(unittest.TestCase):
         self.folder=Path(self.enterContext(tempfile.TemporaryDirectory()))
         data=b'local fixture only'; (self.folder/'workspace-overlay.tar.gz').write_bytes(data)
         self.digest=hashlib.sha256(data).hexdigest()
-        (self.folder/'install-workspace-overlay.sh').write_text('python3 - "$ARCHIVE" <<\'PY\'\nprint("fixture")\nPY\n# Coder is fixed\n')
+        (self.folder/'install-workspace-overlay.sh').write_text('python3 - "$ARCHIVE" <<\'PY\'\nprint("fixture")\nPY\n'
+            '/opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-folder-picker.cjs /opt/editorlm/code-server/lib/vscode /opt/editorlm\n'
+            '# Coder is fixed\n')
         self.target=TARGETS['dedicated-test'].control_origin
     def initial(self,**kwargs): return initial_script(self.folder,self.digest,'a'*43,control_origin=self.target,**kwargs)
+
+    def test_browser_pair_prepared_only_in_fenced_dedicated_bootstrap(self):
+        for key in ('disk_record','restore_record'):
+            script=self.initial(**{key:RECORD},defer_signed_release=True)
+            self.assertLess(script.index('systemctl stop editorlm-editor editorlm-agent'),
+                            script.index('install-cloud-idle-browser.cjs --install'))
+            self.assertLess(script.index('cloud-folder-picker.cjs'),script.index('install-cloud-idle-browser.cjs --install'))
+            self.assertIn('install-cloud-idle-browser.cjs --verify /opt/editorlm',script)
+            self.assertNotIn('install-cloud-idle-browser.cjs',self.initial(**{key:RECORD}))
+        legacy=initial_script(self.folder,self.digest,'a'*43)
+        self.assertNotIn('install-cloud-idle-browser.cjs',legacy)
 
     def test_fresh_and_restore_validate_disk_before_installing_or_executing_assets(self):
         for restore in [False,True]:

@@ -92,6 +92,8 @@ class WorkspaceOverlayTest(unittest.TestCase):
                            'ui/sourceReadinessFeedback', 'tools/managedToolService']:
                 self.assertEqual((ROOT/'out/src'/(module+'.js')).read_bytes(), files[CORE+'out/src/'+module+'.js'])
             self.assertIn('provision/cloud-source-spinner.cjs', files)
+            self.assertIn('provision/cloud-idle-activity.cjs', files)
+            self.assertIn('provision/install-cloud-idle-browser.cjs', files)
 
 
 if __name__ == '__main__':

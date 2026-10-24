@@ -28,7 +28,9 @@ class BootstrapTests(unittest.TestCase):
         assets = Path(self.folder) / 'assets'; assets.mkdir()
         data = b'synthetic overlay'
         (assets / 'workspace-overlay.tar.gz').write_bytes(data)
-        (assets / 'install-workspace-overlay.sh').write_text('python3 - "$ARCHIVE" <<\'PY\'\nprint("fixture")\nPY\n# Coder is fixed\n')
+        (assets / 'install-workspace-overlay.sh').write_text('python3 - "$ARCHIVE" <<\'PY\'\nprint("fixture")\nPY\n'
+            '/opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-folder-picker.cjs /opt/editorlm/code-server/lib/vscode /opt/editorlm\n'
+            '# Coder is fixed\n')
         self.store.configuration.update(assets=str(assets), overlayHash=hashlib.sha256(data).hexdigest(),
                                         skillsOrigin='https://test-skills.editorlm.com')
         self.store.issue_download = Mock(return_value='a' * 43)

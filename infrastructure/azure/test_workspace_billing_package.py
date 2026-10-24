@@ -47,6 +47,9 @@ class PackageTests(unittest.TestCase):
         self.assertIn('workspace_warm_pool_admission.py',names)
         self.assertIn('workspace_warm_pool_handoff.py',names)
         self.assertIn('workspace_warm_pool_guest_assignment.py',names)
+        for helper in ('install-cloud-idle-browser.cjs','cloud-idle-activity.cjs','cloud-folder-picker.cjs',
+                       'cloud-documents-trust.cjs','cloud-project-titlebar.cjs','cloud-source-hover.cjs','cloud-source-spinner.cjs'):
+            self.assertIn(helper,names)
         self.assertIn('workspace_closure_inspect.py',names)
         self.assertIn('workspace_installer_delivery.py',names)
         self.assertIn('workspace_billing_cleanup.py',names)
@@ -83,7 +86,7 @@ class PackageTests(unittest.TestCase):
         for name in sources(self.source):
             if '/' not in name: shutil.copyfile(self.source / name, copied / name)
         shutil.copyfile(self.source / 'install-workspace-overlay.sh', copied / 'install-workspace-overlay.sh')
-        for name in ('idle-agent-status.cjs', 'workspace_billing_identity.py'):
+        for name in ('idle-agent-status.cjs', 'workspace_billing_identity.py', 'install-cloud-idle-browser.cjs'):
             path = copied / name; data = path.read_bytes(); path.unlink()
             try:
                 with self.assertRaises(ValueError): build(copied, self.overlay, self.output)

@@ -5,6 +5,8 @@ import signal
 import stat
 import urllib.request
 import json
+import subprocess
+import re
 
 from cloud_release_contract import ReleaseError, require
 from cloud_release_download import cached_release, download_release, DownloadPacer
@@ -56,13 +58,34 @@ def prepare_guest(payload):
         identity=lambda:anonymous(expected)
         identity()
         configuration=dict(payload['configuration'],channel='sandbox',node='/opt/editorlm/code-server/lib/node')
-        # Only software-cache writes; this lock and the temporary executable
+        # Only software writes; this lock and the temporary executable
         # bundle are on the anonymous OS filesystem, never personal storage.
         with locked(Path('/run/editorlm-warm-cache')):
+            browser = prepare_browser(identity)
             trust=prepare_cache(payload['pointer'],configuration,payload['delivery'],root='/opt/editorlm',
                 identity=identity,pace=DownloadPacer())
         return dict(schemaVersion=1,slotId=payload['slotId'],azureVmId=expected['vmId'],
-            challenge=payload['challenge'],manifestSha256=trust['manifestSha256'],state='software-cached')
+            challenge=payload['challenge'],manifestSha256=trust['manifestSha256'],state='software-cached',
+            browserReceiptSha256=browser['receiptSha256'])
     finally:
         signal.setitimer(signal.ITIMER_REAL,0)
         signal.signal(signal.SIGALRM,previous)
+
+
+def prepare_browser(identity):
+    """Complete the static pair only while the machine remains anonymous."""
+    helper = Path(__file__).with_name('install-cloud-idle-browser.cjs')
+    identity()
+    subprocess.run(['/opt/editorlm/code-server/lib/node', str(helper), '--install', '/opt/editorlm'],
+                   check=True, capture_output=True, timeout=45)
+    identity()
+    result = subprocess.run(['/opt/editorlm/code-server/lib/node', str(helper), '--verify', '/opt/editorlm'],
+                            check=True, capture_output=True, timeout=15)
+    identity()
+    require(len(result.stdout) <= 1024, 'warm_browser_receipt_invalid')
+    receipt = json.loads(result.stdout)
+    require(isinstance(receipt, dict) and set(receipt)=={'schemaVersion','receiptSha256','state'}
+            and type(receipt['schemaVersion']) is int and receipt['schemaVersion']==1
+            and receipt['state']=='browser-activity-ready' and isinstance(receipt['receiptSha256'],str)
+            and re.fullmatch('[a-f0-9]{64}',receipt['receiptSha256']), 'warm_browser_receipt_invalid')
+    return receipt
