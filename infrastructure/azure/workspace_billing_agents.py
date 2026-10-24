@@ -4,6 +4,8 @@ Attribution is a prerequisite, not a freeze permit. No signal, provider call,
 process exemption, document read or arbitrary descriptor path is accepted here.
 """
 from pathlib import Path
+import json
+import os
 import re
 import stat
 
@@ -14,17 +16,47 @@ CLAUDE = Path('/opt/editorlm/extensions/anthropic.claude-code-2.1.294/resources/
 CODEX = Path('/opt/editorlm/extensions/openai.chatgpt-26.1002.51308/bin/linux-x86_64/codex')
 NODE = Path('/opt/editorlm/code-server/lib/node')
 GROUP = '0::/system.slice/editorlm-editor.service'
+REGISTRY = Path('/opt/editorlm/extensions-manifest.json')
 
 
-def protected_executable(path):
+def protected_file(path, *, executable=False):
     """The managed install is root-owned, with no user-writable ancestor."""
     for item in (path,*path.parents):
         value=item.lstat()
         require(not stat.S_ISLNK(value.st_mode) and value.st_uid==0 and value.st_mode & 0o022==0)
         require(stat.S_ISREG(value.st_mode) if item==path else stat.S_ISDIR(value.st_mode))
     value=path.stat()
-    require(value.st_nlink==1 and value.st_mode & 0o111!=0)
+    require(value.st_nlink==1 and (not executable or value.st_mode & 0o111!=0))
     return value.st_dev,value.st_ino
+
+
+def protected_executable(path):
+    return protected_file(path, executable=True)
+
+
+def read_registry():
+    before=protected_file(REGISTRY)
+    with REGISTRY.open('rb') as stream:
+        opened=os.fstat(stream.fileno())
+        require((opened.st_dev,opened.st_ino)==before)
+        raw=stream.read(1048577)
+    require(len(raw)<=1048576 and protected_file(REGISTRY)==before)
+    rows=json.loads(raw)
+    require(isinstance(rows,list) and len(rows)<=128
+        and all(isinstance(row,dict) and isinstance(row.get('id'),str) for row in rows))
+    return rows
+
+
+def managed_executable(provider, version):
+    """Use the root-managed active registration, including signed inventory suffixes."""
+    base=CLAUDE if provider=='claude' else CODEX
+    identifier='anthropic.claude-code' if provider=='claude' else 'openai.chatgpt'
+    rows=[row for row in read_registry() if row['id'].lower()==identifier]
+    require(len(rows)==1 and rows[0].get('version')==version)
+    directory=rows[0].get('directory')
+    require(isinstance(directory,str)
+        and re.fullmatch(re.escape(identifier+'-'+version)+r'(?:-[0-9a-f]{16})?',directory))
+    return base.parents[3]/directory/base.parts[-3]/base.parts[-2]/base.parts[-1]
 
 
 def status(proc, pid, uid):
@@ -61,7 +93,7 @@ def attribute_process(process, host, host_start, uid, *, proc=Path('/proc')):
     pid=process['pid']; start=process['start']
     require(pid!=host and type(process['provider']) is str and type(process['version']) is str
         and (process['provider'],process['version']) in {('claude','2.1.294'),('codex','26.1002.51308')})
-    expected=CLAUDE if process['provider']=='claude' else CODEX
+    expected=managed_executable(process['provider'],process['version'])
     require(process_identity(proc,host)==host_start and process_identity(proc,pid)==start)
     host_parent=status(proc,host,uid)
     require(status(proc,pid,uid)==host)
@@ -71,7 +103,8 @@ def attribute_process(process, host, host_start, uid, *, proc=Path('/proc')):
     # a changed namespace/UID/group or a replaced binary invalidates the proof.
     require(process_identity(proc,host)==host_start and process_identity(proc,pid)==start
         and status(proc,host,uid)==host_parent and status(proc,pid,uid)==host
-        and executable(proc,host,NODE)==host_exe and executable(proc,pid,expected)==agent_exe)
+        and executable(proc,host,NODE)==host_exe and executable(proc,pid,expected)==agent_exe
+        and managed_executable(process['provider'],process['version'])==expected)
     return {'pid':pid,'start':start,'hostPid':host,'hostStart':host_start,
             'device':agent_exe[0],'inode':agent_exe[1],'provider':process['provider'],'version':process['version']}
 

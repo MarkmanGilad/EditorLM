@@ -4,6 +4,7 @@ from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import stat
+import json
 import tempfile
 import unittest
 
@@ -21,6 +22,9 @@ class ProcessTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.proc=Path(self.temp.name)
+        self.registry=[{'id':'anthropic.claude-code','version':'2.1.294','directory':'anthropic.claude-code-2.1.294'},
+            {'id':'openai.chatgpt','version':'26.1002.51308','directory':'openai.chatgpt-26.1002.51308'}]
+        self.patch(agents,'read_registry',side_effect=lambda:deepcopy(self.registry))
         self.exes={20:agents.NODE,30:agents.CLAUDE}
         self.write(20,10,'202'); self.write(30,20,'303')
         resolve,stat_original=Path.resolve,Path.stat
@@ -63,6 +67,34 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual((proof['provider'],proof['version']),('codex','26.1002.51308'))
         self.exes[30]=Path('/tmp/codex')
         with self.assertRaises(EditorEvidenceError): agents.attribute_process(process,20,'202',1000,proc=self.proc)
+
+    def test_active_inventory_directories_are_attributed_but_retained_baselines_are_not(self):
+        for provider,version,index,base in [('claude','2.1.294',0,agents.CLAUDE),('codex','26.1002.51308',1,agents.CODEX)]:
+            process=PROCESS|{'provider':provider,'version':version}
+            self.registry[index]['directory']+='-0123456789abcdef'
+            current=base.parents[3]/self.registry[index]['directory']/base.parts[-3]/base.parts[-2]/base.parts[-1]
+            self.exes[30]=current
+            self.assertEqual(agents.attribute_process(process,20,'202',1000,proc=self.proc)['provider'],provider)
+            self.exes[30]=base
+            with self.assertRaises(EditorEvidenceError):agents.attribute_process(process,20,'202',1000,proc=self.proc)
+
+    def test_registration_change_during_attribution_is_not_idle_evidence(self):
+        def replace(path):
+            if path==agents.CLAUDE:self.registry[0]['directory']+='-0123456789abcdef'
+            return 1,20 if path==agents.NODE else 30
+        self.protected.side_effect=replace
+        with self.assertRaises(EditorEvidenceError):self.check()
+
+    def test_missing_duplicate_wrong_version_and_unmanaged_directory_are_rejected(self):
+        row=deepcopy(self.registry[0])
+        invalid=[[],[row,row],[row|{'version':'2.1.295'}]]
+        invalid += [[row|{'directory':value}] for value in [None,'/tmp/claude','../claude',
+            row['directory']+'-other',row['directory']+'-0123456789abcde',
+            row['directory']+'-0123456789abcdef/../other','openai.chatgpt-26.1002.51308']]
+        for rows in invalid:
+            with self.subTest(rows=rows):
+                self.registry=rows
+                with self.assertRaises(EditorEvidenceError):self.check()
 
     def test_frozen_root_inventory_reattributes_codex_and_rejects_cross_provider_replay(self):
         self.patch(agents,'NODE',new=PurePosixPath(agents.NODE.as_posix()))
@@ -173,6 +205,28 @@ class ReceiptTests(unittest.TestCase):
 
 
 class ProtectedAssetTests(unittest.TestCase):
+    def test_registry_is_bounded_protected_and_unchanged_during_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            registry=Path(folder)/'extensions-manifest.json'
+            rows=[{'id':'openai.chatgpt','version':'26.1002.51308','directory':'openai.chatgpt-26.1002.51308-0123456789abcdef'}]
+            registry.write_text(json.dumps(rows))
+            info=registry.stat();identity=(info.st_dev,info.st_ino)
+            with patch.object(agents,'REGISTRY',registry),patch.object(agents,'protected_file',return_value=identity) as protected:
+                self.assertEqual(agents.read_registry(),rows)
+                self.assertEqual(protected.call_count,2)
+                for invalid in [{},[None],[{'id':True}],[{'id':'x'}]*129]:
+                    registry.write_text(json.dumps(invalid))
+                    with self.subTest(invalid=type(invalid)),self.assertRaises(EditorEvidenceError):agents.read_registry()
+                registry.write_bytes(b' '*1048577)
+                with self.assertRaises(EditorEvidenceError):agents.read_registry()
+                registry.write_text(json.dumps(rows))
+                protected.side_effect=[identity,(identity[0],identity[1]+1)]
+                with self.assertRaises(EditorEvidenceError):agents.read_registry()
+                protected.side_effect=None;protected.return_value=(identity[0],identity[1]+1)
+                with self.assertRaises(EditorEvidenceError):agents.read_registry()
+                protected.return_value=identity;registry.unlink()
+                with self.assertRaises(FileNotFoundError):agents.read_registry()
+
     def test_asset_and_every_ancestor_require_root_ownership_and_no_writable_link(self):
         target=agents.CLAUDE
         def info(path):
