@@ -224,9 +224,11 @@ class BootstrapTargetTests(unittest.TestCase):
         for key in ('disk_record','restore_record'):
             script=self.initial(**{key:RECORD},defer_signed_release=True)
             self.assertLess(script.index('systemctl stop editorlm-editor editorlm-agent'),
-                            script.index('install-cloud-idle-browser.cjs --install'))
-            self.assertLess(script.index('cloud-folder-picker.cjs'),script.index('install-cloud-idle-browser.cjs --install'))
-            self.assertIn('install-cloud-idle-browser.cjs --verify /opt/editorlm',script)
+                            script.index("python3 - <<'EDITORLM_BOOTSTRAP_BROWSER'"))
+            self.assertLess(script.index('cloud-folder-picker.cjs'),script.index("python3 - <<'EDITORLM_BOOTSTRAP_BROWSER'"))
+            self.assertLess(script.index("'--install','/opt/editorlm'"),script.index("'--verify','/opt/editorlm'"))
+            self.assertIn("str(root/'install-cloud-idle-browser.cjs')",script)
+            self.assertNotIn('/opt/editorlm/provision/install-cloud-idle-browser.cjs',script)
             self.assertNotIn('install-cloud-idle-browser.cjs',self.initial(**{key:RECORD}))
         legacy=initial_script(self.folder,self.digest,'a'*43)
         self.assertNotIn('install-cloud-idle-browser.cjs',legacy)
