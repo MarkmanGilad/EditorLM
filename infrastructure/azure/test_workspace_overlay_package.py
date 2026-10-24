@@ -36,6 +36,9 @@ class WorkspaceOverlayPackageTests(unittest.TestCase):
                 self.assertTrue({'provision/' + name for name in ('cloud_release_activity.py',
                     'cloud-codex-activity.cjs', 'cloud-claude-activity.cjs', 'cloud-claude-funding.cjs',
                     'cloud-funding-admission.cjs')} <= {item.name for item in members})
+                reader = archive.extractfile('provision/cloud-funding-admission.cjs').read()
+                self.assertEqual(reader, (root / 'src/gateway/cloudFundingReader.js').read_bytes().replace(b'\r\n', b'\n'))
+                self.assertNotIn(b"require('../../src/", reader)
                 self.assertEqual(len({item.name for item in members}), len(members))
                 self.assertTrue({'provision/'+name for name in ('cloud_release_retention.py','cloud_release_references.py','cloud_release_cleanup.py','workspace_billing_cleanup.py')} <= {item.name for item in members})
                 # Import the actual packaged persistent monitor in isolation;

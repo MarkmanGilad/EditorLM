@@ -7,7 +7,7 @@ import tarfile
 import unittest
 
 import test_cloud_release as fixtures
-from cloud_release_candidate import build_candidate, component_from_archive
+from cloud_release_candidate import build_candidate, component_from_archive, copy_candidate_helpers
 from cloud_release_contract import ReleaseError, verify_release
 from cloud_release_ci import WORKFLOW, REPOSITORY, check_run, verify_candidate_provenance
 from cloud_release_contract import ACTIVITY_HELPERS
@@ -93,6 +93,8 @@ class CandidateTests(unittest.TestCase):
         adapters = self.f.base / 'native-adapters'; adapters.mkdir()
         for name in set().union(*ACTIVITY_HELPERS.values()):
             (adapters / name).write_text("exports.patch=s=>s+'\\n// activity';", encoding='utf-8')
+        canonical = Path(__file__).resolve().parents[2] / 'src/gateway/cloudFundingReader.js'
+        (adapters / 'cloud-funding-admission.cjs').write_bytes(canonical.read_bytes())
         for identity, publisher, extension, version, entry, login in [
             ('codex', 'openai', 'chatgpt', '26.1002.51308', 'out/extension.js', 'webview/login.js'),
             ('claude-code', 'anthropic', 'claude-code', '2.1.294', 'extension.js', 'extension.js')]:

@@ -120,6 +120,18 @@ def component_from_archive(item, *, inputs, adapters, node):
     return component, archive
 
 
+def copy_candidate_helpers(adapters, destination, *, activity=False):
+    helpers = {'cloud-codex-login.cjs', 'cloud-claude-login.cjs'}
+    if activity:
+        helpers.update(set().union(*ACTIVITY_HELPERS.values()))
+    for helper in sorted(helpers):
+        # The repository shim imports the canonical reader using a relative
+        # source path. A standalone guest must receive that reader itself.
+        source = (Path(__file__).resolve().parents[2] / 'src/gateway/cloudFundingReader.js'
+                  if helper == 'cloud-funding-admission.cjs' else Path(adapters) / helper)
+        shutil.copyfile(plain(source), Path(destination) / helper)
+
+
 def build_candidate(specification, inputs, output, *, adapters, node, source_commit):
     required = ['schemaVersion', 'releaseId', 'sequence', 'base', 'components']
     fields(specification, required + ['failureRecovery', 'nativeActivity'], required)
@@ -140,11 +152,7 @@ def build_candidate(specification, inputs, output, *, adapters, node, source_com
     with tempfile.TemporaryDirectory(prefix='.cloud-candidate-', dir=output.parent) as temporary:
         stage = Path(temporary); payload = stage / 'candidate'; payload.mkdir()
         software = stage / 'validation'; (software / 'provision').mkdir(parents=True)
-        helpers = {'cloud-codex-login.cjs', 'cloud-claude-login.cjs'}
-        if activity:
-            helpers.update(set().union(*ACTIVITY_HELPERS.values()))
-        for helper in sorted(helpers):
-            shutil.copyfile(plain(Path(adapters) / helper), software / 'provision' / helper)
+        copy_candidate_helpers(adapters, software / 'provision', activity=activity)
         components = []; archives = []
         for item in specification['components']:
             component, archive = component_from_archive(item, inputs=inputs, adapters=adapters, node=node)

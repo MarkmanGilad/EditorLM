@@ -2,11 +2,13 @@ import copy
 import hashlib
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 
 from cloud_release_activity import apply_activity
 from cloud_release_contract import ACTIVITY_HELPERS, ReleaseError, validate_activity
+from cloud_release_candidate import copy_candidate_helpers
 
 
 class NativeActivityTests(unittest.TestCase):
@@ -66,6 +68,17 @@ class NativeActivityTests(unittest.TestCase):
                        lambda r: r['files'][0].update(path='../unexpected')]:
             value = copy.deepcopy(component); change(value['nativeActivity'])
             with self.assertRaises(ReleaseError): validate_activity(value)
+
+    def test_real_helpers_load_without_the_development_repository(self):
+        destination = self.folder / 'standalone'; destination.mkdir()
+        copy_candidate_helpers(Path(__file__).parent, destination, activity=True)
+        canonical = Path(__file__).resolve().parents[2] / 'src/gateway/cloudFundingReader.js'
+        self.assertEqual((destination / 'cloud-funding-admission.cjs').read_bytes(), canonical.read_bytes())
+        self.assertNotIn(b"require('../../src/", (destination / 'cloud-funding-admission.cjs').read_bytes())
+        script = "for(const name of ['cloud-codex-activity.cjs','cloud-claude-activity.cjs','cloud-claude-funding.cjs']){const m=require(require('path').join(process.argv[1],name));if(typeof m.patch!=='function')throw Error('missing adapter');}"
+        result = subprocess.run([self.node, '-e', script, str(destination)], cwd=self.folder,
+                                capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
 
 
 if __name__ == '__main__': unittest.main()
