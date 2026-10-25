@@ -489,6 +489,65 @@ def callback(ticket, state):
         return result['decision']
 
 
+def recover_cancelled_hold(deployment):
+    """Reconcile an orphaned NEW freeze; a timeout is never thaw authority.
+
+    The original guard owns the same lock for its entire handshake. Only a
+    durable held request from this boot/deployment can be reconciled, using its
+    existing authenticated callback. A committed or uncertain stop stays frozen.
+    """
+    from workspace_billing_editor import protected_read, require
+    require(CALLBACK == 'https://test-cloud.editorlm.com/api/editorlm/workspace/idle-ready'
+            and fcntl is not None)
+    states = [unit(name)['FreezerState'] for name in UNITS]
+    if states == ['running'] * len(UNITS):
+        return True
+    require(all(value in ('running', 'frozen') for value in states))
+    info = ROOT.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and info.st_mode & 0o077 == 0)
+    fd = os.open(ROOT / '.lock', os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                and info.st_mode & 0o077 == 0)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        paths = [p for p in ROOT.iterdir() if re.fullmatch(r'[a-f0-9]{64}\.json', p.name)]
+        require(len(paths) <= 64)
+        held = []
+        for path in paths:
+            value = protected_read(path, 0)
+            if value.get('state') != 'held' or value.get('bootId') != boot:
+                continue
+            held.append((path, value))
+        require(len(held) == 1)
+        path, value = held[0]
+        require(value.get('committed') is False and isinstance(value.get('credit'), dict)
+                and value['credit'].get('deploymentId') == deployment
+                and isinstance(value.get('ticket'), str)
+                and re.fullmatch(r'[A-Za-z0-9_-]{43}', value['ticket'])
+                and hashlib.sha256(value['ticket'].encode()).hexdigest() == path.stem)
+        # The original activity proof has expired. Ask to cancel an uncommitted
+        # attempt, never submit a new held/commit assertion during recovery.
+        decision = callback(value['ticket'], 'unknown')
+        if decision == 'commit':
+            value['committed'] = True
+            save(path, value)
+            return False
+        require(decision == 'cancel')
+        # Cancellation is authoritative even after expiry; elapsed time alone
+        # could not distinguish a lost commit reply from an abandoned attempt.
+        thaw()
+        require(all(unit(name)['FreezerState'] == 'running' for name in UNITS))
+        path.unlink()
+        return True
+    finally:
+        os.close(fd)
+
+
 def hold(path):
     if fcntl is None:
         raise RuntimeError('idle_platform_unsupported')
@@ -584,6 +643,7 @@ if __name__ == '__main__':
         context = None
         try:
             context = credit_context(protected_read(path, 0))
+            require(recover_cancelled_hold(context['client'].deployment))
             result = credit_probe_report(context)
         except Exception: result = {'schemaVersion':1,'state':'unknown','blocker':'unknown'}
         if result['state'] != 'idle': credit_cancel(context)
