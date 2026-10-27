@@ -185,7 +185,7 @@ class RuntimeTests(unittest.TestCase):
             'organizationId':WORKSPACE,'operatorId':CONTROLLER,'owners':{USER:'owner@example.invalid'}})
         with patch('workspace_coder_startup.StartupCoder',return_value=self.coder) as factory:
             control=self.make(coder=None,coder_token='scoped-fixture-'+'x'*32)
-            factory.assert_called_once_with(control.configuration,token='scoped-fixture-'+'x'*32)
+            factory.assert_called_once_with(control.configuration,token='scoped-fixture-'+'x'*32,token_provider=None)
             control.close();self.coder.http.session.close.assert_called_once()
 
     def test_project_copy_uses_only_new_account_rpc_and_closes_expiry_worker(self):
@@ -442,7 +442,14 @@ class RuntimeTests(unittest.TestCase):
             c = BillingControl.from_files(config_file, secrets_file, self.root)
             self.addCleanup(c.close)
             self.assertIsNone(c.lifecycle_manager.thread)
-            coder_factory.assert_called_once_with(self.config, token='c' * 43, isolated=True)
+            coder_factory.assert_called_once()
+            reader = coder_factory.call_args.kwargs['token_provider']
+            coder_factory.assert_called_once_with(self.config, token='c' * 43, isolated=True, token_provider=reader)
+            self.assertEqual(reader(), 'c' * 43)
+            replacement = self.folder / 'replacement.json'
+            replacement.write_text(json.dumps({'billingToken': 'b' * 43, 'coderToken': 'n' * 43}), encoding='utf-8')
+            replacement.chmod(0o600); os.replace(replacement, secrets_file)
+            self.assertEqual(reader(), 'n' * 43)
             billing_factory.assert_called_once_with(self.client.origin, 'b' * 43, target='dedicated-test')
             self.assertNotIn('billingToken', c.configuration)
             for path in self.root.rglob('*.json'):

@@ -113,6 +113,16 @@ class StartupTests(unittest.TestCase):
             with self.assertRaises(Fault):coder.call('GET','/workspacebuilds/'+BUILD+'/state',{'unexpected':True})
             operator.assert_not_called()
 
+    def test_ordinary_scoped_calls_reload_without_touching_the_operator(self):
+        reader=Mock(side_effect=['a'*43,'b'*43])
+        coder=helper.StartupCoder(self.config,token='c'*43,token_provider=reader)
+        self.addCleanup(coder.http.session.close)
+        coder.http.call=Mock(return_value=(200,{}, {'id':OPERATOR}))
+        with patch.object(helper,'operator_token') as operator:
+            for _ in range(2):coder.call('GET','/users/me')
+            operator.assert_not_called()
+        self.assertEqual([c.kwargs['headers']['Coder-Session-Token'] for c in coder.http.call.call_args_list],['a'*43,'b'*43])
+
     def test_expired_operator_is_reported_without_reading_or_exposing_its_response(self):
         response=Mock(status=401)
         connection=Mock();connection.getresponse.return_value=response

@@ -168,6 +168,7 @@ class CoderIsolationTests(unittest.TestCase):
 
     def test_create_and_activate_cli_use_same_isolated_instance_as_api(self):
         coder = self.coder(True)
+        coder._token_provider = Mock(side_effect=['create-' + TOKEN, 'activate-' + TOKEN])
         owner = {'id': OTHER, 'email': EMAIL, 'username': 'new-member', 'login_type': 'oidc',
                  'roles': [], 'status': 'dormant'}
         workspace = {'id': OTHER, 'name': 'integration-workspace', 'owner_id': OTHER,
@@ -180,9 +181,9 @@ class CoderIsolationTests(unittest.TestCase):
             self.assertEqual(coder.workspace(USER, EMAIL, OTHER)[2], 'agent')
         self.assertEqual(run.call_count, 2)
         self.assertEqual([call.args[0][2] for call in run.call_args_list], ['create', 'activate'])
-        for call in run.call_args_list:
+        for call, prefix in zip(run.call_args_list, ('create-', 'activate-')):
             self.assertEqual(call.kwargs['env']['CODER_URL'], 'http://127.0.0.1:3001')
-            self.assertEqual(call.kwargs['env']['CODER_SESSION_TOKEN'], TOKEN)
+            self.assertEqual(call.kwargs['env']['CODER_SESSION_TOKEN'], prefix + TOKEN)
 
 
 class StateTests(unittest.TestCase):

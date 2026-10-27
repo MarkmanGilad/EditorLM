@@ -115,9 +115,9 @@ def startup_state(read,selected,build_id):
 
 
 class StartupCoder(Coder):
-    def __init__(self,configuration,*,token):
+    def __init__(self,configuration,*,token,token_provider=None):
         self.startup_policy=policy(configuration)
-        super().__init__(configuration,token=token,isolated=True)
+        super().__init__(configuration,token=token,isolated=True,token_provider=token_provider)
 
     def call(self,method,route,body=None):
         matched=re.fullmatch(r'/workspacebuilds/([a-f0-9-]{36})/state',route)

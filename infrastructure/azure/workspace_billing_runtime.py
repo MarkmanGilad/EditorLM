@@ -195,12 +195,28 @@ def bind_store(root, configuration):
             if temporary is not None: temporary.unlink()
 
 
+def coder_token_provider(credentials_path, billing_token):
+    """Read an operator-replaced secret per request without restarting workers.
+
+    Only the Coder token is reloadable; a billing identity change needs the
+    existing explicit restart. Protected-file validation remains mandatory.
+    This reader never renews a token or changes provider permissions.
+    """
+    def read():
+        credentials = protected_json(credentials_path, 4096)
+        require(isinstance(credentials, dict) and set(credentials) == {'billingToken', 'coderToken'}
+                and credentials['billingToken'] == billing_token)
+        return credentials['coderToken']
+    return read
+
+
 class BillingControl(Control):
     def __init__(self, configuration, root, *, billing_token=None, coder_token=None, verifier=None, azure=None, coder=None,
-                 client=None, storage=None, transfer_storage=None, clock=None):
+                 client=None, storage=None, transfer_storage=None, clock=None, coder_token_reader=None):
         self.configuration = checked_configuration(configuration)
         require(client is not None or isinstance(billing_token, str) and re.fullmatch(r'[A-Za-z0-9_-]{43}', billing_token))
         require(coder is not None or isinstance(coder_token, str) and re.fullmatch(r'[A-Za-z0-9_-]{30,256}', coder_token))
+        require(coder_token_reader is None or coder is None and callable(coder_token_reader))
         self.lock = threading.RLock()
         self._runtime_lock = threading.Condition(threading.RLock())
         self._close_lock = threading.Lock()
@@ -221,9 +237,10 @@ class BillingControl(Control):
             if azure is None: resources.callback(self.azure.http.session.close)
             if coder is None and 'coderStartupHelper' in self.configuration:
                 from workspace_coder_startup import StartupCoder
-                self.coder = StartupCoder(self.configuration, token=coder_token)
+                self.coder = StartupCoder(self.configuration, token=coder_token, token_provider=coder_token_reader)
             else:
-                self.coder = coder if coder is not None else Coder(self.configuration, token=coder_token, isolated=True)
+                self.coder = coder if coder is not None else Coder(self.configuration, token=coder_token,
+                    isolated=True, token_provider=coder_token_reader)
             if coder is None: resources.callback(self.coder.http.session.close)
             identity = identity_target(self.configuration)
             self.billing_client = client if client is not None else MachineBillingClient(
@@ -274,7 +291,8 @@ class BillingControl(Control):
         configuration = checked_configuration(protected_json(configuration_path, 16384))
         credentials = protected_json(credentials_path, 4096)
         require(isinstance(credentials, dict) and set(credentials) == {'billingToken', 'coderToken'})
-        return cls(configuration, root, billing_token=credentials['billingToken'], coder_token=credentials['coderToken'])
+        return cls(configuration, root, billing_token=credentials['billingToken'], coder_token=credentials['coderToken'],
+                   coder_token_reader=coder_token_provider(credentials_path, credentials['billingToken']))
 
     def start(self):
         with self._runtime_lock:

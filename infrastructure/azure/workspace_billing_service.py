@@ -9,7 +9,7 @@ import threading
 from workspace_bootstrap import MAX_OVERLAY_BYTES
 
 from workspace_billing_runtime import (BillingControl, checked_configuration, protected_bytes,
-                                       protected_json, protected_open, require)
+                                       protected_json, protected_open, require, coder_token_provider)
 from workspace_control import Fault, Handler, Server
 
 
@@ -105,7 +105,8 @@ def main(argv=None):
         for name in (signal.SIGTERM, signal.SIGINT):
             previous[name] = signal.signal(name, lambda *_: stop.set())
         control = BillingControl(configuration, args.state, billing_token=credentials['billingToken'],
-                                 coder_token=credentials['coderToken'])
+                                 coder_token=credentials['coderToken'],
+                                 coder_token_reader=coder_token_provider(args.credentials, credentials['billingToken']))
         serve(control, stop)
         return 0
     except Exception:
