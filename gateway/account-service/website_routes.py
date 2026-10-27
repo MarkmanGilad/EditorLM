@@ -218,6 +218,13 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         try:
             current = website.view(request.cookies.get(WEBSITE_COOKIE, ""))
         except SignInFault as error:
+            if error.code == "sign_in_expired":
+                # A private Auth invitation can land here without a website
+                # flow. Open the normal form; never accept invitation tokens
+                # as a browser session or carry their URL fragment forward.
+                response = RedirectResponse("/sign-in#", 303)
+                response.delete_cookie(WEBSITE_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+                return response
             return website_error(error.code, status=503 if error.code == "sign_in_unavailable" else 410)
         he = current["locale"] == "he"
         registration = current.get("registration", False)

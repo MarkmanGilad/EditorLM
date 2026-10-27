@@ -206,6 +206,49 @@ class WebsiteTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.patch.stop()
 
+    def test_direct_invitation_landing_opens_normal_form_without_signing_in(self):
+        response = self.client.get('/auth/website?next=https://foreign.invalid')
+        self.assertEqual((response.status_code, response.headers['location']), (303, '/sign-in#'))
+        self.assertIn('Max-Age=0', response.headers['set-cookie'])
+        self.assertNotIn(SESSION_COOKIE, response.headers['set-cookie'])
+        self.assertEqual(self.client.get('/sign-in').status_code, 303)
+        form = self.client.get('/auth/website')
+        self.assertEqual(form.status_code, 200)
+        self.assertIn('action="/auth/website/send"', form.text)
+        self.assertFalse(self.client.cookies.get(SESSION_COOKIE))
+        self.assertEqual(self.provider.sent, [])
+        self.assertEqual(self.provider.exchanges, 0)
+        self.assertEqual(self.trials.activations, [])
+
+    def test_expired_form_recovers_without_reusing_its_confirmation(self):
+        self.form()
+        self.send()
+        self.now += 901
+        response = self.client.get('/auth/website')
+        self.assertEqual((response.status_code, response.headers['location']), (303, '/sign-in#'))
+        self.assertEqual(self.client.get('/auth/website-complete', params={
+            'state': self.provider.sent[-1][1], 'code': 'verified-website-code'}).status_code, 410)
+        self.assertEqual(self.provider.exchanges, 0)
+        self.assertFalse(self.client.cookies.get(SESSION_COOKIE))
+
+    def test_invalid_cookie_recovers_but_service_failure_does_not_loop(self):
+        self.client.cookies.set(WEBSITE_COOKIE, 'invalid')
+        self.assertEqual(self.client.get('/auth/website').headers['location'], '/sign-in#')
+        with patch.object(WebsiteSignIn, 'view', side_effect=SignInFault('sign_in_unavailable')):
+            response = self.client.get('/auth/website')
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn('location', response.headers)
+
+    def test_live_form_and_email_request_survive_reopening_the_form(self):
+        self.form()
+        cookie = self.client.cookies.get(WEBSITE_COOKIE)
+        self.send()
+        response = self.client.get('/auth/website')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.cookies.get(WEBSITE_COOKIE), cookie)
+        self.assertEqual(len(self.provider.sent), 1)
+        self.assertEqual(self.provider.exchanges, 0)
+
     def form(self, *, locale="en", group=None):
         args = {"locale": locale}
         if group is not None:
