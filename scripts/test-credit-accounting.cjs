@@ -36,6 +36,13 @@ async function testCreditAccounting({ sql, database, check }) {
     const baseline = await prepareBaseline(resolve(__dirname, '..'), {ledgerUnit:'microcredits'});
     await query(baseline.sql);
     if (process.env.EDITORLM_TEST_PYTHON) {
+      await check('additional NEW administrator preserves existing admin, MFA and customer accounts', async () => {
+        const result = spawnSync(process.env.EDITORLM_TEST_PYTHON,
+          [resolve(__dirname, 'verify-new-credit-administrator.py'), fresh, process.env.EDITORLM_TEST_PGPORT || '55439'],
+          {encoding:'utf8',windowsHide:true,timeout:120000});
+        assert.equal(result.status, 0, result.stderr || String(result.error || 'additional administrator checks failed'));
+        assert.match(result.stdout, /PASS 16 additional-administrator checks/);
+      });
       await check('first administrator initialization is isolated, verified, atomic and preserves MFA', async () => {
         const result = spawnSync(process.env.EDITORLM_TEST_PYTHON,
           [resolve(__dirname, 'verify-first-credit-admin.py'), fresh, process.env.EDITORLM_TEST_PGPORT || '55439'],
