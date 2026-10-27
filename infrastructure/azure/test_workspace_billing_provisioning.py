@@ -34,7 +34,7 @@ class ProvisioningTests(unittest.TestCase):
         self.owner={'id':CONTROLLER,'email':EMAIL,'username':'fixture-owner','status':'active','login_type':'oidc','roles':[]}
         self.workspace['latest_build']['status']='running'
         self.metadata=[]; self.coder_writes=[]; self.lost_coder=False
-        coder=object.__new__(Coder); coder.workspace_name='integration-workspace'; coder.token='unused'
+        coder=Coder({'deploymentTarget':'dedicated-test'},token='unused',isolated=True)
         def call(method,path,body=None):
             if method=='POST':
                 # No Azure or credit mutation can precede the durable metadata
