@@ -191,7 +191,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         # provider payloads, cookies, access tokens or account identifiers.
         safe_codes = {"account_service_unavailable", "account_rate_limited", "account_response_invalid",
                       "account_configuration_invalid", "authentication_unavailable", "authentication_rate_limited",
-                      "authentication_response_invalid", "request_not_allowed", "browser_sign_in_required", "workspace_start_denied"}
+                      "authentication_response_invalid", "request_not_allowed", "browser_sign_in_required", "workspace_start_denied", "workspace_start_failed"}
         code = getattr(error, "code", None)
         origins = {"cloud_access.py", "cloud_workspace_client.py", "cloud_account_bridge.py",
                    "cloud_onboarding.py", "account_gateway.py", "auth_provider.py", "browser_sessions.py"}
@@ -224,6 +224,13 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
                     form='<p><a class="button" href="' + html.escape(manual_target, quote=True) + '">Retry now</a></p><p><a href="/sign-in">Use another account</a></p>')
                 response.headers["Refresh"] = "5; url=" + target + "?" + urlencode(retry_query)
                 return response
+        if isinstance(error, AccountFault) and error.code == "workspace_start_failed":
+            he = locale == "he"
+            return page("לא ניתן להשלים את הכנת העורך" if he else "Could not prepare your editor",
+                "ההכנה נעצרה עקב תקלה בשירות. ההמתנה האוטומטית הופסקה. אפשר לנסות שוב מאוחר יותר."
+                if he else "Setup stopped because a required service could not complete preparation. Automatic waiting has stopped. Please try again later.",
+                form='<p><a class="button" href="/cloud/workspaces">' + ("ניסיון נוסף" if he else "Try again") + '</a></p>',
+                locale=locale, status=503)
         if isinstance(error, AccountFault) and error.code == "workspace_start_denied":
             he = locale == "he"
             return page("לא ניתן להפעיל את העורך" if he else "Cannot start your editor",

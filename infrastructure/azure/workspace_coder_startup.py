@@ -62,7 +62,9 @@ class LocalReads:
         connection=http.client.HTTPConnection('127.0.0.1',3001,timeout=20)
         try:
             connection.request('GET','/api/v2'+route,headers={'Coder-Session-Token':self.token})
-            response=connection.getresponse();require(response.status==200)
+            response=connection.getresponse()
+            if response.status==401:raise Fault('coder_authentication_failed')
+            require(response.status==200)
             raw=response.read(LIMIT+1);require(len(raw)<=LIMIT)
             value=json.loads(raw);require(isinstance(value,dict))
             return value
@@ -123,7 +125,9 @@ class StartupCoder(Coder):
             require(method=='GET' and body is None)
             try:
                 return startup_state(LocalReads(operator_token()),self.startup_policy,matched[1])
-            except Exception:
+            except Exception as error:
+                if isinstance(error,Fault) and error.code=='coder_authentication_failed':
+                    raise Fault('coder_authentication_failed') from None
                 # Provider bodies, credential values and parsing context never leak.
                 raise Fault('coder_startup_unavailable') from None
         value=super().call(method,route,body)

@@ -113,6 +113,19 @@ class StartupTests(unittest.TestCase):
             with self.assertRaises(Fault):coder.call('GET','/workspacebuilds/'+BUILD+'/state',{'unexpected':True})
             operator.assert_not_called()
 
+    def test_expired_operator_is_reported_without_reading_or_exposing_its_response(self):
+        response=Mock(status=401)
+        connection=Mock();connection.getresponse.return_value=response
+        coder=helper.StartupCoder(self.config,token='scoped-controller-token');self.addCleanup(coder.http.session.close)
+        with patch.object(helper,'operator_token',return_value='private-operator-secret'), \
+                patch.object(helper.http.client,'HTTPConnection',return_value=connection):
+            with self.assertRaises(Fault) as raised:coder.call('GET','/workspacebuilds/'+BUILD+'/state')
+        self.assertEqual(raised.exception.code,'coder_authentication_failed')
+        response.read.assert_not_called()
+        connection.close.assert_called_once()
+        self.assertEqual(connection.request.call_count,1)
+        self.assertNotIn('private',str(raised.exception))
+
     def test_documented_missing_deleted_field_is_valid_but_explicit_unknown_is_not(self):
         workspace=self.routes['/workspaces/'+WORKSPACE]
         del workspace['deleted'];self.assertEqual(self.fetch()['resources'][0]['name'],'main')

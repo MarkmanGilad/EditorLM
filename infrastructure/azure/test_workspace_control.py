@@ -141,6 +141,18 @@ class CoderIsolationTests(unittest.TestCase):
         coder.http.call.assert_called_once()
         self.assertIn('127.0.0.1:3001/', coder.http.call.call_args.args[1])
 
+    def test_only_new_coder_authentication_rejection_is_distinguished(self):
+        for isolated, status, expected in ((True,401,'coder_authentication_failed'),
+                (False,401,'coder_request_failed'),(True,403,'coder_request_failed'),
+                (True,503,'coder_request_failed')):
+            with self.subTest(isolated=isolated,status=status):
+                coder=self.coder(isolated)
+                coder.http.call.return_value=(status,{}, {'message':'private-provider-details'})
+                with self.assertRaises(Fault) as raised:coder.call('GET','/users/me')
+                self.assertEqual(raised.exception.code,expected)
+                self.assertNotIn('private',str(raised.exception))
+                coder.http.call.assert_called_once()
+
     def test_isolation_requires_new_target_and_explicit_credential_before_io(self):
         with patch('workspace_control.Path.read_text', side_effect=AssertionError('legacy secret forbidden')), \
                 patch('workspace_control.Http') as http:

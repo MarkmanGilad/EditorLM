@@ -483,6 +483,8 @@ class Coder:
         status, _, value = self.http.call(method, self.origin + '/api/v2' + route,
             headers={'Coder-Session-Token': self.token}, body=body)
         if not 200 <= status < 300:
+            if self.origin == 'http://127.0.0.1:3001' and status == 401:
+                raise Fault('coder_authentication_failed')
             raise Fault('coder_request_failed')
         return value
 

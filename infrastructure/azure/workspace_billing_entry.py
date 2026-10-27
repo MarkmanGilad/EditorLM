@@ -281,6 +281,7 @@ class BillingEntry:
             except Exception: pass
             from workspace_control import Fault
             if isinstance(error, Fault) and error.code in {
+                    'coder_authentication_failed',
                     'coder_member_creation_failed', 'coder_member_activation_failed',
                     'coder_owner_inactive', 'coder_workspace_build_failed'}:
                 return {'action': 'failed', 'reason': 'coder-setup-failed'}

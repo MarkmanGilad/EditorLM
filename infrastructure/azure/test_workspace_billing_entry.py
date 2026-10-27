@@ -220,6 +220,26 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(self.prepare()['status'],'pending')
         self.assertEqual(self.store.executor.submit.call_count,2)
 
+    def test_expired_service_credential_stops_preparation_without_rescheduling(self):
+        from workspace_control import Coder
+        import contextlib,io
+        coder=Coder({'deploymentTarget':'dedicated-test'},token='private-service-token',isolated=True)
+        self.addCleanup(coder.http.session.close)
+        coder.http.call=Mock(return_value=(401,{}, {'message':'private-provider-response'}))
+        self.prepare()
+        before=deepcopy(self.store.read(USER))
+        output=io.StringIO()
+        with patch.object(self.entry,'advance',side_effect=lambda *args:coder.call('GET','/users/me')), \
+                contextlib.redirect_stdout(output):
+            self.future.set_result(self.entry.run(USER,EMAIL,'private-user-token'))
+        with self.assertRaises(Fault) as raised:self.prepare()
+        self.assertEqual((raised.exception.code,raised.exception.status),('workspace_start_failed',503))
+        self.assertEqual(self.store.executor.submit.call_count,1)
+        self.assertNotIn(USER,self.store.jobs)
+        self.assertEqual(self.store.read(USER).get('operation'),before.get('operation'))
+        self.assertNotIn('private',output.getvalue())
+        coder.http.call.assert_called_once()
+
     def test_bootstrap_failure_surfaces_without_restarting_the_worker(self):
         self.prepare()
         self.future.set_result({'action':'failed','reason':'bootstrap-setup-failed'})

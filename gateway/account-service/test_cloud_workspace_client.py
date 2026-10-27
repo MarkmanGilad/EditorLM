@@ -15,6 +15,18 @@ def ready():
 
 
 class WorkspaceClientTests(unittest.TestCase):
+    def test_only_exact_new_controller_terminal_failure_stops_automatic_retry(self):
+        from account_deployment import AccountDeployment
+        target=AccountDeployment('credits-new-azure','abcdefghijklmnopqrst','https://test-account.editorlm.com','microcredits')
+        for deployment,body,expected in ((target,{'error':'workspace_start_failed'},'workspace_start_failed'),
+                (None,{'error':'workspace_start_failed'},'account_service_unavailable'),
+                (target,{'error':'workspace_service_unavailable'},'account_service_unavailable'),
+                (target,{'error':'workspace_start_failed','detail':'private'},'account_service_unavailable')):
+            with self.subTest(deployment=deployment,body=body),self.assertRaises(AccountFault) as raised:
+                prepare_workspace('private-token',USER,deployment=deployment,
+                    transport=httpx.MockTransport(lambda _:httpx.Response(503,json=body)))
+            self.assertEqual(raised.exception.code,expected)
+
     def test_http_diagnostic_excludes_headers_body_and_credentials(self):
         for status, content_type, is_json in [(400, "application/json", True), (200, "private-header", False)]:
             with self.assertLogs("cloud_workspace_client", level="WARNING") as logs:
@@ -104,6 +116,17 @@ class AutomaticWorkspaceTests(unittest.TestCase):
         register_cloud_routes(app, sessions, SimpleNamespace(), SimpleNamespace(billing=lambda _: {'overview': {'status': self.status}}),
                               'https://app.editorlm.com', page, configuration)
         self.client = TestClient(app, base_url='https://app.editorlm.com', follow_redirects=False)
+
+    def test_terminal_setup_failure_stops_browser_polling_and_requires_explicit_retry(self):
+        with patch('cloud_access.prepare_workspace',side_effect=AccountFault('workspace_start_failed')) as prepare:
+            response=self.client.get('/cloud/workspaces?connection_retry=0')
+        self.assertEqual(response.status_code,503)
+        self.assertNotIn('refresh',response.headers)
+        self.assertNotIn('Preparing your editor',response.text)
+        self.assertIn('Automatic waiting has stopped',response.text)
+        self.assertIn('href="/cloud/workspaces"',response.text)
+        self.assertNotIn('private-token',response.text)
+        prepare.assert_called_once()
 
     def test_new_environment_waits_then_redirects_without_another_user_action(self):
         pending = {key: value for key, value in ready().items() if key != 'url'}

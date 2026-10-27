@@ -1,6 +1,7 @@
 """Verified account-to-control request. No Coder administrator credential here."""
 import re
 import logging
+import json
 from urllib.parse import urlsplit
 
 import httpx
@@ -61,13 +62,21 @@ def prepare_workspace(access_token, user_id, *, transport=None, deployment=None)
                     raise AccountFault('workspace_start_denied')
                 if response.status_code in (401, 403):
                     raise AccountFault('request_not_allowed')
+                if (response.status_code == 503 and isinstance(deployment, AccountDeployment)
+                        and deployment.name == 'credits-new-azure'
+                        and response.headers.get('content-type', '').startswith('application/json')):
+                    try:
+                        terminal = json.loads(data) == {'error': 'workspace_start_failed'}
+                    except ValueError:
+                        terminal = False
+                    if terminal:
+                        raise AccountFault('workspace_start_failed')
                 if response.status_code in (408, 429) or response.status_code >= 500:
                     raise AccountFault('account_service_unavailable')
                 if response.status_code != 200 or not response.headers.get('content-type', '').startswith('application/json'):
                     logging.getLogger(__name__).warning('Workspace response rejected: status=%d json=%s',
                         response.status_code, response.headers.get('content-type', '').startswith('application/json'))
                     raise AccountFault('account_response_invalid')
-                import json
                 try:
                     return checked_workspace(json.loads(data), user_id, deployment=deployment)
                 except ValueError:
