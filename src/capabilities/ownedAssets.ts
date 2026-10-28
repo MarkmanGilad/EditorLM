@@ -27,6 +27,22 @@ const hash = (bytes: Buffer): string => createHash("sha256").update(bytes).diges
 const receiptRelativePath = ".editorlm/state/asset-receipts.json";
 const backupRelativeDirectory = ".editorlm/state/asset-backups";
 
+/** Cleanup must not create state inside an untouched (possibly read-only) asset root. */
+async function existingReceiptPath(root: string): Promise<string | undefined> {
+  let current = root;
+  for (const part of ["", ".editorlm", "state"]) {
+    if (part) current = join(current, part);
+    const stat = await fs.lstat(current).catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
+    if (!stat) return undefined;
+    requireContract(stat.isDirectory() && !stat.isSymbolicLink(), "capability_asset_path_invalid");
+  }
+  const target = join(root, ...receiptRelativePath.split("/"));
+  const stat = await fs.lstat(target).catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
+  if (!stat) return undefined;
+  requireContract(stat.isFile() && !stat.isSymbolicLink(), "capability_asset_path_invalid");
+  return target;
+}
+
 async function requireOwnedBackupPath(root: string, backup: string): Promise<{ name: string; path: string }> {
   const name = backup.split(/[\\/]/).pop() ?? "";
   const expected = join(root, ...backupRelativeDirectory.split("/"), name);
@@ -91,7 +107,8 @@ export async function installOwnedAsset(root: string, relative: string, bytes: B
 }
 
 export async function rollbackOwnedAssets(root: string, operationId: string): Promise<void> {
-  const receiptPath = await safeAssetTarget(root, receiptRelativePath);
+  const receiptPath = await existingReceiptPath(root);
+  if (!receiptPath) return;
   const text = await fs.readFile(receiptPath, "utf8").catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
   if (!text) return;
   const receipt: Receipt = JSON.parse(text);
@@ -133,7 +150,8 @@ export async function rollbackOwnedAssets(root: string, operationId: string): Pr
 
 /** Commit has already been recorded by the manager; rollback bytes are no longer needed. */
 export async function commitOwnedAssets(root: string, operationId: string): Promise<void> {
-  const receiptPath = await safeAssetTarget(root, receiptRelativePath);
+  const receiptPath = await existingReceiptPath(root);
+  if (!receiptPath) return;
   const text = await fs.readFile(receiptPath, "utf8").catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
   if (!text) return;
   const receipt: Receipt = JSON.parse(text);

@@ -136,6 +136,12 @@ class SkillStoreTests(unittest.TestCase):
                 if change["file"] == relative:
                     self.assertEqual(body.count(change["before"]), 1, relative)
                     body = body.replace(change["before"], change["after"])
+            if relative == "workflow/WORKFLOW.md":
+                before = "- **Evidence.** Base factual claims on the sources. Do not invent facts or evidence."
+                self.assertEqual(body.count(before), 1, relative)
+                body = body.replace(before,
+                    "- **User skills and project routers.** Create or change reusable user procedures only in `user Skills/<name>/SKILL.md`, with matching `name` front matter and a description of when to use the skill. EditorLM manages the root `AGENTS.md`/`CLAUDE.md` routers and native skill stubs. Never edit or append to those managed files, including to add a pointer to a user skill; EditorLM discovers valid user skills automatically.\n"
+                    + before)
             return body
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"
