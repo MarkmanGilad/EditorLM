@@ -9,6 +9,16 @@ import { CapabilityManager } from "../src/capabilities/manager.js";
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+test("asset cleanup leaves an untouched runtime root without a receipt", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-no-asset-receipt-"));
+  try {
+    await fs.writeFile(join(root, "keep"), "unchanged");
+    await rollbackOwnedAssets(root, "a".repeat(64));
+    await commitOwnedAssets(root, "a".repeat(64));
+    await assert.rejects(fs.access(join(root, ".editorlm")));
+    assert.equal(await fs.readFile(join(root, "keep"), "utf8"), "unchanged");
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 test("managed asset rollback restores old bytes and removes only unchanged files created by that operation", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-asset-rollback-"));
   const owner = { packageId: "ocr.fr", version: "1.0.0", sha256: sha("old") };
