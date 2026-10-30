@@ -2,6 +2,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm');
 const { ensureWebviewWorker, installWorkerClaim, patchWorker } = require('../infrastructure/azure/cloud-idle-activity.cjs');
 const native = require('./fixtures/cloudWebviewBootstrap.json');
+const { awaitWebviewFrame, forwardWebviewBootstrap } = require('../infrastructure/azure/cloud-idle-activity.cjs');
 const flush = async () => { for (let i = 0; i < 25; i++) await Promise.resolve(); };
 const never = () => new Promise(() => {});
 
@@ -114,4 +115,69 @@ test('pinned worker patch is idempotent, syntactically valid and rejects unknown
   const patched = patchWorker(native.worker);
   assert.equal(patchWorker(patched), patched); new vm.Script(patched);
   assert.throws(() => patchWorker(native.worker.replace('sw.clients.claim()', 'unknown()')), /Unknown/);
+});
+
+function frameFixture() {
+  const timers=new Map(), listeners=new Map(), documents=[], errors=[];
+  const scope={location:new URL('https://new.example/pre/index.html?id=x'),
+    setTimeout:(fn,ms)=>{const id={};timers.set(id,{fn,ms});return id;},
+    clearTimeout:id=>timers.delete(id),
+    setInterval:(fn,ms)=>{const id={};timers.set(id,{fn,ms});return id;},
+    clearInterval:id=>timers.delete(id)};
+  const doc={location:{href:'about:blank'},readyState:'complete'};
+  const frame={src:'https://new.example/pre/fake.html?id=x',parentElement:{},contentDocument:doc,
+    addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)};
+  let current=frame;
+  return {scope,frame,doc,timers,listeners,documents,errors,
+    replace:()=>{current={};},fire:ms=>{for(const t of [...timers.values()])if(t.ms===ms)t.fn();},
+    run:()=>awaitWebviewFrame(scope,frame,()=>current,d=>documents.push(d),e=>errors.push(e))};
+}
+
+test('frame navigation completing without an initial-window DOMContentLoaded event is recovered once',()=>{
+  const f=frameFixture();f.run();assert.equal(f.documents.length,0);
+  f.doc.location.href=f.frame.src;f.doc.readyState='loading';f.fire(50);assert.equal(f.documents.length,0);
+  f.doc.readyState='interactive';f.fire(50);f.fire(50);
+  assert.deepEqual(f.documents,[f.doc]);assert.equal(f.errors.length,0);
+  assert.equal(f.timers.size,0);assert.equal(f.listeners.size,0);
+});
+
+test('already loaded frame and iframe element load both complete without depending on a Window listener',()=>{
+  for(const early of [false,true]){
+    const f=frameFixture();if(early)f.doc.location.href=f.frame.src;f.run();
+    if(!early){f.doc.location.href=f.frame.src;f.listeners.get('load')();}
+    assert.deepEqual(f.documents,[f.doc]);assert.equal(f.timers.size,0);
+  }
+});
+
+test('foreign, unreadable and indefinitely loading documents time out without receiving extension HTML',()=>{
+  for(const mode of ['foreign','unreadable','loading']){
+    const f=frameFixture();
+    if(mode==='foreign')f.doc.location.href='https://other.example/pre/fake.html?id=x';
+    if(mode==='unreadable')Object.defineProperty(f.frame,'contentDocument',{get(){throw Error('denied');}});
+    if(mode==='loading'){f.doc.location.href=f.frame.src;f.doc.readyState='loading';}
+    f.run();f.fire(50);f.fire(10000);
+    assert.equal(f.documents.length,0);assert.match(f.errors[0].message,/did not finish loading/);
+    assert.equal(f.errors.length,1);assert.equal(f.timers.size,0);assert.equal(f.listeners.size,0);
+  }
+});
+
+test('superseded and detached frame waits are cancelled without reporting a stale error',()=>{
+  for(const detached of [true,false]){
+    const f=frameFixture();f.run();if(detached)f.frame.parentElement=null;else f.replace();
+    f.fire(50);f.fire(10000);assert.equal(f.documents.length,0);assert.equal(f.errors.length,0);
+    assert.equal(f.timers.size,0);assert.equal(f.listeners.size,0);
+  }
+});
+
+test('bootstrap fetch completes only the exact same-origin GET with the unchanged Request',()=>{
+  const response=Promise.resolve({status:200}), requests=[], responses=[];
+  const scope={location:new URL('https://new.example/pre/service-worker.js?v=6'),fetch:request=>{requests.push(request);return response;}};
+  const request={url:'https://new.example/pre/fake.html?id=x&vscode-coi=3',method:'GET',credentials:'include'};
+  assert.equal(forwardWebviewBootstrap(scope,{request,respondWith:value=>responses.push(value)}),true);
+  assert.equal(requests[0],request);assert.equal(responses[0],response);
+  for(const [url,method] of [['https://other.example/pre/fake.html','GET'],['https://new.example/pre/fake.html','POST'],
+    ['https://new.example/pre/fake.html/extra','GET'],['https://new.example/pre/index.html','GET'],
+    ['https://new.example/elsewhere/fake.html','GET'],['https://file.vscode-resource.example/file','GET']])
+    assert.equal(forwardWebviewBootstrap(scope,{request:{url,method},respondWith(){throw Error('native routing changed');}}),false);
+  assert.equal(requests.length,1);
 });

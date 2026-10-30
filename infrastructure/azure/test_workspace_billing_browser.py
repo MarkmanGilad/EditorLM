@@ -46,6 +46,7 @@ class BrowserImageTests(unittest.TestCase):
         native_webview = json.loads((Path(__file__).parents[2] / 'test/fixtures/cloudWebviewBootstrap.json').read_text(encoding='utf-8'))
         script = ('const disableServiceWorker=true;\n' + native_webview['bootstrap']
                   + "\n\t\t/**\n\t\t *  @type {import('../webviewMessages').WebviewHostMessaging}\n\t\t */\n"
+                  + 'function nativeFrameFixture(){' + native_webview['frameBootstrap'] + '}\n'
                   + '\nconst hostMessaging = new class HostMessaging {};'
                   "function hook(){contentWindow.addEventListener('click', handleInnerClick);}"
                   'Promise.resolve().then(()=>{hostMessaging.signalReady();});\n')

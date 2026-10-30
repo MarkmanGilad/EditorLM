@@ -6,7 +6,8 @@ const { installBrowser, installPreload, patchWorkbench, patchPreload, strip,
   cacheAnchor, assetPaths, prepareAssets } = require('../infrastructure/azure/cloud-idle-activity.cjs');
 const nativeWebview = require('./fixtures/cloudWebviewBootstrap.json');
 const workerPrefix = 'const disableServiceWorker=true;\n' + nativeWebview.bootstrap
-  + "\n\t\t/**\n\t\t *  @type {import('../webviewMessages').WebviewHostMessaging}\n\t\t */\n";
+  + "\n\t\t/**\n\t\t *  @type {import('../webviewMessages').WebviewHostMessaging}\n\t\t */\n"
+  + 'function nativeFrameFixture(){' + nativeWebview.frameBootstrap + '}\n';
 
 function fixture() {
   let now = 0;

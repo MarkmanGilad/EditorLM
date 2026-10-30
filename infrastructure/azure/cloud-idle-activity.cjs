@@ -339,7 +339,24 @@ function patchWorker(text) {
   if (text.split(anchor).length !== 2 || !text.includes('sw.clients.claim()') || !text.includes('sw.skipWaiting()'))
     throw Error('Unknown pinned webview worker');
   text = text.replace(anchor, anchor + '/*EDITORLM-IDLE-CLAIMCASE*/case"editorlm-claim-webview":return;/*EDITORLM-IDLE-END*/');
-  return text + '\n/*EDITORLM-IDLE-CLAIM*/(' + installWorkerClaim.toString() + ')(self);/*EDITORLM-IDLE-END*/';
+  const fetchAnchor = 'const r=new URL(t.request.url);if(typeof resourceBaseAuthority';
+  if (text.split(fetchAnchor).length !== 2) throw Error('Unknown pinned webview fetch handler');
+  text = text.replace(fetchAnchor, 'const r=new URL(t.request.url);/*EDITORLM-IDLE-FETCH*/if(editorlmBootstrapFetch(sw,t))return;/*EDITORLM-IDLE-END*/if(typeof resourceBaseAuthority');
+  return text + '\n/*EDITORLM-IDLE-BOOTSTRAPFETCH*/const editorlmBootstrapFetch=' + forwardWebviewBootstrap.toString() + ';/*EDITORLM-IDLE-END*/'
+    + '\n/*EDITORLM-IDLE-CLAIM*/(' + installWorkerClaim.toString() + ')(self);/*EDITORLM-IDLE-END*/';
+}
+
+// Explicitly finish the same-origin bootstrap navigation. On a newly activated
+// worker, Chromium can leave this iframe on about:blank when the fetch handler
+// falls through. Keep the original Request (credentials, headers and cache);
+// all extension resources and other navigations retain the native routing.
+function forwardWebviewBootstrap(scope, event) {
+  const url = new URL(event.request.url);
+  const root = scope.location.pathname.replace(/\/service-worker\.js$/, '');
+  if (event.request.method !== 'GET' || url.origin !== scope.location.origin
+    || url.pathname !== root + '/fake.html') return false;
+  event.respondWith(scope.fetch(event.request));
+  return true;
 }
 
 function patchWorkerBootstrap(script) {
@@ -371,6 +388,57 @@ function workerBootstrap() {
     + '})();\n/*EDITORLM-WORKER-END*/';
 }
 
+// A navigation can replace the initial about:blank Window and lose listeners
+// attached to it. Observe the iframe element and verify the exact bootstrap
+// document instead; never write extension HTML into a foreign/unknown document.
+function awaitWebviewFrame(scope, frame, current, loaded, failed) {
+  const expected = new URL(frame.src, scope.location.href).href;
+  let timer, interval, settled = false;
+  const cleanup = () => {
+    settled = true;
+    scope.clearTimeout(timer); scope.clearInterval(interval);
+    frame.removeEventListener('load', check);
+  };
+  const check = () => {
+    if (settled) return;
+    if (!frame.parentElement || current() !== frame) { cleanup(); return; }
+    let doc;
+    try {
+      doc = frame.contentDocument;
+      if (!doc || doc.location.href !== expected || doc.readyState === 'loading') return;
+    } catch { return; /* Unreadable navigation remains unknown until the deadline. */ }
+    cleanup();
+    try { loaded(doc); } catch (error) { failed(error); }
+  };
+  timer = scope.setTimeout(() => {
+    if (settled) return;
+    const active = !!frame.parentElement && current() === frame;
+    cleanup();
+    if (active) failed(new Error('The webview document did not finish loading. Reload the editor to try again.'));
+  }, 10000);
+  interval = scope.setInterval(check, 50);
+  frame.addEventListener('load', check);
+  check();
+  return cleanup;
+}
+
+function patchFrameBootstrap(script) {
+  const marker = /\/\*EDITORLM-FRAME-BOOTSTRAP\*\/[\s\S]*?\/\*EDITORLM-FRAME-END\*\//g;
+  const replacement = '/*EDITORLM-FRAME-BOOTSTRAP*/(' + awaitWebviewFrame.toString()
+    + ')(globalThis,newFrame,getPendingFrame,onFrameLoaded,error=>hostMessaging.postMessage("fatal-error",{message:String(error)}));/*EDITORLM-FRAME-END*/';
+  if (script.includes('/*EDITORLM-FRAME-BOOTSTRAP*/')) {
+    if (script.match(marker)?.length !== 1) throw Error('Unknown patched webview frame bootstrap');
+    return script.replace(marker, replacement);
+  }
+  const start = 'if (!options.allowScripts && isSafari) {';
+  const end = '\n\t\t\t\t/**\n\t\t\t\t * @param {Document} contentDocument\n\t\t\t\t * @param {Window} contentWindow';
+  const at = script.indexOf(start), until = script.indexOf(end, at);
+  if (at < 0 || until < 0 || script.split(start).length !== 2 || script.split(end).length !== 2
+    || !script.slice(at, until).includes("addEventListener('DOMContentLoaded'"))
+    throw Error('Unknown pinned webview frame bootstrap');
+  return script.slice(0, at) + replacement + script.slice(until);
+}
+
 function patchPreload(text) {
   // The inline script's existing CSP hash must match before changing anything.
   const scripts = [...text.matchAll(/<script async type="module">([\s\S]*?)<\/script>/g)];
@@ -378,7 +446,7 @@ function patchPreload(text) {
   const hash = value => crypto.createHash('sha256').update(value.replace(/\r\n?/g, '\n')).digest('base64');
   const original = scripts[0][1], priorHash = "'sha256-" + hash(original) + "'";
   if (text.split(priorHash).length !== 2) throw Error('Webview script CSP mismatch');
-  let patched = patchWorkerBootstrap(strip(original));
+  let patched = patchFrameBootstrap(patchWorkerBootstrap(strip(original)));
   patched = insert(patched, declarationAnchor, 'DECLARATION', 'let editorlmIdlePreload;');
   patched = insert(patched, preloadAnchor, 'PRELOAD', 'editorlmIdlePreload=(' + installPreload.toString()
     + ')(globalThis,hostMessaging,getActiveFrame,getPendingFrame,' + installInputFence.toString() + ');');
@@ -444,7 +512,7 @@ function prepareAssets(appRoot, { workbenchPatch, receiptPatch } = {}) {
   return files;
 }
 module.exports = { installInputFence, installBrowser, installPreload, strip, patchWorkbench, patchPreload,
-  ensureWebviewWorker, installWorkerClaim, patchWorker, patchWorkerBootstrap,
+  ensureWebviewWorker, installWorkerClaim, patchWorker, patchWorkerBootstrap, awaitWebviewFrame, patchFrameBootstrap, forwardWebviewBootstrap,
   commandAnchor, webviewAnchor, preloadAnchor, declarationAnchor, frameAnchor, cacheAnchor, assetPaths, prepareAssets };
 if (require.main === module) {
   if (process.argv.length !== 4 || process.argv[2] !== '--prepare-assets') throw Error('Expected --prepare-assets <tested-app-root>');
