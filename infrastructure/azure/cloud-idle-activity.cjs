@@ -381,7 +381,7 @@ function workerBootstrap() {
   return '/*EDITORLM-WORKER-BOOTSTRAP*/const workerReady = (async () => {\n'
     + 'if (disableServiceWorker) return;\n'
     + 'if (!areServiceWorkersEnabled()) throw new Error("Service Workers are not enabled. Webviews will not work.");\n'
-    + 'const swPath = encodeURI(`service-worker.js?v=${expectedWorkerVersion}&vscode-resource-base-authority=${searchParams.get("vscode-resource-base-authority")}&remoteAuthority=${searchParams.get("remoteAuthority") ?? ""}&platform=${searchParams.get("platform")}&editorlm-webview=1`);\n'
+    + 'const swPath = encodeURI(`service-worker.js?v=${expectedWorkerVersion}&vscode-resource-base-authority=${searchParams.get("vscode-resource-base-authority")}&remoteAuthority=${searchParams.get("remoteAuthority") ?? ""}&platform=${searchParams.get("platform")}&editorlm-webview=2`);\n'
     + 'try { await (' + ensureWebviewWorker.toString() + ')(globalThis, swPath); } catch (error) {\n'
     + 'if (!onElectron && error instanceof Error && error.message.includes("user denied permission")) throw new Error(`Could not register service worker. Please make sure third party cookies are enabled: ${error}`);\n'
     + 'throw new Error(`Could not register service worker: ${error}.`); }\n'

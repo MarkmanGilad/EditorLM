@@ -8,7 +8,7 @@ const never = () => new Promise(() => {});
 
 function fixture() {
   const location = new URL('https://new.example/pre/index.html?id=test');
-  const path = 'service-worker.js?v=6&editorlm-webview=1', expected = new URL(path, location.href).href;
+  const path = 'service-worker.js?v=6&editorlm-webview=2', expected = new URL(path, location.href).href;
   const timers = new Map(), listeners = new Set();
   const active = { scriptURL: expected, state: 'activated', postMessage() {} };
   const registration = { scope: new URL('./', location.href).href, active, update: async () => registration };
@@ -63,10 +63,10 @@ test('root PWA controller requires exact registration and explicit takeover', as
   assert.equal(f.timers.size, 0); assert.equal(f.listeners.size, 0);
 });
 
-test('a different worker query cannot reuse the existing registration', async () => {
+test('the previous worker revision cannot be reused for bootstrap fetch recovery', async () => {
   const f = fixture();
   f.workers.getRegistration = async () => ({ scope: f.registration.scope,
-    active: { scriptURL: f.expected.replace('webview=1', 'webview=0'), state: 'activated' } });
+    active: { scriptURL: f.expected.replace('webview=2', 'webview=1'), state: 'activated' } });
   await f.run(); assert.equal(f.registers(), 1);
 });
 
