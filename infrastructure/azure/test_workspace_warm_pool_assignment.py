@@ -10,10 +10,28 @@ from workspace_billing import BillingStateError, BillingUnavailable
 from workspace_control import Fault
 from workspace_warm_pool_catalog import WarmCatalog
 from workspace_warm_pool_contract import claim_request
-from workspace_warm_pool_assignment import prepare, save, checked, disk_request
+from workspace_warm_pool_assignment import prepare, save, checked, disk_request, save_retry
 
 
 class AssignmentTests(unittest.TestCase):
+    def test_retry_cannot_be_injected_at_claim_or_changed_during_ordinary_progress(self):
+        from workspace_warm_pool_contract import HANDOFF_TIMEOUT_US
+        retry=self.slot['claim']['claimedAtUs']+HANDOFF_TIMEOUT_US+1
+        with self.assertRaises(BillingStateError):self.write(dict(self.value,retryAtUs=retry))
+        self.write(self.value);self.advance('disk-submitted');self.advance('disk-ready',diskUniqueId=USER)
+        before=self.c.read(USER);previous=before['operation']
+        proposed=deepcopy(before);proposed['operation']=dict(previous,retryAtUs=retry)
+        self.c._started=False;self.c.jobs={}
+        with self.assertRaises(BillingStateError):save_retry(self.c,dict(proposed,generation=999),previous)
+        self.assertEqual(self.c.read(USER),before)
+        save_retry(self.c,proposed,previous)
+        request=claim_request(self.c.configuration,self.slot['intent'],self.slot['observation'],
+            {k:self.slot['claim'][k] for k in ('userId','workspaceId','instanceId','cycleId')},now_us=102)
+        with self.assertRaises(BillingStateError):self.advance('attach-submitted',attachRequest=request,retryAtUs=retry+1)
+        retried=self.c.read(USER)
+        with self.assertRaises(BillingStateError):save_retry(self.c,retried,retried['operation'])
+        self.assertEqual(self.c.read(USER),retried)
+
     def setUp(self):
         self.f=physical.ObservationTests(methodName='runTest')
         self.f.setUp();self.addCleanup(self.f.doCleanups);self.f.reserve()

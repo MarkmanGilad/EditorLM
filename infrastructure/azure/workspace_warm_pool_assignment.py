@@ -79,13 +79,16 @@ def prepare(configuration, record, slot):
 
 
 def checked(configuration, record, value):
-    require(isinstance(value,dict) and set(value)==FIELDS and value['kind']=='billing-warm'
+    require(isinstance(value,dict) and set(value) in (FIELDS,FIELDS|{'retryAtUs'}) and value['kind']=='billing-warm'
             and value['phase'] in TRANSITIONS and record['billingCompute']==value['originalCompute'])
     identifier(value['id']); identifier(value['cycleId'])
     require(value['cycleId']==record['billing']['cycle_id']
             and value['binding']==from_claim(configuration,value['slot'],record)
             and value['diskRequest']==disk_request(configuration,record))
     reserved(record)
+    if 'retryAtUs' in value:
+        from workspace_warm_pool_contract import HANDOFF_TIMEOUT_US
+        require(type(value['retryAtUs']) is int and value['slot']['claim']['claimedAtUs']+HANDOFF_TIMEOUT_US<value['retryAtUs']<2**63)
     phase=value['phase']
     if phase in ('prepared','disk-submitted'):
         require(value['diskUniqueId'] is None)
@@ -131,7 +134,7 @@ def save(control, supplied, previous, *, complete=False):
         matches=[s for s in catalog.read()['slots'] if s['intent']['slotId']==value['binding']['slotId']]
         require(matches==[value['slot']])
         if previous is None:
-            require(not complete and value['phase']=='prepared')
+            require(not complete and value['phase']=='prepared' and 'retryAtUs' not in value)
         else:
             checked(control.configuration,current,previous)
             if complete:
@@ -142,7 +145,7 @@ def save(control, supplied, previous, *, complete=False):
                 if value['phase']=='disk-ready':mutable.add('diskUniqueId')
                 if value['phase']=='attach-submitted':mutable.add('attachRequest')
                 if value['phase']=='guest-ready':mutable.add('guestReceipt')
-                require(all(value[k]==previous[k] for k in FIELDS-mutable))
+                require(set(value)==set(previous) and all(value[k]==previous[k] for k in set(previous)-mutable))
         if complete:
             binding=value['binding']
             compute=dict(current['billingCompute'],vmName=binding['vmName'],warmBinding=binding,
@@ -151,3 +154,22 @@ def save(control, supplied, previous, *, complete=False):
             current.update(billingCompute=compute,vmName=binding['vmName'],operation=None)
         else:current['operation']=deepcopy(value)
         control._write_record(current)
+
+
+def save_retry(control, supplied, previous):
+    """One explicit operator retry, before any attachment was submitted."""
+    with control.lock:
+        current=control.read(identifier(supplied.get('userId')))
+        require(control.configuration.get('deploymentTarget')=='dedicated-test' and current is not None
+                and getattr(control,'_started',None) is False and not control.jobs)
+        require({k:v for k,v in supplied.items() if k!='operation'}=={k:v for k,v in current.items() if k!='operation'}
+                and current.get('operation')==previous)
+        checked(control.configuration,current,previous)
+        value=checked(control.configuration,current,supplied.get('operation'))
+        require(previous['phase']=='disk-ready' and previous['attachRequest'] is None
+                and previous['guestReceipt'] is None and 'retryAtUs' not in previous
+                and set(value)==set(previous)|{'retryAtUs'} and all(value[k]==v for k,v in previous.items()))
+        catalog=control.warm_pool.pool.catalog
+        require(catalog.configuration==control.configuration
+                and [s for s in catalog.read()['slots'] if s['intent']['slotId']==previous['binding']['slotId']]==[previous['slot']])
+        current['operation']=deepcopy(value);control._write_record(current)

@@ -12,6 +12,20 @@ SLOT = 'ce000000-0000-4000-8000-000000000002'
 
 
 class WarmContractTests(unittest.TestCase):
+    def test_reviewed_retry_has_a_separate_bounded_deadline_and_cannot_extend_new_selection(self):
+        binding=dict(userId=USER,workspaceId=USER,instanceId=SLOT,cycleId=USER)
+        claim=binding|dict(claimedAtUs=102)
+        retry=claim['claimedAtUs']+600_000_001;now=retry+10
+        proof=observe_standby(self.config,self.intent,self.vm,now_us=now,claim=claim,retry_at_us=retry)
+        request=claim_request(self.config,self.intent,proof,binding,now_us=now,claim=claim,retry_at_us=retry)
+        self.assertEqual(request['method'],'PATCH')
+        for invalid in (True,claim['claimedAtUs']+600_000_000,now+1):
+            with self.subTest(retry=invalid),self.assertRaises(ValueError):
+                observe_standby(self.config,self.intent,self.vm,now_us=now,claim=claim,retry_at_us=invalid)
+        with self.assertRaises(ValueError):observe_standby(self.config,self.intent,self.vm,now_us=now,retry_at_us=retry)
+        with self.assertRaises(ValueError):observe_standby(self.config,self.intent,self.vm,now_us=retry+600_000_001,claim=claim,retry_at_us=retry)
+        with self.assertRaises(ValueError):creation_request(self.config,self.intent,now_us=now)
+
     def test_expired_slot_requires_timely_matching_claim_and_current_physical_proof(self):
         end=self.intent['expiresAtUs'];now=end+10
         binding=dict(userId=USER,workspaceId=USER,instanceId=SLOT,cycleId=USER)

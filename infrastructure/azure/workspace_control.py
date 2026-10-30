@@ -273,12 +273,12 @@ class Azure:
         path=self.scope+'/providers/Microsoft.Compute/virtualMachines/'+name+'/start?api-version=2024-03-01'
         return self._management_request('POST',path,request_id=request_id)
 
-    def attach_warm_disk(self, configuration, intent, observation, binding, *, now_us, request_id, claim=None):
+    def attach_warm_disk(self, configuration, intent, observation, binding, *, now_us, request_id, claim=None, retry_at_us=None):
         from workspace_warm_pool_contract import claim_request
         if self.target != target({'deploymentTarget':'dedicated-test'}) or target(configuration) != self.target:
             raise Fault('azure_scope_invalid')
         checked_uuid(request_id)
-        request=claim_request(configuration,intent,observation,binding,now_us=now_us,claim=claim)
+        request=claim_request(configuration,intent,observation,binding,now_us=now_us,claim=claim,retry_at_us=retry_at_us)
         return self._management_request(request['method'],request['path'],request['body'],
             request_id=request_id,if_match=request['headers']['If-Match'])
 

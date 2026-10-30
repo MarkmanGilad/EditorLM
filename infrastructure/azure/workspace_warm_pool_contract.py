@@ -149,23 +149,26 @@ test ! -e /run/editorlm-admission/permit
     return rendered
 
 
-def handoff_time(intent, now_us, claim=None):
+def handoff_time(intent, now_us, claim=None, retry_at_us=None):
     """Expiry limits selection; a persisted claim has its own bounded handoff."""
     require(type(now_us) is int)
     if claim is None:
+        require(retry_at_us is None)
         require(intent['createdAtUs'] <= now_us < intent['expiresAtUs'])
         return
     require(isinstance(claim,dict) and set(claim)=={'userId','workspaceId','instanceId','cycleId','claimedAtUs'})
     for key in ('userId','workspaceId','instanceId','cycleId'):identifier(claim[key])
     claimed=claim['claimedAtUs']
-    require(type(claimed) is int and intent['createdAtUs']<=claimed<intent['expiresAtUs']
-            and 0<=now_us-claimed<=HANDOFF_TIMEOUT_US)
+    require(type(claimed) is int and intent['createdAtUs']<=claimed<intent['expiresAtUs'])
+    started=claimed if retry_at_us is None else retry_at_us
+    require(type(started) is int and (retry_at_us is None or started>claimed+HANDOFF_TIMEOUT_US)
+            and 0<=now_us-started<=HANDOFF_TIMEOUT_US)
 
 
-def observe_standby(configuration, intent, vm, *, now_us, claim=None):
+def observe_standby(configuration, intent, vm, *, now_us, claim=None, retry_at_us=None):
     """Physical proof only, not guest/software readiness or claim permission."""
     intent = checked_intent(configuration, intent)
-    handoff_time(intent,now_us,claim)
+    handoff_time(intent,now_us,claim,retry_at_us)
     selected = target(configuration)
     root = selected.scope + '/providers/'
     require(isinstance(vm, dict) and vm.get('id') == root + 'Microsoft.Compute/virtualMachines/' + intent['vmName']
@@ -202,12 +205,12 @@ def creation_request(configuration, intent, *, now_us):
                                     'parameters':{key:{'value':value} for key,value in parameters.items()}}})
 
 
-def claim_request(configuration, intent, observation, binding, *, now_us, claim=None):
+def claim_request(configuration, intent, observation, binding, *, now_us, claim=None, retry_at_us=None):
     """Build only. Caller must hold a durable claim, admission and detached-disk proof."""
     intent=checked_intent(configuration,intent)
     require(isinstance(binding,dict) and set(binding)=={'userId','workspaceId','instanceId','cycleId'})
     for value in binding.values():identifier(value)
-    handoff_time(intent,now_us,claim)
+    handoff_time(intent,now_us,claim,retry_at_us)
     if claim is not None:require(all(claim[k]==v for k,v in binding.items()))
     require(isinstance(observation,dict) and observation.get('slotId')==intent['slotId'])
     identifier(observation.get('azureVmId'))

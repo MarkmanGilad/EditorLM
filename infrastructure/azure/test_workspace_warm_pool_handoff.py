@@ -7,6 +7,7 @@ import test_workspace_warm_pool_assignment as journal
 import test_workspace_warm_pool_contract as anonymous
 from test_workspace_billing import USER, WORKSPACE, INSTANCE
 from workspace_billing_power import BillingPower
+from workspace_billing import BillingStateError, BillingDenied
 from workspace_billing_observer import VM_API, DISK_API
 from workspace_warm_pool_contract import slot_tags,claim_request
 from workspace_warm_pool_guest_assignment import expected_receipt,PREFIX
@@ -41,11 +42,12 @@ class HandoffTests(unittest.TestCase):
             if self.lose:raise TimeoutError('synthetic lost PUT response')
             return 202,{},None
         self.c.azure.call=call
-        def attach(configuration,intent,observation,binding,*,now_us,request_id,claim=None):
+        def attach(configuration,intent,observation,binding,*,now_us,request_id,claim=None,retry_at_us=None):
             self.assertFalse(self.c.lock._is_owned())
             operation=self.c.read(USER)['operation'];self.assertEqual(operation['phase'],'attach-submitted')
             self.assertEqual(claim,operation['slot']['claim'])
-            request=claim_request(configuration,intent,observation,binding,now_us=now_us,claim=claim)
+            self.assertEqual(retry_at_us,operation.get('retryAtUs'))
+            request=claim_request(configuration,intent,observation,binding,now_us=now_us,claim=claim,retry_at_us=retry_at_us)
             self.assertEqual(request,operation['attachRequest']);self.assertEqual(request_id,operation['id'])
             self.calls.append(('PATCH',request['path']))
             if self.attach:
@@ -64,6 +66,51 @@ class HandoffTests(unittest.TestCase):
         self.c.azure.command=command
 
     def step(self):return self.handoff.advance(USER)
+
+    def test_operator_retry_preserves_claim_and_resumes_only_one_unsubmitted_attachment(self):
+        self.step();self.step();before=self.c.read(USER)['operation']
+        self.c._started=False;self.c.jobs={}
+        self.now=before['slot']['claim']['claimedAtUs']+TIMEOUT_US+1
+        result=self.handoff.retry_unattached(USER,before['id'])
+        self.assertEqual(result,{'action':'retry-prepared','retryAtUs':self.now})
+        self.assertEqual(self.c.read(USER)['operation'],dict(before,retryAtUs=self.now))
+        self.assertEqual([call[0] for call in self.calls],['PUT'])
+        with self.assertRaises(BillingStateError):self.handoff.retry_unattached(USER,before['id'])
+        self.assertEqual(self.step(),{'action':'wait'})
+        self.assertEqual(self.c.read(USER)['operation']['phase'],'attach-submitted')
+        self.assertEqual([call[0] for call in self.calls],['PUT','PATCH'])
+        self.now+=TIMEOUT_US+1
+        self.assertEqual(self.step()['action'],'failed')
+        self.assertEqual([call[0] for call in self.calls],['PUT','PATCH'])
+
+    def test_operator_retry_refuses_running_controller_foreign_operation_and_changed_disk(self):
+        self.step();self.step();before=self.c.read(USER)
+        self.now=before['operation']['slot']['claim']['claimedAtUs']+TIMEOUT_US+1
+        self.c._started=True;self.c.jobs={}
+        with self.assertRaises(BillingStateError):self.handoff.retry_unattached(USER,before['operation']['id'])
+        self.c._started=False
+        with self.assertRaises(BillingStateError):self.handoff.retry_unattached(USER,WORKSPACE)
+        self.disk['managedBy']=self.vm_id
+        self.c.azure.responses[self.f.f.disk_id+DISK_API]=(200,self.disk)
+        with self.assertRaises(BillingStateError):self.handoff.retry_unattached(USER,before['operation']['id'])
+        self.assertEqual(self.c.read(USER),before)
+        self.assertEqual([call[0] for call in self.calls],['PUT'])
+
+    def test_operator_retry_requires_funding_and_never_reopens_a_submitted_attachment(self):
+        self.step();self.step();before=self.c.read(USER)['operation']
+        self.c._started=False;self.c.jobs={}
+        self.now=before['slot']['claim']['claimedAtUs']+TIMEOUT_US+1
+        self.f.f.accounts.admission_denied=True
+        with self.assertRaises(BillingDenied):self.handoff.retry_unattached(USER,before['id'])
+        self.assertEqual(self.c.read(USER)['operation'],before)
+        self.assertEqual([call[0] for call in self.calls],['PUT'])
+        self.f.f.accounts.admission_denied=False
+        self.handoff.retry_unattached(USER,before['id']);self.step()
+        submitted=self.c.read(USER)['operation'];self.assertEqual(submitted['phase'],'attach-submitted')
+        self.now+=TIMEOUT_US+1
+        with self.assertRaises(BillingStateError):self.handoff.retry_unattached(USER,before['id'])
+        self.assertEqual(self.c.read(USER)['operation'],submitted)
+        self.assertEqual([call[0] for call in self.calls],['PUT','PATCH'])
 
     def test_claimed_slot_can_attach_after_pool_expiry_with_fresh_identity_and_same_deadline(self):
         self.step();self.step()

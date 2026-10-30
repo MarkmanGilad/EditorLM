@@ -68,11 +68,12 @@ class WarmHandoff:
         if properties.get('provisioningState')!='Succeeded':return None
         return value
 
-    def _anonymous(self,operation):
+    def _anonymous(self,operation,*,retry_at_us=None):
         intent=operation['slot']['intent'];now=self.power.meter.clock()
         status,vm=self.power.observer._get(self.power.observer.target.scope+'/providers/Microsoft.Compute/virtualMachines/'+intent['vmName']+VM_API)
         if status!=200:return None
-        proof=observe_standby(self.configuration,intent,vm,now_us=now,claim=operation['slot']['claim'])
+        proof=observe_standby(self.configuration,intent,vm,now_us=now,claim=operation['slot']['claim'],
+            retry_at_us=operation.get('retryAtUs') if retry_at_us is None else retry_at_us)
         require(proof['azureVmId']==operation['binding']['azureVmId'])
         return proof
 
@@ -93,6 +94,34 @@ class WarmHandoff:
     def advance_ready(self,user):
         """Consume already-complete phases without another scheduler interval."""
         return self.advance(user,continue_ready=True)
+
+    def retry_unattached(self,user,operation_id):
+        """Operator-only recovery after review; never called by entry polling.
+
+        The controller must be quiesced before the operator invokes this method.
+        No Azure mutation occurs here, and only one pre-attachment retry is allowed.
+        """
+        if not self.runtime.assignment_lock.acquire(blocking=False):return {'action':'wait'}
+        try:
+            require(getattr(self.c,'_started',None) is False and not self.c.jobs)
+            record,operation=self._record(user);now=self.power.meter.clock()
+            require(operation['id']==operation_id and operation['phase']=='disk-ready'
+                    and operation['attachRequest'] is None and operation['guestReceipt'] is None
+                    and 'retryAtUs' not in operation and type(now) is int
+                    and now>operation['slot']['claim']['claimedAtUs']+TIMEOUT_US)
+            canonical=self.power.observer.target.scope+'/providers/Microsoft.Compute/virtualMachines/'+record['billingCompute']['vmName']+VM_API
+            require(self.power.observer._get(canonical)[0]==404)
+            require(self._disk(record,operation,detached=True) is not None)
+            require(self._anonymous(operation,retry_at_us=now) is not None)
+            self._admit(record)
+            current,latest=self._record(user)
+            require(latest==operation and {k:v for k,v in current.items() if k!='billingIdlePolicy'}
+                    =={k:v for k,v in record.items() if k!='billingIdlePolicy'})
+            from workspace_warm_pool_assignment import save_retry
+            current['operation']=dict(operation,retryAtUs=now)
+            save_retry(self.c,current,operation)
+            return {'action':'retry-prepared','retryAtUs':now}
+        finally:self.runtime.assignment_lock.release()
 
     def advance(self,user,*,continue_ready=False):
         if not self.runtime.assignment_lock.acquire(blocking=False):return {'action':'wait'}
@@ -119,7 +148,7 @@ class WarmHandoff:
 
     def _advance(self,user):
         record,operation=self._record(user)
-        now=self.power.meter.clock();claimed=operation['slot']['claim']['claimedAtUs']
+        now=self.power.meter.clock();claimed=operation.get('retryAtUs',operation['slot']['claim']['claimedAtUs'])
         require(type(now) is int and now>=claimed)
         if now-claimed>TIMEOUT_US:return {'action':'failed','reason':'warm-assignment-unconfirmed'}
         phase=operation['phase']
@@ -157,11 +186,11 @@ class WarmHandoff:
             self._admit(record)
             binding={k:operation['slot']['claim'][k] for k in ('userId','workspaceId','instanceId','cycleId')}
             request=claim_request(self.configuration,operation['slot']['intent'],proof,binding,
-                now_us=self.power.meter.clock(),claim=operation['slot']['claim'])
+                now_us=self.power.meter.clock(),claim=operation['slot']['claim'],retry_at_us=operation.get('retryAtUs'))
             self._change(record,operation,'attach-submitted',attachRequest=request)
             try:
                 self.c.azure.attach_warm_disk(self.configuration,operation['slot']['intent'],proof,binding,
-                    now_us=self.power.meter.clock(),request_id=operation['id'],claim=operation['slot']['claim'])
+                    now_us=self.power.meter.clock(),request_id=operation['id'],claim=operation['slot']['claim'],retry_at_us=operation.get('retryAtUs'))
             except Exception:pass
             return {'action':'wait'}
         if phase=='attach-submitted':
