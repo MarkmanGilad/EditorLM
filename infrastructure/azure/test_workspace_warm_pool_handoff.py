@@ -162,5 +162,64 @@ class HandoffTests(unittest.TestCase):
         with self.c.warm_pool.assignment_lock:self.assertEqual(self.step(),{'action':'wait'})
         self.assertEqual(self.calls,[])
 
+    def test_ready_phases_complete_in_one_worker_without_duplicate_mutations(self):
+        # The final financial observation legitimately owns the meter lock;
+        # preserve the mutation assertions while allowing that read.
+        original=self.c.azure.call
+        def call(method,path,body=None):
+            if method=='GET' and self.c.read(USER).get('operation') is None:
+                status,value=self.c.azure.responses.get(path,(404,None))
+                return status,{},deepcopy(value)
+            return original(method,path,body)
+        self.c.azure.call=call
+        result=self.handoff.advance_ready(USER)
+        self.assertEqual(result['action'],'continue')
+        self.assertIsNone(self.c.read(USER)['operation'])
+        self.assertEqual([x[0] for x in self.calls],['PUT','PATCH'])
+        self.assertEqual(self.guest_calls,1)
+        self.assertEqual(len(self.f.f.accounts.reserve_calls),1)
+
+    def test_ready_batch_yields_on_pending_disk_or_attachment_without_polling(self):
+        self.publish_disk=False
+        self.assertEqual(self.handoff.advance_ready(USER),{'action':'wait'})
+        self.assertEqual(self.c.read(USER)['operation']['phase'],'disk-submitted')
+        self.assertEqual([x[0] for x in self.calls],['PUT'])
+        self.c.azure.responses[self.f.f.disk_id+DISK_API]=(200,self.disk)
+        self.c.azure.responses[self.calls[0][1]]=(200,self.f.f.deployment)
+        self.attach=False
+        self.assertEqual(self.handoff.advance_ready(USER),{'action':'wait'})
+        self.assertEqual(self.c.read(USER)['operation']['phase'],'attach-submitted')
+        self.assertEqual([x[0] for x in self.calls],['PUT','PATCH'])
+        self.assertEqual(self.guest_calls,0)
+
+    def test_ready_batch_rechecks_funding_between_mutations(self):
+        original=self.c.azure.call
+        def call(method,path,body=None):
+            result=original(method,path,body)
+            if method=='PUT':self.f.f.accounts.admission_denied=True
+            return result
+        self.c.azure.call=call
+        self.assertEqual(self.handoff.advance_ready(USER),{'action':'denied'})
+        self.assertEqual([x[0] for x in self.calls],['PUT'])
+        self.assertEqual(self.guest_calls,0)
+
+    def test_ready_batch_lost_reply_observes_before_proceeding(self):
+        self.publish_disk=False;self.lose=True
+        self.assertEqual(self.handoff.advance_ready(USER),{'action':'wait'})
+        self.assertEqual(self.handoff.advance_ready(USER),{'action':'wait'})
+        self.assertEqual([x[0] for x in self.calls],['PUT'])
+        self.assertEqual(self.guest_calls,0)
+
+    def test_ready_batch_rechecks_deadline_after_each_completed_submission(self):
+        original=self.c.azure.call
+        def call(method,path,body=None):
+            result=original(method,path,body)
+            if method=='PUT':self.now=self.f.slot['claim']['claimedAtUs']+TIMEOUT_US+1
+            return result
+        self.c.azure.call=call
+        self.assertEqual(self.handoff.advance_ready(USER),{'action':'failed','reason':'warm-assignment-unconfirmed'})
+        self.assertEqual([x[0] for x in self.calls],['PUT'])
+        self.assertEqual(self.guest_calls,0)
+
 
 if __name__=='__main__':unittest.main()

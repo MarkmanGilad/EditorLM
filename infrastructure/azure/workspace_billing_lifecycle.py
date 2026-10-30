@@ -247,7 +247,7 @@ class BillingLifecycle(Lifecycle):
                         continue
                     if kind=='billing-warm':
                         from workspace_warm_pool_handoff import WarmHandoff
-                        self._submit(user,WarmHandoff(self.power).advance)
+                        self._submit(user,WarmHandoff(self.power).advance_ready)
                         continue
                     if kind in {'billing-disk-grow','billing-compute-change'}:
                         self._submit(user,self.power.tick)

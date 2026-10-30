@@ -90,11 +90,25 @@ class WarmHandoff:
         result=self.power.observer._observe(proposed,compute,proof)
         return result['power']=='running' and result['infrastructure_terminal'] is True
 
-    def advance(self,user):
+    def advance_ready(self,user):
+        """Consume already-complete phases without another scheduler interval."""
+        return self.advance(user,continue_ready=True)
+
+    def advance(self,user,*,continue_ready=False):
         if not self.runtime.assignment_lock.acquire(blocking=False):return {'action':'wait'}
         try:
             try:
-                result=self._advance(user)
+                # Six forward transitions cover the fixed journal. Each step
+                # retains its independent identity/funding checks and persists
+                # a submission before calling Azure. Unchanged/unknown phases
+                # return immediately; this is not a provider polling loop.
+                for _ in range(6 if continue_ready else 1):
+                    _,before=self._record(user)
+                    result=self._advance(user)
+                    if not continue_ready or result.get('action')!='wait':break
+                    with self.c.lock:after=(self.c.read(user) or {}).get('operation')
+                    if (not isinstance(after,dict) or after.get('kind')!='billing-warm'
+                            or after.get('id')!=before['id'] or after.get('phase')==before['phase']):break
             except BillingDenied:result={'action':'denied'}
             except BillingUnavailable:result={'action':'wait'}
             except (BillingStateError,ValueError):result={'action':'failed','reason':'warm-assignment-unconfirmed'}
