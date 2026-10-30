@@ -26,9 +26,18 @@ def select(power,user):
                 or compute['vmSize']!=catalog.configuration['billingMachineSizes'][selected['resource']]):return None
         pointer=catalog.configuration.get('warmPoolRelease')
         if not claimed and pointer is not None and (record.get('billingRelease') or {}).get('pointer')!=pointer:return None
-        if not claimed and not any(s['phase']=='ready' and s['intent']['expiresAtUs']>power.meter.clock()
-                and current_intent(catalog.configuration, s['intent'])
-                and 0<=power.meter.clock()-s['observation']['observedAtUs']<=30_000_000 for s in state['slots']):return None
+        if not claimed:
+            now=power.meter.clock()
+            ready=[s for s in state['slots'] if s['phase']=='ready' and s['intent']['expiresAtUs']>now
+                   and current_intent(catalog.configuration,s['intent'])]
+            if not any(0<=now-s['observation']['observedAtUs']<=30_000_000 for s in ready):
+                # Guest/ARM verification can outlive the 30-second claim proof.
+                # Release the entry lock so the existing pool worker can publish
+                # its refresh, instead of immediately creating a second VM.
+                # Never claim stale evidence or wait indefinitely for a dead pool.
+                if any(30_000_000<now-s['observation']['observedAtUs']<120_000_000 for s in ready):
+                    return {'action':'wait'}
+                return None
         intent=reserved(record)
         try:
             IdlePolicies(power.c,power.client).read(user,require_fresh=True)
@@ -43,7 +52,10 @@ def select(power,user):
         record=power.c.read(user)
         require(reserved(record)==intent and record.get('operation') is None)
         slot=catalog.claim(user,record['workspaceId'],compute['instanceId'],intent['cycle_id'],power.meter.clock())
-        if slot is None:return None
+        # The account round trip may age the selected proof past the claim
+        # boundary. Re-evaluate on the next entry pass, with the same bounded
+        # refresh check, rather than turning this race into a cold allocation.
+        if slot is None:return {'action':'wait'}
         record['operation']=prepare(power.c.configuration,record,slot)
         power.c.save_billing_warm(record,None)
         return {'action':'wait'}

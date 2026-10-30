@@ -73,5 +73,49 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(self.c.read(USER)['operation']['slot'],claimed)
         self.assertEqual(self.catalog.read()['slots'],[claimed])
 
+    def test_recent_standby_waits_for_fresh_proof_instead_of_cold_allocation(self):
+        before=self.catalog.read();owner=self.c.read(USER)
+        self.now=before['slots'][0]['observation']['observedAtUs']+31_000_000
+        self.assertEqual(select(self.power,USER),{'action':'wait'})
+        self.assertEqual(self.catalog.read(),before)
+        self.assertEqual(self.c.read(USER),owner)
+        self.assertEqual(self.c.azure.calls,[])
+        # Only the existing pool worker's new proof can authorize the claim.
+        refreshed=deepcopy(before);refreshed['revision']+=1
+        refreshed['slots'][0]['observation']['observedAtUs']=self.now
+        self.catalog.save(before,refreshed)
+        self.assertEqual(select(self.power,USER),{'action':'wait'})
+        self.assertEqual(self.c.read(USER)['operation']['kind'],'billing-warm')
+        self.assertEqual(self.catalog.read()['slots'][0]['claim']['claimedAtUs'],self.now)
+
+    def test_stale_standby_wait_is_bounded_and_never_consumes_an_old_proof(self):
+        before=self.catalog.read()
+        observed=before['slots'][0]['observation']['observedAtUs']
+        self.now=observed+120_000_000
+        self.assertIsNone(select(self.power,USER))
+        self.assertEqual(self.catalog.read(),before)
+        self.assertIsNone(self.c.read(USER).get('operation'))
+        self.assertEqual(self.c.azure.calls,[])
+
+    def test_quarantined_standby_does_not_hold_entry_in_refresh_wait(self):
+        before=self.catalog.read();failed=deepcopy(before);failed['revision']+=1
+        failed['slots'][0]['phase']='quarantined';self.catalog.save(before,failed)
+        self.now=before['slots'][0]['observation']['observedAtUs']+31_000_000
+        self.assertIsNone(select(self.power,USER))
+        self.assertIsNone(self.c.read(USER).get('operation'))
+
+    def test_proof_aging_during_account_admission_does_not_start_a_cold_vm(self):
+        accounts=self.f.f.accounts;admit=accounts.admit
+        before=self.catalog.read()
+        def slow_admission(*args):
+            result=admit(*args)
+            self.now=before['slots'][0]['observation']['observedAtUs']+31_000_000
+            return result
+        with patch.object(accounts,'admit',side_effect=slow_admission):
+            self.assertEqual(select(self.power,USER),{'action':'wait'})
+        self.assertEqual(self.catalog.read(),before)
+        self.assertIsNone(self.c.read(USER).get('operation'))
+        self.assertEqual(self.c.azure.calls,[])
+
 
 if __name__=='__main__':unittest.main()
