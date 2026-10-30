@@ -562,6 +562,32 @@ class ActivationTests(unittest.TestCase):
         self.s.store._write_record(record)
         self.assertFalse(self.s.store.admit_editor(host))
 
+    def test_proxy_reads_published_admission_without_waiting_for_cloud_transactions(self):
+        self.advance()
+        host = urlsplit(self.s.store.read(USER)['url']).hostname
+        # Billing transactions hold this lock while calling remote providers.
+        # Static webview requests must read the atomically published lease,
+        # including its revocation, without waiting for that unrelated I/O.
+        for revoked in (False, True):
+            completed = threading.Event()
+            answers = []
+            def request():
+                try:
+                    answers.append(self.s.store.admit_editor(host))
+                finally:
+                    completed.set()
+            with self.s.store.lock:
+                if revoked:
+                    record = self.s.store.read(USER)
+                    record['billing']['drain'] = True
+                    self.s.store._write_record(record)
+                reader = threading.Thread(target=request, daemon=True)
+                reader.start()
+                responded = completed.wait(1)
+            reader.join(2)
+            self.assertTrue(responded, 'proxy waited for the cloud transaction lock')
+            self.assertEqual(answers, [not revoked])
+
     def test_real_loopback_admission_endpoint_rejects_unknown_apps_and_browser_origins(self):
         self.advance(); host = urlsplit(self.s.store.read(USER)['url']).hostname
         server = Server(('127.0.0.1', 0), self.s.store)

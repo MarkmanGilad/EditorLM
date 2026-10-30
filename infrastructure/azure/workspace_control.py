@@ -1569,18 +1569,23 @@ class Control:
         coordinator = getattr(self, 'billing_provisioner', None)
         if coordinator is None: return False
         from workspace_billing import admission_current
-        with self.lock:
-            records = [r for r in self.records() if urlsplit(r.get('url', '')).hostname == host]
-            # Unknown or ambiguous apps cannot bypass billing by falling back
-            # to the earlier unmanaged test-template behavior.
-            if len(records) != 1: return False
-            record = records[0]; binding = (record.get('billingActivation') or {}).get('binding') or {}
-            from workspace_billing_guest import bootstrap_manifest
-            manifest_hash = hashlib.sha256(json.dumps(bootstrap_manifest(self.configuration),
-                sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-            if binding.get('manifestHash') != manifest_hash or binding.get('overlayHash') != self.configuration.get('overlayHash'):
-                return False
-            return admission_current(record, coordinator.power.meter.clock())
+        # _write_record publishes each complete record with os.replace. Read
+        # that published snapshot, not the global transaction lock: billing and
+        # provisioning hold it across remote I/O, which otherwise stalls every
+        # editor asset and can exceed nginx's webview admission timeout. This
+        # path never renews a lease; persisted fences, expiry and revocation
+        # still deny immediately, and native Coder still authenticates owners.
+        records = [r for r in self.records() if urlsplit(r.get('url', '')).hostname == host]
+        # Unknown or ambiguous apps cannot bypass billing by falling back
+        # to the earlier unmanaged test-template behavior.
+        if len(records) != 1: return False
+        record = records[0]; binding = (record.get('billingActivation') or {}).get('binding') or {}
+        from workspace_billing_guest import bootstrap_manifest
+        manifest_hash = hashlib.sha256(json.dumps(bootstrap_manifest(self.configuration),
+            sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        if binding.get('manifestHash') != manifest_hash or binding.get('overlayHash') != self.configuration.get('overlayHash'):
+            return False
+        return admission_current(record, coordinator.power.meter.clock())
 
     def ready(self, record):
         if 'billingCompute' in record:
