@@ -54,6 +54,36 @@ test('all requests are tracked even when the native optional delivery map is emp
   o.incoming({ id: '7', result: privateResult }); assert.equal(o.state(), 'idle');
 });
 
+test('disabled remote-control startup preserves local work tracking without reading remote identities', () => {
+  const o = adapter.createObserver();
+  o.outgoing({ id: 1, method: 'initialize', params: {} });
+  o.incoming({ id: 1, result: {} });
+  o.outgoing({ id: 2, method: 'config/read', params: { includeLayers: false } });
+  const remote = { status: 'disabled', environmentId: null };
+  for (const name of ['serverName', 'installationId']) Object.defineProperty(remote, name,
+    { get() { throw Error('Remote identity accessed'); } });
+  notify(o, 'remoteControl/status/changed', remote);
+  assert.equal(o.state(), 'busy', 'A disabled remote connection does not complete pending local requests');
+  o.incoming({ id: 2, result: {} });
+  assert.equal(o.state(), 'idle');
+  status(o, 'idle');
+  turn(o, 'turn/started');
+  notify(o, 'remoteControl/status/changed', remote);
+  assert.equal(o.state(), 'busy', 'A disabled remote connection does not erase a local turn');
+});
+
+test('enabled, attached, missing and unreviewed remote-control evidence fails closed', () => {
+  for (const params of [undefined, null, [], {}, { status: 'disabled' },
+    { status: 'enabled', environmentId: null }, { status: 'connected', environmentId: null },
+    { status: 'future', environmentId: null }, { status: 'disabled', environmentId: 'attached' }]) {
+    const o = adapter.createObserver();
+    notify(o, 'remoteControl/status/changed', params);
+    assert.equal(o.state(), 'unknown');
+    notify(o, 'remoteControl/status/changed', { status: 'disabled', environmentId: null });
+    assert.equal(o.state(), 'unknown', 'A later disabled notice cannot clear unverified work');
+  }
+});
+
 test('approval answers wait for server acknowledgment, and all threads must finish', () => {
   const o = adapter.createObserver(); status(o, 'idle');
   o.incoming({ id: 'approval', method: 'item/tool/requestUserInput', params: {} });
@@ -124,6 +154,7 @@ test('Codex lease is nonrenewable, cancellation cannot be undone and each native
   for (const event of [
     f => f.manager.sendMessage({ id: 'r', method: 'model/list', params: {} }),
     f => f.manager.editorlmIdleObserve({ method: 'account/updated', params: {} }),
+    f => f.manager.editorlmIdleObserve({ method: 'remoteControl/status/changed', params: { status: 'disabled', environmentId: null } }),
     f => f.manager.editorlmIdleUnknown(), f => f.manager.editorlmIdleReset(),
     f => f.manager.editorlmIdleOutgoing({ id: 'init', method: 'initialize', params: {} }),
     f => f.manager.startCodexProcess(), f => f.manager.teardownProcess(), f => f.manager.broadcastFatalError(),

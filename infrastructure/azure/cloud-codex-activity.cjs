@@ -101,6 +101,15 @@ function createObserver() {
         require(approvals.size < 4096 && !approvals.has(key)); approvals.add(key); return;
       }
       const params = message.params;
+      if (method === 'remoteControl/status/changed') {
+        // The pinned server emits this even before a first login or chat.
+        // Only its explicit disabled/unattached state is harmless metadata.
+        // Do not read or retain machine names or remote installation IDs;
+        // enabled, attached or unfamiliar states remain unverified work.
+        require(params && typeof params === 'object' && !Array.isArray(params)
+          && params.status === 'disabled' && params.environmentId === null);
+        return;
+      }
       if (method === 'serverRequest/resolved') { require(params); approvals.delete(requestId(params.requestId)); return; }
       if (method === 'thread/started') { status(thread(params?.thread?.id), params.thread.status); return; }
       if (method === 'thread/status/changed') { status(thread(params?.threadId), params.status); return; }
