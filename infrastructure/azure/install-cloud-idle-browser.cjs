@@ -82,9 +82,11 @@ function verifyAssets(softwareRoot) {
     throw Error('Browser activity receipt mismatch');
   const workbench = value.before.get(prefix + assetPaths.workbench).toString();
   const preload = value.before.get(prefix + assetPaths.preload).toString();
+  const worker = value.before.get(prefix + assetPaths.worker).toString();
   if (!workbench.includes('_editorlm.cloudIdle.snapshot')
     || !workbench.includes('r.editorlmIdle=' + JSON.stringify(sha(value.before.get(prefix + assetPaths.preload))))
-    || !preload.includes('editorlm-idle-snapshot')) throw Error('Browser activity hooks missing');
+    || !preload.includes('editorlm-idle-snapshot') || !preload.includes('/*EDITORLM-WORKER-BOOTSTRAP*/')
+    || !worker.includes('editorlm-claim-webview')) throw Error('Browser activity hooks missing');
   return { schemaVersion: 1, receiptSha256: sha(receiptBytes), state: 'browser-activity-ready' };
 }
 

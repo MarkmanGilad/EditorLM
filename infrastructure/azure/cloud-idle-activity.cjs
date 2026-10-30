@@ -11,6 +11,7 @@ const assetPaths = Object.freeze({
   workbench: 'out/vs/code/browser/workbench/workbench.js',
   shell: 'out/vs/code/browser/workbench/workbench.html',
   preload: 'out/vs/workbench/contrib/webview/browser/pre/index.html',
+  worker: 'out/vs/workbench/contrib/webview/browser/pre/service-worker.js',
   rtlReceipt: 'editorlm-cloud-rtl.json',
   idleReceipt: 'editorlm-cloud-idle.json',
 });
@@ -268,6 +269,108 @@ function patchWorkbench(text, preloadHash) {
   text = insert(text, commandAnchor, 'BROWSER', 'const editorlmIdleBrowser=(' + installBrowser.toString() + ')(globalThis,qe,' + installInputFence.toString() + ');');
   return insert(text, webviewAnchor, 'VIEW', 'this._register(editorlmIdleBrowser.register(this)),');
 }
+// Same-origin outer webviews only. Inner extension documents cannot request
+// control of other clients. Adapted from code-server PR 8074 (MIT).
+function installWorkerClaim(scope) {
+  const root = scope.location.pathname.replace(/\/service-worker\.js$/, '');
+  scope.addEventListener('message', event => {
+    if (event.data?.channel !== 'editorlm-claim-webview' || event.source?.type !== 'window') return;
+    try {
+      const url = new URL(event.source.url);
+      if (url.origin === scope.location.origin && [root + '/', root + '/index.html', root + '/index-no-csp.html'].includes(url.pathname))
+        event.waitUntil(scope.clients.claim());
+    } catch { /* A malformed or detached client cannot authorize a claim. */ }
+  });
+}
+
+// A matching installed worker can serve a webview while Chrome queues an
+// update. A root PWA worker or another scope/query is never sufficient.
+async function ensureWebviewWorker(scope, swPath) {
+  const workers = scope.navigator.serviceWorker;
+  const expected = new URL(swPath, scope.location.href).href;
+  const expectedScope = new URL('./', scope.location.href).href;
+  const bounded = async (promise, ms, label) => {
+    let timer;
+    try {
+      return await Promise.race([promise, new Promise((_, reject) => {
+        timer = scope.setTimeout(() => reject(new Error('Webview service worker ' + label + ' timed out. Reload the editor to try again.')), ms);
+      })]);
+    } finally { scope.clearTimeout(timer); }
+  };
+  const matches = registration => registration?.scope === expectedScope
+    && registration.active?.scriptURL === expected && registration.active.state === 'activated';
+  const existing = await bounded(workers.getRegistration(scope.location.href), 2000, 'lookup');
+  const reused = matches(existing);
+  const registration = reused ? existing : await bounded(workers.register(swPath), 10000, 'registration');
+  if (registration?.scope !== expectedScope) throw Error('Unexpected webview worker scope.');
+  if (reused) {
+    try { await bounded(registration.update(), 3000, 'update'); }
+    catch {
+      // Fallback requires a still-matching active registration and then the
+      // exact controller below. An update failure grants no new authority.
+      if (!matches(registration)) throw Error('Matching webview worker is no longer active. Reload the editor to try again.');
+    }
+  }
+  if (workers.controller?.scriptURL === expected && workers.controller.state === 'activated') return;
+  await new Promise((resolve, reject) => {
+    let timer, interval;
+    const cleanup = () => {
+      scope.clearTimeout(timer); scope.clearInterval(interval);
+      workers.removeEventListener('controllerchange', check);
+    };
+    const check = () => {
+      if (workers.controller?.scriptURL === expected && workers.controller.state === 'activated') {
+        cleanup(); resolve();
+      } else if (matches(registration)) {
+        try { registration.active.postMessage({ channel: 'editorlm-claim-webview' }); }
+        catch { cleanup(); reject(new Error('Webview worker control is unavailable. Reload the editor to try again.')); }
+      }
+    };
+    timer = scope.setTimeout(() => { cleanup(); reject(new Error('Timed out waiting for the matching webview service worker. Reload the editor to try again.')); }, 10000);
+    interval = scope.setInterval(check, 250);
+    workers.addEventListener('controllerchange', check);
+    check();
+  });
+}
+
+function patchWorker(text) {
+  text = strip(text).trimEnd();
+  const anchor = 'switch(t.data.channel){';
+  if (text.split(anchor).length !== 2 || !text.includes('sw.clients.claim()') || !text.includes('sw.skipWaiting()'))
+    throw Error('Unknown pinned webview worker');
+  text = text.replace(anchor, anchor + '/*EDITORLM-IDLE-CLAIMCASE*/case"editorlm-claim-webview":return;/*EDITORLM-IDLE-END*/');
+  return text + '\n/*EDITORLM-IDLE-CLAIM*/(' + installWorkerClaim.toString() + ')(self);/*EDITORLM-IDLE-END*/';
+}
+
+function patchWorkerBootstrap(script) {
+  const start = 'const workerReady = new Promise((resolve, reject) => {';
+  const end = '\n\t\t/**\n\t\t *  @type {import(\'../webviewMessages\').WebviewHostMessaging}';
+  const patched = /\/\*EDITORLM-WORKER-BOOTSTRAP\*\/[\s\S]*?\/\*EDITORLM-WORKER-END\*\//g;
+  if (script.includes('/*EDITORLM-WORKER-BOOTSTRAP*/')) {
+    const found = script.match(patched);
+    if (found?.length !== 1) throw Error('Unknown patched worker bootstrap');
+    return script.replace(patched, workerBootstrap());
+  }
+  const at = script.indexOf(start), until = script.indexOf(end, at);
+  if (at < 0 || until < 0 || script.split(start).length !== 2 || script.split(end).length !== 2)
+    throw Error('Unknown pinned worker bootstrap');
+  const prior = script.slice(at, until);
+  if (!prior.includes('navigator.serviceWorker.register(swPath)') || !prior.includes('await registration.update()'))
+    throw Error('Unknown pinned worker update contract');
+  return script.slice(0, at) + workerBootstrap() + script.slice(until);
+}
+
+function workerBootstrap() {
+  return '/*EDITORLM-WORKER-BOOTSTRAP*/const workerReady = (async () => {\n'
+    + 'if (disableServiceWorker) return;\n'
+    + 'if (!areServiceWorkersEnabled()) throw new Error("Service Workers are not enabled. Webviews will not work.");\n'
+    + 'const swPath = encodeURI(`service-worker.js?v=${expectedWorkerVersion}&vscode-resource-base-authority=${searchParams.get("vscode-resource-base-authority")}&remoteAuthority=${searchParams.get("remoteAuthority") ?? ""}&platform=${searchParams.get("platform")}&editorlm-webview=1`);\n'
+    + 'try { await (' + ensureWebviewWorker.toString() + ')(globalThis, swPath); } catch (error) {\n'
+    + 'if (!onElectron && error instanceof Error && error.message.includes("user denied permission")) throw new Error(`Could not register service worker. Please make sure third party cookies are enabled: ${error}`);\n'
+    + 'throw new Error(`Could not register service worker: ${error}.`); }\n'
+    + '})();\n/*EDITORLM-WORKER-END*/';
+}
+
 function patchPreload(text) {
   // The inline script's existing CSP hash must match before changing anything.
   const scripts = [...text.matchAll(/<script async type="module">([\s\S]*?)<\/script>/g)];
@@ -275,7 +378,7 @@ function patchPreload(text) {
   const hash = value => crypto.createHash('sha256').update(value.replace(/\r\n?/g, '\n')).digest('base64');
   const original = scripts[0][1], priorHash = "'sha256-" + hash(original) + "'";
   if (text.split(priorHash).length !== 2) throw Error('Webview script CSP mismatch');
-  let patched = strip(original);
+  let patched = patchWorkerBootstrap(strip(original));
   patched = insert(patched, declarationAnchor, 'DECLARATION', 'let editorlmIdlePreload;');
   patched = insert(patched, preloadAnchor, 'PRELOAD', 'editorlmIdlePreload=(' + installPreload.toString()
     + ')(globalThis,hostMessaging,getActiveFrame,getPendingFrame,' + installInputFence.toString() + ');');
@@ -309,12 +412,19 @@ function prepareAssets(appRoot, { workbenchPatch, receiptPatch } = {}) {
     if (rtl.files?.[name]?.patched !== sha(original[relative])) throw Error('Browser changed outside verified patch');
   if (fs.existsSync(path.join(root, assetPaths.idleReceipt))) {
     const prior = JSON.parse(read(assetPaths.idleReceipt, 32 * 1024));
+    // Verify every previously receipted byte before replacing static software.
+    // The worker was covered by the image inventory before joining this pair;
+    // inputs() checks that inventory on installed images, and image builds use
+    // the pinned distribution. No profile or project record is rewritten.
+    const names = Object.keys(original).sort(), priorNames = Object.keys(prior.files ?? {}).sort();
+    const previousPair = names.filter(name => name !== assetPaths.worker);
     if (prior.schemaVersion !== 1 || prior.patchVersion !== 1 || prior.nativeCommit !== product.commit
-      || !prior.files || Object.keys(prior.files).sort().join() !== Object.keys(original).sort().join()
-      || Object.entries(original).some(([name, value]) => prior.files[name] !== sha(value))) throw Error('Idle browser receipt mismatch');
+      || !prior.files || ![names.join(), previousPair.join()].includes(priorNames.join())
+      || priorNames.some(name => prior.files[name] !== sha(original[name]))) throw Error('Idle browser receipt mismatch');
   }
   const files = { ...original };
   files[assetPaths.preload] = patchPreload(original[assetPaths.preload]);
+  files[assetPaths.worker] = patchWorker(original[assetPaths.worker]);
   const preloadHash = sha(files[assetPaths.preload]);
   const workbench = workbenchPatch ? workbenchPatch(original[assetPaths.workbench]) : original[assetPaths.workbench];
   files[assetPaths.workbench] = patchWorkbench(workbench, preloadHash);
@@ -325,7 +435,7 @@ function prepareAssets(appRoot, { workbenchPatch, receiptPatch } = {}) {
     rtl.files[name].patched = sha(files[relative]);
   if (receiptPatch) receiptPatch(rtl);
   files[assetPaths.rtlReceipt] = JSON.stringify(rtl, null, 2);
-  for (const script of [files[assetPaths.workbench], files[assetPaths.preload].match(/<script async type="module">([\s\S]*?)<\/script>/)[1]]) {
+  for (const script of [files[assetPaths.workbench], files[assetPaths.worker], files[assetPaths.preload].match(/<script async type="module">([\s\S]*?)<\/script>/)[1]]) {
     const result = child.spawnSync(process.execPath, ['--check', '--input-type=module'], { input: script, encoding: 'utf8', timeout: 15_000 });
     if (result.status !== 0) throw Error('Prepared browser syntax invalid');
   }
@@ -334,6 +444,7 @@ function prepareAssets(appRoot, { workbenchPatch, receiptPatch } = {}) {
   return files;
 }
 module.exports = { installInputFence, installBrowser, installPreload, strip, patchWorkbench, patchPreload,
+  ensureWebviewWorker, installWorkerClaim, patchWorker, patchWorkerBootstrap,
   commandAnchor, webviewAnchor, preloadAnchor, declarationAnchor, frameAnchor, cacheAnchor, assetPaths, prepareAssets };
 if (require.main === module) {
   if (process.argv.length !== 4 || process.argv[2] !== '--prepare-assets') throw Error('Expected --prepare-assets <tested-app-root>');

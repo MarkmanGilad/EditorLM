@@ -4,6 +4,9 @@ const crypto = require('node:crypto'), vm = require('node:vm');
 const { installBrowser, installPreload, patchWorkbench, patchPreload, strip,
   commandAnchor, webviewAnchor, declarationAnchor, frameAnchor, preloadAnchor,
   cacheAnchor, assetPaths, prepareAssets } = require('../infrastructure/azure/cloud-idle-activity.cjs');
+const nativeWebview = require('./fixtures/cloudWebviewBootstrap.json');
+const workerPrefix = 'const disableServiceWorker=true;\n' + nativeWebview.bootstrap
+  + "\n\t\t/**\n\t\t *  @type {import('../webviewMessages').WebviewHostMessaging}\n\t\t */\n";
 
 function fixture() {
   let now = 0;
@@ -104,7 +107,7 @@ test('paired patches are idempotent, preserve inline CSP, and reject drift', () 
   const patched = patchWorkbench(browser);
   assert.equal(strip(patched), browser); assert.equal(patchWorkbench(patched), patched);
   new vm.Script(patched);
-  const script = '\n' + declarationAnchor + '};function hook(){' + frameAnchor
+  const script = workerPrefix + '\n' + declarationAnchor + '};function hook(){' + frameAnchor
     + '}Promise.resolve().then(()=>{' + preloadAnchor + '});\n';
   const hash = data => crypto.createHash('sha256').update(data.replace(/\r\n?/g, '\n')).digest('base64');
   const html = '<meta content="script-src \'sha256-' + hash(script) + '\'">\n<script async type="module">' + script + '</script>';
@@ -119,6 +122,7 @@ test('paired patches are idempotent, preserve inline CSP, and reject drift', () 
 
 test('preload declaration is visible to the existing load closure after native readiness', async () => {
   const script = `
+    ${workerPrefix}
     ${declarationAnchor}
       onMessage(){} signalReady(){hook();} postMessage(){}
     };
@@ -141,7 +145,7 @@ function assetFixture() {
   const sha = data => crypto.createHash('sha256').update(data).digest('hex');
   const workbench = commandAnchor + '()=>{});class Webview{constructor(){' + webviewAnchor
     + 'g=>{}));}init(){const r={};' + cacheAnchor + ';return a;}}';
-  const script = '\n' + declarationAnchor + '};function hook(){' + frameAnchor
+  const script = workerPrefix + '\n' + declarationAnchor + '};function hook(){' + frameAnchor
     + '}Promise.resolve().then(()=>{' + preloadAnchor + '});\n';
   const shell = '<script src="workbench.js?editorlmRtl=' + sha(workbench) + '"></script>';
   const preHash = crypto.createHash('sha256').update(script).digest('base64');
@@ -149,6 +153,7 @@ function assetFixture() {
     'product.json': JSON.stringify({ commit: 'ccc19adc2e8992e18b14dd25eb1e646f5b9ef7cf' }),
     [assetPaths.workbench]: workbench, [assetPaths.shell]: shell,
     [assetPaths.preload]: `<meta content="script-src 'sha256-${preHash}'"><script async type="module">${script}</script>`,
+    [assetPaths.worker]: nativeWebview.worker,
     [assetPaths.rtlReceipt]: JSON.stringify({ version: 1, rtlScript: 'retained', files: {
       'workbench.js': { original: 'historical', patched: sha(workbench) },
       'workbench.html': { original: 'historical', patched: sha(shell) },

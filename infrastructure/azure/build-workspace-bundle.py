@@ -25,6 +25,7 @@ def prepare_credit_browser(repo, source):
     files = json.loads(result.stdout)
     allowed = {'out/vs/code/browser/workbench/workbench.js', 'out/vs/code/browser/workbench/workbench.html',
                'out/vs/workbench/contrib/webview/browser/pre/index.html',
+               'out/vs/workbench/contrib/webview/browser/pre/service-worker.js',
                'editorlm-cloud-rtl.json', 'editorlm-cloud-idle.json'}
     if not isinstance(files, dict) or set(files) != allowed or any(not isinstance(v, str) or not v for v in files.values()):
         raise ValueError('Credit browser asset inventory invalid')

@@ -43,7 +43,10 @@ class BrowserImageTests(unittest.TestCase):
                    'function hover(l,c){if(c.appendChild(l),this._hover.contentsDomNode.appendChild(c),false){}}'
                    'class Badge{appendCSSRules(o){Array.isArray(this.data)?this._appendForMany(this.data,o):this._appendForOne(this.data,o);}}')
         self.shell = '<script src="workbench.js?editorlmRtl=' + self.sha(self.js) + '"></script>'
-        script = ('\nconst hostMessaging = new class HostMessaging {};'
+        native_webview = json.loads((Path(__file__).parents[2] / 'test/fixtures/cloudWebviewBootstrap.json').read_text(encoding='utf-8'))
+        script = ('const disableServiceWorker=true;\n' + native_webview['bootstrap']
+                  + "\n\t\t/**\n\t\t *  @type {import('../webviewMessages').WebviewHostMessaging}\n\t\t */\n"
+                  + '\nconst hostMessaging = new class HostMessaging {};'
                   "function hook(){contentWindow.addEventListener('click', handleInnerClick);}"
                   'Promise.resolve().then(()=>{hostMessaging.signalReady();});\n')
         import base64
@@ -54,6 +57,7 @@ class BrowserImageTests(unittest.TestCase):
         self.write(self.workbench.with_suffix('.html'), self.shell)
         self.prepath = self.app / 'out/vs/workbench/contrib/webview/browser/pre/index.html'
         self.write(self.prepath, self.preload)
+        self.write(self.prepath.with_name('service-worker.js'), native_webview['worker'])
         self.write(self.app / 'editorlm-cloud-rtl.json', json.dumps({'version': 1, 'files': {
             'workbench.js': {'original': 'historical', 'patched': self.sha(self.js)},
             'workbench.html': {'original': 'historical', 'patched': self.sha(self.shell)},

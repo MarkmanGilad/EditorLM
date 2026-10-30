@@ -74,7 +74,9 @@ jobs:
           deno test --no-config --no-npm --no-remote gateway/supabase/functions/embedding-gateway/handler_test.ts
           python -m unittest discover -s infrastructure/azure -p 'test_embedding_gateway_package.py'
       - name: Idle status contract
-        run: node infrastructure/azure/idle-agent-status.cjs --self-test
+        run: |
+          node infrastructure/azure/idle-agent-status.cjs --self-test
+          node --test test/cloudIdleBrowser.test.cjs test/cloudWebviewWorker.test.cjs
       - name: Fresh credit SQL and local integration contracts
         shell: bash
         run: |
