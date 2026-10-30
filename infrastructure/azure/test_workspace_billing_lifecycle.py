@@ -511,4 +511,24 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(saved['billing']['phase'], 'closed')
 
 
+class LifecycleCadenceTests(unittest.TestCase):
+    def test_remote_check_time_does_not_add_another_full_refresh_interval(self):
+        for duration, delay, fails in ((0, 30, False), (20, 10, False), (45, 1, False), (20, 10, True)):
+            with self.subTest(duration=duration, fails=fails):
+                manager = BillingLifecycle.__new__(BillingLifecycle)
+                manager.thread = None
+                manager.shutdown = Mock()
+                manager.shutdown.is_set.return_value = False
+                manager.shutdown.wait.return_value = True
+                manager.tick = Mock(side_effect=RuntimeError('provider unavailable') if fails else None)
+                manager.report_health = Mock()
+                with patch('time.monotonic', side_effect=[100, 100 + duration]), \
+                        patch('workspace_billing_lifecycle.threading.Thread') as thread:
+                    manager.start()
+                    thread.call_args.kwargs['target']()
+                manager.tick.assert_called_once_with()
+                manager.shutdown.wait.assert_called_once_with(delay)
+                if fails: manager.report_health.assert_called_once_with(1)
+
+
 if __name__ == '__main__': unittest.main()

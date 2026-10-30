@@ -10,6 +10,7 @@ import math
 import re
 import secrets
 import threading
+import time
 from uuid import uuid4
 
 from workspace_billing import BillingStateError, identifier, integer, HOUR_US
@@ -186,11 +187,17 @@ class BillingLifecycle(Lifecycle):
         if self.thread is not None: return
         def loop():
             while not self.shutdown.is_set():
+                started = time.monotonic()
                 try: self.tick()
                 except Exception:
                     self.report_health(1)
                     print('Credit lifecycle check deferred safely.', flush=True)
-                if self.shutdown.wait(30): break
+                # Remote checks consume the refresh interval too. Waiting a
+                # further 30 seconds after a slow sweep can let the existing
+                # 60-second proxy lease expire between successful checks.
+                # Keep its expiry unchanged and avoid a tight retry loop.
+                delay = max(1, 30 - max(0, time.monotonic() - started))
+                if self.shutdown.wait(delay): break
         thread = threading.Thread(target=loop, daemon=True)
         thread.start()
         self.thread = thread
