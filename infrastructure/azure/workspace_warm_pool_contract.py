@@ -14,6 +14,8 @@ from workspace_billing import identifier
 from workspace_billing_guest import admission_script
 from workspace_target import target
 
+HANDOFF_TIMEOUT_US = 600_000_000
+
 
 def require(condition):
     if not condition:
@@ -147,10 +149,23 @@ test ! -e /run/editorlm-admission/permit
     return rendered
 
 
-def observe_standby(configuration, intent, vm, *, now_us):
+def handoff_time(intent, now_us, claim=None):
+    """Expiry limits selection; a persisted claim has its own bounded handoff."""
+    require(type(now_us) is int)
+    if claim is None:
+        require(intent['createdAtUs'] <= now_us < intent['expiresAtUs'])
+        return
+    require(isinstance(claim,dict) and set(claim)=={'userId','workspaceId','instanceId','cycleId','claimedAtUs'})
+    for key in ('userId','workspaceId','instanceId','cycleId'):identifier(claim[key])
+    claimed=claim['claimedAtUs']
+    require(type(claimed) is int and intent['createdAtUs']<=claimed<intent['expiresAtUs']
+            and 0<=now_us-claimed<=HANDOFF_TIMEOUT_US)
+
+
+def observe_standby(configuration, intent, vm, *, now_us, claim=None):
     """Physical proof only, not guest/software readiness or claim permission."""
     intent = checked_intent(configuration, intent)
-    require(type(now_us) is int and intent['createdAtUs'] <= now_us < intent['expiresAtUs'])
+    handoff_time(intent,now_us,claim)
     selected = target(configuration)
     root = selected.scope + '/providers/'
     require(isinstance(vm, dict) and vm.get('id') == root + 'Microsoft.Compute/virtualMachines/' + intent['vmName']
@@ -187,17 +202,20 @@ def creation_request(configuration, intent, *, now_us):
                                     'parameters':{key:{'value':value} for key,value in parameters.items()}}})
 
 
-def claim_request(configuration, intent, observation, binding, *, now_us):
+def claim_request(configuration, intent, observation, binding, *, now_us, claim=None):
     """Build only. Caller must hold a durable claim, admission and detached-disk proof."""
     intent=checked_intent(configuration,intent)
     require(isinstance(binding,dict) and set(binding)=={'userId','workspaceId','instanceId','cycleId'})
     for value in binding.values():identifier(value)
+    handoff_time(intent,now_us,claim)
+    if claim is not None:require(all(claim[k]==v for k,v in binding.items()))
     require(isinstance(observation,dict) and observation.get('slotId')==intent['slotId'])
     identifier(observation.get('azureVmId'))
     observed=observation.get('observedAtUs');etag=observation.get('etag')
     require(type(observed) is int and type(now_us) is int and 0<=now_us-observed<=30_000_000
-            and intent['createdAtUs']<=observed<intent['expiresAtUs'] and now_us<intent['expiresAtUs']
+            and intent['createdAtUs']<=observed<=now_us
             and isinstance(etag,str) and 1<=len(etag)<=256 and '\n' not in etag and '\r' not in etag and etag!='*')
+    if claim is not None:require(observed>=claim['claimedAtUs'])
     root=target(configuration).scope+'/providers/Microsoft.Compute/'
     disk='editorlm-ws-'+binding['workspaceId'][:8]+'-data'
     tags=slot_tags(intent)|dict(ownerId=binding['userId'],workspaceId=binding['workspaceId'],billingInstanceId=binding['instanceId'])

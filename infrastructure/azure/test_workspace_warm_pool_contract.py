@@ -12,6 +12,25 @@ SLOT = 'ce000000-0000-4000-8000-000000000002'
 
 
 class WarmContractTests(unittest.TestCase):
+    def test_expired_slot_requires_timely_matching_claim_and_current_physical_proof(self):
+        end=self.intent['expiresAtUs'];now=end+10
+        binding=dict(userId=USER,workspaceId=USER,instanceId=SLOT,cycleId=USER)
+        claim=binding|dict(claimedAtUs=end-10)
+        with self.assertRaises(ValueError):observe_standby(self.config,self.intent,self.vm,now_us=now)
+        proof=observe_standby(self.config,self.intent,self.vm,now_us=now,claim=claim)
+        self.assertEqual(proof['observedAtUs'],now)
+        with self.assertRaises(ValueError):claim_request(self.config,self.intent,proof,binding,now_us=now)
+        request=claim_request(self.config,self.intent,proof,binding,now_us=now,claim=claim)
+        self.assertEqual(request['headers'],{'If-Match':self.vm['etag']})
+        for invalid in (claim|dict(claimedAtUs=end),claim|dict(claimedAtUs=True),claim|dict(claimedAtUs=now+1),claim|dict(extra=1)):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                observe_standby(self.config,self.intent,self.vm,now_us=now,claim=invalid)
+        with self.assertRaises(ValueError):claim_request(self.config,self.intent,proof,binding,now_us=now,claim=claim|dict(cycleId=SLOT))
+        with self.assertRaises(ValueError):claim_request(self.config,self.intent,proof,binding,now_us=now+30_000_001,claim=claim)
+        with self.assertRaises(ValueError):observe_standby(self.config,self.intent,self.vm,now_us=claim['claimedAtUs']+600_000_001,claim=claim)
+        changed=deepcopy(self.vm);changed['properties']['storageProfile']['dataDisks']=[{}]
+        with self.assertRaises(ValueError):observe_standby(self.config,self.intent,changed,now_us=now,claim=claim)
+
     def setUp(self):
         self.config = dict(deploymentTarget='dedicated-test', billingControllerId=USER,sshPublicKey='ssh-ed25519 '+('a'*44),
             billingMachineSizes={'small':'Standard_D2as_v5'}, warmPool=dict(enabled=True,poolId=USER,

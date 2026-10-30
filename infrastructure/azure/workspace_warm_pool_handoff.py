@@ -11,10 +11,10 @@ from workspace_billing_idle_policy import IdlePolicies
 from workspace_billing_observer import VM_API, DISK_API, same_resource
 from workspace_warm_pool_assignment import checked, reserved, require
 from workspace_warm_pool_binding import documents_disk_id
-from workspace_warm_pool_contract import observe_standby, claim_request
+from workspace_warm_pool_contract import observe_standby, claim_request, HANDOFF_TIMEOUT_US
 from workspace_warm_pool_guest_assignment import script as guest_script, receipt as guest_receipt
 
-TIMEOUT_US=600_000_000
+TIMEOUT_US=HANDOFF_TIMEOUT_US
 
 
 class WarmHandoff:
@@ -72,7 +72,7 @@ class WarmHandoff:
         intent=operation['slot']['intent'];now=self.power.meter.clock()
         status,vm=self.power.observer._get(self.power.observer.target.scope+'/providers/Microsoft.Compute/virtualMachines/'+intent['vmName']+VM_API)
         if status!=200:return None
-        proof=observe_standby(self.configuration,intent,vm,now_us=now)
+        proof=observe_standby(self.configuration,intent,vm,now_us=now,claim=operation['slot']['claim'])
         require(proof['azureVmId']==operation['binding']['azureVmId'])
         return proof
 
@@ -156,11 +156,12 @@ class WarmHandoff:
             if proof is None:return {'action':'wait'}
             self._admit(record)
             binding={k:operation['slot']['claim'][k] for k in ('userId','workspaceId','instanceId','cycleId')}
-            request=claim_request(self.configuration,operation['slot']['intent'],proof,binding,now_us=self.power.meter.clock())
+            request=claim_request(self.configuration,operation['slot']['intent'],proof,binding,
+                now_us=self.power.meter.clock(),claim=operation['slot']['claim'])
             self._change(record,operation,'attach-submitted',attachRequest=request)
             try:
                 self.c.azure.attach_warm_disk(self.configuration,operation['slot']['intent'],proof,binding,
-                    now_us=self.power.meter.clock(),request_id=operation['id'])
+                    now_us=self.power.meter.clock(),request_id=operation['id'],claim=operation['slot']['claim'])
             except Exception:pass
             return {'action':'wait'}
         if phase=='attach-submitted':

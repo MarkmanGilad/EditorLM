@@ -41,10 +41,11 @@ class HandoffTests(unittest.TestCase):
             if self.lose:raise TimeoutError('synthetic lost PUT response')
             return 202,{},None
         self.c.azure.call=call
-        def attach(configuration,intent,observation,binding,*,now_us,request_id):
+        def attach(configuration,intent,observation,binding,*,now_us,request_id,claim=None):
             self.assertFalse(self.c.lock._is_owned())
             operation=self.c.read(USER)['operation'];self.assertEqual(operation['phase'],'attach-submitted')
-            request=claim_request(configuration,intent,observation,binding,now_us=now_us)
+            self.assertEqual(claim,operation['slot']['claim'])
+            request=claim_request(configuration,intent,observation,binding,now_us=now_us,claim=claim)
             self.assertEqual(request,operation['attachRequest']);self.assertEqual(request_id,operation['id'])
             self.calls.append(('PATCH',request['path']))
             if self.attach:
@@ -63,6 +64,20 @@ class HandoffTests(unittest.TestCase):
         self.c.azure.command=command
 
     def step(self):return self.handoff.advance(USER)
+
+    def test_claimed_slot_can_attach_after_pool_expiry_with_fresh_identity_and_same_deadline(self):
+        self.step();self.step()
+        self.assertEqual(self.c.read(USER)['operation']['phase'],'disk-ready')
+        self.now=self.f.slot['intent']['expiresAtUs']+1
+        # Disabling anonymous selection does not erase a durable owner claim.
+        self.c.configuration['warmPool']['enabled']=False
+        self.assertEqual(self.step(),{'action':'wait'})
+        self.assertEqual(self.c.read(USER)['operation']['phase'],'attach-submitted')
+        self.assertEqual([call[0] for call in self.calls],['PUT','PATCH'])
+        self.assertEqual(self.c.read(USER)['operation']['slot'],self.f.slot)
+        self.now=self.f.slot['claim']['claimedAtUs']+TIMEOUT_US+1
+        self.assertEqual(self.step(),{'action':'failed','reason':'warm-assignment-unconfirmed'})
+        self.assertEqual([call[0] for call in self.calls],['PUT','PATCH'])
 
     def test_normal_power_entry_chooses_claim_without_cold_deployment(self):
         from test_workspace_registration import OWNER
