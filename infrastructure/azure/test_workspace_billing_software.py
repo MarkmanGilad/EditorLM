@@ -85,6 +85,63 @@ class SoftwareTests(unittest.TestCase):
     def verify(self):
         return self.provisioner.verify_software(USER, EMAIL, AGENT, self.release_configuration, self.raw, self.f.keyring)
 
+    def cached_delivery(self, *, bad_install_receipt=False):
+        inspect = self.store.azure.command.side_effect
+        def install_script(expected, configuration, delivery, *, prepared):
+            return '# fixture-install:' + expected['nonce'] + '\n'
+        self.enterContext(patch('workspace_billing_software.installation_script', side_effect=install_script))
+        def command(name, script):
+            if not script.startswith('# fixture-install:'):
+                return inspect(name, script)
+            nonce = script.splitlines()[0].split(':', 1)[1]
+            installed = 'EDITORLM_RELEASE_INSTALLED=' + ('wrong' if bad_install_receipt else nonce)
+            if 'EDITORLM_INSPECTION' in script:
+                return installed + '\n' + inspect(name, script)
+            return installed
+        self.store.azure.command = Mock(side_effect=command)
+
+    def install_and_verify(self, *, prepared=True):
+        return self.provisioner.install_software(USER, EMAIL, AGENT, self.release_configuration,
+            self.raw, self.f.keyring, {'fixture': 'cached delivery'}, prepared=prepared)
+
+    def test_cached_install_and_independent_byte_inspection_use_one_guest_dispatch(self):
+        self.cached_delivery()
+        self.assertEqual(self.install_and_verify(), {'action': 'activate'})
+        self.store.azure.command.assert_called_once()
+        record = self.store.read(USER)
+        self.assertEqual(record['billingSoftware']['evidence']['filesVerified'], 12)
+        self.assertEqual(record['billingSoftware']['evidence']['activationState'], 'stopped')
+        self.assertFalse(record['bootstrapped'])
+        for path, original in self.f.personal.items(): self.assertEqual(Path(path).read_bytes(), original)
+
+    def test_ordinary_install_retains_separate_inspection_dispatch(self):
+        self.cached_delivery()
+        self.assertEqual(self.install_and_verify(prepared=False), {'action': 'activate'})
+        self.assertEqual(self.store.azure.command.call_count, 2)
+
+    def test_combined_cached_delivery_requires_both_receipts(self):
+        self.cached_delivery(bad_install_receipt=True)
+        with self.assertRaisesRegex(ReleaseError, 'release_installation_failed'): self.install_and_verify()
+        self.assertNotIn('billingSoftware', self.store.read(USER))
+
+    def test_combined_cached_delivery_rejects_stale_inspection_receipt(self):
+        self.cached_delivery(); self.bad_receipt = True
+        with self.assertRaisesRegex(ReleaseError, 'release_inspection_failed'): self.install_and_verify()
+        self.assertNotIn('billingSoftware', self.store.read(USER))
+
+    def test_combined_cached_delivery_cannot_commit_after_funding_is_lost(self):
+        self.cached_delivery()
+        denied = {'action': 'drain', 'allow_new_work': False}
+        self.after_inspection = lambda: setattr(self.provisioner.power, 'tick', Mock(return_value=denied))
+        self.assertEqual(self.install_and_verify(), denied)
+        self.assertNotIn('billingSoftware', self.store.read(USER))
+
+    def test_combined_cached_delivery_cannot_commit_after_vm_identity_changes(self):
+        self.cached_delivery()
+        self.after_inspection = lambda: self.vm['properties'].update(vmId=CONTROLLER)
+        with self.assertRaises(BillingStateError): self.install_and_verify()
+        self.assertNotIn('billingSoftware', self.store.read(USER))
+
     def test_signed_installation_and_exact_bytes_produce_evidence_without_opening_editor(self):
         self.assertEqual(self.verify(), {'action': 'activate'})
         record = self.store.read(USER)

@@ -161,17 +161,25 @@ class BillingSoftware:
             current['operation'] = intent
             current['releaseTrust'] = trust
             self.c.save_billing_software(current, operation)
+        inspection, inspector_hash = inspection_script(expected)
         if delivery is not None:
             script = installation_script(expected, self.configuration, delivery, prepared=prepared)
+            if prepared:
+                # Both commands keep admission closed. Inspect the freshly
+                # bound cached installation in a separate Python process, but
+                # avoid a second ARM dispatch/poll cycle for a warm machine.
+                script += '\n' + inspection
             output = self.c.azure.command(record['billingCompute']['vmName'], script)
             receipts = [line for line in str(output).splitlines() if line.startswith('EDITORLM_RELEASE_INSTALLED=')]
             require(receipts == ['EDITORLM_RELEASE_INSTALLED=' + expected['nonce']], 'release_installation_failed')
-            # Installation can take minutes; renew/reconcile coverage before
-            # asking for evidence. No lock spans the ARM command.
+            # Reconcile coverage before accepting evidence. The combined warm
+            # inspection is read-only and leaves admission closed; ordinary
+            # downloads still recheck funding before dispatching inspection.
+            # No lock spans the ARM command.
             decision = self.power.tick(user)
             if decision.get('allow_new_work') is not True: return decision
-        script, inspector_hash = inspection_script(expected)
-        output = self.c.azure.command(record['billingCompute']['vmName'], script)
+        if delivery is None or not prepared:
+            output = self.c.azure.command(record['billingCompute']['vmName'], inspection)
         result = inspection_result(output, expected)
         decision = self.power.tick(user)
         if decision.get('allow_new_work') is not True: return decision
