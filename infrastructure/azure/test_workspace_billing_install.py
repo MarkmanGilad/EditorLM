@@ -106,6 +106,7 @@ class InstallationTests(unittest.TestCase):
     def test_signed_delivery_is_installed_then_independently_inspected_with_admission_closed(self):
         self.assertEqual(self.install(), {'action': 'activate'})
         self.assertEqual(self.guest_calls, 1)
+        self.s.store.azure.command.assert_called_once()
         self.assertEqual(len(self.s.inspected), 1)
         self.health.assert_called_once(); self.initialize.assert_not_called()
         self.runtime_profile.assert_called_once()
@@ -140,7 +141,9 @@ class InstallationTests(unittest.TestCase):
         self.http.get.assert_not_called(); self.health.assert_not_called()
         self.activity.return_value = False; self.bad_nonce = True
         with self.assertRaisesRegex(ReleaseError, 'release_installation_failed'): self.install()
-        self.assertEqual(self.s.inspected, [])
+        # The read-only inspector may already have run in the same dispatch;
+        # an invalid installation receipt still cannot commit readiness.
+        self.assertEqual(len(self.s.inspected), 1)
         self.assertNotIn('billingSoftware', self.s.store.read(USER))
 
     def test_tampered_download_never_initializes_profile_or_installs(self):

@@ -114,10 +114,10 @@ class SoftwareTests(unittest.TestCase):
         self.assertFalse(record['bootstrapped'])
         for path, original in self.f.personal.items(): self.assertEqual(Path(path).read_bytes(), original)
 
-    def test_ordinary_install_retains_separate_inspection_dispatch(self):
+    def test_normal_signed_delivery_used_by_warm_entry_also_uses_one_dispatch(self):
         self.cached_delivery()
         self.assertEqual(self.install_and_verify(prepared=False), {'action': 'activate'})
-        self.assertEqual(self.store.azure.command.call_count, 2)
+        self.store.azure.command.assert_called_once()
 
     def test_combined_cached_delivery_requires_both_receipts(self):
         self.cached_delivery(bad_install_receipt=True)

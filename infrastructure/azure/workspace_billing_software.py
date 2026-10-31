@@ -164,21 +164,21 @@ class BillingSoftware:
         inspection, inspector_hash = inspection_script(expected)
         if delivery is not None:
             script = installation_script(expected, self.configuration, delivery, prepared=prepared)
-            if prepared:
-                # Both commands keep admission closed. Inspect the freshly
-                # bound cached installation in a separate Python process, but
-                # avoid a second ARM dispatch/poll cycle for a warm machine.
-                script += '\n' + inspection
+            # Entry uses normal signed delivery even for a warm machine; its
+            # installer reuses verified cached bytes. Both installation modes
+            # keep admission closed and inspect in a separate Python process,
+            # without a second ARM dispatch/poll cycle. set -e prevents this
+            # read-only inspection if installation fails.
+            script += '\n' + inspection
             output = self.c.azure.command(record['billingCompute']['vmName'], script)
             receipts = [line for line in str(output).splitlines() if line.startswith('EDITORLM_RELEASE_INSTALLED=')]
             require(receipts == ['EDITORLM_RELEASE_INSTALLED=' + expected['nonce']], 'release_installation_failed')
-            # Reconcile coverage before accepting evidence. The combined warm
-            # inspection is read-only and leaves admission closed; ordinary
-            # downloads still recheck funding before dispatching inspection.
-            # No lock spans the ARM command.
+            # Reconcile coverage before accepting evidence. Inspection is
+            # read-only and leaves admission closed, including after a slow
+            # download. No lock spans the ARM command.
             decision = self.power.tick(user)
             if decision.get('allow_new_work') is not True: return decision
-        if delivery is None or not prepared:
+        if delivery is None:
             output = self.c.azure.command(record['billingCompute']['vmName'], inspection)
         result = inspection_result(output, expected)
         decision = self.power.tick(user)
