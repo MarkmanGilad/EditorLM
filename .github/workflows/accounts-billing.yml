@@ -243,7 +243,7 @@ jobs:
       - run: python -m unittest discover -s infrastructure/azure -p 'test_workspace*.py'
       - run: node --test test/cloudReleaseSigning.test.cjs
       - name: Validate cloud login and browser compatibility guards
-        run: node --test test/cloudCodexLogin.test.cjs test/cloudClaudeLogin.test.cjs test/cloudBrowserRtl.test.cjs test/cloudProjectTitlebar.test.cjs test/cloudFolderPicker.test.cjs test/cloudDocumentsTrust.test.cjs test/cloudSourceHover.test.cjs
+        run: node --test test/cloudCodexLogin.test.cjs test/cloudClaudeLogin.test.cjs test/cloudBrowserRtl.test.cjs test/cloudProjectTitlebar.test.cjs test/cloudFolderPicker.test.cjs test/cloudDocumentsTrust.test.cjs test/cloudSourceHover.test.cjs test/cloudSourceSpinner.test.cjs
       - name: Validate signed local release and component transactions
         run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_release.py'
       - run: python -m unittest discover -s infrastructure/azure -p 'test_cloud_generation.py'
