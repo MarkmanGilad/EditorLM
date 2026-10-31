@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+2026-10-31: [Source readiness color precedence](Project_Book/11_Current_State_Verification.md) fixes Git ignored-source gray masking current EditorLM status. Seventeen focused tests passed; scoped browser adapter deployed and actual Formula sheets Markdown sources verified green in a new owner-workspace tab. Original tab preserved; no source/Git-setting changes or service restarts. Other environments/bootstrap archives were not deployed.
+
 **2026-10-31 — אושר ניסוי נוסף של מכונה אחת:** תוכנית הפצת הענן ופרק 11 מתעדים אישור עד 30 דקות, ארכוב תקין של ההקצאה הקודמת ודיסק שמור, ומגבלת הקצאות מצטברת שמונעת מילוי מחדש לאחר שיוך. 112 בדיקות ממוקדות עברו; החלון עדיין לא נפתח והפריסה ממתינה ל-CI.
 
 **2026-10-31 01:27 UTC — תיקון דיווח השגיאה הופעל בבקר החדש:** פרק 11 מתעד CI מלא, הכנה מאומתת של קובצי העורך הנוכחי, 37 בדיקות בשרת Linux והפעלת בקר `43ae8de3` תוך שמירת הישן והדיסק. כל מכונות העבודה החדשות כבויות. רכיב הדפדפן יותקן בהקמה הבאה; קבלת טעינה חיה, זמנים וניסוי החברים עדיין פתוחה.
