@@ -12,6 +12,22 @@ SLOT = 'ce000000-0000-4000-8000-000000000002'
 
 
 class WarmContractTests(unittest.TestCase):
+    def test_restarted_vm_accepts_arm_resource_casing_without_accepting_other_resources(self):
+        vm=deepcopy(self.vm)
+        storage=vm['properties']['storageProfile']
+        references=[vm,storage['imageReference'],storage['osDisk']['managedDisk'],
+                    vm['properties']['networkProfile']['networkInterfaces'][0]]
+        for reference in references:reference['id']=reference['id'].upper()
+        proof=observe_standby(self.config,self.intent,vm,now_us=101)
+        self.assertEqual(proof['azureVmId'],SLOT)
+        for reference in references:
+            original=reference['id']
+            for invalid in (original+'-OTHER',original+'/',original.replace('RG-EDITORLM-TEST-ILC','RG-FOREIGN'),None):
+                with self.subTest(resource=original,invalid=invalid),self.assertRaises(ValueError):
+                    reference['id']=invalid
+                    observe_standby(self.config,self.intent,vm,now_us=101)
+            reference['id']=original
+
     def test_reviewed_retry_has_a_separate_bounded_deadline_and_cannot_extend_new_selection(self):
         binding=dict(userId=USER,workspaceId=USER,instanceId=SLOT,cycleId=USER)
         claim=binding|dict(claimedAtUs=102)

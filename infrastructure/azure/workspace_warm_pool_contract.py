@@ -22,6 +22,12 @@ def require(condition):
         raise ValueError('workspace_warm_pool_contract_invalid')
 
 
+def same_resource(actual, expected):
+    # ARM may change resource-ID casing after a VM restart. Compare the whole
+    # identifier, preserving every subscription, scope and resource-name segment.
+    return isinstance(actual,str) and actual.casefold()==expected.casefold()
+
+
 def policy(configuration):
     value = configuration.get('warmPool')
     if value is None:
@@ -171,7 +177,7 @@ def observe_standby(configuration, intent, vm, *, now_us, claim=None, retry_at_u
     handoff_time(intent,now_us,claim,retry_at_us)
     selected = target(configuration)
     root = selected.scope + '/providers/'
-    require(isinstance(vm, dict) and vm.get('id') == root + 'Microsoft.Compute/virtualMachines/' + intent['vmName']
+    require(isinstance(vm, dict) and same_resource(vm.get('id'),root + 'Microsoft.Compute/virtualMachines/' + intent['vmName'])
             and vm.get('location') == selected.location and not vm.get('identity')
             and vm.get('tags') == slot_tags(intent))
     p = vm.get('properties')
@@ -179,13 +185,13 @@ def observe_standby(configuration, intent, vm, *, now_us, claim=None, retry_at_u
             and p.get('hardwareProfile', {}).get('vmSize') == intent['vmSize'])
     actual = identifier(p.get('vmId'))
     storage = p.get('storageProfile', {})
-    require(storage.get('dataDisks') == [] and storage.get('imageReference', {}).get('id') == intent['imageVersionId'])
+    require(storage.get('dataDisks') == [] and same_resource(storage.get('imageReference', {}).get('id'),intent['imageVersionId']))
     os_disk = storage.get('osDisk', {})
-    require(os_disk.get('managedDisk', {}).get('id') == root + 'Microsoft.Compute/disks/' + intent['vmName'] + '-os'
+    require(same_resource(os_disk.get('managedDisk', {}).get('id'),root + 'Microsoft.Compute/disks/' + intent['vmName'] + '-os')
             and os_disk.get('deleteOption') == 'Delete')
     nics = p.get('networkProfile', {}).get('networkInterfaces')
     require(isinstance(nics, list) and len(nics) == 1 and isinstance(nics[0], dict)
-            and nics[0].get('id') == root + 'Microsoft.Network/networkInterfaces/' + intent['vmName'] + '-nic')
+            and same_resource(nics[0].get('id'),root + 'Microsoft.Network/networkInterfaces/' + intent['vmName'] + '-nic'))
     states = p.get('instanceView', {}).get('statuses', [])
     require(isinstance(states, list) and all(isinstance(s, dict) for s in states))
     require([s.get('code') for s in states if str(s.get('code', '')).startswith('PowerState/')] == ['PowerState/running'])
