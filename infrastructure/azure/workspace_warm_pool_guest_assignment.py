@@ -55,7 +55,7 @@ def protected(path,directory=False):
     return p
 
 def fenced():
-    protected('/run/editorlm-admission',True)
+    protected('/run',True)
     for path in ('/run/editorlm-admission/permit','/etc/editorlm/agent.env','/etc/editorlm/account-bridge.json'):
         assert not os.path.lexists(path)
     for service in ('editorlm-editor','editorlm-agent'):
@@ -64,6 +64,12 @@ def fenced():
         output=subprocess.check_output(['systemctl','show',service,'--property=ActiveState,SubState,MainPID'],text=True,timeout=5)
         state=dict(line.split('=',1) for line in output.splitlines() if '=' in line)
         assert state==dict(ActiveState='inactive',SubState='dead',MainPID='0')
+    # /run is volatile. A restarted anonymous VM retains the closed systemd
+    # conditions, but loses this empty directory. Recreate no admission permit.
+    runtime=pathlib.Path('/run/editorlm-admission')
+    runtime.mkdir(mode=0o700,exist_ok=True)
+    protected(runtime,True)
+    assert stat.S_IMODE(runtime.stat().st_mode)==0o700
 
 fenced()
 root=pathlib.Path('/var/lib/editorlm-warm-assignment')
