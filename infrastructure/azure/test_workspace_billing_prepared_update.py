@@ -68,6 +68,11 @@ class PreparedUpdateTests(unittest.TestCase):
         self.fail_editor_health=False;self.fail_editor_stop=False;self.stops=[];self.lose_abort=False;self.tamper_aborted_journal=False
         activation_command=self.c.azure.command.side_effect
         def command(name,script):
+            installation,separator,inspection=script.partition('\nEDITORLM_SIGNED_INSTALL\n')
+            if separator and inspection.strip():
+                # The cached install and independent inspector share an ARM
+                # dispatch, while retaining ordered execution and failures.
+                return command(name,installation+separator)+'\n'+command(name,inspection)
             if "<<'EDITORLM_ACTIVATION'" in script:
                 encoded=re.findall(r"base64.b64decode\('([^']+)'\)",script)[0]
                 expected=json.loads(base64.b64decode(encoded))['expected']

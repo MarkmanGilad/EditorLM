@@ -47,6 +47,11 @@ class InstallationTests(unittest.TestCase):
         self.original_command = s.store.azure.command.side_effect
         self.before = {str(p): p.read_bytes() for p in f.home.rglob('*') if p.is_file() and not p.is_symlink()}
         def command(name, script):
+            installation, separator, inspection = script.partition('\nEDITORLM_SIGNED_INSTALL\n')
+            if separator and inspection.strip():
+                # Execute both shell stages in order; installation failure must
+                # prevent the independent inspector, just as set -e does live.
+                return command(name, installation + separator) + '\n' + command(name, inspection)
             if 'EDITORLM_SIGNED_INSTALL' not in script:
                 return self.original_command(name, script)
             self.guest_calls += 1
