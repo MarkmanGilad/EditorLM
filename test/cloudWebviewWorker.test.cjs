@@ -2,9 +2,50 @@
 const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm');
 const { ensureWebviewWorker, installWorkerClaim, patchWorker } = require('../infrastructure/azure/cloud-idle-activity.cjs');
 const native = require('./fixtures/cloudWebviewBootstrap.json');
-const { awaitWebviewFrame, forwardWebviewBootstrap } = require('../infrastructure/azure/cloud-idle-activity.cjs');
+const { awaitWebviewFrame, forwardWebviewBootstrap, observeWebviewStartup } = require('../infrastructure/azure/cloud-idle-activity.cjs');
 const flush = async () => { for (let i = 0; i < 25; i++) await Promise.resolve(); };
 const never = () => new Promise(() => {});
+
+function outerStartup() {
+  const timers = new Map(), failures = [], element = { isConnected: true };
+  const view = { element, _messagePort: undefined, _disposed: false };
+  const set = (fn, ms) => { const key = {}; timers.set(key, { fn, ms }); return key; };
+  const scope = { setTimeout: set, setInterval: set,
+    clearTimeout: key => timers.delete(key), clearInterval: key => timers.delete(key) };
+  const cancel = observeWebviewStartup(scope, view, message => failures.push(message));
+  const fire = ms => { for (const t of [...timers.values()]) if (t.ms === ms) t.fn(); };
+  return { view, element, failures, timers, fire, cancel };
+}
+
+test('outer document that never signals native readiness reports an error within fifteen seconds', () => {
+  const f = outerStartup();
+  f.fire(100); assert.deepEqual(f.failures, []);
+  f.fire(15000); assert.match(f.failures[0], /did not finish loading.*Reload/);
+  assert.equal(f.view._messagePort, undefined, 'A timeout never invents native readiness');
+  assert.equal(f.timers.size, 0); f.fire(15000); assert.equal(f.failures.length, 1);
+});
+
+test('native ready port before the deadline cancels startup observation', () => {
+  for (const timer of [100, 15000]) {
+    const f = outerStartup(); f.view._messagePort = {};
+    f.fire(timer); assert.equal(f.timers.size, 0); assert.deepEqual(f.failures, []);
+  }
+});
+
+test('disposed, detached and replaced outer documents cannot report stale startup failures', () => {
+  for (const change of [f => { f.view._disposed = true; }, f => { f.element.isConnected = false; },
+    f => { f.view.element = { isConnected: true }; }]) {
+    const f = outerStartup(); change(f); f.fire(15000);
+    assert.deepEqual(f.failures, []); assert.equal(f.timers.size, 0);
+  }
+});
+
+test('disposing startup observation cancels both timers without inspecting extension content', () => {
+  const f = outerStartup();
+  Object.defineProperty(f.element, 'contentDocument', { get() { throw Error('must not inspect extension content'); } });
+  f.fire(100); f.cancel(); f.fire(15000);
+  assert.deepEqual(f.failures, []); assert.equal(f.timers.size, 0);
+});
 
 function fixture() {
   const location = new URL('https://new.example/pre/index.html?id=test');

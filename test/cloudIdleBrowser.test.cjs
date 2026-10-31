@@ -3,7 +3,7 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const crypto = require('node:crypto'), vm = require('node:vm');
 const { installBrowser, installPreload, patchWorkbench, patchPreload, strip,
   commandAnchor, webviewAnchor, declarationAnchor, frameAnchor, preloadAnchor,
-  cacheAnchor, assetPaths, prepareAssets } = require('../infrastructure/azure/cloud-idle-activity.cjs');
+  cacheAnchor, startupAnchor, assetPaths, prepareAssets } = require('../infrastructure/azure/cloud-idle-activity.cjs');
 const nativeWebview = require('./fixtures/cloudWebviewBootstrap.json');
 const workerPrefix = 'const disableServiceWorker=true;\n' + nativeWebview.bootstrap
   + "\n\t\t/**\n\t\t *  @type {import('../webviewMessages').WebviewHostMessaging}\n\t\t */\n"
@@ -103,8 +103,36 @@ test('monotonic clock regressions stay unknown', async () => {
   f.at(101); assert.equal((await f.sample()).known, false);
 });
 
+test('workbench startup deadline uses native fatal handlers and leaves failed activity unknown', async () => {
+  const f = fixture(), timers = new Map(), errors = [];
+  const schedule = (fn, ms) => { const id = {}; timers.set(id, { fn, ms }); return id; };
+  Object.assign(f.scope, { setTimeout: schedule, setInterval: schedule,
+    clearTimeout: id => timers.delete(id), clearInterval: id => timers.delete(id) });
+  const handlers = new Map([['fatal-error', [message => errors.push(message)]]]);
+  const view = { element: { isConnected: true }, _messageHandlers: handlers,
+    on: () => ({ dispose() {} }), _send: async () => false };
+  const handle = f.browser.register(view);
+  f.browser.starting(view);
+  const firstDeadline = [...timers.values()].find(t => t.ms === 15000).fn;
+  f.browser.starting(view);
+  firstDeadline();
+  assert.equal(errors.length, 0, 'A superseded observer cannot report a stale failure');
+  assert.equal(timers.size, 2);
+  [...timers.values()].find(t => t.ms === 15000).fn();
+  assert.match(errors[0].message, /did not finish loading/);
+  assert.equal(errors.length, 1);
+  assert.equal((await f.sample()).known, false, 'Failure never authorizes idle shutdown');
+  assert.equal(view._messagePort, undefined);
+  f.browser.starting(view);
+  const disposedDeadline = [...timers.values()].find(t => t.ms === 15000).fn;
+  handle.dispose(); disposedDeadline();
+  assert.equal(timers.size, 0);
+  assert.equal(errors.length, 1);
+});
+
 test('paired patches are idempotent, preserve inline CSP, and reject drift', () => {
-  const browser = commandAnchor + '()=>{});class Webview{constructor(){' + webviewAnchor + 'g=>{}));}}';
+  const browser = commandAnchor + '()=>{});class Webview{constructor(){' + webviewAnchor
+    + 'g=>{}));}init(){' + startupAnchor + '"test");}}';
   const patched = patchWorkbench(browser);
   assert.equal(strip(patched), browser); assert.equal(patchWorkbench(patched), patched);
   new vm.Script(patched);
@@ -118,6 +146,7 @@ test('paired patches are idempotent, preserve inline CSP, and reject drift', () 
   assert.ok(changed.includes("'sha256-" + hash(source) + "'")); new vm.Script(source);
   assert.throws(() => patchPreload(html.replace(hash(script), 'wrong')), /CSP/);
   assert.throws(() => patchWorkbench(browser + commandAnchor), /anchor/);
+  assert.throws(() => patchWorkbench(browser.replace(startupAnchor, 'unknown(')), /STARTUP anchor/);
   assert.throws(() => patchPreload(html.replace(frameAnchor, '')), /CSP/);
 });
 
@@ -145,7 +174,7 @@ function assetFixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'editorlm-idle-assets-'));
   const sha = data => crypto.createHash('sha256').update(data).digest('hex');
   const workbench = commandAnchor + '()=>{});class Webview{constructor(){' + webviewAnchor
-    + 'g=>{}));}init(){const r={};' + cacheAnchor + ';return a;}}';
+    + 'g=>{}));}init(){const r={};' + cacheAnchor + ',this.element.setAttribute("src",a);return a;}}';
   const script = workerPrefix + '\n' + declarationAnchor + '};function hook(){' + frameAnchor
     + '}Promise.resolve().then(()=>{' + preloadAnchor + '});\n';
   const shell = '<script src="workbench.js?editorlmRtl=' + sha(workbench) + '"></script>';

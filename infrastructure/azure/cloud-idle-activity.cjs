@@ -7,6 +7,7 @@ const preloadAnchor = 'hostMessaging.signalReady();';
 const declarationAnchor = 'const hostMessaging = new class HostMessaging {';
 const frameAnchor = "contentWindow.addEventListener('click', handleInnerClick);";
 const cacheAnchor = 'let a=new URLSearchParams(r).toString();this.perfMark("init/set-src")';
+const startupAnchor = 'this.perfMark("init/set-src"),this.element.setAttribute("src",';
 const assetPaths = Object.freeze({
   workbench: 'out/vs/code/browser/workbench/workbench.js',
   shell: 'out/vs/code/browser/workbench/workbench.html',
@@ -78,7 +79,7 @@ function installInputFence(scope, activity, showNotice = false) {
 
 // Serialized into the native workbench. No content, key names, paths, command
 // arguments or chat state enters this metadata channel.
-function installBrowser(scope, commands, createFence = installInputFence) {
+function installBrowser(scope, commands, createFence = installInputFence, watchStartup = observeWebviewStartup) {
   const identity = scope.crypto.randomUUID(), views = new Map();
   let last = scope.performance.now(), clock = last, sequence = 0, valid = true;
   const now = () => {
@@ -109,7 +110,7 @@ function installBrowser(scope, commands, createFence = installInputFence) {
   }
   function register(view) {
     if (views.has(view)) throw Error('cloud_idle_duplicate_webview');
-    const state = { pending: new Map(), identity: undefined, sequence: -1 };
+    const state = { pending: new Map(), identity: undefined, sequence: -1, cancelStartup: undefined };
     views.set(view, state); activity();
     const subscription = view.on('editorlm-idle', message => {
       if (!message || typeof message !== 'object' || Array.isArray(message)
@@ -128,6 +129,7 @@ function installBrowser(scope, commands, createFence = installInputFence) {
       resolve({ ...message, known: message.known && ordered });
     });
     return { dispose() {
+      state.cancelStartup?.();
       subscription.dispose(); views.delete(view); activity();
       for (const resolve of state.pending.values()) resolve(undefined);
       state.pending.clear();
@@ -211,7 +213,41 @@ function installBrowser(scope, commands, createFence = installInputFence) {
     scope.location.replace(request.accountOrigin + '/account');
     return reply(true);
   });
-  return { register };
+  function starting(view) {
+    const state = views.get(view);
+    if (!state) throw Error('cloud_idle_unregistered_webview');
+    state.cancelStartup?.();
+    state.cancelStartup = watchStartup(scope, view, message => {
+      // Use the pinned workbench's existing error route and notification.
+      // Never synthesize a ready port or claim that the failed view is idle.
+      for (const handler of view._messageHandlers.get('fatal-error') ?? []) handler({ message });
+    });
+  }
+  return { register, starting };
+}
+
+// Inner worker/document deadlines cannot run until this outer document starts.
+// A missing native ready handshake therefore needs a workbench-side deadline.
+function observeWebviewStartup(scope, view, failed) {
+  const element = view.element;
+  let deadline, poll, settled = false;
+  const cancel = () => {
+    settled = true;
+    scope.clearTimeout(deadline); scope.clearInterval(poll);
+  };
+  const finished = () => {
+    if (view._disposed || view.element !== element || !element?.isConnected || view._messagePort) {
+      cancel(); return true;
+    }
+    return false;
+  };
+  deadline = scope.setTimeout(() => {
+    if (settled || finished()) return;
+    cancel();
+    failed('The editor interface did not finish loading. Reload the editor to try again.');
+  }, 15000);
+  poll = scope.setInterval(() => { if (!settled) finished(); }, 100);
+  return cancel;
 }
 
 // Runs in the existing webview preload, outside extension-provided HTML.
@@ -266,7 +302,8 @@ function patchWorkbench(text, preloadHash) {
     if (typeof preloadHash !== 'string' || !/^[a-f0-9]{64}$/.test(preloadHash)) throw Error('Invalid preload digest');
     text = insert(text, cacheAnchor, 'CACHE', 'r.editorlmIdle=' + JSON.stringify(preloadHash) + ';');
   }
-  text = insert(text, commandAnchor, 'BROWSER', 'const editorlmIdleBrowser=(' + installBrowser.toString() + ')(globalThis,qe,' + installInputFence.toString() + ');');
+  text = insert(text, commandAnchor, 'BROWSER', 'const editorlmIdleBrowser=(' + installBrowser.toString() + ')(globalThis,qe,' + installInputFence.toString() + ',' + observeWebviewStartup.toString() + ');');
+  text = insert(text, startupAnchor, 'STARTUP', 'editorlmIdleBrowser.starting(this),');
   return insert(text, webviewAnchor, 'VIEW', 'this._register(editorlmIdleBrowser.register(this)),');
 }
 // Same-origin outer webviews only. Inner extension documents cannot request
@@ -511,9 +548,9 @@ function prepareAssets(appRoot, { workbenchPatch, receiptPatch } = {}) {
     files: Object.fromEntries(Object.entries(files).map(([name, value]) => [name, sha(value)])) }, null, 2);
   return files;
 }
-module.exports = { installInputFence, installBrowser, installPreload, strip, patchWorkbench, patchPreload,
+module.exports = { installInputFence, installBrowser, installPreload, observeWebviewStartup, strip, patchWorkbench, patchPreload,
   ensureWebviewWorker, installWorkerClaim, patchWorker, patchWorkerBootstrap, awaitWebviewFrame, patchFrameBootstrap, forwardWebviewBootstrap,
-  commandAnchor, webviewAnchor, preloadAnchor, declarationAnchor, frameAnchor, cacheAnchor, assetPaths, prepareAssets };
+  commandAnchor, webviewAnchor, preloadAnchor, declarationAnchor, frameAnchor, cacheAnchor, startupAnchor, assetPaths, prepareAssets };
 if (require.main === module) {
   if (process.argv.length !== 4 || process.argv[2] !== '--prepare-assets') throw Error('Expected --prepare-assets <tested-app-root>');
   // Compose the existing native UI preparer first. The installed folder patch

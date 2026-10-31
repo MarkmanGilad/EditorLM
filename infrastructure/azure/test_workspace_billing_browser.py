@@ -36,7 +36,7 @@ class BrowserImageTests(unittest.TestCase):
         self.write(self.app / 'product.json', json.dumps({'commit': 'ccc19adc2e8992e18b14dd25eb1e646f5b9ef7cf'}))
         self.js = ('qe.registerCommand("_workbench.revertAllDirty",()=>{});'
                    'class Webview{constructor(){this._register(this.on("did-keydown",g=>{}));}'
-                   'init(){const r={};let a=new URLSearchParams(r).toString();this.perfMark("init/set-src");return a;}}'
+                   'init(){const r={};let a=new URLSearchParams(r).toString();this.perfMark("init/set-src"),this.element.setAttribute("src",a);return a;}}'
                    'class Dialog{async showOpenDialog(e={}){this.trueHome=await this.getUserHome(!0);let t=this.getOptions(e);return t}'
                    'async showModalOnStart(){}};Ee.appendMenuItem(O.TitleBar,{submenu:O.ChatTitleBarMenu,title:0});'
                    'function visibility(e){this.headerContainer.classList.toggle("actions-always-visible",e);}'
