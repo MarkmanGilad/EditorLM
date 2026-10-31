@@ -41,6 +41,20 @@ class BillingEntry:
         require((record.get('operation') or {}).get('kind')!='billing-closure')
         return record
 
+    def _completed_warm_assignment(self, record):
+        """A scheduler-completed handoff supersedes its old worker failure."""
+        if record.get('operation') is not None:return False
+        from workspace_warm_pool_binding import checked_binding
+        try:
+            binding=checked_binding(record,self.c.configuration)
+            disk=identifier(record['billingCompute'].get('azureDiskUniqueId'))
+        except (BillingStateError,KeyError,TypeError):return False
+        if binding is None:return False
+        compute=record['billingCompute'];billing=record.get('billing') or {}
+        return (billing.get('phase')=='running' and billing.get('cycle_id')==binding['cycleId']
+                and compute.get('azureVmId')==binding['azureVmId']
+                and record.get('diskUniqueId',disk)==disk)
+
     def request(self, user, email):
         with self.c.lock:
             record = self.c.read(identifier(user))
@@ -244,8 +258,12 @@ class BillingEntry:
                             and outcome.get('reason')=='warm-assignment-unconfirmed'):
                         # Keep the journal/hold for reconciliation, but never
                         # turn an unconfirmed assignment into endless polling.
-                        from workspace_control import Fault
-                        raise Fault('workspace_start_failed',503)
+                        if not self._completed_warm_assignment(current):
+                            from workspace_control import Fault
+                            raise Fault('workspace_start_failed',503)
+                        # Drop only the obsolete in-memory result. The normal
+                        # entry worker still performs admission and bootstrap.
+                        self.c.jobs.pop(user);job=None;outcome=None
                     if (isinstance(outcome, dict) and outcome.get('action') == 'failed'
                             and outcome.get('reason') in {'coder-setup-failed', 'bootstrap-setup-failed', 'software-setup-failed'}):
                         # A completed identity/build failure is not progress.

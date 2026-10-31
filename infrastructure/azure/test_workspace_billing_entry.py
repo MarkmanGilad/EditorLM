@@ -206,6 +206,15 @@ class EntryTests(unittest.TestCase):
         with self.assertRaises(Fault):self.prepare()
         self.assertEqual(self.store.executor.submit.call_count,count)
 
+    def test_completed_warm_handoff_can_schedule_normal_entry_after_old_failure(self):
+        self.prepare();self.future.set_result({'action':'failed','reason':'warm-assignment-unconfirmed'})
+        before=deepcopy(self.store.read(USER));self.store.executor.submit.return_value=Future()
+        with patch.object(self.entry,'_completed_warm_assignment',return_value=True) as completed:
+            self.assertEqual(self.prepare()['status'],'pending');completed.assert_called_once()
+        self.assertEqual(self.store.executor.submit.call_count,2)
+        self.assertEqual(self.store.read(USER)['billing'],before['billing'])
+        self.assertIsNone(self.store.read(USER).get('operation'))
+
     def test_coder_setup_failure_stops_polling_before_retry_without_discarding_intent(self):
         self.prepare()
         before=deepcopy(self.store.read(USER))
