@@ -87,6 +87,16 @@ class WarmContractTests(unittest.TestCase):
             config=deepcopy(self.config);config['warmPool'][key]=value
             with self.assertRaises((ValueError,TypeError)):policy(config)
 
+    def test_optional_total_slot_budget_is_bounded_and_preserves_the_existing_policy(self):
+        self.assertEqual(policy(self.config),self.config['warmPool'])
+        for limit in (1,17,256):
+            config=deepcopy(self.config);config['warmPool']['maximumSlots']=limit
+            self.assertEqual(policy(config)['maximumSlots'],limit)
+            self.assertEqual(slot_intent(config,SLOT,100),self.intent)
+        for invalid in (0,-1,257,True,1.5,'1',None):
+            config=deepcopy(self.config);config['warmPool']['maximumSlots']=invalid
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):policy(config)
+
     def test_template_has_no_personal_disk_owner_or_credentials_and_preserves_funding_fence(self):
         rendered=standby_template(self.config,self.intent)
         self.assertEqual(len(rendered['resources']),2)

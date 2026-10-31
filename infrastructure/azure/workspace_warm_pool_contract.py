@@ -34,7 +34,11 @@ def policy(configuration):
         return None
     require(configuration.get('deploymentTarget') == 'dedicated-test')
     fields = {'enabled', 'poolId', 'targetReady', 'maximumUnclaimed', 'slotTtlSeconds', 'expiresAtUs', 'resource', 'allowedUsers'}
-    require(isinstance(value, dict) and set(value) == fields)
+    require(isinstance(value, dict) and fields <= set(value) and set(value) <= fields | {'maximumSlots'})
+    # Optional operator allocation budget over the durable catalog, including
+    # claimed and retired slots. A bounded trial must not refill after a claim.
+    maximum_slots = value.get('maximumSlots', 256)
+    require(type(maximum_slots) is int and 1 <= maximum_slots <= 256)
     identifier(value['poolId'])
     require(type(value['enabled']) is bool
             and type(value['targetReady']) is int and value['targetReady'] == 1

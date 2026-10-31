@@ -65,6 +65,36 @@ class WarmPoolTests(unittest.TestCase):
         self.assertIsNotNone(self.catalog.claim(fixtures.USER, fixtures.USER, fixtures.SLOT, fixtures.USER, 102))
         self.assertEqual(len(self.azure.writes), 1)  # No attach or user changes.
 
+    def limited_pool(self):
+        self.config['warmPool']['maximumSlots']=1
+        self.catalog=WarmCatalog(self.folder,self.config,threading.RLock())
+        self.pool=WarmPool(self.catalog,self.azure,self.guest,clock=lambda:self.now,new_id=lambda:fixtures.SLOT)
+
+    def test_total_slot_budget_prevents_refill_after_claim_and_controller_restart(self):
+        self.limited_pool();self.create();self.pool.advance()
+        self.assertIsNotNone(self.catalog.claim(fixtures.USER,fixtures.USER,fixtures.SLOT,fixtures.USER,102))
+        before=self.catalog.read()
+        reopened=WarmPool(WarmCatalog(self.folder,self.config,self.catalog.lock),self.azure,self.guest,
+                          clock=lambda:103,new_id=lambda:fixtures.USER)
+        self.assertEqual(reopened.advance()['action'],'disabled')
+        self.assertEqual(reopened.advance()['action'],'disabled')
+        self.assertEqual(self.catalog.read(),before)
+        self.assertEqual([w[0] for w in self.azure.writes],['PUT'])
+
+    def test_total_slot_budget_preserves_expiry_cleanup_and_does_not_replace_retired_slot(self):
+        self.limited_pool();self.create();self.pool.advance()
+        self.now=self.intent['expiresAtUs']
+        self.pool.advance()
+        self.assertEqual([w[0] for w in self.azure.writes],['PUT','DELETE'])
+        self.azure.values.clear()
+        self.assertEqual(self.pool.advance()['action'],'retired')
+        before=self.catalog.read()
+        reopened=WarmPool(WarmCatalog(self.folder,self.config,self.catalog.lock),self.azure,self.guest,
+                          clock=lambda:self.now,new_id=lambda:fixtures.USER)
+        self.assertEqual(reopened.advance()['action'],'disabled')
+        self.assertEqual(self.catalog.read(),before)
+        self.assertEqual([w[0] for w in self.azure.writes],['PUT','DELETE'])
+
     def test_lost_create_reply_never_resubmits_or_allocates_another_slot(self):
         self.pool.advance()
         self.azure.fail_write = True

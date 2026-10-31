@@ -53,7 +53,8 @@ class WarmPool:
 
     def _plan(self, previous, now):
         selected = self.catalog.selected
-        if not selected['enabled'] or now >= selected['expiresAtUs'] or len(previous['slots']) >= 256:
+        if (not selected['enabled'] or now >= selected['expiresAtUs']
+                or len(previous['slots']) >= selected.get('maximumSlots', 256)):
             return {'action': 'disabled'}
         # Quarantine occupies capacity. Never create another resource to hide
         # uncertainty about a prior deployment or deletion.
