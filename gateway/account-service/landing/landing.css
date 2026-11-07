@@ -29,6 +29,8 @@ p { margin: 0; }
 .btn:hover { transform: translateY(-1px); }
 .btn-gold { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #fff; box-shadow: 0 10px 24px rgba(201, 141, 36, .32); }
 .btn-gold:hover { box-shadow: 0 14px 30px rgba(201, 141, 36, .40); }
+.btn-blue { background: var(--blue); color: #fff; }
+.btn-blue:hover { background: #214ab4; }
 .btn-ghost { background: #fff; color: var(--navy); border-color: #c9d3e6; }
 .btn-ghost:hover { border-color: var(--navy); }
 .btn-light { background: transparent; color: #fff; border-color: rgba(255, 255, 255, .55); }
