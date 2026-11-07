@@ -117,6 +117,30 @@ test("tampered or foreign packages are refused and leave no partial project", as
   } finally { await f.remove(); }
 });
 
+test("a saved OCR review queue travels with its corrections and remains pending on import", async () => {
+  const f = await fixture();
+  try {
+    const source = "sources/report.pdf";
+    const hash = createHash("sha256").update(await fs.readFile(path.join(f.project, source))).digest("hex");
+    const folder = ".editorlm/processed/report/ocr";
+    const pending = { reviewStatus: "required", reviewQueuePath: folder + "/review-queue.json", correctionsPath: folder + "/corrections.jsonl" };
+    const registry = await readSourceRegistry(f.project);
+    registry.sources[source] = { ...createSourceLifecycle(hash), sourceSha256: hash, ocrPending: pending, lastAttempt: { outcome: "review-required" } };
+    await fs.writeFile(path.join(f.project, registryRelative), JSON.stringify(registry));
+    assert.ok((await projectTransferBlockers(f.project)).includes("processing_in_progress"));
+    await fs.mkdir(path.join(f.project, folder), { recursive: true });
+    await fs.writeFile(path.join(f.project, pending.reviewQueuePath), '[{"page":2}]');
+    await fs.writeFile(path.join(f.project, pending.correctionsPath), "");
+    const archive = path.join(f.root, "review.zip");
+    const target = path.join(f.documents, "Imported");
+    await packProject(f.project, archive, { projectName: "Case", editorlmVersion: "1" });
+    await unpackProject(archive, target);
+    assert.deepEqual((await readSourceRegistry(target)).sources[source]!.ocrPending, pending);
+    assert.equal(await fs.readFile(path.join(target, pending.reviewQueuePath), "utf8"), '[{"page":2}]');
+    assert.equal(await fs.readFile(path.join(target, pending.correctionsPath), "utf8"), "");
+  } finally { await f.remove(); }
+});
+
 test("symbolic links, reserved names and running source processing block packing", async () => {
   const f = await fixture();
   try {

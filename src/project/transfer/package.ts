@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { backup, DatabaseSync } from "node:sqlite";
 import { readProjectLayoutVersion } from "../../core/projectLayout.js";
-import { registryRelative } from "../../sources/sourceRegistry.js";
+import { registryRelative, safeProjectFile, type RegistryRecord } from "../../sources/sourceRegistry.js";
 import { inspectProjectMigration } from "../projectMigrationInspection.js";
 import { ZipFormatError, ZipReader, ZipWriter, checkEntryName } from "./zip.js";
 
@@ -104,6 +104,16 @@ class ContentDigest {
   hex(): string { return this.digest.digest("hex"); }
 }
 
+async function awaitingSavedOcrReview(root: string, record: RegistryRecord): Promise<boolean> {
+  const pending = record.ocrPending;
+  if (pending?.reviewStatus !== "required" || record.lastAttempt?.outcome !== "review-required") return false;
+  for (const relative of [pending.reviewQueuePath, pending.correctionsPath]) {
+    if (typeof relative !== "string" || !relative.startsWith(".editorlm/processed/")) return false;
+    if (!await safeProjectFile(root, relative).then(() => true, () => false)) return false;
+  }
+  return true;
+}
+
 /** Conditions that make a package misleading right now. */
 export async function projectTransferBlockers(root: string): Promise<string[]> {
   const blockers: string[] = [];
@@ -113,8 +123,14 @@ export async function projectTransferBlockers(root: string): Promise<string[]> {
     const registry = JSON.parse(await fs.readFile(path.join(root, registryRelative), "utf8")) as {
       sources?: Record<string, Record<string, unknown>>; deletedSources?: Record<string, { record: Record<string, unknown> }> };
     const records = [...Object.values(registry.sources ?? {}), ...Object.values(registry.deletedSources ?? {}).map(item => item.record)];
-    if (records.some(record => record && typeof record === "object" && (record.extractionRequest !== undefined || record.ocrPending !== undefined
-      || record.activeOperations && Object.keys(record.activeOperations).length > 0))) blockers.push("processing_in_progress");
+    for (const record of records) {
+      if (!record || typeof record !== "object") continue;
+      if (record.extractionRequest !== undefined || record.activeOperations && Object.keys(record.activeOperations).length > 0
+        || record.ocrPending !== undefined && !await awaitingSavedOcrReview(root, record)) {
+        blockers.push("processing_in_progress");
+        break;
+      }
+    }
   } catch { /* Missing or unreadable registry is reported by the inspection below. */ }
   const inspection = await inspectProjectMigration(root);
   if (inspection.state === "recovery_required" || inspection.state === "unsupported") blockers.push("project_recovery_required");
