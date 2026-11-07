@@ -98,6 +98,47 @@ class Guest:
 
 
 class DiskBindingTests(unittest.TestCase):
+    def test_seed_opens_an_initialized_english_project_and_preserves_the_next_selection(self):
+        from workspace_billing_activation_guest import FIRST_PROJECT
+        core = Path(__file__).resolve().parents[2]
+        if not (core/'out/src/project/projectInitializer.js').is_file():
+            self.skipTest('requires the compiled workspace extension')
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            documents = home/'Documents'
+            documents.mkdir()
+            profile = home/'.local/share/code-server'
+            profile.mkdir(parents=True)
+            settings = profile/'coder.json'
+            settings.write_text('{"theme":"saved"}')
+            def seed():
+                subprocess.run(['node', '-e', FIRST_PROJECT, str(home), str(core)], check=True, timeout=60)
+            seed()
+            first = documents/'project1'
+            self.assertEqual(json.loads(settings.read_text()), {'theme':'saved', 'query':{'folder':str(first)}})
+            self.assertTrue((first/'sources').is_dir() and (first/'work').is_dir())
+            self.assertTrue((first/'.editorlm/PROJECT_MAP.md').is_file())
+            languages = (first/'.editorlm/PROJECT_SETTINGS.md').read_text(encoding='utf-8')
+            self.assertIn('conversation_language: en', languages)
+            self.assertIn('artifact_language: en', languages)
+            renamed = documents/'Renamed'
+            first.rename(renamed)
+            settings.write_text(json.dumps({'query':{'folder':str(renamed)}}))
+            seed()
+            self.assertFalse(first.exists())
+            self.assertEqual(json.loads(settings.read_text())['query']['folder'], str(renamed))
+
+    def test_first_project_is_requested_only_when_a_new_personal_disk_is_bound(self):
+        marker = ROOT + '/first-project-pending.json'
+        guest = Guest()
+        guest.execute(disk_binding_script(RECORD, first_project=True))
+        self.assertEqual(json.loads(guest.files.pop(marker)), RECORD)
+        guest.execute(disk_binding_script(RECORD, first_project=True))
+        guest.execute(disk_binding_script(RECORD, restore=True))
+        self.assertNotIn(marker, guest.files)
+        with self.assertRaises(ValueError):
+            disk_binding_script(RECORD, restore=True, first_project=True)
+
     def test_trial_origin_precedes_first_binding_and_is_not_recreated_for_existing_data(self):
         guest=Guest();script=disk_binding_script(RECORD,trial_origin=True)
         guest.execute(script)

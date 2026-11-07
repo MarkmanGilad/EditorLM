@@ -199,6 +199,47 @@ class CloudAccessTests(unittest.TestCase):
         for path in ['/cloud/workspaces', '/cloud/new', '/cloud/open', '/cloud/preferences']:
             self.assertEqual(self.client.get(path).status_code, 401)
 
+    def test_credit_entry_uses_verified_session_and_english_until_changed(self):
+        from dataclasses import replace
+        from account_deployment import AccountDeployment, NEW_CLOUD_ORIGIN
+        target = AccountDeployment("credits-new-azure", "a" * 20, "https://test-account.editorlm.com", "microcredits")
+        self.setUp(replace(CONFIG, origin=NEW_CLOUD_ORIGIN, deployment=target))
+        self.assertIn("cloud-navigation.js", self.client.get("/cloud").text)
+        self.assertEqual(self.client.get("/cloud?owner=" + OTHER).status_code, 403)
+        self.assertIn("<option selected>English</option>", self.client.get("/cloud/preferences").text)
+        self.metadata[KEY] = dict(version=1, language="Hebrew", agents=[], medical=False)
+        self.assertIn("<option selected>Hebrew</option>", self.client.get("/cloud/preferences").text)
+        self.status = "inactive"
+        self.assertEqual(self.client.get("/cloud").status_code, 403)
+        self.signed_in = False
+        self.assertEqual(self.client.get("/cloud").headers["location"], "/sign-in")
+
+    def test_credit_entry_waits_for_approval_then_polls_preparation_and_capacity(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from account_deployment import AccountDeployment, NEW_CLOUD_ORIGIN
+        target = AccountDeployment("credits-new-azure", "a" * 20, "https://test-account.editorlm.com", "microcredits")
+        config = replace(copy.deepcopy(CONFIG), origin=NEW_CLOUD_ORIGIN, deployment=target, automatic_workspaces=True)
+        self.setUp(config)
+        with self.sessions.store.transaction() as tx:
+            tx.delete("website_trial", record_id("cloud-onboarding:" + USER))
+        with patch("cloud_access.prepare_workspace") as prepare:
+            self.assertIn('action="/cloud/activate"', self.client.get("/cloud").text)
+            prepare.assert_not_called()
+            approve(self.sessions, self.context, config, self.context.csrf, "yes", "yes")
+            prepare.return_value = {"status": "pending", "bridgeKeyHash": "f" * 64}
+            first = self.client.get("/cloud")
+            self.assertIn('/assets/cloud-project-wait.js', first.text)
+            self.assertNotIn('Refresh', first.headers)
+            next_url = html.unescape(re.search(r'data-next="([^"]+)"', first.text)[1])
+            self.assertEqual(parse_qs(urlsplit(next_url).query)["owner"], [USER])
+            poll = {"Accept": "application/json"}
+            self.assertEqual(self.client.get(next_url, headers=poll).json(), {"delay": 5})
+            prepare.return_value["reason"] = "capacity"
+            self.assertEqual(self.client.get(next_url, headers=poll).json(), {"delay": 15})
+            prepare.return_value.update(status="ready", url=CONFIG.editors[USER])
+            self.assertTrue(self.client.get(next_url, headers=poll).json()["open"].startswith(config.callback + "?"))
+
     def test_ready_account_opens_its_editor_without_workspace_choices(self):
         for path in ['/cloud/workspaces', '/cloud/open', '/cloud/new']:
             response = self.client.get(path)

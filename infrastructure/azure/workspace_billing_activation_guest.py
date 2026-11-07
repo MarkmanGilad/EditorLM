@@ -258,11 +258,67 @@ def abort_guest(payload):
         boot=boot_identity,state=service_state,stop=stop_unadmitted_editor,closed=closed_admission)
 
 
+FIRST_PROJECT = r"""
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const [home, core] = process.argv.slice(1);
+async function prepare() {
+  const documents = path.join(home, 'Documents');
+  const profile = path.join(home, '.local/share/code-server');
+  const target = path.join(documents, 'project1');
+  const settings = path.join(profile, 'coder.json');
+  if ((await fs.readdir(documents)).length) return;
+  let previous;
+  try { previous = JSON.parse(await fs.readFile(settings, 'utf8')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; previous = {}; }
+  if (previous.query?.workspace || (previous.query?.folder && previous.query.folder !== target)) return;
+  const stage = await fs.mkdtemp(path.join(profile, '.first-project-'));
+  try {
+    const project = path.join(stage, 'project1');
+    const { writeProjectCapabilities } = require(path.join(core, 'out/src/capabilities/projectState.js'));
+    const { initializeProject } = require(path.join(core, 'out/src/project/projectInitializer.js'));
+    // Optional packages and assistant connections use their normal authenticated setup.
+    await writeProjectCapabilities(project, { schemaVersion: 1, hosts: [], enabled: {}, pendingReload: false });
+    await initializeProject(project, { conversation: 'English', artifact: 'English' });
+    const nextSettings = path.join(stage, 'coder.json');
+    await fs.writeFile(nextSettings, JSON.stringify({ ...previous, query: { ...previous.query, folder: target } }), { mode: 0o600 });
+    // Both services are fenced. A retry after recording the destination can finish publication.
+    await fs.rename(nextSettings, settings);
+    await fs.rename(project, target);
+  } finally { await fs.rm(stage, { recursive: true, force: true }); }
+}
+prepare().catch(() => { process.exitCode = 1; });
+"""
+
+
+def start_with_first_project(name, expected):
+    marker = plain(Path('/srv/editorlm/.editorlm-system/first-project-pending.json'))
+    if name == 'editorlm-editor' and marker.exists():
+        import pwd
+        require(protected_json(marker) == expected['diskBinding'], 'activation_configuration_changed')
+        require(all(service_state(unit) == 'inactive' for unit in ('editorlm-editor', 'editorlm-agent')),
+                'activation_service_pending')
+        user = pwd.getpwnam('editorlm')
+        require(user.pw_uid != 0 and user.pw_dir == '/srv/editorlm/user', 'activation_owner_changed')
+        components = [item for item in expected['components'] if item.get('extensionId') == 'editorlm.editorlm']
+        require(len(components) == 1 and components[0]['area'] == 'extensions', 'credit_core_release_required')
+        core = plain(Path('/opt/editorlm/extensions') / components[0]['directory'])
+        subprocess.run(['/opt/editorlm/code-server/lib/node', '-e', FIRST_PROJECT, user.pw_dir, str(core)],
+                       user=user.pw_uid, group=user.pw_gid, extra_groups=[], cwd=user.pw_dir,
+                       env={'HOME':user.pw_dir, 'PATH':'/usr/bin:/bin'}, umask=0o077, check=True, timeout=60)
+        marker.unlink()
+        fd = os.open(marker.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try: os.fsync(fd)
+        finally: os.close(fd)
+    start_service(name)
+
+
 def activate_guest(payload):
     result = activate(payload['expected'], payload['grant'], runtime=ACTIVATION_ROOT,
         permit=PERMIT, root='/opt/editorlm', home='/srv/editorlm/user', state='/srv/editorlm/.editorlm-system/releases',
         configuration=check_configuration, identity=inspect_identity, closed=closed_admission,
-        inspect=inspect_guest, start=start_service, running=services_running, health=editor_health, boot=boot_identity,
+        inspect=inspect_guest, start=lambda name: start_with_first_project(name, payload['expected']),
+        running=services_running, health=editor_health, boot=boot_identity,
         funding=publish_activation_funding,
         history=lambda binding,boot:before_admission(binding,boot,continuity=payload['historyContinuity']))
     key = plain(Path('/root/editorlm-controller-transfer.pem'))

@@ -286,7 +286,7 @@ class BillingProvisioner:
         # The guest contract is locked, idempotent and metadata-only. A lost
         # reply retries the same binding while the shared fence prevents a
         # rebuild or disk replacement. Hour renewal continues independently.
-        output = self.c.azure.command(compute['vmName'], disk_binding_script(binding, restore=restoring))
+        output = self.c.azure.command(compute['vmName'], disk_binding_script(binding, restore=restoring, first_project=not restoring))
         receipt = disk_binding_result(output, binding, restore=restoring)
         with self.c.lock:
             current = self._record(user, email)

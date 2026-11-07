@@ -46,9 +46,9 @@ def disk_binding_result(output, record, *, restore=False):
     return result
 
 
-def disk_binding_script(record, *, restore=False, trial_origin=False):
+def disk_binding_script(record, *, restore=False, trial_origin=False, first_project=False):
     expected = disk_binding(record, restore=restore)
-    if type(trial_origin) is not bool or trial_origin and restore:
+    if type(trial_origin) is not bool or type(first_project) is not bool or (trial_origin or first_project) and restore:
         raise ValueError('workspace_disk_binding_invalid')
     # JSON inside a quoted heredoc; validated identity/resource values cannot
     # inject shell syntax or select a different file/device. Never format a disk.
@@ -103,6 +103,8 @@ try:
    private_file(path)
    assert json.loads(path.read_text())==expected
   else:
+   if __FIRST_PROJECT__:
+    write_private(root/'first-project-pending.json')
    if __TRIAL_ORIGIN__:
     # The billing bootstrap runs under the admission fence installed before
     # fresh-home initialization. Never infer origin for an existing binding.
@@ -130,7 +132,7 @@ try:
 finally:
  os.close(lock)
 EDITORLM_DISK
-'''.replace('__EXPECTED__', repr(json.dumps(expected))).replace('__RESTORE__', repr(restore)).replace('__TRIAL_ORIGIN__', repr(trial_origin))
+'''.replace('__EXPECTED__', repr(json.dumps(expected))).replace('__RESTORE__', repr(restore)).replace('__TRIAL_ORIGIN__', repr(trial_origin)).replace('__FIRST_PROJECT__', repr(first_project))
 
 
 import re

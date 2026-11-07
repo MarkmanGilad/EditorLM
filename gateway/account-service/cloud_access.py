@@ -150,6 +150,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
     register_cloud_signout(app, sessions, origin, page)
     if configuration is None:
         return
+    direct_entry = configuration.deployment is not None and configuration.deployment.name == "credits-new-azure"
 
     def context_for_cookie(cookie):
         context = sessions.read(cookie)
@@ -270,9 +271,55 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         return Response("const target = document.getElementById('cloud-continue'); if (target) location.replace(target.href);",
                         media_type="application/javascript")
 
+    @app.get("/assets/cloud-project-wait.js")
+    def project_wait_script():
+        return Response("""
+const wait = document.getElementById('project-wait');
+async function check() {
+  try {
+    const response = await fetch(wait.dataset.next, {
+      headers: {Accept: 'application/json'}, mode: 'same-origin', cache: 'no-store',
+      signal: AbortSignal.timeout(90000)
+    });
+    if (!response.ok) {
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const title = page.querySelector('h1');
+      const message = page.querySelector('.lead');
+      if (!title || !message) throw Error();
+      document.querySelector('h1').textContent = title.textContent;
+      const retry = document.getElementById('project-retry');
+      retry.replaceChildren(message.textContent);
+      for (const link of page.querySelectorAll('main a[href^="/"]')) {
+        const url = new URL(link.getAttribute('href'), location.origin);
+        if (url.origin !== location.origin) continue;
+        const action = document.createElement('a');
+        action.href = url.href;
+        action.textContent = link.textContent;
+        retry.append(' ', action);
+      }
+      wait.hidden = true;
+      retry.hidden = false;
+      return;
+    }
+    if (!response.headers.get('content-type')?.startsWith('application/json')) {
+      location.replace(wait.dataset.next);
+      return;
+    }
+    const state = await response.json();
+    if (state.open) location.replace(state.open);
+    else setTimeout(check, state.delay * 1000);
+  } catch {
+    wait.hidden = true;
+    document.getElementById('project-retry').hidden = false;
+  }
+}
+setTimeout(check, Number(wait.dataset.delay) * 1000);
+""", media_type="application/javascript")
+
     @app.get("/cloud")
     def entry(request: Request):
-        # Remembering a session does not skip the user's account choice.
+        if direct_entry:
+            return open_editor(request)
         try:
             context = sessions.read(request.cookies.get(SESSION_COOKIE, ""))
         except BrowserFault as error:
@@ -339,10 +386,27 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
                 # Re-establish Coder identity through the verified EditorLM session.
                 # A stale Coder/app cookie may belong to a different account.
                 destination = "/api/v2/applications/auth-redirect?" + urlencode({"redirect_uri": url})
-                return navigate(configuration.callback + "?" + urlencode({"redirect": destination}), context.locale)
+                target = configuration.callback + "?" + urlencode({"redirect": destination})
+                if direct_entry and request.headers.get("accept") == "application/json":
+                    return JSONResponse({"open": target})
+                return navigate(target, context.locale)
             # Provisioning is operator-managed for now. Never claim a machine
             # exists or expose another account's editor while it is being prepared.
             he = getattr(context, "locale", "en") == "he"
+            query = [('preparation_started', str(started)), *[('owner', v) for v in owners]]
+            if direct_entry and configuration.automatic_workspaces:
+                # Bind this browser's polling chain to the account which initiated it.
+                if not owners:
+                    query.append(('owner', context.user_id))
+                delay = 5 if not waiting_for_capacity and now - started < 60 else 15
+                if request.headers.get("accept") == "application/json":
+                    return JSONResponse({"delay": delay})
+                next_url = html.escape("/cloud/workspaces?" + urlencode(query), quote=True)
+                retry = '<a href="' + next_url + '">' + ("ניסיון נוסף" if he else "Try again") + '</a>'
+                return page("פותחים את הפרויקט שלך…" if he else "Opening your project…", "", locale=context.locale,
+                    form=f'<span id="project-wait" class="cloud-spinner" role="status" data-next="{next_url}" data-delay="{delay}"></span>'
+                         + '<p id="project-retry" hidden>' + ("החיבור נקטע. " if he else "Connection interrupted. ") + retry + '</p>'
+                         + '<noscript>' + retry + '</noscript><script src="/assets/cloud-project-wait.js" defer></script>')
             title = ("מכינים את העורך שלך" if he else "Preparing your editor") if configuration.automatic_workspaces else ("EditorLM עדיין אינו מוכן" if he else "EditorLM is not ready yet")
             message = ("כל הסביבות הפעילות בשימוש כרגע. העורך שלך ייפתח אוטומטית כשיתפנה מקום." if he else
                        "All active environments are currently in use. Your editor will open automatically when capacity becomes available.") if waiting_for_capacity else (
@@ -362,10 +426,11 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             response = page(title, message, locale="he" if he else "en",
                             form=progress + '<p><bdi>' + html.escape(context.email) + '</bdi></p><p><a href="/sign-in">' +
                             ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
-            query = [('preparation_started', str(started)), *[('owner', v) for v in owners]]
             response.headers["Refresh"] = ("15; url=/cloud/workspaces?" + urlencode(query)) if configuration.automatic_workspaces else "15"
             return response
         except (BrowserFault, AuthFault, AccountFault) as error:
+            if direct_entry and request.url.path == "/cloud" and isinstance(error, BrowserFault) and error.code == "browser_sign_in_required":
+                return RedirectResponse("/sign-in", 303)
             return unavailable(error, request, locale=getattr(context, "locale", "en"))
 
     @app.get("/cloud/new")
@@ -380,7 +445,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             locale = getattr(context, "locale", "en")
             return page("העדפות לסביבות חדשות" if locale == "he" else "Preferences",
                         "אפשר לשנות בהמשך. סביבות קיימות שומרות על ההגדרות שלהן." if locale == "he" else "Choose your preferences. Changes will be used when your environment is prepared.",
-                        locale=locale, form=preferences_form(read_preferences(provider, context), context.csrf, locale))
+                        locale=locale, form=preferences_form(read_preferences(provider, context, default_locale="en" if direct_entry else locale), context.csrf, locale))
         except (BrowserFault, AuthFault, AccountFault) as error:
             return unavailable(error)
 

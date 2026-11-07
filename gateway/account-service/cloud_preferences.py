@@ -23,14 +23,14 @@ def validate_preferences(value, locale="en"):
     return {**value, "agents": [agent for agent in AGENTS if agent in value["agents"]]}
 
 
-def read_preferences(provider, context):
+def read_preferences(provider, context, *, default_locale=None):
     user = provider.verified_user(context.access_token)
     if user.get("id") != context.user_id:
         raise AuthFault("authentication_response_invalid")
     metadata = user.get("user_metadata", {})
     if not isinstance(metadata, dict):
         raise AuthFault("authentication_response_invalid")
-    return validate_preferences(metadata.get(KEY), getattr(context, "locale", "en"))
+    return validate_preferences(metadata.get(KEY), default_locale or getattr(context, "locale", "en"))
 
 
 def workspace_link(configuration, preferences):
