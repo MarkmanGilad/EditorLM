@@ -43,6 +43,7 @@ import { hostMcpConfigPath, trackRegistration, removeTrackedRegistration } from 
 import { verifyInstalledHostSetup } from "./mcpSetupCheck.js";
 import { homedir } from "node:os";
 import { accessTokenSubject } from "../gateway/accountIdentity.js";
+import { isGeneratedCloudStarter } from "../gateway/serviceDeployment.js";
 import { loadCapabilitySetupModel, readCapabilitySetupDefaults } from "../capabilities/setupDefaults.js";
 import { readPartialSetup } from "../capabilities/partialSetup.js";
 import { createPendingCapabilitySetup, readPendingCapabilitySetup, pendingSetupMatchesProject, canReviewPendingSetup, preProjectSetupRevision, preProjectDraftFromSelection, type PendingCapabilitySetup } from "../capabilities/setupDraft.js";
@@ -190,6 +191,41 @@ export async function hasIncompleteCapabilitySetup(context: vscode.ExtensionCont
     if (error instanceof Error && error.message === "capability_operation_scope_mismatch") return false;
     throw error;
   }
+}
+
+/** Complete a website-approved setup only on the operator-created first folder. */
+export async function startApprovedCloudStarter(context: vscode.ExtensionContext, account: EditorLmAccountService,
+  project: string, registry: string): Promise<boolean> {
+  if (project !== "/srv/editorlm/user/Documents/project1" || !vscode.workspace.isTrusted
+    || vscode.workspace.workspaceFolders?.length !== 1 || activeCapabilityPanel
+    || context.workspaceState.get("editorlm.capabilityOperation") || context.globalState.get(pendingSetupKey)) return false;
+  const subject = await account.approvedStarterOwner();
+  if (!subject || !isGeneratedCloudStarter(project, subject)) return false;
+  const initial = await readProjectCapabilities(project);
+  const settings = await readProjectSettings(project);
+  if (initial.hosts.length || Object.keys(initial.enabled).length || initial.pendingReload || initial.lastOperationId
+    || !settings || settings.conversation !== "English" || settings.artifact !== "English") return false;
+  const hosts: AgentHost[] = ["codex", "claude-code"];
+  const ids = ["editorlm.core", ...hosts.map(host => agentHosts[host].providerId)];
+  const service = await capabilityService(context, account, project, registry);
+  const operation = await service.installSetup(ids, {hosts, settings}, "cloud-first-project-v1", true, async plan => {
+    if (!vscode.workspace.isTrusted || vscode.workspace.workspaceFolders?.length !== 1
+      || vscode.workspace.workspaceFolders[0].uri.fsPath !== project || activeCapabilityPanel
+      || await account.approvedStarterOwner() !== subject || accessTokenSubject(await account.getActiveAccessToken()) !== subject
+      || !isGeneratedCloudStarter(project, subject)
+      || JSON.stringify(await readProjectCapabilities(project)) !== JSON.stringify(initial)
+      || JSON.stringify(await readProjectSettings(project)) !== JSON.stringify(settings)
+      || plan.totalBytes !== 0 || plan.releases.length !== ids.length
+      || !ids.every(id => plan.releases.some(release => release.id === id && !release.assets.length))
+      || plan.releases.some(release => release.components.some(component =>
+        component.type === "provider" ? !hosts.some(host => agentHosts[host].providerId === release.id && component.config?.host === host)
+          : !["managed-skills", "project-assets"].includes(component.type)))) return false;
+    await acceptHostConsent(hosts);
+    return true;
+  });
+  await context.workspaceState.update("editorlm.capabilityOperation", operation.operationId);
+  await service.verifySetupWhenSettled(operation.operationId);
+  return true;
 }
 
 export async function capabilityService(context: vscode.ExtensionContext, account: EditorLmAccountService, project: string, registry: string): Promise<CapabilityService> {

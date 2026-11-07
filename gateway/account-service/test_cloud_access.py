@@ -240,6 +240,25 @@ class CloudAccessTests(unittest.TestCase):
             prepare.return_value.update(status="ready", url=CONFIG.editors[USER])
             self.assertTrue(self.client.get(next_url, headers=poll).json()["open"].startswith(config.callback + "?"))
 
+    def test_starter_requires_separate_owner_bound_approval_on_new_cloud(self):
+        from dataclasses import replace
+        from account_deployment import AccountDeployment, NEW_CLOUD_ORIGIN
+        from cloud_onboarding import approved_starter, consent_fields
+        new = replace(CONFIG, origin=NEW_CLOUD_ORIGIN, deployment=AccountDeployment(
+            "credits-new-azure", "a" * 20, "https://test-account.editorlm.com", "microcredits"))
+        self.setUp(new)
+        self.assertNotIn('name="starter"', consent_fields())
+        self.assertIn('name="starter" value="yes">', consent_fields(starter=True))
+        self.assertIsNone(approved_starter(self.sessions, self.context, new))
+        form = dict(csrf=self.context.csrf, tools_consent="yes", costs_consent="yes", starter="yes")
+        self.assertEqual(self.client.post("/cloud/activate", data={**form, "csrf":"wrong"}, headers={"Origin":ORIGIN}).status_code, 403)
+        self.assertIsNone(approved_starter(self.sessions, self.context, new))
+        self.assertEqual(self.client.post("/cloud/activate", data=form, headers={"Origin":ORIGIN}).status_code, 303)
+        self.assertEqual(approved_starter(self.sessions, self.context, new)["hosts"], ["codex", "claude-code"])
+        self.assertIsNone(approved_starter(self.sessions, self.context, CONFIG))
+        self.context.user_id = OTHER
+        self.assertIsNone(approved_starter(self.sessions, self.context, new))
+
     def test_ready_account_opens_its_editor_without_workspace_choices(self):
         for path in ['/cloud/workspaces', '/cloud/open', '/cloud/new']:
             response = self.client.get(path)

@@ -25,7 +25,7 @@ from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
 from cloud_preferences import AGENTS, read_preferences, validate_preferences, preferences_form
 from cloud_signout import register_cloud_signout
-from cloud_onboarding import has_approval, approve, consent_fields
+from cloud_onboarding import has_approval, approve, consent_fields, approved_starter
 
 CLOUD_RETURN_COOKIE = "__Host-editorlm-cloud-return"
 
@@ -182,6 +182,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
                 return JSONResponse({"status": "pending"}, 202)
             return JSONResponse({"accessToken": session.access_token, "refreshToken": session.refresh_token,
                 "expiresIn": session.expires_in, "userId": session.user_id, "refreshKind": "account-oauth",
+                **({"starterSetup": approved_starter(sessions, session, configuration)} if direct_entry else {}),
                 "usageConsent": {"schemaVersion": 3, "localToolsAccepted": True, "editorLmTokenCostsAccepted": True}
                     if has_approval(sessions, session, configuration) else None})
         except (BrowserFault, AuthFault, AccountFault):
@@ -221,6 +222,8 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             retry_query.extend(('preparation_started', v) for v in request.query_params.getlist('preparation_started'))
             manual_target = target + ('?' + urlencode([('owner', v) for v in owner_values]) if owner_values else '')
             if attempt < 3:
+                if direct_entry and request.headers.get("accept") == "application/json":
+                    return JSONResponse({"delay": 5, "next": target + "?" + urlencode(retry_query)})
                 response = page("Connecting to EditorLM", "The connection is taking longer than expected. We will retry automatically.",
                     form='<p><a class="button" href="' + html.escape(manual_target, quote=True) + '">Retry now</a></p><p><a href="/sign-in">Use another account</a></p>')
                 response.headers["Refresh"] = "5; url=" + target + "?" + urlencode(retry_query)
@@ -253,6 +256,16 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         # End a form's redirect chain at a same-origin document. Chromium applies
         # form-action to redirects too; a new top-level GET is not a form submit.
         he = locale == "he"
+        if direct_entry:
+            # Commit a same-origin document to end any form-action redirect chain.
+            # The ready path needs no interstitial card or second user action.
+            title = "פותחים את הפרויקט" if he else "Opening your project"
+            return Response('<!doctype html><html lang="' + ("he" if he else "en")
+                + '"><meta charset="utf-8"><title>' + title + '</title>'
+                + '<a id="cloud-continue" hidden href="' + html.escape(target, quote=True)
+                + '"></a><script src="/assets/cloud-navigation.js"></script><noscript>'
+                + '<a href="' + html.escape(target, quote=True) + '">' + title + '</a></noscript></html>',
+                media_type="text/html")
         return page("פותחים את EditorLM" if he else "Opening EditorLM",
                     "יש להמתין. העורך ייפתח אוטומטית כשהסביבה תהיה מוכנה." if he else
                     "Please wait. Your editor will open automatically when the environment is ready.", locale=locale,
@@ -275,12 +288,23 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
     def project_wait_script():
         return Response("""
 const wait = document.getElementById('project-wait');
+let next = wait.dataset.next;
+let networkFailures = 0;
 async function check() {
+  let response;
   try {
-    const response = await fetch(wait.dataset.next, {
+    response = await fetch(next, {
       headers: {Accept: 'application/json'}, mode: 'same-origin', cache: 'no-store',
       signal: AbortSignal.timeout(90000)
     });
+  } catch {
+    if (++networkFailures <= 2) { setTimeout(check, 2000); return; }
+    wait.hidden = true;
+    document.getElementById('project-retry').hidden = false;
+    return;
+  }
+  networkFailures = 0;
+  try {
     if (!response.ok) {
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
       const title = page.querySelector('h1');
@@ -302,12 +326,16 @@ async function check() {
       return;
     }
     if (!response.headers.get('content-type')?.startsWith('application/json')) {
-      location.replace(wait.dataset.next);
+      location.replace(next);
       return;
     }
     const state = await response.json();
     if (state.open) location.replace(state.open);
-    else setTimeout(check, state.delay * 1000);
+    else {
+      if (state.next) next = state.next;
+      else next = wait.dataset.next;
+      setTimeout(check, state.delay * 1000);
+    }
   } catch {
     wait.hidden = true;
     document.getElementById('project-retry').hidden = false;
@@ -352,7 +380,7 @@ setTimeout(check, Number(wait.dataset.delay) * 1000);
                 he = context.locale == "he"
                 return page("הפעלת הסביבה" if he else "Activate your environment", context.email, locale=context.locale,
                     form='<form method="post" action="/cloud/activate"><input type="hidden" name="csrf" value="'
-                    + html.escape(context.csrf, quote=True) + '">' + consent_fields(he)
+                    + html.escape(context.csrf, quote=True) + '">' + consent_fields(he, starter=direct_entry)
                     + '<button>' + ("אישור והפעלת הסביבה" if he else "Accept and activate environment") + '</button></form>'
                     + '<p><a href="/sign-in?locale=' + ("he" if he else "en") + '">'
                     + ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
@@ -402,11 +430,13 @@ setTimeout(check, Number(wait.dataset.delay) * 1000);
                 if request.headers.get("accept") == "application/json":
                     return JSONResponse({"delay": delay})
                 next_url = html.escape("/cloud/workspaces?" + urlencode(query), quote=True)
-                retry = '<a href="' + next_url + '">' + ("ניסיון נוסף" if he else "Try again") + '</a>'
+                retry_url = html.escape("/cloud/workspaces?" + urlencode([("owner", context.user_id)]), quote=True)
+                retry = '<a href="' + retry_url + '">' + ("ניסיון נוסף" if he else "Try again") + '</a>'
                 return page("פותחים את הפרויקט שלך…" if he else "Opening your project…", "", locale=context.locale,
                     form=f'<span id="project-wait" class="cloud-spinner" role="status" data-next="{next_url}" data-delay="{delay}"></span>'
                          + '<p id="project-retry" hidden>' + ("החיבור נקטע. " if he else "Connection interrupted. ") + retry + '</p>'
-                         + '<noscript>' + retry + '</noscript><script src="/assets/cloud-project-wait.js" defer></script>')
+                         + '<noscript><a href="' + next_url + '">' + ("בדיקת מצב" if he else "Check status")
+                         + '</a></noscript><script src="/assets/cloud-project-wait.js" defer></script>')
             title = ("מכינים את העורך שלך" if he else "Preparing your editor") if configuration.automatic_workspaces else ("EditorLM עדיין אינו מוכן" if he else "EditorLM is not ready yet")
             message = ("כל הסביבות הפעילות בשימוש כרגע. העורך שלך ייפתח אוטומטית כשיתפנה מקום." if he else
                        "All active environments are currently in use. Your editor will open automatically when capacity becomes available.") if waiting_for_capacity else (
@@ -467,9 +497,10 @@ setTimeout(check, Number(wait.dataset.delay) * 1000);
     @app.post("/cloud/activate")
     async def activate_environment(request: Request):
         try:
-            fields = await form_fields(request, origin, {"csrf", "tools_consent", "costs_consent"})
+            fields = await form_fields(request, origin, {"csrf", "tools_consent", "costs_consent"},
+                                       optional={"starter"} if direct_entry else set())
             context = await run_in_threadpool(context_for, request)
-            await run_in_threadpool(approve, sessions, context, configuration, fields["csrf"], fields["tools_consent"], fields["costs_consent"])
+            await run_in_threadpool(approve, sessions, context, configuration, fields["csrf"], fields["tools_consent"], fields["costs_consent"], fields.get("starter"))
             return RedirectResponse("/cloud/workspaces", 303)
         except (BrowserFault, AuthFault, AccountFault) as error:
             return unavailable(error)

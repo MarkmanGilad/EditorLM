@@ -20,7 +20,7 @@ from trial_identity import TrialFault
 from desktop_routes import CONNECT_COOKIE, desktop_handoff_response
 from desktop_signin import DesktopFault
 from cloud_access import cloud_return_response
-from cloud_onboarding import approve, consent_fields
+from cloud_onboarding import approve, consent_fields, supports_starter
 from credit_values import credit_units, format_credit_units
 
 WEBSITE_COOKIE = "__Host-editorlm-signin"
@@ -466,7 +466,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         connect_form, connect_proof = connection(request, context.locale) if not plan_change else ("", "")
         form += connect_form
         if cloud_configuration is not None and not plan_change:
-            form += consent_fields(he)
+            form += consent_fields(he, starter=supports_starter(cloud_configuration))
         form += '<button type="submit">'  + (("אישור שינוי התוכנית" if he else "Approve plan change") if transfer else ("אישור והפעלת הסביבה" if he else "Accept and activate environment") if cloud_configuration is not None else ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial")) + ((" וחיבור EditorLM" if he else " and connect EditorLM") if connect_proof else "") + '</button></form>'
         if transfer:
             form += '<p><a href="/account">' + ("שמירת התוכנית הנוכחית" if he else "Keep my current plan") + '</a></p>'
@@ -568,16 +568,19 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     @app.post("/register/trial")
     async def activate(request: Request):
         expected = {"csrf", "selection", "consent", "review_id"}
-        fields = await form_fields(request, origin, expected, optional={"connect", "tools_consent", "costs_consent"})
+        optional = {"connect", "tools_consent", "costs_consent"}
+        if supports_starter(cloud_configuration):
+            optional.add("starter")
+        fields = await form_fields(request, origin, expected, optional=optional)
         connect = check_connection(request, fields)
         try:
             if cloud_configuration is not None:
                 context = await run_in_threadpool(website.sessions.read, request.cookies.get(SESSION_COOKIE, ""))
-                if not website.sessions.csrf_matches(context, fields["csrf"]) or fields.get("tools_consent") != "yes" or fields.get("costs_consent") != "yes":
+                if not website.sessions.csrf_matches(context, fields["csrf"]) or fields.get("tools_consent") != "yes" or fields.get("costs_consent") != "yes" or fields.get("starter") not in (None, "yes"):
                     raise BrowserFault("request_not_allowed")
             await run_in_threadpool(website.activate, request.cookies.get(SESSION_COOKIE, ""), fields["csrf"], fields["selection"], fields["consent"], fields["review_id"], source=source_address(request, trusted_proxies, mode=client_ip_mode))
             if cloud_configuration is not None:
-                await run_in_threadpool(approve, website.sessions, context, cloud_configuration, fields["csrf"], fields["tools_consent"], fields["costs_consent"])
+                await run_in_threadpool(approve, website.sessions, context, cloud_configuration, fields["csrf"], fields["tools_consent"], fields["costs_consent"], fields.get("starter"))
         except TrialFault as error:
             return trial_problem(request, error)
         if connect:

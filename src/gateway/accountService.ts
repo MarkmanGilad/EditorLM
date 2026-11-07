@@ -40,10 +40,12 @@ interface AccountSession {
   expiresAt: number;
   refreshKind?: "account-oauth";
   userId?: string;
+  starterSetup?: true;
 }
 
 export class EditorLmAccountService {
   private cloudConnection?: Promise<void>;
+  private cloudRetryAfter = 0;
   private lastStatusError: string | undefined;
   private readonly signInState: SignInState;
   private readonly browserLinkState: BrowserLinkState;
@@ -124,24 +126,49 @@ export class EditorLmAccountService {
   private async connectCloudAccount(): Promise<void> {
     // code-server can report Desktop from its Node extension host. The
     // protected, operator-owned binding identifies the managed cloud workspace.
+    if (this.cloudRetryAfter && Date.now() >= this.cloudRetryAfter) {
+      this.cloudConnection = undefined;
+      this.cloudRetryAfter = 0;
+    }
     this.cloudConnection ??= (async () => {
       const generation = this.workspaceSignInGeneration;
       const binding = await readCloudAccountBinding();
       if (!binding || await this.secrets.get("editorlm.cloudAutoSignInDisabled")) return;
-      await this.withSessionMutationLock(async () => {
-        if (generation !== this.workspaceSignInGeneration || await this.readSession()) return;
-        const value = await redeemCloudAccount(binding);
-        if (!value || generation !== this.workspaceSignInGeneration) return;
-        const session = parseAccountOAuthSession(value);
-        await this.secrets.store(sessionSecretKey, JSON.stringify(session));
-        const consent = (value as { usageConsent?: { schemaVersion?: unknown; localToolsAccepted?: unknown; editorLmTokenCostsAccepted?: unknown } }).usageConsent;
-        if (consent?.schemaVersion === 3 && consent.localToolsAccepted === true && consent.editorLmTokenCostsAccepted === true
-          && !await hasUsageConsent()) await acceptUsageConsent();
-        this.clearSnapshot();
-        await this.browserLinkState.clear();
-      });
+      // On a prestarted editor the website may still be publishing its one-use
+      // handoff. Retry only a pending reply, releasing the session lock between attempts.
+      const delays = binding.deploymentId ? [0, 400, 900, 1800, 3500] : [0];
+      for (const delay of delays) {
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+        if (generation !== this.workspaceSignInGeneration) return;
+        const pending = await this.withSessionMutationLock(async () => {
+          if (generation !== this.workspaceSignInGeneration || await this.readSession()) return;
+          if (await this.secrets.get("editorlm.cloudAutoSignInDisabled")) return;
+          const value = await redeemCloudAccount(binding);
+          if (!value) return true;
+          if (generation !== this.workspaceSignInGeneration) return;
+          const session = parseAccountOAuthSession(value);
+          const consent = (value as { usageConsent?: { schemaVersion?: unknown; localToolsAccepted?: unknown; editorLmTokenCostsAccepted?: unknown } }).usageConsent;
+          if (consent?.schemaVersion === 3 && consent.localToolsAccepted === true && consent.editorLmTokenCostsAccepted === true) {
+            if (!await hasUsageConsent()) await acceptUsageConsent();
+            const grant = (value as { starterSetup?: { version?: unknown; project?: unknown; hosts?: unknown; userId?: unknown } }).starterSetup;
+            if (binding.deploymentId && grant?.version === 1 && grant.project === "project1" && grant.userId === binding.userId
+              && JSON.stringify(grant.hosts) === '["codex","claude-code"]') session.starterSetup = true;
+          }
+          if (generation !== this.workspaceSignInGeneration) return;
+          await this.secrets.store(sessionSecretKey, JSON.stringify(session));
+          this.clearSnapshot();
+          await this.browserLinkState.clear();
+        });
+        if (!pending) return;
+      }
+      if (binding.deploymentId) this.cloudRetryAfter = Date.now() + 15_000;
     })().catch(() => { /* Keep ordinary sign-in available; never expose credentials in errors. */ });
     await this.cloudConnection;
+  }
+
+  async approvedStarterOwner(): Promise<string | undefined> {
+    const session = await this.readSession();
+    return session?.deploymentId && session.starterSetup === true ? session.userId : undefined;
   }
 
   private async failedState(error: unknown): Promise<EditorLmAccountState> {
@@ -560,6 +587,7 @@ export class EditorLmAccountService {
     }
     const refreshed = { accessToken, refreshToken, expiresAt: Date.now() + expiresIn * 1000,
       ...(oauth ? { refreshKind: "account-oauth" as const, userId: session.userId } : {}),
+      ...(oauth && session.starterSetup === true ? { starterSetup: true as const } : {}),
       ...(session.deploymentId ? { deploymentId: session.deploymentId } : {}) } satisfies AccountSession;
     // Sign-out or a completed sign-in may have replaced this session while the
     // network request was running. Never restore or overwrite that newer state.

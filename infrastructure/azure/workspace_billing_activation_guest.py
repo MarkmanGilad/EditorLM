@@ -285,6 +285,7 @@ async function prepare() {
     // Both services are fenced. A retry after recording the destination can finish publication.
     await fs.rename(nextSettings, settings);
     await fs.rename(project, target);
+    process.stdout.write('CREATED_PROJECT1');
   } finally { await fs.rm(stage, { recursive: true, force: true }); }
 }
 prepare().catch(() => { process.exitCode = 1; });
@@ -303,9 +304,18 @@ def start_with_first_project(name, expected):
         components = [item for item in expected['components'] if item.get('extensionId') == 'editorlm.editorlm']
         require(len(components) == 1 and components[0]['area'] == 'extensions', 'credit_core_release_required')
         core = plain(Path('/opt/editorlm/extensions') / components[0]['directory'])
-        subprocess.run(['/opt/editorlm/code-server/lib/node', '-e', FIRST_PROJECT, user.pw_dir, str(core)],
+        seed = subprocess.run(['/opt/editorlm/code-server/lib/node', '-e', FIRST_PROJECT, user.pw_dir, str(core)],
                        user=user.pw_uid, group=user.pw_gid, extra_groups=[], cwd=user.pw_dir,
-                       env={'HOME':user.pw_dir, 'PATH':'/usr/bin:/bin'}, umask=0o077, check=True, timeout=60)
+                       env={'HOME':user.pw_dir, 'PATH':'/usr/bin:/bin'}, umask=0o077,
+                       stdout=subprocess.PIPE, check=True, timeout=60)
+        if seed.stdout == b'CREATED_PROJECT1':
+            project = plain(Path(user.pw_dir) / 'Documents' / 'project1')
+            info = project.stat()
+            require(project.is_dir() and info.st_uid == user.pw_uid, 'activation_owner_changed')
+            proof = plain(Path('/etc/editorlm/first-project.json'))
+            save_json(proof, {'userId': expected['diskBinding']['userId'], 'device': str(info.st_dev),
+                              'inode': str(info.st_ino)})
+            proof.chmod(0o644)
         marker.unlink()
         fd = os.open(marker.parent, os.O_RDONLY | os.O_DIRECTORY)
         try: os.fsync(fd)

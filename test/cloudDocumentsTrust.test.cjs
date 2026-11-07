@@ -2,6 +2,17 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {requestDocumentsTrust,patch,strip}=require('../infrastructure/azure/cloud-documents-trust.cjs');
+test('new cloud opens with native project trust, including when the folder comes from the saved session',async()=>{
+ const before=globalThis.location;
+ try {
+  for(const query of ['', '?folder=/srv/editorlm/user/Documents/project1']){
+   globalThis.location={href:'https://editor.test-workspaces.editorlm.com/'+query};
+   const f=fixture();
+   assert.equal(await requestDocumentsTrust.call(f),false);
+   assert.deepEqual(f.prompts,[]);assert.deepEqual(f.trusted,[]);
+  }
+ } finally {if(before===undefined)delete globalThis.location;else globalThis.location=before;}
+});
 function fixture(choice=true) {
  const uri=path=>({scheme:'vscode-remote',authority:'my-personal-environment',path,with(value){return uri(value.path);}});
  const trusted=[],prompts=[],indicators=[];

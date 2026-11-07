@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 
 export type ServiceKind = "account" | "account-web" | "skills";
 export interface ServiceDeployment {
@@ -79,6 +79,15 @@ export function serviceDeployment(): ServiceDeployment {
 }
 
 export function accountWebOrigin(): string { return serviceDeployment().origins["account-web"]; }
+
+/** Only the directory created on the account's first personal disk is eligible. */
+export function isGeneratedCloudStarter(project: string, subject: string): boolean {
+  if (project !== "/srv/editorlm/user/Documents/project1" || serviceDeployment().name !== "credits-new-azure") return false;
+  const proof = protectedJson("/etc/editorlm/first-project.json") as {userId?: string; inode?: string; device?: string} | undefined;
+  if (!proof || proof.userId !== subject || realpathSync(project) !== project) return false;
+  const directory = lstatSync(project, { bigint: true });
+  return directory.isDirectory() && proof.inode === String(directory.ino) && proof.device === String(directory.dev);
+}
 export function protectedAccountConfiguration(): { url: string; publishableKey: string; ledgerUnit: "microcredits" } | undefined {
   const target = serviceDeployment();
   return target.name === "credits-new-azure"

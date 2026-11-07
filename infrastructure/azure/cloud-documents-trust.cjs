@@ -2,6 +2,9 @@
 'use strict';
 const marker=/\/\*EDITORLM-DOCUMENTS-TRUST\*\/[\s\S]*?\/\*EDITORLM-DOCUMENTS-TRUST-END\*\//g;
 async function requestDocumentsTrust() {
+  // In the new environment let VS Code honor trust for the opened workspace
+  // and its saved startup prompt policy. Do not substitute a Documents-wide grant.
+  if (globalThis.location?.href && new URL(globalThis.location.href).hostname.endsWith('.test-workspaces.editorlm.com')) return false;
   const env = await this.remoteAgentService.getEnvironment().catch(() => undefined);
   const home = env?.userHome;
   if (!this.environmentService.remoteAuthority || home?.path !== '/srv/editorlm/user' || typeof home.with !== 'function') return false;

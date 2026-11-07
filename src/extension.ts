@@ -105,6 +105,8 @@ import { executeProjectStructureMigration, planProjectStructureMigration } from 
 import { isUserSkillPath, syncUserSkillEnvelopes } from "./project/userSkills.js";
 import { createSignOutAction } from "./ui/signOut.js";
 import { createSetupResume, type SetupResumeResult } from "./integrations/setupResume.js";
+import { startApprovedCloudStarter } from "./integrations/capabilityIntegration.js";
+
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let activeGettingStartedPanel: vscode.WebviewPanel | undefined;
@@ -743,8 +745,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // its preconditions hold. A new folder's Trust prompt or a pending account
   // refresh must not strand it: retry when those change, never install silently.
   let setupTrustNoticeShown = false;
+  let returningCloudProject = false;
   const resumePendingSetup = async (): Promise<SetupResumeResult> => {
     if (!getWorkspaceRoot() || !await projectMigrationReady(getWorkspaceRoot()!.fsPath)) return "none";
+    if (returningCloudProject) {
+      // Optional assistant setup and its last operation remain available in Settings.
+      // Only a newly generated starter with a personal approval has startup work.
+      const project = getWorkspaceRoot()!.fsPath;
+      if (project !== "/srv/editorlm/user/Documents/project1" || context.workspaceState.get("editorlm.capabilityOperation")) return "none";
+      if (await accountService.state() !== "active") return "blocked";
+      if (!await accountService.approvedStarterOwner()) return "none";
+      if (!vscode.workspace.isTrusted || !await hasUsageConsent()) return "blocked";
+      await startApprovedCloudStarter(context, accountService, project, (await bridgePromise).registryPath);
+      return "none";
+    }
     if (await accountService.state() !== "active" || !await hasUsageConsent()) return "blocked";
     if (!vscode.workspace.isTrusted) {
       if (!setupTrustNoticeShown && await hasPendingCapabilitySetup(context, accountService)) {
@@ -771,6 +785,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     void (async () => {
       // Installer Trust owns the foreground until native approval; startup setup must wait.
       await installerActivationPromise;
+      const root = getWorkspaceRoot();
+      returningCloudProject = Boolean(root && serviceDeployment().name === "credits-new-azure"
+        && await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md")));
+      if (returningCloudProject) {
+        await consumeExistingProjectHandoff(context, accountService);
+        if (!await showProjectUpgradeIfNeeded(provider)) await setupResume.start();
+        return;
+      }
       const existingProjectHandoff = await consumeExistingProjectHandoff(context, accountService);
       if (await showProjectUpgradeIfNeeded(provider)) return;
       if (existingProjectHandoff) {

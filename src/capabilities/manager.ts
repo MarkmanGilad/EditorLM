@@ -75,7 +75,8 @@ export class CapabilityManager {
     disable?(operation: CapabilityOperation, applying: () => Promise<void>): Promise<{ cancelled?: boolean; externalEffects?: string[] }>;
   }) {}
 
-  async install(requested: { id: string; version?: string }[], idempotencyKey: string, setup?: CapabilitySetupSelection, mode?: "repair" | "disable", retryOf?: string): Promise<CapabilityOperation> {
+  async install(requested: { id: string; version?: string }[], idempotencyKey: string, setup?: CapabilitySetupSelection, mode?: "repair" | "disable", retryOf?: string,
+    confirmSetup?: (plan: ResolvedCapabilities) => Promise<boolean>): Promise<CapabilityOperation> {
     requireContract(/^[a-zA-Z0-9_-]{8,128}$/.test(idempotencyKey), "capability_request_invalid");
     requireContract(requested.length > 0 && requested.length <= 100 && requested.every(item => isCapabilityId(item.id)), "capability_request_invalid");
     const safe = requested.map(({ id, version }) => ({ id, ...(version ? { version } : {}) }));
@@ -92,7 +93,7 @@ export class CapabilityManager {
       requireContract(existing.requestDigest === requestDigest, "capability_idempotency_conflict");
       return existing;
     }
-    const running = this.execute(operation).finally(() => this.running.delete(operationId));
+    const running = this.execute(operation, undefined, confirmSetup).finally(() => this.running.delete(operationId));
     this.running.set(operationId, running);
     // A journal/storage failure is observable through settled/status; it must not
     // terminate the extension host as an unhandled background rejection.
@@ -253,7 +254,7 @@ export class CapabilityManager {
     } finally { await rm(lock, { recursive: true, force: true }); }
   }
 
-  private async execute(original: CapabilityOperation, onStarted?: () => void): Promise<void> {
+  private async execute(original: CapabilityOperation, onStarted?: () => void, confirmSetup?: (plan: ResolvedCapabilities) => Promise<boolean>): Promise<void> {
     // One exclusive profile lock across windows/processes. A crash leaves it intact;
     // recovery must inspect ownership rather than silently steal an active lock.
     const operation = { ...original };
@@ -326,7 +327,8 @@ export class CapabilityManager {
         }
       }
       const approvalDigest = digest({ plan, setup: operation.setup, mode: operation.mode });
-      if ((operation.approvalDigest !== approvalDigest || await this.options.requiresConfirmation?.(plan)) && !await this.options.confirm(plan, operation.setup)) {
+      const confirm = confirmSetup ?? this.options.confirm;
+      if ((operation.approvalDigest !== approvalDigest || await this.options.requiresConfirmation?.(plan)) && !await confirm(plan, operation.setup)) {
         operation.state = "cancelled";
         await this.save(operation);
         return;

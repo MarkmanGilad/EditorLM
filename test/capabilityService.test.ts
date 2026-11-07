@@ -23,6 +23,32 @@ import { refreshManagedProjectAssets } from "../src/project/projectAssets.js";
 import { readProjectLayoutVersion } from "../src/core/projectLayout.js";
 import { currentCapabilityReleases } from "./capabilityReleaseFixture.js";
 
+test("approved English starter configures both preinstalled assistants without downloading assets or opening setup", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-cloud-starter-"));
+  try {
+    const project = join(root, "project1"), ids = ["editorlm.core", "provider.codex", "provider.claude-code"];
+    const signed = currentCapabilityReleases(root);
+    const releases = signed.releases.filter(release => ids.includes(release.id));
+    const envelopes = signed.envelopes.filter((_, i) => ids.includes(signed.releases[i].id));
+    const hosts: AgentHost[] = ["codex", "claude-code"], connected = new Set<AgentHost>();
+    const settings = {conversation:"English", artifact:"English"} as const;
+    await writeProjectCapabilities(project, {schemaVersion:1, hosts:[], enabled:{}, pendingReload:false});
+    await initializeProject(project, settings);
+    const service = new CapabilityService({project, root:join(root,"cache"), scope:"starter", keys:signed.keys,
+      tessdata:join(root,"tessdata"), confirm:async () => assert.fail("unexpected setup prompt"), confirmChange:async () => false,
+      gateway:{catalog:async () => releases, resolve:async () => ({releases,envelopes,totalBytes:0}),
+        authorize:async () => {}, asset:async () => assert.fail("unexpected download")},
+      installHost:async host => { connected.add(host); }, isHostConfigured:async host => connected.has(host)});
+    const operation = await service.installSetup(ids, {hosts,settings}, "cloud-first-project-v1", true, async () => true);
+    await service.verifySetupWhenSettled(operation.operationId);
+    const state = await readProjectCapabilities(project);
+    assert.deepEqual(new Set(state.hosts), new Set(hosts));
+    assert.deepEqual(connected, new Set(hosts));
+    assert.equal(state.pendingReload, false);
+    assert.deepEqual(Object.keys(state.enabled).sort(), ids.sort());
+  } finally { await fs.rm(root, {recursive:true, force:true}); }
+});
+
 test("incompatible signed core is refused before setup changes and retries with the published replacement", async () => {
   for (const version of ["1.4.0", "2.1.0"]) {
     const root = await fs.mkdtemp(join(tmpdir(), "editorlm-core-preflight-"));

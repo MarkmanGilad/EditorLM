@@ -26,7 +26,7 @@ test("cloud session goes only to the fixed HTTPS endpoint and validates workspac
   assert.equal(await redeemCloudAccount(binding, async () => new Response(null, { status: 202 })), undefined);
 });
 
-async function fixture(reply: () => Promise<unknown>, current?: string, options: { uiKind?: number; bound?: boolean; missingLockOnce?: boolean; consent?: boolean } = {}) {
+async function fixture(reply: () => Promise<unknown>, current?: string, options: { uiKind?: number; bound?: boolean; missingLockOnce?: boolean; consent?: boolean; newCloud?: boolean } = {}) {
   const filename = join(__dirname, "../src/gateway/accountService.js");
   const realRequire = createRequire(filename), exports: Record<string, any> = {};
   const secrets = new Map<string, string>();
@@ -40,7 +40,7 @@ async function fixture(reply: () => Promise<unknown>, current?: string, options:
         ? "https://kggaqypblwbpttlovtns.supabase.co" : "sb_publishable_fixture" }) },
     }
       : name === "./cloudAccountConnection.js" ? {
-        readCloudAccountBinding: async () => options.bound === false ? undefined : binding,
+        readCloudAccountBinding: async () => options.bound === false ? undefined : {...binding, deploymentId: options.newCloud ? "test-owner-binding" : undefined},
         redeemCloudAccount: async () => { redeemed++; return reply(); },
       } : name === "node:fs/promises" ? { mkdir: async () => {} }
       : name === "../core/usageConsent.js" ? { editorLmApplicationDataRoot: () => "unused-fixture", hasUsageConsent: async () => Boolean(options.consent), acceptUsageConsent: async () => { approvals++; } }
@@ -83,6 +83,19 @@ test("automatic connection stores one independently rotating session without bro
   assert.equal(f.redeemed, 1);
   assert.equal(JSON.parse(f.secrets.get("editorlm.accountSession")!).userId, userId);
   f.service.dispose();
+});
+
+test("a prestarted editor retries pending handoff and adopts just its own approved starter", async () => {
+  const usageConsent = {schemaVersion: 3, localToolsAccepted: true, editorLmTokenCostsAccepted: true};
+  for (const owner of [userId, "other"]) {
+    let calls = 0;
+    const f = await fixture(async () => ++calls === 1 ? undefined : {...session, usageConsent,
+      starterSetup: {version: 1, project: "project1", userId: owner, hosts: ["codex","claude-code"]}}, undefined, {newCloud:true});
+    await Promise.all([f.service.connectCloudAccount(), f.service.connectCloudAccount()]);
+    assert.equal(f.redeemed, 2);
+    assert.equal(JSON.parse(f.secrets.get("editorlm.accountSession")!).starterSetup, owner === userId ? true : undefined);
+    f.service.dispose();
+  }
 });
 
 test("existing sessions and explicit sign-out are preserved", async () => {
