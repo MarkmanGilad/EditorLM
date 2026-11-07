@@ -180,11 +180,14 @@ test("existing handoffs are consumed once, keep account/folder boundaries and cl
 test("existing-folder startup suppresses setup; an upgrade keeps only its existing prompt", async () => {
   const source = await readFile("out/src/extension.js", "utf8");
   const start = source.indexOf("const welcomeTimer = setTimeout("), end = source.indexOf("context.subscriptions.push", start);
-  for (const upgrade of [false, true]) {
+  for (const newCloud of [false, true]) for (const upgrade of [false, true]) {
     let notices = 0, setup = 0, consumed = 0;
     let startup!: Promise<void>;
     runInNewContext(source.slice(start, end), {
       installerActivationPromise: Promise.resolve(), context: {}, accountService: {}, provider: { refresh() {} },
+      returningCloudProject: false, getWorkspaceRoot: () => ({fsPath:"/srv/editorlm/user/Documents/Last project"}),
+      path: require("node:path"), pathExists: async () => true,
+      serviceDeployment_js_1: {serviceDeployment: () => ({name:newCloud ? "credits-new-azure" : "legacy"})},
       setupFolder_js_1: { cloudProjectRoot: () => resolve(".test-runtime"), cloudDocumentsRoot: () => undefined }, process: { platform: "win32" }, node_os_1: { homedir: () => "/desktop-user" },
       capabilityIntegration_js_1: { consumeExistingProjectHandoff: async () => { consumed++; return true; } },
       showProjectUpgradeIfNeeded: async () => { assert.equal(consumed, 1, "Clear choices before the upgrade gate"); return upgrade; },
@@ -195,6 +198,6 @@ test("existing-folder startup suppresses setup; an upgrade keeps only its existi
     });
     await startup;
     assert.equal(setup, 0);
-    assert.equal(notices, upgrade ? 0 : 1);
+    assert.equal(notices, upgrade || newCloud ? 0 : 1);
   }
 });

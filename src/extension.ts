@@ -790,7 +790,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         && await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md")));
       if (returningCloudProject) {
         await consumeExistingProjectHandoff(context, accountService);
-        if (!await showProjectUpgradeIfNeeded(provider)) await setupResume.start();
+        if (!await showProjectUpgradeIfNeeded(provider) && root?.fsPath === "/srv/editorlm/user/Documents/project1"
+          && !context.workspaceState.get("editorlm.capabilityOperation")) await setupResume.start();
         return;
       }
       const existingProjectHandoff = await consumeExistingProjectHandoff(context, accountService);

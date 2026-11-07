@@ -5,7 +5,7 @@ import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
-import { copilotAgentHost, hostAvailableOnPlatform, initialProviderIds } from "../core/agentHosts.js";
+import { copilotAgentHost, cloudStarterHosts, hostAvailableOnPlatform, initialProviderIds } from "../core/agentHosts.js";
 import { applyCopilotMcpRegistration, disableCopilotMcp, verifyCopilotDefinition } from "./copilotMcpProvider.js";
 import { agentHosts, agentHostIds, hostExtensionIdsForPlatform, hostFromProviderId, isAgentHost, unhandledAgentHost } from "../core/agentHosts.js";
 import * as vscode from "vscode";
@@ -205,7 +205,7 @@ export async function startApprovedCloudStarter(context: vscode.ExtensionContext
   const settings = await readProjectSettings(project);
   if (initial.hosts.length || Object.keys(initial.enabled).length || initial.pendingReload || initial.lastOperationId
     || !settings || settings.conversation !== "English" || settings.artifact !== "English") return false;
-  const hosts: AgentHost[] = ["codex", "claude-code"];
+  const hosts = [...cloudStarterHosts];
   const ids = ["editorlm.core", ...hosts.map(host => agentHosts[host].providerId)];
   const service = await capabilityService(context, account, project, registry);
   const operation = await service.installSetup(ids, {hosts, settings}, "cloud-first-project-v1", true, async plan => {

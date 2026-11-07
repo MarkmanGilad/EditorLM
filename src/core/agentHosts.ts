@@ -45,6 +45,8 @@ export function hostExtensionIdsForPlatform(host: AgentHost, platform: string,
 }
 /** Existing Codex registrations deliberately omit --agent-host. */
 export const defaultAgentHost: AgentHost = "codex";
+/** Preinstalled assistants covered by version 1 of the website starter consent. */
+export const cloudStarterHosts: readonly AgentHost[] = ["codex", "claude-code"];
 export function isAgentHost(value: unknown): value is AgentHost {
   return typeof value === "string" && Object.hasOwn(agentHosts, value);
 }

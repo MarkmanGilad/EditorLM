@@ -1,4 +1,5 @@
 import { accountWebOrigin, protectedAccountConfiguration, serviceDeployment } from "./serviceDeployment.js";
+import { cloudStarterHosts } from "../core/agentHosts.js";
 import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
@@ -152,7 +153,7 @@ export class EditorLmAccountService {
             if (!await hasUsageConsent()) await acceptUsageConsent();
             const grant = (value as { starterSetup?: { version?: unknown; project?: unknown; hosts?: unknown; userId?: unknown } }).starterSetup;
             if (binding.deploymentId && grant?.version === 1 && grant.project === "project1" && grant.userId === binding.userId
-              && JSON.stringify(grant.hosts) === '["codex","claude-code"]') session.starterSetup = true;
+              && JSON.stringify(grant.hosts) === JSON.stringify(cloudStarterHosts)) session.starterSetup = true;
           }
           if (generation !== this.workspaceSignInGeneration) return;
           await this.secrets.store(sessionSecretKey, JSON.stringify(session));
