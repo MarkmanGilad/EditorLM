@@ -204,13 +204,17 @@ class CloudAccessTests(unittest.TestCase):
         from account_deployment import AccountDeployment, NEW_CLOUD_ORIGIN
         target = AccountDeployment("credits-new-azure", "a" * 20, "https://test-account.editorlm.com", "microcredits")
         self.setUp(replace(CONFIG, origin=NEW_CLOUD_ORIGIN, deployment=target))
-        self.assertIn("cloud-navigation.js", self.client.get("/cloud").text)
+        chooser = self.client.get("/cloud")
+        self.assertIn(self.context.email, chooser.text)
+        self.assertIn('href="/sign-in?locale=', chooser.text)
+        self.assertIn('href="/cloud/workspaces?owner=' + USER + '"', chooser.text)
+        self.assertIn("cloud-navigation.js", self.client.get("/cloud/workspaces?owner=" + USER).text)
         self.assertEqual(self.client.get("/cloud?owner=" + OTHER).status_code, 403)
         self.assertIn("<option selected>English</option>", self.client.get("/cloud/preferences").text)
         self.metadata[KEY] = dict(version=1, language="Hebrew", agents=[], medical=False)
         self.assertIn("<option selected>Hebrew</option>", self.client.get("/cloud/preferences").text)
         self.status = "inactive"
-        self.assertEqual(self.client.get("/cloud").status_code, 403)
+        self.assertEqual(self.client.get("/cloud/workspaces?owner=" + USER).status_code, 403)
         self.signed_in = False
         self.assertEqual(self.client.get("/cloud").headers["location"], "/sign-in")
 
@@ -224,11 +228,12 @@ class CloudAccessTests(unittest.TestCase):
         with self.sessions.store.transaction() as tx:
             tx.delete("website_trial", record_id("cloud-onboarding:" + USER))
         with patch("cloud_access.prepare_workspace") as prepare:
-            self.assertIn('action="/cloud/activate"', self.client.get("/cloud").text)
+            self.assertIn(self.context.email, self.client.get("/cloud").text)
+            self.assertIn('action="/cloud/activate"', self.client.get("/cloud/workspaces?owner=" + USER).text)
             prepare.assert_not_called()
             approve(self.sessions, self.context, config, self.context.csrf, "yes", "yes")
             prepare.return_value = {"status": "pending", "bridgeKeyHash": "f" * 64}
-            first = self.client.get("/cloud")
+            first = self.client.get("/cloud/workspaces?owner=" + USER)
             self.assertIn('/assets/cloud-project-wait.js', first.text)
             self.assertNotIn('Refresh', first.headers)
             next_url = html.unescape(re.search(r'data-next="([^"]+)"', first.text)[1])

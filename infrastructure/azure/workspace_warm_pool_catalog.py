@@ -12,7 +12,7 @@ import stat
 import tempfile
 
 from workspace_billing import identifier
-from workspace_warm_pool_contract import checked_intent, current_intent, intent_configurations, policy, require
+from workspace_warm_pool_contract import checked_intent, continuous, current_intent, intent_configurations, policy, require
 
 TRANSITIONS = {
     'planned': {'planned', 'creating', 'retired', 'quarantined'},
@@ -115,18 +115,74 @@ class WarmCatalog:
                             and current['observation']['observedAtUs']>=old['observation']['observedAtUs'])
                 if old['claim'] is not None:require(current==old or current==dict(old,phase='quarantined'))
                 if old['phase']=='retired':require(current==old)
-            raw=json.dumps(value,sort_keys=True,separators=(',',':')).encode()
-            temporary=None
-            try:
-                with tempfile.NamedTemporaryFile(dir=self.folder,prefix='.catalog-',delete=False) as output:
-                    temporary=output.name;os.chmod(temporary,0o600);output.write(raw);output.flush();os.fsync(output.fileno())
-                os.replace(temporary,self.file);temporary=None
-                if os.name=='posix':
-                    fd=os.open(self.folder,os.O_RDONLY|os.O_DIRECTORY)
-                    try:os.fsync(fd)
-                    finally:os.close(fd)
-            finally:
-                if temporary is not None:os.unlink(temporary)
+            self._write(value)
+
+    def _write(self, value):
+        raw=json.dumps(value,sort_keys=True,separators=(',',':')).encode()
+        temporary=None
+        try:
+            with tempfile.NamedTemporaryFile(dir=self.folder,prefix='.catalog-',delete=False) as output:
+                temporary=output.name;os.chmod(temporary,0o600);output.write(raw);output.flush();os.fsync(output.fileno())
+            os.replace(temporary,self.file);temporary=None
+            if os.name=='posix':
+                fd=os.open(self.folder,os.O_RDONLY|os.O_DIRECTORY)
+                try:os.fsync(fd)
+                finally:os.close(fd)
+        finally:
+            if temporary is not None:os.unlink(temporary)
+
+    def archived(self, name):
+        return self.folder/'history'/name
+
+    def compact(self, previous):
+        """Move terminal evidence out of the hot catalog only after a durable copy."""
+        with self.lock:
+            require(continuous(self.selected))
+            if len(previous['slots']) < 64:
+                return previous
+            require(self.read() == previous)
+            keep = []
+            folder = self.archived('').resolve()
+            require(folder == self.folder/'history')
+            folder.mkdir(mode=0o700, exist_ok=True)
+            for slot in previous['slots']:
+                claim = slot['claim']
+                if slot['phase'] == 'claimed':
+                    record_path = self.folder.parent/(claim['userId']+'.json')
+                    if not record_path.is_file() or record_path.is_symlink():
+                        keep.append(slot)
+                        continue
+                    record = json.loads(record_path.read_bytes())
+                    current = (record.get('billingCompute') or {}).get('instanceId')
+                    if (record.get('userId') != claim['userId'] or not current or current == claim['instanceId']
+                            or record.get('operation') is not None):
+                        keep.append(slot)
+                        continue
+                elif slot['phase'] != 'retired':
+                    keep.append(slot)
+                    continue
+                names = [slot['intent']['vmName']]
+                if claim:
+                    names.append(identifier(claim['instanceId']))
+                data = json.dumps(slot,sort_keys=True,separators=(',',':')).encode()
+                with tempfile.NamedTemporaryFile(dir=folder) as tmp:
+                    tmp.write(data); tmp.flush(); os.fsync(tmp.fileno())
+                    for name in names:
+                        dest = self.archived(name)
+                        try:
+                            os.link(tmp.name, dest)
+                        except FileExistsError:
+                            require(not dest.is_symlink() and dest.read_bytes() == data)
+            if len(keep) == len(previous['slots']):
+                return previous
+            if os.name == 'posix':
+                fd = os.open(folder, os.O_DIRECTORY)
+                try: os.fsync(fd)
+                finally: os.close(fd)
+            updated = dict(previous, slots=keep, revision=previous['revision']+1)
+            self.validate(updated)
+            self._write(updated)
+            return updated
 
     def claim(self, user, workspace, instance, cycle, now_us):
         """Persist selection only, after the coordinator verifies reserved admission."""
@@ -134,6 +190,12 @@ class WarmCatalog:
         require(type(now_us) is int and 0<=now_us<2**63)
         with self.lock:
             previous=self.read()
+            archived = self.archived(instance)
+            if archived.exists():
+                require(not archived.is_symlink())
+                slot = json.loads(archived.read_bytes())
+                require(slot['phase']=='claimed' and all(slot['claim'][k]==v for k,v in binding.items()))
+                return slot
             for slot in previous['slots']:
                 claim=slot['claim']
                 if claim and claim['instanceId']==instance:

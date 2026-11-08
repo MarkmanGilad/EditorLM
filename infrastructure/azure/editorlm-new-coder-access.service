@@ -1,0 +1,10 @@
+[Unit]
+Description=Renew Coder service access for the dedicated EditorLM controller
+After=coder-credit.service
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+TimeoutStartSec=120
+ExecStart=/usr/bin/python3 -B /usr/local/lib/editorlm-new/renew-coder-service-access.py

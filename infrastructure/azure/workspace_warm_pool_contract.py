@@ -28,6 +28,11 @@ def same_resource(actual, expected):
     return isinstance(actual,str) and actual.casefold()==expected.casefold()
 
 
+def continuous(policy):
+    # 0 means keep the verified spare until claimed, disabled, or superseded.
+    return policy.get('slotTtlSeconds') == 0
+
+
 def policy(configuration):
     value = configuration.get('warmPool')
     if value is None:
@@ -43,7 +48,8 @@ def policy(configuration):
     require(type(value['enabled']) is bool
             and type(value['targetReady']) is int and value['targetReady'] == 1
             and type(value['maximumUnclaimed']) is int and value['maximumUnclaimed'] == 1
-            and type(value['slotTtlSeconds']) is int and 300 <= value['slotTtlSeconds'] <= 7200
+            and type(value['slotTtlSeconds']) is int and (300 <= value['slotTtlSeconds'] <= 7200
+                or continuous(value) and value['expiresAtUs'] == 2**63-1 and 'maximumSlots' not in value)
             and type(value['expiresAtUs']) is int and 0 < value['expiresAtUs'] < 2**63)
     users = value['allowedUsers']
     require(isinstance(users, list) and 1 <= len(users) <= 5 and all(isinstance(u,str) for u in users) and len(set(users)) == len(users))
@@ -71,7 +77,8 @@ def slot_intent(configuration, slot_id, now_us):
     result = dict(schemaVersion=1, sshPublicKeySha256=hashlib.sha256(ssh.encode()).hexdigest(), slotId=slot_id, poolId=selected['poolId'], controllerId=controller,
                 vmName='editorlm-ws-' + slot_id[:8], imageVersionId=image,
                 vmSize=configuration['billingMachineSizes'][selected['resource']], resource=selected['resource'],
-                createdAtUs=now_us, expiresAtUs=min(selected['expiresAtUs'], now_us + selected['slotTtlSeconds'] * 1_000_000))
+                createdAtUs=now_us, expiresAtUs=(selected['expiresAtUs'] if continuous(selected) else
+                    min(selected['expiresAtUs'], now_us + selected['slotTtlSeconds'] * 1_000_000)))
     if 'warmPoolRelease' in configuration:
         from workspace_warm_pool_cache import release_pointer
         result['release'] = release_pointer(configuration['warmPoolRelease'])
@@ -98,6 +105,8 @@ def intent_configurations(configuration):
         seen.append(previous)
         historical = deepcopy(verification)
         historical['warmPool'].update({k: previous[k] for k in ('expiresAtUs', 'slotTtlSeconds')})
+        if continuous(historical['warmPool']):
+            historical['warmPool'].pop('maximumSlots', None)
         historical['warmPoolRelease'] = pointer
         policy(historical)
         candidates.append(historical)

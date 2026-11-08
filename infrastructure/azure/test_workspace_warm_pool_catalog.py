@@ -10,6 +10,24 @@ from workspace_warm_pool_catalog import WarmCatalog
 
 
 class WarmCatalogTests(unittest.TestCase):
+    def test_standing_pool_retains_retired_evidence_before_making_room(self):
+        from uuid import UUID
+        config = deepcopy(self.config)
+        config['warmPool'].update(slotTtlSeconds=0, expiresAtUs=2**63-1)
+        store = WarmCatalog(self.folder/'standing', config, self.lock)
+        old = store.read()
+        rows = []
+        for n in range(64):
+            key = str(UUID(int=(n+1)<<96))
+            item = slot_intent(config, key, 100)
+            self.assertEqual(item['expiresAtUs'], 2**63-1)
+            rows.append(dict(intent=item, phase='retired', observation=None, claim=None))
+        snapshot = dict(old, slots=rows, revision=1)
+        store._write(snapshot)
+        self.assertEqual(store.compact(snapshot)['slots'], [])
+        import json
+        self.assertEqual(json.loads(store.archived(rows[0]['intent']['vmName']).read_bytes()), rows[0])
+
     def setUp(self):
         fixtures.WarmContractTests.setUp(self)
         self.folder=Path(self.enterContext(tempfile.TemporaryDirectory()))/'pool'

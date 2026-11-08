@@ -346,8 +346,6 @@ setTimeout(check, Number(wait.dataset.delay) * 1000);
 
     @app.get("/cloud")
     def entry(request: Request):
-        if direct_entry:
-            return open_editor(request)
         try:
             context = sessions.read(request.cookies.get(SESSION_COOKIE, ""))
         except BrowserFault as error:
@@ -357,11 +355,18 @@ setTimeout(check, Number(wait.dataset.delay) * 1000);
         except AuthFault as error:
             return unavailable(error, request)
         he = context.locale == "he"
+        continue_url = "/cloud/workspaces"
+        if direct_entry:
+            owners = request.query_params.getlist("owner")
+            if owners and owners != [context.user_id]:
+                return page("Choose the account for this editor", "This editor belongs to a different account. Sign in with its account to continue.",
+                            form='<a class="button" href="/sign-in">Use another account</a>', status=403)
+            continue_url += "?" + urlencode({"owner": context.user_id})
         return page("ברוכים הבאים ל־EditorLM" if he else "Welcome to EditorLM",
                     "בחר את החשבון להמשך העבודה." if he else "Choose the account to continue with.",
                     locale=context.locale,
                     form='<p><bdi>' + html.escape(context.email) + '</bdi></p>'
-                    + '<p><a class="button" href="/cloud/workspaces">'
+                    + '<p><a class="button" href="' + html.escape(continue_url, quote=True) + '">'
                     + ("המשך עם החשבון הזה" if he else "Continue with this account") + '</a></p>'
                     + '<p><a href="/sign-in?locale=' + ("he" if he else "en") + '">'
                     + ("כניסה עם חשבון אחר" if he else "Use another account") + '</a></p>')
@@ -433,7 +438,11 @@ setTimeout(check, Number(wait.dataset.delay) * 1000);
                 retry_url = html.escape("/cloud/workspaces?" + urlencode([("owner", context.user_id)]), quote=True)
                 retry = '<a href="' + retry_url + '">' + ("ניסיון נוסף" if he else "Try again") + '</a>'
                 return page("פותחים את הפרויקט שלך…" if he else "Opening your project…", "", locale=context.locale,
-                    form=f'<span id="project-wait" class="cloud-spinner" role="status" data-next="{next_url}" data-delay="{delay}"></span>'
+                    form=f'<div id="project-wait" role="status" data-next="{next_url}" data-delay="{delay}">'
+                         + '<div class="cloud-preparation"><span class="cloud-spinner" aria-hidden="true"></span><span>'
+                         + ("בכניסה הראשונה או אחרי הפסקה ממושכת, פתיחת הפרויקט עשויה לקחת כמה דקות." if he else
+                            "Opening your project may take a few minutes on your first visit or after a long break.")
+                         + '</span></div></div>'
                          + '<p id="project-retry" hidden>' + ("החיבור נקטע. " if he else "Connection interrupted. ") + retry + '</p>'
                          + '<noscript><a href="' + next_url + '">' + ("בדיקת מצב" if he else "Check status")
                          + '</a></noscript><script src="/assets/cloud-project-wait.js" defer></script>')

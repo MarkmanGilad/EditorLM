@@ -14,7 +14,7 @@ import time
 from uuid import uuid4
 
 from workspace_target import target
-from workspace_warm_pool_contract import creation_request, current_intent, observe_standby, require, slot_intent
+from workspace_warm_pool_contract import continuous, creation_request, current_intent, observe_standby, require, slot_intent
 
 
 class WarmPool:
@@ -54,7 +54,7 @@ class WarmPool:
     def _plan(self, previous, now):
         selected = self.catalog.selected
         if (not selected['enabled'] or now >= selected['expiresAtUs']
-                or len(previous['slots']) >= selected.get('maximumSlots', 256)):
+                or not continuous(selected) and len(previous['slots']) >= selected.get('maximumSlots', 256)):
             return {'action': 'disabled'}
         # Quarantine occupies capacity. Never create another resource to hide
         # uncertainty about a prior deployment or deletion.
@@ -64,6 +64,10 @@ class WarmPool:
         with self.catalog.lock:
             if self.catalog.read() != previous:
                 return {'action': 'wait'}
+            if continuous(selected):
+                previous = self.catalog.compact(previous)
+                if self.catalog.archived(intent['vmName']).exists():
+                    return {'action': 'wait'}
             value = deepcopy(previous)
             value['slots'].append(dict(intent=intent, phase='planned', observation=None, claim=None))
             value['revision'] += 1
