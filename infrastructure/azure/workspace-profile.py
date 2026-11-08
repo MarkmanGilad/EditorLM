@@ -62,6 +62,10 @@ missing(home / '.config/code-server/config.yaml', 'bind-addr: 127.0.0.1:8080\nau
 missing(home / '.local/share/code-server/User/settings.json', json.dumps({
     'telemetry.telemetryLevel': 'off', 'update.mode': 'none',
     'workbench.startupEditor': 'none',
+    'workbench.editorAssociations': {
+        '*.md': 'vscode.markdown.preview.editor',
+        '*.markdown': 'vscode.markdown.preview.editor',
+    },
 }, indent=2))
 # Only the maintained RTL configuration is writable; code assets stay root-owned.
 rtl.chmod(0o644)

@@ -453,8 +453,8 @@ test("project setup opens Office formats with the local OOXML Viewer by default"
     assert.deepEqual(settings["workbench.editorAssociations"], {
       "*.msg": "editorlm-email-reader.msg",
       "*.eml": "editorlm-email-reader.eml",
-      "*.md": "editorlm-rtf-markdown-editor.editor",
-      "*.markdown": "editorlm-rtf-markdown-editor.editor",
+      "*.md": "vscode.markdown.preview.editor",
+      "*.markdown": "vscode.markdown.preview.editor",
       "*.pdf": "editorlm.pdfView",
       "*.html": "editorlm.htmlPreview",
       "*.htm": "editorlm.htmlPreview",
@@ -514,7 +514,7 @@ test("project setup preserves existing workspace settings while enabling clean v
     assert.equal(settings["workbench.editorAssociations"]["*.md"], "default");
     assert.equal(settings["workbench.editorAssociations"]["*.html"], "default");
     assert.equal(settings["workbench.editorAssociations"]["*.htm"], "editorlm.htmlPreview");
-    assert.equal(settings["workbench.editorAssociations"]["*.markdown"], "editorlm-rtf-markdown-editor.editor");
+    assert.equal(settings["workbench.editorAssociations"]["*.markdown"], "vscode.markdown.preview.editor");
     assert.equal(settings["workbench.editorAssociations"]["*.docx"], "ooxmlViewer.docxEditor");
     assert.equal(settings["workbench.editorAssociations"]["*.pptx"], "user.custom-pptx");
     assert.equal(settings["workbench.editorAssociations"]["*.msg"], "user.custom-msg");
