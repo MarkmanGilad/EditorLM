@@ -80,7 +80,9 @@ rm -f "$ARCHIVE"
         # An active generation pins its overlay. Older pinned archives may not
         # contain the current browser installer, so deliver its complete helper
         # set from the verified controller in a protected temporary directory.
-        script = script.replace(anchor, anchor + browser_script(), 1)
+        # This installer includes the folder picker. Running the pinned overlay's
+        # older picker first can invalidate a warm VM's verified browser receipt.
+        script = script.replace(anchor, browser_script(), 1)
         # Do not register image extensions over a retained signed release.
         # The assigned installer initializes fresh profiles only after signature
         # verification and handles retained registrations itself.

@@ -266,7 +266,7 @@ class BootstrapTargetTests(unittest.TestCase):
             script=self.initial(**{key:RECORD},defer_signed_release=True)
             self.assertLess(script.index('systemctl stop editorlm-editor editorlm-agent'),
                             script.index("python3 - <<'EDITORLM_BOOTSTRAP_BROWSER'"))
-            self.assertLess(script.index('cloud-folder-picker.cjs'),script.index("python3 - <<'EDITORLM_BOOTSTRAP_BROWSER'"))
+            self.assertNotIn('/opt/editorlm/provision/cloud-folder-picker.cjs',script)
             self.assertLess(script.index("'--install','/opt/editorlm'"),script.index("'--verify','/opt/editorlm'"))
             self.assertIn("str(root/'install-cloud-idle-browser.cjs')",script)
             self.assertNotIn('/opt/editorlm/provision/install-cloud-idle-browser.cjs',script)
