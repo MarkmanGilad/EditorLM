@@ -70,6 +70,24 @@ class WarmPoolTests(unittest.TestCase):
         self.catalog=WarmCatalog(self.folder,self.config,threading.RLock())
         self.pool=WarmPool(self.catalog,self.azure,self.guest,clock=lambda:self.now,new_id=lambda:fixtures.SLOT)
 
+    def test_unavailable_ready_guest_withdraws_proof_and_recovers_same_vm(self):
+        self.create()
+        self.pool.advance()
+        self.pool.guest_ready = lambda *args: None
+        self.assertEqual(self.pool.advance()['action'], 'wait')
+        self.assertIsNone(self.catalog.claim(fixtures.USER, fixtures.USER, fixtures.SLOT, fixtures.USER, self.now))
+        self.pool.guest_ready = self.guest
+        self.assertEqual(self.pool.advance()['action'], 'ready')
+        self.assertEqual([w[0] for w in self.azure.writes], ['PUT'])
+
+    def test_user_window_excludes_a_new_claim_at_its_deadline(self):
+        self.config['warmPool']['userExpiresAtUs'] = {fixtures.USER: 103}
+        self.limited_pool()
+        self.create()
+        self.pool.advance()
+        self.assertIsNone(self.catalog.claim(fixtures.USER, fixtures.USER, fixtures.SLOT, fixtures.USER, 103))
+        self.assertEqual(self.catalog.read()['slots'][0]['phase'], 'ready')
+
     def test_total_slot_budget_prevents_refill_after_claim_and_controller_restart(self):
         self.limited_pool();self.create();self.pool.advance()
         self.assertIsNotNone(self.catalog.claim(fixtures.USER,fixtures.USER,fixtures.SLOT,fixtures.USER,102))

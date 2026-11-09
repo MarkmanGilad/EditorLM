@@ -33,13 +33,18 @@ def continuous(policy):
     return policy.get('slotTtlSeconds') == 0
 
 
+def user_eligible(selected, user, now_us):
+    deadline = selected.get('userExpiresAtUs', {}).get(user, selected['expiresAtUs'])
+    return user in selected['allowedUsers'] and now_us < min(deadline, selected['expiresAtUs'])
+
+
 def policy(configuration):
     value = configuration.get('warmPool')
     if value is None:
         return None
     require(configuration.get('deploymentTarget') == 'dedicated-test')
     fields = {'enabled', 'poolId', 'targetReady', 'maximumUnclaimed', 'slotTtlSeconds', 'expiresAtUs', 'resource', 'allowedUsers'}
-    require(isinstance(value, dict) and fields <= set(value) and set(value) <= fields | {'maximumSlots'})
+    require(isinstance(value, dict) and fields <= set(value) and set(value) <= fields | {'maximumSlots', 'userExpiresAtUs'})
     # Optional operator allocation budget over the durable catalog, including
     # claimed and retired slots. A bounded trial must not refill after a claim.
     maximum_slots = value.get('maximumSlots', 256)
@@ -55,6 +60,9 @@ def policy(configuration):
     require(isinstance(users, list) and 1 <= len(users) <= 5 and all(isinstance(u,str) for u in users) and len(set(users)) == len(users))
     for user in users:
         identifier(user)
+    deadlines = value.get('userExpiresAtUs', {})
+    require(isinstance(deadlines, dict) and set(deadlines) <= set(users)
+            and all(type(t) is int and 0 < t < 2**63 for t in deadlines.values()))
     sizes = configuration.get('billingMachineSizes', {})
     require(isinstance(value['resource'], str) and value['resource'] in sizes)
     sku = sizes[value['resource']]

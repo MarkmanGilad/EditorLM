@@ -12,12 +12,12 @@ import stat
 import tempfile
 
 from workspace_billing import identifier
-from workspace_warm_pool_contract import checked_intent, continuous, current_intent, intent_configurations, policy, require
+from workspace_warm_pool_contract import checked_intent, continuous, current_intent, intent_configurations, policy, require, user_eligible
 
 TRANSITIONS = {
     'planned': {'planned', 'creating', 'retired', 'quarantined'},
     'creating': {'creating', 'ready', 'retiring', 'quarantined'},
-    'ready': {'ready', 'claimed', 'retiring', 'quarantined'},
+    'ready': {'ready', 'creating', 'claimed', 'retiring', 'quarantined'},
     'claimed': {'claimed', 'quarantined'},
     'retiring': {'retiring', 'retired', 'quarantined'},
     'retired': {'retired'},
@@ -205,6 +205,7 @@ class WarmCatalog:
             # Only selection of a new slot is subject to current pool admission.
             if not self.selected['enabled'] or now_us>=self.selected['expiresAtUs']:return None
             require(user in self.selected['allowedUsers'])
+            if not user_eligible(self.selected, user, now_us):return None
             ready=[s for s in previous['slots'] if s['phase']=='ready' and s['intent']['expiresAtUs']>now_us
                    and current_intent(self.configuration, s['intent'])
                    and 0<=now_us-s['observation']['observedAtUs']<=30_000_000]

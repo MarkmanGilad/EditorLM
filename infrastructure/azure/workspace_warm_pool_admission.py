@@ -6,7 +6,7 @@ normal cold path. Once claimed, errors retain that exact claim for recovery.
 from workspace_billing import BillingDenied, BillingUnavailable
 from workspace_billing_idle_policy import IdlePolicies
 from workspace_warm_pool_assignment import prepare, reserved, require
-from workspace_warm_pool_contract import current_intent
+from workspace_warm_pool_contract import current_intent, user_eligible
 
 
 def select(power,user):
@@ -20,8 +20,7 @@ def select(power,user):
         state=catalog.read()
         claimed=[s for s in state['slots'] if s['claim'] and s['claim']['instanceId']==compute['instanceId']]
         selected=catalog.selected
-        if not claimed and (not selected['enabled'] or user not in selected['allowedUsers']
-                or power.meter.clock()>=selected['expiresAtUs']
+        if not claimed and (not selected['enabled'] or not user_eligible(selected, user, power.meter.clock())
                 or compute['resource']!=selected['resource']
                 or compute['vmSize']!=catalog.configuration['billingMachineSizes'][selected['resource']]):return None
         pointer=catalog.configuration.get('warmPoolRelease')

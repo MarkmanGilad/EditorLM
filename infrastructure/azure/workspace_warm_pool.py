@@ -150,8 +150,9 @@ class WarmPool:
             receipt = self.guest_ready(intent, proof['azureVmId'], challenge)
             if receipt is None:
                 if phase == 'ready':
-                    self._change(slot, phase='quarantined')
-                    return {'action': 'quarantined'}
+                    # Withdraw the stale proof from selection. The creating
+                    # phase rechecks this exact VM without submitting a PUT.
+                    self._change(slot, phase='creating')
                 return {'action': 'wait'}
             expected = dict(schemaVersion=1, slotId=intent['slotId'], azureVmId=proof['azureVmId'],
                             challenge=challenge, state='fenced-ready')
