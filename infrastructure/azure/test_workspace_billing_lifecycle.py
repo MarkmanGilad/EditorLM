@@ -311,6 +311,49 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.lifecycle.probe(USER), {'action': 'holding'})
         self.assertEqual(self.posts, [])
 
+    def activate_after_slow_entry(self):
+        self.now += 300000000
+        record = self.store.read(USER)
+        binding = dict(userId=USER, workspaceId=record['workspaceId'],
+                       instanceId=record['billingCompute']['instanceId'], generation=record['generation'])
+        record['billingEntry'] = True
+        record['billingActivation'].update(binding=binding, verifiedAtUs=self.now)
+        record['billingSoftware'] = {'binding': deepcopy(binding)}
+        self.store._write_record(record)
+
+    def test_slow_activation_starts_its_own_bounded_entry_handoff(self):
+        self.activate_after_slow_entry()
+        self.assertEqual(self.lifecycle.probe(USER), {'action': 'wait'})
+        self.assertEqual(self.commands, [])
+        self.now += 119000000; self.restart()
+        self.assertEqual(self.lifecycle.probe(USER), {'action': 'wait'})
+        self.now += 1000000
+        self.assertEqual(self.lifecycle.probe(USER), {'action': 'holding'})
+        self.assertEqual(self.posts, [])
+
+    def test_recent_activation_does_not_delay_funding_drain(self):
+        self.activate_after_slow_entry(); self.meter.block_new_work(USER)
+        self.assertEqual(self.lifecycle.probe(USER), {'action': 'holding'})
+
+    def test_stale_or_unbound_activation_does_not_extend_entry(self):
+        self.activate_after_slow_entry(); original = deepcopy(self.store.read(USER))
+        self.probe_state = 'busy'
+        for change in ('cycle', 'generation', 'instance', 'software', 'future', 'boolean'):
+            with self.subTest(change=change):
+                record = deepcopy(original)
+                receipt = record['billingActivation']
+                if change == 'cycle': receipt['cycleId'] = WORKSPACE
+                elif change == 'generation': receipt['binding']['generation'] += 1
+                elif change == 'instance': receipt['binding']['instanceId'] = WORKSPACE
+                elif change == 'software': record['billingSoftware'] = {}
+                elif change == 'future': receipt['verifiedAtUs'] = self.now + 1
+                else: receipt['verifiedAtUs'] = True
+                self.store._write_record(record)
+                before = len(self.commands)
+                self.assertEqual(self.lifecycle.probe(USER), {'action': 'wait'})
+                self.assertEqual(len(self.commands), before + 1, 'Must check actual work rather than extend entry')
+                self.assertEqual(self.posts, [])
+
     def test_entry_handoff_never_blocks_funding_drain(self):
         record = self.store.read(USER); record['billingEntry'] = True
         self.store._write_record(record)

@@ -24,6 +24,8 @@ for name in ['gateway/ocrGatewayClient', 'sources/azureOcrWork', 'sources/source
     if not (root/'out/src'/(name+'.js')).is_file():
         raise RuntimeError('Compile the current cloud extension before packaging: '+name)
 sources = [(root/'out/src', core+'/out/src'), (root/'package.json', core+'/package.json')]
+# Keep the declared native Markdown preview contribution with its manifest.
+sources.append((root/'resources/markdown-preview', core+'/resources/markdown-preview'))
 for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py', 'profile.py'),
                        ('workspace-editor.sh', 'editor.sh'), ('workspace-editor.service', 'editor.service'),
                        ('workspace-agent.service', 'agent.service'), ('cloud-folder-picker.cjs', 'cloud-folder-picker.cjs'),

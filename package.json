@@ -38,6 +38,9 @@
     "editorlm.rtf-markdown-editor"
   ],
   "contributes": {
+    "markdown.previewScripts": [
+      "./resources/markdown-preview/pdf-page-links.js"
+    ],
     "customEditors": [
       {
         "viewType": "editorlm.htmlPreview",

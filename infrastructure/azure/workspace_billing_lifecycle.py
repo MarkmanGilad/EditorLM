@@ -29,6 +29,27 @@ def require(condition):
     if not condition: raise BillingStateError('billing_idle_state_invalid')
 
 
+def entry_handoff_pending(record, now_us):
+    """Allow the browser handoff after either a poll or a completed activation.
+
+    Slow provisioning may consume the poll window before the editor can open.
+    Only this incarnation's completed activation starts another fixed window;
+    readiness/admission refreshes do not renew its persisted timestamp.
+    """
+    if 0 <= now_us / 1000000 - record.get('requestedAt', 0) < 120:
+        return True
+    activation = record.get('billingActivation') or {}
+    verified = activation.get('verifiedAtUs')
+    binding = activation.get('binding') or {}
+    return (type(verified) is int and 0 <= now_us - verified < 120000000
+            and activation.get('cycleId') == (record.get('billing') or {}).get('cycle_id')
+            and binding == (record.get('billingSoftware') or {}).get('binding')
+            and binding.get('userId') == record['userId']
+            and binding.get('workspaceId') == record['workspaceId']
+            and binding.get('instanceId') == record['billingCompute']['instanceId']
+            and binding.get('generation') == record['generation'])
+
+
 def denied_activation(record, activation):
     """Validate delivered revocation, without inventing a ready receipt."""
     from workspace_billing_funding import activation_denial
@@ -364,12 +385,11 @@ class BillingLifecycle(Lifecycle):
             # funding drain, explicit stop and safe replacement keep priority.
             billing = record.get('billing') or {}
             now_us = integer(self.power.meter.clock())
-            since_entry = now_us / 1000000 - record.get('requestedAt', 0)
             if (record.get('billingEntry') is True and not activation_recovery
                     and owner_stop is None and replacement is None
                     and billing.get('phase') == 'running' and billing.get('drain') is False
                     and now_us < billing.get('coverage_end', 0)
-                    and 0 <= since_entry < 120):
+                    and entry_handoff_pending(record, now_us)):
                 return {'action': 'wait'}
             binding = idle_binding(record); requested = record.get('requestedAt', 0)
             proof = self.power.observer(record)

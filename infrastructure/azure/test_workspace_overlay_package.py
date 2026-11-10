@@ -45,6 +45,11 @@ class WorkspaceOverlayPackageTests(unittest.TestCase):
                     'import sys;sys.path.insert(0,'+repr(str(provision))+');import workspace_trial_history_service'],
                     cwd=folder,capture_output=True,text=True,timeout=20)
                 self.assertEqual(probe.returncode,0,probe.stderr)
+                core = 'extensions/editorlm.editorlm-' + version + '/'
+                package = json.load(archive.extractfile(core + 'package.json'))
+                for script in package['contributes'].get('markdown.previewScripts', []):
+                    relative = script.removeprefix('./')
+                    self.assertEqual(archive.extractfile(core + relative).read(), (root / relative).read_bytes())
                 manifest = json.load(archive.extractfile('overlay-manifest.json'))
                 self.assertEqual({v['path'] for v in manifest}, {v.name for v in members} - {'overlay-manifest.json'})
                 self.assertTrue(any(v['path'].startswith('extensions/editorlm.editorlm-' + version + '/out/src/') for v in manifest))

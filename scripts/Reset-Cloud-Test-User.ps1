@@ -1,7 +1,10 @@
 # Private operator launcher. Preview by default. Never installs credentials/packages.
 [CmdletBinding()]
 param(
-    [ValidateSet('markman.gilad@gmail.com','markman@mt-law.co.il','gilad.markman@weizmann.ac.il')][string]$Email = 'markman.gilad@gmail.com',
+    [ValidateSet('markman.gilad@gmail.com','markman@mt-law.co.il','gilad.markman@weizmann.ac.il',
+                 'gal@markman.co.il','mazor@mt-law.co.il','hadad@mt-law.co.il',
+                 'morancohen1590@gmail.com','tomer1972@gmail.com','nivh@taniv.com',
+                 'orly@markman.co.il')][string]$Email = 'markman.gilad@gmail.com',
     [switch]$Apply,
     [string]$AccountId,
     [string]$Review,

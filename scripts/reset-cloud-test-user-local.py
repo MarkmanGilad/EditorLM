@@ -21,10 +21,10 @@ spec = importlib.util.spec_from_file_location('reset_common', ROOT / 'scripts/re
 r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
 
 
-def child(args, *, env=None, timeout=180):
+def child(args, *, phase, env=None, timeout=180):
     result = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True,
                             timeout=timeout, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    r.require(result.returncode == 0, 'operator_command_failed_sensitive_diagnostics_withheld')
+    r.require(result.returncode == 0, f'operator_{phase}_failed_sensitive_diagnostics_withheld')
     return result.stdout
 
 
@@ -72,9 +72,11 @@ class LocalBackend(r.Backend):
         self.env = {**os.environ, 'AZURE_CONFIG_DIR': str(Path(os.environ['LOCALAPPDATA']) / 'EditorLM/cloud-operator/azure-admin'),
                     'AZURE_CORE_COLLECT_TELEMETRY': 'no', 'SUPABASE_TELEMETRY_DISABLED': 'true'}
         token = json.loads(child([str(self.azpython), '-m', 'azure.cli', 'account', 'get-access-token',
-                                 '--resource', 'https://management.azure.com/', '--output', 'json'], env=self.env))
+                                 '--resource', 'https://management.azure.com/', '--output', 'json'],
+                                 phase='azure_token', env=self.env))
         self.arm_token = token['accessToken']; self.arm_expires = float(token['expires_on'])
-        keys = json.loads(child([str(self.cli), 'projects', 'api-keys', '--project-ref', r.PROJECT, '--output', 'json']))
+        keys = json.loads(child([str(self.cli), 'projects', 'api-keys', '--project-ref', r.PROJECT, '--output', 'json'],
+                                phase='supabase_key_lookup'))
         key = next((item['api_key'] for item in keys if item.get('name') == 'service_role'), None)
         r.require(key is not None, 'existing_auth_administrator_key_missing')
         self.config = {'authAdminKey': key}
@@ -112,7 +114,7 @@ PY
             raw = child([str(self.azpython), '-m', 'azure.cli', 'vm', 'run-command', 'invoke',
                          '--subscription', '0066c9e7-8dbb-4ceb-b33a-4db95c4e89ce', '--resource-group', 'rg-editorlm-cloud-pilot',
                          '--name', 'editorlm-control', '--command-id', 'RunShellScript', '--scripts', '@' + str(path),
-                         '--output', 'json', '--only-show-errors'], env=self.env, timeout=330)
+                         '--output', 'json', '--only-show-errors'], phase='controller_metadata', env=self.env, timeout=330)
             messages = '\n'.join(item['message'] for item in json.loads(raw)['value'])
             import re
             matches = re.findall(r'EDITORLM_LOCAL_RESET:([A-Za-z0-9+/=]+)', messages)
@@ -135,7 +137,8 @@ PY
             stream.write(text); path = Path(stream.name)
         try:
             raw = child([str(self.cli), 'db', 'query', '--linked', '--project-ref', r.PROJECT,
-                         '--workdir', str(ROOT / 'gateway'), '--output', 'json', '--file', str(path)])
+                         '--workdir', str(ROOT / 'gateway'), '--output', 'json', '--file', str(path)],
+                        phase='supabase_sql')
             value = json.loads(raw); rows = value.get('rows') if isinstance(value, dict) else value
             if rows is None: return []
             r.require(isinstance(rows, list), 'database_response_invalid')
@@ -216,7 +219,8 @@ def main(argv=None):
             stream.write(r.account_query()); query = Path(stream.name)
         try:
             result = json.loads(child([str(cli), 'db', 'query', '--linked', '--project-ref', r.PROJECT,
-                                       '--workdir', str(ROOT / 'gateway'), '--output', 'json', '--file', str(query)]))
+                                       '--workdir', str(ROOT / 'gateway'), '--output', 'json', '--file', str(query)],
+                                      phase='account_lookup'))
             rows = result.get('rows') if isinstance(result,dict) else result
             r.require(isinstance(rows,list) and len(rows)==1,'test_identity_absent_or_ambiguous')
             row=rows[0]['json_build_object'];r.validate_account(row);uid=row['id'];path=folder/(uid+'.json')

@@ -24,7 +24,17 @@ from uuid import UUID, uuid4
 
 EMAIL = 'markman.gilad@gmail.com'
 TEST_EMAIL = EMAIL
-APPROVED_EMAILS = frozenset((TEST_EMAIL, 'markman@mt-law.co.il', 'gilad.markman@weizmann.ac.il'))
+APPROVED_EMAILS = frozenset((
+    TEST_EMAIL, 'markman@mt-law.co.il', 'gilad.markman@weizmann.ac.il',
+    'gal@markman.co.il', 'mazor@mt-law.co.il', 'hadad@mt-law.co.il',
+    'morancohen1590@gmail.com', 'tomer1972@gmail.com', 'nivh@taniv.com',
+    'orly@markman.co.il',
+))
+NEVER_USED_EMAILS = frozenset((
+    'gal@markman.co.il', 'mazor@mt-law.co.il', 'hadad@mt-law.co.il',
+    'morancohen1590@gmail.com', 'tomer1972@gmail.com', 'nivh@taniv.com',
+    'markman.gilad@gmail.com', 'orly@markman.co.il',
+))
 PROJECT = 'kggaqypblwbpttlovtns'
 AUTH = f'https://{PROJECT}.supabase.co/auth/v1/admin/users/'
 SCOPE = '/subscriptions/0066c9e7-8dbb-4ceb-b33a-4db95c4e89ce/resourceGroups/rg-editorlm-cloud-pilot'
@@ -97,6 +107,13 @@ def resource_path(value, kind, name):
 
 def guarded_sql(target, actor):
     target, actor = uuid(target), uuid(actor)
+    unused_guard = """
+  or exists(select 1 from public.embedding_requests where account_id=a.id
+    and state='completed')
+  or exists(select 1 from public.credit_ledger where account_id=a.id
+    and kind::text in ('embedding_usage','machine_usage','ocr_usage'))
+  or exists(select 1 from public.embedding_entitlements where account_id=a.id and used_tokens<>0)
+""" if EMAIL in NEVER_USED_EMAILS else ''
     return f"""
 set local lock_timeout='5s'; set local statement_timeout='30s';
 do $guard$ declare a public.editorlm_accounts%rowtype; begin
@@ -113,6 +130,7 @@ do $guard$ declare a public.editorlm_accounts%rowtype; begin
   or exists(select 1 from public.editorlm_incidents where (account_id=a.id or trigger_account_id=a.id) and resolved_at is null)
  or exists(select 1 from public.embedding_requests where account_id=a.id
       and state in ('reserved','dispatched','reconciliation_pending'))
+  {unused_guard}
   or not exists(select 1 from public.embedding_entitlements where account_id=a.id and reserved_tokens=0)
   or exists(select 1 from auth.users where id=a.auth_user_id and lower(email)<>'{EMAIL}') then
    raise exception 'test_reset_account_unsafe'; end if;
@@ -126,6 +144,11 @@ def account_query():
     return f"""begin read only;
 select json_build_object('id',a.id,'authId',a.auth_user_id,'email',lower(u.email),
  'status',a.status,'everPaid',a.ever_paid,'customer',a.billing_customer_id,
+ 'used',e.used_tokens,'lastUsed',greatest(
+   (select max(r.completed_at) from public.embedding_requests r
+    where r.account_id=a.id and r.state='completed'),
+   (select max(l.created_at) from public.credit_ledger l where l.account_id=a.id
+    and l.kind::text in ('embedding_usage','machine_usage','ocr_usage'))),
  'admins',(select count(*) from public.editorlm_admins where account_id=a.id),
  'holds',(select count(*) from public.editorlm_legal_holds where account_id=a.id and released_at is null),
  'incidents',(select count(*) from public.editorlm_incidents where (account_id=a.id or trigger_account_id=a.id) and resolved_at is null),
@@ -143,6 +166,8 @@ def validate_account(row):
     require(row['status'] == 'active' and row['everPaid'] is False and row['customer'] is None
             and all(row[name] == 0 for name in ('admins', 'holds', 'incidents', 'pending', 'reserved')),
             'account_not_resettable')
+    if EMAIL in NEVER_USED_EMAILS:
+        require(row['used'] == 0 and row['lastUsed'] is None, 'account_no_longer_unused')
 
 
 def reset_account_ids(uid, previous=()):

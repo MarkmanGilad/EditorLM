@@ -1,8 +1,9 @@
 # Hebrew HTML and print direction
 
-Use this reference for user-facing Hebrew Markdown and for Hebrew HTML or PDF output.
+- Start a Hebrew sentence with a natural Hebrew word when possible (e.g. `בדיקת MRI`). If a Latin term must come first, set the paragraph to `dir="rtl"` and isolate the term with `<bdi dir="ltr">MRI</bdi>`. Preserve quotations and approved wording. Check the opening and punctuation in the rendered output.
+- Set each RTL table to `dir="rtl"` and write headers and cells in logical order. In the preview, verify that the first header is on the right and each value sits under its header. Set Hebrew cell paragraphs RTL and isolate English terms and numeric ranges as LTR.
 
-A `dir="rtl"` wrapper alone is insufficient for printing. For Markdown preview and direct printing, place this managed block at the start of the Markdown, wrap the content in the shown `div`, and close it with `</div>`:
+In an English document, apply these rules only to Hebrew passages and RTL tables. For Hebrew documents, use this block for Markdown preview and direct printing. Wrap the content in the shown `div` and close it with `</div>`:
 
 ```html
 <!-- editorlm-hebrew-html-start -->
@@ -30,4 +31,4 @@ blockquote {
 <div dir="rtl" lang="he" style="direction: rtl !important; text-align: right !important;">
 ```
 
-For HTML/PDF delivery, follow Finalize and its `finalize.pdf-layout` reference. Preserve the working Markdown; in the internal rendering copy, replace this preview-only block with explicit document and print styles. With any generator, confirm `lang="he"` and `dir="rtl"` on the generated HTML document and body, RTL and print CSS, and mixed-direction text in available print renderings. General validation and delivery follow Finalize and the tool contract.
+For HTML/PDF delivery, follow Finalize and its `finalize.pdf-layout` reference. Preserve the working Markdown; in the internal rendering copy, replace this preview-only block with explicit document and print styles. For a Hebrew document, confirm `lang="he"` and `dir="rtl"` on the generated HTML document and body, RTL and print CSS, and mixed-direction text in available print renderings. General validation and delivery follow Finalize and the tool contract.

@@ -287,6 +287,9 @@ export class ZipReader {
         const nameLength = directory.readUInt16LE(position + 28), extraLength = directory.readUInt16LE(position + 30), commentLength = directory.readUInt16LE(position + 32);
         let offset: number = directory.readUInt32LE(position + 42);
         const external = directory.readUInt32LE(position + 38);
+        const unixType = (external >>> 16) & 0xf000;
+        if (unixType && unixType !== 0x8000 && unixType !== 0x4000)
+          throw new ZipFormatError("zip_unsupported", "Symbolic links and special files cannot be imported.");
         const nameStart = position + 46;
         if (nameStart + nameLength + extraLength + commentLength > directory.length) throw new ZipFormatError("zip_invalid", "Central directory entry is truncated.");
         if (flags & 0x0001) throw new ZipFormatError("zip_unsupported", "Encrypted entries are not supported.");

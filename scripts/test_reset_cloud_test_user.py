@@ -1,6 +1,8 @@
+import ast
 import copy
 import importlib.util
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -16,7 +18,8 @@ OWNER = '77000000-0000-4000-8000-000000000004'
 
 def account():
     return dict(id=UID, authId=UID, email=r.EMAIL, status='active', everPaid=False,
-                customer=None, admins=0, holds=0, incidents=0, pending=0, reserved=0, balance=100, licenses=1)
+                customer=None, admins=0, holds=0, incidents=0, pending=0, reserved=0,
+                used=0, lastUsed=None, balance=100, licenses=1)
 
 
 def receipt():
@@ -77,13 +80,44 @@ class GuardTests(unittest.TestCase):
         for change in (dict(status='pending'),dict(bootstrapped=False),dict(lifecycle='starting')):
             self.assertFalse(r.stable_record({**row,**change},UID))
     def test_all_approved_test_accounts_reset_repeat_trial_protection(self):
-        self.assertIn('gilad.markman@weizmann.ac.il', r.APPROVED_EMAILS)
+        self.assertEqual(r.APPROVED_EMAILS, frozenset({
+            'markman.gilad@gmail.com', 'markman@mt-law.co.il', 'gilad.markman@weizmann.ac.il',
+            'gal@markman.co.il', 'mazor@mt-law.co.il', 'hadad@mt-law.co.il',
+            'morancohen1590@gmail.com', 'tomer1972@gmail.com', 'nivh@taniv.com',
+            'orly@markman.co.il',
+        }))
         for email in r.APPROVED_EMAILS:
             with self.subTest(email=email), patch.object(r, 'EMAIL', email):
                 sql = r.finalize_sql(UID, ACTOR)
                 self.assertIn('delete from editorlm_private.trial_redemptions', sql)
                 r.validate_account({**account(), 'email': email})
         self.assertNotIn('gilad@markman.co.il', r.APPROVED_EMAILS)
+        self.assertNotIn('yoav@markman.co.il', r.APPROVED_EMAILS)
+
+    def test_new_reset_targets_remain_unused_until_apply(self):
+        with patch.object(r, 'EMAIL', 'gal@markman.co.il'):
+            r.validate_account({**account(), 'email': 'gal@markman.co.il'})
+            for change in ({'used': 1}, {'lastUsed': '2026-10-21T14:00:00Z'}):
+                with self.assertRaisesRegex(r.Refused, 'account_no_longer_unused'):
+                    r.validate_account({**account(), 'email': 'gal@markman.co.il', **change})
+            sql = r.guarded_sql(UID, ACTOR)
+            self.assertNotIn('a.last_request_at', sql)
+            self.assertIn('used_tokens<>0', sql)
+            self.assertIn("state='completed'", sql)
+            self.assertIn("kind::text in ('embedding_usage','machine_usage','ocr_usage')", sql)
+
+    def test_operator_entrypoints_share_exact_approved_emails(self):
+        scripts = Path(__file__).parent
+        control = ast.parse((scripts / 'cloud-test-reset-control.py').read_text())
+        server = next(ast.literal_eval(node.value) for node in control.body
+                      if isinstance(node, ast.Assign)
+                      and any(isinstance(target, ast.Name) and target.id == 'EMAILS'
+                              for target in node.targets))
+        launcher = (scripts / 'Reset-Cloud-Test-User.ps1').read_text()
+        allowed = re.search(r'\[ValidateSet\((.*?)\)\]', launcher, re.S)
+        self.assertIsNotNone(allowed)
+        self.assertEqual(server, r.APPROVED_EMAILS)
+        self.assertEqual(set(re.findall(r"'([^']+)'", allowed.group(1))), r.APPROVED_EMAILS)
 
     def test_only_ordinary_oidc_members_are_resettable(self):
         self.assertTrue(r.ordinary_coder(dict(login_type='oidc', roles=[])))

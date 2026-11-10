@@ -15,7 +15,12 @@ import time
 sys.path.insert(0, '/opt/editorlm-control')
 from workspace_control import Coder, Azure, checked_uuid
 
-EMAILS = {'markman.gilad@gmail.com', 'markman@mt-law.co.il', 'gilad.markman@weizmann.ac.il'}
+EMAILS = {
+    'markman.gilad@gmail.com', 'markman@mt-law.co.il', 'gilad.markman@weizmann.ac.il',
+    'gal@markman.co.il', 'mazor@mt-law.co.il', 'hadad@mt-law.co.il',
+    'morancohen1590@gmail.com', 'tomer1972@gmail.com', 'nivh@taniv.com',
+    'orly@markman.co.il',
+}
 ROOT = Path('/srv/editorlm/control-workspaces')
 PROOFS = Path('/root/editorlm-local-reset-bindings')
 UNIT = 'editorlm-workspace-control'

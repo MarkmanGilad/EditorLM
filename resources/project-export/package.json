@@ -1,0 +1,33 @@
+{
+  "name": "project-export",
+  "displayName": "EditorLM Project ZIP Download",
+  "description": "Download an EditorLM cloud project with its existing processing records and embeddings.",
+  "version": "1.0.0",
+  "publisher": "editorlm",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.101.0" },
+  "main": "./dist/extension.js",
+  "extensionKind": ["workspace"],
+  "capabilities": { "untrustedWorkspaces": { "supported": true } },
+  "contributes": {
+    "commands": [
+      { "command": "editorlm.project.downloadZip", "title": "Download Project ZIP", "category": "EditorLM", "icon": "$(cloud-download)", "enablement": "editorlm.cloudProjectFolders" },
+      { "command": "editorlm.project.downloadZipHe", "title": "הורדת פרויקט כ־ZIP", "category": "EditorLM", "icon": "$(cloud-download)", "enablement": "editorlm.cloudProjectFolders" }
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "editorlm.project.downloadZip", "when": "editorlm.cloudProjectFolders && editorlm.interfaceLocale != he" },
+        { "command": "editorlm.project.downloadZipHe", "when": "editorlm.cloudProjectFolders && editorlm.interfaceLocale == he" }
+      ],
+      "view/item/context": [
+        { "command": "editorlm.project.downloadZip", "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale != he", "group": "transfer@2" },
+        { "command": "editorlm.project.downloadZipHe", "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale == he", "group": "transfer@2" }
+      ],
+      "view/title": [
+        { "command": "editorlm.project.downloadZip", "when": "view == editorlm.projects && editorlm.interfaceLocale != he", "group": "navigation@8" },
+        { "command": "editorlm.project.downloadZipHe", "when": "view == editorlm.projects && editorlm.interfaceLocale == he", "group": "navigation@8" }
+      ]
+    }
+  }
+}
