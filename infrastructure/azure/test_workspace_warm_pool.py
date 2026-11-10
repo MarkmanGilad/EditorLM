@@ -205,4 +205,51 @@ class WarmPoolTests(unittest.TestCase):
         self.assertEqual(self.azure.writes, [])
 
 
+    def test_transient_azure_read_waits_instead_of_quarantining(self):
+        self.create(); self.pool.advance()
+        path = self.pool._paths(self.intent)[0]
+        read = self.azure.call
+        for status in (429, 503):
+            with self.subTest(status=status):
+                self.azure.call = lambda method, p, body=None: (status, {}, None) if p == path else read(method, p, body)
+                self.assertEqual(self.pool.advance()['action'], 'wait')
+                self.assertEqual(self.catalog.read()['slots'][0]['phase'], 'ready')
+        self.azure.call = read
+        self.assertEqual(self.pool.advance()['action'], 'ready')
+
+    def test_retirement_ignores_volatile_instance_view_changes(self):
+        self.create(); self.pool.advance()
+        self.now = self.intent['expiresAtUs']
+        path = self.pool._paths(self.intent)[0]
+        read = self.azure.call
+        count = []
+        def heartbeat(method, p, body=None):
+            if method == 'GET' and p == path:
+                count.append(1)
+                value = deepcopy(self.azure.values[path])
+                value['properties'].setdefault('instanceView', {})['vmAgent'] = {'statuses': [{'time': str(len(count))}]}
+                return 200, {}, value
+            return read(method, p, body)
+        self.azure.call = heartbeat
+        self.assertEqual(self.pool.advance()['action'], 'retiring')
+        self.assertEqual([w[0] for w in self.azure.writes], ['PUT', 'DELETE'])
+
+    def test_transient_read_before_retirement_keeps_slot_retryable(self):
+        self.create(); self.pool.advance()
+        self.now = self.intent['expiresAtUs']
+        path = self.pool._paths(self.intent)[0]
+        read = self.azure.call
+        calls = []
+        def flaky(method, p, body=None):
+            if method == 'GET' and p == path:
+                calls.append(1)
+                if len(calls) == 2: return 503, {}, None
+            return read(method, p, body)
+        self.azure.call = flaky
+        self.assertEqual(self.pool.advance()['action'], 'wait')
+        self.assertEqual(self.catalog.read()['slots'][0]['phase'], 'ready')
+        self.assertEqual(self.pool.advance()['action'], 'retiring')
+        self.assertEqual([w[0] for w in self.azure.writes], ['PUT', 'DELETE'])
+
+
 if __name__ == '__main__': unittest.main()

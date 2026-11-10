@@ -13,8 +13,27 @@ import threading
 import time
 from uuid import uuid4
 
+from workspace_http import Fault
 from workspace_target import target
 from workspace_warm_pool_contract import continuous, creation_request, current_intent, observe_standby, require, slot_intent
+
+# Throttling or a provider outage on a read is not evidence about a slot.
+TRANSIENT_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+
+
+class ReadUnavailable(OSError):
+    """A transient ARM read; the caller waits and observes again."""
+
+
+def _model(vm):
+    # Instance-view statuses (agent heartbeat times) change continuously and
+    # are not part of the VM model that etag/tags/disks identify.
+    if not isinstance(vm, dict):
+        return vm
+    value = deepcopy(vm)
+    if isinstance(value.get('properties'), dict):
+        value['properties'].pop('instanceView', None)
+    return value
 
 
 class WarmPool:
@@ -36,6 +55,8 @@ class WarmPool:
 
     def _get(self, path):
         code, _, value = self.azure.call('GET', path)
+        if type(code) is int and code in TRANSIENT_STATUSES:
+            raise ReadUnavailable('warm_pool_read_unavailable')
         require(type(code) is int and code in (200, 404))
         return code, value
 
@@ -83,7 +104,8 @@ class WarmPool:
             if slot is None:
                 return self._plan(previous, self.clock())
             return self._advance(slot)
-        except (OSError, TimeoutError):
+        except (OSError, TimeoutError, Fault):
+            # Transport failures change nothing durable; observe again later.
             return {'action': 'wait'}
         finally:
             self.worker.release()
@@ -181,11 +203,13 @@ class WarmPool:
         require(slot['claim'] is None)
         interfaces = vm['properties']['networkProfile']['networkInterfaces']
         require(interfaces[0].get('properties', {}).get('deleteOption') == 'Delete')
+        # Re-read before the durable 'retiring' boundary, so a transient read
+        # failure leaves the slot retryable rather than retiring forever.
+        code, fresh = self._get(self._paths(slot['intent'])[0])
+        if code != 200 or _model(fresh) != _model(vm):
+            self._change(slot, phase='quarantined')
+            return {'action': 'quarantined'}
         if not self._change(slot, phase='retiring'):
             return {'action': 'wait'}
-        code, fresh = self._get(self._paths(slot['intent'])[0])
-        if code != 200 or fresh != vm:
-            self._change(dict(slot, phase='retiring'), phase='quarantined')
-            return {'action': 'quarantined'}
         self.azure.call('DELETE', vm['id'] + '?api-version=2024-03-01')
         return {'action': 'retiring'}
