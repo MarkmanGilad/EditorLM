@@ -286,7 +286,8 @@ def main():
                 assert admin.execute('select checkout_enabled from public.embedding_service_config').fetchone() == (False,)
                 assert controller_calls == [], 'Trial activation itself must not claim a provisioned workspace'
                 pending_cloud = client.get('/cloud/workspaces')
-                assert pending_cloud.status_code == 200 and 'Preparing your editor' in pending_cloud.text
+                assert pending_cloud.status_code == 200 and 'Opening your project' in pending_cloud.text
+                assert 'id="project-wait"' in pending_cloud.text
                 assert 'cloud-continue' not in pending_cloud.text
                 count = len(controller_calls)
                 assert client.get('/cloud/workspaces', params={'owner': str(uuid4())}).status_code == 403
