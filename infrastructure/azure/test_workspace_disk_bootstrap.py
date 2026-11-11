@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -306,11 +307,99 @@ class BootstrapTargetTests(unittest.TestCase):
         self.assertIn(self.target+'/api/editorlm/workspace/idle-ready',guard)
         self.assertNotIn('https://cloud.editorlm.com',guard)
 
+    def marker(self,script):
+        found=re.findall(r"path\.read_text\(\)\)==json\.loads\(base64\.b64decode\('([A-Za-z0-9+/=]+)'\)\)",script)
+        self.assertTrue(found)
+        values={base64.b64decode(v).decode() for v in found}
+        self.assertEqual(len(values),1)
+        return json.loads(values.pop())
+
+    def test_standby_and_entry_share_one_overlay_marker_independent_of_grant(self):
+        from workspace_bootstrap import warm_overlay_script
+        entry=self.initial(restore_record=RECORD,defer_signed_release=True)
+        warm=warm_overlay_script(self.folder,self.digest,'b'*43,control_origin=self.target)
+        marker=self.marker(entry)
+        self.assertEqual(marker,self.marker(warm))
+        self.assertEqual(marker['overlaySha256'],self.digest)
+        # Entry keeps the complete steps as the fallback, after disk binding.
+        self.assertLess(entry.index('EDITORLM_DISK_BINDING='),entry.index('EDITORLM_OVERLAY_CHECK'))
+        self.assertLess(entry.index('EDITORLM_OVERLAY_PREPARED'),entry.index('/api/editorlm/workspace/assets'))
+        self.assertLess(entry.index('/api/editorlm/workspace/assets'),entry.index('openssl genpkey'))
+        # The standby gets only user-independent steps and no fence changes.
+        for absent in ('/srv/editorlm','EDITORLM_DISK','admission','openssl','systemctl stop'):
+            self.assertNotIn(absent,warm)
+        self.assertIn('EDITORLM_WARM_OVERLAY=failed',warm)
+        self.assertIn('b'*43,warm)
+        changed=initial_script(self.folder,self.digest,'c'*43,control_origin=self.target,
+                               restore_record=RECORD,defer_signed_release=True)
+        self.assertEqual(self.marker(changed),marker)
+        self.assertNotIn('EDITORLM_OVERLAY_CHECK',self.initial(restore_record=RECORD))
+        self.assertNotIn('EDITORLM_OVERLAY_CHECK',initial_script(self.folder,self.digest,'a'*43))
+        with self.assertRaises(ValueError):
+            warm_overlay_script(self.folder,self.digest,'b'*43,control_origin='https://cloud.editorlm.com')
+
+    def test_prepared_overlay_check_requires_exact_marker_and_every_file_hash(self):
+        from workspace_bootstrap import prepared_overlay_check, OVERLAY_MARKER
+        root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root/'extensions').mkdir()
+        (root/'extensions/a.js').write_bytes(b'overlay file')
+        entry={'path':'extensions/a.js','sha256':hashlib.sha256(b'overlay file').hexdigest()}
+        (root/'overlay-manifest.json').write_text(json.dumps([entry]))
+        (root/'asset-manifest.json').write_text(json.dumps([{'path':'base.js','sha256':'0'*64},entry]))
+        marker={'schemaVersion':1,'overlaySha256':self.digest,'stepsSha256':'1'*64,'state':'prepared'}
+        source=prepared_overlay_check(marker).split("<<'EDITORLM_OVERLAY_CHECK'\n",1)[1].rsplit('EDITORLM_OVERLAY_CHECK',1)[0]
+        # Ownership/mode bits are not portable to this host; the rest is exact.
+        source=source.replace(" and value.st_uid==0 and value.st_mode&0o022==0","")
+        source=source.replace(OVERLAY_MARKER,(root/'marker.json').as_posix()).replace("'/opt/editorlm'",repr(root.as_posix()))
+        units=root/'units';units.mkdir();(root/'provision').mkdir()
+        for name in ('editor','agent'):
+            (root/'provision'/(name+'.service')).write_text(name)
+            (units/('editorlm-'+name+'.service')).write_text(name)
+        source=source.replace("'/etc/systemd/system/editorlm-'",repr(units.as_posix()+'/editorlm-'))
+        coder=root/'coder.py';coder.write_text("print('Coder v2.36.7+abc')")
+        source=source.replace("['/usr/local/bin/coder','version']",repr([sys.executable,coder.as_posix()]))
+        def run():
+            return subprocess.run([sys.executable,'-I','-B','-'],input=source,text=True,capture_output=True).returncode
+        self.assertEqual(run(),1)
+        (root/'marker.json').write_text(json.dumps(marker))
+        self.assertEqual(run(),0)
+        (root/'marker.json').write_text(json.dumps(marker|{'stepsSha256':'2'*64}))
+        self.assertEqual(run(),1)
+        (root/'marker.json').write_text(json.dumps(marker))
+        (root/'extensions/a.js').write_bytes(b'changed')
+        self.assertEqual(run(),1)
+        (root/'extensions/a.js').write_bytes(b'overlay file')
+        (root/'units/editorlm-agent.service').write_text('changed')
+        self.assertEqual(run(),1)
+        (root/'units/editorlm-agent.service').write_text('agent')
+        coder.write_text("print('Coder v2.30.0')")
+        self.assertEqual(run(),1)
+        coder.write_text("print('Coder v2.36.7+abc')")
+        self.assertEqual(run(),0)
+        (root/'asset-manifest.json').write_text(json.dumps([{'path':'base.js','sha256':'0'*64}]))
+        self.assertEqual(run(),1)
+
+    def test_real_installer_yields_a_skippable_user_independent_region(self):
+        from workspace_bootstrap import warm_overlay_script, _overlay_region, _defer_overlay_steps
+        installer=Path(__file__).with_name('install-workspace-overlay.sh')
+        (self.folder/'install-workspace-overlay.sh').write_bytes(installer.read_bytes())
+        entry=self.initial(restore_record=RECORD,defer_signed_release=True)
+        warm=warm_overlay_script(self.folder,self.digest,'b'*43,control_origin=self.target)
+        self.assertIn('EDITORLM_OVERLAY_PREPARED',entry)
+        self.assertEqual(self.marker(entry),self.marker(warm))
+        region=_overlay_region(_defer_overlay_steps(initial_script(self.folder,self.digest,'a'*43,control_origin=self.target)),
+                               self.digest,'a'*43)[2]
+        for step in ('retire-local-ocr.py --overlay','cloud-codex-login.cjs','cloud-claude-login.cjs',
+                     'cloud-agent-update.cjs','editorlm-editor.service','daemon-reload','/usr/local/bin/coder'):
+            self.assertIn(step,region)
+        self.assertNotIn('/srv/editorlm',region)
+
     def test_generated_scripts_have_valid_bash_and_embedded_python_syntax(self):
         bash=Path('C:/Program Files/Git/bin/bash.exe')
         if not bash.is_file(): self.skipTest('Existing Git Bash unavailable; no installation attempted')
         scripts=[self.initial(disk_record=RECORD),self.initial(disk_record=RECORD,defer_signed_release=True),self.initial(restore_record=RECORD),
                  self.initial(restore_record=RECORD,defer_signed_release=True),
+                 __import__('workspace_bootstrap').warm_overlay_script(self.folder,self.digest,'b'*43,control_origin=self.target),
                  finish_script('A'*512,control_origin=self.target,account_bridge=False)]
         for script in scripts:
             checked=subprocess.run([str(bash),'--noprofile','--norc','-n'],input=script,text=True,capture_output=True)

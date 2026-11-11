@@ -71,26 +71,12 @@ rm -f "$ARCHIVE"
         script = script.replace(original, replacement, 1)
     if defer_signed_release:
         from workspace_billing_guest import admission_script
-        from workspace_bootstrap_browser import script as browser_script
-        anchor = '/opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-folder-picker.cjs /opt/editorlm/code-server/lib/vscode /opt/editorlm\n'
-        if script.count(anchor) != 1:
-            raise ValueError('workspace_browser_bootstrap_contract_invalid')
-        # Dedicated fresh/restoring instances only, with services already fenced.
-        # Legacy extraction and active personal workspaces never enter this path.
-        # An active generation pins its overlay. Older pinned archives may not
-        # contain the current browser installer, so deliver its complete helper
-        # set from the verified controller in a protected temporary directory.
-        # This installer includes the folder picker. Running the pinned overlay's
-        # older picker first can invalidate a warm VM's verified browser receipt.
-        script = script.replace(anchor, browser_script(), 1)
-        # Do not register image extensions over a retained signed release.
-        # The assigned installer initializes fresh profiles only after signature
-        # verification and handles retained registrations itself.
-        script = script.replace('python3 /opt/editorlm/provision/profile.py\n', '')
-        script = script.replace('python3 /opt/editorlm/provision/install-cloud-codex-update.py\n', '')
-        script = script.replace('bash /opt/editorlm/provision/install-cloud-html-preview.sh\n', '')
+        script = _defer_overlay_steps(script)
         script = script.replace('test -f /opt/editorlm/asset-manifest.json\n',
                                 'test -f /opt/editorlm/asset-manifest.json\n' + admission_script(), 1)
+        # A warm standby may already hold exactly these generic steps. Skip
+        # them only when its marker and every overlay file hash still match.
+        script = _skip_prepared_overlay(script, overlay_hash, download_nonce)
     elif restore_record is not None:
         # Preserve the parallel Azure gate: an updated persisted release must
         # use its trusted installer before registering the baked baseline.
@@ -105,6 +91,119 @@ EDITORLM_RELEASE_GUARD
                                 release_guard + 'ARCHIVE=/root/editorlm-controller-overlay.tar.gz', 1)
     return script
 
+
+OVERLAY_MARKER = '/opt/editorlm/.editorlm-overlay-prepared.json'
+_OVERLAY_START = 'ARCHIVE=/root/editorlm-controller-overlay.tar.gz\n'
+_OVERLAY_END = 'openssl genpkey'
+_ARCHIVE_CHECK = re.compile(r"""test "\$\(sha256sum "\$ARCHIVE" \| cut -d' ' -f1\)" = '([a-f0-9]{64})'""")
+
+
+def _defer_overlay_steps(script):
+    from workspace_bootstrap_browser import script as browser_script
+    anchor = '/opt/editorlm/code-server/lib/node /opt/editorlm/provision/cloud-folder-picker.cjs /opt/editorlm/code-server/lib/vscode /opt/editorlm\n'
+    if script.count(anchor) != 1:
+        raise ValueError('workspace_browser_bootstrap_contract_invalid')
+    # Dedicated fresh/restoring instances only, with services already fenced.
+    # Legacy extraction and active personal workspaces never enter this path.
+    # An active generation pins its overlay. Older pinned archives may not
+    # contain the current browser installer, so deliver its complete helper
+    # set from the verified controller in a protected temporary directory.
+    # This installer includes the folder picker. Running the pinned overlay's
+    # older picker first can invalidate a warm VM's verified browser receipt.
+    script = script.replace(anchor, browser_script(), 1)
+    # Do not register image extensions over a retained signed release.
+    # The assigned installer initializes fresh profiles only after signature
+    # verification and handles retained registrations itself.
+    script = script.replace('python3 /opt/editorlm/provision/profile.py\n', '')
+    script = script.replace('python3 /opt/editorlm/provision/install-cloud-codex-update.py\n', '')
+    return script.replace('bash /opt/editorlm/provision/install-cloud-html-preview.sh\n', '')
+
+
+def _overlay_region(script, overlay_hash, download_nonce):
+    """The user-independent overlay steps, and the marker that proves them.
+
+    Everything in this region writes only /opt/editorlm and system units, never
+    the personal disk, and depends on no user, so a standby may run it early.
+    """
+    if script.count(_OVERLAY_START) != 1 or script.count(_OVERLAY_END) != 1:
+        raise ValueError('workspace_bootstrap_contract_invalid')
+    start = script.index(_OVERLAY_START) + len(_OVERLAY_START)
+    end = script.index(_OVERLAY_END)
+    region = script[start:end]
+    if not start < end or _ARCHIVE_CHECK.findall(region) != [overlay_hash] or '/srv/editorlm' in region:
+        raise ValueError('workspace_bootstrap_contract_invalid')
+    # The marker binds the overlay bytes and the exact steps, including the
+    # current browser helper hashes, never the single-use download grant.
+    steps = region.replace(download_nonce, '__NONCE__')
+    marker = {'schemaVersion': 1, 'overlaySha256': overlay_hash,
+              'stepsSha256': hashlib.sha256(steps.encode()).hexdigest(), 'state': 'prepared'}
+    return start, end, region, marker
+
+
+def prepared_overlay_check(marker):
+    """A shell condition: true only if this machine holds exactly these steps."""
+    expected = base64.b64encode(json.dumps(marker, sort_keys=True).encode()).decode()
+    return ("python3 -I -B - <<'EDITORLM_OVERLAY_CHECK'\n"
+            "import base64,hashlib,json,pathlib,stat,sys\n"
+            "root=pathlib.Path('/opt/editorlm')\n"
+            "try:\n"
+            " path=pathlib.Path('" + OVERLAY_MARKER + "')\n"
+            " value=path.lstat()\n"
+            " assert stat.S_ISREG(value.st_mode) and value.st_uid==0 and value.st_mode&0o022==0\n"
+            " assert json.loads(path.read_text())==json.loads(base64.b64decode('" + expected + "'))\n"
+            " entries=json.loads((root/'overlay-manifest.json').read_text())\n"
+            " base={item['path']:item for item in json.loads((root/'asset-manifest.json').read_text())}\n"
+            " assert isinstance(entries,list) and entries\n"
+            " for item in entries:\n"
+            "  assert hashlib.sha256((root/item['path']).read_bytes()).hexdigest()==item['sha256']\n"
+            "  assert base.get(item['path'])==item\n"
+            " for name in ('editor','agent'):\n"
+            "  assert (root/'provision'/(name+'.service')).read_bytes()==pathlib.Path('/etc/systemd/system/editorlm-'+name+'.service').read_bytes()\n"
+            " import subprocess\n"
+            " assert '2.36.7' in subprocess.run(['/usr/local/bin/coder','version'],capture_output=True,text=True,timeout=20,check=True).stdout.splitlines()[0]\n"
+            "except Exception:\n"
+            " sys.exit(1)\n"
+            "EDITORLM_OVERLAY_CHECK\n")
+
+
+def _skip_prepared_overlay(script, overlay_hash, download_nonce):
+    try:
+        start, end, region, marker = _overlay_region(script, overlay_hash, download_nonce)
+    except ValueError:
+        return script  # Unrecognized steps: always perform them, as before.
+    return (script[:start] + 'if ' + prepared_overlay_check(marker) + 'then\n'
+            'echo EDITORLM_OVERLAY_PREPARED\nelse\n' + region + 'fi\n' + script[end:])
+
+
+def warm_overlay_script(assets, overlay_hash, download_nonce, *, control_origin):
+    """Apply the generic overlay steps to an anonymous standby, then mark them.
+
+    Failure never blocks readiness: without a valid marker, bootstrap performs
+    the same steps at assignment, exactly as before.
+    """
+    from workspace_target import TARGETS
+    if control_origin != TARGETS['dedicated-test'].control_origin:
+        raise ValueError('workspace_target_invalid')
+    script = _defer_overlay_steps(initial_script(assets, overlay_hash, download_nonce, control_origin=control_origin))
+    _, _, region, marker = _overlay_region(script, overlay_hash, download_nonce)
+    encoded = base64.b64encode(json.dumps(marker, sort_keys=True).encode()).decode()
+    body = ('set -eu\numask 077\nrm -f ' + OVERLAY_MARKER + '\n' + _OVERLAY_START + region + 'rm -f "$ARCHIVE"\n'
+            "python3 -I -B - <<'EDITORLM_OVERLAY_MARK'\n"
+            "import base64,os\n"
+            "path='" + OVERLAY_MARKER + "'\n"
+            "with open(path+'.new','wb') as stream:\n"
+            " stream.write(base64.b64decode('" + encoded + "'));stream.flush();os.fsync(stream.fileno())\n"
+            "os.chmod(path+'.new',0o644);os.replace(path+'.new',path)\n"
+            "EDITORLM_OVERLAY_MARK\n")
+    if 'EDITORLM_WARM_OVERLAY_SCRIPT' in body:
+        raise ValueError('workspace_bootstrap_contract_invalid')
+    check = prepared_overlay_check(marker)
+    return ('WARM_OVERLAY=$(mktemp /run/editorlm-warm-overlay.XXXXXXXX)\n'
+            'cat > "$WARM_OVERLAY" <<\'EDITORLM_WARM_OVERLAY_SCRIPT\'\n' + body + 'EDITORLM_WARM_OVERLAY_SCRIPT\n'
+            'if ' + check + 'then\n echo EDITORLM_WARM_OVERLAY=present\n'
+            'elif bash "$WARM_OVERLAY" >/dev/null 2>&1 && ' + check + 'then\n echo EDITORLM_WARM_OVERLAY=prepared\n'
+            'else\n echo EDITORLM_WARM_OVERLAY=failed\nfi\n'
+            'rm -f "$WARM_OVERLAY"\n')
 
 def encrypted_credentials(public_output, user_id, agent_token, bridge_key, *, openssl='openssl'):
     user_id = str(UUID(user_id))

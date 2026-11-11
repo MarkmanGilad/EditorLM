@@ -82,14 +82,14 @@ def readiness_receipt(output, intent, vm_id, challenge):
 
 
 class GuestReadiness:
-    def __init__(self, configuration, azure):
+    def __init__(self, configuration, azure, *, overlay=None):
         require(configuration.get('deploymentTarget') == 'dedicated-test'
                 and azure.scope == target(configuration).scope)
         self.configuration, self.azure = configuration, azure
         self.cache = None
         if 'warmPoolRelease' in configuration:
             from workspace_warm_pool_cache import WarmCache
-            self.cache = WarmCache(configuration, azure)
+            self.cache = WarmCache(configuration, azure, overlay=overlay)
 
     def __call__(self, intent, vm_id, challenge):
         script = readiness_script(self.configuration, intent, vm_id, challenge)

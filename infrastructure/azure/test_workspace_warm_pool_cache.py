@@ -85,6 +85,48 @@ class WarmCacheTests(unittest.TestCase):
         with self.assertRaises(ReleaseError):cache(intent,warm_fixture.SLOT,challenge)
         self.assertNotIn('sig=',json.dumps(intent))
 
+    def test_standby_overlay_preparation_shares_the_dispatch_and_always_revokes_its_grant(self):
+        f=warm_fixture.WarmContractTests('runTest');f.setUp()
+        f.config.update(warmPoolRelease=self.f.pointer,releaseBroker=self.i.s.release_configuration)
+        intent=slot_intent(f.config,warm_fixture.SLOT,100);challenge='c'*64
+        receipt=dict(schemaVersion=1,slotId=intent['slotId'],azureVmId=warm_fixture.SLOT,
+            challenge=challenge,manifestSha256=self.f.pointer['manifestSha256'],state='software-cached',
+            browserReceiptSha256='b'*64)
+        azure=SimpleNamespace(scope=target(f.config).scope,
+            command=Mock(return_value=PREFIX+json.dumps(receipt)+'\nEDITORLM_WARM_OVERLAY=prepared'))
+        overlay=dict(issue=Mock(return_value='n'*43),revoke=Mock(),assets=Path('assets'),overlayHash='d'*64,
+                     origin=target(f.config).control_origin)
+        cache=WarmCache(f.config,azure,storage=self.f.storage,check=Mock(return_value=self.selected),overlay=overlay)
+        with patch('workspace_bootstrap.warm_overlay_script',return_value='echo EDITORLM_WARM_OVERLAY=present\n') as build:
+            self.assertEqual(cache(intent,warm_fixture.SLOT,challenge),receipt)
+        build.assert_called_once_with(Path('assets'),'d'*64,'n'*43,control_origin=overlay['origin'])
+        self.assertEqual(azure.command.call_count,1)
+        generated=azure.command.call_args.args[1]
+        self.assertLess(generated.index('EDITORLM_CACHE_SCRIPT'),generated.index('echo EDITORLM_WARM_OVERLAY=present'))
+        overlay['revoke'].assert_called_once_with('n'*43)
+        self.assertEqual(cache.overlay_state,'prepared')
+        # With the readiness probe, preparation sits between both fence checks.
+        fenced=READY+json.dumps(dict(schemaVersion=1,slotId=intent['slotId'],azureVmId=warm_fixture.SLOT,
+            challenge=challenge,state='fenced-ready'))
+        azure.command.return_value=fenced+'\n'+PREFIX+json.dumps(receipt)+'\nEDITORLM_WARM_OVERLAY=present\n'+fenced
+        with patch('workspace_bootstrap.warm_overlay_script',return_value='echo OVERLAY_STEP\n'):
+            self.assertEqual(cache(intent,warm_fixture.SLOT,challenge,probe='echo PROBE'),receipt)
+        generated=azure.command.call_args.args[1]
+        self.assertTrue(generated.startswith('echo PROBE\n') and generated.endswith('\necho PROBE'))
+        self.assertLess(generated.index('EDITORLM_CACHE_SCRIPT'),generated.index('OVERLAY_STEP'))
+        self.assertEqual(overlay['revoke'].call_count,2)
+        # A failed dispatch still revokes; a broken builder never blocks readiness.
+        azure.command.side_effect=TimeoutError()
+        with patch('workspace_bootstrap.warm_overlay_script',return_value=''):
+            with self.assertRaises(TimeoutError):cache(intent,warm_fixture.SLOT,challenge)
+        self.assertEqual(overlay['revoke'].call_count,3)
+        azure.command.side_effect=None;azure.command.return_value=PREFIX+json.dumps(receipt)
+        with patch('workspace_bootstrap.warm_overlay_script',side_effect=ValueError('invalid')):
+            self.assertEqual(cache(intent,warm_fixture.SLOT,challenge),receipt)
+        self.assertNotIn('EDITORLM_WARM_OVERLAY',azure.command.call_args.args[1])
+        self.assertEqual(overlay['revoke'].call_count,4)
+        self.assertIsNone(cache.overlay_state)
+
     def test_enabled_runtime_cannot_start_with_os_only_policy(self):
         f=warm_fixture.WarmContractTests('runTest');f.setUp()
         with self.assertRaisesRegex(ReleaseError,'warm_cache_pointer_invalid'):

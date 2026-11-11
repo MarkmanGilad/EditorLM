@@ -67,5 +67,15 @@ def compose(control, *, clock):
     catalog = WarmCatalog(control.root / 'warm-pool', control.configuration, control.lock)
     # Validate the durable catalog before opening the service, even disabled.
     catalog.read()
-    guest = GuestReadiness(control.configuration, control.azure)
+    overlay = None
+    configuration = control.configuration
+    if hasattr(control, 'issue_warm_download') and 'assets' in configuration and 'overlayHash' in configuration:
+        from pathlib import Path
+        from workspace_target import target as deployment_target
+        # Standbys install the user-independent editor overlay in advance, so
+        # owner entry can skip it. Failure only means entry does it as before.
+        overlay = dict(issue=control.issue_warm_download, revoke=control.revoke_download,
+                       assets=Path(configuration['assets']), overlayHash=configuration['overlayHash'],
+                       origin=deployment_target(configuration).control_origin)
+    guest = GuestReadiness(configuration, control.azure, overlay=overlay)
     return WarmScheduler(WarmPool(catalog, control.azure, guest, clock=clock))

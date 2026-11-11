@@ -57,11 +57,15 @@ def script(configuration,intent,vm_id,challenge,grants):
 
 
 class WarmCache:
-    def __init__(self,configuration,azure,*,storage=None,check=bounded_replacement,clock=time.time):
+    def __init__(self,configuration,azure,*,storage=None,check=bounded_replacement,clock=time.time,overlay=None):
         require(configuration.get('deploymentTarget')=='dedicated-test' and azure.scope==target(configuration).scope,
                 'warm_cache_target_invalid')
+        require(overlay is None or isinstance(overlay,dict) and set(overlay)=={'issue','revoke','assets','overlayHash','origin'},
+                'warm_cache_overlay_invalid')
         self.configuration,self.azure,self.check,self.clock=configuration,azure,check,clock
         self.storage=storage
+        self.overlay=overlay
+        self.overlay_state=None
 
     def __call__(self,intent,vm_id,challenge,*,probe=None):
         from workspace_warm_pool_contract import checked_intent
@@ -74,16 +78,35 @@ class WarmCache:
         finally:
             if self.storage is None:storage.close()
         command=script(self.configuration,intent,vm_id,challenge,grants)
-        if probe is not None:
-            require(isinstance(probe,str),'warm_cache_probe_invalid')
-            command=probe+'\n'+command+'\n'+probe
-        output=self.azure.command(intent['vmName'],command)
+        nonce=None
+        try:
+            if self.overlay is not None:
+                # Same ARM dispatch, after the signed cache and inside the
+                # closing fence probe: no extra round trip and no new phase.
+                try:
+                    from workspace_bootstrap import warm_overlay_script
+                    nonce=self.overlay['issue']()
+                    command+='\n'+warm_overlay_script(self.overlay['assets'],self.overlay['overlayHash'],nonce,
+                        control_origin=self.overlay['origin'])
+                except Exception:
+                    # Owner entry still performs the same steps.
+                    if nonce is not None:
+                        issued,nonce=nonce,None
+                        self.overlay['revoke'](issued)
+            if probe is not None:
+                require(isinstance(probe,str),'warm_cache_probe_invalid')
+                command=probe+'\n'+command+'\n'+probe
+            output=self.azure.command(intent['vmName'],command)
+        finally:
+            if nonce is not None:self.overlay['revoke'](nonce)
         require(isinstance(output,str) and len(output)<=65536,'warm_cache_receipt_invalid')
         if probe is not None:
             from workspace_warm_pool_guest import PREFIX as READY_PREFIX, readiness_receipt
             proofs=[line for line in output.splitlines() if line.startswith(READY_PREFIX)]
             require(len(proofs)==2,'warm_cache_fence_unverified')
             for proof in proofs:readiness_receipt(proof,intent,vm_id,challenge)
+        states=[line.split('=',1)[1] for line in output.splitlines() if line.startswith('EDITORLM_WARM_OVERLAY=')]
+        self.overlay_state=states[0] if len(states)==1 and states[0] in ('present','prepared','failed') else None
         lines=[line[len(PREFIX):] for line in output.splitlines() if line.startswith(PREFIX)]
         require(len(lines)==1,'warm_cache_receipt_invalid')
         receipt=parse(lines[0].encode())

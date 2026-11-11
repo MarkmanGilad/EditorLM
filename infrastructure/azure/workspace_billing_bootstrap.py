@@ -86,13 +86,20 @@ class BillingBootstrap:
             operation = deepcopy(operation)
         # No provider or guest wait holds the financial lock. The guest's
         # durable per-incarnation lock/receipts serialize duplicate dispatches.
+        nonce = None
         if operation['step'] == 'initial':
-            script = initial_script(Path(self.configuration['assets']), self.overlay_hash, self.c.issue_download(user),
+            nonce = self.c.issue_download(user)
+            script = initial_script(Path(self.configuration['assets']), self.overlay_hash, nonce,
                                     control_origin=self.target.control_origin, restore_record=record, defer_signed_release=True)
         else:
             script = finish_script(operation['cipher'], control_origin=self.target.control_origin,
                                    service_configuration=self.configuration, activate=False)
-        output = self.c.azure.command(record['billingCompute']['vmName'], step_script(operation['binding'], operation['step'], script))
+        try:
+            output = self.c.azure.command(record['billingCompute']['vmName'], step_script(operation['binding'], operation['step'], script))
+        finally:
+            # A prepared standby skips the download, so never leave the grant open.
+            revoke = getattr(self.c, 'revoke_download', None)
+            if nonce is not None and revoke is not None: revoke(nonce)
         result = step_result(output, operation['binding'], operation['step'])
         cipher = encrypted_credentials(result, user, agent_token, record['key']) if operation['step'] == 'initial' else None
         # A completed configuration still does not permit editor activation.

@@ -1619,6 +1619,30 @@ class Control:
             path.chmod(0o600)
             return nonce
 
+    def issue_warm_download(self):
+        """One short-lived overlay grant for an anonymous standby; no account data."""
+        with self.lock:
+            for path in self.download_root.glob('*.json'):
+                if not path.is_symlink() and json.loads(path.read_text()).get('expiresAt', 0) <= time.time():
+                    path.unlink()
+            # Leave most of the shared bound to owner entry downloads.
+            if len(list(self.download_root.glob('*.json'))) >= 30:
+                raise Fault('workspace_download_busy')
+            nonce = secrets.token_urlsafe(32)
+            path = self.download_root / (hashlib.sha256(nonce.encode()).hexdigest() + '.json')
+            with path.open('x') as stream:
+                json.dump({'warmStandby': True, 'expiresAt': time.time() + 600}, stream)
+            path.chmod(0o600)
+            return nonce
+
+    def revoke_download(self, nonce):
+        if not re.fullmatch(r'[A-Za-z0-9_-]{43}', nonce):
+            return
+        with self.lock:
+            path = self.download_root / (hashlib.sha256(nonce.encode()).hexdigest() + '.json')
+            if path.exists() and not path.is_symlink():
+                path.unlink()
+
     def asset(self, nonce):
         if not re.fullmatch(r'[A-Za-z0-9_-]{43}', nonce):
             raise Fault('workspace_download_unavailable', 403)
