@@ -328,6 +328,28 @@ class EntryTests(unittest.TestCase):
         self.assertTrue(self.entry.reserve(USER,EMAIL))
         self.assertFalse(any(self.a.services.values()))
 
+    def test_new_warm_claim_starts_its_handoff_in_the_same_pass(self):
+        self.prepare()
+        from workspace_billing_provisioning import ProvisioningResult
+        calls=[]
+        def launch(user,email,token):
+            calls.append((self.store.read(USER).get('operation') or {}).get('kind'))
+            if len(calls)==1:
+                record=self.store.read(USER);record['operation']={'kind':'billing-warm'}
+                self.store._write_record(record)
+            return ProvisioningResult({'action':'wait'})
+        with patch.object(self.s.provisioner,'launch',side_effect=launch):
+            self.assertEqual(self.entry.advance(USER,EMAIL,OWNER),{'action':'wait'})
+        self.assertEqual(calls,[None,'billing-warm'])
+
+    def test_pending_warm_handoff_is_not_advanced_twice_per_pass(self):
+        self.prepare()
+        record=self.store.read(USER);record['operation']={'kind':'billing-warm'};self.store._write_record(record)
+        from workspace_billing_provisioning import ProvisioningResult
+        with patch.object(self.s.provisioner,'launch',return_value=ProvisioningResult({'action':'wait'})) as launch:
+            self.assertEqual(self.entry.advance(USER,EMAIL,OWNER),{'action':'wait'})
+        launch.assert_called_once()
+
     def test_restart_resumes_activation_with_existing_agent_without_metadata_writes(self):
         self.prepare(); self.a.lost = True
         with self.assertRaises(TimeoutError): self.entry.advance(USER, EMAIL, OWNER)

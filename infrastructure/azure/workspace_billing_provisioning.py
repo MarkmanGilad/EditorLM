@@ -174,7 +174,9 @@ class BillingProvisioner:
             pending = self._record(user, email).get('operation') or {}
         if pending.get('kind') == 'billing-warm':
             from workspace_warm_pool_handoff import WarmHandoff
-            return ProvisioningResult(WarmHandoff(self.power).advance(user))
+            # Consume every already-complete phase in this pass; Azure-pending
+            # phases still return 'wait' and are observed on the next request.
+            return ProvisioningResult(WarmHandoff(self.power).advance_ready(user))
         with self.c.lock:
             record = self._record(user, email)
             operation = record.get('operation')

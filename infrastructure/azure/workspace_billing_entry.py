@@ -326,8 +326,18 @@ class BillingEntry:
             if self.prepared_updates is not None:self.prepared_updates.finish(user)
             return {'action': 'ready'}
         release = self.releases.select(user) if self.releases is not None else self.release
+        with self.c.lock:
+            warm_before = (self._record(user, email).get('operation') or {}).get('kind') == 'billing-warm'
         result = self.p.launch(user, email, token)
         decision, agent = result.decision, result.agent_token
+        if not warm_before and decision.get('action') == 'wait':
+            with self.c.lock:
+                claimed = (self._record(user, email).get('operation') or {}).get('kind') == 'billing-warm'
+            if claimed:
+                # A warm standby was just claimed. Start its handoff in this
+                # pass instead of waiting for the browser's next status check.
+                result = self.p.launch(user, email, token)
+                decision, agent = result.decision, result.agent_token
         for _ in range(8):
             require(self.c.verify.identity(token) == (user, email))
             action = decision.get('action')

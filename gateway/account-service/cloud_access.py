@@ -431,7 +431,8 @@ setTimeout(check, Number(wait.dataset.delay) * 1000);
                 # Bind this browser's polling chain to the account which initiated it.
                 if not owners:
                     query.append(('owner', context.user_id))
-                delay = 5 if not waiting_for_capacity and now - started < 60 else 15
+                # Each controller step starts on a status check; keep the gaps short.
+                delay = 15 if waiting_for_capacity else 3
                 if request.headers.get("accept") == "application/json":
                     return JSONResponse({"delay": delay})
                 next_url = html.escape("/cloud/workspaces?" + urlencode(query), quote=True)

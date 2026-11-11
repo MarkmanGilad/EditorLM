@@ -239,7 +239,7 @@ class CloudAccessTests(unittest.TestCase):
             next_url = html.unescape(re.search(r'data-next="([^"]+)"', first.text)[1])
             self.assertEqual(parse_qs(urlsplit(next_url).query)["owner"], [USER])
             poll = {"Accept": "application/json"}
-            self.assertEqual(self.client.get(next_url, headers=poll).json(), {"delay": 5})
+            self.assertEqual(self.client.get(next_url, headers=poll).json(), {"delay": 3})
             prepare.return_value["reason"] = "capacity"
             self.assertEqual(self.client.get(next_url, headers=poll).json(), {"delay": 15})
             prepare.return_value.update(status="ready", url=CONFIG.editors[USER])
