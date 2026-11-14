@@ -12,6 +12,15 @@ BUILDS = {
     'ea9f7fd853f6e703960fc10c241c5806108e8e2bc7157d21609a3f59f8e6dbbf': ('je', '#C'),
 }
 MARK = '/*EditorLM:MarkdownPdfPage*/'
+NORMALIZE = b't.normalizeLink=r=>{try{'
+DATA_HREF = b'c.attrSet("data-href",l)'
+EVIDENCE_URI = 'vscode://editorlm.editorlm/open-pdf?'
+# The preview webview posts relative data-href values to its extension host.
+# Keep the visible href intact for copy-link and preserve escaped query values.
+PREVIEW_ROUTE = './?editorlm-pdf-evidence='
+KEEP_QUERY = f'if(r.startsWith("{EVIDENCE_URI}"))return n(r);'.encode()
+EVIDENCE_HREF = (f'c.attrSet("data-href",l.startsWith("{EVIDENCE_URI}")'
+                 f'?"{PREVIEW_ROUTE}"+encodeURIComponent(l):l)').encode()
 
 
 def sha(data):
@@ -37,9 +46,17 @@ if (page && !/^(?:[a-z][a-z0-9+.-]*:|[\\/])/i.test(t)
 }
 """.replace('API.', api + '.').replace('this.RESOLVER.', 'this.' + resolver + '.')).encode()
         # A second preparation is a no-op only for exactly our derived bytes.
-        original = data.replace(hook, b'', 1)
-        if sha(original) == digest and original.count(anchor) == 1:
-            return original.replace(anchor, anchor.replace(b'{if(', b'{' + hook + b'if('), 1)
+        dispatch = (f'if(t.startsWith("{PREVIEW_ROUTE}")){{'
+                    f'const link=decodeURIComponent(t.slice({len(PREVIEW_ROUTE)}));'
+                    f'if(link.startsWith("{EVIDENCE_URI}"))return {api}.commands.executeCommand('
+                    '"editorlm.openPdfEvidenceLink",link);return;}').encode()
+        original = (data.replace(dispatch + hook, b'', 1).replace(hook, b'', 1)
+                    .replace(NORMALIZE + KEEP_QUERY, NORMALIZE, 1)
+                    .replace(EVIDENCE_HREF, DATA_HREF, 1))
+        if sha(original) == digest and all(original.count(a) == 1 for a in (anchor, NORMALIZE, DATA_HREF)):
+            return (original.replace(anchor, anchor.replace(b'{if(', b'{' + dispatch + hook + b'if('), 1)
+                    .replace(NORMALIZE, NORMALIZE + KEEP_QUERY, 1)
+                    .replace(DATA_HREF, EVIDENCE_HREF, 1))
     raise ValueError('Unknown Markdown Preview build; nothing changed')
 
 

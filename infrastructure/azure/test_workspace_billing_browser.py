@@ -33,7 +33,10 @@ class BrowserImageTests(unittest.TestCase):
         self.repo, self.assets = self.root / 'repo', self.root / 'assets'
         self.source = self.assets / 'code-server-4.140.0-linux-amd64'
         self.app = self.source / 'lib/vscode'
-        preview = 'class Preview{async#x(t){if(Xe.workspace.getConfiguration("markdown",this.resource))return;}}'
+        preview = ('class Preview{#T;open(t){return this.#x(t)}'
+                   'async#x(t){if(Xe.workspace.getConfiguration("markdown",this.resource))return;}}'
+                   'function normalize(t,n){t.normalizeLink=r=>{try{return n(r)}catch{return r}}}'
+                   'function render(c,l){c.attrSet("data-href",l)}')
         self.write(self.assets / self.source.name / markdown_preview.BUNDLE.removeprefix('code-server/'), preview)
         builds = mock.patch.dict(markdown_preview.BUILDS, {self.sha(preview): ('Xe', '#T')})
         builds.start()
@@ -107,6 +110,33 @@ class BrowserImageTests(unittest.TestCase):
     def write(path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding='utf-8', newline='')
+
+    def test_evidence_link_round_trip(self):
+        # Exercise the renderer and the relative click message the webview sends.
+        fixture = self.assets / self.source.name / markdown_preview.BUNDLE.removeprefix('code-server/')
+        program = markdown_preview.patch(fixture.read_bytes()).decode()
+        program += r"""
+const assert = require("node:assert/strict");
+const calls = [];
+const Xe = {commands: {executeCommand: (...args) => calls.push(args)}};
+const link = "vscode://editorlm.editorlm/open-pdf?path=sources%2F%D7%90+%26+B.pdf&page=21&sourceId=src&versionId=v1&canonicalRevision=3";
+const normalizer = {};
+normalize(normalizer, value => value);
+const attrs = {};
+const token = {attrSet: (name, value) => attrs[name] = value};
+(async () => {
+    render(token, normalizer.normalizeLink(link));
+    assert.doesNotMatch(attrs["data-href"], /^[a-z-]+:/i);
+    await new Preview().open(attrs["data-href"]);
+    assert.deepEqual(calls, [["editorlm.openPdfEvidenceLink", link]]);
+    for (const ordinary of ["../../sources/file.pdf#page=4", "https://example.org",
+                            "vscode://editorlm.editorlm/auth-callback?code=x"]) {
+        render(token, normalizer.normalizeLink(ordinary));
+        assert.equal(attrs["data-href"], ordinary);
+    }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+        subprocess.run(['node', '-'], input=program, text=True, check=True)
 
     def build(self, credit=True):
         builder.build(self.repo, self.assets, self.output, credit_browser=credit)
