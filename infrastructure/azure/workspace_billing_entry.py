@@ -1,8 +1,10 @@
 """Authenticated credit entry and bounded worker continuation, without runtime startup."""
 from copy import deepcopy
 import hashlib
+import json
 import re
 import secrets
+import time
 
 from workspace_billing import BillingStateError, admission_current, identifier, integer
 from workspace_billing_identity import identity_target
@@ -10,6 +12,24 @@ from workspace_billing_identity import identity_target
 
 def require(value):
     if not value: raise BillingStateError('billing_entry_invalid')
+
+
+STEP_ACTIONS = frozenset({'wait', 'continue', 'bootstrap', 'verify-software', 'activate', 'ready', 'failed',
+                          'denied', 'closed', 'drain', 'holding', 'reconcile', 'archived'})
+
+
+def timed(step, call, *args):
+    """Run one entry step and print only a literal step name, outcome and duration."""
+    started = time.monotonic(); outcome = 'error'
+    try:
+        result = call(*args)
+        decision = getattr(result, 'decision', result)
+        action = decision.get('action') if isinstance(decision, dict) else None
+        outcome = action if action in STEP_ACTIONS else 'other'
+        return result
+    finally:
+        print('EDITORLM_ENTRY_STEP=' + json.dumps({'step': step, 'outcome': outcome,
+              'seconds': round(time.monotonic() - started, 1)}, sort_keys=True), flush=True)
 
 
 class BillingEntry:
@@ -328,7 +348,7 @@ class BillingEntry:
         release = self.releases.select(user) if self.releases is not None else self.release
         with self.c.lock:
             warm_before = (self._record(user, email).get('operation') or {}).get('kind') == 'billing-warm'
-        result = self.p.launch(user, email, token)
+        result = timed('warm-handoff' if warm_before else 'launch', self.p.launch, user, email, token)
         decision, agent = result.decision, result.agent_token
         if not warm_before and decision.get('action') == 'wait':
             with self.c.lock:
@@ -336,7 +356,7 @@ class BillingEntry:
             if claimed:
                 # A warm standby was just claimed. Start its handoff in this
                 # pass instead of waiting for the browser's next status check.
-                result = self.p.launch(user, email, token)
+                result = timed('warm-handoff', self.p.launch, user, email, token)
                 decision, agent = result.decision, result.agent_token
         for _ in range(8):
             require(self.c.verify.identity(token) == (user, email))
@@ -344,12 +364,12 @@ class BillingEntry:
             if action not in {'continue', 'bootstrap', 'verify-software', 'activate'}:
                 if action in {'denied', 'closed'}: self.release_unused(user, email)
                 return decision
-            if agent is None: agent = self.p.credentials(user, email, token).agent_token
+            if agent is None: agent = timed('credentials', self.p.credentials, user, email, token).agent_token
             if action == 'continue':
-                decision = self.p.capture_disk(user, email)
+                decision = timed('disk', self.p.capture_disk, user, email)
                 if decision.get('action') == 'continue': decision = {'action': 'bootstrap'}
             elif action == 'bootstrap':
-                decision = self.p.configure(user, email, agent)
+                decision = timed('bootstrap', self.p.configure, user, email, agent)
             elif action == 'verify-software':
                 if cleanup is not None:
                     pending=cleanup.begin(user)
@@ -370,11 +390,11 @@ class BillingEntry:
                     decision = {'action': 'activate'}
                 else:
                     delivery = self.releases.delivery(user, release) if self.releases is not None else release['delivery']
-                    decision = self.p.install_software(user, email, agent, release['configuration'],
+                    decision = timed('software', self.p.install_software, user, email, agent, release['configuration'],
                         release['manifest'], release['keyring'], delivery)
             else:
                 try:
-                    decision = self.p.activate(user, email, agent, release['configuration'], release['manifest'], release['keyring'])
+                    decision = timed('activate', self.p.activate, user, email, agent, release['configuration'], release['manifest'], release['keyring'])
                 except Exception:
                     recovery = self.prepared_updates.activation_failure(user) if self.prepared_updates is not None else None
                     if recovery is None:raise

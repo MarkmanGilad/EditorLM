@@ -342,6 +342,33 @@ class EntryTests(unittest.TestCase):
             self.assertEqual(self.entry.advance(USER,EMAIL,OWNER),{'action':'wait'})
         self.assertEqual(calls,[None,'billing-warm'])
 
+    def test_entry_steps_report_only_literal_names_outcomes_and_durations(self):
+        import contextlib,io,json
+        self.prepare()
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(self.entry.advance(USER,EMAIL,OWNER),{'action':'ready'})
+        lines=[json.loads(line.split('=',1)[1]) for line in output.getvalue().splitlines()
+               if line.startswith('EDITORLM_ENTRY_STEP=')]
+        self.assertEqual([line['step'] for line in lines],['launch','bootstrap','activate'])
+        self.assertEqual(lines[-1]['outcome'],'ready')
+        for line in lines:
+            self.assertEqual(set(line),{'step','outcome','seconds'})
+            self.assertIsInstance(line['seconds'],float)
+        for private in (USER,EMAIL,OWNER,AGENT):
+            self.assertNotIn(private,output.getvalue())
+
+    def test_entry_step_outcome_never_echoes_an_unexpected_value(self):
+        import contextlib,io
+        from workspace_billing_entry import timed
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output):
+            timed('activate',lambda:{'action':'private-value'})
+            with self.assertRaises(ValueError):timed('bootstrap',Mock(side_effect=ValueError('private-error')))
+        self.assertIn('"outcome": "other"',output.getvalue())
+        self.assertIn('"outcome": "error"',output.getvalue())
+        self.assertNotIn('private',output.getvalue())
+
     def test_pending_warm_handoff_is_not_advanced_twice_per_pass(self):
         self.prepare()
         record=self.store.read(USER);record['operation']={'kind':'billing-warm'};self.store._write_record(record)
