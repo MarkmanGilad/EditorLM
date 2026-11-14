@@ -8,6 +8,12 @@ import test from "node:test";
 import { restoreEditorLmWorkflowDefaults } from "../src/project/projectInitializer.js";
 import { initializeTestProject as initializeProject } from "./projectFixture.js";
 
+function addUserSkillGuidance(body: string): string {
+  const anchor = "- **Evidence.** Base factual claims on the sources. Do not invent facts or evidence.";
+  assert.equal(body.split(anchor).length, 2);
+  return body.replace(anchor, "- **User skills and project routers.** Create or change reusable user procedures only in `user Skills/<name>/SKILL.md`, with matching `name` front matter and a description of when to use the skill. EditorLM manages the root `AGENTS.md`/`CLAUDE.md` routers and native skill stubs. Never edit or append to those managed files, including to add a pointer to a user skill; EditorLM discovers valid user skills automatically.\n" + anchor);
+}
+
 test("approved production cores and references have one canonical file and no automatic append catalog", async () => {
   const manifest = JSON.parse(await readFile("gateway/skill-service/manifest.json", "utf8"));
   assert.equal(Object.keys(manifest.skills).length, 12);
@@ -130,9 +136,7 @@ test("approved production cores and references have one canonical file and no au
       body = body.replace(change.before!, change.after);
     }
     if (relative === "workflow/WORKFLOW.md") {
-      const anchor = "- **Evidence.** Base factual claims on the sources. Do not invent facts or evidence.";
-      assert.equal(body.split(anchor).length, 2);
-      body = body.replace(anchor, "- **User skills and project routers.** Create or change reusable user procedures only in `user Skills/<name>/SKILL.md`, with matching `name` front matter and a description of when to use the skill. EditorLM manages the root `AGENTS.md`/`CLAUDE.md` routers and native skill stubs. Never edit or append to those managed files, including to add a pointer to a user skill; EditorLM discovers valid user skills automatically.\n" + anchor);
+      body = addUserSkillGuidance(body);
     }
     return body;
   };
@@ -154,10 +158,11 @@ test("Workflow 15 preserves the approved routing and every skill's cumulative wo
   const processingChange = JSON.parse(await readFile("test/fixtures/approvedSourceProcessingGuidance.json", "utf8"))[0];
   const proposal = (await readFile("Docs/Archive/Corrections/WORKFLOW_Proposed.md", "utf8")).replace(/\r\n/g, "\n");
   assert.equal(proposal.split(processingChange.before).length - 1, 1);
-  assert.equal(workflow, proposal.replace(processingChange.before, processingChange.after));
-  // Preserve the approved baseline and account only for the explicit processing amendment.
+  const amendedProposal = addUserSkillGuidance(proposal);
+  assert.equal(workflow, amendedProposal.replace(processingChange.before, processingChange.after));
+  const userSkillWords = amendedProposal.split(/\s+/).length - proposal.split(/\s+/).length;
   assert.equal((workflow.match(/\S+/g) ?? []).length,
-    533 + processingChange.after.split(/\s+/).length - processingChange.before.split(/\s+/).length);
+    533 + userSkillWords + processingChange.after.split(/\s+/).length - processingChange.before.split(/\s+/).length);
   assert.match(workflow, /Once the user has added their own documents/);
   const steps = workflow.split("## Essential rules")[0]!;
   assert.match(steps, /embeds each source automatically[\s\S]*pending agent checks do not block it/);
