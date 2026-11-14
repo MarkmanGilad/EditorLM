@@ -7,7 +7,7 @@ from workspace_installer_delivery import GUEST, bundle
 
 
 HELPERS = (
-    'install-cloud-idle-browser.cjs', 'cloud-idle-activity.cjs',
+    'install-cloud-idle-browser.cjs', 'cloud-idle-activity.cjs', 'cloud_markdown_preview.py',
     'cloud-folder-picker.cjs', 'cloud-documents-trust.cjs',
     'cloud-project-titlebar.cjs', 'cloud-source-hover.cjs', 'cloud-source-spinner.cjs',
 )
@@ -20,7 +20,8 @@ def script():
         "subprocess.run(['/opt/editorlm/code-server/lib/node',str(root/'install-cloud-idle-browser.cjs'),"
         "'--install','/opt/editorlm'],check=True)\n "
         "subprocess.run(['/opt/editorlm/code-server/lib/node',str(root/'install-cloud-idle-browser.cjs'),"
-        "'--verify','/opt/editorlm'],check=True)"
+        "'--verify','/opt/editorlm'],check=True)\n "
+        "subprocess.run([sys.executable,str(root/'cloud_markdown_preview.py')],check=True)"
     )
     return ("python3 - <<'EDITORLM_BOOTSTRAP_BROWSER'\n"
             "import base64,hashlib,json,os,pathlib,subprocess,sys\n"

@@ -2137,7 +2137,7 @@ test("the canonical Windows installer verifies activation and keeps Workspace Tr
   assert.match(extension, /"EditorLM", "WELCOME\.md"/);
   assert.match(microsoftWelcome, /tab\.label === "Welcome"/);
   assert.match(extension, /writeInstallerActivationReceipt\(installerActivation\)/);
-  assert.deepEqual(manifest.activationEvents, ["onStartupFinished", "onUri"]);
+  assert.deepEqual(manifest.activationEvents, ["onStartupFinished", "onCommand:editorlm.openPreviewPdfPage", "onUri"]);
   assert.equal(manifest.capabilities.untrustedWorkspaces.supported, true);
   assert.equal(manifest.scripts["package:installer"], "node scripts/desktop-release-retired.cjs");
   assert.equal(manifest.scripts["package:installer:single-window"], undefined);

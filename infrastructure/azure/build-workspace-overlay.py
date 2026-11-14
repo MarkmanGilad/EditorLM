@@ -44,6 +44,7 @@ for source, target in [('workspace-home.sh', 'home.sh'), ('workspace-profile.py'
                        ('install-cloud-html-preview.sh', 'install-cloud-html-preview.sh'),
                        ('codex-cloud-release.json', 'codex-cloud-release.json')]:
     sources.append((root/'infrastructure/azure'/source, 'provision/'+target))
+sources.append((root/'resources/pdf-viewer/assets/main.mjs', core+'/resources/pdf-viewer/assets/main.mjs'))
 sources.append((root/'src/gateway/cloudFundingReader.js', 'provision/cloud-funding-admission.cjs'))
 # Retain the approved PDF repair in fresh workspaces, as well as existing ones.
 for name in ['cloud_release_contract.py', 'cloud-release-signature.cjs', 'cloud_release_download.py',

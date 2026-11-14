@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import cloud_markdown_preview as markdown_preview
+
 spec = importlib.util.spec_from_file_location('workspace_bundle', Path(__file__).with_name('build-workspace-bundle.py'))
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
@@ -31,6 +33,11 @@ class BrowserImageTests(unittest.TestCase):
         self.repo, self.assets = self.root / 'repo', self.root / 'assets'
         self.source = self.assets / 'code-server-4.140.0-linux-amd64'
         self.app = self.source / 'lib/vscode'
+        preview = 'class Preview{async#x(t){if(Xe.workspace.getConfiguration("markdown",this.resource))return;}}'
+        self.write(self.assets / self.source.name / markdown_preview.BUNDLE.removeprefix('code-server/'), preview)
+        builds = mock.patch.dict(markdown_preview.BUILDS, {self.sha(preview): ('Xe', '#T')})
+        builds.start()
+        self.addCleanup(builds.stop)
         self.output = self.repo / '.test-runtime/synthetic-image.tar.gz'
         self.before = {}
         self.write(self.app / 'product.json', json.dumps({'commit': 'ccc19adc2e8992e18b14dd25eb1e646f5b9ef7cf'}))
@@ -112,6 +119,8 @@ class BrowserImageTests(unittest.TestCase):
         receipt = json.loads(files[prefix + 'editorlm-cloud-idle.json'])
         for name, digest in receipt['files'].items():
             self.assertEqual(hashlib.sha256(files[prefix + name]).hexdigest(), digest)
+        self.assertIn(b'editorlm.openPreviewPdfPage', files[markdown_preview.BUNDLE])
+        self.assertEqual(markdown_preview.patch(files[markdown_preview.BUNDLE]), files[markdown_preview.BUNDLE])
         manifest = {item['path']: item for item in json.loads(files['asset-manifest.json'])}
         for name, data in files.items():
             if name != 'asset-manifest.json':

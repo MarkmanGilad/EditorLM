@@ -126,7 +126,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   void refreshHostAvailability();
   context.subscriptions.push(vscode.extensions.onDidChange(() => void refreshHostAvailability()));
   const pdfViewerProvider = new EditorLmPdfViewerProvider(context);
-  context.subscriptions.push(pdfViewerProvider.register());
+  context.subscriptions.push(pdfViewerProvider.register(),
+    vscode.commands.registerCommand("editorlm.openPreviewPdfPage", (uri: vscode.Uri) => pdfViewerProvider.openPreviewPage(uri)));
   context.subscriptions.push(registerHtmlPreview());
   void suppressMicrosoftWelcome();
   if (context.globalStorageUri.scheme === "file") {

@@ -9,14 +9,17 @@ import { buildPdfPageLink, resolvePdfPageTarget } from "../src/integrations/pdfP
 
 test("separate PDF citation views keep their own pages when resolved out of order or restored", async () => {
   class Uri {
-    constructor(readonly fsPath: string, readonly query = "") {}
+    constructor(readonly fsPath: string, readonly query = "", readonly fragment = "") {}
     static file(file: string) { return new Uri(file); }
     static joinPath(uri: Uri, ...parts: string[]) { return new Uri(path.join(uri.fsPath, ...parts)); }
-    with(parts: { query?: string }) { return new Uri(this.fsPath, parts.query ?? this.query); }
-    toString() { return this.fsPath + (this.query ? `?${this.query}` : ""); }
+    with(parts: { query?: string; fragment?: string }) { return new Uri(this.fsPath, parts.query ?? this.query, parts.fragment ?? this.fragment); }
+    get path() { return this.fsPath; }
+    readonly scheme = "file";
+    toString() { return this.fsPath + (this.query ? `?${this.query}` : "") + (this.fragment ? `#${this.fragment}` : ""); }
   }
   const api = {
     Uri,
+    commands: { executeCommand(_command: string, uri: Uri) { openedConfig = resolvePanel(uri.with({ fragment: "" })); } },
     env: { uiKind: 1 }, UIKind: { Desktop: 1, Web: 2 },
     window: { createOutputChannel: () => ({ appendLine() {}, dispose() {} }) },
     workspace: { getConfiguration: () => ({ get: (_: string, fallback: unknown) => fallback }) },
@@ -34,22 +37,37 @@ test("separate PDF citation views keep their own pages when resolved out of orde
   const source = Uri.file(path.resolve("sources", "דוח.pdf"));
   const first = provider.prepareOpenAtPage(source, 7);
   const second = provider.prepareOpenAtPage(source, 91);
-  function resolve(request: number, page: number) {
-    const uri = source.with({ query: `editorlmPdfView=view-${request}&request=${request}&page=${page}` });
-    const panel = { onDidDispose() {}, webview: {
+  const messages: number[] = [];
+  let openedConfig: { initialPage: number } | undefined;
+  function resolvePanel(uri: Uri) {
+    const panel = { onDidDispose() {}, reveal() {}, webview: {
       options: {}, html: "", asWebviewUri: (value: Uri) => value,
-      onDidReceiveMessage() {}, postMessage() {},
+      onDidReceiveMessage() {}, postMessage(message: { page: number }) { messages.push(message.page); },
     } };
     provider.resolveCustomEditor({ uri, onDidChange() {}, onDidDelete() {} }, panel);
     const encoded = /data-config="([^"]+)"/.exec(panel.webview.html)![1];
     return JSON.parse(encoded.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">"));
   }
+  function resolve(request: number, page: number) {
+    return resolvePanel(source.with({ query: `editorlmPdfView=view-${request}&request=${request}&page=${page}` }));
+  }
+  await Promise.all([2, 4].map(page => provider.openPreviewPage(source.with({ fragment: `page=${page}` }))));
+  assert.equal(openedConfig?.initialPage, 4, "latest preview click survives fragment stripping without consuming a citation");
+  await provider.openPreviewPage(source.with({ fragment: "page=8" }));
+  assert.deepEqual(messages, [8], "repeat click navigates the existing preview");
   assert.equal(resolve(second, 91).initialPage, 91);
   const firstConfig = resolve(first, 7);
   assert.equal(firstConfig.initialPage, 7);
   assert.equal(firstConfig.url, source.toString(), "view identity must not enter the source-file URL");
   assert.equal(resolve(999, 42).initialPage, 42, "restored tabs need no live pending request");
   assert.equal(resolve(1000, -1).initialPage, undefined);
+  for (const fragment of ["page=0", "page=-1", "page=4.2", "page=2&page=4", "page=9007199254740993", "chapter"]) {
+    assert.equal(resolvePanel(source.with({ fragment })).initialPage, undefined);
+  }
+  const direct = resolvePanel(source.with({ fragment: "page=4" }));
+  assert.equal(direct.initialPage, 4);
+  assert.equal(direct.url, source.toString());
+  assert.equal(resolvePanel(source.with({ query: "editorlmPdfView=v&page=8", fragment: "page=2" })).initialPage, 8);
 });
 
 test("PDF page links retain a Unicode project-relative path and exact page", () => {

@@ -84,11 +84,11 @@ void (async () => {
     await applyPage(config.initialPage);
   } else {
     const [, hash] = config.url.split("#");
-    if (!hash) return;
-    window.PDFViewerApplication.pdfLinkService.setHash(
+    if (hash) window.PDFViewerApplication.pdfLinkService.setHash(
       decodeURIComponent(hash)
     );
   }
+  vscode.postMessage({ pdfViewerReady: true });
 })();
 
 window.addEventListener("message", async (event) => {

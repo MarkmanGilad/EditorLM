@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { createPdfPrintServer } from "./pdfBrowserPrint";
+import { pdfFragmentPage } from "./pdfPageNavigation";
 
 export const editorLmPdfViewType = "editorlm.pdfView";
 
@@ -44,7 +45,8 @@ class PdfDocument implements vscode.CustomDocument {
 }
 
 export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorProvider<PdfDocument> {
-  private readonly panels = new Map<string, Set<vscode.WebviewPanel>>();
+  private readonly previewPanels = new Map<vscode.WebviewPanel, { key: string; requestedPage?: number }>();
+  private readonly openingPreviews = new Map<string, { page: number; opened: Promise<unknown> }>();
   private readonly pendingPages = new Map<string, PendingPageRequest[]>();
   private readonly output: vscode.OutputChannel;
   private readonly viewerHtml: string;
@@ -87,6 +89,39 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
     this.removePendingPage(key, requestId);
   }
 
+  async openPreviewPage(uri: vscode.Uri): Promise<void> {
+    const page = pdfFragmentPage(uri.fragment);
+    if (page === undefined || !/\.pdf$/i.test(uri.path) || !["file", "vscode-remote"].includes(uri.scheme)) {
+      throw new Error("Expected a local PDF page link.");
+    }
+    const key = this.documentKey(uri);
+    const matches = [...this.previewPanels].filter(([, view]) => view.key === key);
+    const existing = matches.find(([panel]) => panel.active) ?? matches.find(([panel]) => panel.visible) ?? matches[0];
+    if (existing) {
+      const [panel, view] = existing;
+      view.requestedPage = page;
+      panel.reveal(panel.viewColumn);
+      // A hidden webview may be recreated on reveal. Its ready message replays the latest request.
+      await panel.webview.postMessage({ action: "goToPage", page });
+      return;
+    }
+    const opening = this.openingPreviews.get(key);
+    if (opening) {
+      opening.page = page;
+      await opening.opened;
+      return;
+    }
+    // The workbench can drop a fragment or coalesce two clicks before the panel resolves.
+    const next = { page, opened: Promise.resolve().then(() =>
+      vscode.commands.executeCommand("vscode.openWith", uri, editorLmPdfViewType, { preview: false })) };
+    this.openingPreviews.set(key, next);
+    try {
+      await next.opened;
+    } finally {
+      this.openingPreviews.delete(key);
+    }
+  }
+
   openCustomDocument(uri: vscode.Uri): PdfDocument {
     return new PdfDocument(uri);
   }
@@ -98,20 +133,16 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
     const isCitationView = viewParameters.has("editorlmPdfView");
     const requestIndex = isCitationView
       ? (requests?.findIndex(request => request.id === Number(viewParameters.get("request"))) ?? -1)
-      : 0;
+      : -1;
     const queuedPage = requestIndex >= 0 ? requests?.splice(requestIndex, 1)[0]?.page : undefined;
     // Restored citation tabs retain their requested page even after host restart.
     const restoredPage = isCitationView ? Number(viewParameters.get("page")) : undefined;
-    const initialPage = queuedPage ?? (Number.isSafeInteger(restoredPage) && restoredPage! > 0 ? restoredPage : undefined);
+    const initialPage = queuedPage ?? (Number.isSafeInteger(restoredPage) && restoredPage! > 0 ? restoredPage : undefined)
+      ?? (!isCitationView ? this.openingPreviews.get(key)?.page : undefined) ?? pdfFragmentPage(document.uri.fragment);
     if (requests?.length === 0) this.pendingPages.delete(key);
-    const documentPanels = this.panels.get(key) ?? new Set<vscode.WebviewPanel>();
-    documentPanels.add(panel);
-    this.panels.set(key, documentPanels);
-
-    panel.onDidDispose(() => {
-      documentPanels.delete(panel);
-      if (documentPanels.size === 0) this.panels.delete(key);
-    });
+    const view: { key: string; requestedPage?: number } = { key };
+    if (!isCitationView) this.previewPanels.set(panel, view);
+    panel.onDidDispose(() => this.previewPanels.delete(panel));
     document.onDidChange(() => panel.webview.postMessage({ action: "reload" }));
     document.onDidDelete(() => panel.dispose());
 
@@ -125,6 +156,10 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
     let printing = false;
     panel.webview.onDidReceiveMessage(async (message: unknown) => {
       if (!message || typeof message !== "object") return;
+      if ("pdfViewerReady" in message && message.pdfViewerReady === true) {
+        if (view.requestedPage !== undefined) await panel.webview.postMessage({ action: "goToPage", page: view.requestedPage });
+        return;
+      }
       if ("printPdf" in message && message.printPdf === true && vscode.env.uiKind === vscode.UIKind.Web) {
         if (printing) return;
         printing = true;

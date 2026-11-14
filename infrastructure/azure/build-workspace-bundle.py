@@ -88,6 +88,9 @@ def build(repo, tested_assets, output, *, credit_browser=False):
         sources.append((source, f'extensions/{identity}-{version}'))
     sources = [(s.resolve(strict=True), dest) for s, dest in sources]
     browser_files = prepare_credit_browser(repo, sources[0][0]) if credit_browser else {}
+    from cloud_markdown_preview import BUNDLE, patch as patch_markdown_preview
+    preview = BUNDLE.removeprefix('code-server/')
+    browser_files[preview] = patch_markdown_preview((sources[0][0] / preview).read_bytes())
     agent_files = prepare_credit_agents(repo, extensions) if credit_browser else {}
     core = 'extensions/editorlm.editorlm-2.6.48'
     # Replace compiled product code/assets from the current repository, not a profile.

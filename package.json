@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.6.70",
+  "version": "2.6.71",
   "publisher": "editorlm",
   "repository": {
     "type": "git",
@@ -19,6 +19,7 @@
   "main": "./out/src/extension.js",
   "activationEvents": [
     "onStartupFinished",
+    "onCommand:editorlm.openPreviewPdfPage",
     "onUri"
   ],
   "capabilities": {
@@ -38,6 +39,12 @@
     "editorlm.rtf-markdown-editor"
   ],
   "contributes": {
+    "configurationDefaults": {
+      "workbench.editorAssociations": {
+        "*.md": "vscode.markdown.preview.editor",
+        "*.markdown": "vscode.markdown.preview.editor"
+      }
+    },
     "customEditors": [
       {
         "viewType": "editorlm.htmlPreview",

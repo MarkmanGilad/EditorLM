@@ -21,7 +21,7 @@ ROOTS = ('workspace_billing_service.py', 'workspace_billing_package.py', 'idle_g
          'install-cloud-codex-update.py', 'workspace-profile.py','workspace_closure_inspect.py',
          'workspace_filesystem_growth_control.py','workspace_nginx.py')
 ASSETS = ('cloud-release-signature.cjs', 'idle-agent-status.cjs', 'cloud-codex-login.cjs',
-          'cloud-idle-activity.cjs', 'install-cloud-idle-browser.cjs',
+          'cloud-idle-activity.cjs', 'install-cloud-idle-browser.cjs', 'cloud_markdown_preview.py',
           'cloud-folder-picker.cjs', 'cloud-documents-trust.cjs', 'cloud-project-titlebar.cjs',
           'cloud-source-hover.cjs', 'cloud-source-spinner.cjs',
           'codex-cloud-release.json', 'workspace-billing.service', 'coder-credit.service')

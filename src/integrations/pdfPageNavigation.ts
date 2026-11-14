@@ -1,5 +1,11 @@
 import * as path from "node:path";
 
+export function pdfFragmentPage(fragment: string): number | undefined {
+  const digits = /^page=([0-9]+)$/i.exec(fragment)?.[1];
+  const page = Number(digits);
+  return Number.isSafeInteger(page) && page > 0 ? page : undefined;
+}
+
 export interface PdfPageTarget {
   absolutePath: string;
   page: number;
