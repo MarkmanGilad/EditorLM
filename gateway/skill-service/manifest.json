@@ -1,5 +1,5 @@
 {
-  "skillCatalogRevision": "187",
+  "skillCatalogRevision": "188",
   "projectWorkflow": {
     "file": "workflow/WORKFLOW.md",
     "version": "1.0.41",
@@ -29,7 +29,7 @@
     "editorlm-draft": {
       "capability": "editorlm.core",
       "directory": "draft",
-      "version": "1.0.34",
+      "version": "1.0.35",
       "minimumClientVersion": "2.6.14",
       "references": {
         "shared.hebrew": "Required for Hebrew or mixed-direction Markdown in Draft and HTML/PDF creation or validation in Finalize.",
@@ -65,7 +65,7 @@
     "editorlm-finalize": {
       "capability": "editorlm.core",
       "directory": "finalize",
-      "version": "1.0.39",
+      "version": "1.0.40",
       "minimumClientVersion": "2.6.9",
       "references": {
         "finalize.docx-templates": "Required before DOCX generation, template selection, or DOCX validation; includes a conditional Hebrew/mixed-direction section.",

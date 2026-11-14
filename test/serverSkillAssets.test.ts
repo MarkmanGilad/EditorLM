@@ -129,6 +129,11 @@ test("approved production cores and references have one canonical file and no au
       assert.equal(body.split(change.before!).length - 1, 1, relative);
       body = body.replace(change.before!, change.after);
     }
+    if (relative === "workflow/WORKFLOW.md") {
+      const anchor = "- **Evidence.** Base factual claims on the sources. Do not invent facts or evidence.";
+      assert.equal(body.split(anchor).length, 2);
+      body = body.replace(anchor, "- **User skills and project routers.** Create or change reusable user procedures only in `user Skills/<name>/SKILL.md`, with matching `name` front matter and a description of when to use the skill. EditorLM manages the root `AGENTS.md`/`CLAUDE.md` routers and native skill stubs. Never edit or append to those managed files, including to add a pointer to a user skill; EditorLM discovers valid user skills automatically.\n" + anchor);
+    }
     return body;
   };
   assert.equal((await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8")).replace(/\r\n/g, "\n"), await expectedBody("workflow/WORKFLOW.md"));

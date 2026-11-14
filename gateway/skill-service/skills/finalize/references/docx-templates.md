@@ -30,7 +30,9 @@ When you fill a template copy yourself instead of using the conversion route, pr
 
 Unless the user explicitly selected another template, use `.editorlm/templates/defaults/Hebrew-Template.dotx` for Hebrew/RTL output.
 
-Use directional runs, language metadata and native Word lists; do not type literal bullet or number prefixes. Permitted additions are directionality/language metadata and list references or instances under the template rules above. Check mixed-language text and list direction in the rendered pages.
+- Set Hebrew paragraphs to RTL (`w:bidi`), including those starting with a Latin term in an English document. Keep the term in an LTR run. Check the opening and punctuation on the rendered page.
+- Set RTL tables to right-to-left table direction (`w:bidiVisual`) and keep cells in logical order. Verify visually that the first header is rightmost, each value is under its header, and Hebrew text, English terms and numbers read correctly within each cell.
+- Use directional runs, language metadata and native Word lists with list references or instances. Preserve template styles, use native list markers and check list direction in the rendered pages.
 
 ## References and checks
 
