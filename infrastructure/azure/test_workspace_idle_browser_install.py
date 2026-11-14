@@ -52,7 +52,10 @@ class BrowserInstallTests(unittest.TestCase):
         backups = list((self.root / '.browser-idle-backups').iterdir())
         self.assertEqual(len(backups), 1)
         for name, data in original.items():
-            if name.endswith('product.json'): continue
+            if name in ('code-server/lib/vscode/product.json', browser_fixture.markdown_preview.BUNDLE):
+                self.assertEqual(installed[name], data)
+                self.assertFalse((backups[0] / name).exists())
+                continue
             self.assertEqual((backups[0] / name).read_bytes(), data)
 
     def test_modified_file_fails_before_any_change(self):
