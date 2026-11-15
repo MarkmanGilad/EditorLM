@@ -157,6 +157,26 @@ class BillingPower:
         self.c.save_billing_restore(record,previous)
         return {'action':'prepared'}
 
+    def _unchanged_stopped_machine(self, record, owner_token):
+        # Share one observation only within this locked, read-only decision.
+        # Admission and dispatch take new observations across their write fences.
+        compute = record.get('billingCompute') or {}
+        billing = record.get('billing') or {}
+        if (record.get('diskContract') != 1 or not compute.get('azureVmId')
+                or record.get('lifecycle') in {'archived', 'restoring'}
+                or billing.get('phase') != 'closed' or any(billing.get(k) for k in ('current', 'pending', 'queue'))):
+            return None
+        proof = self.observer(record)
+        if (proof['power'] != 'deallocated' or not proof['operation_terminal']
+                or registered_binding(record, proof, self.observer.controller) is None):
+            return None
+        offer = self.client.provisioning_offer(owner_token)
+        selected = new_compute_intent(record, offer, self.c.configuration)
+        if (selected['resource'] == compute['resource'] and selected['vmSize'] == compute['vmSize']
+                and selected['diskGiB'] <= compute['diskGiB']):
+            return proof
+        return None
+
     def launch(self, user, owner_token):
         with self.c.lock:
             record=self._record(user)
@@ -172,27 +192,34 @@ class BillingPower:
                     return self.launch(user,owner_token)
                 if not isinstance(operation,dict) or operation.get('kind')!='billing-power': return {'action':'wait'}
                 return self.tick(user)
-            changed=ComputeChange(self).prepare(user,owner_token)
-            if changed is not None:
-                if changed['action']!='configured':return changed
-                record=self._record(user)
-            grown=DiskGrowth(self).prepare(user,owner_token)
-            if grown is not None:
-                if grown['action']!='grown':return grown
-                record=self._record(user)
-            if record.get('lifecycle')=='archived':
-                restored=self._prepare_restore(user,owner_token)
-                if restored['action']!='prepared': return restored
-                record=self._record(user)
-            if 'billingCompute' not in record:
-                try:
-                    offer=self.client.provisioning_offer(owner_token)
-                except BillingDenied: return {'action':'denied'}
-                except BillingUnavailable: return {'action':'wait'}
-                record['billingCompute']=new_compute_intent(record,offer,self.c.configuration)
-                require(record.get('vmName')==record['billingCompute']['vmName'])
-                self.c.save_billing_fields(record,{'billingCompute'})
-            proof=self.observer(record)
+            try:
+                bound_proof = self._unchanged_stopped_machine(record, owner_token)
+            except BillingDenied: return {'action':'denied'}
+            except BillingUnavailable: return {'action':'wait'}
+            if bound_proof is None:
+                changed=ComputeChange(self).prepare(user,owner_token)
+                if changed is not None:
+                    if changed['action']!='configured':return changed
+                    record=self._record(user)
+                grown=DiskGrowth(self).prepare(user,owner_token)
+                if grown is not None:
+                    if grown['action']!='grown':return grown
+                    record=self._record(user)
+                if record.get('lifecycle')=='archived':
+                    restored=self._prepare_restore(user,owner_token)
+                    if restored['action']!='prepared': return restored
+                    record=self._record(user)
+                if 'billingCompute' not in record:
+                    try:
+                        offer=self.client.provisioning_offer(owner_token)
+                    except BillingDenied: return {'action':'denied'}
+                    except BillingUnavailable: return {'action':'wait'}
+                    record['billingCompute']=new_compute_intent(record,offer,self.c.configuration)
+                    require(record.get('vmName')==record['billingCompute']['vmName'])
+                    self.c.save_billing_fields(record,{'billingCompute'})
+                proof=self.observer(record)
+            else:
+                proof = bound_proof
             if proof['power']=='running': return self.tick(user)
             last=record.get('billingPowerLast') or {}
             billing=record.get('billing') or {}
@@ -204,9 +231,10 @@ class BillingPower:
                 retry=self._prepare_failed_create(user,owner_token)
                 if retry['action']!='prepared': return retry
                 record=self._record(user)
-            registered=self.registration.register(user,owner_token)
-            if registered['action']!='bound': return registered
-            record=self._record(user); proof=self.observer(record)
+            if bound_proof is None:
+                registered=self.registration.register(user,owner_token)
+                if registered['action']!='bound': return registered
+                record=self._record(user); proof=self.observer(record)
             if proof['power'] not in ('absent','deallocated') or not proof['operation_terminal']: return {'action':'wait'}
             action='create' if proof['power']=='absent' else 'start'
             try:

@@ -58,6 +58,24 @@ class DiskGrowthTests(unittest.TestCase):
         self.store.azure.grow_billing_disk=grow
         self.calls.clear();self.holds=len(self.accounts.reserve_calls)
 
+    def test_unchanged_stopped_machine_checks_offer_once_and_rechecks_before_start(self):
+        self.registry.offer['disk_gib'] = 16
+        initial_offers = self.registry.offers
+        observations = []
+        observe = self.power.observer._observe
+
+        def record_observation(record, compute, proof):
+            observations.append((record.get('operation') or {}).get('phase'))
+            return observe(record, compute, proof)
+
+        self.power.observer._observe = record_observation
+        self.assertEqual(self.launch()['action'], 'continue')
+        self.assertEqual(self.registry.offers - initial_offers, 1)
+        self.assertIn('prepared', observations)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(self.accounts.reserve_calls), self.holds + 1)
+        self.assertEqual(self.patch_calls, [])
+
     def test_same_disk_expands_before_start_and_keeps_editor_gated(self):
         previous=self.store.read(USER)
         self.assertEqual(self.launch()['action'],'continue')
