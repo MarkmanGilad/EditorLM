@@ -123,6 +123,8 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
             # stopping services or switching the owner/release behind a user.
             require(json.loads(permit.read_bytes()) == claim and isinstance(previous, dict)
                     and previous.get('claim') == claim, 'activation_operation_changed')
+            # A replay must independently verify the installed bytes on this boot.
+            inspect_installation(expected, root=root, home=home, state=state, recovery=expected.get('recovery'))
         else:
             require(clock() < grant['expiresAt'] <= clock() + 91, 'activation_grant_expired')
             require(closed() is False, 'activation_admission_unknown')
@@ -142,9 +144,6 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
             save_json(journal, {'claim': claim, 'phase': 'prepared'})
             previous = {'claim': claim, 'phase': 'prepared'}
         require(previous['phase'] in ('prepared', 'editor', 'admitting', 'active'), 'activation_state_invalid')
-        # Even a replay inspects immutable software and current ownership; a
-        # stale receipt is not proof of a healthy process after a reboot.
-        inspect_installation(expected, root=root, home=home, state=state, recovery=expected.get('recovery'))
         history_receipt=checked_receipt(history(expected['diskBinding'],boot_id),expected['diskBinding'])
         require(history_receipt['bootId']==boot_id and history_receipt['phase']=='watching',
                 'activation_history_pending')

@@ -131,6 +131,12 @@ class ActivationTests(unittest.TestCase):
         s = self.s
         return s.provisioner.activate(USER, EMAIL, AGENT, s.release_configuration, s.raw, s.f.keyring)
 
+    def test_initial_activation_and_replay_each_scan_once_before_the_running_inspection(self):
+        with patch.object(guest, 'inspect_installation', wraps=inspect_installation) as before:
+            for attempt in range(2):
+                self.assertEqual(self.advance(), {'action': 'ready'})
+                self.assertEqual(before.call_count, attempt + 1)
+
     def test_stopped_activation_preserves_installer_pins_and_profile_bytes(self):
         path = self.s.f.user_registry
         rows = json.loads(path.read_bytes())
