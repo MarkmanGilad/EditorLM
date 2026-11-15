@@ -67,6 +67,35 @@ class HandoffTests(unittest.TestCase):
 
     def step(self):return self.handoff.advance(USER)
 
+    def test_updating_standby_waits_then_resumes_the_same_claim(self):
+        initial = self.c.read(USER)['operation']
+        self.vm['properties']['provisioningState'] = 'Updating'
+        self.assertEqual(self.handoff.advance_ready(USER), {'action': 'wait'})
+        self.assertEqual(self.c.read(USER)['operation'], initial)
+        self.assertEqual(self.calls, [])
+
+        self.vm['properties']['provisioningState'] = 'Succeeded'
+        self.step()
+        self.step()
+        self.vm['properties']['provisioningState'] = 'Updating'
+        self.assertEqual(self.handoff.advance_ready(USER), {'action': 'wait'})
+        self.assertEqual(self.c.read(USER)['operation']['phase'], 'disk-ready')
+        self.assertEqual([method for method, _ in self.calls], ['PUT'])
+
+        self.vm['properties']['provisioningState'] = 'Succeeded'
+        self.step()
+        operation = self.c.read(USER)['operation']
+        self.assertEqual(operation['phase'], 'attach-submitted')
+        self.assertEqual(operation['id'], initial['id'])
+        self.assertEqual([method for method, _ in self.calls], ['PUT', 'PATCH'])
+
+    def test_updating_standby_with_foreign_tags_still_fails(self):
+        self.vm['properties']['provisioningState'] = 'Updating'
+        self.vm['tags']['ownerId'] = USER
+        self.assertEqual(self.handoff.advance_ready(USER),
+                         {'action': 'failed', 'reason': 'warm-assignment-unconfirmed'})
+        self.assertEqual(self.calls, [])
+
     def test_operator_retry_preserves_claim_and_resumes_only_one_unsubmitted_attachment(self):
         self.step();self.step();before=self.c.read(USER)['operation']
         self.c._started=False;self.c.jobs={}

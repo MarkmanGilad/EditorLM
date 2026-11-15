@@ -192,8 +192,8 @@ def handoff_time(intent, now_us, claim=None, retry_at_us=None):
             and 0<=now_us-started<=HANDOFF_TIMEOUT_US)
 
 
-def observe_standby(configuration, intent, vm, *, now_us, claim=None, retry_at_us=None):
-    """Physical proof only, not guest/software readiness or claim permission."""
+def observe_standby(configuration, intent, vm, *, now_us, claim=None, retry_at_us=None, claimed_vm_id=None):
+    """Return physical proof, or None while the pinned claimed VM is updating."""
     intent = checked_intent(configuration, intent)
     handoff_time(intent,now_us,claim,retry_at_us)
     selected = target(configuration)
@@ -202,9 +202,10 @@ def observe_standby(configuration, intent, vm, *, now_us, claim=None, retry_at_u
             and vm.get('location') == selected.location and not vm.get('identity')
             and vm.get('tags') == slot_tags(intent))
     p = vm.get('properties')
-    require(isinstance(p, dict) and p.get('provisioningState') == 'Succeeded'
-            and p.get('hardwareProfile', {}).get('vmSize') == intent['vmSize'])
+    require(isinstance(p, dict) and p.get('hardwareProfile', {}).get('vmSize') == intent['vmSize'])
     actual = identifier(p.get('vmId'))
+    if claimed_vm_id is not None:
+        require(claim is not None and claimed_vm_id == actual)
     storage = p.get('storageProfile', {})
     require(storage.get('dataDisks') == [] and same_resource(storage.get('imageReference', {}).get('id'),intent['imageVersionId']))
     os_disk = storage.get('osDisk', {})
@@ -218,6 +219,11 @@ def observe_standby(configuration, intent, vm, *, now_us, claim=None, retry_at_u
     require([s.get('code') for s in states if str(s.get('code', '')).startswith('PowerState/')] == ['PowerState/running'])
     etag = vm.get('etag')
     require(isinstance(etag, str) and 1 <= len(etag) <= 256 and not any(c in etag for c in '\r\n') and etag!='*')
+    # A readiness Run Command may still be finishing when the slot is claimed.
+    # It can put the unchanged VM in Updating. A later read must supply proof.
+    if claimed_vm_id is not None and p.get('provisioningState') == 'Updating':
+        return None
+    require(p.get('provisioningState') == 'Succeeded')
     return dict(slotId=intent['slotId'], azureVmId=actual, etag=etag, observedAtUs=now_us)
 
 

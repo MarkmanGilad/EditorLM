@@ -72,10 +72,9 @@ class WarmHandoff:
         intent=operation['slot']['intent'];now=self.power.meter.clock()
         status,vm=self.power.observer._get(self.power.observer.target.scope+'/providers/Microsoft.Compute/virtualMachines/'+intent['vmName']+VM_API)
         if status!=200:return None
-        proof=observe_standby(self.configuration,intent,vm,now_us=now,claim=operation['slot']['claim'],
-            retry_at_us=operation.get('retryAtUs') if retry_at_us is None else retry_at_us)
-        require(proof['azureVmId']==operation['binding']['azureVmId'])
-        return proof
+        return observe_standby(self.configuration,intent,vm,now_us=now,claim=operation['slot']['claim'],
+            retry_at_us=operation.get('retryAtUs') if retry_at_us is None else retry_at_us,
+            claimed_vm_id=operation['binding']['azureVmId'])
 
     def _attached(self,record,operation):
         # Reuse the ordinary billing observer with a read-only proposed binding.
