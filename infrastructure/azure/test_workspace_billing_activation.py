@@ -25,6 +25,7 @@ from workspace_billing import BillingStateError
 from workspace_billing_activation_guest import activate
 from workspace_billing_activation import coder_ready
 import workspace_billing_activation_guest as guest
+from workspace_software_readahead import UNIT, prepare_next_boot, unit_body
 from workspace_billing_guest import service_manifest
 from workspace_trial_history import start as history_start, receipt as history_receipt
 from workspace_control import Control, Server
@@ -136,6 +137,24 @@ class ActivationTests(unittest.TestCase):
             for attempt in range(2):
                 self.assertEqual(self.advance(), {'action': 'ready'})
                 self.assertEqual(before.call_count, attempt + 1)
+
+    def test_readahead_only_enables_signed_software_directories_on_subsequent_boots(self):
+        components = [{'area': 'runtime', 'directory': 'python-3.12.15'}]
+        units = self.runtime / 'units'
+        units.mkdir(parents=True)
+        with patch('workspace_software_readahead.subprocess.run') as systemctl:
+            prepare_next_boot(components, units=units)
+            self.assertEqual(systemctl.call_args.args[0], ['systemctl', '--no-reload', 'enable', UNIT])
+            unit = units / UNIT
+            self.assertEqual(unit.read_text(), unit_body(components))
+            self.assertIn('DynamicUser=yes', unit.read_text())
+            for area, folder in [('runtime', '../Documents'), ('runtime', 'x y'), ('work', 'file')]:
+                with self.assertRaises(ValueError):
+                    prepare_next_boot([{'area': area, 'directory': folder}], units=units)
+            unit.write_text('custom unit')
+            with self.assertRaises(ValueError):
+                prepare_next_boot(components, units=units)
+            self.assertEqual(unit.read_text(), 'custom unit')
 
     def test_stopped_activation_preserves_installer_pins_and_profile_bytes(self):
         path = self.s.f.user_registry

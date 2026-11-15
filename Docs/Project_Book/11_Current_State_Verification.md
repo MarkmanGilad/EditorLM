@@ -1,5 +1,29 @@
 # 11. Verification and History
 
+**2026-11-15 · Timed software verification on owner VM resume.** Both instrumented cold runs used the same previously deallocated VM, the same registered release (sequence 19) and the same signed-in browser account. The controller reported no warm-pool binding or installation step. A workspace with an existing VM identity resumes that VM; the pool supplies new assignments. The stopwatch started at “Continue with this account” and ended on observation of the selected geometry summary in Intro to CV.
+
+| Measurement (seconds) | Cold baseline | Cold with boot read-ahead |
+| --- | ---: | ---: |
+| Click to visible notebook | 132.6 | 108.8 |
+| Controller activation | 56.0 | 26.2 |
+| Grant validation and activation lock | 0.0074 | 0.0005 |
+| VM and disk identity | 0.0171 | 0.0502 |
+| Configuration | 0.0079 | 0.0093 |
+| Cleanup, boot ID and journal read | 0.0097 | 0.0091 |
+| Admission fence | 0.0290 | 0.0297 |
+| Signed inventory of 25,779 files | 33.6436 | 4.1073 |
+| Extension pins | 0.0002 | 0.0002 |
+| Prepared journal | 0.0090 | 0.0101 |
+| History monitor | 0.4937 | 0.5056 |
+| Funding | 0.0008 | 0.0008 |
+| Permit and service state | 0.0002 | 0.0002 |
+| Start editor service | 0.0125 | 0.0119 |
+| Wait for editor health | 1.7719 | 1.8212 |
+| Recheck and start agent | 0.0583 | 0.0568 |
+| Running installation and health inspection | 4.2861 | 4.3361 |
+
+Controller release `8d956dda31e2d9a893d022243f8e39acf866a538eccf167c7b1517d8015ca61d` enables a low-priority systemd reader for subsequent boots after successful activation. It runs as an isolated dynamic user with access to the installed software trees and no access to the personal disk or network. The owner VM was seeded with the same unit after independent inventory verification so its next boot would exercise the change. The reader completed at 07:36:35 UTC (exit 0), after about 25 seconds of background I/O. Both full signed-byte inspections still ran. The cold before/after pair is a live sample, not a service target. A subsequent reconnect with the VM already running took 8.6 seconds to the same notebook. An earlier reconnect overlapped controller deployment and is excluded from this comparison.
+
 **2026-11-15 · Cold re-entry timing.** The first owner wake recorded a 68.9 s activation and about 124 s from the first controller launch to browser navigation. After deployment of controller release `0a6090278deffa5cb8cc5a3d61218daed5074c1671f741c1f7eb9ecfa7dbc016`, the normal owner shutdown completed and Azure independently confirmed deallocation. The second run removed one consecutive installed-byte scan before the initial editor start. Initial admission and replay still verify signed bytes before admission and inspect the running installation separately. In Chrome the signed-in Continue click was 07:13:43.058 UTC, the owner editor was observed at +135.4 s and the selected Intro to CV summary at +139.1 s. The controller recorded activation at 68.0 s. The guest received the activation script at 07:14:49.181, started the editor at 07:15:24.693 and began listening at 07:15:27.049; controller readiness was at 07:15:45. The signed inventory contained 25,779 files across six components. The guest preparation interval includes reading these files and other checks; it was not individually profiled. These two samples do not establish a consistent latency reduction.
 
 **2026-11-14 · Identity-bound citations in Markdown Preview.** The dedicated browser now routes the original EditorLM evidence URI and its escaped query to the existing evidence resolver. The relative PDF page fix alone missed this route because native Markdown rewrote the scheme and encoded the query delimiters. Both pinned browser builds passed syntax and repeat-install checks, including upgrades from the previous patch. In Intro to CV, the source identities, versions, canonical revisions and PDF hashes matched both Geometry sources. Clicks in the original summary opened Geometry1 at page 2 and Geometry2 at pages 21 and 25, verified in the PDF.js page control. The summary and its source references were preserved. The dedicated controller activated release `e4b064832c1be2297f4baa94b6f9a26b2329c0e675fcdba8e27e0e64a5188c4d` with the same hook for workspace preparation.

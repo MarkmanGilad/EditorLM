@@ -15,6 +15,7 @@ from workspace_billing_install import closed_admission, PERMIT
 from workspace_billing_funding import ACTIVATION_ROOT, activation_funding, digest as funding_digest, publish_activation_funding
 from workspace_trial_history import checked_receipt
 from workspace_trial_history_lifecycle import before_admission
+from workspace_software_readahead import prepare_next_boot
 
 
 def digest(value):
@@ -98,7 +99,8 @@ def require_verified_pins(expected, home):
 
 
 def activate(expected, grant, *, runtime, permit, root, home, state, configuration,
-             identity, closed, inspect, start, running, health, boot, funding, history, clock=time.time, sleep=time.sleep):
+             identity, closed, inspect, start, running, health, boot, funding, history, clock=time.time, sleep=time.sleep,
+             checkpoint=lambda stage: None):
     """Trusted composition API. None of these callbacks are supplied by an owner."""
     require(set(grant) == {'activationId', 'binding', 'cycleId', 'expiresAt','funding'}, 'activation_grant_invalid')
     require(str(UUID(grant['activationId'])) == grant['activationId']
@@ -109,7 +111,11 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
     require(type(grant['expiresAt']) in (int, float), 'activation_grant_invalid')
     runtime, permit = plain(Path(runtime)), plain(Path(permit))
     with locked(runtime):
-        identity(expected); configuration(binding)
+        checkpoint('grant_and_lock')
+        identity(expected)
+        checkpoint('vm_and_disk_identity')
+        configuration(binding)
+        checkpoint('configuration')
         assert_cleanup_settled(Path(state)/'generations'/str(expected['generation']))
         boot_id = boot()
         claim = {'activationId': grant['activationId'], 'binding': binding, 'cycleId': grant['cycleId'],
@@ -118,13 +124,16 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
         funded=activation_funding(grant,boot_id)
         journal = plain(runtime / 'state.json')
         previous = json.loads(journal.read_bytes()) if journal.exists() else None
+        checkpoint('cleanup_boot_and_journal')
         if permit.exists():
             # An uncertain reply never authorizes clearing a live permit,
             # stopping services or switching the owner/release behind a user.
             require(json.loads(permit.read_bytes()) == claim and isinstance(previous, dict)
                     and previous.get('claim') == claim, 'activation_operation_changed')
             # A replay must independently verify the installed bytes on this boot.
+            checkpoint('admission_fence')
             inspect_installation(expected, root=root, home=home, state=state, recovery=expected.get('recovery'))
+            checkpoint('signed_inventory')
         else:
             require(clock() < grant['expiresAt'] <= clock() + 91, 'activation_grant_expired')
             require(closed() is False, 'activation_admission_unknown')
@@ -138,15 +147,20 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
                 else:
                     require(previous.get('claim') == claim, 'activation_operation_changed')
             # Inspect actual signed bytes before granting the first connection.
+            checkpoint('admission_fence')
             inspect_installation(expected, root=root, home=home, state=state, recovery=expected.get('recovery'))
+            checkpoint('signed_inventory')
             if 'recovery' not in expected:
                 require_verified_pins(expected, home)
+            checkpoint('extension_pins')
             save_json(journal, {'claim': claim, 'phase': 'prepared'})
             previous = {'claim': claim, 'phase': 'prepared'}
         require(previous['phase'] in ('prepared', 'editor', 'admitting', 'active'), 'activation_state_invalid')
+        checkpoint('prepared_journal')
         history_receipt=checked_receipt(history(expected['diskBinding'],boot_id),expected['diskBinding'])
         require(history_receipt['bootId']==boot_id and history_receipt['phase']=='watching',
                 'activation_history_pending')
+        checkpoint('history_monitor')
         # Persist funding before the systemd condition can admit a start.
         # Replaying the same seed never resets coverage or outage grace.
         def fund():
@@ -157,21 +171,25 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
                     'bootId':boot_id,'state':'funded'},'activation_funding_pending')
             return receipt
         funding_receipt=fund()
+        checkpoint('funding')
         if not permit.exists():
             require(clock()<grant['expiresAt'],'activation_grant_expired')
             permit.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             save_json(permit, claim)
         active = running() if previous['phase'] == 'active' else False
         require(type(active) is bool, 'activation_service_unknown')
+        checkpoint('permit_and_service_state')
         if previous['phase'] != 'active' or not active:
             require(clock() < grant['expiresAt'], 'activation_grant_expired')
             start('editorlm-editor')  # systemctl start is idempotent, never restart.
+            checkpoint('start_editor')
             if previous['phase'] in ('prepared', 'editor'):
                 save_json(journal, {'claim': claim, 'phase': 'editor'})
             deadline = min(grant['expiresAt'], clock() + 30)
             while not health():
                 require(clock() < deadline, 'activation_health_pending')
                 sleep(0.25)
+            checkpoint('editor_health')
             identity(expected); configuration(binding)
             require(clock() < grant['expiresAt'], 'activation_grant_expired')
             funding_receipt=fund()
@@ -179,7 +197,9 @@ def activate(expected, grant, *, runtime, permit, root, home, state, configurati
             # a user is already working. Never roll back that work on a retry.
             save_json(journal, {'claim': claim, 'phase': 'admitting'})
             start('editorlm-agent')
+            checkpoint('recheck_and_start_agent')
         result = inspect(expected, require_running=True)
+        checkpoint('running_inspection')
         save_json(journal, {'claim': claim, 'phase': 'active'})
         return dict(result, activationState='active', activationId=grant['activationId'],
                     cycleId=grant['cycleId'], bootId=boot_id,funding=funding_receipt)
@@ -323,13 +343,27 @@ def start_with_first_project(name, expected):
 
 
 def activate_guest(payload):
+    import syslog
+    ticks = {}
+    previous = time.monotonic()
+    def checkpoint(stage):
+        nonlocal previous
+        now = time.monotonic()
+        ticks[stage] = round(now - previous, 4)
+        previous = now
+
     result = activate(payload['expected'], payload['grant'], runtime=ACTIVATION_ROOT,
         permit=PERMIT, root='/opt/editorlm', home='/srv/editorlm/user', state='/srv/editorlm/.editorlm-system/releases',
         configuration=check_configuration, identity=inspect_identity, closed=closed_admission,
         inspect=inspect_guest, start=lambda name: start_with_first_project(name, payload['expected']),
         running=services_running, health=editor_health, boot=boot_identity,
-        funding=publish_activation_funding,
+        funding=publish_activation_funding, checkpoint=checkpoint,
         history=lambda binding,boot:before_admission(binding,boot,continuity=payload['historyContinuity']))
+    syslog.syslog(syslog.LOG_INFO, 'EDITORLM_ACTIVATION_TIMINGS=' + json.dumps(ticks))
+    try:
+        prepare_next_boot(payload['expected']['components'])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        syslog.syslog(syslog.LOG_WARNING, 'EDITORLM_SOFTWARE_READAHEAD_UNAVAILABLE')
     key = plain(Path('/root/editorlm-controller-transfer.pem'))
     if key.exists():
         info = key.stat()
