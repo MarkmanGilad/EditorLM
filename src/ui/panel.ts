@@ -8,7 +8,7 @@ import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
-export type PanelAction = "retry-panel" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
+export type PanelAction = "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
 
 export interface EditorLmPanelState {
   migration?: { state: string; reasons: string[]; running?: boolean; operationId?: string };
@@ -33,12 +33,12 @@ export function getPanelLoadErrorHtml(locale: string): string {
   const he = locale === "he", nonce = randomBytes(16).toString("base64");
   return `<!DOCTYPE html><html lang="${he ? "he" : "en"}" dir="${he ? "rtl" : "ltr"}"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; style-src 'nonce-${nonce}';">
 <style nonce="${nonce}">body { padding:14px; color:var(--vscode-foreground); font-family:var(--vscode-font-family); line-height:1.5; }
-button { color:var(--vscode-button-foreground); background:var(--vscode-button-background); border:0; padding:8px 12px; font:inherit; cursor:pointer; }</style>
-</head><body><main><p role="alert">${he ? "לא ניתן לטעון כרגע את פרטי הפרויקט והחשבון. נסה שוב." : "Project and account details could not load. Please try again."}</p>
-<button id="retry">${he ? "ניסיון חוזר" : "Try again"}</button></main>
-<script nonce="${nonce}">const vscode=acquireVsCodeApi(),button=document.getElementById('retry');button.addEventListener('click',()=>{if(button.disabled)return;button.disabled=true;button.textContent=${JSON.stringify(he ? 'טוען…' : 'Loading…')};vscode.postMessage({command:'retry-panel'});});</script>
+ a { display:inline-block; color:var(--vscode-button-foreground); background:var(--vscode-button-background); border-radius:3px; padding:8px 12px; text-decoration:none; }
+ a:hover { background:var(--vscode-button-hoverBackground); }</style>
+</head><body><main><p role="alert">${he ? "לא ניתן לטעון כרגע את פרטי הפרויקט והחשבון. רענן את חלון העורך כדי להתחבר מחדש." : "Project and account details could not load. Reload the editor window to reconnect."}</p>
+<a href="command:workbench.action.reloadWindow">${he ? "רענון חלון העורך" : "Reload editor window"}</a></main>
 </body></html>`;
 }
 

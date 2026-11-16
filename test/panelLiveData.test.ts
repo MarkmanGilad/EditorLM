@@ -247,7 +247,7 @@ async function pendingPanelFixture() {
   const source = await readFile("out/src/extension.js", "utf8");
   const start = source.indexOf("resolveWebviewView(view)"), end = source.indexOf("\n}\n", start);
   const timers = new Map<object, () => void>();
-  let html = "", receive!: (message: any) => Promise<void>, dispose!: () => void;
+  let html = "", options: unknown, receive!: (message: any) => Promise<void>, dispose!: () => void;
   const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
     setTimeout(callback: () => void, delay: number) {
       assert.equal(delay, 15_000);
@@ -262,28 +262,24 @@ async function pendingPanelFixture() {
     accountService: { getDisplayState: () => new Promise(() => {}) }, interfaceLocale: () => "en",
     onStateChanged() {} });
   const view = { show() {}, onDidDispose(callback: () => void) { dispose = callback; }, onDidChangeVisibility() {},
-    webview: { set html(value: string) { html = value; }, postMessage() {},
+    webview: { set html(value: string) { html = value; }, set options(value: unknown) { options = value; }, postMessage() {},
       onDidReceiveMessage(callback: any) { receive = callback; } } };
   provider.resolveWebviewView(view);
-  return { provider, timers, get html() { return html; }, receive: (m: any) => receive(m), dispose: () => dispose(),
+  return { provider, timers, get html() { return html; }, get options() { return options; }, receive: (m: any) => receive(m), dispose: () => dispose(),
     expire() { const [id, callback] = [...timers.entries()][0]; timers.delete(id); callback(); } };
 }
 
-test("hung initial panel reaches a visible error despite background refresh, then retry recovers", async () => {
+test("hung initial panel offers a window reload despite background refresh", async () => {
   const f = await pendingPanelFixture();
+  assert.deepEqual(JSON.parse(JSON.stringify(f.options)), { enableScripts: true, enableCommandUris: ["workbench.action.reloadWindow"] });
   const timer = [...f.timers.keys()][0];
   f.provider.refresh(); f.provider.refresh();
   assert.deepEqual([...f.timers.keys()], [timer], "Background events must not postpone the deadline");
   f.expire();
   assert.match(f.html, /role="alert"/);
-  assert.match(f.html, /Try again/);
+  assert.match(f.html, /Reload editor window/);
+  assert.match(f.html, /href="command:workbench\.action\.reloadWindow"/);
   assert.doesNotMatch(f.html, /class="metrics"|account-active/);
-  f.provider.accountService.getDisplayState = async () => ({ state: "signed-out", stale: false });
-  await f.receive({ command: "retry-panel" });
-  await f.provider.render();
-  assert.equal(f.timers.size, 0);
-  assert.doesNotMatch(f.html, /Project and account details could not load/);
-  assert.match(f.html, /data-sign-in-command="start-sign-in"/);
 });
 
 test("panel read rejection is visible immediately and does not disclose private errors", async () => {
@@ -295,11 +291,11 @@ test("panel read rejection is visible immediately and does not disclose private 
   assert.doesNotMatch(f.html, /PRIVATE_TOKEN_PATH/);
   const hebrew = panel.getPanelLoadErrorHtml("he");
   assert.match(hebrew, /lang="he" dir="rtl"/);
-  assert.match(hebrew, /ניסיון חוזר/);
-  assert.match(hebrew, /script-src 'nonce-/);
+  assert.match(hebrew, /רענון חלון העורך/);
+  assert.doesNotMatch(hebrew, /script-src|<script/);
 });
 
-test("closing a panel cancels its deadline and prevents late reads or retry messages from writing", async () => {
+test("closing a panel cancels its deadline and prevents late reads from writing", async () => {
   const f = await pendingPanelFixture();
   let release!: (value: any) => void;
   f.provider.accountService.getDisplayState = () => new Promise(resolve => { release = resolve; });
@@ -309,25 +305,17 @@ test("closing a panel cancels its deadline and prevents late reads or retry mess
   assert.equal(f.timers.size, 0);
   release({ state: "signed-out", stale: false });
   await render;
-  await f.receive({ command: "retry-panel" });
   assert.equal(f.html, "");
   assert.equal(f.timers.size, 0);
 });
 
 
-test("load error retry gives feedback and sends one retry until a new document is rendered", () => {
+test("load error uses only the exact reload command URI without a message bridge", () => {
   for (const locale of ["en", "he"]) {
-    let click!: () => void;
-    const messages: unknown[] = [];
-    const button = { disabled: false, textContent: "", addEventListener(_event: string, callback: () => void) { click = callback; } };
     const html = panel.getPanelLoadErrorHtml(locale);
-    const script = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1];
-    runInNewContext(script, { acquireVsCodeApi: () => ({ postMessage: (message: unknown) => messages.push(message) }),
-      document: { getElementById: () => button } });
-    click(); click();
-    assert.equal(button.disabled, true);
-    assert.equal(button.textContent, locale === "he" ? "טוען…" : "Loading…");
-    assert.equal(JSON.stringify(messages), JSON.stringify([{ command: "retry-panel" }]));
+    assert.match(html, /href="command:workbench\.action\.reloadWindow"/);
+    assert.doesNotMatch(html, /<script|acquireVsCodeApi|retry-panel|href="command:(?!workbench\.action\.reloadWindow)/);
+    assert.match(html, locale === "he" ? /רענון חלון העורך/ : /Reload editor window/);
   }
 });
 

@@ -1292,14 +1292,9 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       this.renderRevision++;
     });
     view.show(true);
-    view.webview.options = { enableScripts: true };
+    view.webview.options = { enableScripts: true, enableCommandUris: ["workbench.action.reloadWindow"] };
     view.webview.onDidReceiveMessage(async (message: { command?: PanelAction | "panel-ready"; language?: string; email?: unknown; documentId?: number }) => {
       if (this.view !== view) return;
-      if (message.command === "retry-panel") {
-        this.startPanelWatchdog(view);
-        this.refresh();
-        return;
-      }
       if (message.command === "panel-ready") {
         if (this.view === view && message.documentId === this.panelDocument && this.pendingPanelData)
           void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
