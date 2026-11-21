@@ -397,7 +397,7 @@ class WebsiteTests(unittest.TestCase):
         self.assertIn("https://challenges.cloudflare.com", page.headers["content-security-policy"])
         finished = self.complete()
         self.assertEqual(finished.status_code, 303)
-        self.assertEqual(self.provider.logouts, ["bootstrap-access"])
+        self.assertEqual(self.provider.logouts, [])
         self.assertEqual(self.provider.exchanges, 1)
         page = self.client.get("/register/trial")
         self.assertIn("500,000", page.text)

@@ -224,23 +224,24 @@ class WebsiteSignIn:
         bootstrap = self.provider.exchange_desktop(code, verifier, value["email"])
         return self._complete(cookie, value, bootstrap)
 
-    def _complete(self, cookie, value, bootstrap):
-        """Shared by the email link and the email code once Auth returned a session."""
+    def _complete(self, cookie, value, session):
+        """Keep the verified email session on the website for first-party consent and MFA."""
         try:
-            browser = self.provider.create_browser_session(bootstrap.access_token)
-            if browser.user_id != bootstrap.user_id:
-                raise AuthFault("authentication_rejected")
-        finally:
+            with self.store.transaction() as tx:
+                session_cookie = self.sessions.issue(tx, session, value["locale"], email_session=True)
+                tx.put("website_trial", record_id(session_cookie), {"group": value.get("group"),
+                       "general": False, "result": None}, self.clock() + 900, account_id=session.user_id)
+                tx.delete("website_signin", record_id(cookie))
+            return session_cookie
+        except Exception as error:
+            # If persistence failed, no browser received this new session.
             try:
-                self.provider.logout_local(bootstrap.access_token)
+                self.provider.logout_local(session.access_token)
             except AuthFault:
                 pass
-        with self.store.transaction() as tx:
-            session_cookie = self.sessions.issue(tx, browser, value["locale"])
-            tx.put("website_trial", record_id(session_cookie), {"group": value.get("group"),
-                   "general": False, "result": None}, self.clock() + 900, account_id=browser.user_id)
-            tx.delete("website_signin", record_id(cookie))
-        return session_cookie
+            if isinstance(error, psycopg.Error):
+                raise AuthFault("authentication_unavailable") from None
+            raise
 
     def _human(self, csrf, captcha_token):
         if (not valid_cookie(csrf) or not isinstance(captcha_token, str) or not 1 <= len(captcha_token) <= 2048

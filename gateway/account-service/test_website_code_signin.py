@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import httpx
+import psycopg
 from fastapi.testclient import TestClient
 
 from auth_provider import AuthFault, AuthProvider, AuthSession
@@ -127,7 +128,7 @@ class CodeSignInTests(unittest.TestCase):
 
     def test_valid_code_completion_failure_is_not_reported_as_expired(self):
         self.form(); self.send()
-        with patch.object(self.provider, "create_browser_session", side_effect=AuthFault("authentication_unavailable")):
+        with patch.object(BrowserSessions, "issue", side_effect=psycopg.OperationalError("store unavailable")):
             with self.assertLogs("website_routes", level="WARNING") as logged:
                 response = self.code()
         self.assertEqual(response.status_code, 503)
@@ -167,7 +168,7 @@ class CodeSignInTests(unittest.TestCase):
         self.assertEqual(finished.headers["location"], "/register/trial")
         self.assertEqual(self.provider.exchanges, 1)
         self.assertEqual(self.provider.code_checks, [])
-        self.assertEqual(self.provider.logouts, ["bootstrap-access"])
+        self.assertEqual(self.provider.logouts, [])
         self.assertTrue(self.client.cookies.get(SESSION_COOKIE))
 
     def test_waiting_page_offers_only_code_and_keeps_secrets_out(self):
@@ -213,7 +214,7 @@ class CodeSignInTests(unittest.TestCase):
         self.assertEqual(response.headers["location"], "/register/trial")
         self.assertEqual(self.provider.code_checks, [("owner@example.invalid", CODE)])
         self.assertEqual(self.provider.exchanges, 0)
-        self.assertEqual(self.provider.logouts, ["bootstrap-access"])
+        self.assertEqual(self.provider.logouts, [])
         self.assertNotEqual(self.client.cookies.get(SESSION_COOKIE), "old-browser-cookie")
         self.assertIsNone(self.client.cookies.get(WEBSITE_COOKIE))
         self.assertIn("500,000", self.client.get("/register/trial").text)
@@ -222,6 +223,27 @@ class CodeSignInTests(unittest.TestCase):
         self.assertEqual(self.callback().status_code, 410)
         self.assertEqual(self.code().status_code, 410)
         self.assertEqual(len(self.provider.code_checks), 1)
+
+    def test_cloud_website_owns_email_session_through_refresh_and_signout(self):
+        self.form()
+        self.assertEqual(self.send().status_code, 303)
+        self.assertEqual(self.code().status_code, 303)
+        cookie = self.client.cookies.get(SESSION_COOKIE)
+        sessions = BrowserSessions(self.store, self.provider, clock=lambda: self.now)
+        original = sessions.read(cookie)
+        self.assertFalse(original.needs_cloud_sign_in)
+        self.assertEqual(original.access_token, "bootstrap-access")
+        self.assertEqual(self.provider.issued, 0)
+        self.assertEqual(self.provider.logouts, [])
+
+        self.now += 3600
+        rotated = AuthSession("renewed-access", "renewed-refresh", 3600, USER)
+        with patch.object(self.provider, "refresh_email_session", create=True, return_value=rotated) as refresh:
+            self.assertEqual(sessions.read(cookie).access_token, "renewed-access")
+            refresh.assert_called_once_with("bootstrap-refresh", USER)
+        self.assertFalse(sessions.read(cookie).needs_cloud_sign_in)
+        sessions.sign_out(cookie, original.csrf)
+        self.assertEqual(self.provider.logouts, ["renewed-access"])
 
     def test_login_and_registration_share_one_entry(self):
         page = self.form()
@@ -243,8 +265,7 @@ class CodeSignInTests(unittest.TestCase):
         self.assertEqual(self.send(email="other@example.invalid").status_code, 303)
         self.assertIn("Signing in as: other@example.invalid", self.client.get('/auth/website').text)
         with patch.object(self.provider, "verify_email_code", return_value=AuthSession("new-bootstrap", "new-refresh", 3600, OTHER)) as verify:
-            with patch.object(self.provider, "create_browser_session", return_value=AuthSession("new-browser", "new-browser-refresh", 3600, OTHER)):
-                self.assertEqual(self.code().status_code, 303)
+            self.assertEqual(self.code().status_code, 303)
         verify.assert_called_once_with("other@example.invalid", CODE)
         cookie = self.client.cookies.get(SESSION_COOKIE)
         self.assertNotEqual(cookie, old_cookie)
@@ -396,7 +417,7 @@ class CodeSignInTests(unittest.TestCase):
             results = list(pool.map(lambda _: self.code().status_code, range(2)))
         self.assertEqual(len(self.provider.code_checks), 1)
         self.assertEqual(sorted(results), [303, 303])
-        self.assertEqual(self.provider.issued, 1)
+        self.assertEqual(self.provider.issued, 0)
 
     def test_service_wide_verify_budget_protects_the_shared_provider_quota(self):
         self.tearDown()

@@ -145,8 +145,14 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
     if configuration is None:
         return
 
-    def context_for_cookie(cookie):
+    def cloud_session(cookie):
         context = sessions.read(cookie)
+        if getattr(context, "needs_cloud_sign_in", False):
+            raise BrowserFault("browser_sign_in_required")
+        return context
+
+    def context_for_cookie(cookie):
+        context = cloud_session(cookie)
         # Every provider-verified active account can enter its own workspace.
         # Historical pilot lists are configuration metadata, not access gates.
         if gateway is None or gateway.billing(context.access_token)["overview"]["status"] != "active":
@@ -240,7 +246,7 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
     def entry(request: Request):
         # Remembering a session does not skip the user's account choice.
         try:
-            context = sessions.read(request.cookies.get(SESSION_COOKIE, ""))
+            context = cloud_session(request.cookies.get(SESSION_COOKIE, ""))
         except BrowserFault as error:
             if error.code != "browser_sign_in_required":
                 return unavailable(error, request)

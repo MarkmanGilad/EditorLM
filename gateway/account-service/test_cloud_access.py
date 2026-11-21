@@ -176,6 +176,15 @@ class CloudAccessTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cloud_configuration(dict(environment, EDITORLM_CLOUD_USER_EDITORS=json.dumps({USER: url})))
 
+    def test_cloud_asks_for_email_signin_with_old_oauth_cookie(self):
+        self.context.needs_cloud_sign_in = True
+        for path in ("/cloud", "/oauth/consent?authorization_id=" + AUTHORIZATION):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 303)
+            self.assertEqual(response.headers["location"], "/sign-in")
+        self.assertEqual(self.client.get("/cloud/workspaces").status_code, 401)
+        self.assertEqual(self.decisions, [])
+
     def test_entry_offers_current_account_or_fresh_signin_without_auto_navigation(self):
         for locale in ['he', 'en']:
             self.context.locale = locale
