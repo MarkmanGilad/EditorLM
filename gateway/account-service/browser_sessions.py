@@ -23,6 +23,7 @@ class BrowserContext:
     locale: str
     email: str
     factors: tuple[dict, ...] = ()
+    needs_cloud_sign_in: bool = False
 
 
 def valid_cookie(cookie: str) -> bool:
@@ -39,9 +40,12 @@ class BrowserSessions:
                 "refresh_token": session.refresh_token, "expires_at": self.clock() + session.expires_in,
                 "csrf": opaque_token(), "locale": "en"}
 
-    def issue(self, tx, session: AuthSession, locale: str) -> str:
+    def issue(self, tx, session: AuthSession, locale: str, *, email_session=False) -> str:
         cookie = opaque_token()
-        tx.put("browser_session", record_id(cookie), self.values(session, locale), None, account_id=session.user_id, replace=False)
+        values = self.values(session, locale)
+        if email_session:
+            values["email_session"] = True
+        tx.put("browser_session", record_id(cookie), values, None, account_id=session.user_id, replace=False)
         return cookie
 
     def _locked(self, tx, cookie: str) -> dict:
@@ -64,7 +68,8 @@ class BrowserSessions:
             current = self._locked(tx, cookie)
             if current["expires_at"] <= self.clock() + 30:
                 try:
-                    refreshed = self.provider.refresh_browser(current["refresh_token"], current["user_id"])
+                    refresh = self.provider.refresh_email_session if current.get("email_session") else self.provider.refresh_browser
+                    refreshed = refresh(current["refresh_token"], current["user_id"])
                     current = self._update_tokens(tx, cookie, current, refreshed)
                 except AuthFault as error:
                     if error.code != "authentication_session_rejected":
@@ -91,7 +96,9 @@ class BrowserSessions:
             raise BrowserFault("browser_sign_in_required")
         factors = tuple({"id": factor["id"], "factor_type": factor.get("factor_type"), "status": factor.get("status")}
                         for factor in user.get("factors", []) if isinstance(factor, dict) and isinstance(factor.get("id"), str))
-        return BrowserContext(current["user_id"], current["access_token"], current["csrf"], "en", user["email"], factors)
+        needs_cloud_sign_in = not current.get("email_session", False)
+        return BrowserContext(current["user_id"], current["access_token"], current["csrf"], "en",
+                              user["email"], factors, needs_cloud_sign_in)
 
     def _mfa_limit(self, context: BrowserContext, action: str, limit: int) -> None:
         # Commit failed-attempt counts separately from the provider operation.

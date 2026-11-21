@@ -117,18 +117,14 @@ class AuthProvider:
                         failure = {}
                     if isinstance(failure, dict) and failure.get("error_code") == "captcha_failed":
                         raise AuthFault("authentication_human_required")
-                    if path == "/oauth/token":
-                        try:
-                            failure = json.loads(content)
-                        except (ValueError, UnicodeError):
-                            failure = {}
+                    if path in {"/oauth/token", "/token?grant_type=refresh_token"}:
                         # Invalid client configuration is not proof that the
                         # user's rotating refresh token should be destroyed.
                         # GoTrue forwards its refresh service errors on this
                         # OAuth endpoint using error_code, as well as OAuth's
                         # invalid_grant. Only definitive session failures clear
                         # the caller's credentials; configuration/outages do not.
-                        if isinstance(failure, dict) and (failure.get("error") == "invalid_grant" or
+                        if isinstance(failure, dict) and ((path == "/oauth/token" and failure.get("error") == "invalid_grant") or
                                 failure.get("error_code") in {"refresh_token_not_found", "refresh_token_already_used",
                                                               "session_not_found", "session_expired"}):
                             raise AuthFault("authentication_session_rejected")
@@ -319,6 +315,12 @@ class AuthProvider:
     def refresh_browser(self, refresh_token: str, user_id: str) -> AuthSession:
         result = self._request("POST", "/oauth/token", body={
             "grant_type": "refresh_token", "refresh_token": _token(refresh_token),
+        })
+        return self._session(result, expected_user=user_id, verify_user=False)
+
+    def refresh_email_session(self, refresh_token: str, user_id: str) -> AuthSession:
+        result = self._request("POST", "/token?grant_type=refresh_token", body={
+            "refresh_token": _token(refresh_token),
         })
         return self._session(result, expected_user=user_id, verify_user=False)
 

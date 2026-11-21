@@ -286,6 +286,19 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(len(received), 2)
         self.assertNotIn("authorization", provider.client.headers)
 
+    def test_email_refresh_uses_the_first_party_endpoint(self):
+        def handle(request):
+            self.assertEqual(request.url.path, "/auth/v1/token")
+            self.assertEqual(request.url.params["grant_type"], "refresh_token")
+            self.assertEqual(json.loads(request.content), {"refresh_token": "email-refresh"})
+            self.assertNotIn("authorization", request.headers)
+            return httpx.Response(400, json={"error_code": "refresh_token_not_found"})
+
+        provider = self.provider(handle)
+        self.addCleanup(provider.close)
+        with self.assertRaisesRegex(AuthFault, "authentication_session_rejected"):
+            provider.refresh_email_session("email-refresh", "77000000-0000-4000-8000-000000000001")
+
     def test_oauth_refresh_classifies_only_definitive_session_failures(self):
         for payload, expected in [
             ({"error": "invalid_grant"}, "authentication_session_rejected"),

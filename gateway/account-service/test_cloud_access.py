@@ -199,6 +199,20 @@ class CloudAccessTests(unittest.TestCase):
         for path in ['/cloud/workspaces', '/cloud/new', '/cloud/open', '/cloud/preferences']:
             self.assertEqual(self.client.get(path).status_code, 401)
 
+    def test_cloud_asks_for_email_signin_before_starting_with_old_oauth_cookie(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from account_deployment import AccountDeployment, NEW_CLOUD_ORIGIN
+        target = AccountDeployment("credits-new-azure", "a" * 20, "https://test-account.editorlm.com", "microcredits")
+        self.setUp(replace(CONFIG, origin=NEW_CLOUD_ORIGIN, deployment=target, automatic_workspaces=True))
+        self.context.needs_cloud_sign_in = True
+        with patch("cloud_access.prepare_workspace") as prepare:
+            for path in ("/cloud", "/cloud/workspaces", "/oauth/consent?authorization_id=" + AUTHORIZATION):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 303)
+                self.assertEqual(response.headers["location"], "/sign-in")
+            prepare.assert_not_called()
+
     def test_credit_entry_uses_verified_session_and_english_until_changed(self):
         from dataclasses import replace
         from account_deployment import AccountDeployment, NEW_CLOUD_ORIGIN

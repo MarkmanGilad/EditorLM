@@ -152,8 +152,14 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         return
     direct_entry = configuration.deployment is not None and configuration.deployment.name == "credits-new-azure"
 
-    def context_for_cookie(cookie):
+    def cloud_session(cookie):
         context = sessions.read(cookie)
+        if getattr(context, "needs_cloud_sign_in", False):
+            raise BrowserFault("browser_sign_in_required")
+        return context
+
+    def context_for_cookie(cookie):
+        context = cloud_session(cookie)
         # Every provider-verified active account can enter its own workspace.
         # Historical pilot lists are configuration metadata, not access gates.
         if gateway is None or gateway.billing(context.access_token)["overview"]["status"] != "active":
@@ -347,7 +353,7 @@ setTimeout(check, Number(wait.dataset.delay) * 1000);
     @app.get("/cloud")
     def entry(request: Request):
         try:
-            context = sessions.read(request.cookies.get(SESSION_COOKIE, ""))
+            context = cloud_session(request.cookies.get(SESSION_COOKIE, ""))
         except BrowserFault as error:
             if error.code != "browser_sign_in_required":
                 return unavailable(error, request)
@@ -469,7 +475,7 @@ setTimeout(check, Number(wait.dataset.delay) * 1000);
             response.headers["Refresh"] = ("15; url=/cloud/workspaces?" + urlencode(query)) if configuration.automatic_workspaces else "15"
             return response
         except (BrowserFault, AuthFault, AccountFault) as error:
-            if direct_entry and request.url.path == "/cloud" and isinstance(error, BrowserFault) and error.code == "browser_sign_in_required":
+            if direct_entry and isinstance(error, BrowserFault) and error.code == "browser_sign_in_required":
                 return RedirectResponse("/sign-in", 303)
             return unavailable(error, request, locale=getattr(context, "locale", "en"))
 

@@ -177,7 +177,8 @@ class DesktopTests(unittest.TestCase):
         proof = parse_qs(urlsplit(unquote(urlsplit(response.headers["location"]).fragment)).query)
         response = self.client.post("/api/desktop/redeem", json={"state": self.state, "code": proof["code"][0], "verifier": self.verifier})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.provider.issued, 2)
+        self.assertEqual(self.provider.issued, 1)
+        self.assertEqual(response.json()["refreshToken"], "browser-refresh")
 
     def test_combined_confirmation_rejects_changed_target_before_email_exchange(self):
         fields = self.email_confirmation()
@@ -193,7 +194,7 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(response.headers["location"], "/register/trial")
         page = self.client.get("/register/trial")
         self.assertIn("and connect EditorLM", page.text)
-        self.assertEqual(self.provider.issued, 1)
+        self.assertEqual(self.provider.issued, 0)
         fields = {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "connect", "review_id")}
         fields.update(selection="default", consent="no")
         response = self.client.post("/register/trial", headers={"origin": self.origin}, data=fields)
@@ -209,7 +210,7 @@ class DesktopTests(unittest.TestCase):
             response = self.client.post("/register/trial", headers={"origin": self.origin}, data=fields)
         self.assertTrue(response.headers["location"].startswith("/auth/connect/complete#vscode%3A"))
         self.assertEqual(len(self.trials.activations), 1)
-        self.assertEqual(self.provider.issued, 1)
+        self.assertEqual(self.provider.issued, 0)
 
     def expire_connection(self):
         cookie = self.client.cookies.get(CONNECT_COOKIE)
@@ -242,7 +243,7 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(response.headers["location"], "/register/trial")
         self.assertTrue(self.client.cookies.get(SESSION_COOKIE))
         self.assertIsNone(self.client.cookies.get(CONNECT_COOKIE))
-        self.assertEqual(self.provider.issued, 1)  # Browser only, no desktop redeem.
+        self.assertEqual(self.provider.issued, 0)  # No delegated token before redemption.
 
     def test_handoff_failure_after_trial_activation_preserves_success(self):
         self.trials.existing = False
