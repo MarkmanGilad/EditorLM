@@ -2139,6 +2139,64 @@ test("snapshot transport failure retains preparation diagnostics without a reque
   } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
 });
 
+test("maintenance recovers a saved unknown account preparation failure after account status returns", async () => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+    (selected, allowed, recovery) => service.maintainSourceEmbedding(selected, allowed, recovery));
+  try {
+    let calls = 0;
+    bridge.accountSnapshot = async () => {
+      if (++calls === 1) throw new Error("private account service response");
+      return bridge.snapshot;
+    };
+    await coordinator.wake();
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    const failure = readEmbeddingFailure(record.versions[record.currentVersion].domains.embedding.note)!;
+    assert.equal(failure.stage, "account_snapshot");
+    assert.equal(failure.code, "unknown_error");
+    assert.equal(failure.requestId, undefined);
+    assert.equal(bridge.calls.length, 1, "Only the healthy source reaches the provider");
+    await coordinator.wake();
+    assert.equal(calls, 2, "A registry wake does not repeatedly retry the failed preparation");
+    await coordinator.wake(true);
+    assert.equal((await service.embeddingStatus()).indexedSources, 2);
+    assert.equal((await readSourceRegistry(root)).sources[source]!.versions[record.currentVersion].domains.embedding.status, "finished");
+  } finally { coordinator.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("a new maintenance session resumes a pre-existing unknown account failure", async () => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  let coordinator: SourceEmbeddingMaintenance | undefined;
+  try {
+    bridge.accountSnapshot = async () => { throw new Error("private account status error"); };
+    const failed = await service.maintainSourceEmbedding(source);
+    assert.equal(failed.status, "failed");
+    assert.equal(readEmbeddingFailure(failed.reason!)?.code, "unknown_error");
+    bridge.accountSnapshot = async () => bridge.snapshot;
+    coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+      (selected, allowed, recovery) => service.maintainSourceEmbedding(selected, allowed, recovery));
+    await coordinator.wake();
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.versions[record.currentVersion].domains.embedding.status, "finished");
+    assert.equal((await service.embeddingStatus()).indexedSources, 2);
+  } finally { coordinator?.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("an unclassified account transport TypeError receives bounded automatic retry", async () => {
+  const root = await createProject(), bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  try {
+    bridge.accountSnapshot = async () => { throw new TypeError("private network response"); };
+    const failure = await service.maintainSourceEmbedding("sources/alpha.md");
+    assert.equal(failure.status, "failed");
+    assert.equal(failure.retryAfterMs, 30_000);
+    assert.equal(readEmbeddingFailure(failure.reason!)?.automaticRetry, true);
+    assert.doesNotMatch(failure.reason!, /private network/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("automatic transport recovery retains the paid request and funds its lost-response recovery once", async () => {
   const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
   const service = new EditorLmEmbeddingService(root, bridge), clock = new MaintenanceTestClock();

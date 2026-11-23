@@ -370,11 +370,12 @@ export class EditorLmEmbeddingService {
   }
 
   /** Automatic whole-source maintenance, gated by installation consent in the caller. */
-  async maintainSourceEmbedding(source: string, canContinue: () => Promise<boolean> = async () => true): Promise<EmbeddingMaintenanceResult> {
+  async maintainSourceEmbedding(source: string, canContinue: () => Promise<boolean> = async () => true,
+    allowPreparationRecovery = false): Promise<EmbeddingMaintenanceResult> {
     await assertSourceMigrationReady(this.projectRoot, source);
     if (!await canContinue()) return { status: "skipped" };
     const registry = await readSourceRegistry(this.projectRoot), record = registry.sources[source] as SourceLifecycle | undefined;
-    if (!record || registry.unresolvedIdentities[source] || !embeddingMaintenanceEligible(record.versions[record.currentVersion]!.domains.embedding)) return { status: "skipped" };
+    if (!record || registry.unresolvedIdentities[source] || !embeddingMaintenanceEligible(record.versions[record.currentVersion]!.domains.embedding, allowPreparationRecovery)) return { status: "skipped" };
     if (!(await loadSearchSources(this.projectRoot, [source])).sources.length) return { status: "skipped", reason: "Canonical text is not usable yet." };
     const revision = sourceRevision(record);
     const previousNote = record.versions[record.currentVersion]!.domains.embedding.note;

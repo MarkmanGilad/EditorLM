@@ -60,12 +60,23 @@ export function readEmbeddingFailure(note: string): FailureDiagnostic | undefine
     return d;
   } catch { return undefined; }
 }
-export function embeddingMaintenanceEligible(domain: DomainState): boolean {
+/** Account preparation has not sent source text or created a paid request. A
+ * fresh maintenance session or account event may safely recheck it. */
+function recoverableAccountPreparation(d: FailureDiagnostic): boolean {
+  return d.stage === "account_snapshot" && !d.requestId && !d.recoveryRequestId
+    && ["unknown_error", "account_service_unavailable"].includes(d.code)
+    && d.attempt <= maximumTransientRetries;
+}
+export function embeddingMaintenanceEligible(domain: DomainState, allowPreparationRecovery = false): boolean {
   const d = readEmbeddingFailure(domain.note);
-  return domain.status === "pending" || domain.status === "failed" && Boolean(d?.automaticRetry && d.attempt <= maximumTransientRetries && transientFailure(d));
+  return domain.status === "pending" || domain.status === "failed" && Boolean(d && (
+    d.automaticRetry && d.attempt <= maximumTransientRetries && transientFailure(d)
+    || allowPreparationRecovery && recoverableAccountPreparation(d)));
 }
 const networkCodes = new Set(["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_SOCKET"]);
 function transientFailure(d: FailureDiagnostic): boolean {
+  if (d.stage === "account_snapshot" && !d.requestId && d.code === "account_service_unavailable") return true;
+  if (d.stage === "account_snapshot" && !d.requestId && d.code === "unknown_error" && d.errorType === "TypeError") return true;
   if (["TimeoutError", "AbortError"].includes(d.errorType) || networkCodes.has(d.code)) return true;
   if (["SQLITE_BUSY", "SQLITE_LOCKED", "ERR_SQLITE_BUSY", "ERR_SQLITE_LOCKED", "EBUSY"].includes(d.code)) return true;
   if (d.code === "request_in_progress" || d.code === "settlement_pending") return Boolean(d.requestId);
@@ -87,7 +98,7 @@ export function embeddingFailureState(error: unknown, context: EmbeddingFailureC
     : safeCode(e.code) ?? safeCode(cause.code) ?? "unknown_error";
   const c = error && typeof error === "object" ? contexts.get(error) ?? context : context;
   const previous = readEmbeddingFailure(previousNote);
-  const attempt = Math.min((previous && transientFailure(previous) ? previous.attempt : 0) + 1, maximumTransientRetries + 1);
+  const attempt = Math.min((previous && (transientFailure(previous) || recoverableAccountPreparation(previous)) ? previous.attempt : 0) + 1, maximumTransientRetries + 1);
   const d: FailureDiagnostic = {
     stage: c.stage, code, errorType: ["Error", "TypeError", "TimeoutError", "AbortError", "EmbeddingBridgeError"].includes(String(e.name)) ? String(e.name) : "Error",
     ...(uuid(c.requestId) ? { requestId: c.requestId } : {}),

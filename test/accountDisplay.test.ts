@@ -244,11 +244,13 @@ test("panel and welcome distinguish paused, closing and closed accounts without 
 
 test("newer account reads win and balance-change notifications do not loop on identical data", async () => {
   const { account, state } = await fixture();
-  let notifications = 0;
+  let notifications = 0, unchangedRefreshes = 0;
   const subscription = account.onDidChangeAccount(() => { notifications++; });
+  const refreshSubscription = account.onDidRefreshAccountStatus(() => { unchangedRefreshes++; });
   await account.getAllowanceSnapshot();
   await account.getAllowanceSnapshot();
   assert.equal(notifications, 1);
+  assert.equal(unchangedRefreshes, 1, "A successful unchanged refresh can resume failed account preparation");
   let complete!: (response: Response) => void, started!: () => void;
   const entered = new Promise<void>(resolve => { started = resolve; });
   state.fetch = () => { started(); return new Promise(resolve => { complete = resolve; }); };
@@ -264,6 +266,7 @@ test("newer account reads win and balance-change notifications do not loop on id
   await account.signOut();
   assert.equal(notifications, 3);
   subscription.dispose();
+  refreshSubscription.dispose();
 });
 
 test("a plan-only change notifies account subscribers even when token amounts stay identical", async () => {

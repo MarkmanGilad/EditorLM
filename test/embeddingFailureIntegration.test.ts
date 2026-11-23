@@ -39,4 +39,6 @@ test("automatic native bridge preserves safe gateway status and diagnostics, and
   assert.equal(calls, 1);
   active = true; failure = new Error("editorlm_account_changed");
   await assert.rejects(bridge.accountSnapshot("fixture"), (error: any) => error.code === "authentication_required");
+  failure = new Error("editorlm_account_unavailable");
+  await assert.rejects(bridge.accountSnapshot("fixture"), (error: any) => error.code === "account_service_unavailable");
 });

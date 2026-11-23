@@ -333,7 +333,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const service = new EditorLmEmbeddingService(root, localEmbeddingBridge(context, accountService));
       coordinator = new SourceEmbeddingMaintenance(root, async () => Boolean(vscode.workspace.isTrusted
         && getWorkspaceRoot()?.fsPath === root && await hasUsageConsent() && await readProjectCapabilitiesOptional(root)),
-        (source, enabled) => service.maintainSourceEmbedding(source, enabled), reportSourceReconciliationError);
+        (source, enabled, allowPreparationRecovery) => service.maintainSourceEmbedding(source, enabled, allowPreparationRecovery), reportSourceReconciliationError);
       embeddingMaintenance.set(root, coordinator);
     }
     void coordinator.wake(accountChanged).catch(reportSourceReconciliationError);
@@ -353,6 +353,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(publicationMonitor);
   publicationMonitor.start();
   context.subscriptions.push(accountService.onDidChangeAccount(() => {
+    const root = getWorkspaceRoot();
+    if (root) wakeEmbeddingMaintenance(root.fsPath, true);
+  }), accountService.onDidRefreshAccountStatus(() => {
     const root = getWorkspaceRoot();
     if (root) wakeEmbeddingMaintenance(root.fsPath, true);
   }), new vscode.Disposable(() => {

@@ -58,6 +58,7 @@ export class EditorLmAccountService {
   private statusRequestSequence = 0;
   private appliedStatusSequence = 0;
   private readonly accountListeners = new Set<() => void>();
+  private readonly statusRefreshListeners = new Set<() => void>();
   private readonly secretSubscription?: vscode.Disposable;
 
   constructor(private readonly secrets: vscode.SecretStorage) {
@@ -78,6 +79,7 @@ export class EditorLmAccountService {
     this.workspaceSignIn?.cancel();
     this.secretSubscription?.dispose();
     this.accountListeners.clear();
+    this.statusRefreshListeners.clear();
     this.clearSnapshot(false);
   }
 
@@ -88,6 +90,11 @@ export class EditorLmAccountService {
   onDidChangeAccount(listener: () => void): vscode.Disposable {
     this.accountListeners.add(listener);
     return { dispose: () => { this.accountListeners.delete(listener); } };
+  }
+
+  onDidRefreshAccountStatus(listener: () => void): vscode.Disposable {
+    this.statusRefreshListeners.add(listener);
+    return { dispose: () => { this.statusRefreshListeners.delete(listener); } };
   }
 
   private notifyAccountChange(): void {
@@ -515,6 +522,7 @@ export class EditorLmAccountService {
     this.snapshotOwner = accessToken;
     this.appliedStatusSequence = requestSequence;
     if (changed) this.notifyAccountChange();
+    else for (const listener of this.statusRefreshListeners) { try { listener(); } catch { /* Maintenance wake is best-effort. */ } }
     return { ...snapshot };
   }
 

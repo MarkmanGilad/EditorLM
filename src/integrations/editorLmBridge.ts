@@ -435,6 +435,10 @@ export function localEmbeddingBridge(context: vscode.ExtensionContext, accountSe
     try { return await handleWorkspaceBridgeRequest({ method, params }, root, accountService, context); }
     catch (error) {
       if (error instanceof EditorLmEmbeddingGatewayHttpError) throw new EmbeddingBridgeError(error.code, error.message, true, error.status, error.diagnostic);
+      if (error instanceof Error && ["editorlm_account_unavailable", "editorlm_account_refresh_busy",
+        "editorlm_account_refresh_timeout", "editorlm_account_session_timeout"].includes(error.message)) {
+        throw new EmbeddingBridgeError("account_service_unavailable", "EditorLM account status is temporarily unavailable.");
+      }
       if (error instanceof Error && ["Sign in to EditorLM to continue.", "editorlm_account_unauthorized", "editorlm_account_changed"].includes(error.message)) {
         throw new EmbeddingBridgeError("authentication_required", "Sign in to EditorLM before resuming maintenance.");
       }

@@ -39,7 +39,7 @@ export class SourceEmbeddingMaintenance {
       && (this.queuedWakes > 0 || !!this.cancelRetry || !!this.cancelTransientRetry || this.transientRetries.size > 0);
   }
   constructor(private readonly root: string, private readonly enabled: () => Promise<boolean>,
-    private readonly run: (source: string, enabled: () => Promise<boolean>) => Promise<EmbeddingMaintenanceResult>,
+    private readonly run: (source: string, enabled: () => Promise<boolean>, allowPreparationRecovery: boolean) => Promise<EmbeddingMaintenanceResult>,
     private readonly onError: (error: unknown) => void = () => {},
     private readonly clock: RetryClock = retryClock,
     private readonly admission: AutomaticWorkAdmission = automaticCloudWork) {}
@@ -102,7 +102,7 @@ export class SourceEmbeddingMaintenance {
       for (const [source, record] of Object.entries(registry.sources)) {
         const lifecycle = record as SourceLifecycle, version = lifecycle.versions[lifecycle.currentVersion]!;
         if (recordMigrationHold(record) || registry.unresolvedIdentities[source]
-          || !embeddingMaintenanceEligible(version.domains.embedding) || !version.canonicalTextSha256
+          || !embeddingMaintenanceEligible(version.domains.embedding, true) || !version.canonicalTextSha256
           || lifecycle.activeOperations?.embedding || !(await loadSearchSources(this.root, [source])).sources.length) {
           // Wait for a new publication/owner-release event instead of spinning
           // an already-due timer for work that is no longer eligible.
@@ -124,7 +124,7 @@ export class SourceEmbeddingMaintenance {
         this.activeWorkers++;
         this.attempted.set(lifecycle.sourceId, key);
         try {
-          const result = await this.run(source, this.canRun);
+          const result = await this.run(source, this.canRun, true);
           if (result.status === "pending" && result.retryAfterMs !== undefined) {
             this.deferRateLimitedSource(lifecycle.sourceId, result.retryAfterMs);
             // The gateway limit belongs to the account, so do not immediately
