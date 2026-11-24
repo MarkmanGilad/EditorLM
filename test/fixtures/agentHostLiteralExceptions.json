@@ -156,7 +156,7 @@
   },
   {
     "file": "src/core/cloudIdleSession.ts",
-    "line": "export type IdleAgentProcess = ({ provider: \"claude\"; version: \"2.1.294\" } | { provider: \"codex\"; version: \"26.1002.51308\" }) & { pid: number; start: string };",
+    "line": "| { provider: \"codex\"; version: \"26.1002.51308\" | \"26.1117.41037\" }) & { pid: number; start: string };",
     "reason": "Pinned root-guard process evidence uses the native adapter protocol provider IDs, separately from managed workflow host selection."
   },
   {
@@ -166,12 +166,12 @@
   },
   {
     "file": "src/core/cloudIdleSession.ts",
-    "line": "&& (p.provider === \"claude\" && p.version === \"2.1.294\" || p.provider === \"codex\" && p.version === \"26.1002.51308\")",
+    "line": "|| p.provider === \"codex\" && [\"26.1002.51308\", \"26.1117.41037\"].includes(p.version))",
     "reason": "Pinned root-guard process evidence uses the native adapter protocol provider IDs, separately from managed workflow host selection."
   },
   {
     "file": "src/integrations/cloudClaudeActivity.ts",
-    "line": "return nativeActivity(\"openai.chatgpt\", \"26.1002.51308\", \"codex\", hold);",
+    "line": "return nativeActivity(\"openai.chatgpt\", [\"26.1002.51308\", \"26.1117.41037\"], \"codex\", hold);",
     "reason": "The pinned Codex extension activity adapter supplies root-guard evidence using its native protocol identifier."
   },
   {
@@ -181,7 +181,7 @@
   },
   {
     "file": "src/integrations/cloudIdleSession.ts",
-    "line": "...results[1].processes.map(p => ({ ...p, provider: \"codex\" as const, version: \"26.1002.51308\" as const })),",
+    "line": "...results[1].processes.map(p => ({ ...p, provider: \"codex\" as const,",
     "reason": "Native Codex fence evidence must retain its pinned provider identifier when composing the root-guard idle response."
   }
 ]

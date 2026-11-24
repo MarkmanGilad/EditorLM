@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import * as path from "node:path";
 
 async function fixture() {
-  let extension: any = { isActive: true, packageJSON: { version: "2.1.294" } };
+  let extension: any = { isActive: true, packageJSON: { version: "2.1.331" } };
   let now = 0, calls = 0;
   let respond = (nonce: string, _request?: any): any => ({ schemaVersion: 1, nonce, state: "idle", processes: [{ pid: 123, start: "456" }] });
   const localRequire = createRequire(__filename), exports: any = {};
@@ -30,7 +30,7 @@ test("native hold receipts are bounded, challenge-bound and discounted by reques
     assert.equal(request.action, "prepare"); assert.equal(request.holdId, holdId); f.advance(20);
     return { schemaVersion: 1, nonce, state: "idle", processes: [], holdId, remainingMs: 14000, fenceReady: true };
   });
-  assert.deepEqual(await f.read({ action: "prepare", holdId }), { state: "idle", processes: [], holdId, remainingMs: 13980, fenced: true });
+  assert.deepEqual(await f.read({ action: "prepare", holdId }), { state: "idle", processes: [], version: "2.1.331", holdId, remainingMs: 13980, fenced: true });
   for (const change of [{ remainingMs: 15001 }, { holdId: null, remainingMs: 1 }, { remainingMs: 0.5 }, { holdId: "bad" }]) {
     f.setResponse(nonce => ({ schemaVersion: 1, nonce, state: "idle", processes: [], holdId, remainingMs: 14000, fenceReady: true, ...change }));
     assert.equal((await f.read({ action: "status", holdId })).state, "unknown");
@@ -39,7 +39,7 @@ test("native hold receipts are bounded, challenge-bound and discounted by reques
 
 test("native Claude response requires a fresh challenge and exact bounded process evidence", async () => {
   const f = await fixture();
-  assert.deepEqual(await f.read(), { state: "idle", processes: [{ pid: 123, start: "456" }] });
+  assert.deepEqual(await f.read(), { state: "idle", processes: [{ pid: 123, start: "456" }], version: "2.1.331" });
   for (const change of [
     (r: any) => { r.nonce = "stale"; }, (r: any) => { r.schemaVersion = 2; },
     (r: any) => { r.content = "unexpected"; }, (r: any) => { r.state = "running"; },
@@ -52,12 +52,12 @@ test("native Claude response requires a fresh challenge and exact bounded proces
     assert.deepEqual(await f.read(), { state: "unknown", processes: [] });
   }
   f.setResponse(nonce => ({ schemaVersion: 1, nonce, state: "busy", processes: [] }));
-  assert.deepEqual(await f.read(), { state: "busy", processes: [] });
+  assert.deepEqual(await f.read(), { state: "busy", processes: [], version: "2.1.331" });
 });
 
 test("inactive native extension is never activated and unpinned active versions fail closed", async () => {
   const f = await fixture();
-  for (const value of [undefined, { isActive: false }]) {
+  for (const value of [undefined, { isActive: false, packageJSON: { version: "2.1.331" } }]) {
     f.setExtension(value); assert.deepEqual(await f.read(), { state: "idle", processes: [] });
   }
   f.setExtension({ isActive: true, packageJSON: { version: "2.1.295" } });
