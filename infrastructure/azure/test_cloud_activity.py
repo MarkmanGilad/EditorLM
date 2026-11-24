@@ -39,6 +39,15 @@ class NativeActivityTests(unittest.TestCase):
         component['files'][0]['sha256'] = '0' * 64
         with self.assertRaisesRegex(ReleaseError, 'native_activity_files'): validate_activity(component)
 
+    def test_updated_codex_version_keeps_exact_native_activity_receipt(self):
+        self.component['version'] = '26.1117.41037'
+        result, receipt = self.prepare()
+        component = {**self.component, 'nativeActivity': receipt, 'files': [
+            {'path': p, 'sha256': hashlib.sha256(data).hexdigest()} for p, (data, _) in result.items()]}
+        validate_activity(component)
+        self.component['version'] = '26.1117.41038'
+        with self.assertRaisesRegex(ReleaseError, 'native_activity_version'): self.prepare()
+
     def test_dependency_and_input_drift_cannot_replay_signed_receipt(self):
         _, receipt = self.prepare()
         helper = self.folder / 'cloud-funding-admission.cjs'

@@ -17,6 +17,9 @@ const releases = [
   { version: '2.1.296', relative: 'extensions/anthropic.claude-code-2.1.296/extension.js',
     originalHash: '1ce72af34e8df9d4545a645d5d0d7f225dfad54b88f93fe9b7942416a3f32353',
     before: 'await wL(this.openURL(W),Q)', after: 'await wL(this.openURL(Y),Q)' },
+  { version: '2.1.331', relative: 'extensions/anthropic.claude-code-2.1.331/extension.js',
+    originalHash: '9dead0c8f6970cb4120bd002ee1eb2b10d025677941e4fc19c7162c67f3f25fa',
+    before: 'await bh(this.openURL(s),n)', after: 'await bh(this.openURL(o),n)' },
 ];
 const injected = after => '/*EDITORLM-CLOUD-CLAUDE-LOGIN*/' + after + '/*EDITORLM-CLOUD-CLAUDE-LOGIN-END*/';
 function strip(text) {

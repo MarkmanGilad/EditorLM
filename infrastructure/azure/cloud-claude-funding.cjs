@@ -96,26 +96,34 @@ function rejectInput(session, message) {
 const crypto = require('node:crypto');
 const originalHash = '2757a323fa67a644970a6f9deb576543c3f502d993e8ee6c0a1fa658020a784f';
 const currentHash = '06a79015d100c4ce4c0e8ec37beb01f301be961702986c13c0aeb324f3813ef2';
+const latestHash = 'b043c87aba7f3799127ebe02843b62a3fdebd27dd4d878c38847f80413a891e3';
 const changes = [
   ['async send($,J,Z,X,Y){let Q=', `async send($,J,Z,X,Y){await (${preflight.toString()})(this);let Q=`],
   ['processIncomingMessage($){if(this.loadFailed.peek())',
     `processIncomingMessage($){if((${rejectInput.toString()})(this,$))return;if(this.loadFailed.peek())`],
 ];
+const latestChanges = [
+  ['async send(e,t,n,o,r){let i=', `async send(e,t,n,o,r){await (${preflight.toString()})(this);let i=`],
+  ['processIncomingMessage(e){if(this.loadFailed.peek())',
+    `processIncomingMessage(e){if((${rejectInput.toString()})(this,e))return;if(this.loadFailed.peek())`],
+];
 const wrapped = (after, index) => `/*EDITORLM-CLAUDE-FUNDING-${index}*/${after}/*EDITORLM-CLAUDE-FUNDING-${index}-END*/`;
 function strip(text) {
-  for (const [index, [before, after]] of changes.entries()) text = text.replaceAll(wrapped(after, index), before);
+  for (const variant of [changes, latestChanges])
+    for (const [index, [before, after]] of variant.entries()) text = text.replaceAll(wrapped(after, index), before);
   return text;
 }
 function patch(text) {
   const input = strip(text);
-  if (![originalHash, currentHash].includes(crypto.createHash('sha256').update(input).digest('hex'))
-    || changes.some(([before]) => input.split(before).length !== 2))
+  const digest = crypto.createHash('sha256').update(input).digest('hex');
+  const selected = digest === latestHash ? latestChanges : [originalHash, currentHash].includes(digest) ? changes : undefined;
+  if (!selected || selected.some(([before]) => input.split(before).length !== 2))
     throw Error('Unknown pinned Claude funding webview; no files changed');
   let output = input;
-  for (const [index, [before, after]] of changes.entries()) output = output.replace(before, wrapped(after, index));
+  for (const [index, [before, after]] of selected.entries()) output = output.replace(before, wrapped(after, index));
   return output;
 }
-module.exports = { createGate, preflight, rejectInput, patch, strip, originalHash, currentHash };
+module.exports = { createGate, preflight, rejectInput, patch, strip, originalHash, currentHash, latestHash };
 if (require.main === module) {
   if (process.argv.length !== 4 || process.argv[2] !== '--prepare-asset') throw Error('Expected --prepare-asset FILE');
   const fs = require('node:fs'), file = process.argv[3], info = fs.lstatSync(file);

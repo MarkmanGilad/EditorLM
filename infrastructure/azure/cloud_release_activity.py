@@ -7,7 +7,7 @@ import hashlib
 from pathlib import Path
 import subprocess
 
-from cloud_release_contract import ACTIVITY_HELPERS, NATIVE_ACTIVITY, ReleaseError, require
+from cloud_release_contract import ACTIVITY_HELPERS, ReleaseError, activity_targets, require
 
 
 def sha(data):
@@ -16,9 +16,7 @@ def sha(data):
 
 def apply_activity(component, files, adapters, node, *, expected=None):
     identity = component['id']
-    require(identity in NATIVE_ACTIVITY, 'native_activity_invalid')
-    version, targets = NATIVE_ACTIVITY[identity]
-    require(component['version'] == version, 'native_activity_version')
+    targets = activity_targets(component)
     folder = Path(adapters)
     helpers = {}
     for name in sorted(ACTIVITY_HELPERS[identity]):

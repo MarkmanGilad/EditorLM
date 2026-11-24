@@ -313,3 +313,50 @@ test('pinned Codex source accepts exact preparation only and keeps original byte
     assert.throws(() => adapter.patch(original + '\n'), /Unknown pinned/);
     assert.ok(patched.indexOf('/*EDITORLM-CODEX-ACTIVITY-0*/') < patched.indexOf('S=y.startCodexProcess()'));
   });
+
+const novemberSource = process.env.EDITORLM_CODEX_NOV24_ACTIVITY_FIXTURE;
+test('Codex 26.1117 native dispatcher preserves funding denial and tracks hidden work',
+  { skip: !novemberSource }, () => {
+    const original = fs.readFileSync(novemberSource, 'utf8');
+    assert.equal(createHash('sha256').update(original).digest('hex'), adapter.currentHash);
+    const patched = adapter.patch(original); new vm.Script(patched);
+    assert.equal(adapter.strip(patched), original); assert.equal(adapter.patch(patched), patched);
+    const method = (start, end) => {
+      const at = patched.indexOf(start); assert.ok(at >= 0, start);
+      return vm.runInNewContext('({' + patched.slice(at, patched.indexOf(end, at)) + '})', {
+        BZ: value => value, jN: () => false, ng: value => value, fb: () => null,
+        zN: () => null, og: value => value?.threadId ?? value?.thread?.id,
+        Dlr: () => false,
+      });
+    };
+    const { sendMessage } = method('sendMessage(t,r){', 'finishProcessExitIfReady(){');
+    const { sendProviderRequest } = method('sendProviderRequest(t,r,n,o,i,s){', 'sendNotification(t,r){');
+    const { routeIncomingMessage } = method('routeIncomingMessage(t,r=t){', 'isMcpResponseMessage(t){');
+    const f = fixture('linux', { sendMessage }), manager = f.manager, lines = [], denials = [];
+    Object.assign(manager, { logger: { warning() {}, error() {} }, isProcessAlive: () => true,
+      recordLastOutboundMethod() {}, providers: new Map([['provider', { onResult: value => denials.push(value) }]]),
+      internalRequests: new Map(), internalNotificationHandlers: new Set(), ephemeralThreadTimeouts: new Map(),
+      turnCwds: { track() {}, observeResponse() {}, observeServerRequest() {}, observeCommandStarted() {} },
+      prewarmedThreads: { publishThreadStarted() {}, suppressThreadStarted: () => true },
+      requestUserInputAutoResolutionCoordinator: { observeServerRequest() {}, observeServerNotification() {} },
+      isMcpResponseMessage: value => 'id' in value && ('result' in value || 'error' in value),
+      isMcpRequestMessage: value => typeof value.method === 'string' && 'id' in value,
+      isMcpNotificationMessage: value => typeof value.method === 'string' && !('id' in value),
+    });
+    manager.proc.stdin.write = value => { lines.push(JSON.parse(value)); return true; };
+    sendProviderRequest.call(manager, 'provider', 'model', 'model/list', {}, false, false);
+    assert.equal(lines.at(-1).method, 'model/list'); assert.equal(f.read().state, 'busy');
+    routeIncomingMessage.call(manager, { id: 'provider:model', result: {} });
+    assert.equal(f.read().state, 'idle');
+    routeIncomingMessage.call(manager, { method: 'thread/started', params: { thread: { id: 'hidden', status: { type: 'active' } } } });
+    assert.equal(f.read().state, 'busy');
+    routeIncomingMessage.call(manager, { method: 'thread/status/changed', params: { threadId: 'hidden', status: { type: 'idle' } } });
+    assert.equal(f.read().state, 'idle');
+    f.funding('draining'); const count = lines.length;
+    for (const name of ['turn/start', 'thread/start', 'process/spawn']) {
+      sendProviderRequest.call(manager, 'provider', 'denied', name, {}, false, false);
+      assert.equal(lines.length, count); assert.equal(denials.at(-1).error.data.code, 'editorlm_funding_required');
+    }
+    sendProviderRequest.call(manager, 'provider', 'model2', 'model/list', {}, false, false);
+    assert.equal(lines.at(-1).method, 'model/list');
+  });

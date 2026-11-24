@@ -92,7 +92,7 @@ def attribute_process(process, host, host_start, uid, *, proc=Path('/proc')):
         and isinstance(process['start'],str) and re.fullmatch(r'[0-9]{1,32}',process['start']))
     pid=process['pid']; start=process['start']
     require(pid!=host and type(process['provider']) is str and type(process['version']) is str
-        and (process['provider'],process['version']) in {('claude','2.1.294'),('codex','26.1002.51308')})
+        and (process['provider'],process['version']) in {('claude','2.1.294'),('claude','2.1.331'),('codex','26.1002.51308'),('codex','26.1117.41037')})
     expected=managed_executable(process['provider'],process['version'])
     require(process_identity(proc,host)==host_start and process_identity(proc,pid)==start)
     host_parent=status(proc,host,uid)

@@ -68,6 +68,16 @@ class ProcessTests(unittest.TestCase):
         self.exes[30]=Path('/tmp/codex')
         with self.assertRaises(EditorEvidenceError): agents.attribute_process(process,20,'202',1000,proc=self.proc)
 
+    def test_updated_codex_uses_exact_active_version_and_binary(self):
+        version='26.1117.41037'
+        self.registry[1].update(version=version,directory='openai.chatgpt-'+version+'-0123456789abcdef')
+        process=PROCESS|{'provider':'codex','version':version}
+        self.exes[30]=agents.CODEX.parents[3]/self.registry[1]['directory']/'bin/linux-x86_64/codex'
+        proof=agents.attribute_process(process,20,'202',1000,proc=self.proc)
+        self.assertEqual((proof['provider'],proof['version']),('codex',version))
+        self.registry[1]['version']='26.1002.51308'
+        with self.assertRaises(EditorEvidenceError): agents.attribute_process(process,20,'202',1000,proc=self.proc)
+
     def test_active_inventory_directories_are_attributed_but_retained_baselines_are_not(self):
         for provider,version,index,base in [('claude','2.1.294',0,agents.CLAUDE),('codex','26.1002.51308',1,agents.CODEX)]:
             process=PROCESS|{'provider':provider,'version':version}

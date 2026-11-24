@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { createReader: createFundingReader } = require('./cloud-funding-admission.cjs');
 const originalHash = 'bc0b44429768ea49c559c6a5524dcd710c500d6193f3bfe62c81cab75c18661c';
+const currentHash = 'aa08689ac78ced0ea47ed11a6af67a62a9997963991a1cfaa65ea1fabaca726d';
 
 // Entirely metadata-based. No prompts, results, item bodies, paths or tokens
 // are retained. Unknown protocol paths cannot accidentally grant idle.
@@ -299,20 +300,40 @@ const changes = [
   ['&&e.id===B6e){if("error"in e&&e.error)',
     '&&e.id===B6e){this.editorlmIdleObserve?.(e);if("error"in e&&e.error)'],
 ];
+const currentChanges = [
+  ['let m=new bq(e.extensionUri,i);t.push(m);', `let m=new bq(e.extensionUri,i);(${install.toString()})(Rr,e,m,${createObserver.toString()},${createFundingReader.toString()});t.push(m);`],
+  ['sendProviderRequest(t,r,n,o,i,s){let a=',
+    'sendProviderRequest(t,r,n,o,i,s){if(this.editorlmFundingAdmit?.(n)!==!0){this.providers.get(t)?.onResult?.({id:r,error:{code:-32000,message:"This workspace cannot start new work. Check your EditorLM account.",data:{code:"editorlm_funding_required"}}});return}let a='],
+  ['return this.routeIncomingMessage(ng(t),r);if(this.isMcpResponseMessage(t))',
+    'return this.routeIncomingMessage(ng(t),r);this.editorlmIdleObserve?.(t);if(this.isMcpResponseMessage(t))'],
+  ['for(let r of t){let n=ng(r);for(let s of this.internalNotificationHandlers)',
+    'for(let r of t){let n=ng(r);this.editorlmIdleObserve?.(n);for(let s of this.internalNotificationHandlers)'],
+  ['onError:(o,i)=>{this.logger.error("Failed to parse app-server stdout JSONL message",',
+    'onError:(o,i)=>{this.editorlmIdleUnknown?.();this.logger.error("Failed to parse app-server stdout JSONL message",'],
+  ['this.proc=t,this.initialized=!1,this.lastOutboundMethod=null,',
+    'this.proc=t,this.editorlmIdleReset?.(),this.initialized=!1,this.lastOutboundMethod=null,'],
+  ['this.recordLastOutboundMethod(o.method),t.stdin.destroyed?',
+    'this.editorlmIdleOutgoing?.(o),this.recordLastOutboundMethod(o.method),t.stdin.destroyed?'],
+  ['&&t.id===g9e){if("error"in t&&t.error)',
+    '&&t.id===g9e){this.editorlmIdleObserve?.(t);if("error"in t&&t.error)'],
+];
 const wrapped = (after, index) => `/*EDITORLM-CODEX-ACTIVITY-${index}*/${after}/*EDITORLM-CODEX-ACTIVITY-${index}-END*/`;
 function strip(text) {
-  for (const [index, [before, after]] of changes.entries()) text = text.replaceAll(wrapped(after, index), before);
+  for (const selected of [changes, currentChanges])
+    for (const [index, [before, after]] of selected.entries()) text = text.replaceAll(wrapped(after, index), before);
   return text;
 }
 function patch(text) {
   const input = strip(text);
-  if (crypto.createHash('sha256').update(input).digest('hex') !== originalHash
-    || changes.some(([before]) => input.split(before).length !== 2)) throw Error('Unknown pinned Codex activity bundle; no files changed');
+  const digest = crypto.createHash('sha256').update(input).digest('hex');
+  const selected = digest === originalHash ? changes : digest === currentHash ? currentChanges : null;
+  if (!selected || selected.some(([before]) => input.split(before).length !== 2))
+    throw Error('Unknown pinned Codex activity bundle; no files changed');
   let output = input;
-  for (const [index, [before, after]] of changes.entries()) output = output.replace(before, wrapped(after, index));
+  for (const [index, [before, after]] of selected.entries()) output = output.replace(before, wrapped(after, index));
   return output;
 }
-module.exports = { createObserver, install, patch, strip, originalHash };
+module.exports = { createObserver, install, patch, strip, originalHash, currentHash };
 if (require.main === module) {
   if (process.argv.length !== 4 || process.argv[2] !== '--prepare-asset') throw Error('Expected --prepare-asset FILE');
   const fs = require('node:fs'), file = process.argv[3], info = fs.lstatSync(file);

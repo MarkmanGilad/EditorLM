@@ -27,6 +27,11 @@ const releases = [
       ['children:[W,!p&&(0,$.jsx)($e,{setApiKeyValue:C,defaultApiKeyFromEnv:b,setIsApiKeySignInVisible:g}),!p&&(0,$.jsx)(Ze,{isVisible:_,onToggle:()=>{v(qe)},children:(0,$.jsx)(Xe,{handleChatGptDeviceCodeSignIn:L})})]', 'children:[W]'],
       replacements[2],
     ] },
+  { version: '26.1117.41037', relative: 'extensions/openai.chatgpt-26.1117.41037/webview/assets/login-route-f86f65e061cc.js',
+    originalHash: '70b9e09ffeee00ce081d92e3e6d8a789cbdc6246bff2d90c4c888fd4232e8107', replacements: [
+      ['let ve=W,G=', 'W=(0,$.jsx)(we,{handleChatGptDeviceCodeSignIn:le});let ve=W,G='],
+      ['children:[ve,!m&&(0,$.jsx)(Ee,{setApiKeyValue:A,setIsApiKeySignInVisible:x}),!m&&(0,$.jsx)(Te,{isVisible:C,onToggle:()=>{T(be)},children:(0,$.jsx)(we,{handleChatGptDeviceCodeSignIn:le})})]', 'children:[ve]'],
+    ] },
 ];
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 function strip(text) {

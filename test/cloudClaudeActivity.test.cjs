@@ -258,7 +258,7 @@ test('unknown extension source is rejected without a best-effort patch', () => {
 const source = process.env.EDITORLM_CLAUDE_TEST_BUNDLE;
 const currentSource = process.env.EDITORLM_CLAUDE_CURRENT_TEST_BUNDLE;
 test('Claude 2.1.294 retains login, exact native completion and paired funding preparation',
-  { skip: !currentSource && 'Pass EDITORLM_CLAUDE_CURRENT_TEST_BUNDLE for the current pinned distribution' }, () => {
+  { skip: !currentSource || createHash('sha256').update(fs.readFileSync(currentSource)).digest('hex') !== adapter.currentHash }, () => {
     const original = fs.readFileSync(currentSource, 'utf8');
     assert.equal(createHash('sha256').update(original).digest('hex'), adapter.currentHash);
     const patched = adapter.patch(login.patch(original));
@@ -292,6 +292,26 @@ test('Claude 2.1.294 retains login, exact native completion and paired funding p
     const changed = funding.patch(webview);
     assert.equal(funding.patch(changed), changed);
     assert.equal(funding.strip(changed), webview);
+    assert.throws(() => funding.patch(webview + '\n// drift'), /Unknown pinned/);
+  });
+test('Claude 2.1.331 retains manual login, native activity and funding in the pinned distribution',
+  { skip: !currentSource || createHash('sha256').update(fs.readFileSync(currentSource)).digest('hex') !== adapter.latestHash }, () => {
+    const original = fs.readFileSync(currentSource, 'utf8');
+    const patched = adapter.patch(login.patch(original));
+    new vm.Script(patched);
+    assert.equal(adapter.patch(patched), patched);
+    assert.equal(login.patch(patched), patched);
+    assert.equal(login.strip(adapter.strip(patched)), original);
+    assert.match(patched, /_editorlm\.cloudIdle\.claude/);
+    assert.match(patched, /await bh\(this\.openURL\(o\),n\)/);
+    assert.throws(() => adapter.patch(original + '\n// drift'), /Unknown pinned/);
+    const funding = require('../infrastructure/azure/cloud-claude-funding.cjs');
+    const webview = fs.readFileSync(require('node:path').join(require('node:path').dirname(currentSource), 'webview/index.js'), 'utf8');
+    assert.equal(createHash('sha256').update(webview).digest('hex'), funding.latestHash);
+    const changed = funding.patch(webview);
+    assert.equal(funding.patch(changed), changed);
+    assert.equal(funding.strip(changed), webview);
+    assert.match(changed, /editorlm_funding_check/);
     assert.throws(() => funding.patch(webview + '\n// drift'), /Unknown pinned/);
   });
 test('pinned SDK proves fresh idle, error completion and invalidation by a later send',

@@ -33,9 +33,16 @@ def verify_native_inputs(components, inputs, temporary):
                 destination = folder / identity / path
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(package.read(info))
+    codex_version = next(c['version'] for c in components if c['id'] == 'codex')
     environment = dict(os.environ,
-        EDITORLM_CLAUDE_CURRENT_TEST_BUNDLE=str(folder / 'claude-code/extension.js'),
-        EDITORLM_CODEX_TEST_BUNDLE=str(folder / 'codex/out/extension.js'))
+        EDITORLM_CLAUDE_CURRENT_TEST_BUNDLE=str(folder / 'claude-code/extension.js'))
+    codex_bundle = str(folder / 'codex/out/extension.js')
+    if codex_version == '26.1117.41037':
+        environment['EDITORLM_CODEX_NOV24_ACTIVITY_FIXTURE'] = codex_bundle
+        environment.pop('EDITORLM_CODEX_TEST_BUNDLE', None)
+    else:
+        environment['EDITORLM_CODEX_TEST_BUNDLE'] = codex_bundle
+        environment.pop('EDITORLM_CODEX_NOV24_ACTIVITY_FIXTURE', None)
     result = subprocess.run([shutil.which('node'), '--test', 'test/cloudClaudeActivity.test.cjs',
                              'test/cloudCodexActivity.test.cjs'], env=environment, timeout=120)
     require(result.returncode == 0, 'native_activity_verification_failed')

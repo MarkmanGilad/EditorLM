@@ -23,9 +23,16 @@ PROFILES = {
 # Exact reviewed native activity surfaces. Older signed releases remain readable;
 # new credit candidates require these records before they can be promoted.
 NATIVE_ACTIVITY = {
-    'codex': ('26.1002.51308', {'out/extension.js': 'cloud-codex-activity.cjs'}),
-    'claude-code': ('2.1.294', {'extension.js': 'cloud-claude-activity.cjs',
-                             'webview/index.js': 'cloud-claude-funding.cjs'}),
+    'codex': {
+        '26.1002.51308': {'out/extension.js': 'cloud-codex-activity.cjs'},
+        '26.1117.41037': {'out/extension.js': 'cloud-codex-activity.cjs'},
+    },
+    'claude-code': {
+        '2.1.294': {'extension.js': 'cloud-claude-activity.cjs',
+                    'webview/index.js': 'cloud-claude-funding.cjs'},
+        '2.1.331': {'extension.js': 'cloud-claude-activity.cjs',
+                    'webview/index.js': 'cloud-claude-funding.cjs'},
+    },
 }
 ACTIVITY_HELPERS = {
     'codex': {'cloud-codex-activity.cjs', 'cloud-funding-admission.cjs'},
@@ -34,11 +41,16 @@ ACTIVITY_HELPERS = {
 }
 
 
+def activity_targets(component):
+    require(component['id'] in NATIVE_ACTIVITY, 'native_activity_invalid')
+    targets = NATIVE_ACTIVITY[component['id']].get(component['version'])
+    require(targets is not None, 'native_activity_version')
+    return targets
+
+
 def validate_activity(component):
     receipt = component['nativeActivity']
-    require(component['id'] in NATIVE_ACTIVITY, 'native_activity_invalid')
-    version, targets = NATIVE_ACTIVITY[component['id']]
-    require(component['version'] == version, 'native_activity_version')
+    targets = activity_targets(component)
     fields(receipt, ['schemaVersion', 'helpers', 'files'])
     require(type(receipt['schemaVersion']) is int and receipt['schemaVersion'] == 1, 'native_activity_invalid')
     helpers = receipt['helpers']

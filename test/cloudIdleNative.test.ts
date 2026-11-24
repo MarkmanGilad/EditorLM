@@ -255,6 +255,11 @@ test("native cloud idle evidence uses the existing authenticated bridge, events 
     assert.equal(heldAgents.state, "idle"); assert.equal(heldAgents.holdId, finalPrepared.holdId);
     assert.deepEqual(heldAgents.fenceProviders, ["claude", "codex"], "Active Claude without processes still requires its own live writer");
     assert.deepEqual(heldAgents.processes, [{ provider: "codex", version: "26.1002.51308", pid: 42, start: "12345" }]);
+    codexExtension.packageJSON.version = "26.1117.41037";
+    const updatedAgents = (await call("agents", { params: { challenge: "a".repeat(64),
+      policy: finalPrepared.policy, holdId: finalPrepared.holdId } })).result;
+    assert.deepEqual(updatedAgents.processes, [{ provider: "codex", version: "26.1117.41037", pid: 42, start: "12345" }]);
+    codexExtension.packageJSON.version = "26.1002.51308";
     assert.ok(heldAgents.holdRemainingMs > 0 && heldAgents.holdRemainingMs <= finalPrepared.holdRemainingMs);
     const checkedHeldAgents = execFileSync("python", ["-c", "import sys,json;sys.path.insert(0,'infrastructure/azure');from workspace_billing_editor import agent_evidence;v=json.load(sys.stdin);print(agent_evidence(v,v['deploymentId'],dict(challenge=v['challenge'],policy=v['policy'],holdId=v['holdId']))['state'])"],
       { input: JSON.stringify(heldAgents), encoding: "utf8", windowsHide: true });

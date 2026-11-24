@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 import zipfile
 
-from cloud_release_contract import (ACTIVITY_HELPERS, NATIVE_ACTIVITY, MAX_DOCUMENT, MAX_MANIFEST, PROFILES, digest, fields, integer,
+from cloud_release_contract import (ACTIVITY_HELPERS, NATIVE_ACTIVITY, MAX_DOCUMENT, MAX_MANIFEST, PROFILES, activity_targets, digest, fields, integer,
                                     name, parse, require, safe_path, validate_manifest)
 from cloud_release_installer import plain, prepare
 
@@ -164,7 +164,7 @@ def build_candidate(specification, inputs, output, *, adapters, node, source_com
                 prepared, receipt = apply_activity(component, original, software / 'provision', node)
                 component['nativeActivity'] = receipt
                 for row in component['files']:
-                    if row['path'] in NATIVE_ACTIVITY[component['id']][1]:
+                    if row['path'] in activity_targets(component):
                         data, _ = prepared[row['path']]
                         row.update(sha256=hashlib.sha256(data).hexdigest(), bytes=len(data))
             components.append(component); archives.append(archive)

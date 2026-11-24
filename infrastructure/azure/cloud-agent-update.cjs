@@ -3,6 +3,9 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const claude = require('./cloud-claude-login.cjs'), codex = require('./cloud-codex-login.cjs');
+const codexActivity = require('./cloud-codex-activity.cjs');
+const claudeActivity = require('./cloud-claude-activity.cjs');
+const claudeFunding = require('./cloud-claude-funding.cjs');
 const relative = 'code-server/lib/vscode/out/server-main.js';
 const originalHash = '5cfeb2a335f4a6d6faf8749cd703a4e22a43a22ab55d41132db8ed5dddfb686a';
 const anchor = 'await eU(n,a.fsPath,{sourcePath:"extension",overwrite:!0},i),this.logService.info(`Extracted extension to ${l}:`,e.id)';
@@ -22,6 +25,8 @@ function checkVersion(id, version) {
   id = id.toLowerCase();
   const adapter = id === 'anthropic.claude-code' ? claude : id === 'openai.chatgpt' ? codex : null;
   if (adapter && !adapter.releases.some(r => r.version === version)) throw Error(`EditorLM: ${id} ${version} needs a verified cloud sign-in adapter before this update can be installed.`);
+  if (id === 'openai.chatgpt' && !['26.1002.51308', '26.1117.41037'].includes(version))
+    throw Error(`EditorLM: ${id} ${version} needs a verified cloud activity adapter before this update can be installed.`);
 }
 function adapt(id, directory) {
   id = id.toLowerCase();
@@ -31,15 +36,31 @@ function adapt(id, directory) {
   checkVersion(id, pkg.version);
   const adapter = id === 'anthropic.claude-code' ? claude : codex;
   const release = adapter.releases.find(r => r.version === pkg.version);
-  const file = path.join(directory, ...release.relative.split('/').slice(2));
-  const resolved = fs.realpathSync(file), base = fs.realpathSync(directory);
-  if (!resolved.startsWith(base + path.sep) || fs.lstatSync(file).isSymbolicLink()) throw Error('Cloud extension asset escapes package');
-  const before = fs.readFileSync(file), text = before.toString();
-  if (hash(adapter.strip(text)) !== release.originalHash) throw Error('Cloud extension version and bundle disagree');
-  const after = Buffer.from(adapter.patch(text));
-  const syntax = spawnSync(process.execPath, ['--check', '--input-type=module'], { input: after, encoding: 'utf8' });
-  if (syntax.status !== 0) throw Error('Invalid adapted cloud extension syntax');
-  if (!before.equals(after)) {
+  const base = fs.realpathSync(directory), files = [];
+  const prepareFile = (relativePath, patcher, expectedHash) => {
+    const file = path.join(directory, relativePath), resolved = fs.realpathSync(file);
+    if (!resolved.startsWith(base + path.sep) || fs.lstatSync(file).isSymbolicLink()) throw Error('Cloud extension asset escapes package');
+    const before = fs.readFileSync(file), text = before.toString();
+    if (expectedHash && hash(patcher.strip(text)) !== expectedHash) throw Error('Cloud extension version and bundle disagree');
+    const after = Buffer.from(patcher.patch(text));
+    const syntax = spawnSync(process.execPath, ['--check', '--input-type=module'], { input: after, encoding: 'utf8' });
+    if (syntax.status !== 0) throw Error('Invalid adapted cloud extension syntax');
+    files.push({ file, before, after });
+  };
+  const nativeAdapter = id === 'anthropic.claude-code' && ['2.1.294', '2.1.331'].includes(pkg.version) ? {
+    strip: text => claude.strip(claudeActivity.strip(text)),
+    patch: text => claudeActivity.patch(claude.patch(text)),
+  } : adapter;
+  prepareFile(release.relative.split('/').slice(2).join(path.sep), nativeAdapter, release.originalHash);
+  if (id === 'openai.chatgpt') {
+    const expected = pkg.version === '26.1117.41037' ? codexActivity.currentHash : codexActivity.originalHash;
+    prepareFile('out/extension.js', codexActivity, expected);
+  } else if (pkg.version === '2.1.294' || pkg.version === '2.1.331') {
+    prepareFile('webview/index.js', claudeFunding,
+      pkg.version === '2.1.331' ? claudeFunding.latestHash : claudeFunding.currentHash);
+  }
+  for (const { file, before, after } of files) {
+    if (before.equals(after)) continue;
     if (!fs.readFileSync(file).equals(before)) throw Error('Concurrent extension extraction');
     const temporary = file + '.editorlm-' + crypto.randomUUID();
     try {
@@ -47,8 +68,10 @@ function adapt(id, directory) {
       fs.renameSync(temporary, file);
     } finally { if (fs.existsSync(temporary)) fs.unlinkSync(temporary); }
   }
-  if (!fs.readFileSync(file).equals(after)) throw Error('Adapted extension readback failed');
-  return { adapted: true, id, version: pkg.version, sha256: hash(after) };
+  if (files.some(({ file, after }) => !fs.readFileSync(file).equals(after))) throw Error('Adapted extension readback failed');
+  return { adapted: true, id, version: pkg.version, sha256: hash(files[0].after),
+    activitySha256: id === 'openai.chatgpt' ? hash(files[1].after) : undefined,
+    fundingSha256: id === 'anthropic.claude-code' && files[1] ? hash(files[1].after) : undefined };
 }
 function prepare(root) {
   const file = path.join(root, relative), manifestFile = path.join(root, 'asset-manifest.json');

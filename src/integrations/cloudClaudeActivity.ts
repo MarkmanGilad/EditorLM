@@ -4,29 +4,29 @@ import { performance } from "node:perf_hooks";
 import type { IdleWorkState } from "../core/cloudIdleSession.js";
 
 export type ClaudeActivity = { state: IdleWorkState; processes: Array<{ pid: number; start: string }>;
-  holdId?: string | null; remainingMs?: number; fenced?: boolean };
+  holdId?: string | null; remainingMs?: number; fenced?: boolean; version?: string };
 export type ClaudeHold = { action: "prepare" | "status" | "cancel"; holdId: string };
 
 /** Read or briefly hold admission in the already-active native extension.
  * Never activate it, start a turn or inspect messages. Process identities
  * still require independent root checks; this cannot authorize VM shutdown. */
 export async function cloudClaudeActivity(hold?: ClaudeHold): Promise<ClaudeActivity> {
-  return nativeActivity("anthropic.claude-code", "2.1.294", "claude", hold);
+  return nativeActivity("anthropic.claude-code", ["2.1.294", "2.1.331"], "claude", hold);
 }
 
 export async function cloudCodexActivity(hold?: ClaudeHold): Promise<ClaudeActivity> {
-  return nativeActivity("openai.chatgpt", "26.1002.51308", "codex", hold);
+  return nativeActivity("openai.chatgpt", ["26.1002.51308", "26.1117.41037"], "codex", hold);
 }
 
-async function nativeActivity(extensionId: string, version: string, provider: string, hold?: ClaudeHold): Promise<ClaudeActivity> {
+async function nativeActivity(extensionId: string, versions: readonly string[], provider: string, hold?: ClaudeHold): Promise<ClaudeActivity> {
   const unknown = (): ClaudeActivity => ({ state: "unknown", processes: [] });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const extension = vscode.extensions.getExtension(extensionId);
     if (hold && (!/^[a-f0-9]{64}$/.test(hold.holdId) || !["prepare", "status", "cancel"].includes(hold.action))) return unknown();
+    if (extension && !versions.includes(extension.packageJSON.version)) return unknown();
     if (!extension || !extension.isActive) return { state: "idle", processes: [],
       ...(hold ? { holdId: hold.action === "cancel" ? null : hold.holdId, remainingMs: hold.action === "cancel" ? 0 : 15000, fenced: false } : {}) };
-    if (extension.packageJSON.version !== version) return unknown();
     const nonce = randomUUID(), started = performance.now();
     const value = await Promise.race([
       vscode.commands.executeCommand<unknown>(`_editorlm.cloudIdle.${provider}${hold ? "Hold" : ""}`, { nonce, ...hold }),
@@ -53,7 +53,7 @@ async function nativeActivity(extensionId: string, version: string, provider: st
         || typeof p.start !== "string" || !/^[0-9]{1,32}$/.test(p.start) || seen.has(Number(p.pid))) return unknown();
       seen.add(Number(p.pid)); processes.push({ pid: Number(p.pid), start: p.start });
     }
-    return { state: r.state as IdleWorkState, processes,
+    return { state: r.state as IdleWorkState, processes, version: extension.packageJSON.version,
       ...(hold ? { holdId: r.holdId as string | null, remainingMs: Math.max(0, Number(r.remainingMs) - Math.ceil(elapsed)), fenced: r.fenceReady as boolean } : {}) };
   } catch { return unknown(); }
   finally { if (timer) clearTimeout(timer); }

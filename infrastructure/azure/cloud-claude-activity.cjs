@@ -262,8 +262,35 @@ const wrapped = (after, index) => `/*EDITORLM-CLAUDE-ACTIVITY-${index}*/${after}
 // 2.1.294 retains the reviewed task/turn contracts with renamed minified helpers.
 const currentChanges = changes.map(pair => pair.map(value => value.replaceAll('kc1(U1)', 'fc1(U1)')
   .replaceAll('Sc1(', 'bc1(').replaceAll(')(P1,$,V,', ')(w1,$,V,')));
+const latestHash = '9dead0c8f6970cb4120bd002ee1eb2b10d025677941e4fc19c7162c67f3f25fa';
+// Claude 2.1.331 keeps the reviewed channel/query contracts, but its minified
+// names and the activation site have changed. Only this exact Linux bundle is accepted.
+const latestChanges = [
+  ['BF=u,e.subscriptions.push(u)',
+    `BF=u,(${install.toString()})(ve,e,u,${createReader.toString()},${createGate.toString()}),e.subscriptions.push(u)`],
+  ['turnComplete:!1,atRest:!se&&O.outstandingSendUuids.length===0,',
+    'turnComplete:!1,editorlmSettled:!1,editorlmFreshLaunch:t===void 0&&!se,editorlmFreshIdle:!0,editorlmAllBackgroundTasks:0,editorlmPid:0,atRest:!se&&O.outstandingSendUuids.length===0,'],
+  ['Nt(Y.pid??0),Ae.engineSurface?.noteCapabilities(Y.capabilities)',
+    'Nt(Y.pid??0),Ae.editorlmPid=Y.pid??0,Ae.engineSurface?.noteCapabilities(Y.capabilities)'],
+  ['Ae.runningBackgroundTasks=m$e(Y);',
+    'Ae.runningBackgroundTasks=m$e(Y),Ae.editorlmAllBackgroundTasks=Array.isArray(Y.tasks)?Y.tasks.length:-1;'],
+  ['runEndedResolve;runEnded=!1;resultReceived=!1;startupMark;',
+    'runEndedResolve;runEnded=!1;resultReceived=!1;editorlmInputsWritten=0;startupMark;'],
+  ['writeStreamMessage(e){return this.runEnded=!1,this.resultReceived=!1,this.clearRunEndCeiling(),this.transport.write(e)}',
+    'writeStreamMessage(e){return this.runEnded=!1,this.resultReceived=!1,this.editorlmInputsWritten++,this.clearRunEndCeiling(),this.transport.write(e)}'],
+  ['if(s)s.turnComplete=!1,s.atRest=!1;',
+    'if(s)s.turnComplete=!1,s.atRest=!1,s.editorlmSettled=!1;'],
+  ['Ae.turnComplete=Bq(Ae.turnComplete,Y,Ae.outstandingSendUuids.length+Ae.queuedCommandUuids.size,Ae.runningBackgroundTasks),',
+    `Ae.turnComplete=Bq(Ae.turnComplete,Y,Ae.outstandingSendUuids.length+Ae.queuedCommandUuids.size,Ae.runningBackgroundTasks),Ae.editorlmSettled=Bq(Ae.editorlmSettled,{type:Y.type,subtype:Y.subtype,state:Y.state},Ae.outstandingSendUuids.length+Ae.queuedCommandUuids.size,Ae.editorlmAllBackgroundTasks),Ae.editorlmFreshIdle=(${freshEvent.toString()})(Ae.editorlmFreshIdle,Y.type,Y.subtype,Y.state,Ae.editorlmAllBackgroundTasks),`],
+  ['async launchClaude(e,t,n,r,o,s=!1,i=!1,a=!1,l=!1,u=!1,c=!1,d){let p=',
+    'async launchClaude(e,t,n,r,o,s=!1,i=!1,a=!1,l=!1,u=!1,c=!1,d){if(!this.editorlmFunding.launch(e))return;let p='],
+  ['transportMessage(e,t,n,r){let o=',
+    'transportMessage(e,t,n,r){if(!this.editorlmFunding.input(e,t))return;let o='],
+  ['async processRequest(e,t){switch(e.request.type){',
+    'async processRequest(e,t){let editorlmFundingResult=this.editorlmFunding.request(e);if(editorlmFundingResult)return editorlmFundingResult;switch(e.request.type){'],
+];
 function strip(text) {
-  for (const variant of [changes, currentChanges])
+  for (const variant of [changes, currentChanges, latestChanges])
     for (const [index, [before, after]] of variant.entries()) text = text.replaceAll(wrapped(after, index), before);
   return text;
 }
@@ -273,7 +300,8 @@ function patch(text) {
   // behavior. Reject other versions and any unrecognized edits before writing.
   const pristine = login.strip(input);
   const digest = crypto.createHash('sha256').update(pristine).digest('hex');
-  const selected = digest === originalHash ? changes : digest === currentHash ? currentChanges : undefined;
+  const selected = digest === originalHash ? changes : digest === currentHash ? currentChanges
+    : digest === latestHash ? latestChanges : undefined;
   if (!selected || selected.some(([before]) => input.split(before).length !== 2)) {
     throw Error('Unknown pinned Claude activity bundle; no files changed');
   }
@@ -282,7 +310,7 @@ function patch(text) {
   return output;
 }
 
-module.exports = { install, patch, strip, command, originalHash, currentHash };
+module.exports = { install, patch, strip, command, originalHash, currentHash, latestHash, latestChanges };
 // Read-only preparer. The image builder owns writing the returned transformed
 // asset; never patch an installed extension or the cached source in place.
 if (require.main === module) {

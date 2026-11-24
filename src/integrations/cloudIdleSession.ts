@@ -26,15 +26,23 @@ export function registerCloudIdleSession(context: vscode.ExtensionContext, backg
     // Discount the whole shared read interval, including the slower provider.
     const elapsed = Math.ceil(performance.now() - started);
     const remaining = hold ? Math.max(0, Math.min(...results.map(r => r.remainingMs ?? 0)) - elapsed) : 0;
-    const state: IdleWorkState = results.some(r => r.state === "unknown") ? "unknown"
+    const codexVersion = results[1].version;
+    const claudeVersion = results[0].version;
+    const claudeVersionKnown = results[0].processes.length === 0
+      || claudeVersion === "2.1.294" || claudeVersion === "2.1.331";
+    const codexVersionKnown = results[1].processes.length === 0
+      || codexVersion === "26.1002.51308" || codexVersion === "26.1117.41037";
+    const state: IdleWorkState = !claudeVersionKnown || !codexVersionKnown || results.some(r => r.state === "unknown") ? "unknown"
       : results.some(r => r.state === "busy") ? "busy"
       : hold && (results.some(r => r.holdId !== hold.holdId) || remaining <= 0) ? "unknown" : "idle";
     const fenceProviders: IdleAgentProvider[] = [];
     if (hold && results[0].fenced) fenceProviders.push("claude");
     if (hold && results[1].fenced) fenceProviders.push("codex");
     const processes: IdleAgentProcess[] = [
-      ...results[0].processes.map(p => ({ ...p, provider: "claude" as const, version: "2.1.294" as const })),
-      ...results[1].processes.map(p => ({ ...p, provider: "codex" as const, version: "26.1002.51308" as const })),
+      ...results[0].processes.map(p => ({ ...p, provider: "claude" as const,
+        version: claudeVersion as "2.1.294" | "2.1.331" })),
+      ...results[1].processes.map(p => ({ ...p, provider: "codex" as const,
+        version: codexVersion as "26.1002.51308" | "26.1117.41037" })),
     ];
     return { state, processes, fenceProviders, remaining };
   };
