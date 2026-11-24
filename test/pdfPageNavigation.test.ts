@@ -71,6 +71,9 @@ test("separate PDF citation views keep their own pages when resolved out of orde
   assert.equal(messages.at(-1), 16);
   assert.equal(panels.at(-1).lastPage, 16, "the active citation panel receives the next page");
   assert.equal(panels.at(-1).active, true);
+  await provider.openPreviewPage(source.with({ fragment: "page=18" }));
+  assert.equal(panels.length, panelCount, "a Markdown PDF link should reuse a citation tab of the same file");
+  assert.equal(panels.at(-1).lastPage, 18);
   assert.equal(resolve(1000, -1).initialPage, undefined);
   for (const fragment of ["page=0", "page=-1", "page=4.2", "page=2&page=4", "page=9007199254740993", "chapter"]) {
     assert.equal(resolvePanel(source.with({ fragment })).initialPage, undefined);
