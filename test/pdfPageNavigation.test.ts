@@ -38,12 +38,15 @@ test("separate PDF citation views keep their own pages when resolved out of orde
   const first = provider.prepareOpenAtPage(source, 7);
   const second = provider.prepareOpenAtPage(source, 91);
   const messages: number[] = [];
+  const panels: any[] = [];
   let openedConfig: { initialPage: number } | undefined;
   function resolvePanel(uri: Uri) {
-    const panel = { onDidDispose() {}, reveal() {}, webview: {
+    const panel = { active: false, visible: true, viewColumn: 1, lastPage: undefined as number | undefined,
+      onDidDispose() {}, reveal() { panel.active = true; }, webview: {
       options: {}, html: "", asWebviewUri: (value: Uri) => value,
-      onDidReceiveMessage() {}, postMessage(message: { page: number }) { messages.push(message.page); },
+      onDidReceiveMessage() {}, postMessage(message: { page: number }) { panel.lastPage = message.page; messages.push(message.page); },
     } };
+    panels.push(panel);
     provider.resolveCustomEditor({ uri, onDidChange() {}, onDidDelete() {} }, panel);
     const encoded = /data-config="([^"]+)"/.exec(panel.webview.html)![1];
     return JSON.parse(encoded.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">"));
@@ -60,6 +63,14 @@ test("separate PDF citation views keep their own pages when resolved out of orde
   assert.equal(firstConfig.initialPage, 7);
   assert.equal(firstConfig.url, source.toString(), "view identity must not enter the source-file URL");
   assert.equal(resolve(999, 42).initialPage, 42, "restored tabs need no live pending request");
+  for (const panel of panels) panel.active = false;
+  panels.at(-1).active = true;
+  const panelCount = panels.length;
+  assert.equal(await provider.navigateOpenPanel(source, 16), true);
+  assert.equal(panels.length, panelCount, "a citation should reuse a matching open PDF panel");
+  assert.equal(messages.at(-1), 16);
+  assert.equal(panels.at(-1).lastPage, 16, "the active citation panel receives the next page");
+  assert.equal(panels.at(-1).active, true);
   assert.equal(resolve(1000, -1).initialPage, undefined);
   for (const fragment of ["page=0", "page=-1", "page=4.2", "page=2&page=4", "page=9007199254740993", "chapter"]) {
     assert.equal(resolvePanel(source.with({ fragment })).initialPage, undefined);
@@ -123,8 +134,8 @@ test("the packaged EditorLM viewer waits for PDF.js pages before applying the re
   assert.match(providerSource, /const requests = this\.pendingPages\.get\(key\) \?\? \[\]/);
   assert.match(providerSource, /EditorLM PDF Navigation/);
   assert.match(extensionSource, /prepareOpenAtPage\(resource, target\.page\)[\s\S]*"vscode\.openWith",\s*viewResource,[\s\S]*preview:\s*false,\s*viewColumn:\s*vscode\.ViewColumn\.Active/);
+  assert.match(extensionSource, /navigateOpenPanel\(resource, target\.page\)/);
   assert.match(extensionSource, /editorlmPdfView: randomUUID\(\)/);
-  assert.doesNotMatch(extensionSource, /navigateOpenPanel\(resource, target\.page\)/);
   assert.doesNotMatch(extensionSource, /matchingTabs/);
   assert.doesNotMatch(extensionSource, /resource\.with\(\{ fragment: `page=/);
   assert.match(license, /Apache License/);

@@ -45,6 +45,7 @@ class PdfDocument implements vscode.CustomDocument {
 }
 
 export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorProvider<PdfDocument> {
+  private readonly openPanels = new Map<vscode.WebviewPanel, { key: string; requestedPage?: number }>();
   private readonly previewPanels = new Map<vscode.WebviewPanel, { key: string; requestedPage?: number }>();
   private readonly openingPreviews = new Map<string, { page: number; opened: Promise<unknown> }>();
   private readonly pendingPages = new Map<string, PendingPageRequest[]>();
@@ -87,6 +88,19 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
   clearPreparedPage(uri: vscode.Uri, requestId: number): void {
     const key = this.documentKey(uri);
     this.removePendingPage(key, requestId);
+  }
+
+  async navigateOpenPanel(uri: vscode.Uri, page: number): Promise<boolean> {
+    const key = this.documentKey(uri);
+    const matches = [...this.openPanels].filter(([, view]) => view.key === key);
+    const existing = matches.find(([panel]) => panel.active) ?? matches.find(([panel]) => panel.visible) ?? matches[0];
+    if (!existing) return false;
+    const [panel, view] = existing;
+    view.requestedPage = page;
+    panel.reveal(panel.viewColumn);
+    // A hidden webview may be recreated on reveal. Its ready message replays the latest request.
+    await panel.webview.postMessage({ action: "goToPage", page });
+    return true;
   }
 
   async openPreviewPage(uri: vscode.Uri): Promise<void> {
@@ -141,8 +155,12 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
       ?? (!isCitationView ? this.openingPreviews.get(key)?.page : undefined) ?? pdfFragmentPage(document.uri.fragment);
     if (requests?.length === 0) this.pendingPages.delete(key);
     const view: { key: string; requestedPage?: number } = { key };
+    this.openPanels.set(panel, view);
     if (!isCitationView) this.previewPanels.set(panel, view);
-    panel.onDidDispose(() => this.previewPanels.delete(panel));
+    panel.onDidDispose(() => {
+      this.openPanels.delete(panel);
+      this.previewPanels.delete(panel);
+    });
     document.onDidChange(() => panel.webview.postMessage({ action: "reload" }));
     document.onDidDelete(() => panel.dispose());
 

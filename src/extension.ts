@@ -906,10 +906,10 @@ async function openPdfAtPage(
   const resource = vscode.Uri.file(await existingProjectPath(target.projectRoot, target.relativePath));
   await vscode.workspace.fs.stat(resource);
 
+  if (await pdfViewerProvider.navigateOpenPanel(resource, target.page)) return;
+
   const requestId = pdfViewerProvider.prepareOpenAtPage(resource, target.page);
-  // Open as a pinned tab in the active group: never split the editor and never
-  // replace the document the user clicked from. Each citation gets its own view
-  // identity so VS Code does not reuse an existing tab of the same file.
+  // Keep the Markdown document open and create one PDF tab only when none is open.
   const viewResource = resource.with({ query: new URLSearchParams({
     editorlmPdfView: randomUUID(), request: String(requestId), page: String(target.page),
   }).toString() });
