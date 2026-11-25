@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, renameSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, renameSync, cpSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use an isolated GitHub runner');
+const agentMode = process.argv.includes('--agents');
 const mac = process.platform === 'darwin';
 const temp = mkdtempSync(path.join(realpathSync(os.tmpdir()), 'elm-'));
 const appDir = path.join(temp, 'build');
@@ -39,7 +40,7 @@ const service = http.createServer(async (req, res) => {
     if (!allowed) status = 403;
     else {
       const iat = Math.floor(Date.now() / 1000);
-      const payload = Buffer.from(JSON.stringify({ aud: 'editorlm-desktop', sub: userId, iat, exp: iat + 60 })).toString('base64url');
+      const payload = Buffer.from(JSON.stringify({ aud: 'editorlm-desktop', sub: userId, iat, exp: iat + (agentMode ? 1800 : 60) })).toString('base64url');
       result = { payload, signature: sign(null, Buffer.from(payload), pair.privateKey).toString('base64url') };
     }
   } else if (start && req.url === '/auth/connect?state=' + start.state) returned = true;
@@ -53,10 +54,10 @@ writeFileSync(config, JSON.stringify({ origin, publicKey: pair.publicKey.export(
 const reg = 'HKCU\\Software\\Classes\\editorlm';
 let editor;
 const pages = async () => (await (await fetch('http://127.0.0.1:19243/json/list', {signal:AbortSignal.timeout(3000)})).json()).filter(page => page.type === 'page');
-async function wait(fn, label) {
+async function wait(fn, label, attempts = 160) {
   console.log('Checking ' + label);
   let last;
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < attempts; i++) {
     try { const value = await fn(); if (value) return value; } catch (error) { last = error.message; }
     await delay(500);
   }
@@ -79,6 +80,12 @@ async function debuggerCommand(page, method, params = {}) {
   } finally { socket.close(); }
 }
 const evaluate = (page, expression) => debuggerCommand(page, 'Runtime.evaluate', {expression, returnByValue:true});
+async function retryAccount(page) {
+  // A successful click can destroy this renderer before DevTools sends its reply.
+  // The independent workbench check below proves that the retry was handled.
+  try { await evaluate(page, 'document.getElementById("retry").click()'); }
+  catch (error) { if (!String(error.message).includes('Debugger closed during evaluation')) throw error; }
+}
 try {
   execFileSync('python', ['desktop/build_gate.py', appDir, path.join(temp, 'editor.zip'), config, '--native-test'], { stdio: 'inherit' });
   if (mac) {
@@ -92,7 +99,16 @@ try {
     execFileSync('reg', ['add', reg, '/v', 'URL Protocol', '/d', '', '/f']);
     execFileSync('reg', ['add', reg + '\\shell\\open\\command', '/ve', '/d', '"' + exe + '" "%1"', '/f']);
   }
-  const args = ['--remote-debugging-port=19243', '--disable-extensions', project, path.join(project, 'notes.txt')];
+  const probe = path.join(temp, 'agent-probe');
+  if (agentMode) {
+    cpSync('desktop/test/agent-probe', probe, {recursive:true});
+    for (const module of ['ui/desktopAgents.js', 'gateway/desktopSession.js']) {
+      mkdirSync(path.dirname(path.join(probe, module)), {recursive:true});
+      cpSync(path.join('out/src', module), path.join(probe, module));
+    }
+  }
+  const args = ['--remote-debugging-port=19243', agentMode ? '--extensionDevelopmentPath=' + probe : '--disable-extensions',
+    project, path.join(project, 'notes.txt')];
   if (mac) execFileSync('open', ['-a', bundle, '--args', ...args], {timeout:30000});
   else editor = spawn(exe, args, { stdio: ['ignore', 'inherit', 'inherit'] });
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
@@ -107,30 +123,34 @@ try {
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
   await wait(() => evaluate(account, 'document.getElementById("message").textContent.includes("אין מנוי פעיל")'), 'denial displayed before renewal');
   allowed = true;
-  // The accepted retry destroys this renderer. Acknowledge dispatch before
-  // clicking, then observe the new workbench via its independent debugger page.
-  await evaluate(account, 'setTimeout(() => document.getElementById("retry").click(), 25); true');
+  await retryAccount(account);
   const work = await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'entitled editor after renewal');
-  const file = path.join(project, 'notes.txt');
-  await wait(() => evaluate(work, '!!document.querySelector(".monaco-editor .view-lines") && document.body.innerText.includes("notes.txt")'), 'named test document opened');
-  await debuggerCommand(work, 'Page.bringToFront');
-  await wait(() => evaluate(work, '(() => { const input = document.querySelector(".monaco-editor .native-edit-context, .monaco-editor textarea.inputarea"); if (!input) return false; input.focus(); return input === document.activeElement; })()'), 'editor input focus');
-  const insertion = 'EditorLM retained edit ';
-  await debuggerCommand(work, 'Input.insertText', {text:insertion});
-  await wait(() => evaluate(work, '!!document.querySelector(".tab.dirty")'), 'dirty editor before entitlement loss');
-  assert(!readFileSync(file, 'utf8').includes(insertion));
-  allowed = false;
-  const locked = await wait(async () => {
-    const tabs = await pages();
-    if (tabs.some(p => p.url.includes('workbench.html'))) return;
-    const page = tabs.find(p => p.url.endsWith('/account.html'));
-    if (page && await evaluate(page, 'document.getElementById("message").textContent.includes("אין מנוי פעיל")')) return page;
-  }, 'account-only restart after live expiry');
-  assert(readFileSync(file, 'utf8').includes(insertion), 'dirty edit persisted to the original file');
-  allowed = true;
-  await evaluate(locked, 'setTimeout(() => document.getElementById("retry").click(), 25); true');
-  await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'same installation reopens after renewal');
-  console.log(JSON.stringify({ platform: process.platform, entitlement: 'denied then active', nativeCallback: true, savedOnExpiry: true, workbench: true, browserVisited: returned }));
+  if (agentMode) {
+    const result = await wait(() => JSON.parse(readFileSync(path.join(probe, 'result.json'), 'utf8')), 'automatic store installation of both providers', 1200);
+    assert.deepEqual(result, {'openai.chatgpt':'26.51120.50957', 'anthropic.claude-code':'2.1.332'});
+    console.log(JSON.stringify({platform:process.platform, installed:result}));
+  } else {
+    const file = path.join(project, 'notes.txt');
+    await wait(() => evaluate(work, '!!document.querySelector(".monaco-editor .view-lines") && document.body.innerText.includes("notes.txt")'), 'named test document opened');
+    await debuggerCommand(work, 'Page.bringToFront');
+    await wait(() => evaluate(work, '(() => { const input = document.querySelector(".monaco-editor .native-edit-context, .monaco-editor textarea.inputarea"); if (!input) return false; input.focus(); return input === document.activeElement; })()'), 'editor input focus');
+    const insertion = 'EditorLM retained edit ';
+    await debuggerCommand(work, 'Input.insertText', {text:insertion});
+    await wait(() => evaluate(work, '!!document.querySelector(".tab.dirty")'), 'dirty editor before entitlement loss');
+    assert(!readFileSync(file, 'utf8').includes(insertion));
+    allowed = false;
+    const locked = await wait(async () => {
+      const tabs = await pages();
+      if (tabs.some(p => p.url.includes('workbench.html'))) return;
+      const page = tabs.find(p => p.url.endsWith('/account.html'));
+      if (page && await evaluate(page, 'document.getElementById("message").textContent.includes("אין מנוי פעיל")')) return page;
+    }, 'account-only restart after live expiry');
+    assert(readFileSync(file, 'utf8').includes(insertion), 'dirty edit persisted to the original file');
+    allowed = true;
+    await retryAccount(locked);
+    await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'same installation reopens after renewal');
+    console.log(JSON.stringify({ platform: process.platform, entitlement: 'denied then active', nativeCallback: true, savedOnExpiry: true, workbench: true, browserVisited: returned }));
+  }
 } finally {
   if (editor) editor.kill();
   service.closeAllConnections(); service.close();

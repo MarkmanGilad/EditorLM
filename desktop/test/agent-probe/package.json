@@ -1,0 +1,17 @@
+{
+  "name": "agent-preparation-probe",
+  "publisher": "editorlm-test",
+  "version": "1.0.0",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "activationEvents": [
+    "*"
+  ],
+  "main": "./extension.cjs",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  }
+}

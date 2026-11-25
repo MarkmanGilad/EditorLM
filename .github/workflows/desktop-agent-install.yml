@@ -1,0 +1,27 @@
+name: Private desktop first-run agent installation
+on:
+  push:
+    branches: [codex/offline-desktop-plan]
+    paths: ['src/ui/desktopAgents.ts', 'desktop/test/agent-probe/**', '.github/workflows/desktop-agent-install.yml']
+permissions:
+  contents: read
+jobs:
+  first-run:
+    if: github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: node node_modules/typescript/bin/tsc -p .
+      - run: node desktop/test/native.mjs --agents
