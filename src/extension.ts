@@ -220,7 +220,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       async () => (await bridgePromise).registryPath, () => provider.refresh());
     if (await provider.desktopStartup.selectFolder()) return;
     context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => {
-      if (provider.desktopInstallation?.every(row => row.phase === "ready")) void provider.desktopStartup?.finish();
+      void desktopSession("workspace-preparing").then(() => provider.prepareAgents());
     }));
   }
   context.subscriptions.push(transfers.onDidChangePending(() => provider.refresh()));
@@ -1212,10 +1212,14 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     return process.env.EDITORLM_DESKTOP_SESSION_FILE ? desktopAgentInstallation() : undefined;
   }
   async prepareAgents(): Promise<void> {
+    if (this.desktopStartup && !vscode.workspace.isTrusted) {
+      await desktopSession("workspace-trust"); return;
+    }
     await prepareDesktopAgents(rows => {
       void activeWelcomePanel?.webview.postMessage({type: "agent-installation", rows});
     });
     if (this.desktopInstallation?.every(row => row.phase === "ready")) await this.desktopStartup?.finish();
+    if (this.desktopStartup && this.desktopInstallation?.some(row => row.phase === "failed")) await desktopSession("workspace-failed");
     this.refresh();
     if (this.desktopInstallation?.some(row => row.phase === "failed") && !activeWelcomePanel?.visible) {
       const he = this.locale === "he";

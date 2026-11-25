@@ -344,7 +344,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
             if (!await waitForExtensionRegistration(extensionId, vscodeExtensionRegistry)) throw new CapabilityContractError("copilot_unavailable");
             return;
           }
-          const preinstalledOnly = Boolean(cloudDocumentsRoot(process.platform, true, homedir()));
+          const preinstalledOnly = Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE || cloudDocumentsRoot(process.platform, true, homedir()));
           if (preinstalledOnly && !await ensureExtensionRegistration(extensionId, vscodeExtensionRegistry)) {
             throw new CapabilityContractError("provider_installation_pending");
           }

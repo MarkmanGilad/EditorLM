@@ -1,5 +1,5 @@
 const titles = {
-  initial: 'כניסה לסביבת העבודה', browser: 'ממתינים לכניסה בדפדפן', checking: 'מאמתים את המנוי',
+  preparing: 'מכינים את סביבת העבודה', workspaceFailed: 'הכנת הפרויקט ממתינה', prepareFailed: 'ההתקנה נעצרה', initial: 'כניסה לסביבת העבודה', browser: 'ממתינים לכניסה בדפדפן', checking: 'מאמתים את המנוי',
   subscription: 'נדרש מנוי פעיל', signIn: 'נדרשת כניסה מחדש', unavailable: 'החיבור לחשבון לא הושלם',
   saving: 'שומרים את העבודה', saveFailed: 'השמירה ממתינה', failed: 'הפעולה לא הושלמה'
 };
@@ -9,9 +9,9 @@ function render(message, phase = 'initial') {
   document.getElementById('heading').textContent = titles[phase] || titles.initial;
   document.getElementById('message').textContent = message;
   const retry = document.getElementById('retry');
-  retry.hidden = !['subscription','unavailable','failed','saveFailed'].includes(phase);
-  document.getElementById('login-label').textContent = phase === 'browser' ? 'פתיחה חוזרת של הדפדפן' : 'כניסה דרך הדפדפן';
-  document.getElementById('login').hidden = locked || ['checking','subscription','saving','saveFailed'].includes(phase);
+  retry.hidden = !['subscription','unavailable','failed','prepareFailed','workspaceFailed','saveFailed'].includes(phase);
+  document.getElementById('login-label').textContent = phase === 'starterConsent' ? 'אישור והמשך' : phase === 'browser' ? 'פתיחה חוזרת של הדפדפן' : 'כניסה דרך הדפדפן';
+  document.getElementById('login').hidden = locked || ['preparing','prepareFailed','workspaceFailed','checking','subscription','saving','saveFailed'].includes(phase);
   document.getElementById('save').hidden = !locked || phase === 'saving';
   if (phase === 'subscription') {
     document.querySelector('.actions').prepend(document.getElementById('account'));

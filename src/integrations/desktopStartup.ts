@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { desktopSession } from "../gateway/desktopSession.js";
 import { chooseDesktopFolder, ownsDesktopStarter, type DesktopFolders } from "../project/desktopFolders.js";
 import { join } from "node:path";
 import { stat } from "node:fs/promises";
@@ -18,7 +19,9 @@ export class DesktopStartup {
     private owner: string, private registry: () => Promise<string>, private update: () => void) {}
   private get key() { return "editorlm.desktop.folders." + this.owner; }
   private saved() { return this.context.globalState.get<DesktopFolders>(this.key) ?? {}; }
-  private setStage(stage: DesktopStartStage) { this.stage = stage; this.update(); }
+  private setStage(stage: DesktopStartStage) { this.stage = stage; this.update();
+    const phase = stage === "consent" ? "failed" : stage;
+    void desktopSession(`workspace-${phase}`).catch(() => {}); }
 
   async selectFolder(): Promise<boolean> {
     if (vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile || vscode.window.activeTextEditor) return false;
@@ -44,7 +47,10 @@ export class DesktopStartup {
   private async prepare(): Promise<void> {
     const folders = vscode.workspace.workspaceFolders;
     const uri = folders?.length === 1 ? folders[0].uri : undefined;
-    if (uri?.scheme !== "file") return;
+    if (uri?.scheme !== "file") {
+      await vscode.commands.executeCommand(agentHosts[defaultAgentHost].panelCommand);
+      this.setStage("ready"); return;
+    }
     if (!vscode.workspace.isTrusted) { this.setStage("trust"); return; }
     const saved = this.saved();
     const own = await this.ownsCurrent();

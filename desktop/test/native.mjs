@@ -73,6 +73,7 @@ async function debuggerCommand(page, method, params = {}) {
       socket.onclose = () => reject(Error('Debugger closed during evaluation'));
       socket.onmessage = ({ data }) => { const msg = JSON.parse(data); if (msg.id === 1) {
         if (msg.error || msg.result?.exceptionDetails) reject(Error('Renderer evaluation failed'));
+        else if (method === 'Page.getFrameTree') resolve(msg.result.frameTree);
         else if (method === 'Accessibility.getFullAXTree') resolve(msg.result.nodes);
         else resolve(msg.result?.result?.value ?? true);
       } };
@@ -130,7 +131,18 @@ try {
   await wait(() => evaluate(account, 'document.getElementById("message").textContent.includes("אין מנוי פעיל")'), 'denial displayed before renewal');
   allowed = true;
   await retryAccount(account);
-  const work = await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'entitled editor after renewal');
+  let observedPreparation = false;
+  const work = await wait(async () => {
+    const windows = await pages();
+    const editor = windows.find(p => p.url.includes('workbench.html'));
+    if (editor) return editor;
+    if (agentMode && windows.some(p => p.id === account.id)) {
+      const phase = await evaluate(account, 'document.body.dataset.phase');
+      if (phase === 'prepareFailed') throw Error('Native provider preparation failed');
+      if (phase === 'preparing') observedPreparation = true;
+    }
+  }, 'entitled editor after renewal and extension preparation', agentMode ? 2000 : 160);
+  if (agentMode) assert(observedPreparation, 'Expected standalone preparation screen before editor');
   if (agentMode) {
     let lastProgress = '', lastChange = Date.now();
     const result = await wait(async () => {
@@ -157,15 +169,28 @@ try {
       return JSON.parse(readFileSync(path.join(probe, 'result.json'), 'utf8'));
     }, 'automatic store installation of both providers', 1200);
     assert.deepEqual(result, {'openai.chatgpt':'26.51120.50957', 'anthropic.claude-code':'2.1.332'});
-    await wait(async () => {
-      const targets = await (await fetch('http://127.0.0.1:19243/json/list')).json();
-      const frames = targets.filter(target => target.type === 'iframe' && target.url.includes('extensionId=openai.chatgpt'));
-      for (const frame of [...frames, work]) {
-        const nodes = await debuggerCommand(frame, 'Accessibility.getFullAXTree');
-        if (nodes.some(node => node.role?.value === 'button' && node.name?.value === 'Sign in with ChatGPT')) return true;
-      }
-      return false;
-    }, 'usable Codex sign-in button on the fresh installation');
+    let controls = [];
+    try {
+      await wait(async () => {
+        const targets = await (await fetch('http://127.0.0.1:19243/json/list')).json();
+        const frames = targets.filter(target => target.type === 'iframe' && target.webSocketDebuggerUrl);
+        controls = [];
+        for (const target of [work, ...frames]) {
+          const tree = await debuggerCommand(target, 'Page.getFrameTree').catch(() => undefined);
+          if (!tree) continue;
+          const visit = async branch => {
+            const nodes = await debuggerCommand(target, 'Accessibility.getFullAXTree', {frameId:branch.frame.id}).catch(() => []);
+            for (const node of nodes) if (node.role?.value === 'button') controls.push(node.name?.value || '');
+            for (const child of branch.childFrames || []) await visit(child);
+          };
+          await visit(tree);
+        }
+        return controls.some(name => /(?:log|sign) in with chatgpt/i.test(name));
+      }, 'usable Codex sign-in button on the fresh installation');
+    } catch (error) {
+      console.log('Fresh runner controls: ' + [...new Set(controls)].slice(-80).join(' | '));
+      throw error;
+    }
     console.log(JSON.stringify({platform:process.platform, installedAndActivated:result, codexSignInRendered:true}));
   } else {
     const file = path.join(project, 'notes.txt');

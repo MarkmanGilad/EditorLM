@@ -6,6 +6,7 @@ const path = require('node:path');
 const { leaseExpiry } = require('./lease.cjs');
 const config = require('./deployment.json');
 const updates = require('./updates.cjs');
+const {prepareAgents} = require('./prepare-agents.cjs');
 const diagnostics = require('./diagnostics.cjs');
 const { startBroker } = require('./session-broker.cjs');
 const { saveBeforeLock } = require('./save-before-lock.cjs');
@@ -34,6 +35,7 @@ async function unlock() {
   const base = fs.existsSync(baseFile) ? JSON.parse(fs.readFileSync(baseFile, 'utf8')).version : undefined;
   let leaseTimer, saving = false, quitting = false, admittedUser;
   const hidden = new Set();
+  let preparingWorkspace = false, reviewingTrust = false, preparationTimer;
   let componentState, proposing = false, workbenchReady = false;
   const events = [];
   function record(code) {
@@ -49,7 +51,7 @@ async function unlock() {
     send: report => post('/api/desktop/diagnostics', report)
   });
   async function offerBase() {
-    if (!workbenchReady || proposing || closing || !base) return;
+    if (preparingWorkspace || !workbenchReady || proposing || closing || !base) return;
     const release = session?.lease?.releases?.[platform];
     if (!release || updates.compare(release.version, base) <= 0) return;
     const filename = 'EditorLM-Setup-' + release.version + (platform === 'windows' ? '.exe' : '.pkg');
@@ -106,7 +108,7 @@ async function unlock() {
     screen.on('close', event => {
       if (closing && !quitting) { event.preventDefault(); void saveAndRestart(); }
     });
-    screen.on('closed', () => { screen = undefined; if (!admitted && !closing) app.quit(); });
+    screen.on('closed', () => { screen = undefined; if ((!admitted || preparingWorkspace) && !closing) app.quit(); });
     screen.show();
     screen.loadFile(path.join(__dirname, 'account.html')).catch(() => {
       if (closing) return; // The underlying editors can still be saving.
@@ -115,7 +117,7 @@ async function unlock() {
   }
   function conceal() {
     for (const win of BrowserWindow.getAllWindows()) {
-      if (win !== screen && !win.isDestroyed()) win.hide();
+      if (win !== screen && !win.isDestroyed()) { if (win.isVisible()) hidden.add(win); win.hide(); }
     }
   }
   function suspend() {
@@ -126,13 +128,14 @@ async function unlock() {
     conceal();
   }
   function restoreWindows() {
+    if (preparingWorkspace && !closing) return;
     if (screen && admitted && !screen.isDestroyed()) screen.destroy();
     for (const win of hidden) if (!win.isDestroyed()) win.show();
     hidden.clear();
   }
   app.on('browser-window-created', (_event, win) => {
     win.on('show', () => {
-      if (closing && win !== screen) {
+      if ((closing || preparingWorkspace && !reviewingTrust) && win !== screen) {
         hidden.add(win); win.hide();
       }
     });
@@ -160,6 +163,7 @@ async function unlock() {
   }
   function relock() {
     if (closing) return;
+    preparingWorkspace = false; reviewingTrust = false; clearTimeout(preparationTimer);
     suspend();
     closing = true;
     clearTimeout(timer); clearTimeout(leaseTimer);
@@ -207,6 +211,10 @@ async function unlock() {
       closing = false;
     }
     if (!admitted) {
+      if (base && session.starterConsentVersion !== 1) {
+        status('כדי להכין את סביבת העבודה במחשב הזה, נדרש אישור חד־פעמי.', 'starterConsent');
+        show(); return;
+      }
       const privateRoot = app.getPath('userData');
       const codexHome = path.join(privateRoot, 'agents', 'codex');
       const claudeHome = path.join(privateRoot, 'agents', 'claude');
@@ -240,7 +248,46 @@ async function unlock() {
           }
         }
       }
+      if (base || (config.origin.startsWith('http://127.0.0.1:') && process.argv.some(arg => arg.startsWith('--extensionDevelopmentPath=')))) {
+        const catalog = componentState?.folder && fs.existsSync(path.join(componentState.folder, '.agent-versions.json'))
+          ? path.join(componentState.folder, '.agent-versions.json') : path.join(__dirname, 'agents.json');
+        process.env.EDITORLM_AGENT_CATALOG = catalog;
+        status('בודקים את רכיבי סביבת העבודה. העורך ייפתח אוטומטית בסיום.', 'preparing');
+        show();
+        try {
+          await prepareAgents({appRoot:app.getAppPath(), executable:process.execPath,
+            extensions:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), userData:privateRoot, catalog, platform,
+            report(name, step, bytes, total) {
+              const mib = size => Math.floor(size / 1048576);
+              const detail = {connecting:'מתחברים לחנות ההרחבות', downloading:'מורידים', installing:'מתקינים ובודקים', ready:'מוכן'};
+              const size = bytes ? ' · ' + mib(bytes) + (total ? ' / ' + mib(total) : '') + ' MiB' : '';
+              status(name + ' · ' + detail[step] + size, 'preparing');
+            }});
+        } catch {
+          record('agent_install_failed');
+          status('הכנת הסוכנים לא הושלמה. בדוק את החיבור ונסה שוב. הרכיבים שהותקנו בהצלחה נשמרו.', 'prepareFailed');
+          return;
+        }
+        if (!expiry() || expiry() <= Date.now()) { status('נדרש אימות מנוי מחודש לפני הכניסה לעורך.', 'unavailable'); return; }
+      }
       await startBroker(path.dirname(file), async action => {
+        if (action.startsWith('/workspace-')) {
+          if (!preparingWorkspace || closing || !expiry()) return {acknowledged:false};
+          if (action === '/workspace-ready') {
+            preparingWorkspace = false; reviewingTrust = false;
+            clearTimeout(preparationTimer); restoreWindows(); void offerBase();
+          } else if (action === '/workspace-trust') {
+            // Installation has completed. Only native folder trust needs user input.
+            reviewingTrust = true;
+            screen?.hide();
+            for (const win of hidden) if (!win.isDestroyed()) win.show();
+          } else {
+            reviewingTrust = false; conceal(); show();
+            if (action === '/workspace-failed') status('לא הצלחנו להכין את סביבת העבודה. אפשר לנסות שוב בלי להתקין מחדש.', 'workspaceFailed');
+            else status('מכינים את הפרויקט ופותחים את פאנל הסוכן.', 'preparing');
+          }
+          return {acknowledged:true};
+        }
         if (action === '/diagnostics') { void showDiagnostics(); return {opened:true}; }
         if (action === '/agent-failed') { record('agent_install_failed'); return {recorded:true}; }
         if (action === '/ready') { record('workbench_ready'); if (componentState) await componentState.confirm(); workbenchReady=true; void offerBase(); return {ready:true}; }
@@ -273,7 +320,14 @@ async function unlock() {
       app.removeListener('open-url', onUrl);
       app.removeListener('second-instance', onInstance);
       app.releaseSingleInstanceLock();
-      if (screen) screen.destroy();
+      if (base) {
+        preparingWorkspace = true;
+        status('מכינים את הפרויקט ופותחים את פאנל הסוכן.', 'preparing');
+        show();
+        preparationTimer = setTimeout(() => {
+          if (preparingWorkspace && !reviewingTrust && !closing) status('הכנת הפרויקט אורכת מהצפוי. אפשר להמתין או לנסות שוב.', 'workspaceFailed');
+        }, 120000);
+      } else if (screen) screen.destroy();
       admit();
     }
     restoreWindows();
@@ -327,7 +381,11 @@ async function unlock() {
     if (!screen || event.senderFrame !== screen.webContents.mainFrame) return;
     if (action === 'diagnostics') void showDiagnostics();
     if (action === 'save' && closing) void saveAndRestart();
+    if (action === 'login' && phase === 'starterConsent' && session && expiry() && !admitted) {
+      session.starterConsentVersion = 1; persist(); run(check); return;
+    }
     if (action === 'login') { if (closing) void saveAndRestart(); else run(start); }
+    if (action === 'retry' && phase === 'workspaceFailed' && preparingWorkspace && !closing) { app.relaunch(); app.quit(); return; }
     if (action === 'retry') run(check);
     if (action === 'account') run(() => shell.openExternal(config.origin + '/account'));
   });

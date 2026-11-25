@@ -43,3 +43,10 @@ body[data-phase="browser"] h1::before, body[data-phase="checking"] h1::before {
 
 .setup-consent { font-size: 13px; line-height: 1.45; color: var(--muted); }
 body[data-phase="browser"] .setup-consent, body[data-phase="subscription"] .setup-consent { display: none; }
+
+body[data-phase="preparing"] .setup-consent, body[data-phase="prepareFailed"] .setup-consent,
+body[data-phase="preparing"] #account, body[data-phase="preparing"] .actions { display:none; }
+body[data-phase="preparing"] main::after { content:""; display:block; height:4px; margin-top:18px; border-radius:3px;
+  background:linear-gradient(90deg,var(--line),var(--accent),var(--line)); background-size:200% 100%; animation:setup-progress 2s linear infinite; }
+@keyframes setup-progress { to {background-position:-200% 0;} }
+@media (prefers-reduced-motion: reduce) { body[data-phase="preparing"] main::after {animation:none;} }

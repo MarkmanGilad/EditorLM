@@ -1,0 +1,16 @@
+[
+  {
+    "name": "Codex",
+    "id": "openai.chatgpt",
+    "version": "26.51120.50957",
+    "windows": "0db55dc03979c76aa1cafd3cf0f5d4fb857315e31e68b7350e24b290ec790721",
+    "macos": "784eb3762a0485faee4a170bee78dab9cbc34c60b51d9e7240631bc5516d897d"
+  },
+  {
+    "name": "Claude Code",
+    "id": "anthropic.claude-code",
+    "version": "2.1.332",
+    "windows": "9be0f41520019070abce65dec956716b4ed8e6b2f86cfc07b60734a48c45a2a3",
+    "macos": "645e165b192893f507215cb9a5bfbd628162f28bbdfcc94e483f2a0c5535e9a5"
+  }
+]
