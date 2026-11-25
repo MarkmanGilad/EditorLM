@@ -55,7 +55,10 @@ async function harness(f, options = {}) {
       showQuickPick: async items => { calls.push(['pick', items.map(item => item.label)]); const answer = inputs.shift(); return items.find(item => item.label === answer); },
       showInputBox: async input => { const value = inputs.shift(); if (value !== undefined && input.validateInput) { const problem = await input.validateInput(value); if (problem) { errors.push('validation: ' + problem); return undefined; } } return value; },
       showSaveDialog: async () => options.saveTo ? { fsPath: options.saveTo, scheme: 'file' } : undefined,
-      showOpenDialog: async () => options.openFile ? [{ fsPath: options.openFile, scheme: 'file' }] : undefined,
+      showOpenDialog: async dialog => {
+        const selected = dialog.canSelectFolders ? options.localParent : options.openFile;
+        return selected ? [{ fsPath: selected, scheme: 'file' }] : undefined;
+      },
       showWarningMessage: async (message, _opts, confirm) => { calls.push(['confirm', message]); return options.confirm === false ? undefined : confirm; },
       showInformationMessage: async (message, ...choices) => { infos.push(message); return options.informationMessage ? options.informationMessage(message, ...choices) : options.open ? choices[0] : undefined; },
       showErrorMessage: message => errors.push(message),
@@ -65,9 +68,9 @@ async function harness(f, options = {}) {
     uploadBlob: async (url, file, size, opts) => { blobs.uploads.push({ url, size, sha: await sha256(file), blockBytes: opts.blockBytes }); opts.progress?.(size); },
     downloadBlob: async (url, destination, expected) => { blobs.downloads.push({ url, expected }); await fs.copyFile(options.downloadSource, destination); },
   };
-  vm.runInNewContext(source, { exports, process: { platform: 'linux' }, console, Date, Buffer, URL, setTimeout: fn => ({ unref() {} }), setInterval: () => 1, clearInterval() {}, AbortController, Math, Number, String, Object, Array, JSON, Error, Promise,
+  vm.runInNewContext(source, { exports, process: { platform: options.desktop ? 'win32' : 'linux', env: options.desktop ? { EDITORLM_DESKTOP_SESSION_FILE: 'test-session' } : {} }, console, Date, Buffer, URL, setTimeout: fn => ({ unref() {} }), setInterval: () => 1, clearInterval() {}, AbortController, Math, Number, String, Object, Array, JSON, Error, Promise,
     require: id => id === 'vscode' ? vscode : id === 'node:os' ? { homedir: () => f.home, tmpdir: () => f.scratch }
-      : id === '../project/setupFolder.js' ? { ...setup, cloudDocumentsRoot: () => f.documents }
+      : id === '../project/setupFolder.js' ? { ...setup, cloudDocumentsRoot: () => options.desktop ? undefined : f.documents }
       : id === '../project/transfer/transferClient.js' ? fakeTransferModule
       : id === './interfaceLocale.js' ? { getInterfaceLocale: () => options.locale ?? 'en' } : realRequire(id) });
   const client = options.client ?? new FakeClient();
@@ -228,5 +231,32 @@ test('native import command accepts an ordinary wrapped project ZIP from the old
     assert.equal(await fs.readFile(path.join(f.documents, 'Imported project', 'sources/a.txt'), 'utf8'), 'evidence');
     assert.match(await fs.readFile(path.join(f.documents, 'Imported project', '.editorlm/WORK_LOG.md'), 'utf8'), /no sender manifest was present/);
     assert.equal(h.refreshes.length, 1);
+  } finally { await f.remove(); }
+});
+
+
+test('cloud ZIP imported from desktop keeps its SQLite index in the chosen parent', async () => {
+  const f = await fixture();
+  const {DatabaseSync} = require('node:sqlite');
+  try {
+    const {EmbeddingIndexStore} = require('../out/src/embedding/indexStore.js');
+    new EmbeddingIndexStore(f.project).close();
+    const db = new DatabaseSync(path.join(f.project, '.editorlm', 'index.sqlite'));
+    try { db.exec("CREATE TABLE pilot_check(label TEXT); INSERT INTO pilot_check VALUES ('preserved')"); }
+    finally { db.close(); }
+    const saveTo = path.join(f.root, 'case.zip'), localParent = path.join(f.root, 'local');
+    await fs.mkdir(localParent);
+    const cloud = await harness(f, {saveTo});
+    await cloud.command('editorlm.project.export', 'Case');
+    assert.deepEqual(cloud.errors, []);
+    const desktop = await harness(f, {desktop:true, openFile:saveTo, localParent});
+    await desktop.command('editorlm.project.import');
+    assert.deepEqual(desktop.errors, []);
+    const restored = path.join(localParent, 'Case');
+    const copy = new DatabaseSync(path.join(restored, '.editorlm', 'index.sqlite'), {readOnly:true});
+    try { assert.equal(copy.prepare('SELECT label FROM pilot_check').get().label, 'preserved'); }
+    finally { copy.close(); }
+    assert.equal(await fs.readFile(path.join(restored,'work','draft.md'),'utf8'),'# draft');
+    assert.ok(desktop.calls.some(call => call[0] === 'vscode.openFolder'));
   } finally { await f.remove(); }
 });
