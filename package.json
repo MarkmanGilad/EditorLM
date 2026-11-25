@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.6.83",
+  "version": "2.6.84",
   "publisher": "editorlm",
   "repository": {
     "type": "git",
@@ -77,8 +77,14 @@
       }
     ],
     "commands": [
-      { "command": "editorlm.desktopDiagnostics", "title": "EditorLM: Send Diagnostic Report" },
-      { "command": "editorlm.desktopUpdate", "title": "EditorLM: Check for Desktop Update" },
+      {
+        "command": "editorlm.desktopDiagnostics",
+        "title": "EditorLM: Send Diagnostic Report"
+      },
+      {
+        "command": "editorlm.desktopUpdate",
+        "title": "EditorLM: Check for Desktop Update"
+      },
       {
         "command": "editorlm.editInOffice",
         "title": "EditorLM: Edit in Office",
@@ -293,8 +299,14 @@
         }
       ],
       "commandPalette": [
-        { "command": "editorlm.desktopDiagnostics", "when": "editorlm.desktopPilot" },
-        { "command": "editorlm.desktopUpdate", "when": "editorlm.desktopPilot" },
+        {
+          "command": "editorlm.desktopDiagnostics",
+          "when": "editorlm.desktopPilot"
+        },
+        {
+          "command": "editorlm.desktopUpdate",
+          "when": "editorlm.desktopPilot"
+        },
         {
           "command": "editorlm.editInOffice",
           "when": "editorlm.officeEnabled"
