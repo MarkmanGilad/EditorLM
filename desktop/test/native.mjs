@@ -12,7 +12,7 @@ assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use an isolated GitHub runner'
 const mac = process.platform === 'darwin';
 const temp = mkdtempSync(path.join(realpathSync(os.tmpdir()), 'elm-'));
 const appDir = path.join(temp, 'build'), bundle = path.join(appDir, 'EditorLM.app');
-const exe = mac ? path.join(bundle, 'Contents/MacOS/Electron') : path.join(appDir, 'EditorLM.exe');
+let exe = path.join(appDir, 'EditorLM.exe');
 const project = path.join(temp, 'test-project');
 mkdirSync(project);
 writeFileSync(path.join(project, 'notes.txt'), 'EditorLM native acceptance');
@@ -76,6 +76,8 @@ async function evaluate(page, expression) {
 try {
   execFileSync('python', ['desktop/build_gate.py', appDir, path.join(temp, 'editor.zip'), config, '--native-test'], { stdio: 'inherit' });
   if (mac) {
+    const executable = execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print CFBundleExecutable', path.join(bundle, 'Contents/Info.plist')], { encoding: 'utf8' }).trim();
+    exe = path.join(bundle, 'Contents/MacOS', executable);
     execFileSync('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-f', bundle]);
   } else {
     execFileSync('reg', ['add', reg, '/ve', '/d', 'URL:EditorLM', '/f']);
