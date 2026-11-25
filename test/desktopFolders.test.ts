@@ -14,6 +14,7 @@ test("desktop startup preserves occupied folders, restores initialized projects 
   const starter = await chooseDesktopFolder(documents, {last: occupied});
   assert.equal(starter.open, occupied + " 2");
   assert.ok(await ownsDesktopStarter(starter.open, starter));
+  if (process.platform === "win32") assert.ok(await ownsDesktopStarter(starter.open.toLowerCase(), starter));
   assert.equal((await chooseDesktopFolder(documents, starter)).open, starter.open);
   await mkdir(join(occupied, ".editorlm"));
   await writeFile(join(occupied, ".editorlm", "PROJECT_MAP.md"), "existing project");

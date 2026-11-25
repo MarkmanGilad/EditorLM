@@ -1,0 +1,34 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const os=require('node:os');
+const {createHash}=require('node:crypto');
+const {prepareAgents}=require('../access/prepare-agents.cjs');
+
+test('a failed provider blocks completion, retry keeps the completed provider and repeat launch needs no download', async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-preparation-test-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const bytes=Buffer.from('private test fixture'), hash=createHash('sha256').update(bytes).digest('hex');
+  const opts={appRoot:root,executable:process.execPath,extensions:path.join(root,'extensions'),userData:path.join(root,'profile'),catalog:path.join(root,'agents.json'),platform:'windows',report(){}};
+  await fs.mkdir(path.join(root,'out')); await fs.mkdir(opts.extensions);
+  const ids=['openai.chatgpt','anthropic.claude-code'];
+  await fs.writeFile(opts.catalog,JSON.stringify(ids.map(id=>({id,version:'1.2.3',windows:hash}))));
+  await fs.writeFile(path.join(root,'out','cli.js'), `
+    const fs=require('node:fs'),p=require('node:path'),a=process.argv;
+    const dir=a[a.indexOf('--extensions-dir')+1],id=p.basename(a[a.indexOf('--install-extension')+1],'.vsix');
+    const recordsFile=p.join(dir,'extensions.json'); const rows=fs.existsSync(recordsFile)?JSON.parse(fs.readFileSync(recordsFile)):[];
+    for (const name of id==='openai.chatgpt'?[id,'openai.codex-audio']:[id]) {
+      const [publisher,short]=name.split('.');fs.mkdirSync(p.join(dir,name),{recursive:true});
+      fs.writeFileSync(p.join(dir,name,'package.json'),JSON.stringify({publisher,name:short,version:'1.2.3'}));
+      rows.push({identifier:{id:name},relativeLocation:name,version:'1.2.3'});
+    }fs.writeFileSync(recordsFile,JSON.stringify(rows));`);
+  let fail=true,requests=[];
+  t.mock.method(global,'fetch',async url=>{
+    const id=ids.find(id=>url.includes('/'+id+'-'));requests.push(id);
+    return new Response(fail && id===ids[1]?Buffer.from('corrupt'):bytes);
+  });
+  await assert.rejects(prepareAgents(opts),/agent_checksum/);
+  fail=false; await prepareAgents(opts); await prepareAgents(opts);
+  assert.deepEqual(requests,[ids[0],ids[1],ids[1]]);
+});

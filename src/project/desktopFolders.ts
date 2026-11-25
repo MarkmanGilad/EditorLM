@@ -11,7 +11,7 @@ async function directoryIdentity(folder: string): Promise<string | undefined> {
   return stat?.isDirectory() ? stat.dev + ":" + stat.ino : undefined;
 }
 export async function ownsDesktopStarter(folder: string, saved: DesktopFolders): Promise<boolean> {
-  return folder === saved.starter && Boolean(saved.starterIdentity) && await directoryIdentity(folder) === saved.starterIdentity;
+  return Boolean(saved.starter && path.relative(saved.starter, folder) === "") && Boolean(saved.starterIdentity) && await directoryIdentity(folder) === saved.starterIdentity;
 }
 
 /** Only a directory created by this installation may receive unattended starter setup. */

@@ -1208,12 +1208,19 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private pendingPanelData: ReturnType<typeof getPanelData> | undefined;
   private accountPage: vscode.WebviewPanel | undefined;
   desktopStartup?: DesktopStartup;
+  private openedTrustForStartup = false;
   get desktopInstallation() {
     return process.env.EDITORLM_DESKTOP_SESSION_FILE ? desktopAgentInstallation() : undefined;
   }
   async prepareAgents(): Promise<void> {
     if (this.desktopStartup && !vscode.workspace.isTrusted) {
+      await vscode.commands.executeCommand("workbench.trust.manage");
+      this.openedTrustForStartup = true;
       await desktopSession("workspace-trust"); return;
+    }
+    if (this.openedTrustForStartup) {
+      this.openedTrustForStartup = false;
+      await vscode.commands.executeCommand("workbench.action.closeModalEditor");
     }
     await prepareDesktopAgents(rows => {
       void activeWelcomePanel?.webview.postMessage({type: "agent-installation", rows});

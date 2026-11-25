@@ -19,9 +19,12 @@ export class DesktopStartup {
     private owner: string, private registry: () => Promise<string>, private update: () => void) {}
   private get key() { return "editorlm.desktop.folders." + this.owner; }
   private saved() { return this.context.globalState.get<DesktopFolders>(this.key) ?? {}; }
-  private setStage(stage: DesktopStartStage) { this.stage = stage; this.update();
+  private setStage(stage: DesktopStartStage) {
+    this.stage = stage;
+    this.update();
     const phase = stage === "consent" ? "failed" : stage;
-    void desktopSession(`workspace-${phase}`).catch(() => {}); }
+    void desktopSession(`workspace-${phase}`).catch(() => {});
+  }
 
   async selectFolder(): Promise<boolean> {
     if (vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile || vscode.window.activeTextEditor) return false;
@@ -40,7 +43,11 @@ export class DesktopStartup {
 
   finish(): Promise<void> {
     if (this.stage === "ready") return Promise.resolve();
-    this.active ??= this.prepare().catch(() => this.setStage("failed")).finally(() => { this.active = undefined; });
+    this.active ??= this.prepare().catch((error: unknown) => {
+      const code = error instanceof Error && /^[a-z][a-z_]{2,64}$/.test(error.message) ? error.message : "desktop_setup_failed";
+      console.error("EditorLM desktop preparation:", code);
+      this.setStage("failed");
+    }).finally(() => { this.active = undefined; });
     return this.active;
   }
 
@@ -62,12 +69,14 @@ export class DesktopStartup {
       }
       this.setStage("preparing");
       await installDesktopStarter(this.context, this.account, uri.fsPath, await this.registry(), this.owner, () => this.ownsCurrent());
+      if (!await exists(join(uri.fsPath, ".editorlm", "PROJECT_MAP.md"))) throw Error("desktop_starter_incomplete");
       await this.context.globalState.update(this.key, {...this.saved(), starterComplete: true, last: uri.fsPath});
     }
     if (await exists(join(uri.fsPath, ".editorlm", "PROJECT_MAP.md"))) {
       await this.context.globalState.update(this.key, {...this.saved(), last: uri.fsPath});
     }
     const hosts = await selectedProjectAgents();
+    if (own && !cloudStarterHosts.every(host => hosts.includes(host))) throw Error("desktop_starter_hosts_missing");
     const preferred = hosts.includes(defaultAgentHost) ? defaultAgentHost : hosts[0];
     if (preferred) {
       if (!await focusSelectedAgent(preferred)) throw Error("desktop_agent_panel_unavailable");
