@@ -20,6 +20,7 @@ for args in ([runtime/"python/bin/python3","-I","-c","import pypdf,pypdfium2,ope
              [runtime/"node/node","-e","require('node:sqlite')"],[runtime/"pandoc/pandoc","--version"],
              [runtime/"office/LibreOffice.app/Contents/MacOS/soffice","--version"]):
     subprocess.run(args,check=True,timeout=60)
+subprocess.run([runtime/"python/bin/python3","-I",Path(__file__).with_name("document-runtime.py"),runtime],check=True,timeout=180)
 subprocess.run(["open","-a",app,"--args","--remote-debugging-port=19248","--disable-extensions"],check=True,timeout=30)
 for attempt in range(90):
     try:
