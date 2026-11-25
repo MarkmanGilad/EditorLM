@@ -114,8 +114,13 @@ try {
   else editor = spawn(exe, args, { stdio: ['ignore', 'inherit', 'inherit'] });
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
+  await wait(() => evaluate(account, 'document.readyState === "complete" && typeof document.getElementById("login")?.onclick === "function"'), 'account sign-in action ready');
   await evaluate(account, 'document.getElementById("login").click()');
-  await wait(() => start, 'PKCE login request');
+  try { await wait(() => start, 'PKCE login request'); }
+  catch (error) {
+    const phase = await evaluate(account, 'document.body.dataset.phase');
+    throw Error('Sign-in did not start from account screen: ' + phase, {cause:error});
+  }
   // Exercise the OS URL association independently of any approval prompt in the default browser.
   const uri = 'editorlm://account/sign-in?state=' + start.state + '&code=' + code;
   if (mac) execFileSync('open', [uri], {timeout:30000});

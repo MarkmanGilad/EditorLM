@@ -211,6 +211,13 @@ async function unlock() {
       const codexHome = path.join(privateRoot, 'agents', 'codex');
       const claudeHome = path.join(privateRoot, 'agents', 'claude');
       for (const folder of [codexHome, claudeHome]) fs.mkdirSync(folder, {recursive:true, mode:0o700});
+      if (process.platform === 'win32') {
+        // Codex chooses native process isolation when supported and respects managed policy.
+        // Only seed a new product profile. Existing sandbox and model preferences belong to the user.
+        try {
+          fs.writeFileSync(path.join(codexHome, 'config.toml'), '[features]\nprefer_mxc = true\n', {flag:'wx', mode:0o600});
+        } catch (error) { if (error.code !== 'EEXIST') throw error; }
+      }
       admittedUser = session.userId;
       if (base) {
         const root = app.getPath('userData'), ownerFile = path.join(root, 'components-owner.json');
