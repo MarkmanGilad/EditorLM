@@ -28,6 +28,8 @@ try {
   & "$runtime\pandoc\pandoc.exe" --version
   if ($LASTEXITCODE) { throw 'Pandoc failed' }
   if (!(Test-Path "$runtime\office\program\soffice.exe")) { throw 'Missing Office renderer' }
+  $protocolName = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Classes\editorlm\Application' -Name ApplicationName
+  if ($protocolName -ne 'EditorLM Desktop') { throw 'Wrong browser handoff application name' }
   $entry = (Get-Item 'HKCU:\Software\Classes\editorlm\shell\open\command').GetValue('')
   if (!$entry.Contains("$target\$version\EditorLM.exe")) { throw 'Wrong editor registration' }
   $project = Join-Path $env:TEMP 'clean-editorlm-project'
