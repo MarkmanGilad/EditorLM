@@ -46,7 +46,9 @@ def build(destination, archive, config, native_test=False):
         app = bundle / "Contents/Resources/app"
         info = bundle / "Contents/Info.plist"
         plist = plistlib.loads(info.read_bytes())
-        plist.update(CFBundleIdentifier="com.editorlm.desktop", CFBundleDisplayName="EditorLM", CFBundleName="EditorLM",
+        # Electron resolves its signed helper applications using CFBundleName.
+        # Keep the matching internal name; Finder displays the product name.
+        plist.update(CFBundleIdentifier="com.editorlm.desktop", CFBundleDisplayName="EditorLM",
                      CFBundleURLTypes=[{"CFBundleURLName": "EditorLM", "CFBundleURLSchemes": ["editorlm"]}])
         info.write_bytes(plistlib.dumps(plist))
     else:
