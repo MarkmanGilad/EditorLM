@@ -151,7 +151,7 @@ try {
       return JSON.parse(readFileSync(path.join(probe, 'result.json'), 'utf8'));
     }, 'automatic store installation of both providers', 1200);
     assert.deepEqual(result, {'openai.chatgpt':'26.51120.50957', 'anthropic.claude-code':'2.1.332'});
-    console.log(JSON.stringify({platform:process.platform, installed:result}));
+    console.log(JSON.stringify({platform:process.platform, installedAndActivated:result}));
   } else {
     const file = path.join(project, 'notes.txt');
     await wait(() => evaluate(work, '!!document.querySelector(".monaco-editor .view-lines") && document.body.innerText.includes("notes.txt")'), 'named test document opened');

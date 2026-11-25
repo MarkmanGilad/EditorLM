@@ -29,7 +29,14 @@ async function exercise() {
   try {
     await prepareDesktopAgents();
     for (const id of ['openai.chatgpt', 'anthropic.claude-code']) {
-      report[id] = vscode.extensions.getExtension(id)?.packageJSON.version || null;
+      const extension = vscode.extensions.getExtension(id);
+      if (!extension) throw Error('Required provider missing: ' + id);
+      trace('Activating ' + id);
+      await extension.activate();
+      const commands = await vscode.commands.getCommands(true);
+      const registered = extension.packageJSON.contributes?.commands?.some(item => commands.includes(item.command));
+      if (!extension.isActive || !registered) throw Error('Provider did not activate its commands: ' + id);
+      report[id] = extension.packageJSON.version;
     }
   } catch (error) {
     trace('Preparation error ' + error.name + ': ' + error.message);
