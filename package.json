@@ -2,7 +2,7 @@
   "name": "editorlm",
   "displayName": "EditorLM",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.6.76",
+  "version": "2.6.77",
   "publisher": "editorlm",
   "repository": {
     "type": "git",
@@ -77,6 +77,7 @@
       }
     ],
     "commands": [
+      { "command": "editorlm.desktopUpdate", "title": "EditorLM: Check for Desktop Update" },
       {
         "command": "editorlm.editInOffice",
         "title": "EditorLM: Edit in Office",
@@ -273,13 +274,13 @@
         "command": "editorlm.project.import",
         "title": "Import Project from File…",
         "icon": "$(cloud-download)",
-        "enablement": "editorlm.projectTransfer"
+        "enablement": "editorlm.projectTransfer || editorlm.desktopImport"
       },
       {
         "command": "editorlm.project.importHe",
         "title": "ייבוא פרויקט מקובץ…",
         "icon": "$(cloud-download)",
-        "enablement": "editorlm.projectTransfer"
+        "enablement": "editorlm.projectTransfer || editorlm.desktopImport"
       }
     ],
     "menus": {
@@ -291,6 +292,7 @@
         }
       ],
       "commandPalette": [
+        { "command": "editorlm.desktopUpdate", "when": "editorlm.desktopPilot" },
         {
           "command": "editorlm.editInOffice",
           "when": "editorlm.officeEnabled"
@@ -389,7 +391,7 @@
         },
         {
           "command": "editorlm.project.import",
-          "when": "false"
+          "when": "editorlm.desktopImport"
         },
         {
           "command": "editorlm.project.importHe",

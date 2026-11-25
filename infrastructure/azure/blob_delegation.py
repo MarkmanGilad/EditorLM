@@ -86,6 +86,13 @@ class DelegatedBlobStorage:
         return self._blob_sas('desktop-installers', '/'.join((version, platform, filename)), 'r', 12,
                               disposition='attachment; filename="' + filename + '"')
 
+    def components_sas(self, version, platform, filename):
+        if (not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) or platform not in ('windows', 'macos')
+                or filename != f'EditorLM-Components-{version}.json.gz'):
+            raise Fault('component_link_invalid')
+        return self._blob_sas('desktop-installers', '/'.join((version, platform, filename)), 'r', 12,
+                              disposition='attachment; filename="' + filename + '"')
+
     def _blob_sas(self, container, blob_path, permissions, minutes, disposition=''):
         key = self.current_key()
         now = self.clock()

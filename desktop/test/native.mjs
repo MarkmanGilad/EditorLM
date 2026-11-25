@@ -52,8 +52,9 @@ const config = path.join(temp, 'config.json');
 writeFileSync(config, JSON.stringify({ origin, publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }) }));
 const reg = 'HKCU\\Software\\Classes\\editorlm';
 let editor;
-const pages = async () => (await (await fetch('http://127.0.0.1:19243/json/list')).json()).filter(page => page.type === 'page');
+const pages = async () => (await (await fetch('http://127.0.0.1:19243/json/list', {signal:AbortSignal.timeout(3000)})).json()).filter(page => page.type === 'page');
 async function wait(fn, label) {
+  console.log('Checking ' + label);
   let last;
   for (let i = 0; i < 160; i++) {
     try { const value = await fn(); if (value) return value; } catch (error) { last = error.message; }
@@ -64,8 +65,11 @@ async function wait(fn, label) {
 async function evaluate(page, expression) {
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   try {
-    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+    const timeout = AbortSignal.timeout(15000);
+    timeout.addEventListener('abort', () => socket.close(), {once:true});
+    await new Promise((resolve, reject) => { socket.onclose = () => reject(Error('Debugger closed')); socket.onopen = resolve; socket.onerror = reject; });
     return await new Promise((resolve, reject) => {
+      socket.onclose = () => reject(Error('Debugger closed during evaluation'));
       socket.onmessage = ({ data }) => { const msg = JSON.parse(data); if (msg.id === 1) {
         if (msg.error || msg.result.exceptionDetails) reject(Error('Renderer evaluation failed'));
         else resolve(msg.result.result.value);
@@ -88,7 +92,7 @@ try {
     execFileSync('reg', ['add', reg + '\\shell\\open\\command', '/ve', '/d', '"' + exe + '" "%1"', '/f']);
   }
   const args = ['--remote-debugging-port=19243', '--disable-extensions', project];
-  if (mac) execFileSync('open', ['-a', bundle, '--args', ...args]);
+  if (mac) execFileSync('open', ['-a', bundle, '--args', ...args], {timeout:30000});
   else editor = spawn(exe, args, { stdio: ['ignore', 'inherit', 'inherit'] });
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
@@ -96,7 +100,7 @@ try {
   await wait(() => start, 'PKCE login request');
   // Exercise the OS URL association independently of any approval prompt in the default browser.
   const uri = 'editorlm://account/sign-in?state=' + start.state + '&code=' + code;
-  if (mac) execFileSync('open', [uri]);
+  if (mac) execFileSync('open', [uri], {timeout:30000});
   else execFileSync('rundll32.exe', ['url.dll,FileProtocolHandler', uri]);
   await wait(() => redeemed && requested, 'OS callback and initial entitlement check');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));

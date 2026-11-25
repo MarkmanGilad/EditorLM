@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { leaseExpiry } = require('./lease.cjs');
 const config = require('./deployment.json');
+const updates = require('./updates.cjs');
 const { startBroker } = require('./session-broker.cjs');
 const callback = 'editorlm://account/sign-in';
 const callbackPattern = /^editorlm:\/\/account\/sign-in\?state=([a-f0-9]{64})&code=([A-Za-z0-9_-]{43})$/;
@@ -26,6 +27,37 @@ async function post(route, body, token) {
 async function unlock() {
   const file = path.join(app.getPath('userData'), 'desktop-account.bin');
   let session, challenge, screen, pending, timer, admitted = false, closing = false;
+  const platform = process.platform === 'win32' ? 'windows' : 'macos';
+  const baseFile = path.join(__dirname, 'product-version.json');
+  const base = fs.existsSync(baseFile) ? JSON.parse(fs.readFileSync(baseFile, 'utf8')).version : undefined;
+  let componentState, proposing = false, workbenchReady = false;
+  async function offerBase() {
+    if (!workbenchReady || proposing || closing || !base) return;
+    const release = session?.lease?.releases?.[platform];
+    if (!release || updates.compare(release.version, base) <= 0) return;
+    const filename = 'EditorLM-Setup-' + release.version + (platform === 'windows' ? '.exe' : '.pkg');
+    if (release.file !== filename || release.path !== '/download?platform=' + platform || !/^[a-f0-9]{64}$/.test(release.sha256)
+      || !Number.isSafeInteger(release.bytes) || release.bytes <= 0 || release.bytes > 4 * 1024 ** 3) return;
+    proposing = true;
+    let directory;
+    try {
+      const choice = await dialog.showMessageBox({ type:'info', buttons:['הורד עדכון', 'מאוחר יותר'], cancelId:1,
+        message: 'זמינה גרסת EditorLM ' + release.version, detail: Math.ceil(release.bytes / 1048576) + ' MB' });
+      if (choice.response !== 0) return;
+      directory = await fs.promises.mkdtemp(path.join(app.getPath('temp'),'editorlm-update-'));
+      const file = path.join(directory, filename);
+      await updates.download({origin:config.origin, access:session.accessToken, route:release.path,
+        blobPath:release.version + '/' + platform + '/' + filename, bytes:release.bytes, sha256:release.sha256, file});
+      const confirmed = await dialog.showMessageBox({ type:'question', buttons:['פתיחת המתקין','מאוחר יותר'], cancelId:1,
+        message:'העדכון הורד ונבדק. לפתוח את המתקין עכשיו?' });
+      if (confirmed.response === 0) {
+        const failure = await shell.openPath(file);
+        if (failure) throw Error('Unable to open installer');
+        directory = undefined; // The running installer still owns its file.
+      }
+    } catch { await dialog.showMessageBox({ type:'warning', message:'העדכון לא הושלם. אפשר לנסות שוב דרך העורך.' }); }
+    finally { proposing=false; if (directory) await fs.promises.rm(directory,{recursive:true,force:true}); }
+  }
   let message = 'כדי לפתוח את העורך יש להיכנס לחשבון EditorLM.';
   let admit;
   const ready = new Promise(resolve => { admit = resolve; });
@@ -111,7 +143,30 @@ async function unlock() {
       return;
     }
     if (!admitted) {
+      if (base) {
+        const root = app.getPath('userData'), ownerFile = path.join(root, 'components-owner.json');
+        // Keep later file-open processes from changing the active snapshot while its owner is running.
+        let owner = false;
+        try {
+          const {pid} = JSON.parse(fs.readFileSync(ownerFile, 'utf8'));
+          try { process.kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') fs.unlinkSync(ownerFile); }
+        } catch {}
+        try { fs.writeFileSync(ownerFile, JSON.stringify({pid:process.pid}), {flag:'wx',mode:0o600}); owner = true; } catch {}
+        if (owner) {
+          process.on('exit', () => { try { if (JSON.parse(fs.readFileSync(ownerFile,'utf8')).pid === process.pid) fs.unlinkSync(ownerFile); } catch {} });
+          componentState = await updates.components({base, userData:root, builtin:path.join(app.getAppPath(),'extensions'),
+            origin:config.origin, access:session.accessToken, envelope:session.lease.components?.[platform],
+            keys:JSON.parse(fs.readFileSync(path.join(__dirname,'component-trust.json'),'utf8')).keys, platform});
+          if (componentState.folder) {
+            process.argv.push('--builtin-extensions-dir', componentState.folder);
+            const catalog = path.join(componentState.folder, '.agent-versions.json');
+            if (fs.existsSync(catalog)) process.env.EDITORLM_AGENT_CATALOG = catalog;
+          }
+        }
+      }
       await startBroker(path.dirname(file), async action => {
+        if (action === '/ready') { if (componentState) await componentState.confirm(); workbenchReady=true; void offerBase(); return {ready:true}; }
+        if (action === '/update') { void offerBase(); return {checked:true}; }
         if (closing) return undefined;
         if (action === '/sign-out') {
           session = undefined; persist(); conceal(); relock();

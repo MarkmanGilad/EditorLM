@@ -113,7 +113,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(rejected.status_code, 403)
         self.assertEqual(self.client.post("/auth/complete/open", data={"csrf": "unknown"}).status_code, 403)
 
-    def test_cloud_only_landing_and_retired_downloads_preserve_account_origin(self):
+    def test_cloud_and_desktop_landing_preserves_account_origin(self):
         from landing_routes import DOWNLOAD_PLATFORMS
         app_home = self.client.get("/")
         self.assertEqual(app_home.status_code, 308)
@@ -123,7 +123,8 @@ class WebTests(unittest.TestCase):
         self.assertIn('<html lang="en" dir="ltr">', landing.text)
         self.assertIn('class="logo-mark"', landing.text)
         self.assertNotIn("{{logo}}", landing.text)
-        self.assertNotIn("/download", landing.text)
+        self.assertIn('href="https://test-account.editorlm.com/download">Download Desktop</a>', landing.text)
+        self.assertEqual(landing.text.count('class="hero-action"'), 3)
         self.assertNotIn("#download", landing.text)
         self.assertNotIn("Windows", landing.text)
         self.assertNotIn("macOS", landing.text)

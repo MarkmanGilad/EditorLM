@@ -1,4 +1,5 @@
 """Issue short-lived links to approved native installers."""
+import base64
 import json
 import logging
 import os
@@ -19,6 +20,25 @@ from datetime import datetime, timezone
 PLATFORMS = {"windows": ".exe", "macos": ".pkg"}
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 audit = logging.getLogger("editorlm.desktop.download")
+
+
+DOWNLOAD_RETURN_COOKIE = "__Host-editorlm-download"
+
+
+def sign_in_for_download(platform):
+    response = RedirectResponse("/sign-in", 303, headers=HEADERS)
+    response.set_cookie(DOWNLOAD_RETURN_COOKIE, platform or "choose", max_age=900,
+                        secure=True, httponly=True, samesite="lax", path="/")
+    return response
+
+
+def download_return(request):
+    value = request.cookies.get(DOWNLOAD_RETURN_COOKIE)
+    if value == "choose":
+        return "/download"
+    if value in PLATFORMS:
+        return "/download?platform=" + value
+    return None
 
 
 def released_catalog():
@@ -47,6 +67,27 @@ def released_catalog():
     return result
 
 
+def component_catalog():
+    file = os.environ.get("EDITORLM_DESKTOP_COMPONENT_CATALOG")
+    if not file:
+        return {}
+    raw = Path(file).read_bytes()
+    if len(raw) > 32768:
+        raise ValueError("invalid component catalog")
+    result = {}
+    for platform, row in json.loads(raw).items():
+        if platform not in PLATFORMS or row.get("state") != "released":
+            continue
+        envelope = row["envelope"]
+        manifest = json.loads(base64.urlsafe_b64decode(envelope["payload"] + "==="))
+        if (manifest["platform"] != platform or manifest["kind"] != "editorlm.desktop-components.v1"
+                or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["version"])
+                or not re.fullmatch(r"[0-9a-f]{64}",manifest["sha256"])):
+            raise ValueError("invalid component identity")
+        result[platform] = {"version":manifest["version"],"file":f'EditorLM-Components-{manifest["version"]}.json.gz',"envelope":envelope}
+    return result
+
+
 def installer_store(account):
     # Account-site packaging includes these two unchanged controller modules.
     # An unpackaged repository checkout uses the same canonical source.
@@ -69,7 +110,7 @@ class DesktopDownloads:
         self.sessions, self.provider, self.gateway, self.records = sessions, provider, gateway, records
         self.storage, self.catalog = storage, catalog
 
-    def download(self, request, platform):
+    def download(self, request, platform, *, components=False):
         error = lambda code, status: JSONResponse({"error": code}, status, headers=HEADERS)
         if set(request.query_params) - {"platform"} or len(request.query_params.getlist("platform")) > 1:
             return error("invalid_download_request", 400)
@@ -86,7 +127,7 @@ class DesktopDownloads:
                 if native:
                     return error("entitlement_required", 403)
                 return HTMLResponse('<p>An active EditorLM desktop subscription is required.</p><a href="/account">Manage or renew subscription</a>', 403, headers=HEADERS)
-            catalog = self.catalog()
+            catalog = component_catalog() if components else self.catalog()
             if platform is None:
                 agent = request.headers.get("user-agent", "").lower()
                 preferred = "macos" if "macintosh" in agent else "windows" if "windows" in agent else None
@@ -99,15 +140,16 @@ class DesktopDownloads:
             with self.records.transaction() as tx:
                 if not tx.allow(record_id("desktop-download:" + identity["id"]), 8, 600):
                     return error("download_rate_limited", 429)
-            url = self.storage.installer_sas(row["version"], platform, row["file"])
+            issue = self.storage.components_sas if components else self.storage.installer_sas
+            url = issue(row["version"], platform, row["file"])
             audit.info("account=%s version=%s platform=%s time=%d", identity["id"], row["version"], platform, int(time.time()))
             return RedirectResponse(url, 303, headers=HEADERS)
         except BrowserFault as exc:
             if exc.code in {"browser_sign_in_required", "browser_auth_required"}:
-                return error("sign_in_required", 401) if native else RedirectResponse("/sign-in", 303, headers=HEADERS)
+                return error("sign_in_required", 401) if native else sign_in_for_download(platform)
         except AuthFault as exc:
             if exc.code in {"authentication_rejected", "authentication_session_rejected"}:
-                return error("sign_in_required", 401) if native else RedirectResponse("/sign-in", 303, headers=HEADERS)
+                return error("sign_in_required", 401) if native else sign_in_for_download(platform)
         except (AccountFault, ValueError, OSError, KeyError):
             pass
         except Exception:

@@ -197,15 +197,29 @@ export function registerCloudProjectTransfer(context: vscode.ExtensionContext, a
     void vscode.window.showInformationMessage(t(`Project package saved: ${file}`, `חבילת הפרויקט נשמרה: ${file}`));
   });
 
+  const desktop = Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE);
   const importProject = () => run(async () => {
-    if (!documents) return;
+    if (!documents && !desktop) return;
     const picked = await vscode.window.showOpenDialog({
-      title: t("Choose a project ZIP", "בחירת ZIP של פרויקט"), canSelectMany: false, defaultUri: vscode.Uri.file(documents),
+      title: t("Choose a project ZIP", "בחירת ZIP של פרויקט"), canSelectMany: false, defaultUri: documents ? vscode.Uri.file(documents) : undefined,
       filters: { [t("EditorLM project package", "חבילת פרויקט EditorLM")]: ["zip"] },
     });
     const file = picked?.[0];
     if (!file || file.scheme !== "file") return;
     const manifest = await readProjectArchive(file.fsPath);
+    if (desktop && !documents) {
+      const [parent] = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
+        title: t("Choose where to keep this project", "בחירת תיקייה לשמירת הפרויקט") }) ?? [];
+      if (!parent || parent.scheme !== "file") return;
+      const target = projectRenameTarget(parent.fsPath, manifest.projectName);
+      await withProgress(t("Importing project…", "מייבא פרויקט…"), async progress => {
+        await unpackProjectArchive(file.fsPath, target, {
+          logEntry: { title: "Project imported", lines: ["Imported using the local EditorLM desktop app."] },
+          progress: done => progress.report({ message: `${done.files}/${manifest.files}` }) });
+      });
+      await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(target), { forceNewWindow: true });
+      return;
+    }
     const name = await importPackage(file.fsPath, manifest, [
       manifest.format === "editorlm-folder-zip"
         ? `Done: imported a project folder ZIP (${path.basename(file.fsPath)}); source and processing records were preserved without a schema upgrade. ZIP checks and index integrity were checked; no sender manifest was present.`
@@ -331,6 +345,7 @@ export function registerCloudProjectTransfer(context: vscode.ExtensionContext, a
   };
   register("editorlm.project.export", exportProject);
   register("editorlm.project.import", () => importProject());
+  void vscode.commands.executeCommand("setContext", "editorlm.desktopImport", desktop);
   register("editorlm.project.share", shareProject);
   register("editorlm.project.receive", () => receiveProject());
   void vscode.commands.executeCommand("setContext", "editorlm.projectTransfer", Boolean(documents));

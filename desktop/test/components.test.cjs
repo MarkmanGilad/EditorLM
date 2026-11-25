@@ -1,0 +1,66 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const os = require('node:os');
+const fs = require('node:fs/promises');
+const {generateKeyPairSync} = require('node:crypto');
+const {build} = require('../package_components.cjs');
+const {components, validateEnvelope} = require('../access/updates.cjs');
+
+test('signed snapshots apply on startup, reject incomplete downloads and roll back failed activation',async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-update-'));
+  t.after(() => fs.rm(dir,{recursive:true,force:true}));
+  const builtin = path.join(dir,'builtin'), core = path.join(builtin,'editorlm');
+  await fs.mkdir(core,{recursive:true});
+  await fs.writeFile(path.join(core,'package.json'),JSON.stringify({publisher:'editorlm',name:'editorlm',version:'1.0.0'}));
+  const {privateKey,publicKey} = generateKeyPairSync('ed25519');
+  const keys = [{id:'test',publicKey:publicKey.export({format:'pem',type:'spki'})}];
+  const platform = process.platform === 'darwin' ? 'macos' : 'windows';
+  const context = {base:'2.6.77',platform,userData:path.join(dir,'profile'),builtin,origin:'https://account.example',access:'test',keys};
+  let release, version, mode = 'ok', grants = 0;
+  async function issue(v,minBase='2.6.77') {
+    version=v;
+    await fs.writeFile(path.join(core,'feature.txt'),v);
+    release = await build({platform,version,minBase,directories:[core],key:privateKey,keys});
+    return release.envelope;
+  }
+  const original = global.fetch;
+  t.after(() => {global.fetch = original;});
+  global.fetch = async (url, options) => {
+    if (String(url).startsWith(context.origin)) {
+      grants++;
+      assert.equal(options.headers.Authorization,'Bearer test');
+      const location = 'https://editorlmpilotfilesilc.blob.core.windows.net/desktop-installers/' + version + '/' + platform + '/EditorLM-Components-' + version + '.json.gz?sp=r&sr=b&spr=https';
+      return new Response(null,{status:303,headers:{location}});
+    }
+    assert.equal(options.headers,undefined);
+    if (mode === 'interrupt') throw Error('Interrupted');
+    const bytes = Buffer.from(release.archive);
+    if (mode === 'corrupt') bytes[0] ^= 1;
+    return new Response(bytes,{headers:{'content-length':String(bytes.length)}});
+  };
+  const apply = envelope => components({...context,envelope});
+  const first = await issue('1.0.0');
+  const chosen = await apply(first);
+  assert.equal(await fs.readFile(path.join(chosen.folder,'editorlm.editorlm','package.json'),'utf8'), await fs.readFile(path.join(core,'package.json'),'utf8'));
+  await chosen.confirm();
+  assert.equal((await apply(first)).folder,chosen.folder);
+  const second = await issue('1.1.0');
+  const other = generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'pem'});
+  assert.throws(() => validateEnvelope(second,[{id:'test',publicKey:other}],platform),/signature/);
+  const bad = {...second,signature:'A'.repeat(86)};
+  assert.equal((await apply(bad)).folder,chosen.folder);
+  for (mode of ['interrupt','corrupt']) assert.equal((await apply(second)).folder,chosen.folder);
+  mode='ok';
+  const pending = await apply(second);
+  assert.notEqual(pending.folder,chosen.folder);
+  // A window already using the original directory retains all of its files.
+  assert.ok(await fs.stat(path.join(chosen.folder,'editorlm.editorlm','package.json')));
+  const restored = await apply(second);
+  assert.equal(restored.folder,chosen.folder);
+  const required = await issue('1.2.0','3.0.0');
+  const before=grants;
+  assert.equal((await apply(required)).needsBase,true);
+  assert.equal(grants,before);
+});

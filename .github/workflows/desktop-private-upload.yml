@@ -1,0 +1,59 @@
+name: Upload signed Windows pilot to private storage
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Private pilot build run ID containing the signed installer
+        required: true
+        type: string
+      version:
+        description: Windows installer version
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/codex/offline-desktop-plan'
+    runs-on: windows-2025
+    environment: desktop-pilot
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate version and run
+        shell: pwsh
+        env:
+          PILOT_VERSION: ${{ inputs.version }}
+          BUILD_RUN: ${{ inputs.build_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:PILOT_VERSION -notmatch '^\d+\.\d+\.\d+$' -or $env:BUILD_RUN -notmatch '^\d+$') { throw 'Invalid build reference' }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:BUILD_RUN" | ConvertFrom-Json
+          if ($LASTEXITCODE -or $run.head_branch -ne 'codex/offline-desktop-plan' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY -or $run.conclusion -ne 'success') { throw 'Successful private branch build required' }
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-windows-${{ inputs.version }}
+          path: candidate
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: python -m pip install -r gateway/account-service/requirements.txt
+      - name: Verify and upload installer
+        env:
+          PILOT_VERSION: ${{ inputs.version }}
+        run: python desktop/publish_installer.py "candidate/EditorLM-Setup-$env:PILOT_VERSION.exe" --receipts receipts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-windows-${{ inputs.version }}
+          path: receipts/*.json

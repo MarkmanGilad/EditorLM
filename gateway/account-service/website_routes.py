@@ -19,6 +19,7 @@ from email_signin import SignInFault
 from trial_identity import TrialFault
 from desktop_routes import CONNECT_COOKIE, desktop_handoff_response
 from desktop_signin import DesktopFault
+from desktop_downloads import DOWNLOAD_RETURN_COOKIE, download_return
 from cloud_access import cloud_return_response
 from cloud_onboarding import approve, consent_fields, supports_starter
 from credit_values import credit_units, format_credit_units
@@ -188,6 +189,11 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                 ready = False  # Preserve successful browser sign-in.
             if ready:
                 response = connected_response(request, cookie, context.csrf)
+        destination = download_return(request)
+        if destination and not connect:
+            response = RedirectResponse(destination, 303, headers={"Cache-Control": "no-store"})
+        if request.cookies.get(DOWNLOAD_RETURN_COOKIE):
+            response.delete_cookie(DOWNLOAD_RETURN_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         clear_connection(response, request)
         set_session_cookie(response, cookie)
         response.delete_cookie(WEBSITE_COOKIE, path="/", secure=True, httponly=True, samesite="lax")

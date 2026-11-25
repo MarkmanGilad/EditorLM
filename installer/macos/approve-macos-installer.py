@@ -37,30 +37,10 @@ def upload(output, version):
         raise ValueError("A matching signed and notarized verification receipt is required.")
     if hashlib.sha256(package.read_bytes()).hexdigest() != receipt.get("packageSha256"):
         raise ValueError("Package does not match its verification receipt.")
-    repo, tag = "MarkmanGilad/EditorLM-Downloads", f"v{version}"
-    def assets():
-        result = subprocess.run(["gh", "release", "view", tag, "--repo", repo, "--json", "assets,isDraft"],
-                                check=True, capture_output=True, text=True)
-        release = json.loads(result.stdout)
-        if release.get("isDraft"):
-            raise ValueError("Publish the verified cross-platform release first.")
-        return {a["name"]: a for a in release["assets"]}
-    current = assets()
-    vsix = current.get(f"editorlm-{version}.vsix", {})
-    if vsix.get("digest") != "sha256:" + receipt.get("sharedVsixSha256", ""):
-        raise ValueError("Signed installer does not match the released VSIX.")
-    for file in (package, receipt_path):
-        digest = "sha256:" + hashlib.sha256(file.read_bytes()).hexdigest()
-        existing = current.get(file.name)
-        if existing:
-            if existing.get("digest") != digest or existing.get("size") != file.stat().st_size:
-                raise ValueError("Refusing to overwrite a different uploaded artifact: " + file.name)
-        else:
-            subprocess.run(["gh", "release", "upload", tag, str(file), "--repo", repo], check=True)
-        verified = assets().get(file.name, {})
-        if verified.get("digest") != digest or verified.get("size") != file.stat().st_size:
-            raise ValueError("Remote upload verification failed: " + file.name)
-    print(f"Uploaded and verified PKG and receipt: https://github.com/{repo}/releases/tag/{tag}", flush=True)
+    publisher = Path(__file__).resolve().parents[2] / "desktop" / "publish_installer.py"
+    if not publisher.is_file():
+        raise ValueError("Run the private publication step from the EditorLM repository on the signing Mac.")
+    subprocess.run([sys.executable, str(publisher), str(package), "--receipts", str(output)], check=True)
 
 
 def main():

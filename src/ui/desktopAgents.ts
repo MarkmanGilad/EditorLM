@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
@@ -56,6 +56,16 @@ export async function prepareDesktopAgents(): Promise<void> {
   const settings = vscode.workspace.getConfiguration("extensions");
   if (settings.get("autoUpdate") !== false) await settings.update("autoUpdate", false, vscode.ConfigurationTarget.Global);
   let pending = [...agents];
+  if (process.env.EDITORLM_AGENT_CATALOG) {
+    const rows = JSON.parse(await readFile(process.env.EDITORLM_AGENT_CATALOG, "utf8")) as typeof agents;
+    if (!Array.isArray(rows) || rows.length !== agents.length) throw Error("Invalid component agent catalog");
+    pending = agents.map(agent => {
+      const row = rows.find(value => value.id === agent.id);
+      if (!row || !/^\d+\.\d+\.\d+$/.test(row.version) || ![row.windows, row.macos].every(hash => /^[a-f0-9]{64}$/.test(hash)))
+        throw Error("Invalid component agent identity");
+      return { ...row, name: agent.name };
+    });
+  }
   while (pending.length) {
     const failed: typeof agents = [];
     for (const agent of pending) {

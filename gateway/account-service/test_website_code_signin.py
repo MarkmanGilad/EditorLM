@@ -161,6 +161,14 @@ class CodeSignInTests(unittest.TestCase):
             self.assertEqual(self.code(code).status_code, 303)
         self.assertEqual(self.provider.code_checks, [])
 
+    def test_download_resume_after_email_sign_in(self):
+        self.client.cookies.set("__Host-editorlm-download", "windows")
+        self.form()
+        self.send()
+        done = self.code()
+        self.assertEqual((done.status_code, done.headers["location"]), (303, "/download?platform=windows"))
+        self.assertIn("__Host-editorlm-download=", done.headers["set-cookie"])
+
     def test_link_flow_still_completes_with_code_entry_enabled(self):
         self.form()
         finished = self.complete()

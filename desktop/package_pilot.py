@@ -59,7 +59,7 @@ def stage_runtime(app, cache, assets):
                     "--only-binary=:all:", "--no-compile", "-r", ROOT / "installer/python-requirements-runtime.txt"], check=True)
     subprocess.run([python, "-I", "-c", "import pypdf,pypdfium2,openpyxl,docx,pptx,PIL,bs4,xlrd"], check=True)
     target = "arm64" if mac else "x64"
-    records = json.loads((ROOT / "installer/node-runtime-manifest.json").read_text())["releases"]
+    records = json.loads((ROOT / "installer/node-runtime-manifest.json").read_text(encoding="utf-8"))["releases"]
     node = next(row for row in records if row["os"] == sys.platform and row["arch"] == target)
     archive = fetch(cache, node["url"], node["sha256"])
     executable = runtime / "node" / ("node" if mac else "node.exe")
@@ -73,7 +73,7 @@ def stage_runtime(app, cache, assets):
             executable.write_bytes(z.read(node["executableMember"]))
     subprocess.run([executable, "-e", "require('node:sqlite')"], check=True)
     write_json(executable.parent / "node-receipt.json", {"schemaVersion": 1, "executableSha256": digest(executable)})
-    manifest = json.loads((ROOT / "installer/third-party-manifest.json").read_text())["packages"]
+    manifest = json.loads((ROOT / "installer/third-party-manifest.json").read_text(encoding="utf-8"))["packages"]
     suffix = "arm64-macOS.zip" if mac else "windows-x86_64.zip"
     pandoc = next(row for row in manifest if row["name"].endswith(suffix))
     with zipfile.ZipFile(checked(assets / "third-party" / pandoc["path"], pandoc["sha256"])) as z:
@@ -145,7 +145,9 @@ def package(args):
         shutil.copytree(args.runtime, app/"editorlm-runtime", symlinks=True)
     else:
         stage_runtime(app, cache, args.assets)
-    version = json.loads((ROOT/"package.json").read_text())["version"]
+    version = json.loads((ROOT/"package.json").read_text(encoding="utf-8"))["version"]
+    write_json(app/"out/editorlm-access/product-version.json", {"version":version})
+    shutil.copyfile(ROOT/"resources/capability-trust.json",app/"out/editorlm-access/component-trust.json")
     args.output.mkdir(parents=True,exist_ok=True)
     if mac:
         # Internal build only. Distribution follows the owner-run Developer ID and notary flow.
@@ -159,8 +161,23 @@ def package(args):
         compiler = next((p for p in [Path(os.environ.get("LOCALAPPDATA",""))/"Programs/Inno Setup 6/ISCC.exe",
                                      Path(os.environ.get("ProgramFiles(x86)",""))/"Inno Setup 6/ISCC.exe"] if p.is_file()), None)
         if not compiler: raise RuntimeError("Inno Setup compiler is required on the build host")
-        subprocess.run([compiler, "/Qp", "/DVersion="+version, "/DPayload="+str(payload),
-                        "/DOutput="+str(args.output.resolve()), ROOT/"desktop/installer.iss"],check=True)
+        compile_windows(compiler, payload, version, args.output)
+
+
+def compile_windows(compiler, payload, version, output):
+    # ISCC still opens some compression inputs through legacy Win32 paths.
+    # Give the compiler a short build path; the installed tree stays identical.
+    with tempfile.TemporaryDirectory(prefix="elm-src-") as scratch:
+        link = Path(scratch)/"p"
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                        "New-Item -ItemType Junction -Path $env:ELM_STAGE_LINK -Target $env:ELM_STAGE_SOURCE | Out-Null"],
+                       env={**os.environ,"ELM_STAGE_LINK":str(link),"ELM_STAGE_SOURCE":str(payload.resolve())},check=True)
+        try:
+            subprocess.run([compiler, "/DVersion="+version, "/DPayload="+str(link),
+                            "/DOutput="+str(output.resolve()), ROOT/"desktop/installer.iss"],check=True)
+        finally:
+            if link.is_junction() and link.resolve()==payload.resolve():
+                link.rmdir()
 
 
 if __name__ == "__main__":

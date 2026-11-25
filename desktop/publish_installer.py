@@ -1,0 +1,108 @@
+"""Publish one verified installer to the private test container using an Azure login."""
+import argparse
+import base64
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import platform
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from urllib.parse import urlencode
+
+import requests
+
+ACCOUNT = "editorlmpilotfilesilc"
+CONTAINER = "desktop-installers"
+BLOCK_SIZE = 8 * 1024 * 1024
+
+
+def signing_receipt(file, target):
+    if target == "windows":
+        if platform.system() != "Windows":
+            raise ValueError("Verify Authenticode on Windows")
+        cmd = "$s=Get-AuthenticodeSignature -LiteralPath $env:EDITORLM_VERIFY_FILE; if($s.Status -ne 'Valid' -or !$s.TimeStamperCertificate){exit 1}; $s.SignerCertificate.Subject"
+        import os
+        subject = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", cmd], text=True,
+                                          env={**os.environ, "EDITORLM_VERIFY_FILE":str(file)}).strip()
+        if not re.search(r"(?i)G\.?\s*O\.? Markman Holdings LLC", subject):
+            raise ValueError("Unexpected Windows publisher")
+        return False
+    if platform.system() != "Darwin":
+        raise ValueError("Verify Apple signature on the signing Mac")
+    certificate = subprocess.check_output(["pkgutil","--check-signature",file],text=True)
+    if "Developer ID Installer:" not in certificate or not re.search(r"(?i)G\.?\s*O\.? Markman Holdings LLC", certificate):
+        raise ValueError("Unexpected Apple installer publisher")
+    subprocess.run(["xcrun","stapler","validate",file],check=True)
+    subprocess.run(["spctl","--assess","--type","install",file],check=True)
+    return True
+
+
+class Publisher:
+    def __init__(self):
+        self.client=requests.Session()
+        self.client.trust_env=False
+        self.deadline=0
+
+    def request(self, method, url, *, allowed, **kwargs):
+        now=datetime.now(timezone.utc).timestamp()
+        if now >= self.deadline:
+            cli = "az.cmd" if sys.platform == "win32" else "az"
+            data=json.loads(subprocess.check_output([cli,"account","get-access-token","--resource","https://storage.azure.com/","-o","json"]))
+            self.token=data["accessToken"]
+            self.deadline=int(data["expires_on"])-60
+        headers=kwargs.pop("headers",{})
+        r=self.client.request(method,url,headers={"Authorization":"Bearer "+self.token,"x-ms-version":"2021-12-02",**headers},
+                              timeout=(10,120),allow_redirects=False,**kwargs)
+        if r.status_code not in allowed:
+            r.close()
+            raise RuntimeError(f"Azure Blob {method} returned HTTP {r.status_code}")
+        return r
+
+
+def publish(file, directory):
+    match=re.fullmatch(r"EditorLM-Setup-([0-9]+\.[0-9]+\.[0-9]+)\.(exe|pkg)",file.name)
+    if not match or not file.is_file(): raise ValueError("Invalid installer filename")
+    version=match[1]
+    target="windows" if match[2]=="exe" else "macos"
+    notarized=signing_receipt(file,target)
+    with file.open("rb") as f: sha=hashlib.file_digest(f,"sha256").hexdigest()
+    size=file.stat().st_size
+    if not 0<size<=4*1024**3: raise ValueError("Invalid installer size")
+    url=f"https://{ACCOUNT}.blob.core.windows.net/{CONTAINER}/{version}/{target}/{file.name}"
+    storage=Publisher()
+    with storage.request("HEAD",url,allowed=(200,404)) as head:
+        exists=head.status_code==200
+    if not exists:
+        with storage.request("GET",url+"?comp=blocklist&blocklisttype=uncommitted",allowed=(200,404)) as r:
+            uploaded={b.findtext("Name"):int(b.findtext("Size")) for b in ET.fromstring(r.content).findall("UncommittedBlocks/Block")} if r.ok else {}
+        listing=ET.Element("BlockList")
+        with file.open("rb") as f:
+            for idx,block in enumerate(iter(lambda:f.read(BLOCK_SIZE),b"")):
+                blockid=base64.b64encode(bytes.fromhex(sha)+idx.to_bytes(4,"big")).decode()
+                if uploaded.get(blockid)!=len(block):
+                    with storage.request("PUT",url+"?"+urlencode({"comp":"block","blockid":blockid}),allowed=(201,),data=block,
+                        headers={"Content-MD5":base64.b64encode(hashlib.md5(block,usedforsecurity=False).digest()).decode()}): pass
+                ET.SubElement(listing,"Latest").text=blockid
+        with storage.request("PUT",url+"?comp=blocklist",allowed=(201,412),data=ET.tostring(listing),headers={
+            "Content-Type":"application/xml","If-None-Match":"*","x-ms-blob-content-type":"application/octet-stream",
+            "x-ms-meta-sha256":sha}): pass
+    remote=hashlib.sha256()
+    with storage.request("GET",url,allowed=(200,),stream=True) as r:
+        if int(r.headers["Content-Length"])!=size: raise ValueError("Existing blob differs. Choose a new version.")
+        for chunk in r.iter_content(BLOCK_SIZE): remote.update(chunk)
+    if remote.hexdigest()!=sha: raise ValueError("Existing blob differs. Choose a new version.")
+    row=dict(version=version,file=file.name,bytes=size,sha256=sha,signatureVerified=True,notarized=notarized,state="verified")
+    directory.mkdir(parents=True,exist_ok=True)
+    (directory/f"{version}-{target}.json").write_text(json.dumps({target:row},indent=2)+"\n",encoding="utf-8")
+    return row
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("file",type=Path)
+    parser.add_argument("--receipts",type=Path,required=True)
+    args=parser.parse_args()
+    print(json.dumps(publish(args.file,args.receipts)))

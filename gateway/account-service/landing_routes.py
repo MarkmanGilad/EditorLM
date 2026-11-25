@@ -1,4 +1,4 @@
-"""Cloud-only public landing page; retired installer links use normal cloud admission."""
+"""EditorLM landing page and authenticated desktop downloads."""
 import html
 from pathlib import Path
 
@@ -25,10 +25,8 @@ def register_landing_routes(app, account_origin, *, credit_legal=None, downloads
                     if credit_document_ready(document) else "")
             content = content.replace(old, link)
 
-    if downloads:
-        content = content.replace('<a class="btn btn-gold" href="/cloud">Open EditorLM</a>',
-            '<a class="btn btn-gold" href="/cloud">Open EditorLM</a> <a class="btn btn-blue" href="/download">Download for desktop</a>')
-        content = content.replace('href="/download"', f'href="{html.escape(account_origin, quote=True)}/download"')
+    download_origin = account_origin if downloads else "https://test-account.editorlm.com"
+    content = content.replace("{{desktop_download_url}}", html.escape(download_origin + "/download", quote=True))
 
     # The public site can use a separate domain; authentication stays on its canonical origin.
     for route in ("/sign-in", "/account", "/cloud"):
@@ -47,6 +45,11 @@ def register_landing_routes(app, account_origin, *, credit_legal=None, downloads
         if platform is not None and platform not in DOWNLOAD_PLATFORMS:
             return Response("Unsupported download platform", status_code=400)
         return RedirectResponse(account_origin + "/cloud", 303)
+
+    if downloads:
+        @app.get("/download/components", include_in_schema=False)
+        def component_download(request: Request, platform: str):
+            return downloads.download(request, platform, components=True)
 
     @app.get("/assets/landing.css", include_in_schema=False)
     def landing_stylesheet():

@@ -7,7 +7,7 @@ export function desktopSessionFile(): string | undefined {
   return locator && path.isAbsolute(locator) && /^session-[1-9][0-9]*\.json$/.test(path.basename(locator)) ? locator : undefined;
 }
 
-export async function desktopSession(action: "session" | "refresh" | "sign-out") {
+export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update") {
   const locator = desktopSessionFile();
   if (!locator) return undefined;
   const { port, secret } = JSON.parse(await readFile(locator, "utf8"));
@@ -18,7 +18,7 @@ export async function desktopSession(action: "session" | "refresh" | "sign-out")
   });
   if (result.status === 401) return undefined;
   if (!result.ok) throw Error("editorlm_desktop_session_unavailable");
-  if (action === "sign-out") return undefined;
+  if (action !== "session" && action !== "refresh") return undefined;
   const data = await result.json() as { accessToken?: unknown; userId?: unknown; expiresAt?: unknown };
   if (typeof data.accessToken !== "string" || !/^[^\s\x00-\x1f]{1,16384}$/.test(data.accessToken)
       || typeof data.expiresAt !== "number" || !Number.isSafeInteger(data.expiresAt) || data.expiresAt <= Date.now()

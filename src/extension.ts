@@ -1,3 +1,4 @@
+import { desktopSession } from "./gateway/desktopSession.js";
 import { prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
 import { registerOfficeCommands } from "./ui/officeCommands.js";
@@ -117,6 +118,7 @@ const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, string>();
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   if (await registerCloudProjectManagement(context)) return;
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE) {
+    void vscode.commands.executeCommand("setContext", "editorlm.desktopPilot", true);
     void prepareDesktopAgents().catch(() => vscode.window.showWarningMessage("EditorLM could not prepare the agents. Reopen the editor to retry."));
   }
   registerAgentNavigation(context);
@@ -823,6 +825,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     disposeSourceProcessingQueues();
   }));
 
+  if (process.env.EDITORLM_DESKTOP_SESSION_FILE) {
+    context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopUpdate", () => desktopSession("update")));
+    await desktopSession("ready");
+  }
 }
 
 async function handlePendingInstallerActivation(
