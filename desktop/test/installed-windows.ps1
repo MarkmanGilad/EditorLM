@@ -10,7 +10,7 @@ try {
   $version = $installer[0].BaseName -replace '^EditorLM-Setup-',''
   $target = Join-Path $env:LOCALAPPDATA 'Programs\EditorLM Desktop'
   if (Test-Path -LiteralPath $target) { throw "Clean installation requires a new test profile" }
-  $setup = Start-Process -FilePath $installer[0].FullName -ArgumentList "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /LOG=`"$log`"" -Wait -PassThru
+  $setup = Start-Process -FilePath $installer[0].FullName -ArgumentList "/SILENT /NORESTART /SUPPRESSMSGBOXES /LOG=`"$log`"" -Wait -PassThru
   if ($setup.ExitCode -ne 0) { throw "Installer returned $($setup.ExitCode)" }
   $product = Join-Path $target "$version\resources\app"
   $runtime = Join-Path $product 'editorlm-runtime'

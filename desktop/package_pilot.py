@@ -146,6 +146,20 @@ def package(args):
         shutil.copytree(args.runtime, app/"editorlm-runtime", symlinks=True)
     else:
         stage_runtime(app, cache, args.assets)
+    if not mac:
+        # The upstream MSI puts the x64 VC runtime in the system directory.
+        # Our per-user extraction must make these same pinned libraries visible
+        # to soffice.exe and its child processes on a stock Windows machine.
+        office = app / "editorlm-runtime/office"
+        libraries = office / "System64"
+        for required in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+            if not (libraries / required).is_file():
+                raise ValueError("Missing bundled LibreOffice runtime library: " + required)
+        for library in libraries.glob("*.dll"):
+            destination = office / "program" / library.name
+            if destination.exists() and digest(destination) != digest(library):
+                raise ValueError("Conflicting bundled LibreOffice runtime library: " + library.name)
+            shutil.copyfile(library, destination)
     version = json.loads((ROOT/"package.json").read_text(encoding="utf-8"))["version"]
     write_json(app/"out/editorlm-access/product-version.json", {"version":version})
     shutil.copyfile(ROOT/"resources/capability-trust.json",app/"out/editorlm-access/component-trust.json")
