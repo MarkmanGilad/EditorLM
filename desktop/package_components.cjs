@@ -49,6 +49,14 @@ async function build({version, minBase, platform, directories, agents, key, keys
 
 module.exports = {build};
 if (require.main === module) (async () => {
+  if (process.argv[2] === '--verify-envelope') {
+    const [file, target] = process.argv.slice(3);
+    if (process.argv.length !== 5 || !['windows','macos'].includes(target)) throw Error('Expected envelope and target platform');
+    const raw = file === '-' ? require('node:fs').readFileSync(0, 'utf8') : await fs.readFile(file, 'utf8');
+    const envelope = JSON.parse(raw);
+    console.log(JSON.stringify(validateEnvelope(envelope,require('../resources/capability-trust.json').keys,target)));
+    return;
+  }
   const [platform,version,minBase,output,keyFile,agentFile,...directories] = process.argv.slice(2);
   if (!agentFile) throw Error('Usage: node desktop/package_components.cjs windows|macos VERSION MIN_BASE NEW_OUTPUT KEY_FILE AGENTS_JSON_OR_DASH [EXTENSION_DIR ...]');
   const bytes = await fs.readFile(keyFile,'utf8');

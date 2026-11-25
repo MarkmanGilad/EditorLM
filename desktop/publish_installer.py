@@ -62,16 +62,7 @@ class Publisher:
         return r
 
 
-def publish(file, directory):
-    match=re.fullmatch(r"EditorLM-Setup-([0-9]+\.[0-9]+\.[0-9]+)\.(exe|pkg)",file.name)
-    if not match or not file.is_file(): raise ValueError("Invalid installer filename")
-    version=match[1]
-    target="windows" if match[2]=="exe" else "macos"
-    notarized=signing_receipt(file,target)
-    with file.open("rb") as f: sha=hashlib.file_digest(f,"sha256").hexdigest()
-    size=file.stat().st_size
-    if not 0<size<=4*1024**3: raise ValueError("Invalid installer size")
-    url=f"https://{ACCOUNT}.blob.core.windows.net/{CONTAINER}/{version}/{target}/{file.name}"
+def upload_and_verify(file, url, size, sha):
     storage=Publisher()
     with storage.request("HEAD",url,allowed=(200,404)) as head:
         exists=head.status_code==200
@@ -94,6 +85,39 @@ def publish(file, directory):
         if int(r.headers["Content-Length"])!=size: raise ValueError("Existing blob differs. Choose a new version.")
         for chunk in r.iter_content(BLOCK_SIZE): remote.update(chunk)
     if remote.hexdigest()!=sha: raise ValueError("Existing blob differs. Choose a new version.")
+
+
+def publish_components(file, envelope_file, platform, directory):
+    verifier = Path(__file__).with_name("package_components.cjs")
+    signed = envelope_file.read_bytes()
+    manifest = json.loads(subprocess.check_output(["node", verifier, "--verify-envelope", "-", platform],input=signed))
+    version = manifest["version"]
+    if file.name != f"EditorLM-Components-{version}.json.gz":
+        raise ValueError("Unexpected component archive name")
+    with file.open("rb") as source:
+        checksum = hashlib.file_digest(source, "sha256").hexdigest()
+    if file.stat().st_size != manifest["bytes"] or checksum != manifest["sha256"]:
+        raise ValueError("Component archive differs from signed envelope")
+    envelope = json.loads(signed)
+    url = f"https://{ACCOUNT}.blob.core.windows.net/{CONTAINER}/{version}/{platform}/{file.name}"
+    upload_and_verify(file, url, manifest["bytes"], checksum)
+    row = {"state": "verified", "envelope": envelope}
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{version}-{platform}-components.json").write_text(json.dumps({platform:row},indent=2)+"\n",encoding="utf-8")
+    return row
+
+
+def publish(file, directory):
+    match=re.fullmatch(r"EditorLM-Setup-([0-9]+\.[0-9]+\.[0-9]+)\.(exe|pkg)",file.name)
+    if not match or not file.is_file(): raise ValueError("Invalid installer filename")
+    version=match[1]
+    target="windows" if match[2]=="exe" else "macos"
+    notarized=signing_receipt(file,target)
+    with file.open("rb") as f: sha=hashlib.file_digest(f,"sha256").hexdigest()
+    size=file.stat().st_size
+    if not 0<size<=4*1024**3: raise ValueError("Invalid installer size")
+    url=f"https://{ACCOUNT}.blob.core.windows.net/{CONTAINER}/{version}/{target}/{file.name}"
+    upload_and_verify(file,url,size,sha)
     row=dict(version=version,file=file.name,bytes=size,sha256=sha,signatureVerified=True,notarized=notarized,state="verified")
     directory.mkdir(parents=True,exist_ok=True)
     (directory/f"{version}-{target}.json").write_text(json.dumps({target:row},indent=2)+"\n",encoding="utf-8")
@@ -104,5 +128,11 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file",type=Path)
     parser.add_argument("--receipts",type=Path,required=True)
+    parser.add_argument("--components-envelope", type=Path, help="Publish a signed component archive")
+    parser.add_argument("--platform", choices=("windows","macos"))
     args=parser.parse_args()
-    print(json.dumps(publish(args.file,args.receipts)))
+    if bool(args.components_envelope) != bool(args.platform):
+        parser.error("--components-envelope and --platform must be supplied together")
+    result = (publish_components(args.file,args.components_envelope,args.platform,args.receipts) if args.components_envelope
+              else publish(args.file,args.receipts))
+    print(json.dumps(result))
