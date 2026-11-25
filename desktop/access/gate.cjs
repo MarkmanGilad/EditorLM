@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { leaseExpiry } = require('./lease.cjs');
 const config = require('./deployment.json');
+const { startBroker } = require('./session-broker.cjs');
 const callback = 'editorlm://account/sign-in';
 const callbackPattern = /^editorlm:\/\/account\/sign-in\?state=([a-f0-9]{64})&code=([A-Za-z0-9_-]{43})$/;
 
@@ -80,10 +81,10 @@ async function unlock() {
     const url = argv.find(arg => arg.startsWith(callback + '?'));
     if (url) receive(url); else screen?.show();
   };
-  async function check() {
+  async function check(forceRefresh = false) {
     clearTimeout(timer);
     try {
-      if (session && Date.now() >= session.tokenEnd - 30000) {
+      if (session && (forceRefresh || Date.now() >= session.tokenEnd - 30000)) {
         const next = await post('/api/desktop/refresh', { user_id: session.userId, refresh_token: session.refreshToken });
         if (!next.access_token || !next.refresh_token || !(next.expires_in > 0)) throw Error('Invalid session');
         Object.assign(session, { accessToken: next.access_token, refreshToken: next.refresh_token, tokenEnd: Date.now() + next.expires_in * 1000 });
@@ -110,7 +111,22 @@ async function unlock() {
       return;
     }
     if (!admitted) {
+      await startBroker(path.dirname(file), async action => {
+        if (closing) return undefined;
+        if (action === '/sign-out') {
+          session = undefined; persist(); conceal(); relock();
+          return { signedOut: true };
+        }
+        if (action === '/refresh' || !expiry() || session.tokenEnd <= Date.now() + 30000) {
+          await run(() => check(action === '/refresh'));
+        }
+        if (!expiry() || closing || session.tokenEnd <= Date.now()) return undefined;
+        return { accessToken: session.accessToken, userId: session.userId, expiresAt: session.tokenEnd };
+      });
       admitted = true;
+      const privateRoot = app.getPath('userData');
+      process.env.CODEX_HOME = path.join(privateRoot, 'agents', 'codex');
+      process.env.CLAUDE_CONFIG_DIR = path.join(privateRoot, 'agents', 'claude');
       if (screen) app.once('window-all-closed', () => {});
       app.removeListener('open-url', onUrl);
       app.removeListener('second-instance', onInstance);
@@ -154,6 +170,7 @@ async function unlock() {
   }
   // On Windows the OS starts another copy to deliver a callback.
   if (!app.requestSingleInstanceLock()) { app.quit(); return new Promise(() => {}); }
+  if (process.platform === 'darwin') app.setAsDefaultProtocolClient('editorlm');
   app.on('open-url', onUrl);
   app.on('second-instance', onInstance);
   if (process.argv.some(arg => arg.startsWith(callback + '?'))) { app.quit(); return new Promise(() => {}); }

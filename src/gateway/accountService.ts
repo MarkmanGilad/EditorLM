@@ -19,6 +19,8 @@ import { readCloudAccountBinding, redeemCloudAccount } from "./cloudAccountConne
 import { parseCreditUsageWarnings, type CreditUsageWarnings } from "./creditUsageWarnings.js";
 import { parseCloudBillingStatus, parseCloudStop, type CloudStopAction, type CloudBillingStatus } from "./cloudBillingStatus.js";
 
+import { desktopSession, desktopSessionFile } from "./desktopSession.js";
+
 const sessionSecretKey = "editorlm.accountSession";
 const refreshContentionTimeoutMs = 15_000;
 const refreshRequestTimeoutMs = 12_000;
@@ -206,6 +208,7 @@ export class EditorLmAccountService {
 
   async startWebsiteSignIn(locale = "en"): Promise<void> {
     requireGatewayConfiguration();
+    if (desktopSessionFile()) { await this.readSession(); this.notifyAccountChange(); return; }
     if (await readCloudAccountBinding()) {
       await this.secrets.delete("editorlm.cloudAutoSignInDisabled");
       this.cloudConnection = undefined;
@@ -389,6 +392,7 @@ export class EditorLmAccountService {
   }
 
   async signOut(): Promise<void> {
+    if (desktopSessionFile()) await desktopSession("sign-out");
     this.workspaceSignInGeneration++;
     if (vscode.env?.uiKind === 2 || await readCloudAccountBinding().catch(() => true))
       await this.secrets.store("editorlm.cloudAutoSignInDisabled", "true");
@@ -527,6 +531,10 @@ export class EditorLmAccountService {
   }
 
   private refreshSession(session: AccountSession): Promise<AccountSession> {
+    if (desktopSessionFile()) return this.readDesktopSession("refresh").then(value => {
+      if (!value) throw Error("EditorLM sign-in expired.");
+      return value;
+    });
     const refresh = this.refreshQueue.then(async () => {
       const current = await this.readSession();
       if (!current) throw new Error("EditorLM sign-in expired. Sign in again to continue.");
@@ -619,7 +627,15 @@ export class EditorLmAccountService {
     } catch { return undefined; }
   }
 
+  private async readDesktopSession(action: "session" | "refresh"): Promise<AccountSession | undefined> {
+    const session = await desktopSession(action);
+    // The native broker retains the refresh credential. All refresh requests
+    // in this edition go through the broker.
+    return session && { ...session, refreshToken: "", deploymentId: serviceDeployment().id };
+  }
+
   private async readSession(): Promise<AccountSession | undefined> {
+    if (desktopSessionFile()) return this.readDesktopSession("session");
     const raw = await readAccountSession(() => this.secrets.get(sessionSecretKey));
     if (!raw) return undefined;
     try {

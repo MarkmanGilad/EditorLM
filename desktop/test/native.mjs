@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, renameSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +11,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use an isolated GitHub runner');
 const mac = process.platform === 'darwin';
 const temp = mkdtempSync(path.join(realpathSync(os.tmpdir()), 'elm-'));
-const appDir = path.join(temp, 'build'), bundle = path.join(appDir, 'EditorLM.app');
+const appDir = path.join(temp, 'build');
+const bundle = path.join(os.homedir(), 'Applications', 'EditorLM.app');
 let exe = path.join(appDir, 'EditorLM.exe');
 const project = path.join(temp, 'test-project');
 mkdirSync(project);
@@ -76,6 +77,8 @@ async function evaluate(page, expression) {
 try {
   execFileSync('python', ['desktop/build_gate.py', appDir, path.join(temp, 'editor.zip'), config, '--native-test'], { stdio: 'inherit' });
   if (mac) {
+    mkdirSync(path.dirname(bundle), { recursive: true });
+    renameSync(path.join(appDir, 'EditorLM.app'), bundle);
     const executable = execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print CFBundleExecutable', path.join(bundle, 'Contents/Info.plist')], { encoding: 'utf8' }).trim();
     exe = path.join(bundle, 'Contents/MacOS', executable);
     execFileSync('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-f', bundle]);
@@ -84,7 +87,9 @@ try {
     execFileSync('reg', ['add', reg, '/v', 'URL Protocol', '/d', '', '/f']);
     execFileSync('reg', ['add', reg + '\\shell\\open\\command', '/ve', '/d', '"' + exe + '" "%1"', '/f']);
   }
-  editor = spawn(exe, ['--remote-debugging-port=19243', '--disable-extensions', project], { stdio: ['ignore', 'inherit', 'inherit'] });
+  const args = ['--remote-debugging-port=19243', '--disable-extensions', project];
+  if (mac) execFileSync('open', ['-a', bundle, '--args', ...args]);
+  else editor = spawn(exe, args, { stdio: ['ignore', 'inherit', 'inherit'] });
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
   await evaluate(account, 'document.getElementById("login").click()');

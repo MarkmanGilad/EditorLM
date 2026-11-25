@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 
 export type ServiceKind = "account" | "account-web" | "skills";
@@ -68,7 +69,16 @@ let selected: ServiceDeployment | undefined;
 /** Freeze a process's credential destination. Operator changes require restart. */
 export function serviceDeployment(): ServiceDeployment {
   if (selected) return selected;
-  if (process.platform !== "linux") return selected = legacy;
+  if (process.platform !== "linux") {
+    // Only the installed extension image supplies destinations. Projects and
+    // user settings cannot redirect credentials to another account service.
+    const config = join(__dirname, "../../desktop-service.json");
+    try { return selected = parseServiceDeployment(JSON.parse(readFileSync(config, "utf8"))); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT" && !process.env.EDITORLM_DESKTOP_SESSION_FILE) return selected = legacy;
+      return invalid();
+    }
+  }
   const marker = protectedJson("/etc/editorlm/deployment.json");
   const value = protectedJson("/etc/editorlm/service-deployment.json");
   if (marker !== undefined) {

@@ -49,7 +49,7 @@ def build(destination, archive, config, native_test=False):
         # Electron resolves its signed helper applications using CFBundleName.
         # Keep the matching internal name; Finder displays the product name.
         plist.update(CFBundleIdentifier="com.editorlm.desktop", CFBundleDisplayName="EditorLM",
-                     CFBundleURLTypes=[{"CFBundleURLName": "EditorLM", "CFBundleURLSchemes": ["editorlm"]}])
+                     CFBundleURLTypes=[{"CFBundleTypeRole": "Editor", "CFBundleURLName": "com.editorlm.desktop", "CFBundleURLSchemes": ["editorlm"]}])
         info.write_bytes(plistlib.dumps(plist))
     else:
         subprocess.run(["tar", "-xf", archive, "-C", destination], check=True)
