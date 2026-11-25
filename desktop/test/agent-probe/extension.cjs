@@ -19,6 +19,13 @@ async function exercise() {
 
   const report = {};
   await writeFile(path.join(__dirname, 'progress.txt'), 'Extension host started. Desktop session present: ' + Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE));
+  let observed = '';
+  const observe = () => {
+    const versions = ['openai.chatgpt','anthropic.claude-code'].map(id => id + '=' + (vscode.extensions.getExtension(id)?.packageJSON.version || 'absent')).join(' ');
+    if (observed !== versions) { trace(versions); observed = versions; }
+  };
+  observe();
+  const change = vscode.extensions.onDidChange(observe);
   try {
     await prepareDesktopAgents();
     for (const id of ['openai.chatgpt', 'anthropic.claude-code']) {
@@ -27,6 +34,7 @@ async function exercise() {
   } catch (error) {
     trace('Preparation error ' + error.name + ': ' + error.message);
   } finally {
+    change.dispose();
     await writeFile(path.join(__dirname, 'result.json'), JSON.stringify(report));
   }
 };

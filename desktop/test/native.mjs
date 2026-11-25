@@ -140,9 +140,14 @@ try {
           for (const file of readdirSync(path.join(os.tmpdir(),dirname))) bytes += statSync(path.join(os.tmpdir(),dirname,file)).size;
         } catch { /* Temporary files are removed after installation. */ }
       }
-      const update = progress + ' ' + Math.floor(bytes / 1048576) + ' MB ' + messages.join(' ');
+      let found = [];
+      try {
+        const registry = JSON.parse(readFileSync(path.join(os.homedir(), '.editorlm-desktop', 'extensions', 'extensions.json'), 'utf8'));
+        found = registry.filter(entry => ['openai.chatgpt','anthropic.claude-code'].includes(entry.identifier?.id)).map(entry => entry.identifier.id + '=' + entry.version);
+      } catch { /* Registry has not been created yet. */ }
+      const update = found.join(' ') + ' ' + progress + ' ' + Math.floor(bytes / 1048576) + ' MB ' + messages.join(' ');
       if (update !== lastProgress) { console.log('Agent setup: ' + update); lastProgress = update; lastChange = Date.now(); }
-      if (Date.now() - lastChange > 90000) return {stalled:true, progress:update};
+      if (messages.some(message => message.includes('אפשר להמשיך עם סוכן')) || Date.now() - lastChange > 90000) return {stalled:true, progress:update};
       return JSON.parse(readFileSync(path.join(probe, 'result.json'), 'utf8'));
     }, 'automatic store installation of both providers', 1200);
     assert.deepEqual(result, {'openai.chatgpt':'26.51120.50957', 'anthropic.claude-code':'2.1.332'});

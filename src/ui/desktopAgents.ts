@@ -15,8 +15,29 @@ const agents = [
     windows: "9be0f41520019070abce65dec956716b4ed8e6b2f86cfc07b60734a48c45a2a3", macos: "645e165b192893f507215cb9a5bfbd628162f28bbdfcc94e483f2a0c5535e9a5" }
 ];
 
+const installed = (agent: typeof agents[number]) => vscode.extensions.getExtension(agent.id)?.packageJSON.version === agent.version;
+
+async function waitForRegistration(agent: typeof agents[number]): Promise<void> {
+  if (installed(agent)) return;
+  await new Promise<void>((resolve, reject) => {
+    const finish = () => {
+      if (!installed(agent)) return;
+      clearTimeout(timeout);
+      change.dispose();
+      resolve();
+    };
+    const change = vscode.extensions.onDidChange(finish);
+    const timeout = setTimeout(() => {
+      change.dispose();
+      if (installed(agent)) resolve();
+      else reject(new Error("agent_registration"));
+    }, 30000);
+    finish();
+  });
+}
+
 async function install(agent: typeof agents[number], platform: "windows" | "macos") {
-  if (vscode.extensions.getExtension(agent.id)?.packageJSON.version === agent.version) return;
+  if (installed(agent)) return;
   const target = platform === "windows" ? "win32-x64" : "darwin-arm64";
   const [namespace, name] = agent.id.split(".");
   const url = `https://open-vsx.org/api/${namespace}/${name}/${target}/${agent.version}/file/${agent.id}-${agent.version}@${target}.vsix`;
@@ -26,7 +47,7 @@ async function install(agent: typeof agents[number], platform: "windows" | "maco
     try {
       progress.report({ message: "מתחבר לחנות ההרחבות…" });
       const response = await fetch(url, { signal: AbortSignal.timeout(20 * 60_000) });
-      if (!response.ok || !response.body) throw Error("Extension store unavailable");
+      if (!response.ok || !response.body) throw Error("agent_store");
       const hash = createHash("sha256"), total = Number(response.headers.get("content-length"));
       let received = 0, last = 0;
       const counter = new Transform({ transform(chunk, _encoding, callback) {
@@ -41,11 +62,14 @@ async function install(agent: typeof agents[number], platform: "windows" | "maco
         callback(null, chunk);
       } });
       await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), counter, createWriteStream(file, { flags: "wx" }));
-      if (hash.digest("hex") !== agent[platform]) throw Error("Extension checksum mismatch");
+      if (hash.digest("hex") !== agent[platform]) throw Error("agent_checksum");
       progress.report({ message: "מתקין ובודק את ההרחבה…" });
       await vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(file));
-      if (vscode.extensions.getExtension(agent.id)?.packageJSON.version !== agent.version) throw Error("Extension not available");
-    } finally { await rm(temp, { recursive: true, force: true }); }
+      await waitForRegistration(agent);
+    } finally {
+      // Windows may briefly retain a handle after VSIX extraction.
+      await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 }).catch(() => undefined);
+    }
   });
 }
 
@@ -69,14 +93,23 @@ export async function prepareDesktopAgents(): Promise<void> {
   }
   while (pending.length) {
     const failed: typeof agents = [];
+    const reasons: string[] = [];
     for (const agent of pending) {
-      try { await install(agent, platform); } catch { failed.push(agent); }
+      try { await install(agent, platform); } catch (error) {
+        if (installed(agent)) continue;
+        failed.push(agent);
+        const message = error instanceof Error ? error.message : "";
+        const reason = message === "agent_registration" ? "ההרחבה טרם נטענה בעורך"
+          : message === "agent_checksum" ? "הקובץ שהתקבל שונה מהגרסה שנבדקה"
+          : message === "agent_store" || error instanceof TypeError ? "חנות ההרחבות אינה זמינה"
+          : "העורך לא השלים את התקנת ההרחבה";
+        reasons.push(agent.name + " – " + reason);
+      }
     }
     if (!failed.length) return;
     await desktopSession("agent-failed").catch(() => undefined);
     const retry = "נסה שוב";
-    const choice = await vscode.window.showWarningMessage("הכנת " + failed.map(agent => agent.name).join(", ") +
-      " לא הושלמה. בדוק את החיבור לחנות ההרחבות. אפשר להמשיך עם סוכן שכבר מוכן.", retry);
+    const choice = await vscode.window.showWarningMessage(reasons.join(". ") + ". אפשר להמשיך עם סוכן שכבר מוכן.", retry);
     if (choice !== retry) return;
     pending = failed;
   }
