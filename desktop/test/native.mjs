@@ -107,8 +107,8 @@ try {
       cpSync(path.join('out/src', module), path.join(probe, module));
     }
   }
-  const args = ['--remote-debugging-port=19243', agentMode ? '--extensionDevelopmentPath=' + probe : '--disable-extensions',
-    project, path.join(project, 'notes.txt')];
+  const args = ['--remote-debugging-port=19243', ...(agentMode ? ['--extensionDevelopmentPath=' + probe] :
+    ['--disable-extensions', project, path.join(project, 'notes.txt')])];
   if (mac) execFileSync('open', ['-a', bundle, '--args', ...args], {timeout:30000});
   else editor = spawn(exe, args, { stdio: ['ignore', 'inherit', 'inherit'] });
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
@@ -126,7 +126,15 @@ try {
   await retryAccount(account);
   const work = await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'entitled editor after renewal');
   if (agentMode) {
-    const result = await wait(() => JSON.parse(readFileSync(path.join(probe, 'result.json'), 'utf8')), 'automatic store installation of both providers', 1200);
+    let lastProgress = '';
+    const result = await wait(async () => {
+      let progress = '';
+      try { progress = readFileSync(path.join(probe, 'progress.txt'), 'utf8'); } catch { /* Host starting. */ }
+      const messages = await evaluate(work, 'Array.from(document.querySelectorAll(".notification-list-item .message, .dialog-box .dialog-message-text, .monaco-dialog-box .dialog-message-text")).map(el => el.textContent.slice(0,200)).join(" | ")');
+      const update = progress + ' ' + messages;
+      if (update !== lastProgress) { console.log('Agent setup: ' + update); lastProgress = update; }
+      return JSON.parse(readFileSync(path.join(probe, 'result.json'), 'utf8'));
+    }, 'automatic store installation of both providers', 900);
     assert.deepEqual(result, {'openai.chatgpt':'26.51120.50957', 'anthropic.claude-code':'2.1.332'});
     console.log(JSON.stringify({platform:process.platform, installed:result}));
   } else {

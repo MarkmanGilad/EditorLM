@@ -7,6 +7,7 @@ const {prepareDesktopAgents} = require('./ui/desktopAgents.js');
 
 exports.activate = async function () {
   const report = {};
+  await writeFile(path.join(__dirname, 'progress.txt'), 'Extension host started. Desktop session present: ' + Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE));
   try {
     await prepareDesktopAgents();
     for (const id of ['openai.chatgpt', 'anthropic.claude-code']) {
