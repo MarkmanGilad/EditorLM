@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, renameSync, cpSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, renameSync, cpSync, readdirSync, statSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -126,15 +126,25 @@ try {
   await retryAccount(account);
   const work = await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'entitled editor after renewal');
   if (agentMode) {
-    let lastProgress = '';
+    let lastProgress = '', lastChange = Date.now();
     const result = await wait(async () => {
       let progress = '';
       try { progress = readFileSync(path.join(probe, 'progress.txt'), 'utf8'); } catch { /* Host starting. */ }
-      const messages = await evaluate(work, 'Array.from(document.querySelectorAll(".notification-list-item .message, .dialog-box .dialog-message-text, .monaco-dialog-box .dialog-message-text")).map(el => el.textContent.slice(0,200)).join(" | ")');
-      const update = progress + ' ' + messages;
-      if (update !== lastProgress) { console.log('Agent setup: ' + update); lastProgress = update; }
+      const messages = [];
+      for (const page of (await pages()).filter(p => p.url.includes('workbench.html'))) {
+        messages.push(await evaluate(page, 'Array.from(document.querySelectorAll(".notification-list-item-message, .monaco-dialog-box, .notifications-toasts")).map(el => el.innerText.slice(0,400)).join(" | ")'));
+      }
+      let bytes = 0;
+      for (const dirname of readdirSync(os.tmpdir()).filter(name => name.startsWith('editorlm-extension-'))) {
+        try {
+          for (const file of readdirSync(path.join(os.tmpdir(),dirname))) bytes += statSync(path.join(os.tmpdir(),dirname,file)).size;
+        } catch { /* Temporary files are removed after installation. */ }
+      }
+      const update = progress + ' ' + Math.floor(bytes / 1048576) + ' MB ' + messages.join(' ');
+      if (update !== lastProgress) { console.log('Agent setup: ' + update); lastProgress = update; lastChange = Date.now(); }
+      if (Date.now() - lastChange > 90000) return {stalled:true, progress:update};
       return JSON.parse(readFileSync(path.join(probe, 'result.json'), 'utf8'));
-    }, 'automatic store installation of both providers', 900);
+    }, 'automatic store installation of both providers', 1200);
     assert.deepEqual(result, {'openai.chatgpt':'26.51120.50957', 'anthropic.claude-code':'2.1.332'});
     console.log(JSON.stringify({platform:process.platform, installed:result}));
   } else {

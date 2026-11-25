@@ -2,10 +2,21 @@
 // extension host and report the versions it makes available to the user.
 const vscode = require('vscode');
 const {writeFile} = require('node:fs/promises');
+const fs = require('node:fs');
+const dc = require('node:diagnostics_channel');
 const path = require('node:path');
 const {prepareDesktopAgents} = require('./ui/desktopAgents.js');
 
-exports.activate = async function () {
+async function exercise() {
+  const trace = text => fs.appendFileSync(path.join(__dirname, 'progress.txt'), text + '\n');
+  for (const kind of ['create', 'headers', 'error']) {
+    dc.channel('undici:request:' + kind).subscribe(({request,response,error}) => {
+      if (request?.origin && !String(request.origin).includes('127.0.0.1')) {
+        trace('Network ' + kind + ' ' + new URL(request.origin).hostname + ' ' + (response?.statusCode || error?.code || ''));
+      }
+    });
+  }
+
   const report = {};
   await writeFile(path.join(__dirname, 'progress.txt'), 'Extension host started. Desktop session present: ' + Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE));
   try {
@@ -13,7 +24,15 @@ exports.activate = async function () {
     for (const id of ['openai.chatgpt', 'anthropic.claude-code']) {
       report[id] = vscode.extensions.getExtension(id)?.packageJSON.version || null;
     }
+  } catch (error) {
+    trace('Preparation error ' + error.name + ': ' + error.message);
   } finally {
     await writeFile(path.join(__dirname, 'result.json'), JSON.stringify(report));
   }
+};
+
+exports.activate = () => {
+  // The shipped extension starts preparation in the background. Returning
+  // lets VS Code finish activating the host before it registers new extensions.
+  void exercise();
 };
