@@ -38,7 +38,9 @@ def environment():
 def load_main(values):
     spec = importlib.util.spec_from_file_location("isolated_account_main", Path(__file__).with_name("main.py"))
     module = importlib.util.module_from_spec(spec)
-    with patch.dict(os.environ, values, clear=True):
+    # Windows TLS needs the system directory even in an isolated test environment.
+    platform_environment = {"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}
+    with patch.dict(os.environ, platform_environment | values, clear=True):
         spec.loader.exec_module(module)
     return module
 
