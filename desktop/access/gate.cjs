@@ -95,7 +95,7 @@ async function unlock() {
   function show() {
     if (screen && !screen.isDestroyed()) { screen.show(); return; }
     screen = new BrowserWindow({ title: 'EditorLM', width: 590, height: 310, show: false, autoHideMenuBar: true,
-      webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+      webPreferences: { partition: 'editorlm-account', preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     screen.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     screen.webContents.on('will-navigate', event => event.preventDefault());
     screen.webContents.once('did-finish-load', () => {
@@ -107,7 +107,10 @@ async function unlock() {
     });
     screen.on('closed', () => { screen = undefined; if (!admitted && !closing) app.quit(); });
     screen.show();
-    screen.loadFile(path.join(__dirname, 'account.html')).catch(() => app.quit());
+    screen.loadFile(path.join(__dirname, 'account.html')).catch(() => {
+      if (closing) return; // The underlying editors can still be saving.
+      if (!admitted) app.quit();
+    });
   }
   function conceal() {
     for (const win of BrowserWindow.getAllWindows()) {

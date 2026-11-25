@@ -1,5 +1,6 @@
 """Prepare an isolated internal native editor from a pinned VSCodium build."""
 import argparse
+import base64
 import hashlib
 import json
 import platform
@@ -61,7 +62,6 @@ def build(destination, archive, config, native_test=False):
                    sharedDataFolderName=".editorlm-desktop-shared", win32MutexName="editorlm-desktop", win32AppUserModelId="EditorLM.Desktop",
                    urlProtocol="editorlm", darwinBundleIdentifier="com.editorlm.desktop")
     product.pop("updateUrl", None)
-    write_json(product_file, product)
     package = app / "package.json"
     meta = json.loads(package.read_text(encoding="utf-8"))
     meta.update(name="editorlm-desktop", productName="EditorLM")
@@ -82,7 +82,13 @@ def build(destination, archive, config, native_test=False):
     source, matches = run_action.subn(lambda m: hook.replace("EDITORLM_NATIVE_IPC", m[1]) + m[0], source)
     if matches != 1:
         raise ValueError("Review native workbench saving before updating this build")
-    renderer.write_text(source, encoding="utf-8")
+    renderer.write_bytes(source.encode("utf-8"))
+    checksum_key = renderer.relative_to(app / "out").as_posix()
+    if checksum_key not in product["checksums"]:
+        raise ValueError("Review upstream renderer integrity metadata")
+    digest = hashlib.sha256(renderer.read_bytes()).digest()
+    product["checksums"][checksum_key] = base64.b64encode(digest).decode("ascii").rstrip("=")
+    write_json(product_file, product)
     access = app / "out/editorlm-access"
     shutil.copytree(HERE / "access", access)
     write_json(access / "deployment.json", cfg)
