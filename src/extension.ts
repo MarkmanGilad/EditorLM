@@ -826,6 +826,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }));
 
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE) {
+    context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopDiagnostics", () => desktopSession("diagnostics")));
     context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopUpdate", () => desktopSession("update")));
     await desktopSession("ready");
   }

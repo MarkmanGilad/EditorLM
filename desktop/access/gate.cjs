@@ -6,6 +6,7 @@ const path = require('node:path');
 const { leaseExpiry } = require('./lease.cjs');
 const config = require('./deployment.json');
 const updates = require('./updates.cjs');
+const diagnostics = require('./diagnostics.cjs');
 const { startBroker } = require('./session-broker.cjs');
 const callback = 'editorlm://account/sign-in';
 const callbackPattern = /^editorlm:\/\/account\/sign-in\?state=([a-f0-9]{64})&code=([A-Za-z0-9_-]{43})$/;
@@ -31,6 +32,19 @@ async function unlock() {
   const baseFile = path.join(__dirname, 'product-version.json');
   const base = fs.existsSync(baseFile) ? JSON.parse(fs.readFileSync(baseFile, 'utf8')).version : undefined;
   let componentState, proposing = false, workbenchReady = false;
+  const events = [];
+  function record(code) {
+    if (events.at(-1)?.code === code) return;
+    events.push({code, time: Math.floor(Date.now() / 1000)});
+    if (events.length > 12) events.shift();
+  }
+  record('startup');
+  const showDiagnostics = diagnostics.diagnosticAction({
+    dialog,
+    collectReport: () => diagnostics.collect({base, componentVersion:componentState?.version, appRoot:app.getAppPath(),
+      extensionsRoot:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), accessState:admitted && !closing ? 'open':'locked', events}),
+    send: report => post('/api/desktop/diagnostics', report)
+  });
   async function offerBase() {
     if (!workbenchReady || proposing || closing || !base) return;
     const release = session?.lease?.releases?.[platform];
@@ -55,7 +69,7 @@ async function unlock() {
         if (failure) throw Error('Unable to open installer');
         directory = undefined; // The running installer still owns its file.
       }
-    } catch { await dialog.showMessageBox({ type:'warning', message:'העדכון לא הושלם. אפשר לנסות שוב דרך העורך.' }); }
+    } catch { record('update_failed'); await dialog.showMessageBox({ type:'warning', message:'העדכון לא הושלם. אפשר לנסות שוב דרך העורך.' }); }
     finally { proposing=false; if (directory) await fs.promises.rm(directory,{recursive:true,force:true}); }
   }
   let message = 'כדי לפתוח את העורך יש להיכנס לחשבון EditorLM.';
@@ -129,11 +143,13 @@ async function unlock() {
       }
     } catch (err) {
       if ([401, 403].includes(err.status)) {
+        record(err.status === 401 ? 'sign_in_required' : 'subscription_required');
         if (session) delete session.lease;
         if (err.status === 401) session = undefined;
         persist();
         status(err.status === 403 ? 'אין מנוי פעיל. אפשר לחדש באתר החשבון ולבדוק שוב.' : 'יש להיכנס מחדש לחשבון.');
       } else {
+        record('account_unavailable');
         status('שירות החשבון אינו זמין כרגע. בדוק את החיבור ונסה שוב.');
       }
     }
@@ -165,7 +181,9 @@ async function unlock() {
         }
       }
       await startBroker(path.dirname(file), async action => {
-        if (action === '/ready') { if (componentState) await componentState.confirm(); workbenchReady=true; void offerBase(); return {ready:true}; }
+        if (action === '/diagnostics') { void showDiagnostics(); return {opened:true}; }
+        if (action === '/agent-failed') { record('agent_install_failed'); return {recorded:true}; }
+        if (action === '/ready') { record('workbench_ready'); if (componentState) await componentState.confirm(); workbenchReady=true; void offerBase(); return {ready:true}; }
         if (action === '/update') { void offerBase(); return {checked:true}; }
         if (closing) return undefined;
         if (action === '/sign-out') {
@@ -239,6 +257,7 @@ async function unlock() {
   powerMonitor.on('resume', () => { suspend(); run(check); });
   ipcMain.on('editorlm:account-action', (event, action) => {
     if (!screen || event.senderFrame !== screen.webContents.mainFrame) return;
+    if (action === 'diagnostics') void showDiagnostics();
     if (action === 'login') run(start);
     if (action === 'retry') run(check);
     if (action === 'account') run(() => shell.openExternal(config.origin + '/account'));

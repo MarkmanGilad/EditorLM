@@ -637,6 +637,10 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
     }
   });
   panel.webview.onDidReceiveMessage(async message => {
+    if (message?.action === "desktopDiagnostics" && process.env.EDITORLM_DESKTOP_SESSION_FILE) {
+      await vscode.commands.executeCommand("editorlm.desktopDiagnostics");
+      return;
+    }
     try {
       if (message.action === "saveDraft") {
         if (busy || confirmation || project && !cloudDocumentsRoot(process.platform, true, homedir())) return;

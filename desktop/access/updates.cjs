@@ -138,7 +138,7 @@ async function components({ base, userData, builtin, origin, access, envelope, k
     } catch { /* A failed update leaves the last confirmed release available. */ }
   }
   const selected = state.current && hex.test(state.current.hash) ? path.join(root, state.current.hash) : undefined;
-  return { folder: selected, needsBase, async confirm() {
+  return { folder: selected, version: state.current?.version, needsBase, async confirm() {
     if (selected && state.pending) await atomicJson(pointer, { ...state, pending: false });
   } };
 }

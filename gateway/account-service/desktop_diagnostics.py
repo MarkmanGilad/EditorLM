@@ -1,0 +1,98 @@
+"""Fixed-field intake for the desktop pilot's user-approved support reports."""
+import base64
+import json
+import os
+import re
+import secrets
+import tempfile
+from pathlib import Path
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from secret_records import record_id
+
+EVENTS = {"startup", "account_unavailable", "sign_in_required", "subscription_required",
+          "workbench_ready", "update_failed", "agent_install_failed"}
+VERSIONS = re.compile(r"[0-9]{1,8}(?:\.[0-9]{1,8}){1,3}")
+FIELDS = {"schema","time","platform","arch","osVersion","base","components","agents","tools","access","events"}
+HEADERS = {"Cache-Control":"no-store"}
+
+
+
+def valid_report(report):
+    def timestamp(value):
+        return type(value) is int and 0 <= value <= 4102444800
+
+    def version(value):
+        return isinstance(value, str) and (value == "unknown" or VERSIONS.fullmatch(value) is not None)
+
+    if not isinstance(report, dict) or set(report) != FIELDS:
+        return False
+    agents, tools, events = report["agents"], report["tools"], report["events"]
+    return (type(report["schema"]) is int and report["schema"] == 1 and timestamp(report["time"])
+            and (report["platform"], report["arch"]) in (("windows","x64"), ("macos","arm64"))
+            and all(version(report[k]) for k in ("osVersion","base","components"))
+            and report["access"] in ("locked","open")
+            and isinstance(agents, dict) and set(agents) == {"codex","claude"}
+            and all(v == "missing" or version(v) for v in agents.values())
+            and isinstance(tools, dict) and set(tools) == {"python","node","pandoc","office"}
+            and all(type(v) is bool for v in tools.values())
+            and isinstance(events, list) and len(events) <= 12
+            and all(isinstance(e, dict) and set(e) == {"code","time"} and isinstance(e["code"], str)
+                    and e["code"] in EVENTS and timestamp(e["time"]) for e in events))
+
+
+def store_report(directory, report):
+    # Link a complete file into its final name without replacing another report.
+    code = base64.b32encode(secrets.token_bytes(5)).decode("ascii")
+    number = "ELM-" + code[:4] + "-" + code[4:]
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as temp:
+        name = Path(temp.name)
+        try:
+            temp.write(json.dumps(report, separators=(",",":")).encode("ascii"))
+            temp.flush()
+            os.fsync(temp.fileno())
+        except BaseException:
+            name.unlink(missing_ok=True)
+            raise
+    try:
+        os.link(name, directory / (number + ".json"))
+    finally:
+        name.unlink(missing_ok=True)
+    return number
+
+
+def register_diagnostics(app, store, client_address):
+    @app.post("/api/desktop/diagnostics")
+    async def intake(request: Request):
+        def error(code, status):
+            return JSONResponse({"error":code},status,headers=HEADERS)
+        directory = os.environ.get("EDITORLM_DESKTOP_DIAGNOSTIC_DIRECTORY")
+        if not directory or not os.environ.get("EDITORLM_DESKTOP_PILOT_EMAILS"):
+            return error("desktop_unavailable",404)
+        if request.headers.get("content-type", "").split(";")[0] != "application/json":
+            return error("expected_json",415)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 3000:
+                return error("report_too_large",413)
+            raw.extend(chunk)
+        try:
+            report = json.loads(raw)
+        except (ValueError, UnicodeError, RecursionError):
+            return error("invalid_report",400)
+        if not valid_report(report):
+            return error("invalid_report",400)
+        address = client_address(request)
+        # Authentication problems can themselves be reported from the locked screen.
+        # Use the address only in a rate bucket; never add it to the support report.
+        with store.transaction() as tx:
+            if not tx.allow(record_id("desktop-diagnostics:"+address),5,900):
+                return error("rate_limited",429)
+            if not tx.allow(record_id("desktop-diagnostics-total"),120,3600):
+                return error("rate_limited",429)
+        try:
+            number = store_report(Path(directory), report)
+        except OSError:
+            return error("support_unavailable",503)
+        return JSONResponse({"supportNumber":number},201,headers=HEADERS)

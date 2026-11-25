@@ -1,3 +1,4 @@
+import { desktopSession } from "../gateway/desktopSession.js";
 import * as vscode from "vscode";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
@@ -72,6 +73,7 @@ export async function prepareDesktopAgents(): Promise<void> {
       try { await install(agent, platform); } catch { failed.push(agent); }
     }
     if (!failed.length) return;
+    await desktopSession("agent-failed").catch(() => undefined);
     const retry = "נסה שוב";
     const choice = await vscode.window.showWarningMessage("הכנת " + failed.map(agent => agent.name).join(", ") +
       " לא הושלמה. בדוק את החיבור לחנות ההרחבות. אפשר להמשיך עם סוכן שכבר מוכן.", retry);

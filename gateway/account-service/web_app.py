@@ -38,6 +38,7 @@ from website_signin import WebsiteSignIn
 from desktop_signin import DesktopSignIn
 from desktop_routes import register_desktop_routes
 from desktop_lease import register_desktop_lease
+from desktop_diagnostics import register_diagnostics
 from brand import logo
 from cloud_access import register_cloud_routes
 from transfer_routes import register_transfer_routes
@@ -351,6 +352,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
         register_website_routes(app, website, web_origin, page, trusted_proxies=trusted, client_ip_mode=client_ip_mode, desktop=desktop,
                                cloud_enabled=cloud_options is not None, cloud_configuration=cloud_options)
         register_desktop_lease(app, flow.provider, gateway)
+        register_diagnostics(app, flow.store, lambda request: source_address(request, trusted, mode=client_ip_mode))
         register_desktop_routes(app, desktop, web_origin, page,
                                 lambda request: source_address(request, trusted, mode=client_ip_mode))
 
