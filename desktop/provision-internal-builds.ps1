@@ -16,11 +16,17 @@ if ($current.id -ne $subscription) { throw 'Wrong subscription' }
 $storage = Azure @('storage','account','show','-g',$group,'-n',$account,'-o','json') | ConvertFrom-Json
 if ($storage.allowBlobPublicAccess -ne $false -or $storage.allowSharedKeyAccess -ne $false -or !$storage.enableHttpsTrafficOnly) { throw 'Storage privacy mismatch' }
 $identity = Azure @('identity','create','-g',$group,'-n',$identityName,'-l',$storage.primaryLocation,'-o','json') | ConvertFrom-Json
-$subject = "repo:${repository}:ref:refs/heads/codex/offline-desktop-plan"
+$repo = gh api "repos/$repository" | ConvertFrom-Json
+if ($repo.full_name -ne $repository -or !$repo.private -or !$repo.id -or !$repo.owner.id) { throw 'Cannot verify repository identity' }
+$branch = 'ref:refs/heads/codex/offline-desktop-plan'
+$oldSubject = "repo:${repository}:$branch"
+$subject = "repo:$($repo.owner.login)@$($repo.owner.id)/$($repo.name)@$($repo.id):$branch"
 $issuer = 'https://token.actions.githubusercontent.com'
 $federations = @(Azure @('identity','federated-credential','list','-g',$group,'--identity-name',$identityName,'-o','json') | ConvertFrom-Json | ForEach-Object {$_})
 if ($federations.Count -eq 0) {
     Azure @('identity','federated-credential','create','-g',$group,'--identity-name',$identityName,'-n','private-pilot-branch','--issuer',$issuer,'--subject',$subject,'--audiences','api://AzureADTokenExchange','-o','none')
+} elseif ($federations.Count -eq 1 -and $federations[0].subject -eq $oldSubject -and $federations[0].issuer -eq $issuer -and $federations[0].name -eq 'private-pilot-branch') {
+    Azure @('identity','federated-credential','update','-g',$group,'--identity-name',$identityName,'-n','private-pilot-branch','--issuer',$issuer,'--subject',$subject,'--audiences','api://AzureADTokenExchange','-o','none')
 } elseif ($federations.Count -ne 1 -or $federations[0].subject -ne $subject -or $federations[0].issuer -ne $issuer) { throw 'Unexpected identity federation' }
 $operator = Azure @('ad','signed-in-user','show','--query','id','-o','tsv')
 foreach ($container in @('desktop-build-inputs','desktop-internal-builds')) {

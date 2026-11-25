@@ -104,8 +104,11 @@ try {
   else execFileSync('rundll32.exe', ['url.dll,FileProtocolHandler', uri]);
   await wait(() => redeemed && requested, 'OS callback and initial entitlement check');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
+  await wait(() => evaluate(account, 'document.getElementById("message").textContent.includes("אין מנוי פעיל")'), 'denial displayed before renewal');
   allowed = true;
-  await evaluate(account, 'document.getElementById("retry").click()');
+  // The accepted retry destroys this renderer. Acknowledge dispatch before
+  // clicking, then observe the new workbench via its independent debugger page.
+  await evaluate(account, 'setTimeout(() => document.getElementById("retry").click(), 25); true');
   const work = await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'entitled editor after renewal');
   assert(work);
   console.log(JSON.stringify({ platform: process.platform, entitlement: 'denied then active', nativeCallback: true, workbench: true, browserVisited: returned }));
