@@ -9,6 +9,8 @@ ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0.26200
 DisableDirPage=yes
 DisableProgramGroupPage=yes
+DisableWelcomePage=yes
+DisableFinishedPage=yes
 OutputDir={#Output}
 OutputBaseFilename=EditorLM-Setup-{#Version}
 Compression=lzma2/fast
@@ -31,7 +33,7 @@ Root: HKCU; Subkey: "Software\Classes\editorlm\Application"; ValueType: string; 
 Root: HKCU; Subkey: "Software\Classes\editorlm\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#Version}\EditorLM.exe"" ""%1"""
 
 [Run]
-Filename: "{app}\{#Version}\EditorLM.exe"; Description: "Open EditorLM Desktop"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#Version}\EditorLM.exe"; Flags: nowait skipifsilent
 
 [Code]
 procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
