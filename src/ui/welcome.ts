@@ -1,3 +1,4 @@
+import { mountAgentInstallation, type AgentInstallation } from "./agentInstallation.js";
 import { randomBytes } from "node:crypto";
 import { editorGuideHtml, editorGuideStyles } from "./editorGuide.js";
 
@@ -6,6 +7,8 @@ import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFo
 import { missingAccountMessage } from "./signOut.js";
 
 export interface WelcomeState {
+  desktopInstallation?: AgentInstallation[];
+  desktopStage?: import("../integrations/desktopStartup.js").DesktopStartStage;
   workspaceOpen: boolean;
   savedSetup?: boolean;
   workspaceTrusted?: boolean;
@@ -103,18 +106,37 @@ export function getWelcomeHtml(state: WelcomeState): string {
     button.primary:hover { background: var(--vscode-button-hoverBackground); }
     button:disabled { cursor: default; opacity: .55; }
     ${signInFormStyles}
+    .install { margin: 0 0 28px; } .install h1 { margin-bottom: 12px; }
+    .install-row { display: grid; grid-template-columns: minmax(86px,1fr) auto; align-items: center; gap: 8px 16px; padding: 16px 0; border-bottom: 1px solid var(--vscode-widget-border,#555); }
+    .install-row strong::before { content: "○"; margin-inline-end: 9px; color: var(--vscode-descriptionForeground); }
+    .install-row[data-phase="ready"] strong::before { content: "✓"; color: var(--vscode-testing-iconPassed); }
+    .install-row span { color: var(--vscode-descriptionForeground); } .install-row[data-phase="ready"] span { color: var(--vscode-testing-iconPassed); }
+    .install-row[data-phase="failed"] span { color: var(--vscode-errorForeground); }
+    .install-row progress { grid-column: 1 / -1; width: 100%; height: 5px; accent-color: var(--vscode-progressBar-background); }
+    #install-retry { margin-top: 18px; } [hidden] { display: none !important; }
     ${editorGuideStyles}
   </style>
 </head>
 <body>
   <main>
-    <h1>${t("Welcome to EditorLM", "ברוכים הבאים ל־EditorLM")}</h1>
+    ${state.desktopInstallation ? `<section class="install" aria-labelledby="install-title">
+          <h1 id="install-title">${t("Installing your AI assistants", "מתקינים את סוכני ה־AI שלך")}</h1>
+          <p id="install-help" class="lead"></p>
+          ${state.desktopInstallation.map((agent,i) => `<div class="install-row" id="install-row-${i}">
+            <strong dir="ltr">${escapeHtml(agent.name)}</strong><span id="install-state-${i}" role="status"></span>
+            <progress id="install-progress-${i}" aria-label="${escapeHtml(agent.name)}" hidden></progress>
+          </div>`).join("")}
+          <button class="primary" data-command="manage-trust" id="install-trust" hidden>${t("Open Folder Trust", "אישור אמון בתיקייה")}</button>
+          <button class="primary" data-command="approve-desktop-starter" id="install-approve" hidden>${t("Approve and continue", "אישור והמשך")}</button>
+          <button class="primary" data-command="retry-desktop-agents" id="install-retry" hidden>${t("Retry installation", "ניסיון התקנה נוסף")}</button>
+        </section><section id="desktop-next" data-required="${!usageConsentAccepted || !accountReady}" hidden>${currentStep}</section>` : `<h1>${t("Welcome to EditorLM", "ברוכים הבאים ל־EditorLM")}</h1>
     <p class="lead">${t("Write with confidence, using your own documents.", "כתוב בביטחון, על בסיס המסמכים שלך.")}</p>
     ${currentStep}
-    ${!state.initialized ? editorGuideHtml(state.interfaceLocale, usageConsentAccepted && accountReady && !trustRequired) : ""}
+    ${!state.initialized ? editorGuideHtml(state.interfaceLocale, usageConsentAccepted && accountReady && !trustRequired) : ""}`}
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+    ${state.desktopInstallation ? `(${mountAgentInstallation.toString()})(${he}, ${JSON.stringify(state.desktopInstallation).replace(/</g, "\\u003c")}, ${JSON.stringify(state.desktopStage) ?? "undefined"}); vscode.postMessage({command:"desktop-installation-status"});` : ""}
     ${getSignInFormScript(state.interfaceLocale)}
     const localToolsConsent = document.getElementById('local-tools-consent');
     const tokenConsent = document.getElementById('editorlm-token-consent');

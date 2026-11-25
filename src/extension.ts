@@ -1,5 +1,6 @@
+import { DesktopStartup } from "./integrations/desktopStartup.js";
 import { desktopSession } from "./gateway/desktopSession.js";
-import { prepareDesktopAgents } from "./ui/desktopAgents.js";
+import { desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
 import { registerOfficeCommands } from "./ui/officeCommands.js";
 import { registerCloudIdleSession } from "./integrations/cloudIdleSession.js";
@@ -44,7 +45,7 @@ import { getInterfaceLocale, setInterfaceLocale, onInterfaceLocaleChanged, inter
 import { prepareSetupFolder, cloudDocumentsRoot, cloudProjectRoot, type SetupFolderChoice } from "./project/setupFolder.js";
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
 import { isReservedSourceMaterialPath, readProjectLayoutVersion } from "./core/projectLayout.js";
-import { acceptUsageConsent, editorLmApplicationDataRoot, hasUsageConsent } from "./core/usageConsent.js";
+import { acceptHostConsent, acceptUsageConsent, editorLmApplicationDataRoot, hasUsageConsent } from "./core/usageConsent.js";
 import { codexExtensionId, ensureCodexSidebar } from "./integrations/codexSidebar.js";
 import {
   readPendingInstallerActivationRequest,
@@ -119,7 +120,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   if (await registerCloudProjectManagement(context)) return;
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE) {
     void vscode.commands.executeCommand("setContext", "editorlm.desktopPilot", true);
-    void prepareDesktopAgents().catch(() => vscode.window.showWarningMessage("EditorLM could not prepare the agents. Reopen the editor to retry."));
+
   }
   registerAgentNavigation(context);
   void vscode.commands.executeCommand("setContext", "editorlm.accountActionsReady", true);
@@ -214,6 +215,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     editorlmVersion: context.extension.packageJSON.version, refreshProjects: () => void vscode.commands.executeCommand("editorlm.project.refresh"),
   });
   const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider), getInterfaceLocale, context, () => sourceFeedback.summary, () => transfers.pendingCount());
+  if (process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_OWNER) {
+    provider.desktopStartup = new DesktopStartup(context, accountService, process.env.EDITORLM_DESKTOP_OWNER,
+      async () => (await bridgePromise).registryPath, () => provider.refresh());
+    if (await provider.desktopStartup.selectFolder()) return;
+    context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      if (provider.desktopInstallation?.every(row => row.phase === "ready")) void provider.desktopStartup?.finish();
+    }));
+  }
   context.subscriptions.push(transfers.onDidChangePending(() => provider.refresh()));
   sourceFeedback.register();
   context.subscriptions.push(sourceFeedback);
@@ -791,11 +800,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     onError: error => void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())),
   });
   context.subscriptions.push(new vscode.Disposable(() => setupResume.dispose()));
+  if (process.env.EDITORLM_DESKTOP_SESSION_FILE) void provider.prepareAgents();
   const welcomeTimer = setTimeout(() => {
     void (async () => {
       // Installer Trust owns the foreground until native approval; startup setup must wait.
       await installerActivationPromise;
       const root = getWorkspaceRoot();
+      if (provider.desktopStartup && await provider.desktopStartup.ownsCurrent()) {
+        if (provider.desktopStartup.stage !== "ready") await openWelcome(accountService, provider);
+        return;
+      }
       returningCloudProject = Boolean(root && serviceDeployment().name === "credits-new-azure"
         && await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md")));
       if (returningCloudProject) {
@@ -1059,11 +1073,20 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
   panel.onDidDispose(() => {
     if (activeWelcomePanel === panel) activeWelcomePanel = undefined;
   });
-  await refreshWelcomePanel(accountService, provider);
-  if (activeWelcomePanel !== panel) return;
 
   panel.webview.onDidReceiveMessage(async (message: { command?: string; localToolsAccepted?: boolean; editorLmTokenCostsAccepted?: boolean }) => {
     if (activeWelcomePanel !== panel) return; // This tab may now belong to capability setup.
+    if (message.command === "desktop-installation-status" && provider.desktopInstallation) {
+      void panel.webview.postMessage({type: "agent-installation", rows: provider.desktopInstallation});
+      return;
+    }
+    if (message.command === "approve-desktop-starter" && provider.desktopStartup?.stage === "consent" && await provider.desktopStartup.ownsCurrent()) {
+      if (!await hasUsageConsent()) await acceptUsageConsent();
+      await acceptHostConsent(["codex", "claude-code"]);
+      await provider.desktopStartup.finish();
+      return;
+    }
+    if (message.command === "retry-desktop-agents" && provider.desktopInstallation) { void provider.prepareAgents(); return; }
     if (await handleEditorGuideCommand(message.command)) return;
     switch (message.command) {
       case "accept-usage-consent":
@@ -1097,6 +1120,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
         break;
     }
   });
+  await refreshWelcomePanel(accountService, provider);
 }
 
 async function handleEditorGuideCommand(command: unknown): Promise<boolean> {
@@ -1125,7 +1149,15 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
   const accountState = await accountService.state();
   const usageConsentAccepted = await hasUsageConsent();
   if (activeWelcomePanel !== panel || revision !== welcomeRenderRevision) return;
-  if (root && initialized && accountState === "active" && usageConsentAccepted) {
+  if (root && initialized && accountState === "active" && usageConsentAccepted && !provider.desktopInstallation?.some(row => row.phase !== "ready")) {
+    if (provider.desktopStartup) {
+      if (provider.desktopStartup.stage === "ready") {
+        activeWelcomePanel = undefined;
+        welcomeRenderRevision++;
+        panel.dispose();
+        return;
+      }
+    } else {
     // Signing in again does not make an existing project a new installation.
     // Detach before opening the guide so concurrent refreshes cannot reopen it.
     activeWelcomePanel = undefined;
@@ -1133,6 +1165,7 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
     panel.dispose();
     await vscode.commands.executeCommand("editorlm.gettingStarted");
     return;
+    }
   }
   if (!initialized && accountState === "active" && usageConsentAccepted && vscode.workspace.isTrusted
     && cloudDocumentsRoot(process.platform, true, homedir())) {
@@ -1141,6 +1174,8 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
     catch { activeWelcomePanel = panel; } // Preserve a usable error/retry surface.
   }
   const state: Parameters<typeof getWelcomeHtml>[0] = {
+    desktopInstallation: provider.desktopInstallation,
+    desktopStage: provider.desktopStartup && await provider.desktopStartup.ownsCurrent() ? provider.desktopStartup.stage : undefined,
     workspaceOpen: Boolean(root),
     savedSetup: await provider.hasSavedSetup(),
     workspaceTrusted: vscode.workspace.isTrusted,
@@ -1172,6 +1207,23 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private panelDocument = 0;
   private pendingPanelData: ReturnType<typeof getPanelData> | undefined;
   private accountPage: vscode.WebviewPanel | undefined;
+  desktopStartup?: DesktopStartup;
+  get desktopInstallation() {
+    return process.env.EDITORLM_DESKTOP_SESSION_FILE ? desktopAgentInstallation() : undefined;
+  }
+  async prepareAgents(): Promise<void> {
+    await prepareDesktopAgents(rows => {
+      void activeWelcomePanel?.webview.postMessage({type: "agent-installation", rows});
+    });
+    if (this.desktopInstallation?.every(row => row.phase === "ready")) await this.desktopStartup?.finish();
+    this.refresh();
+    if (this.desktopInstallation?.some(row => row.phase === "failed") && !activeWelcomePanel?.visible) {
+      const he = this.locale === "he";
+      const action = he ? "פתיחת מסך ההתקנה" : "View installation";
+      void vscode.window.showWarningMessage(he ? "התקנת הסוכנים לא הושלמה." : "Assistant installation did not finish.", action)
+        .then(choice => { if (choice === action) void vscode.commands.executeCommand("editorlm.openWelcome"); });
+    }
+  }
   constructor(
     private readonly accountService: EditorLmAccountService,
     private readonly onStateChanged: () => void = () => {},
@@ -1428,6 +1480,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     clearTimeout(this.panelLoadTimer);
     this.panelLoadTimer = undefined;
     const state: Parameters<typeof getEditorLmPanelHtml>[0] = {
+      desktopInstallation: this.desktopInstallation,
       initialized: snapshot.initialized,
       usageConsentAccepted,
       accountState,

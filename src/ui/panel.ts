@@ -1,3 +1,4 @@
+import type { AgentInstallation } from "./agentInstallation.js";
 import { snapshotUnits, formatSnapshotAmount } from "../gateway/accountSnapshot.js";
 import { randomBytes } from "node:crypto";
 
@@ -11,6 +12,7 @@ import { missingAccountMessage } from "./signOut.js";
 export type PanelAction = "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
 
 export interface EditorLmPanelState {
+  desktopInstallation?: AgentInstallation[];
   migration?: { state: string; reasons: string[]; running?: boolean; operationId?: string };
   initialized: boolean;
   usageConsentAccepted?: boolean;
@@ -143,8 +145,9 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     ${state.migration && (!usageConsentAccepted || ["signed-out", "unconfigured"].includes(accountState)) ? action : ""}
     ${state.initialized && usageConsentAccepted && !state.migration ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}</div>` : ""}
     ${state.pendingTransfers && !["signed-out", "unconfigured"].includes(accountState) ? `<div class="notice"><strong>${state.pendingTransfers === 1 ? t("A project transfer is waiting for you", "משלוח פרויקט ממתין לקבלה") : t(`${state.pendingTransfers} project transfers are waiting for you`, `${state.pendingTransfers} משלוחי פרויקט ממתינים לקבלה`)}</strong><button data-command="receive-transfers">${t("Receive project", "קבלת הפרויקט")}</button></div>` : ""}
-    <div class="agent-buttons"><button type="button" data-command="guide-codex" dir="ltr">Codex</button><button type="button" data-command="guide-claude" dir="ltr">Claude Code</button><button type="button" data-command="guide-copilot" dir="ltr">GitHub Copilot</button></div>
-    ${getAccountBalanceHtml(state.accountDisplay, he)}
+    ${state.desktopInstallation ? (state.initialized ? `<div class="agent-buttons">${state.desktopInstallation.filter(agent => agent.phase === "ready").map(agent => `<button type="button" data-command="guide-${agent.name === "Codex" ? "codex" : "claude"}" dir="ltr">${escapeHtml(agent.name)}</button>`).join("")}</div>` : "") : `<div class="agent-buttons"><button type="button" data-command="guide-codex" dir="ltr">Codex</button><button type="button" data-command="guide-claude" dir="ltr">Claude Code</button><button type="button" data-command="guide-copilot" dir="ltr">GitHub Copilot</button></div>`}
+    ${state.desktopInstallation?.some(agent => agent.phase !== "ready") ? `<button data-command="open-welcome">${t("Assistant installation", "התקנת הסוכנים")}</button>` : ""}
+    ${!state.desktopInstallation || state.initialized ? getAccountBalanceHtml(state.accountDisplay, he) : ""}
     ${state.sourceRegistrationUnavailable ? `<div class="warning" role="alert">${t("Source registration status could not be read. Ask the agent to check this project's registry; do not delete or reset it.", "לא ניתן לקרוא את מצב רישום המקורות. בקש מהסוכן לבדוק את מאגר הרישום של הפרויקט; אין למחוק או לאפס אותו.")}</div>` : ""}
     ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing, he) : ""}
     ${state.initialized && state.sourceFeedback ? getSourceFeedbackHtml(state, he) : ""}

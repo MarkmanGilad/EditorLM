@@ -193,6 +193,35 @@ export async function hasIncompleteCapabilitySetup(context: vscode.ExtensionCont
   }
 }
 
+/** The native account screen authorizes only the base tools and the two bundled agent registrations. */
+export async function installDesktopStarter(context: vscode.ExtensionContext, account: EditorLmAccountService,
+  project: string, registry: string, owner: string, stillOwned: () => Promise<boolean>): Promise<void> {
+  const hosts = [...cloudStarterHosts];
+  const ids = ["editorlm.core", ...hosts.map(host => agentHosts[host].providerId)];
+  const permitted = async () => vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length === 1
+    && vscode.workspace.workspaceFolders[0].uri.fsPath === project && await stillOwned()
+    && accessTokenSubject(await account.getActiveAccessToken()) === owner && await hasUsageConsent()
+    && (process.env.EDITORLM_DESKTOP_STARTER_OWNER === owner || !(await missingHostConsent(hosts)).length);
+  if (!await permitted()) throw Error("capability_consent_required");
+  const service = await capabilityService(context, account, project, registry);
+  const operation = await service.installSetup(ids,
+    {hosts, settings: {conversation: "English", artifact: "English", ocrLanguages: ["eng", "heb"]}}, "desktop-first-project-v1", false,
+    async plan => {
+      if (!await permitted() || plan.totalBytes !== 0 || plan.releases.length !== ids.length
+        || !ids.every(id => plan.releases.some(item => item.id === id && !item.assets.length))
+        || plan.releases.some(item => item.components.some(component => component.type === "provider"
+          ? !hosts.some(host => item.id === agentHosts[host].providerId && component.config?.host === host)
+          : !["managed-skills", "project-assets"].includes(component.type)))) return false;
+      await acceptHostConsent(hosts);
+      return true;
+    });
+  await context.workspaceState.update("editorlm.capabilityOperation", operation.operationId);
+  if (operation.state === "failed") {
+    const resumed = await service.dispatch({action: "resume", operation_id: operation.operationId}) as CapabilityOperation;
+    await service.verifySetupWhenSettled(resumed.operationId);
+  } else await service.verifySetupWhenSettled(operation.operationId);
+}
+
 /** Complete a website-approved setup only on the operator-created first folder. */
 export async function startApprovedCloudStarter(context: vscode.ExtensionContext, account: EditorLmAccountService,
   project: string, registry: string): Promise<boolean> {

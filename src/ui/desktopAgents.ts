@@ -1,3 +1,4 @@
+import type { AgentInstallation } from "./agentInstallation.js";
 import { desktopSession } from "../gateway/desktopSession.js";
 import * as vscode from "vscode";
 import { createHash } from "node:crypto";
@@ -14,6 +15,15 @@ const agents = [
   { name: "Claude Code", id: "anthropic.claude-code", version: "2.1.332",
     windows: "9be0f41520019070abce65dec956716b4ed8e6b2f86cfc07b60734a48c45a2a3", macos: "645e165b192893f507215cb9a5bfbd628162f28bbdfcc94e483f2a0c5535e9a5" }
 ];
+
+let current = agents.map(({name}): AgentInstallation => ({name, phase: "queued"}));
+export const desktopAgentInstallation = (): AgentInstallation[] => current;
+let running: Promise<void> | undefined;
+type Report = (rows: AgentInstallation[]) => void;
+function update(name: string, state: Omit<AgentInstallation, "name">, report: Report): void {
+  current = current.map(row => row.name === name ? {name, ...state} : row);
+  report(current);
+}
 
 const installed = (agent: typeof agents[number]) => vscode.extensions.getExtension(agent.id)?.packageJSON.version === agent.version;
 
@@ -36,12 +46,13 @@ async function waitForRegistration(agent: typeof agents[number]): Promise<void> 
   });
 }
 
-async function install(agent: typeof agents[number], platform: "windows" | "macos") {
+async function install(agent: typeof agents[number], platform: "windows" | "macos", report: Report) {
   if (installed(agent)) return;
+  update(agent.name, {phase: "connecting"}, report);
   const target = platform === "windows" ? "win32-x64" : "darwin-arm64";
   const [namespace, name] = agent.id.split(".");
   const url = `https://open-vsx.org/api/${namespace}/${name}/${target}/${agent.version}/file/${agent.id}-${agent.version}@${target}.vsix`;
-  await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "EditorLM · " + agent.name }, async progress => {
+  await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "EditorLM · " + agent.name }, async progress => {
     const temp = await mkdtemp(join(tmpdir(), "editorlm-extension-"));
     const file = join(temp, agent.id + ".vsix");
     try {
@@ -54,7 +65,8 @@ async function install(agent: typeof agents[number], platform: "windows" | "maco
         received += chunk.length;
         if (received > 1024 ** 3) return callback(Error("Invalid extension size"));
         hash.update(chunk);
-        if (received - last >= 1024 ** 2) {
+        if (received - last >= 4 * 1024 ** 2) {
+          update(agent.name, {phase: "downloading", received, total}, report);
           progress.report({ message: total ? `${Math.floor(received / 1048576)} / ${Math.ceil(total / 1048576)} MB` : `${Math.floor(received / 1048576)} MB`,
             increment: total ? (received - last) / total * 100 : undefined });
           last = received;
@@ -63,6 +75,7 @@ async function install(agent: typeof agents[number], platform: "windows" | "maco
       } });
       await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), counter, createWriteStream(file, { flags: "wx" }));
       if (hash.digest("hex") !== agent[platform]) throw Error("agent_checksum");
+      update(agent.name, {phase: "installing"}, report);
       progress.report({ message: "מתקין ובודק את ההרחבה…" });
       await vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(file));
       await waitForRegistration(agent);
@@ -73,11 +86,21 @@ async function install(agent: typeof agents[number], platform: "windows" | "maco
   });
 }
 
-export async function prepareDesktopAgents(): Promise<void> {
+export function prepareDesktopAgents(report: Report = () => {}): Promise<void> {
+  if (running) return running;
+  running = prepare(report).catch(() => {
+    for (const row of current) {
+      if (row.phase !== "ready") update(row.name, {phase: "failed", reason: "setup"}, report);
+    }
+  }).finally(() => { running = undefined; });
+  return running;
+}
+
+async function prepare(report: Report): Promise<void> {
   if (!process.env.EDITORLM_DESKTOP_SESSION_FILE) return;
   const platform = process.platform === "win32" && process.arch === "x64" ? "windows"
     : process.platform === "darwin" && process.arch === "arm64" ? "macos" : undefined;
-  if (!platform) return;
+  if (!platform) throw Error("Unsupported desktop platform");
   const settings = vscode.workspace.getConfiguration("extensions");
   if (settings.get("autoUpdate") !== false) await settings.update("autoUpdate", false, vscode.ConfigurationTarget.Global);
   let pending = [...agents];
@@ -91,26 +114,21 @@ export async function prepareDesktopAgents(): Promise<void> {
       return { ...row, name: agent.name };
     });
   }
-  while (pending.length) {
-    const failed: typeof agents = [];
-    const reasons: string[] = [];
-    for (const agent of pending) {
-      try { await install(agent, platform); } catch (error) {
-        if (installed(agent)) continue;
-        failed.push(agent);
-        const message = error instanceof Error ? error.message : "";
-        const reason = message === "agent_registration" ? "ההרחבה טרם נטענה בעורך"
-          : message === "agent_checksum" ? "הקובץ שהתקבל שונה מהגרסה שנבדקה"
-          : message === "agent_store" || error instanceof TypeError ? "חנות ההרחבות אינה זמינה"
-          : "העורך לא השלים את התקנת ההרחבה";
-        reasons.push(agent.name + " – " + reason);
-      }
+  for (const agent of pending) update(agent.name, {phase: "queued"}, report);
+  for (const agent of pending) {
+    try {
+      await install(agent, platform, report);
+      const extension = vscode.extensions.getExtension(agent.id);
+      if (!extension || !installed(agent)) throw Error("agent_registration");
+      await extension.activate();
+      if (!extension.isActive) throw Error("agent_activation");
+      update(agent.name, {phase: "ready"}, report);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      const reason = message === "agent_registration" ? "registration" : message === "agent_checksum" ? "checksum"
+        : message === "agent_store" || error instanceof TypeError ? "store" : "setup";
+      update(agent.name, {phase: "failed", reason}, report);
     }
-    if (!failed.length) return;
-    await desktopSession("agent-failed").catch(() => undefined);
-    const retry = "נסה שוב";
-    const choice = await vscode.window.showWarningMessage(reasons.join(". ") + ". אפשר להמשיך עם סוכן שכבר מוכן.", retry);
-    if (choice !== retry) return;
-    pending = failed;
   }
+  if (current.some(row => row.phase === "failed")) await desktopSession("agent-failed").catch(() => undefined);
 }

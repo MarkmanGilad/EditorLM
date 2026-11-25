@@ -27,7 +27,21 @@ async function exercise() {
   observe();
   const change = vscode.extensions.onDidChange(observe);
   try {
-    await prepareDesktopAgents();
+    for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR']) {
+      if (!fs.statSync(process.env[key]).isDirectory()) throw Error('Missing private provider directory: ' + key);
+    }
+    const stages = new Map();
+    await prepareDesktopAgents(rows => {
+      for (const {name, phase} of rows) {
+        if (!stages.has(name)) stages.set(name, new Set());
+        stages.get(name).add(phase);
+      }
+    });
+    for (const name of ['Codex', 'Claude Code']) {
+      for (const phase of ['downloading', 'installing', 'ready']) {
+        if (!stages.get(name)?.has(phase)) throw Error(name + ' missing installation phase: ' + phase);
+      }
+    }
     for (const id of ['openai.chatgpt', 'anthropic.claude-code']) {
       const extension = vscode.extensions.getExtension(id);
       if (!extension) throw Error('Required provider missing: ' + id);
@@ -38,6 +52,7 @@ async function exercise() {
       if (!extension.isActive || !registered) throw Error('Provider did not activate its commands: ' + id);
       report[id] = extension.packageJSON.version;
     }
+    await vscode.commands.executeCommand('chatgpt.openSidebar');
   } catch (error) {
     trace('Preparation error ' + error.name + ': ' + error.message);
   } finally {

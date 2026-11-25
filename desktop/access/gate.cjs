@@ -95,7 +95,7 @@ async function unlock() {
   }
   function show() {
     if (screen && !screen.isDestroyed()) { screen.show(); return; }
-    screen = new BrowserWindow({ title: 'EditorLM', width: 626, height: 375, useContentSize: true, minWidth: 440, minHeight: 365, show: false, autoHideMenuBar: true,
+    screen = new BrowserWindow({ title: 'EditorLM', width: 626, height: 440, useContentSize: true, minWidth: 440, minHeight: 365, show: false, autoHideMenuBar: true,
       webPreferences: { partition: 'editorlm-account', preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     screen.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     screen.webContents.on('will-navigate', event => event.preventDefault());
@@ -207,6 +207,10 @@ async function unlock() {
       closing = false;
     }
     if (!admitted) {
+      const privateRoot = app.getPath('userData');
+      const codexHome = path.join(privateRoot, 'agents', 'codex');
+      const claudeHome = path.join(privateRoot, 'agents', 'claude');
+      for (const folder of [codexHome, claudeHome]) fs.mkdirSync(folder, {recursive:true, mode:0o700});
       admittedUser = session.userId;
       if (base) {
         const root = app.getPath('userData'), ownerFile = path.join(root, 'components-owner.json');
@@ -246,15 +250,18 @@ async function unlock() {
         return { accessToken: session.accessToken, userId: session.userId, expiresAt: session.tokenEnd };
       });
       admitted = true;
-      const privateRoot = app.getPath('userData');
+      process.env.EDITORLM_DESKTOP_DOCUMENTS = app.getPath('documents');
+      process.env.EDITORLM_DESKTOP_OWNER = session.userId;
+      if (session.starterConsentVersion === 1) process.env.EDITORLM_DESKTOP_STARTER_OWNER = session.userId;
+      else delete process.env.EDITORLM_DESKTOP_STARTER_OWNER;
       const runtime = path.join(app.getAppPath(), 'editorlm-runtime');
       process.env.EDITORLM_DESKTOP_RUNTIME = runtime;
       const bin = process.platform === 'win32' ? 'python' : 'python/bin';
       process.env.EDITORLM_DESKTOP_PYTHON = path.join(runtime, bin, process.platform === 'win32' ? 'python.exe' : 'python3');
       const officeBin = process.platform === 'win32' ? 'office/program' : 'office/LibreOffice.app/Contents/MacOS';
       process.env.PATH = [bin, 'node', 'pandoc', officeBin].map(part => path.join(runtime, part)).concat(process.env.PATH || '').join(path.delimiter);
-      process.env.CODEX_HOME = path.join(privateRoot, 'agents', 'codex');
-      process.env.CLAUDE_CONFIG_DIR = path.join(privateRoot, 'agents', 'claude');
+      process.env.CODEX_HOME = codexHome;
+      process.env.CLAUDE_CONFIG_DIR = claudeHome;
       if (screen) app.once('window-all-closed', () => {});
       app.removeListener('open-url', onUrl);
       app.removeListener('second-instance', onInstance);
@@ -296,7 +303,7 @@ async function unlock() {
       status('לאחר האימות, סביבת העבודה תיפתח במחשב הזה.', 'checking');
       const user = await post('/api/desktop/redeem', { state, verifier, code: proof[2] });
       if (!user.userId || !user.accessToken || !user.refreshToken || !(user.expiresIn > 0)) throw Error('Invalid session');
-      session = { userId: user.userId, accessToken: user.accessToken, refreshToken: user.refreshToken, tokenEnd: Date.now() + user.expiresIn * 1000 };
+      session = { starterConsentVersion: 1, userId: user.userId, accessToken: user.accessToken, refreshToken: user.refreshToken, tokenEnd: Date.now() + user.expiresIn * 1000 };
       persist(); await check();
     };
     Promise.resolve(pending).then(() => run(finish));

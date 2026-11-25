@@ -1,0 +1,73 @@
+import * as vscode from "vscode";
+import { chooseDesktopFolder, ownsDesktopStarter, type DesktopFolders } from "../project/desktopFolders.js";
+import { join } from "node:path";
+import { stat } from "node:fs/promises";
+import { acceptUsageConsent, hasUsageConsent, missingHostConsent } from "../core/usageConsent.js";
+import { agentHosts, cloudStarterHosts, defaultAgentHost } from "../core/agentHosts.js";
+import type { EditorLmAccountService } from "../gateway/accountService.js";
+import { installDesktopStarter } from "./capabilityIntegration.js";
+import { selectedProjectAgents, focusSelectedAgent } from "./agentNavigation.js";
+
+export type DesktopStartStage = "preparing" | "trust" | "consent" | "failed" | "ready";
+const exists = (file: string) => stat(file).then(s => s.isFile(), () => false);
+
+export class DesktopStartup {
+  stage: DesktopStartStage = "preparing";
+  private active?: Promise<void>;
+  constructor(private context: vscode.ExtensionContext, private account: EditorLmAccountService,
+    private owner: string, private registry: () => Promise<string>, private update: () => void) {}
+  private get key() { return "editorlm.desktop.folders." + this.owner; }
+  private saved() { return this.context.globalState.get<DesktopFolders>(this.key) ?? {}; }
+  private setStage(stage: DesktopStartStage) { this.stage = stage; this.update(); }
+
+  async selectFolder(): Promise<boolean> {
+    if (vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile || vscode.window.activeTextEditor) return false;
+    const selection = await chooseDesktopFolder(process.env.EDITORLM_DESKTOP_DOCUMENTS!, this.saved());
+    const {open, ...saved} = selection;
+    await this.context.globalState.update(this.key, saved);
+    await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(open), false);
+    return true;
+  }
+
+  async ownsCurrent(): Promise<boolean> {
+    const folders = vscode.workspace.workspaceFolders;
+    const folder = folders?.length === 1 ? folders[0].uri : undefined;
+    return folder?.scheme === "file" && await ownsDesktopStarter(folder.fsPath, this.saved());
+  }
+
+  finish(): Promise<void> {
+    if (this.stage === "ready") return Promise.resolve();
+    this.active ??= this.prepare().catch(() => this.setStage("failed")).finally(() => { this.active = undefined; });
+    return this.active;
+  }
+
+  private async prepare(): Promise<void> {
+    const folders = vscode.workspace.workspaceFolders;
+    const uri = folders?.length === 1 ? folders[0].uri : undefined;
+    if (uri?.scheme !== "file") return;
+    if (!vscode.workspace.isTrusted) { this.setStage("trust"); return; }
+    const saved = this.saved();
+    const own = await this.ownsCurrent();
+    if (own && !saved.starterComplete) {
+      const approved = process.env.EDITORLM_DESKTOP_STARTER_OWNER === this.owner;
+      if (approved && !await hasUsageConsent()) await acceptUsageConsent();
+      if (!await hasUsageConsent() || (!approved && (await missingHostConsent([...cloudStarterHosts])).length)) {
+        this.setStage("consent"); return;
+      }
+      this.setStage("preparing");
+      await installDesktopStarter(this.context, this.account, uri.fsPath, await this.registry(), this.owner, () => this.ownsCurrent());
+      await this.context.globalState.update(this.key, {...this.saved(), starterComplete: true, last: uri.fsPath});
+    }
+    if (await exists(join(uri.fsPath, ".editorlm", "PROJECT_MAP.md"))) {
+      await this.context.globalState.update(this.key, {...this.saved(), last: uri.fsPath});
+    }
+    const hosts = await selectedProjectAgents();
+    const preferred = hosts.includes(defaultAgentHost) ? defaultAgentHost : hosts[0];
+    if (preferred) {
+      if (!await focusSelectedAgent(preferred)) throw Error("desktop_agent_panel_unavailable");
+    } else {
+      await vscode.commands.executeCommand(agentHosts[defaultAgentHost].panelCommand);
+    }
+    this.setStage("ready");
+  }
+}

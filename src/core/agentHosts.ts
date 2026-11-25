@@ -93,7 +93,7 @@ export function distinctAssetHosts(hosts: readonly AgentHost[], field: "skillsDi
 
 export const copilotAgentHost = "github-copilot" as const satisfies AgentHost;
 export function hostAvailableOnPlatform(host: AgentHost, platform: string = process.platform): boolean {
-  return host !== copilotAgentHost || platform === "win32" || platform === "darwin" || platform === "linux";
+  return host !== copilotAgentHost || (!process.env.EDITORLM_DESKTOP_SESSION_FILE && ["win32", "darwin", "linux"].includes(platform));
 }
 export function initialProviderIds(_platform: string = process.platform): string[] {
   return [];

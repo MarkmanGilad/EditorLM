@@ -73,6 +73,7 @@ async function debuggerCommand(page, method, params = {}) {
       socket.onclose = () => reject(Error('Debugger closed during evaluation'));
       socket.onmessage = ({ data }) => { const msg = JSON.parse(data); if (msg.id === 1) {
         if (msg.error || msg.result?.exceptionDetails) reject(Error('Renderer evaluation failed'));
+        else if (method === 'Accessibility.getFullAXTree') resolve(msg.result.nodes);
         else resolve(msg.result?.result?.value ?? true);
       } };
       socket.send(JSON.stringify({ id: 1, method, params }));
@@ -151,7 +152,16 @@ try {
       return JSON.parse(readFileSync(path.join(probe, 'result.json'), 'utf8'));
     }, 'automatic store installation of both providers', 1200);
     assert.deepEqual(result, {'openai.chatgpt':'26.51120.50957', 'anthropic.claude-code':'2.1.332'});
-    console.log(JSON.stringify({platform:process.platform, installedAndActivated:result}));
+    await wait(async () => {
+      const targets = await (await fetch('http://127.0.0.1:19243/json/list')).json();
+      const frames = targets.filter(target => target.type === 'iframe' && target.url.includes('extensionId=openai.chatgpt'));
+      for (const frame of [...frames, work]) {
+        const nodes = await debuggerCommand(frame, 'Accessibility.getFullAXTree');
+        if (nodes.some(node => node.role?.value === 'button' && node.name?.value === 'Sign in with ChatGPT')) return true;
+      }
+      return false;
+    }, 'usable Codex sign-in button on the fresh installation');
+    console.log(JSON.stringify({platform:process.platform, installedAndActivated:result, codexSignInRendered:true}));
   } else {
     const file = path.join(project, 'notes.txt');
     await wait(() => evaluate(work, '!!document.querySelector(".monaco-editor .view-lines") && document.body.innerText.includes("notes.txt")'), 'named test document opened');

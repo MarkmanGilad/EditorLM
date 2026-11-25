@@ -40,3 +40,6 @@ body[data-phase="browser"] h1::before, body[data-phase="checking"] h1::before {
   :root { --surface: #162239; --ink: #f0f4ff; --muted: #c0cce0; --accent: #adc9ff; --button: #315fc1; --button-hover: #416fcf; --line: #394861; --footer: #101c30; }
 }
 @media (max-height: 350px) { .brand { min-height: 65px; padding-block: 9px; } main { padding-block: 15px; } .actions { margin-top: 12px; } }
+
+.setup-consent { font-size: 13px; line-height: 1.45; color: var(--muted); }
+body[data-phase="browser"] .setup-consent, body[data-phase="subscription"] .setup-consent { display: none; }

@@ -127,6 +127,11 @@ def add_extensions(app, assets, config):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(z.read(member))
 
+            if manifest["name"] == "office-open-xml-viewer":
+                # Desktop uses the viewer for documents. Its optional Copilot server is not part of this edition.
+                manifest["contributes"]["configuration"]["properties"]["ooxmlViewer.mcpServer.enabled"]["default"] = "never"
+                write_json(folder / "package.json", manifest)
+
 
 def package(args):
     root = args.stage.resolve()
