@@ -76,7 +76,7 @@ export class CapabilityManager {
   }) {}
 
   async install(requested: { id: string; version?: string }[], idempotencyKey: string, setup?: CapabilitySetupSelection, mode?: "repair" | "disable", retryOf?: string,
-    confirmSetup?: (plan: ResolvedCapabilities) => Promise<boolean>): Promise<CapabilityOperation> {
+    confirmSetup?: (plan: ResolvedCapabilities) => Promise<boolean>, recoverInterrupted = false): Promise<CapabilityOperation> {
     requireContract(/^[a-zA-Z0-9_-]{8,128}$/.test(idempotencyKey), "capability_request_invalid");
     requireContract(requested.length > 0 && requested.length <= 100 && requested.every(item => isCapabilityId(item.id)), "capability_request_invalid");
     const safe = requested.map(({ id, version }) => ({ id, ...(version ? { version } : {}) }));
@@ -91,7 +91,7 @@ export class CapabilityManager {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       const existing = await this.status(operationId);
       requireContract(existing.requestDigest === requestDigest, "capability_idempotency_conflict");
-      return existing;
+      return recoverInterrupted ? this.resume(operationId, confirmSetup) : existing;
     }
     const running = this.execute(operation, undefined, confirmSetup).finally(() => this.running.delete(operationId));
     this.running.set(operationId, running);
@@ -157,15 +157,15 @@ export class CapabilityManager {
     } finally { await rm(lock, { recursive: true, force: true }); }
   }
 
-  async resume(operationId: string): Promise<CapabilityOperation> {
+  async resume(operationId: string, confirmSetup?: (plan: ResolvedCapabilities) => Promise<boolean>): Promise<CapabilityOperation> {
     const operation = await this.status(operationId);
-    if (operation.replacementOperationId) return this.resume(operation.replacementOperationId);
+    if (operation.replacementOperationId) return this.resume(operation.replacementOperationId, confirmSetup);
     const active = this.running.get(operationId);
     if (active && operation.state === "failed") {
       // The failed journal can be visible while execute is still releasing its lock.
       // Preserve the requested retry, then re-read state after cleanup completes.
       await active;
-      return this.resume(operationId);
+      return this.resume(operationId, confirmSetup);
     }
     if (active || ["completed", "cancelled", "awaiting_host_reload"].includes(operation.state)) return operation;
     // A partial commit is durable. Retry in a NEW transaction so rollback can
@@ -208,7 +208,7 @@ export class CapabilityManager {
     } finally { await recovery.release(); }
     if (pending?.length) {
       const retryKey = digest({ operationId, pending: [...pending].sort() });
-      const retry = await this.install(pending.map(host => ({ id: agentHosts[host].providerId })), retryKey, undefined, undefined, operationId);
+      const retry = await this.install(pending.map(host => ({ id: agentHosts[host].providerId })), retryKey, undefined, undefined, operationId, confirmSetup);
       operation.replacementOperationId = retry.operationId;
       await this.save(operation);
       return retry;
@@ -217,7 +217,7 @@ export class CapabilityManager {
     // polling clients would interpret it as a new terminal failure and stop.
     let markStarted!: () => void;
     const started = new Promise<void>(resolve => { markStarted = resolve; });
-    const running = this.execute(operation, markStarted).finally(() => {
+    const running = this.execute(operation, markStarted, confirmSetup).finally(() => {
       this.running.delete(operationId);
       markStarted(); // Includes lock/recovery failures before active publication.
     });

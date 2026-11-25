@@ -149,7 +149,7 @@ export class CapabilityService {
 
   /** Trusted onboarding entry point. Agent requests cannot supply setup or consent. */
   async installSetup(ids: string[], selection: CapabilitySetupSelection, key: string, replace = false,
-    confirmSetup?: (plan: ResolvedCapabilities) => Promise<boolean>): Promise<CapabilityOperation> {
+    confirmSetup?: (plan: ResolvedCapabilities) => Promise<boolean>, recoverInterrupted = false): Promise<CapabilityOperation> {
     requireContract(isAgentHostList(selection.hosts, { allowEmpty: true, duplicates: "allow", maxLength: agentHostIds.length }), "capability_provider_required");
     requireContract(selection.hosts.every(host => ids.includes(agentHosts[host].providerId)), "capability_provider_required");
     const setup: CapabilitySetupSelection = { hosts: [...new Set(selection.hosts)], settings: {
@@ -166,7 +166,7 @@ export class CapabilityService {
       const settings = await fs.readFile(join(this.options.project, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
       setup.replace = { project: await readProjectCapabilities(this.options.project), settingsSha256: createHash("sha256").update(settings).digest("hex") };
     }
-    return this.manager.install(ids.map(id => ({ id })), key, setup, undefined, undefined, confirmSetup);
+    return this.manager.install(ids.map(id => ({ id })), key, setup, undefined, undefined, confirmSetup, recoverInterrupted);
   }
 
   private async validateSettingsSnapshot(setup: CapabilitySetupSelection): Promise<void> {

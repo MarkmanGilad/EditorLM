@@ -207,19 +207,17 @@ export async function installDesktopStarter(context: vscode.ExtensionContext, ac
   const operation = await service.installSetup(ids,
     {hosts, settings: {conversation: "English", artifact: "English", ocrLanguages: ["eng", "heb"]}}, "desktop-first-project-v1", false,
     async plan => {
-      if (!await permitted() || plan.totalBytes !== 0 || plan.releases.length !== ids.length
-        || !ids.every(id => plan.releases.some(item => item.id === id && !item.assets.length))
+      if (!await permitted() || plan.totalBytes !== 0 || !plan.releases.some(item => item.id === "editorlm.core")
+        || !plan.releases.some(item => hosts.some(host => item.id === agentHosts[host].providerId))
+        || !plan.releases.every(item => ids.includes(item.id) && !item.assets.length)
         || plan.releases.some(item => item.components.some(component => component.type === "provider"
           ? !hosts.some(host => item.id === agentHosts[host].providerId && component.config?.host === host)
           : !["managed-skills", "project-assets"].includes(component.type)))) return false;
       await acceptHostConsent(hosts);
       return true;
-    });
+    }, true);
   await context.workspaceState.update("editorlm.capabilityOperation", operation.operationId);
-  if (operation.state === "failed") {
-    const resumed = await service.dispatch({action: "resume", operation_id: operation.operationId}) as CapabilityOperation;
-    await service.verifySetupWhenSettled(resumed.operationId);
-  } else await service.verifySetupWhenSettled(operation.operationId);
+  await service.verifySetupWhenSettled(operation.operationId);
 }
 
 /** Complete a website-approved setup only on the operator-created first folder. */

@@ -13,6 +13,28 @@ const release: CapabilityRelease = { schemaVersion: 1, keyId: "test", id: "packa
   minimumClientVersion: "1.4.0", defaultLocale: "en", locales: { en: { title: "Test", description: "Test" } },
   targets: [{ os: "win32", arch: "x64" }], dependencies: [], components: [{ type: "managed-data", handlerVersion: 1 }], assets: [] };
 
+test("reopening an interrupted desktop setup rechecks its scoped consent without opening the general confirmation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-starter-retry-"));
+  let ready = false, confirmations = 0;
+  const options = { root, scope: "starter-owner-project", confirm: async () => { throw Error("unexpected_general_confirmation"); },
+    gateway: { resolve: async () => ({ releases: [release], totalBytes: 0 }), authorize: async () => {}, asset: async () => new Response() },
+    handlers: new Map([["managed-data@1", { validate: async () => { if (!ready) throw Error("catalog_unavailable"); }, apply: async () => ({}) }]]) };
+  const confirm = async () => { confirmations++; return true; };
+  const start = (manager: CapabilityManager) => manager.install([{ id: release.id }], "starter-retry", undefined, undefined, undefined, confirm, true);
+  try {
+    const first = new CapabilityManager(options);
+    const operation = await start(first);
+    assert.equal((await first.settled(operation.operationId)).state, "failed");
+    assert.equal(confirmations, 0);
+    ready = true;
+    const reopened = new CapabilityManager(options);
+    const retried = await start(reopened);
+    assert.equal(retried.operationId, operation.operationId);
+    assert.equal((await reopened.settled(retried.operationId)).state, "completed");
+    assert.equal(confirmations, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("retry requests fresh confirmation for missing acknowledgements despite an unchanged plan", async () => {
   for (const accept of [true, false]) {
     const root = await mkdtemp(join(tmpdir(), "editorlm-renew-consent-"));
