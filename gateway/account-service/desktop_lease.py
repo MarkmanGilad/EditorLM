@@ -21,7 +21,12 @@ def instant(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def issue_desktop_lease(billing, user, signer, now):
+def pilot_user(identity):
+    allowed = {email.strip().casefold() for email in os.environ.get("EDITORLM_DESKTOP_PILOT_EMAILS", "").split(",") if email.strip()}
+    return identity["email"].casefold() in allowed
+
+
+def desktop_access_until(billing, now):
     plan = billing["plan"]
     if billing.get("balance_unit") != "microcredits" or billing["overview"]["status"] != "active" or not billing["plan_active"]:
         return None
@@ -38,6 +43,14 @@ def issue_desktop_lease(billing, user, signer, now):
         expiry = min(expiry, instant(billing["next_change_at"]))
     if observed > now + timedelta(seconds=30) or expiry <= now:
         return None
+    return observed, expiry
+
+
+def issue_desktop_lease(billing, user, signer, now):
+    bounds = desktop_access_until(billing, now)
+    if not bounds:
+        return None
+    observed, expiry = bounds
     payload = encode(json.dumps({"aud": "editorlm-desktop", "sub": user, "iat": int(observed.timestamp()),
                                  "exp": int(expiry.timestamp())}, separators=(",", ":")).encode("utf-8"))
     return {"payload": payload, "signature": encode(signer.sign(payload.encode("ascii")))}
@@ -53,8 +66,10 @@ def register_desktop_lease(app, provider, gateway):
             signer = Ed25519PrivateKey.from_private_bytes(key)
             if gateway is None:
                 raise ValueError()
-            user = provider.verified_user(token)["id"]
-            lease = issue_desktop_lease(gateway.billing(token), user, signer, datetime.now(timezone.utc))
+            identity = provider.verified_user(token)
+            if not pilot_user(identity):
+                return JSONResponse({"error": "pilot_access_required"}, 403, headers=headers)
+            lease = issue_desktop_lease(gateway.billing(token), identity["id"], signer, datetime.now(timezone.utc))
         except (AccountFault, AuthFault) as exc:
             status = 401 if exc.code in {"authentication_rejected", "authentication_session_rejected", "browser_sign_in_required"} else 503
             return JSONResponse({"error": "sign_in_required" if status == 401 else "account_unavailable"}, status, headers=headers)
@@ -62,4 +77,9 @@ def register_desktop_lease(app, provider, gateway):
             return JSONResponse({"error": "account_unavailable"}, 503, headers=headers)
         if lease is None:
             return JSONResponse({"error": "entitlement_required"}, 403, headers=headers)
+        from desktop_downloads import released_catalog
+        try:
+            lease["releases"] = released_catalog()
+        except (KeyError, ValueError, OSError):
+            lease["releases"] = {}
         return JSONResponse(lease, headers=headers)

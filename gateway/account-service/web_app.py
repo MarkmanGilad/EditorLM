@@ -255,10 +255,14 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     from machine_provisioning import register_machine_provisioning
     register_machine_provisioning(app,machine_provisioning)
     register_legal_routes(app)
-    register_landing_routes(app, web_origin,
+    sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
+    from desktop_downloads import DesktopDownloads, installer_store
+    import os
+    storage_account = os.environ.get("EDITORLM_DESKTOP_STORAGE_ACCOUNT")
+    downloads = DesktopDownloads(sessions, flow.provider, gateway, flow.store, installer_store(storage_account)) if storage_account else None
+    register_landing_routes(app, web_origin, downloads=downloads,
         credit_legal=(website_options or {}).get("legal", {})
         if getattr(flow.store, "ledger_unit", "tokens") == "microcredits" else None)
-    sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
     register_cloud_routes(app, sessions, flow.provider, gateway, web_origin, page, cloud_options)
     from cloud_workspace_client import workspace_target
     transfer_deployment = getattr(gateway, 'deployment', None) or getattr(cloud_options, 'deployment', None)

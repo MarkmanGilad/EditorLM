@@ -11,7 +11,7 @@ from legal_documents import credit_document_ready
 DOWNLOAD_PLATFORMS = frozenset(("windows", "macos"))
 
 
-def register_landing_routes(app, account_origin, *, credit_legal=None):
+def register_landing_routes(app, account_origin, *, credit_legal=None, downloads=None):
     folder = Path(__file__).with_name("landing")
     content = (folder / "index.html").read_text(encoding="utf-8").replace("{{logo}}", logo("/"))
 
@@ -25,6 +25,11 @@ def register_landing_routes(app, account_origin, *, credit_legal=None):
                     if credit_document_ready(document) else "")
             content = content.replace(old, link)
 
+    if downloads:
+        content = content.replace('<a class="btn btn-gold" href="/cloud">Open EditorLM</a>',
+            '<a class="btn btn-gold" href="/cloud">Open EditorLM</a> <a class="btn btn-blue" href="/download">Download for desktop</a>')
+        content = content.replace('href="/download"', f'href="{html.escape(account_origin, quote=True)}/download"')
+
     # The public site can use a separate domain; authentication stays on its canonical origin.
     for route in ("/sign-in", "/account", "/cloud"):
         content = content.replace(f'href="{route}"', f'href="{html.escape(account_origin + route, quote=True)}"')
@@ -36,8 +41,10 @@ def register_landing_routes(app, account_origin, *, credit_legal=None):
         return HTMLResponse(content)
 
     @app.get("/download", include_in_schema=False)
-    def download(platform: str = "windows"):
-        if platform not in DOWNLOAD_PLATFORMS:
+    def download(request: Request, platform: str | None = None):
+        if downloads:
+            return downloads.download(request, platform)
+        if platform is not None and platform not in DOWNLOAD_PLATFORMS:
             return Response("Unsupported download platform", status_code=400)
         return RedirectResponse(account_origin + "/cloud", 303)
 

@@ -1,3 +1,4 @@
+import { prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
 import { registerOfficeCommands } from "./ui/officeCommands.js";
 import { registerCloudIdleSession } from "./integrations/cloudIdleSession.js";
@@ -115,6 +116,9 @@ const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, string>();
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   if (await registerCloudProjectManagement(context)) return;
+  if (process.env.EDITORLM_DESKTOP_SESSION_FILE) {
+    void prepareDesktopAgents().catch(() => vscode.window.showWarningMessage("EditorLM could not prepare the agents. Reopen the editor to retry."));
+  }
   registerAgentNavigation(context);
   void vscode.commands.executeCommand("setContext", "editorlm.accountActionsReady", true);
   registerCodexQueuePatch(context);

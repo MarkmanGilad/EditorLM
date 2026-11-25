@@ -403,6 +403,10 @@ export class EditorLmAccountService {
   }
 
   async startBrowserLink(target: "account" | "admin" | "office" = "account", locale = "en"): Promise<string> {
+    if (desktopSessionFile()) {
+      await this.getActiveAccessToken();
+      return accountWebOrigin() + ({ account: "/account", admin: "/admin", office: "/account/office" } as const)[target];
+    }
     await this.getActiveAccessToken(); // Do not create pending state when signed out.
     await this.waitForAccountWeb(locale);
     await this.getActiveAccessToken(); // Sign-out may have happened during a cold start.

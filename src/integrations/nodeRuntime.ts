@@ -10,7 +10,8 @@ const execFileAsync = promisify(execFile);
 
 export async function findSqliteCapableNodeRuntime(options: { includeCodexRuntime?: boolean } = {}): Promise<string> {
   const candidates: string[] = [];
-  const privateRoot = path.join(editorLmApplicationDataRoot(), "EditorLM", "runtime", "node");
+  const privateRoot = process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_RUNTIME
+    ? path.join(process.env.EDITORLM_DESKTOP_RUNTIME, "node") : path.join(editorLmApplicationDataRoot(), "EditorLM", "runtime", "node");
   const privateNode = path.join(privateRoot, process.platform === "win32" ? "node.exe" : "node");
   try {
     const receipt = JSON.parse(await fs.readFile(path.join(privateRoot, "node-receipt.json"), "utf8"));

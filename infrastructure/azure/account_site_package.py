@@ -26,7 +26,8 @@ def sources(root):
         name = pending.pop()
         if name in included: continue
         included.add(name)
-        data = source_bytes(folder / name)
+        source = (Path(root) / "infrastructure/azure" / name if name in {"workspace_http.py", "blob_delegation.py"} else folder / name)
+        data = source_bytes(source)
         files['site/' + name] = data
         for node in ast.walk(ast.parse(data, filename=name)):
             if isinstance(node, ast.ImportFrom) and node.level:
@@ -36,7 +37,7 @@ def sources(root):
             for module in modules:
                 base = module.split('.')[0]
                 candidate = folder / (base + '.py')
-                if candidate.is_file():
+                if candidate.is_file() or base in {'workspace_http', 'blob_delegation'}:
                     if base.startswith('test_'): raise ValueError('account_package_test_dependency')
                     pending.append(candidate.name)
                 elif base not in sys.stdlib_module_names and base not in EXTERNAL:

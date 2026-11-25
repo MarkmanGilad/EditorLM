@@ -18,6 +18,7 @@ export function writerEnvironmentPlatformIssue(platform: NodeJS.Platform = proce
 
 /** Use the same private-runtime alias as cloud managed tools; never fall back to PATH Python. */
 export function writerProbeExecutable(platform: NodeJS.Platform = process.platform, environment: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (environment.EDITORLM_DESKTOP_SESSION_FILE && environment.EDITORLM_DESKTOP_PYTHON) return environment.EDITORLM_DESKTOP_PYTHON;
   const paths = platform === "win32" ? path.win32 : path.posix;
   const home = environment.HOME;
   const base = platform === "win32" ? environment.LOCALAPPDATA

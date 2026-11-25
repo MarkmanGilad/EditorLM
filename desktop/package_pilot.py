@@ -1,0 +1,171 @@
+"""Assemble a per-user installer in a fresh staging directory."""
+import argparse
+import hashlib
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+from pathlib import Path
+
+from build_gate import build, write_json
+
+ROOT = Path(__file__).resolve().parents[1]
+PYTHON = {
+    "win32": ("x86_64-pc-windows-msvc", "96694b50dcfde13d56e40346ddaa552a9cd650290e9b933cecf83c1d82226960"),
+    "darwin": ("aarch64-apple-darwin", "9d6d9d0d85feda3f9cb4eb3e048f0fed21ed280feda087927eaa4fbc7124826f"),
+}
+VIEWERS = {
+    "office-viewer/editorlm-office-0.86.5.vsix": "c6a5e3fc47044a7af8ef368e7151877a86aab1cee77d6ecf80ba5881f5b640a5",
+    "email-reader/editorlm-email-0.2.7.vsix": "22a1b69cac0a38c6198e449c6aec3baae341a8fecab91547c37735dca6eb76c5",
+    "rtf-editor/editorlm-rtf-3.3.8.vsix": "eed7b2b7ad547bb92bba4453ac3e432717df09905ff6ce82b3b356b95abcfa8d",
+}
+
+
+def digest(file):
+    with file.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def checked(file, sha):
+    if digest(file) != sha:
+        raise ValueError("Artifact checksum mismatch: " + file.name)
+    return file
+
+
+def fetch(cache, url, sha):
+    file = cache / url.rsplit("/", 1)[1]
+    if not file.exists():
+        temp = file.with_suffix(file.suffix + ".partial")
+        subprocess.run(["curl", "-fsSL", "--retry", "3", url, "-o", temp], check=True)
+        checked(temp, sha).replace(file)
+    return checked(file, sha)
+
+
+def stage_runtime(app, cache, assets):
+    runtime = app / "editorlm-runtime"
+    runtime.mkdir()
+    name, sha = PYTHON[sys.platform]
+    pyname = f"cpython-3.12.16+20261124-{name}-install_only_stripped.tar.gz"
+    archive = fetch(cache, "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/" + pyname, sha)
+    subprocess.run(["tar", "-xf", archive, "-C", runtime], check=True)
+    mac = sys.platform == "darwin"
+    python = runtime / ("python/bin/python3" if mac else "python/python.exe")
+    subprocess.run([python, "-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location",
+                    "--only-binary=:all:", "--no-compile", "-r", ROOT / "installer/python-requirements-runtime.txt"], check=True)
+    subprocess.run([python, "-I", "-c", "import pypdf,pypdfium2,openpyxl,docx,pptx,PIL,bs4,xlrd"], check=True)
+    target = "arm64" if mac else "x64"
+    records = json.loads((ROOT / "installer/node-runtime-manifest.json").read_text())["releases"]
+    node = next(row for row in records if row["os"] == sys.platform and row["arch"] == target)
+    archive = fetch(cache, node["url"], node["sha256"])
+    executable = runtime / "node" / ("node" if mac else "node.exe")
+    executable.parent.mkdir()
+    if mac:
+        with tarfile.open(archive) as tar:
+            executable.write_bytes(tar.extractfile(node["executableMember"]).read())
+        executable.chmod(0o755)
+    else:
+        with zipfile.ZipFile(archive) as z:
+            executable.write_bytes(z.read(node["executableMember"]))
+    subprocess.run([executable, "-e", "require('node:sqlite')"], check=True)
+    write_json(executable.parent / "node-receipt.json", {"schemaVersion": 1, "executableSha256": digest(executable)})
+    manifest = json.loads((ROOT / "installer/third-party-manifest.json").read_text())["packages"]
+    suffix = "arm64-macOS.zip" if mac else "windows-x86_64.zip"
+    pandoc = next(row for row in manifest if row["name"].endswith(suffix))
+    with zipfile.ZipFile(checked(assets / "third-party" / pandoc["path"], pandoc["sha256"])) as z:
+        dest = runtime / "pandoc" / ("pandoc" if mac else "pandoc.exe")
+        dest.parent.mkdir()
+        dest.write_bytes(z.read(next(name for name in z.namelist() if name.endswith("/" + dest.name))))
+        dest.chmod(0o755)
+    subprocess.run([dest, "--version"], check=True, stdout=subprocess.DEVNULL)
+    office = next(row for row in manifest if row["name"] == ("mac-arm64.dmg" if mac else "win-x64.msi"))
+    source = checked(assets / "third-party" / office["path"], office["sha256"])
+    with tempfile.TemporaryDirectory(prefix="elm-office-") as scratch:
+        if mac:
+            subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", scratch, source], check=True)
+            try:
+                subprocess.run(["ditto", Path(scratch)/"LibreOffice.app", runtime/"office/LibreOffice.app"], check=True)
+            finally:
+                subprocess.run(["hdiutil", "detach", scratch], check=True)
+        else:
+            subprocess.run(["msiexec.exe", "/a", str(source), "/qn", "TARGETDIR=" + scratch], check=True)
+            binpath, = Path(scratch).rglob("program/soffice.exe")
+            shutil.copytree(binpath.parent.parent, runtime/"office", ignore=shutil.ignore_patterns("*.msi"))
+    return runtime
+
+
+def add_extensions(app, assets, config):
+    extensions = app / "extensions"
+    extension = extensions / "editorlm"
+    extension.mkdir()
+    for folder in ("out/src", "media", "resources"):
+        shutil.copytree(ROOT/folder, extension/folder, ignore=shutil.ignore_patterns("Law", "rtf-editor", "*.map", "__pycache__", "medical-*") if folder == "resources" else shutil.ignore_patterns("*.map"))
+    for filename in ("package.json", "README.md"):
+        shutil.copyfile(ROOT/filename, extension/filename)
+    service = json.loads((config/"service-public.json").read_text(encoding="utf-8-sig"))
+    assert service["accountDeployment"]["origin"] == "https://test-account.editorlm.com"
+    write_json(extension/"desktop-service.json", service)
+    target = service["accountDeployment"]
+    deployment_id = "credits-new-azure:" + target["projectRef"] + ":" + target["origin"]
+    write_json(extension/"desktop-ocr.json", {"schemaVersion":1, "deploymentId":deployment_id, "origin":"https://test-ocr.editorlm.com"})
+    for relative, sha in VIEWERS.items():
+        with zipfile.ZipFile(checked(assets/relative, sha)) as z:
+            manifest = json.loads(z.read("extension/package.json"))
+            folder = extensions / (manifest["publisher"] + "." + manifest["name"])
+            folder.mkdir()
+            for member in z.infolist():
+                if member.is_dir() or not member.filename.startswith("extension/"):
+                    continue
+                dest = folder / member.filename[len("extension/"):]
+                if not dest.resolve().is_relative_to(folder.resolve()):
+                    raise ValueError("Invalid viewer path")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(z.read(member))
+
+
+def package(args):
+    root = args.stage.resolve()
+    root.mkdir(parents=True, exist_ok=False)
+    cache = args.cache.resolve()
+    cache.mkdir(parents=True, exist_ok=True)
+    mac = sys.platform == "darwin"
+    payload = root / "payload"
+    build(payload, args.archive, args.config/"gate-public.json", False)
+    app = payload / ("EditorLM.app/Contents/Resources/app" if mac else "resources/app")
+    subprocess.run(["node", "node_modules/typescript/bin/tsc", "-p", "."], cwd=ROOT, check=True)
+    add_extensions(app, args.assets, args.config)
+    if args.runtime:
+        for required in ("python", "pandoc", "node", "office"):
+            if not (args.runtime / required).is_dir():
+                raise ValueError("Incomplete staged runtime: " + required)
+        shutil.copytree(args.runtime, app/"editorlm-runtime", symlinks=True)
+    else:
+        stage_runtime(app, cache, args.assets)
+    version = json.loads((ROOT/"package.json").read_text())["version"]
+    args.output.mkdir(parents=True,exist_ok=True)
+    if mac:
+        # Internal build only. Distribution follows the owner-run Developer ID and notary flow.
+        bundle = payload / "EditorLM.app"
+        subprocess.run(["codesign", "--force", "--deep", "--sign", "-", bundle],check=True)
+        subprocess.run(["codesign","--verify","--deep","--strict",bundle],check=True)
+        subprocess.run(["ditto","-c","-k","--keepParent",bundle,args.output/f"EditorLM-Internal-{version}-macOS.zip"],check=True)
+    else:
+        wrapper = payload / "bin/editorlm.cmd"
+        wrapper.write_text('@echo off\r\n"%~dp0..\\EditorLM.exe" %*\r\n', encoding="ascii")
+        compiler = next((p for p in [Path(os.environ.get("LOCALAPPDATA",""))/"Programs/Inno Setup 6/ISCC.exe",
+                                     Path(os.environ.get("ProgramFiles(x86)",""))/"Inno Setup 6/ISCC.exe"] if p.is_file()), None)
+        if not compiler: raise RuntimeError("Inno Setup compiler is required on the build host")
+        subprocess.run([compiler, "/Qp", "/DVersion="+version, "/DPayload="+str(payload),
+                        "/DOutput="+str(args.output.resolve()), ROOT/"desktop/installer.iss"],check=True)
+
+
+if __name__ == "__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    for arg in ("stage","cache","config","assets","archive","output"):
+        parser.add_argument("--"+arg,required=True,type=Path)
+    parser.add_argument("--runtime", type=Path, help="Reuse verified output of stage_runtime on this build host")
+    package(parser.parse_args())

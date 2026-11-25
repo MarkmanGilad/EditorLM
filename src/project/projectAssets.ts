@@ -306,14 +306,14 @@ export function renderManagedAsset(content: string, layoutVersion: ProjectLayout
       };
   const platform = process.platform === "darwin"
     ? {
-        PRIVATE_PYTHON_COMMAND: '"$HOME/Library/Application Support/EditorLM/runtime/python-3.12.10/bin/python3"',
+        PRIVATE_PYTHON_COMMAND: process.env.EDITORLM_DESKTOP_SESSION_FILE ? '"$EDITORLM_DESKTOP_PYTHON"' : '"$HOME/Library/Application Support/EditorLM/runtime/python-3.12.10/bin/python3"',
         PRIVATE_PYTHON_CODE_FENCE: "bash",
       }
     : process.platform === "linux" ? {
         PRIVATE_PYTHON_COMMAND: '"${XDG_DATA_HOME:-$HOME/.local/share}/EditorLM/runtime/python-3.12.10/bin/python3"',
         PRIVATE_PYTHON_CODE_FENCE: "bash",
       } : {
-        PRIVATE_PYTHON_COMMAND: '& "$env:LOCALAPPDATA\\EditorLM\\runtime\\python-3.12.10\\Scripts\\python.exe"',
+        PRIVATE_PYTHON_COMMAND: process.env.EDITORLM_DESKTOP_SESSION_FILE ? '& "$env:EDITORLM_DESKTOP_PYTHON"' : '& "$env:LOCALAPPDATA\\EditorLM\\runtime\\python-3.12.10\\Scripts\\python.exe"',
         PRIVATE_PYTHON_CODE_FENCE: "powershell",
       };
   const values: Record<string, string> = { ...layout, ...platform };

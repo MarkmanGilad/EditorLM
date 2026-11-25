@@ -1,0 +1,116 @@
+"""Issue short-lived links to approved native installers."""
+import json
+import logging
+import os
+import re
+import time
+from pathlib import Path
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from account_gateway import AccountFault
+from auth_provider import AuthFault
+from browser_routes import SESSION_COOKIE, bearer
+from browser_sessions import BrowserFault
+from desktop_lease import desktop_access_until, pilot_user
+from secret_records import record_id
+from datetime import datetime, timezone
+
+PLATFORMS = {"windows": ".exe", "macos": ".pkg"}
+HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+audit = logging.getLogger("editorlm.desktop.download")
+
+
+def released_catalog():
+    file = os.environ.get("EDITORLM_DESKTOP_RELEASE_CATALOG")
+    if not file:
+        return {}
+    raw = Path(file).read_bytes()
+    if len(raw) > 16384:
+        raise ValueError("invalid release catalog")
+    rows = json.loads(raw)
+    if not isinstance(rows, dict) or set(rows) - PLATFORMS.keys():
+        raise ValueError("invalid release catalog")
+    result = {}
+    for platform, row in rows.items():
+        if row.get("state") != "released":
+            continue
+        version = row["version"]
+        if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+                or row["file"] != f"EditorLM-Setup-{version}{PLATFORMS[platform]}"
+                or type(row["bytes"]) is not int or not 0 < row["bytes"] <= 4 * 1024**3
+                or not re.fullmatch(r"[a-f0-9]{64}", row["sha256"]) or row.get("signatureVerified") is not True
+                or platform == "macos" and row.get("notarized") is not True):
+            raise ValueError("invalid release receipt")
+        result[platform] = {key: row[key] for key in ("version", "file", "bytes", "sha256")}
+        result[platform]["path"] = "/download?platform=" + platform
+    return result
+
+
+def installer_store(account):
+    # Account-site packaging includes these two unchanged controller modules.
+    # An unpackaged repository checkout uses the same canonical source.
+    try:
+        from blob_delegation import DelegatedBlobStorage
+    except ModuleNotFoundError as error:
+        if error.name != "blob_delegation":
+            raise
+        import sys
+        folder = Path(__file__).resolve().parents[2] / "infrastructure/azure"
+        if not (folder / "blob_delegation.py").is_file():
+            raise
+        sys.path.insert(0, str(folder))
+        from blob_delegation import DelegatedBlobStorage
+    return DelegatedBlobStorage(account)
+
+
+class DesktopDownloads:
+    def __init__(self, sessions, provider, gateway, records, storage, catalog=released_catalog):
+        self.sessions, self.provider, self.gateway, self.records = sessions, provider, gateway, records
+        self.storage, self.catalog = storage, catalog
+
+    def download(self, request, platform):
+        error = lambda code, status: JSONResponse({"error": code}, status, headers=HEADERS)
+        if set(request.query_params) - {"platform"} or len(request.query_params.getlist("platform")) > 1:
+            return error("invalid_download_request", 400)
+        if platform is not None and platform not in PLATFORMS:
+            return error("unsupported_platform", 400)
+        native = bool(request.headers.get("authorization"))
+        try:
+            if native:
+                token = bearer(request)
+            else:
+                token = self.sessions.read(request.cookies.get(SESSION_COOKIE, "")).access_token
+            identity = self.provider.verified_user(token)
+            if not pilot_user(identity) or not desktop_access_until(self.gateway.billing(token), datetime.now(timezone.utc)):
+                if native:
+                    return error("entitlement_required", 403)
+                return HTMLResponse('<p>An active EditorLM desktop subscription is required.</p><a href="/account">Manage or renew subscription</a>', 403, headers=HEADERS)
+            catalog = self.catalog()
+            if platform is None:
+                agent = request.headers.get("user-agent", "").lower()
+                preferred = "macos" if "macintosh" in agent else "windows" if "windows" in agent else None
+                platforms = sorted(catalog, key=lambda name: name != preferred)
+                links = "".join(f'<p><a href="/download?platform={name}">Download for {("Windows" if name == "windows" else "Mac (Apple Silicon)")}</a></p>' for name in platforms)
+                return HTMLResponse('<h1>EditorLM Desktop</h1>' + (links or '<p>A signed installer is being prepared.</p>'), headers=HEADERS)
+            row = catalog.get(platform)
+            if not row:
+                return error("installer_not_released", 404)
+            with self.records.transaction() as tx:
+                if not tx.allow(record_id("desktop-download:" + identity["id"]), 8, 600):
+                    return error("download_rate_limited", 429)
+            url = self.storage.installer_sas(row["version"], platform, row["file"])
+            audit.info("account=%s version=%s platform=%s time=%d", identity["id"], row["version"], platform, int(time.time()))
+            return RedirectResponse(url, 303, headers=HEADERS)
+        except BrowserFault as exc:
+            if exc.code in {"browser_sign_in_required", "browser_auth_required"}:
+                return error("sign_in_required", 401) if native else RedirectResponse("/sign-in", 303, headers=HEADERS)
+        except AuthFault as exc:
+            if exc.code in {"authentication_rejected", "authentication_session_rejected"}:
+                return error("sign_in_required", 401) if native else RedirectResponse("/sign-in", 303, headers=HEADERS)
+        except (AccountFault, ValueError, OSError, KeyError):
+            pass
+        except Exception:
+            # Storage faults may carry provider URLs. Never log request/response payloads here.
+            pass
+        return error("download_unavailable", 503)

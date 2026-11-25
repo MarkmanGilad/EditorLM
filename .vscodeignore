@@ -47,3 +47,5 @@ Claude outputs/**
 **/*.pyo
 
 infrastructure/**
+
+desktop/**

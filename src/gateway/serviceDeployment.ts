@@ -72,7 +72,7 @@ export function serviceDeployment(): ServiceDeployment {
   if (process.platform !== "linux") {
     // Only the installed extension image supplies destinations. Projects and
     // user settings cannot redirect credentials to another account service.
-    const config = join(__dirname, "../../desktop-service.json");
+    const config = join(__dirname, "../../../desktop-service.json");
     try { return selected = parseServiceDeployment(JSON.parse(readFileSync(config, "utf8"))); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT" && !process.env.EDITORLM_DESKTOP_SESSION_FILE) return selected = legacy;
@@ -119,7 +119,10 @@ let selectedOcr: string | undefined;
  * protected OCR configuration prevents all OCR authentication/network calls. */
 export function ocrServiceOrigin(): string {
   if (selectedOcr) return selectedOcr;
-  if (process.platform !== "linux") return invalid();
   const target = serviceDeployment();
+  if (process.platform !== "linux") {
+    const file = join(__dirname, "../../../desktop-ocr.json");
+    return selectedOcr = parseOcrDeployment(JSON.parse(readFileSync(file, "utf8")), target);
+  }
   return selectedOcr = parseOcrDeployment(protectedJson("/etc/editorlm/ocr-deployment.json"), target);
 }

@@ -1206,6 +1206,7 @@ function correctionResolvesPage(correction: { status?: string } | undefined, mod
 }
 
 function privatePythonPath(): string {
+  if (process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_PYTHON) return process.env.EDITORLM_DESKTOP_PYTHON;
   if (process.platform === "win32") {
     const localAppData = process.env.LOCALAPPDATA;
     if (!localAppData) throw new ManagedToolError("private_runtime_missing", "EditorLM private runtime location is unavailable.");

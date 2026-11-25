@@ -125,6 +125,12 @@ async function unlock() {
       });
       admitted = true;
       const privateRoot = app.getPath('userData');
+      const runtime = path.join(app.getAppPath(), 'editorlm-runtime');
+      process.env.EDITORLM_DESKTOP_RUNTIME = runtime;
+      const bin = process.platform === 'win32' ? 'python' : 'python/bin';
+      process.env.EDITORLM_DESKTOP_PYTHON = path.join(runtime, bin, process.platform === 'win32' ? 'python.exe' : 'python3');
+      const officeBin = process.platform === 'win32' ? 'office/program' : 'office/LibreOffice.app/Contents/MacOS';
+      process.env.PATH = [bin, 'node', 'pandoc', officeBin].map(part => path.join(runtime, part)).concat(process.env.PATH || '').join(path.delimiter);
       process.env.CODEX_HOME = path.join(privateRoot, 'agents', 'codex');
       process.env.CLAUDE_CONFIG_DIR = path.join(privateRoot, 'agents', 'claude');
       if (screen) app.once('window-all-closed', () => {});
