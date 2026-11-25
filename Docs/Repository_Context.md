@@ -886,6 +886,8 @@ Retained-disk billing checkpoint (2026-10-09): after completed shared-lifecycle 
 
 ### Future_Plans
 
+- [התקנת EditorLM מקובץ אחד וזכאות לשימוש בעורך המקומי](Future_Plans/Offline_Desktop_Installer_and_Access_HE.md)
+
 - [Office בדפדפן — OneDrive ובהמשך CSPP](Future_Plans/Office_Web_Personal_Connection_Plan_HE.md): מימוש OneDrive אושר ונמצא בענף `codex/office-web-wopi`; ההפעלה מיועדת תחילה לכל משתמש פעיל ב־Azure הישן, ללא המתנה ל־billing, ובהמשך לסביבה החדשה. הרישום, המאגר והקוד נפרסו במערכת הישנה; ניסוי קצר הופעל בחשבון הבדיקה של הבעלים לפני בדיקת שלושת העורכים ופתיחה לכולם. CSPP הוא שלב שני מותנה. נשמר הנתיב הקנוני לבקשת הבעלים, ללא תוכנית נפרדת לקודקס.
 
 - [תוכנית דיווח תקלות וספירת הורדות](Future_Plans/Agent_Issue_Reporting_Plan_HE.md)
