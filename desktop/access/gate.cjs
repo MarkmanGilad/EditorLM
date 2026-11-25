@@ -8,6 +8,7 @@ const config = require('./deployment.json');
 const updates = require('./updates.cjs');
 const diagnostics = require('./diagnostics.cjs');
 const { startBroker } = require('./session-broker.cjs');
+const { saveBeforeLock } = require('./save-before-lock.cjs');
 const callback = 'editorlm://account/sign-in';
 const callbackPattern = /^editorlm:\/\/account\/sign-in\?state=([a-f0-9]{64})&code=([A-Za-z0-9_-]{43})$/;
 
@@ -31,6 +32,8 @@ async function unlock() {
   const platform = process.platform === 'win32' ? 'windows' : 'macos';
   const baseFile = path.join(__dirname, 'product-version.json');
   const base = fs.existsSync(baseFile) ? JSON.parse(fs.readFileSync(baseFile, 'utf8')).version : undefined;
+  let leaseTimer, saving = false, quitting = false, admittedUser;
+  const hidden = new Set();
   let componentState, proposing = false, workbenchReady = false;
   const events = [];
   function record(code) {
@@ -91,12 +94,19 @@ async function unlock() {
   }
   function show() {
     if (screen && !screen.isDestroyed()) { screen.show(); return; }
-    screen = new BrowserWindow({ title: 'EditorLM', width: 590, height: 310, autoHideMenuBar: true,
+    screen = new BrowserWindow({ title: 'EditorLM', width: 590, height: 310, show: false, autoHideMenuBar: true,
       webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     screen.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     screen.webContents.on('will-navigate', event => event.preventDefault());
-    screen.webContents.once('did-finish-load', () => status(message));
+    screen.webContents.once('did-finish-load', () => {
+      status(message);
+      if (closing) screen.webContents.send('editorlm:account-saving');
+    });
+    screen.on('close', event => {
+      if (closing && !quitting) { event.preventDefault(); void saveAndRestart(); }
+    });
     screen.on('closed', () => { screen = undefined; if (!admitted && !closing) app.quit(); });
+    screen.show();
     screen.loadFile(path.join(__dirname, 'account.html')).catch(() => app.quit());
   }
   function conceal() {
@@ -104,23 +114,53 @@ async function unlock() {
       if (win !== screen && !win.isDestroyed()) win.hide();
     }
   }
-  let beforeSuspend = [];
   function suspend() {
     if (!admitted || closing) return;
-    beforeSuspend = BrowserWindow.getAllWindows().filter(win => win.isVisible());
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win !== screen && win.isVisible()) hidden.add(win);
+    }
     conceal();
+  }
+  function restoreWindows() {
+    if (screen && admitted && !screen.isDestroyed()) screen.destroy();
+    for (const win of hidden) if (!win.isDestroyed()) win.show();
+    hidden.clear();
+  }
+  app.on('browser-window-created', (_event, win) => {
+    win.on('show', () => {
+      if (closing && win !== screen) {
+        hidden.add(win); win.hide();
+      }
+    });
+  });
+  app.once('will-quit', () => { if (closing) app.relaunch(); });
+  async function saveAndRestart() {
+    if (!closing || saving || quitting) return;
+    saving = true;
+    try {
+      status('העורך נעול. שומר שינויים פתוחים. אם מופיעה בקשת שמירה, יש לבחור יעד לקובץ.');
+      const editors = BrowserWindow.getAllWindows().filter(win => win !== screen &&
+        /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()));
+      if (!await saveBeforeLock(ipcMain, editors)) {
+        status('השמירה לא הושלמה. העריכות נשארו פתוחות. אפשר לנסות לשמור שוב או לחדש את המנוי ולחזור למסמך.');
+        return;
+      }
+      if (!closing) return;
+      quitting = true;
+      app.quit(); // Let Code - OSS flush backups, stop agents and handle its normal shutdown veto.
+      setTimeout(() => {
+        if (BrowserWindow.getAllWindows().some(win => win !== screen)) quitting = false;
+        if (closing && !quitting) { show(); status('סגירת העורך ממתינה. אפשר לנסות שוב או לחדש את המנוי.'); }
+      }, 5000).unref();
+    } finally { saving = false; }
   }
   function relock() {
     if (closing) return;
+    suspend();
     closing = true;
-    clearTimeout(timer);
-    // Code - OSS owns dirty working copies and its ordinary save/close veto.
-    // Reopen through this same bootstrap after a successful graceful shutdown.
-    dialog.showMessageBox({ type: 'info', buttons: ['שמירה ונעילה'], title: 'EditorLM',
-      message: 'תוקף המנוי הסתיים. העורך ישמור את העבודה או יבקש לבחור היכן לשמור אותה.' }).then(() => {
-      app.once('will-quit', () => app.relaunch({ args: [] }));
-      app.quit();
-    });
+    clearTimeout(timer); clearTimeout(leaseTimer);
+    show();
+    void saveAndRestart();
   }
   const onUrl = (event, url) => { if (url.startsWith(callback + '?')) { event.preventDefault(); receive(url); } };
   const onInstance = (_event, argv) => {
@@ -155,10 +195,15 @@ async function unlock() {
     }
     const until = expiry();
     if (!until) {
-      if (admitted) { conceal(); relock(); } else show();
+      if (admitted) relock(); else show();
       return;
     }
+    if (closing) {
+      if (quitting || admittedUser !== session.userId) return;
+      closing = false;
+    }
     if (!admitted) {
+      admittedUser = session.userId;
       if (base) {
         const root = app.getPath('userData'), ownerFile = path.join(root, 'components-owner.json');
         // Keep later file-open processes from changing the active snapshot while its owner is running.
@@ -187,7 +232,7 @@ async function unlock() {
         if (action === '/update') { void offerBase(); return {checked:true}; }
         if (closing) return undefined;
         if (action === '/sign-out') {
-          session = undefined; persist(); conceal(); relock();
+          session = undefined; persist(); relock();
           return { signedOut: true };
         }
         if (action === '/refresh' || !expiry() || session.tokenEnd <= Date.now() + 30000) {
@@ -213,9 +258,10 @@ async function unlock() {
       if (screen) screen.destroy();
       admit();
     }
-    for (const win of beforeSuspend) if (!win.isDestroyed()) win.show();
-    beforeSuspend = [];
-    timer = setTimeout(() => { if (!expiry()) conceal(); run(check); }, Math.min(5 * 60000, Math.max(1, until - Date.now())));
+    restoreWindows();
+    clearTimeout(leaseTimer);
+    leaseTimer = setTimeout(() => { suspend(); void run(check); }, Math.max(1, until - Date.now()));
+    timer = setTimeout(() => run(check), 5 * 60000);
   }
   function run(action) {
     if (pending) return pending;
@@ -258,7 +304,8 @@ async function unlock() {
   ipcMain.on('editorlm:account-action', (event, action) => {
     if (!screen || event.senderFrame !== screen.webContents.mainFrame) return;
     if (action === 'diagnostics') void showDiagnostics();
-    if (action === 'login') run(start);
+    if (action === 'save' && closing) void saveAndRestart();
+    if (action === 'login') { if (closing) void saveAndRestart(); else run(start); }
     if (action === 'retry') run(check);
     if (action === 'account') run(() => shell.openExternal(config.origin + '/account'));
   });

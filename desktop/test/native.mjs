@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, renameSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, renameSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,7 +39,7 @@ const service = http.createServer(async (req, res) => {
     if (!allowed) status = 403;
     else {
       const iat = Math.floor(Date.now() / 1000);
-      const payload = Buffer.from(JSON.stringify({ aud: 'editorlm-desktop', sub: userId, iat, exp: iat + 120 })).toString('base64url');
+      const payload = Buffer.from(JSON.stringify({ aud: 'editorlm-desktop', sub: userId, iat, exp: iat + 60 })).toString('base64url');
       result = { payload, signature: sign(null, Buffer.from(payload), pair.privateKey).toString('base64url') };
     }
   } else if (start && req.url === '/auth/connect?state=' + start.state) returned = true;
@@ -62,7 +62,7 @@ async function wait(fn, label) {
   }
   throw Error('Timed out: ' + label + (last ? ' (' + last + ')' : ''));
 }
-async function evaluate(page, expression) {
+async function debuggerCommand(page, method, params = {}) {
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   try {
     const timeout = AbortSignal.timeout(15000);
@@ -71,13 +71,14 @@ async function evaluate(page, expression) {
     return await new Promise((resolve, reject) => {
       socket.onclose = () => reject(Error('Debugger closed during evaluation'));
       socket.onmessage = ({ data }) => { const msg = JSON.parse(data); if (msg.id === 1) {
-        if (msg.error || msg.result.exceptionDetails) reject(Error('Renderer evaluation failed'));
-        else resolve(msg.result.result.value);
+        if (msg.error || msg.result?.exceptionDetails) reject(Error('Renderer evaluation failed'));
+        else resolve(msg.result?.result?.value ?? true);
       } };
-      socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+      socket.send(JSON.stringify({ id: 1, method, params }));
     });
   } finally { socket.close(); }
 }
+const evaluate = (page, expression) => debuggerCommand(page, 'Runtime.evaluate', {expression, returnByValue:true});
 try {
   execFileSync('python', ['desktop/build_gate.py', appDir, path.join(temp, 'editor.zip'), config, '--native-test'], { stdio: 'inherit' });
   if (mac) {
@@ -91,7 +92,7 @@ try {
     execFileSync('reg', ['add', reg, '/v', 'URL Protocol', '/d', '', '/f']);
     execFileSync('reg', ['add', reg + '\\shell\\open\\command', '/ve', '/d', '"' + exe + '" "%1"', '/f']);
   }
-  const args = ['--remote-debugging-port=19243', '--disable-extensions', project];
+  const args = ['--remote-debugging-port=19243', '--disable-extensions', project, path.join(project, 'notes.txt')];
   if (mac) execFileSync('open', ['-a', bundle, '--args', ...args], {timeout:30000});
   else editor = spawn(exe, args, { stdio: ['ignore', 'inherit', 'inherit'] });
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
@@ -110,8 +111,26 @@ try {
   // clicking, then observe the new workbench via its independent debugger page.
   await evaluate(account, 'setTimeout(() => document.getElementById("retry").click(), 25); true');
   const work = await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'entitled editor after renewal');
-  assert(work);
-  console.log(JSON.stringify({ platform: process.platform, entitlement: 'denied then active', nativeCallback: true, workbench: true, browserVisited: returned }));
+  const file = path.join(project, 'notes.txt');
+  await wait(() => evaluate(work, '!!document.querySelector(".monaco-editor .view-lines") && document.body.innerText.includes("notes.txt")'), 'named test document opened');
+  await debuggerCommand(work, 'Page.bringToFront');
+  await wait(() => evaluate(work, '(() => { const input = document.querySelector(".monaco-editor .native-edit-context, .monaco-editor textarea.inputarea"); if (!input) return false; input.focus(); return input === document.activeElement; })()'), 'editor input focus');
+  const insertion = 'EditorLM retained edit ';
+  await debuggerCommand(work, 'Input.insertText', {text:insertion});
+  await wait(() => evaluate(work, '!!document.querySelector(".tab.dirty")'), 'dirty editor before entitlement loss');
+  assert(!readFileSync(file, 'utf8').includes(insertion));
+  allowed = false;
+  const locked = await wait(async () => {
+    const tabs = await pages();
+    if (tabs.some(p => p.url.includes('workbench.html'))) return;
+    const page = tabs.find(p => p.url.endsWith('/account.html'));
+    if (page && await evaluate(page, 'document.getElementById("message").textContent.includes("אין מנוי פעיל")')) return page;
+  }, 'account-only restart after live expiry');
+  assert(readFileSync(file, 'utf8').includes(insertion), 'dirty edit persisted to the original file');
+  allowed = true;
+  await evaluate(locked, 'setTimeout(() => document.getElementById("retry").click(), 25); true');
+  await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'same installation reopens after renewal');
+  console.log(JSON.stringify({ platform: process.platform, entitlement: 'denied then active', nativeCallback: true, savedOnExpiry: true, workbench: true, browserVisited: returned }));
 } finally {
   if (editor) editor.kill();
   service.closeAllConnections(); service.close();

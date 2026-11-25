@@ -75,6 +75,14 @@ def build(destination, archive, config, native_test=False):
     if matches != 1:
         raise ValueError("Review upstream startup before updating this build")
     main.write_text(code, encoding="utf-8")
+    renderer = app / "out/vs/workbench/workbench.desktop.main.js"
+    source = renderer.read_text(encoding="utf-8")
+    run_action = re.compile(r'([\w$]+)\.on\("vscode:runAction",')
+    hook = (HERE / "access/workbench-save.js").read_text(encoding="utf-8")
+    source, matches = run_action.subn(lambda m: hook.replace("EDITORLM_NATIVE_IPC", m[1]) + m[0], source)
+    if matches != 1:
+        raise ValueError("Review native workbench saving before updating this build")
+    renderer.write_text(source, encoding="utf-8")
     access = app / "out/editorlm-access"
     shutil.copytree(HERE / "access", access)
     write_json(access / "deployment.json", cfg)
