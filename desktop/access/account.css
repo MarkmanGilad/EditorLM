@@ -1,0 +1,5 @@
+html { color-scheme: light dark; font: 16px system-ui; }
+body { margin: 0; }
+main { padding: 2rem; }
+button { padding: .55rem .9rem; margin: .2rem; font: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid #5689df; }

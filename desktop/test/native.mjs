@@ -1,0 +1,104 @@
+// Run only on disposable native runners. The OS routes the registered EditorLM URL.
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use an isolated GitHub runner');
+const mac = process.platform === 'darwin';
+const temp = mkdtempSync(path.join(realpathSync(os.tmpdir()), 'elm-'));
+const appDir = path.join(temp, 'build'), bundle = path.join(appDir, 'EditorLM.app');
+const exe = mac ? path.join(bundle, 'Contents/MacOS/Electron') : path.join(appDir, 'EditorLM.exe');
+const project = path.join(temp, 'test-project');
+mkdirSync(project);
+writeFileSync(path.join(project, 'notes.txt'), 'EditorLM native acceptance');
+const pair = generateKeyPairSync('ed25519');
+const userId = '3bc2ef53-639a-4fad-a495-e132b86aeba2';
+const code = randomBytes(32).toString('base64url');
+let start, redeemed = false, requested = false, allowed = false, returned = false;
+const service = http.createServer(async (req, res) => {
+  const chunks = []; for await (const chunk of req) chunks.push(chunk);
+  const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+  let status = 200, result = {};
+  if (req.url === '/api/desktop/start') {
+    assert.equal(body.callback_uri, 'editorlm://account/sign-in');
+    start = body;
+    result = { url: origin + '/auth/connect?state=' + start.state };
+  } else if (req.url === '/api/desktop/redeem') {
+    assert.equal(body.code, code); assert.equal(body.state, start.state); assert(!redeemed);
+    assert.equal(createHash('sha256').update(body.verifier).digest('base64url'), start.challenge);
+    redeemed = true;
+    result = { userId, accessToken: 'native-test-access', refreshToken: 'native-test-refresh', expiresIn: 3600 };
+  } else if (req.url === '/api/desktop/entitlement') {
+    assert.equal(req.headers.authorization, 'Bearer native-test-access'); requested = true;
+    if (!allowed) status = 403;
+    else {
+      const iat = Math.floor(Date.now() / 1000);
+      const payload = Buffer.from(JSON.stringify({ aud: 'editorlm-desktop', sub: userId, iat, exp: iat + 120 })).toString('base64url');
+      result = { payload, signature: sign(null, Buffer.from(payload), pair.privateKey).toString('base64url') };
+    }
+  } else if (start && req.url === '/auth/connect?state=' + start.state) returned = true;
+  else status = 404;
+  res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(result));
+});
+await new Promise(resolve => service.listen(0, '127.0.0.1', resolve));
+const origin = 'http://127.0.0.1:' + service.address().port;
+const config = path.join(temp, 'config.json');
+writeFileSync(config, JSON.stringify({ origin, publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }) }));
+const reg = 'HKCU\\Software\\Classes\\editorlm';
+let editor;
+const pages = async () => (await (await fetch('http://127.0.0.1:19243/json/list')).json()).filter(page => page.type === 'page');
+async function wait(fn, label) {
+  let last;
+  for (let i = 0; i < 160; i++) {
+    try { const value = await fn(); if (value) return value; } catch (error) { last = error.message; }
+    await delay(500);
+  }
+  throw Error('Timed out: ' + label + (last ? ' (' + last + ')' : ''));
+}
+async function evaluate(page, expression) {
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  try {
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+    return await new Promise((resolve, reject) => {
+      socket.onmessage = ({ data }) => { const msg = JSON.parse(data); if (msg.id === 1) {
+        if (msg.error || msg.result.exceptionDetails) reject(Error('Renderer evaluation failed'));
+        else resolve(msg.result.result.value);
+      } };
+      socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+    });
+  } finally { socket.close(); }
+}
+try {
+  execFileSync('python', ['desktop/build_gate.py', appDir, path.join(temp, 'editor.zip'), config, '--native-test'], { stdio: 'inherit' });
+  if (mac) {
+    execFileSync('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-f', bundle]);
+  } else {
+    execFileSync('reg', ['add', reg, '/ve', '/d', 'URL:EditorLM', '/f']);
+    execFileSync('reg', ['add', reg, '/v', 'URL Protocol', '/d', '', '/f']);
+    execFileSync('reg', ['add', reg + '\\shell\\open\\command', '/ve', '/d', '"' + exe + '" "%1"', '/f']);
+  }
+  editor = spawn(exe, ['--remote-debugging-port=19243', '--disable-extensions', project], { stdio: ['ignore', 'inherit', 'inherit'] });
+  const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
+  assert(!(await pages()).some(p => p.url.includes('workbench.html')));
+  await evaluate(account, 'document.getElementById("login").click()');
+  await wait(() => start, 'PKCE login request');
+  // Exercise the OS URL association independently of any approval prompt in the default browser.
+  const uri = 'editorlm://account/sign-in?state=' + start.state + '&code=' + code;
+  if (mac) execFileSync('open', [uri]);
+  else execFileSync('rundll32.exe', ['url.dll,FileProtocolHandler', uri]);
+  await wait(() => redeemed && requested, 'OS callback and initial entitlement check');
+  assert(!(await pages()).some(p => p.url.includes('workbench.html')));
+  allowed = true;
+  await evaluate(account, 'document.getElementById("retry").click()');
+  const work = await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'entitled editor after renewal');
+  assert(work);
+  console.log(JSON.stringify({ platform: process.platform, entitlement: 'denied then active', nativeCallback: true, workbench: true, browserVisited: returned }));
+} finally {
+  if (editor) editor.kill();
+  service.closeAllConnections(); service.close();
+}

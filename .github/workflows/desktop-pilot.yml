@@ -1,0 +1,40 @@
+name: Private desktop pilot
+on:
+  push:
+    branches: [codex/offline-desktop-plan]
+    paths: ['desktop/**', 'gateway/account-service/**', '.github/workflows/desktop-pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: desktop-pilot-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node desktop/test/native.mjs
+  accounts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: gateway/account-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest test_desktop_signin test_desktop_lease test_paddle_checkout

@@ -1,0 +1,65 @@
+"""A bounded, read-only desktop entitlement derived from the cloud billing snapshot."""
+import base64
+import json
+import os
+from datetime import datetime, timedelta, timezone
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+from account_gateway import AccountFault
+from auth_provider import AuthFault
+from browser_routes import bearer
+
+
+def encode(value):
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def instant(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def issue_desktop_lease(billing, user, signer, now):
+    plan = billing["plan"]
+    if billing.get("balance_unit") != "microcredits" or billing["overview"]["status"] != "active" or not billing["plan_active"]:
+        return None
+    observed = instant(plan["as_of"])
+    assignment = plan["assignment"]
+    if assignment and assignment["status"] == "active":
+        expiry = min(observed + timedelta(hours=72), instant(assignment["ends_at"]))
+    elif plan["administrator_access"] or assignment and assignment["status"] == "retrying":
+        # Re-read short-lived exceptions from the same ledger as the cloud.
+        expiry = observed + timedelta(minutes=5)
+    else:
+        return None
+    if billing["next_change_at"]:
+        expiry = min(expiry, instant(billing["next_change_at"]))
+    if observed > now + timedelta(seconds=30) or expiry <= now:
+        return None
+    payload = encode(json.dumps({"aud": "editorlm-desktop", "sub": user, "iat": int(observed.timestamp()),
+                                 "exp": int(expiry.timestamp())}, separators=(",", ":")).encode("utf-8"))
+    return {"payload": payload, "signature": encode(signer.sign(payload.encode("ascii")))}
+
+
+def register_desktop_lease(app, provider, gateway):
+    @app.post("/api/desktop/entitlement")
+    def entitlement(request: Request):
+        headers = {"Cache-Control": "no-store"}
+        token = bearer(request)
+        try:
+            key = base64.b64decode(os.environ.get("EDITORLM_DESKTOP_LEASE_PRIVATE_KEY", ""), validate=True)
+            signer = Ed25519PrivateKey.from_private_bytes(key)
+            if gateway is None:
+                raise ValueError()
+            user = provider.verified_user(token)["id"]
+            lease = issue_desktop_lease(gateway.billing(token), user, signer, datetime.now(timezone.utc))
+        except (AccountFault, AuthFault) as exc:
+            status = 401 if exc.code in {"authentication_rejected", "authentication_session_rejected", "browser_sign_in_required"} else 503
+            return JSONResponse({"error": "sign_in_required" if status == 401 else "account_unavailable"}, status, headers=headers)
+        except (TypeError, ValueError, KeyError):
+            return JSONResponse({"error": "account_unavailable"}, 503, headers=headers)
+        if lease is None:
+            return JSONResponse({"error": "entitlement_required"}, 403, headers=headers)
+        return JSONResponse(lease, headers=headers)

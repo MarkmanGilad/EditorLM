@@ -20,7 +20,8 @@ def desktop_handoff_response(target):
     if target == "/auth/workspace/complete":
         return RedirectResponse(target, 303)
     # The one-use proof stays in the fragment, never in HTTP request/access logs.
-    return RedirectResponse("/auth/connect/complete#" + quote(target, safe=""), 303)
+    page = "/auth/connect/complete?client=editorlm" if target.startswith("editorlm://account/sign-in?") else "/auth/connect/complete"
+    return RedirectResponse(page + "#" + quote(target, safe=""), 303)
 
 
 
@@ -86,12 +87,15 @@ def register_desktop_routes(app, desktop, origin, page, source):
         return page("Connect EditorLM again", "This connection expired or belongs to another browser. Choose Sign in in the EditorLM window you want to connect.", status=status)
 
     @app.get("/auth/connect/complete")
-    def complete():
-        return page("Continue in VS Code", "Close this tab — go to VS Code and continue there.",
-                    form='<p lang="he" dir="rtl"><strong>סגור לשונית זו — עבור ל־VS Code והמשך שם.</strong></p>'
-                         '<p>If asked, choose Open in your browser and then in VS Code.</p>'
-                         '<p><a id="open-vscode" hidden>Open VS Code again</a></p>'
-                         '<p id="handoff-error" hidden>This connection is unavailable. Choose Sign in again in VS Code.</p>'
+    def complete(client: str = ""):
+        pilot = client == "editorlm"
+        return page("Continue in EditorLM" if pilot else "Continue in VS Code",
+                    "Return to the editor to continue." if pilot else "Close this tab — go to VS Code and continue there.",
+                    form=('<p lang="he" dir="rtl"><strong>אפשר לסגור את הלשונית ולהמשיך בעורך.</strong></p>' if pilot else
+                          '<p lang="he" dir="rtl"><strong>סגור לשונית זו — עבור ל־VS Code והמשך שם.</strong></p>') +
+                         '<p>If asked, choose Open in your browser to return to the editor.</p>'
+                         '<p><a id="open-vscode" hidden>Open the editor again</a></p>'
+                         '<p id="handoff-error" hidden>This connection is unavailable. Choose Sign in again in the editor.</p>'
                          '<script src="/assets/desktop-handoff.js" defer></script>')
 
     @app.get("/assets/desktop-handoff.js")
@@ -103,7 +107,7 @@ def register_desktop_routes(app, desktop, origin, page, source):
   try {
     target = decodeURIComponent(location.hash.slice(1));
     history.replaceState(null, '', location.pathname);
-    if (!/^vscode:\/\/editorlm\.editorlm\/auth-callback\?windowId=[1-9][0-9]{0,9}&state=[a-f0-9]{64}&code=[A-Za-z0-9_-]{43}$/.test(target)) throw Error();
+    if (!/^(?:vscode:\/\/editorlm\.editorlm\/auth-callback\?windowId=[1-9][0-9]{0,9}&|editorlm:\/\/account\/sign-in\?)state=[a-f0-9]{64}&code=[A-Za-z0-9_-]{43}$/.test(target)) throw Error();
     retry.href = target;
     retry.hidden = false;
     location.href = target;

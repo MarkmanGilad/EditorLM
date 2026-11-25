@@ -14,6 +14,9 @@ from browser_sessions import valid_cookie
 from secret_records import opaque_token, record_id
 
 
+PILOT_CALLBACK = "editorlm://account/sign-in"
+
+
 class DesktopFault(Exception):
     def __init__(self, code="desktop_sign_in_expired"):
         super().__init__(code)
@@ -28,7 +31,7 @@ class DesktopSignIn:
     def start(self, state, challenge, callback, locale, source, *, workspace=False):
         match = re.fullmatch(r"vscode://editorlm\.editorlm/auth-callback\?windowId=([1-9][0-9]{0,9})", callback)
         if (not re.fullmatch(r"[a-f0-9]{64}", state) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge)
-                or (not workspace and (not match or int(match[1]) > 2147483647))
+                or (not workspace and callback != PILOT_CALLBACK and (not match or int(match[1]) > 2147483647))
                 or (workspace and callback != "") or locale not in {"en", "he"}):
             raise DesktopFault("desktop_sign_in_invalid")
         locale = "en"  # The website is English-only; current app versions may still request "he".
@@ -78,7 +81,7 @@ class DesktopSignIn:
         with self.store.transaction() as tx:
             flow = self._locked(tx, cookie)
         return {"locale": flow["locale"], "workspace": bool(flow.get("workspace")), "window": (flow["state"][:8].upper()
-                if flow.get("workspace") else flow["callback"].split("windowId=")[1])}
+                if flow.get("workspace") or flow["callback"] == PILOT_CALLBACK else flow["callback"].split("windowId=")[1])}
 
     def confirm(self, cookie, session_cookie, csrf):
         context = self.sessions.read(session_cookie)
@@ -97,7 +100,8 @@ class DesktopSignIn:
             tx.delete("desktop_candidate", record_id(cookie))
         if flow.get("workspace"):
             return "/auth/workspace/complete"
-        return flow["callback"] + "&" + urlencode({"state": flow["state"], "code": code})
+        separator = "?" if flow["callback"] == PILOT_CALLBACK else "&"
+        return flow["callback"] + separator + urlencode({"state": flow["state"], "code": code})
 
     def redeem(self, state, code, verifier):
         if (not re.fullmatch(r"[a-f0-9]{64}", state) or not valid_cookie(code)
