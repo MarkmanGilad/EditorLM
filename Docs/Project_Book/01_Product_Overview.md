@@ -1,6 +1,6 @@
 # 1. Product Overview
 
-**Active delivery policy — 2026-10-08:** EditorLM is cloud-only in the browser on Azure. The owner confirmed that desktop installations have only been used for testing and retired Windows/macOS development and distribution. Desktop installation/release/parity text below is retained historical material, not a supported product or active acceptance requirement. “Local” processing and project storage in the current product mean the personal Azure workspace. Company-owned Azure deployment is a discussion only, not implemented self-hosted support. See [the approved decision](../Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md).
+**Edition policy · 2026-11-25.** Cloud service continues alongside approved internal development and testing of the Windows and macOS desktop pilot. Files and the index reside in the personal Azure workspace in the cloud edition and on the user’s computer in the pilot. Desktop users own their backups. Customer distribution or a future choice of one edition requires a separate owner decision. [Desktop pilot plan](../Implementation_Plans/Desktop_Installation_and_Access_HE.md). Company-owned Azure deployment remains a separate proposal.
 
 ## Contents
 

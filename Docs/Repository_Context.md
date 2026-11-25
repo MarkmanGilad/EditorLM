@@ -494,7 +494,7 @@ Deferred send/renewal checkpoint: [Billing 11 section 1.111](Billing/11_Paid_Bil
 
 Deferred downgrade preparation checkpoint: [Billing 11 section 1.110](Billing/11_Paid_Billing_Implementation_HE.md) records the new 40-module fresh baseline, owner-bound preparation/preview/consent, preservation of the complete paid term, and mutual exclusion with immediate upgrades. A non-mutating Paddle preview verifies no immediate charge or change credit and unchanged renewal timing. Local SQL, synthetic HTTP, service/build checks and all five worker scenarios passed; provider dispatch, future-term reconciliation, renewal application and the user-facing flow remain to be connected. [Delivery 14](Billing/14_Payment_Jobs_Delivery_HE.md) now requires archive 1.110 plus matching website and SQL. This is progress toward full implementation without deployment, not completed Billing.
 
-Current delivery policy: cloud-only on Azure. Windows/macOS development and installer distribution are retired by owner decision; existing desktop documents and artifacts are historical. See [the approved cloud-only decision](Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md). This overrides older desktop packaging/parity instructions; source history and test assets are preserved.
+Current delivery policy. The Azure edition serves customers. The owner approved internal development and testing of the parallel Windows and macOS pilot. Customer distribution requires a separate decision. See the [amended delivery decision](Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md) and [desktop pilot plan](Implementation_Plans/Desktop_Installation_and_Access_HE.md).
 
 Navigation index for repository documentation. The [Project Book](Project_Book/00_README.md) and its [Hebrew edition](Project_Book_Hebrew/00_README.md) describe current behavior. Code is the final authority. Cloud is the only supported edition; deployment evidence and the development log are in chapter 11. Source package version, deployed cloud payload and published desktop installers must not be conflated.
 
@@ -715,6 +715,9 @@ Latest Paddle handoff verification (2026-10-10): [Billing 11 section 1.15](Billi
 
 ### Implementation_Plans
 
+- [פיילוט שולחני מאושר לפיתוח פנימי במקביל לענן](Implementation_Plans/Desktop_Installation_and_Access_HE.md)
+- [מקורות התקנה ורישיונות לפיילוט השולחני](Implementation_Plans/Desktop_Distribution_Sources_and_Licenses_HE.md)
+
 - [החלפת Tesseract ב־Azure OCR](Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md): תוכנית שהתבקשה ב־2026-10-09, ללא מימוש או הפעלה. הבעלים הכריע ש־Azure עדיף; אין שער השוואה נוסף מול Tesseract, והקבלה בודקת את תקינות השילוב במוצר. מחליפה את המנוע הפעיל ללא גיבוי מקומי, כוללת שחזור טבלאות, תור עמיד, בדיקות ותיקונים קיימים, פרטיות וחשבונאות, וקבלה בסביבת Azure החדשה. תוצאות הניסוי מצרפיות בלבד; חומר רפואי נשאר מחוץ למאגר.
 
 - [Dedicated Azure separation](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md): both new integration workspaces are ready; office editor access, live bidirectional synthetic transfers and Linux imports passed. The shared recipient RPC is explicitly approved and restricted to the two test accounts. Signed-delivery broker/downloader code is tested but inactive; packaged UI, recurring updates, signed restore and archive acceptance remain open. Paid billing from its separate branch must pass combined testing before any retirement of the old server. No customer cutover or production promotion.
@@ -886,8 +889,6 @@ Retained-disk billing checkpoint (2026-10-09): after completed shared-lifecycle 
 
 ### Future_Plans
 
-- [המהדורה השולחנית של EditorLM — התקנה, רישוי, תמיכה ועדכונים](Future_Plans/Desktop_Installation_and_Access_HE.md)
-- [מקורות ההתקנה, בדיקות Open VSX וזכויות ההפצה למהדורה המקומית](Future_Plans/Desktop_Distribution_Sources_and_Licenses_HE.md)
 
 - [Office בדפדפן — OneDrive ובהמשך CSPP](Future_Plans/Office_Web_Personal_Connection_Plan_HE.md): מימוש OneDrive אושר ונמצא בענף `codex/office-web-wopi`; ההפעלה מיועדת תחילה לכל משתמש פעיל ב־Azure הישן, ללא המתנה ל־billing, ובהמשך לסביבה החדשה. הרישום, המאגר והקוד נפרסו במערכת הישנה; ניסוי קצר הופעל בחשבון הבדיקה של הבעלים לפני בדיקת שלושת העורכים ופתיחה לכולם. CSPP הוא שלב שני מותנה. נשמר הנתיב הקנוני לבקשת הבעלים, ללא תוכנית נפרדת לקודקס.
 

@@ -4,13 +4,13 @@
 
 Office web editing is implemented locally on `codex/office-web-wopi`, not yet deployed. The owner requested old-Azure availability for all active users first, without waiting for new billing, followed by the new environment. The native Explorer action **Edit in Office** copies a selected work/ file to the user’s connected OneDrive. Office autosaves there; users download/upload manually to return edits. Double-click retains the existing viewer. The [single Office plan](../Future_Plans/Office_Web_Personal_Connection_Plan_HE.md) records configuration and pending live Microsoft/SQL/three-format acceptance; future CSPP replaces the document path with direct Azure saving.
 
-EditorLM is cloud-only by the owner-approved 2026-10-08 decision; former desktop delivery is historical. Company-owned Azure deployment is not implemented.
+**Edition policy · 2026-11-25.** Cloud service continues alongside approved internal development and testing of the Windows and macOS desktop pilot. Files and the index reside in the personal Azure workspace in the cloud edition and on the user’s computer in the pilot. Desktop users own their backups. Customer distribution or a future choice of one edition requires a separate owner decision. [Desktop pilot plan](../Implementation_Plans/Desktop_Installation_and_Access_HE.md). Company-owned Azure deployment is not implemented.
 
 [Book contents](00_README.md) · [Hebrew edition](../Project_Book_Hebrew/13_גרסת_הענן.md)
 
 ## Product role
 
-The browser-based cloud edition is EditorLM's primary product direction and entry experience. Former Windows/macOS installers are retained as historical test assets; desktop development and distribution are retired. The cloud edition reuses VS Code through code-server, the EditorLM extension, existing agent extensions and the same authenticated managed skills. It does not introduce a second chat, document editor or workflow engine.
+The browser-based cloud edition is EditorLM's primary product direction and entry experience. Former Windows/macOS installers are retained as historical test assets; the new desktop edition is under internal pilot development. The cloud edition reuses VS Code through code-server, the EditorLM extension, existing agent extensions and the same authenticated managed skills. It does not introduce a second chat, document editor or workflow engine.
 
 The service is implemented and deployed to an approved cohort. This does not mean unrestricted public access, verified capacity for every configured slot, or completion of all operational acceptance. [Chapter 11](11_Current_State_Verification.md) records deployment evidence and dates; [Chapter 9](09_Future_Planning_and_Known_Gaps.md) owns remaining work.
 

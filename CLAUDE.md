@@ -53,7 +53,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 - Medical document roles: `work/MEDICAL_REFERENCES_BY_IMPAIRMENT.md` and `work/IMPAIRMENT_SUMMARY.md` are visible user-facing working documents under normal edit rules. Approved medical processing/classification includes index updates only; creating or updating the impairment summary requires explicit approval that includes it. A requested argument does not authorize an additional summary file. The managed classification skill owns scope and coverage; the project map documents the optional path without a link.
 
-- Source files, processed text, project artifacts, and vectors remain in the personal workspace: Azure storage in the primary cloud edition, or the user’s computer on desktop. Account/skill services are not the corpus store; approved embedding and agent-provider calls retain their separate boundaries.
+- Source files, processed text, project artifacts, and vectors remain in the personal workspace: Azure storage in the cloud edition and the user’s computer in the internal desktop pilot. The local user is responsible for project backups. Account/skill services are not the corpus store; approved embedding and agent-provider calls retain their separate boundaries.
 - EditorLM account and provider credentials do not contain project files. Provider keys remain server-side.
 - The approved MVP embedding model is `text-embedding-3-large` behind the EditorLM gateway.
 - The local index is `.editorlm/index.sqlite`; do not add a native vector extension without evaluation evidence.
@@ -70,7 +70,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 ## Verification and releases
 
-- Cloud-only product decision (owner-approved 2026-10-08): desktop Windows/macOS distribution and development are retired. Preserve old code, installers and receipts as historical test/archive assets. Do not build, publish or promote desktop installers. The earlier paired-desktop procedures below apply only to historical records and are inactive unless the owner explicitly reinstates desktop delivery. Use the existing cloud/service CI deployment and the separately approved cloud-component rollout path. See `Docs/Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md`.
+- Desktop pilot decision (owner-approved 2026-11-25). Cloud service continues alongside internal Windows x64 and macOS Apple Silicon pilot development. Implement, build and test private pilot artifacts in dedicated test projects. Customer distribution requires separate owner approval. First verify workspace entitlement locking and the browser sign-in return on both operating systems. If either fails, stop downstream packaging and revisit the approach. See [Desktop_Installation_and_Access_HE.md](Docs/Implementation_Plans/Desktop_Installation_and_Access_HE.md) and the [amended product decision](Docs/Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md).
 
 
 - Run relevant tests and build checks before reporting an implementation complete.
