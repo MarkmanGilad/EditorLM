@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>EditorLM Desktop (Internal Pilot)</title>
+  <options customize="never" hostArchitectures="arm64"/>
+  <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+  <volume-check><allowed-os-versions><os-version min="15.0"/></allowed-os-versions></volume-check>
+  <choices-outline><line choice="desktop"/></choices-outline>
+  <choice id="desktop" visible="false"><pkg-ref id="com.editorlm.desktop.pilot"/></choice>
+  <pkg-ref id="com.editorlm.desktop.pilot">EditorLM-Desktop.pkg</pkg-ref>
+</installer-gui-script>

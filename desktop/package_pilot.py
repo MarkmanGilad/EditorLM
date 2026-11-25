@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import plistlib
 import platform
 import shutil
 import subprocess
@@ -154,7 +155,18 @@ def package(args):
         bundle = payload / "EditorLM.app"
         subprocess.run(["codesign", "--force", "--deep", "--sign", "-", bundle],check=True)
         subprocess.run(["codesign","--verify","--deep","--strict",bundle],check=True)
-        subprocess.run(["ditto","-c","-k","--keepParent",bundle,args.output/f"EditorLM-Internal-{version}-macOS.zip"],check=True)
+        component = root / "EditorLM-Desktop.pkg"
+        settings = root / "bundles.plist"
+        subprocess.run(["pkgbuild","--analyze","--root",payload,settings],check=True)
+        rows = plistlib.loads(settings.read_bytes())
+        for row in rows:
+            row["BundleIsRelocatable"] = False
+        settings.write_bytes(plistlib.dumps(rows))
+        subprocess.run(["pkgbuild","--root",payload,"--component-plist",settings,
+                        "--install-location","/Applications","--identifier","com.editorlm.desktop.pilot",
+                        "--version",version,component],check=True)
+        subprocess.run(["productbuild","--distribution",ROOT/"desktop/macos-distribution.xml",
+                        "--package-path",root,args.output/f"EditorLM-Setup-{version}.pkg"],check=True)
     else:
         wrapper = payload / "bin/editorlm.cmd"
         wrapper.write_text('@echo off\r\n"%~dp0..\\EditorLM.exe" %*\r\n', encoding="ascii")
