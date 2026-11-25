@@ -75,7 +75,7 @@ async function unlock() {
     } catch { record('update_failed'); await dialog.showMessageBox({ type:'warning', message:'העדכון לא הושלם. אפשר לנסות שוב דרך העורך.' }); }
     finally { proposing=false; if (directory) await fs.promises.rm(directory,{recursive:true,force:true}); }
   }
-  let message = 'כדי לפתוח את העורך יש להיכנס לחשבון EditorLM.';
+  let phase = 'initial', message = 'הכניסה לחשבון מתבצעת בדפדפן. לאחר אימות המנוי, העורך ייפתח במחשב הזה.';
   let admit;
   const ready = new Promise(resolve => { admit = resolve; });
   const expiry = () => leaseExpiry(session?.lease, config.publicKey, session?.userId);
@@ -88,13 +88,14 @@ async function unlock() {
   }
   try { session = JSON.parse(safeStorage.decryptString(fs.readFileSync(file))); } catch { /* Initial sign-in. */ }
 
-  function status(value) {
+  function status(value, nextPhase = phase) {
+    phase = nextPhase;
     message = value;
-    if (screen && !screen.isDestroyed()) screen.webContents.send('editorlm:account-status', value);
+    if (screen && !screen.isDestroyed()) screen.webContents.send('editorlm:account-status', value, phase);
   }
   function show() {
     if (screen && !screen.isDestroyed()) { screen.show(); return; }
-    screen = new BrowserWindow({ title: 'EditorLM', width: 590, height: 310, show: false, autoHideMenuBar: true,
+    screen = new BrowserWindow({ title: 'EditorLM', width: 626, height: 375, useContentSize: true, minWidth: 440, minHeight: 365, show: false, autoHideMenuBar: true,
       webPreferences: { partition: 'editorlm-account', preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     screen.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     screen.webContents.on('will-navigate', event => event.preventDefault());
@@ -141,11 +142,11 @@ async function unlock() {
     if (!closing || saving || quitting) return;
     saving = true;
     try {
-      status('העורך נעול. שומר שינויים פתוחים. אם מופיעה בקשת שמירה, יש לבחור יעד לקובץ.');
+      status('אם תופיע בקשת שמירה, יש לבחור היכן לשמור את המסמך.', 'saving');
       const editors = BrowserWindow.getAllWindows().filter(win => win !== screen &&
         /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()));
       if (!await saveBeforeLock(ipcMain, editors)) {
-        status('השמירה לא הושלמה. העריכות נשארו פתוחות. אפשר לנסות לשמור שוב או לחדש את המנוי ולחזור למסמך.');
+        status('השמירה לא הושלמה. העריכות נשארו פתוחות. אפשר לנסות לשמור שוב או לחדש את המנוי ולחזור למסמך.', 'saveFailed');
         return;
       }
       if (!closing) return;
@@ -153,7 +154,7 @@ async function unlock() {
       app.quit(); // Let Code - OSS flush backups, stop agents and handle its normal shutdown veto.
       setTimeout(() => {
         if (BrowserWindow.getAllWindows().some(win => win !== screen)) quitting = false;
-        if (closing && !quitting) { show(); status('סגירת העורך ממתינה. אפשר לנסות שוב או לחדש את המנוי.'); }
+        if (closing && !quitting) { show(); status('סגירת העורך ממתינה. אפשר לנסות שוב או לחדש את המנוי.', 'saveFailed'); }
       }, 5000).unref();
     } finally { saving = false; }
   }
@@ -190,10 +191,10 @@ async function unlock() {
         if (session) delete session.lease;
         if (err.status === 401) session = undefined;
         persist();
-        status(err.status === 403 ? 'אין מנוי פעיל. אפשר לחדש באתר החשבון ולבדוק שוב.' : 'יש להיכנס מחדש לחשבון.');
+        status(err.status === 403 ? 'אין מנוי פעיל. אפשר לחדש באתר החשבון ולבדוק שוב.' : 'כדי לפתוח את סביבת העבודה, יש לאמת שוב את החשבון בדפדפן.', err.status === 403 ? 'subscription' : 'signIn');
       } else {
         record('account_unavailable');
-        status('שירות החשבון אינו זמין כרגע. בדוק את החיבור ונסה שוב.');
+        status('שירות החשבון אינו זמין כרגע. בדוק את החיבור ונסה שוב.', 'unavailable');
       }
     }
     const until = expiry();
@@ -268,18 +269,22 @@ async function unlock() {
   }
   function run(action) {
     if (pending) return pending;
-    pending = Promise.resolve().then(action).catch(() => status('הפעולה נכשלה. אפשר לנסות שוב.')).finally(() => { pending = undefined; });
+    pending = Promise.resolve().then(action).catch(() => status('הפעולה נכשלה. אפשר לנסות שוב.', 'failed')).finally(() => { pending = undefined; });
     return pending;
   }
   async function start() {
-    if (!safeStorage.isEncryptionAvailable()) { status('אחסון החשבון המאובטח של מערכת ההפעלה אינו זמין.'); return; }
+    if (!safeStorage.isEncryptionAvailable()) { status('אחסון החשבון המאובטח של מערכת ההפעלה אינו זמין.', 'failed'); return; }
+    if (challenge && Date.now() < challenge.deadline) {
+      await shell.openExternal(challenge.url);
+      return;
+    }
     const state = randomBytes(32).toString('hex'), verifier = randomBytes(48).toString('base64url');
     const result = await post('/api/desktop/start', { state, challenge: createHash('sha256').update(verifier).digest('base64url'),
       callback_uri: callback, locale: 'he' });
     const url = new URL(result.url);
     if (url.origin !== config.origin || url.pathname !== '/auth/connect' || url.searchParams.get('state') !== state) throw Error('Wrong login return');
-    challenge = { state, verifier, deadline: Date.now() + 900000 };
-    status('ממתין להשלמת הכניסה בדפדפן…');
+    challenge = { state, verifier, url: url.href, deadline: Date.now() + 900000 };
+    status('בסיום הכניסה יש לאשר בדפדפן את פתיחת EditorLM. חלון זה יתעדכן אוטומטית.', 'browser');
     await shell.openExternal(url.href);
   }
   function receive(value) {
@@ -288,7 +293,7 @@ async function unlock() {
     const { state, verifier } = challenge;
     challenge = undefined;
     const finish = async () => {
-      status('בודק מנוי…');
+      status('לאחר האימות, סביבת העבודה תיפתח במחשב הזה.', 'checking');
       const user = await post('/api/desktop/redeem', { state, verifier, code: proof[2] });
       if (!user.userId || !user.accessToken || !user.refreshToken || !(user.expiresIn > 0)) throw Error('Invalid session');
       session = { userId: user.userId, accessToken: user.accessToken, refreshToken: user.refreshToken, tokenEnd: Date.now() + user.expiresIn * 1000 };

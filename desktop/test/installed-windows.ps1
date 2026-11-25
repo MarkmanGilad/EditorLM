@@ -14,6 +14,11 @@ try {
   if ($setup.ExitCode -ne 0) { throw "Installer returned $($setup.ExitCode)" }
   $product = Join-Path $target "$version\resources\app"
   $runtime = Join-Path $product 'editorlm-runtime'
+  foreach ($name in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+    $original = Get-FileHash -LiteralPath (Join-Path $runtime ('office\System64\' + $name))
+    $installed = Get-FileHash -LiteralPath (Join-Path $runtime ('office\program\' + $name))
+    if ($installed.Hash -ne $original.Hash) { throw "LibreOffice app-local library differs: $name" }
+  }
   & "$runtime\python\python.exe" -I -c 'import docx,pypdf,pypdfium2,openpyxl'
   if ($LASTEXITCODE) { throw 'Bundled Python failed' }
   & "$runtime\python\python.exe" -I (Join-Path $here 'document-runtime.py') $runtime

@@ -1,8 +1,30 @@
 <!doctype html>
 <html lang="he" dir="rtl">
+<head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
-<link rel="stylesheet" href="account.css"><title>חשבון EditorLM</title>
-<main><h1>EditorLM</h1><p id="message" role="status" aria-live="polite">בודק את המנוי…</p>
-<button id="save" hidden>ניסיון שמירה נוסף</button><button id="login">כניסה לחשבון</button><button id="account">ניהול או חידוש מנוי</button><button id="retry">בדיקה חוזרת</button><button id="diagnostics">שלח דוח אבחון</button></main>
-<script src="account.js"></script></html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="account.css">
+<title>חשבון EditorLM Desktop</title>
+</head>
+<body>
+<header class="brand">
+  <div class="identity" dir="ltr"><img src="account-mark.svg" alt="" width="47" height="47"><span>Editor<span class="lm">LM</span></span><span class="edition">Desktop</span></div>
+  <div class="sheets" aria-hidden="true"><i></i><i></i></div>
+</header>
+<main>
+  <h1 id="heading">כניסה לסביבת העבודה</h1>
+  <p id="message" role="status" aria-live="polite">הכניסה לחשבון מתבצעת בדפדפן. לאחר אימות המנוי, העורך ייפתח במחשב הזה.</p>
+  <div class="actions">
+    <button type="button" class="primary" id="login"><span id="login-label">כניסה דרך הדפדפן</span><span class="arrow" aria-hidden="true">←</span></button>
+    <button type="button" class="secondary" id="retry" hidden>בדיקה חוזרת</button>
+    <button type="button" class="primary" id="save" hidden>ניסיון שמירה נוסף</button>
+  </div>
+</main>
+<footer>
+  <button id="account" type="button">ניהול וחידוש מנוי</button>
+  <button id="diagnostics" type="button">שליחת דוח אבחון</button>
+</footer>
+<script src="account.js"></script>
+</body>
+</html>

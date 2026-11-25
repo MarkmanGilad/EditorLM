@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { openLocalOffice } from "../integrations/localOffice.js";
 import { homedir } from "node:os";
 import { OfficeClient, OfficeError, officeSnapshot } from "../gateway/officeClient.js";
 import type { EditorLmAccountService } from "../gateway/accountService.js";
@@ -7,14 +8,15 @@ import { getInterfaceLocale } from "./interfaceLocale.js";
 
 export function registerOfficeCommands(context: vscode.ExtensionContext, account: EditorLmAccountService): void {
   const documents = cloudDocumentsRoot(process.platform, true, homedir());
+  const desktop = Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE) && ["win32", "darwin"].includes(process.platform);
   const client = new OfficeClient(() => account.getActiveAccessToken());
   let busy = false;
   let disposed = false;
   let refreshVersion = 0;
   const refresh = async () => {
     const version = ++refreshVersion;
-    let enabled = false;
-    if (documents) { try { await client.status(); enabled = true; } catch { /* Disabled by default, including unavailable service. */ } }
+    let enabled = desktop;
+    if (!desktop && documents) { try { await client.status(); enabled = true; } catch { /* Disabled by default, including unavailable service. */ } }
     if (!disposed && version === refreshVersion) await vscode.commands.executeCommand("setContext", "editorlm.officeEnabled", enabled);
   };
   context.subscriptions.push({ dispose: () => { disposed = true; } }, account.onDidChangeAccount(() => { void refresh(); }));
@@ -27,9 +29,14 @@ export function registerOfficeCommands(context: vscode.ExtensionContext, account
     try {
       const file = selected ?? vscode.window.activeTextEditor?.document.uri;
       const root = file && vscode.workspace.getWorkspaceFolder(file)?.uri;
-      if (!documents || !vscode.workspace.isTrusted || !file || !root || file.scheme !== "file" || root.scheme !== "file") {
+      if (!vscode.workspace.isTrusted || !file || !root || file.scheme !== "file" || root.scheme !== "file") {
         throw new OfficeError("office_work_file_required");
       }
+      if (desktop) {
+        await openLocalOffice(root.fsPath, file.fsPath);
+        return;
+      }
+      if (!documents) throw new OfficeError("office_work_file_required");
       // Bind this entire operation to the EditorLM account that initiated it.
       const access = await account.getActiveAccessToken();
       const operationClient = new OfficeClient(async () => access);
@@ -93,6 +100,7 @@ export function registerOfficeCommands(context: vscode.ExtensionContext, account
           office_file_size_or_type: text("Use an unencrypted DOCX, XLSX or PPTX file up to 20 MiB.", "נדרש קובץ DOCX, XLSX או PPTX לא מוצפן, עד 20 MiB."),
           office_file_changed: text("The file changed during reading. Finish saving and try again.", "הקובץ השתנה בזמן הקריאה. סיים לשמור ונסה שוב."),
           office_copy_uncertain: text("Upload completion could not be confirmed. Try Open existing OneDrive copy before creating another copy.", "לא ניתן לאשר שההעלאה הסתיימה. נסה לפתוח את העותק הקיים ב־OneDrive לפני יצירת עותק נוסף."),
+          office_local_unavailable: text("The Microsoft Office app for this document could not open. Check that it is installed on this computer.", "לא ניתן לפתוח את יישום Microsoft Office המתאים למסמך. יש לבדוק שהוא מותקן במחשב."),
           office_copy_incomplete: text("The OneDrive copy is missing or incomplete. Check OneDrive; you can explicitly create a new copy.", "העותק ב־OneDrive חסר או לא הושלם. בדוק ב־OneDrive; ניתן לבחור במפורש יצירת עותק חדש."),
           office_storage_full: text("Your OneDrive storage is full.", "האחסון ב־OneDrive שלך מלא."),
           office_drive_required: text("Set up OneDrive for your Microsoft account first.", "יש להפעיל תחילה את OneDrive בחשבון Microsoft שלך."),

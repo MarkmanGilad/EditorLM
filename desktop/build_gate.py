@@ -6,6 +6,7 @@ import json
 import platform
 import plistlib
 import re
+import runpy
 import shutil
 import subprocess
 from pathlib import Path
@@ -91,6 +92,9 @@ def build(destination, archive, config, native_test=False):
     write_json(product_file, product)
     access = app / "out/editorlm-access"
     shutil.copytree(HERE / "access", access)
+    mark = runpy.run_path(str(HERE.parent / "gateway/account-service/brand.py"))["LOGO_MARK"]
+    mark = mark.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1)
+    (access / "account-mark.svg").write_text(mark, encoding="utf-8")
     write_json(access / "deployment.json", cfg)
     if mac and native_test:
         # Only disposable CI bundles use ad-hoc signing. Production uses Developer ID.

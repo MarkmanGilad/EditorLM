@@ -12,12 +12,12 @@ function inside(base: string, candidate: string): boolean {
   return relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-/** Read one immutable snapshot. Never write the source or follow a protected-file link. */
-export async function officeSnapshot(root: string, file: string, documents: string): Promise<{ bytes: Buffer; source: string; extension: string; revision: string }> {
-  root = path.resolve(root); file = path.resolve(file); documents = path.resolve(documents);
+/** Accept ordinary Office documents only inside the selected project's editable tree. */
+export async function officeWorkFile(root: string, file: string): Promise<{file: string; extension: string}> {
+  root = path.resolve(root); file = path.resolve(file);
   const work = path.join(root, "work");
   const extension = path.extname(file).toLowerCase();
-  if (!inside(documents, root) || !inside(work, file) || ![".docx", ".xlsx", ".pptx"].includes(extension)) {
+  if (!inside(work, file) || ![".docx", ".xlsx", ".pptx"].includes(extension)) {
     throw new OfficeError("office_work_file_required");
   }
   // Check every component, including Documents and project/work directories.
@@ -25,8 +25,17 @@ export async function officeSnapshot(root: string, file: string, documents: stri
   for (const component of file.slice(part.length).split(path.sep)) {
     part = path.join(part, component);
     const stat = await fs.lstat(part);
+    if (part === file && !stat.isSymbolicLink() && (!stat.isFile() || stat.nlink !== 1)) throw new OfficeError("office_file_size_or_type");
     if (stat.isSymbolicLink() || (part !== file && !stat.isDirectory())) throw new OfficeError("office_work_file_required");
   }
+  return {file, extension};
+}
+
+/** Read one immutable snapshot. Never write the source or follow a protected-file link. */
+export async function officeSnapshot(root: string, file: string, documents: string): Promise<{ bytes: Buffer; source: string; extension: string; revision: string }> {
+  root = path.resolve(root); file = path.resolve(file); documents = path.resolve(documents);
+  if (!inside(documents, root)) throw new OfficeError("office_work_file_required");
+  const {extension} = await officeWorkFile(root, file);
   const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const before = await handle.stat();

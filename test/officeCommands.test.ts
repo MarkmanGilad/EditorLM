@@ -27,8 +27,9 @@ test("Office connects directly and resumes the selected file only after sign-in 
       ProgressLocation: { Notification: 1 }, Uri: { parse: (url: string) => url },
       env: { openExternal: async (url: string) => { opened.push(url); return true; } }
     };
-    runInNewContext(source, { exports, process: { platform: "linux" }, Date, setTimeout: (fn: any) => fn(),
+    runInNewContext(source, { exports, process: { platform: "linux", env: {} }, Date, setTimeout: (fn: any) => fn(),
       require: (name: string) => name === "vscode" ? vscode : name === "node:os" ? { homedir: () => "/srv/editorlm/user" }
+        : name.includes("localOffice") ? { openLocalOffice: () => assert.fail("cloud file opened locally") }
         : name.includes("officeClient") ? { OfficeClient, OfficeError, officeSnapshot: async () => { snapshot++; assert.ok(checks >= 3); return {}; } }
         : name.includes("setupFolder") ? { cloudDocumentsRoot: () => "/srv/editorlm/user/Documents" }
         : name.includes("interfaceLocale") ? { getInterfaceLocale: () => "en" } : assert.fail(name) });
