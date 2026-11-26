@@ -11,7 +11,7 @@ async function startBroker(directory, handle) {
   const server = http.createServer(async (req, res) => {
     const auth = Buffer.from(req.headers.authorization || '');
     const authorized = !req.headers.origin && auth.length === expected.length && timingSafeEqual(auth, expected);
-    if (!authorized || req.method !== 'POST' || !['/session', '/refresh', '/sign-out', '/ready', '/update', '/diagnostics', '/agent-failed', '/workspace-ready', '/workspace-failed', '/workspace-preparing', '/workspace-trust'].includes(req.url)) {
+    if (!authorized || req.method !== 'POST' || !['/session', '/refresh', '/sign-out', '/ready', '/update', '/diagnostics', '/agent-failed', '/workspace-ready', '/workspace-failed', '/workspace-preparing', '/workspace-trust', '/workspace-consent'].includes(req.url)) {
       res.writeHead(403).end(); return;
     }
     try {

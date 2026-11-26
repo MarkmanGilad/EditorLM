@@ -9,6 +9,7 @@ function render(message, phase = 'initial') {
   document.getElementById('heading').textContent = titles[phase] || titles.initial;
   document.getElementById('message').textContent = message;
   const retry = document.getElementById('retry');
+  retry.textContent = phase === 'workspaceFailed' ? 'פתיחה מחדש וניסיון נוסף' : 'בדיקה חוזרת';
   retry.hidden = !['subscription','unavailable','failed','prepareFailed','workspaceFailed','saveFailed'].includes(phase);
   document.getElementById('login-label').textContent = phase === 'starterConsent' ? 'אישור והמשך' : phase === 'browser' ? 'פתיחה חוזרת של הדפדפן' : 'כניסה דרך הדפדפן';
   document.getElementById('login').hidden = locked || ['preparing','prepareFailed','workspaceFailed','checking','subscription','saving','saveFailed'].includes(phase);

@@ -1128,7 +1128,8 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
         provider.refresh();
         break;
       case "manage-trust":
-        await vscode.commands.executeCommand("workbench.trust.manage");
+        if (provider.desktopStartup) await provider.requestDesktopTrust();
+        else await vscode.commands.executeCommand("workbench.trust.manage");
         break;
       case "open-setup":
         await provider.startSetup();
@@ -1226,19 +1227,32 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private pendingPanelData: ReturnType<typeof getPanelData> | undefined;
   private accountPage: vscode.WebviewPanel | undefined;
   desktopStartup?: DesktopStartup;
-  private openedTrustForStartup = false;
+  private trustPrompt?: Promise<unknown>;
+  requestDesktopTrust(): Promise<unknown> {
+    if (vscode.workspace.isTrusted) return Promise.resolve();
+    const workspace = vscode.workspace as typeof vscode.workspace & {
+      requestWorkspaceTrust?(options: {message: string}): Thenable<boolean | undefined>;
+    };
+    const message = this.locale === "he"
+      ? "כדי להפעיל את הסוכנים בתיקיית הפרויקט, יש לאשר שזו תיקייה שסומכים עליה."
+      : "To start your assistants, confirm that you trust this project folder.";
+    this.trustPrompt ??= Promise.resolve().then(async () => {
+      if (workspace.requestWorkspaceTrust) {
+        try { return await workspace.requestWorkspaceTrust({message}); }
+        catch { /* Earlier desktop builds provide the native trust settings instead. */ }
+      }
+      return vscode.commands.executeCommand("workbench.trust.manage");
+    }).finally(() => { this.trustPrompt = undefined; });
+    return this.trustPrompt;
+  }
   get desktopInstallation() {
     return process.env.EDITORLM_DESKTOP_SESSION_FILE ? desktopAgentInstallation() : undefined;
   }
   async prepareAgents(): Promise<void> {
     if (this.desktopStartup && !vscode.workspace.isTrusted) {
-      await vscode.commands.executeCommand("workbench.trust.manage");
-      this.openedTrustForStartup = true;
-      await desktopSession("workspace-trust"); return;
-    }
-    if (this.openedTrustForStartup) {
-      this.openedTrustForStartup = false;
-      await vscode.commands.executeCommand("workbench.action.closeModalEditor");
+      await desktopSession("workspace-trust");
+      await this.requestDesktopTrust();
+      return;
     }
     await prepareDesktopAgents(rows => {
       void activeWelcomePanel?.webview.postMessage({type: "agent-installation", rows});

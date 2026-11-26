@@ -7,7 +7,7 @@ export function desktopSessionFile(): string | undefined {
   return locator && path.isAbsolute(locator) && /^session-[1-9][0-9]*\.json$/.test(path.basename(locator)) ? locator : undefined;
 }
 
-export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-trust") {
+export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-trust" | "workspace-consent") {
   const locator = desktopSessionFile();
   if (!locator) return undefined;
   const { port, secret } = JSON.parse(await readFile(locator, "utf8"));

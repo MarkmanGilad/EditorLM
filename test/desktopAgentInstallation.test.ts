@@ -4,6 +4,18 @@ import { runInNewContext } from "node:vm";
 import { mountAgentInstallation, type AgentInstallation } from "../src/ui/agentInstallation.js";
 import { getWelcomeHtml } from "../src/ui/welcome.js";
 
+test("a restricted desktop folder shows its confirmation action before queued assistants in both languages", () => {
+  const rows: AgentInstallation[] = [{name: "Codex", phase: "queued"}, {name: "Claude Code", phase: "queued"}];
+  for (const locale of ["en", "he"]) {
+    const state = {desktopInstallation: rows, workspaceOpen: true, initialized: false, accountState: "active" as const, interfaceLocale: locale};
+    const restricted = getWelcomeHtml({...state, workspaceTrusted: false});
+    assert.match(restricted, /data-command="manage-trust"/);
+    assert.match(restricted, locale === "he" ? /פתיחת חלון האישור/ : /Open folder confirmation/);
+    assert.doesNotMatch(restricted, /id="install-row-0"|vscode\.postMessage\(\{command:"desktop-installation-status"/);
+    assert.match(getWelcomeHtml({...state, workspaceTrusted: true}), /id="install-row-0"/);
+  }
+});
+
 test("desktop setup follows real installation states and only offers a usable next step", () => {
   const elements = new Map<string, {textContent: string; hidden: boolean; dataset: Record<string, string>; value?: number; max?: number; removeAttribute(name: string): void}>();
   function element(id: string) {

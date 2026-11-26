@@ -33,6 +33,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
   const usageConsentAccepted = state.usageConsentAccepted ?? true;
   const accountReady = state.accountState === "active";
   const trustRequired = state.workspaceOpen && state.workspaceTrusted === false;
+  const desktopTrustRequired = Boolean(state.desktopInstallation && trustRequired);
   const trustNotice = `<section class="trust-required" role="alert" aria-labelledby="trust-heading">
     <h2 id="trust-heading">${t("Setup is waiting for folder trust", "ההגדרה ממתינה לאישור אמון בתיקייה")}</h2>
     <p>${t("VS Code is in Restricted Mode. Continue setup is disabled until you approve trust for this folder.", "VS Code פועל במצב מוגבל (Restricted Mode). כפתור המשך הגדרה מושבת עד לאישור אמון בתיקייה הזו.")}</p>
@@ -119,7 +120,11 @@ export function getWelcomeHtml(state: WelcomeState): string {
 </head>
 <body>
   <main>
-    ${state.desktopInstallation ? `<section class="install" aria-labelledby="install-title">
+    ${desktopTrustRequired ? `<section class="install" aria-labelledby="trust-heading">
+          <h1 id="trust-heading">${t("Confirm your project folder to continue", "כדי להמשיך, יש לאשר את תיקיית הפרויקט")}</h1>
+          <p class="lead">${t("If you recognize this folder, choose Trust in the editor’s confirmation window. EditorLM will then finish setup automatically.", "אם זו תיקיית הפרויקט שלך, יש לבחור Trust בחלון האישור של העורך. לאחר האישור EditorLM ישלים את ההכנה אוטומטית.")}</p>
+          <button class="primary" data-command="manage-trust">${t("Open folder confirmation", "פתיחת חלון האישור")}</button>
+        </section>` : state.desktopInstallation ? `<section class="install" aria-labelledby="install-title">
           <h1 id="install-title">${t("Installing your AI assistants", "מתקינים את סוכני ה־AI שלך")}</h1>
           <p id="install-help" class="lead"></p>
           ${state.desktopInstallation.map((agent,i) => `<div class="install-row" id="install-row-${i}">
@@ -136,7 +141,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
-    ${state.desktopInstallation ? `(${mountAgentInstallation.toString()})(${he}, ${JSON.stringify(state.desktopInstallation).replace(/</g, "\\u003c")}, ${JSON.stringify(state.desktopStage) ?? "undefined"}); vscode.postMessage({command:"desktop-installation-status"});` : ""}
+    ${state.desktopInstallation && !desktopTrustRequired ? `(${mountAgentInstallation.toString()})(${he}, ${JSON.stringify(state.desktopInstallation).replace(/</g, "\\u003c")}, ${JSON.stringify(state.desktopStage) ?? "undefined"}); vscode.postMessage({command:"desktop-installation-status"});` : ""}
     ${getSignInFormScript(state.interfaceLocale)}
     const localToolsConsent = document.getElementById('local-tools-consent');
     const tokenConsent = document.getElementById('editorlm-token-consent');

@@ -43,6 +43,13 @@ async function unlock() {
   let leaseTimer, saving = false, quitting = false, admittedUser;
   const hidden = new Set();
   let preparingWorkspace = false, reviewingTrust = false, preparationTimer;
+  function startPreparationTimer() {
+    clearTimeout(preparationTimer);
+    preparationTimer = setTimeout(() => {
+      if (preparingWorkspace && !reviewingTrust && !closing)
+        status('ההכנה עדיין לא הסתיימה. אפשר להמשיך להמתין. אם אין התקדמות, הכפתור יפתח מחדש את EditorLM וינסה שוב.', 'workspaceFailed');
+    }, 120000);
+  }
   let componentState, proposing = false, workbenchReady = false;
   const events = [];
   function record(code) {
@@ -284,15 +291,20 @@ async function unlock() {
           if (action === '/workspace-ready') {
             preparingWorkspace = false; reviewingTrust = false;
             clearTimeout(preparationTimer); restoreWindows(); void offerBase();
-          } else if (action === '/workspace-trust') {
-            // Installation has completed. Only native folder trust needs user input.
+          } else if (action === '/workspace-trust' || action === '/workspace-consent') {
+            clearTimeout(preparationTimer);
             reviewingTrust = true;
             screen?.hide();
             for (const win of hidden) if (!win.isDestroyed()) win.show();
           } else {
             reviewingTrust = false; conceal(); show();
-            if (action === '/workspace-failed') status('לא הצלחנו להכין את סביבת העבודה. אפשר לנסות שוב בלי להתקין מחדש.', 'workspaceFailed');
-            else status('מכינים את הפרויקט ופותחים את פאנל הסוכן.', 'preparing');
+            if (action === '/workspace-failed') {
+              clearTimeout(preparationTimer);
+              status('הכנת סביבת העבודה נעצרה. אפשר לפתוח מחדש את EditorLM כדי לנסות שוב.', 'workspaceFailed');
+            } else {
+              startPreparationTimer();
+              status('מכינים את הפרויקט ופותחים את פאנל הסוכן.', 'preparing');
+            }
           }
           return {acknowledged:true};
         }
@@ -332,9 +344,7 @@ async function unlock() {
         preparingWorkspace = true;
         status('מכינים את הפרויקט ופותחים את פאנל הסוכן.', 'preparing');
         show();
-        preparationTimer = setTimeout(() => {
-          if (preparingWorkspace && !reviewingTrust && !closing) status('הכנת הפרויקט אורכת מהצפוי. אפשר להמתין או לנסות שוב.', 'workspaceFailed');
-        }, 120000);
+        startPreparationTimer();
       } else if (screen) screen.destroy();
       admit();
     }

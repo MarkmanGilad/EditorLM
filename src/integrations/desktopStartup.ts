@@ -22,8 +22,7 @@ export class DesktopStartup {
   private setStage(stage: DesktopStartStage) {
     this.stage = stage;
     this.update();
-    const phase = stage === "consent" ? "failed" : stage;
-    void desktopSession(`workspace-${phase}`).catch(() => {});
+    void desktopSession(`workspace-${stage}`).catch(() => {});
   }
 
   async selectFolder(): Promise<boolean> {

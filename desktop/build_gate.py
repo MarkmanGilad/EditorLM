@@ -99,6 +99,7 @@ def build(destination, archive, config, native_test=False):
                    sharedDataFolderName=".editorlm-desktop-shared", win32MutexName="editorlm-desktop", win32AppUserModelId="EditorLM.Desktop",
                    urlProtocol="editorlm", darwinBundleIdentifier="com.editorlm.desktop")
     product.pop("updateUrl", None)
+    product.setdefault("extensionEnabledApiProposals", {})["editorlm.editorlm"] = ["workspaceTrust"]
     package = app / "package.json"
     meta = json.loads(package.read_text(encoding="utf-8"))
     meta.update(name="editorlm-desktop", productName="EditorLM")
