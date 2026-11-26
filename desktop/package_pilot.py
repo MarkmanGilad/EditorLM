@@ -1,6 +1,5 @@
 """Assemble a per-user installer in a fresh staging directory."""
 import argparse
-import hashlib
 import json
 import os
 import plistlib
@@ -13,7 +12,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from build_gate import build, write_json
+from build_gate import build, checked, digest, fetch, write_json
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = {
@@ -25,26 +24,6 @@ VIEWERS = {
     "email-reader/editorlm-email-0.2.7.vsix": "22a1b69cac0a38c6198e449c6aec3baae341a8fecab91547c37735dca6eb76c5",
     "rtf-editor/editorlm-rtf-3.3.8.vsix": "eed7b2b7ad547bb92bba4453ac3e432717df09905ff6ce82b3b356b95abcfa8d",
 }
-
-
-def digest(file):
-    with file.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def checked(file, sha):
-    if digest(file) != sha:
-        raise ValueError("Artifact checksum mismatch: " + file.name)
-    return file
-
-
-def fetch(cache, url, sha):
-    file = cache / url.rsplit("/", 1)[1]
-    if not file.exists():
-        temp = file.with_suffix(file.suffix + ".partial")
-        subprocess.run(["curl", "-fsSL", "--retry", "3", url, "-o", temp], check=True)
-        checked(temp, sha).replace(file)
-    return checked(file, sha)
 
 
 def stage_runtime(app, cache, assets):

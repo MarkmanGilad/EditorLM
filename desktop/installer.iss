@@ -16,6 +16,7 @@ OutputBaseFilename=EditorLM-Setup-{#Version}
 Compression=lzma2/fast
 SolidCompression=no
 WizardStyle=modern
+SetupIconFile={#Payload}\resources\app\resources\win32\code.ico
 UninstallDisplayIcon={app}\{#Version}\EditorLM.exe
 CloseApplications=yes
 ChangesAssociations=yes

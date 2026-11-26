@@ -6,9 +6,9 @@ import json
 import platform
 import plistlib
 import re
-import runpy
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -16,6 +16,30 @@ VERSION = "1.143.17232"
 ARCHIVES = {"win32-x64": "a1090868af8ac0ac04c22d79fdd02246fa115a78daf38a741d8db06df1753c1d",
             "darwin-arm64": "ade8f5e0ebf47e5ea9e2478844f150c68e43def192b6f8be05d0329d25ec0917"}
 HERE = Path(__file__).resolve().parent
+ICONS = HERE / "icons"
+RCEDIT_URL = "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe"
+RCEDIT_SHA256 = "3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a"
+
+
+def digest(file):
+    with file.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def checked(file, sha):
+    if digest(file) != sha:
+        raise ValueError("Artifact checksum mismatch: " + file.name)
+    return file
+
+
+def fetch(cache, url, sha):
+    file = cache / url.rsplit("/", 1)[1]
+    if not file.exists():
+        with tempfile.TemporaryDirectory(dir=cache) as scratch:
+            temp = Path(scratch) / file.name
+            subprocess.run(["curl", "-fsSL", "--retry", "3", url, "-o", temp], check=True)
+            checked(temp, sha).replace(file)
+    return checked(file, sha)
 
 
 def write_json(path, value):
@@ -50,13 +74,24 @@ def build(destination, archive, config, native_test=False):
         plist = plistlib.loads(info.read_bytes())
         # Electron resolves its signed helper applications using CFBundleName.
         # Keep the matching internal name; Finder displays the product name.
-        plist.update(CFBundleIdentifier="com.editorlm.desktop", CFBundleDisplayName="EditorLM",
+        shutil.copyfile(ICONS / "editorlm.icns", bundle / "Contents/Resources/EditorLM.icns")
+        plist.pop("CFBundleIconName", None)
+        plist.update(CFBundleIdentifier="com.editorlm.desktop", CFBundleDisplayName="EditorLM", CFBundleIconFile="EditorLM.icns",
                      CFBundleURLTypes=[{"CFBundleTypeRole": "Editor", "CFBundleURLName": "com.editorlm.desktop", "CFBundleURLSchemes": ["editorlm"]}])
         info.write_bytes(plistlib.dumps(plist))
     else:
         subprocess.run(["tar", "-xf", archive, "-C", destination], check=True)
         app = destination / "resources/app"
-        (destination / "VSCodium.exe").rename(destination / "EditorLM.exe")
+        executable = (destination / "VSCodium.exe").rename(destination / "EditorLM.exe")
+        icon = ICONS / "editorlm.ico"
+        editor = fetch(archive.parent, RCEDIT_URL, RCEDIT_SHA256)
+        subprocess.run([editor, executable, "--set-icon", icon], check=True)
+        shell_icons = app / "resources/win32"
+        shutil.copyfile(icon, shell_icons / "code.ico")
+        for tile in ("code_70x70.png", "code_150x150.png"):
+            shutil.copyfile(ICONS / tile, shell_icons / tile)
+        manifest = (destination / "VSCodium.VisualElementsManifest.xml").rename(destination / "EditorLM.VisualElementsManifest.xml")
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace('ShortDisplayName="VSCodium"', 'ShortDisplayName="EditorLM"'), encoding="utf-8")
     product_file = app / "product.json"
     product = json.loads(product_file.read_text(encoding="utf-8"))
     product.update(nameShort="EditorLM", nameLong="EditorLM", applicationName="editorlm", dataFolderName=".editorlm-desktop",
@@ -92,9 +127,7 @@ def build(destination, archive, config, native_test=False):
     write_json(product_file, product)
     access = app / "out/editorlm-access"
     shutil.copytree(HERE / "access", access)
-    mark = runpy.run_path(str(HERE.parent / "gateway/account-service/brand.py"))["LOGO_MARK"]
-    mark = mark.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1)
-    (access / "account-mark.svg").write_text(mark, encoding="utf-8")
+    shutil.copyfile(ICONS / "code_150x150.png", access / "account-mark.png")
     write_json(access / "deployment.json", cfg)
     if mac and native_test:
         # Only disposable CI bundles use ad-hoc signing. Production uses Developer ID.

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 import time
@@ -14,6 +15,11 @@ app = Path.home() / "Applications/EditorLM.app"
 if app.exists():
     raise RuntimeError("Expected a clean CI profile")
 subprocess.run(["installer","-pkg",packages[0],"-target","CurrentUserHomeDirectory"],check=True)
+info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+installed_icon = app / "Contents/Resources" / info["CFBundleIconFile"]
+approved_icon = Path(__file__).resolve().parents[1] / "icons/editorlm.icns"
+if installed_icon.read_bytes() != approved_icon.read_bytes():
+    raise RuntimeError("Installed application icon differs from the approved artwork")
 subprocess.run(["codesign","--verify","--deep","--strict",app],check=True)
 runtime = app / "Contents/Resources/app/editorlm-runtime"
 for args in ([runtime/"python/bin/python3","-I","-c","import pypdf,pypdfium2,openpyxl,docx,pptx,PIL"],

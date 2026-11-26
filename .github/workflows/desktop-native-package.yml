@@ -2,7 +2,7 @@ name: Private macOS installer
 on:
   push:
     branches: [codex/offline-desktop-plan]
-    paths: ['.github/workflows/desktop-native-package.yml', 'desktop/package_pilot.py', 'desktop/build_gate.py', 'desktop/access/**', 'desktop/macos-distribution.xml', 'desktop/test/installed-macos.py', 'desktop/test/document-runtime.py', 'package.json']
+    paths: ['.github/workflows/desktop-native-package.yml', 'desktop/package_pilot.py', 'desktop/build_gate.py', 'desktop/access/**', 'desktop/icons/**', 'desktop/macos-distribution.xml', 'desktop/test/installed-macos.py', 'desktop/test/document-runtime.py', 'package.json']
 permissions:
   contents: read
   id-token: write

@@ -98,6 +98,7 @@ async function unlock() {
   function show() {
     if (screen && !screen.isDestroyed()) { screen.show(); return; }
     screen = new BrowserWindow({ title: 'EditorLM', width: 626, height: 440, useContentSize: true, minWidth: 440, minHeight: 365, show: false, autoHideMenuBar: true,
+      icon: path.join(__dirname, 'account-mark.png'),
       webPreferences: { partition: 'editorlm-account', preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     screen.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     screen.webContents.on('will-navigate', event => event.preventDefault());
