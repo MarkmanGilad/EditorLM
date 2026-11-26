@@ -158,6 +158,12 @@ try {
     const image = new Image(); image.src = url; await image.decode();
     return image.naturalWidth === 150;
   })()`}), 'visible EditorLM title bar name and logo');
+  await wait(() => evaluate(work, `(() => {
+    const watermark = document.querySelector('.editor-group-watermark .letterpress');
+    const label = document.querySelector('.part.titlebar .editorlm-wordmark');
+    const icon = label.parentElement.querySelector('.window-appicon') || label;
+    return watermark && getComputedStyle(watermark).backgroundImage === getComputedStyle(icon).backgroundImage;
+  })()`), 'empty editor uses the same EditorLM logo as the title bar');
   if (agentMode) assert(observedPreparation, 'Expected standalone preparation screen before editor');
   if (agentMode) {
     let lastProgress = '', lastChange = Date.now();

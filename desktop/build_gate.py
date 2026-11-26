@@ -129,7 +129,7 @@ def build(destination, archive, config, native_test=False):
     renderer.write_bytes(source.encode("utf-8"))
     css = renderer.with_suffix(".css")
     with css.open("ab") as stream:
-        stream.write(b"\n" + (HERE / "access/titlebar.css").read_bytes())
+        stream.write(b"\n" + (HERE / "access/workbench-branding.css").read_bytes())
     shutil.copyfile(BRAND_MARK, app / "out/media/editorlm.png")
     for asset in (renderer, css):
         key = asset.relative_to(app / "out").as_posix()

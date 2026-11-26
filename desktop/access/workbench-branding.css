@@ -24,3 +24,10 @@
 .monaco-workbench.fullscreen .titlebar-left > .editorlm-wordmark {
   display: none;
 }
+
+/* Match the built-in light, dark and high-contrast watermark rules. */
+.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper .editor-group-watermark .letterpress {
+  background-image: url("../../media/editorlm.png");
+  background-position: center;
+  background-size: min(100%, 150px) auto;
+}
