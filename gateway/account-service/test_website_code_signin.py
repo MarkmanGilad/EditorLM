@@ -680,16 +680,32 @@ class DesktopConnectionWithCodeEntryTests(test_desktop_signin.DesktopTests):
         self.client = TestClient(self.app, base_url=self.origin, follow_redirects=False, client=("203.0.113.7", 4000))
         self.client.__enter__()
 
-    def code_waiting(self):
-        self.bind()
+    def code_waiting(self, desktop_app=False):
+        if desktop_app:
+            self.client.get(self.start(callback_uri="editorlm://account/sign-in").json()["url"])
+        else:
+            self.bind()
         self.client.get("/sign-in")
         csrf = re.search('name="csrf" value="([^"]+)"', self.client.get("/auth/website").text)[1]
         self.client.post("/auth/website/send", headers={"origin": self.origin}, data={
             "csrf": csrf, "email": "owner@example.invalid", "group": "", "cf-turnstile-response": secrets.token_urlsafe(64)})
         page = self.client.get("/auth/website")
         self.assertIn("Sign in and connect EditorLM", page.text)
-        self.assertIn("VS Code window 7", page.text)
+        label = "EditorLM Desktop window " + self.state[:8].upper() if desktop_app else "VS Code window 7"
+        self.assertIn(label, page.text)
         return {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "connect")}
+
+    def test_desktop_pilot_code_sign_in_returns_through_browser_handoff(self):
+        fields = self.code_waiting(desktop_app=True)
+        response = self.client.post("/auth/website/code", headers={"origin": self.origin}, data={**fields, "code": CODE})
+        handoff = urlsplit(response.headers["location"])
+        self.assertEqual((handoff.path, handoff.query), ("/auth/connect/complete", "client=editorlm"))
+        target = urlsplit(unquote(handoff.fragment))
+        self.assertEqual((target.scheme, target.netloc, target.path), ("editorlm", "account", "/sign-in"))
+        proof = parse_qs(target.query)
+        self.assertEqual(proof["state"], [self.state])
+        self.assertEqual(self.client.post("/api/desktop/redeem", json={
+            "state": self.state, "code": proof["code"][0], "verifier": self.verifier}).status_code, 200)
 
     def test_code_sign_in_connects_the_waiting_app_window(self):
         fields = self.code_waiting()

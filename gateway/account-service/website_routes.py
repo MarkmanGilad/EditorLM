@@ -82,6 +82,8 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         message = "חיבור חשבון זה ל־EditorLM בחלון VS Code מספר " if locale == "he" else "Connect this account to EditorLM in VS Code window "
         if current.get("workspace"):
             message = "חיבור חשבון זה לסביבת EditorLM בדפדפן: " if locale == "he" else "Connect this account to EditorLM in browser workspace "
+        elif current.get("desktop_app"):
+            message = "חיבור החשבון לחלון EditorLM Desktop מספר " if locale == "he" else "Connect this account to EditorLM Desktop window "
         return ('<p>' + message +
                 html.escape(current["window"]) + '.</p><input type="hidden" name="connect" value="' + proof + '">'), proof
 
@@ -102,7 +104,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         except (DesktopFault, AuthFault, BrowserFault, TrialFault):
             target = "/register/trial"  # Keep successful browser sign-in or trial activation.
         request.state.discard_connection = True
-        return clear_connection(desktop_handoff_response(target) if target.startswith("vscode://") else RedirectResponse(target, 303), request)
+        return clear_connection(desktop_handoff_response(target) if target.startswith(("vscode://", "editorlm://")) else RedirectResponse(target, 303), request)
 
     def hidden(csrf):
         return f'<input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">'

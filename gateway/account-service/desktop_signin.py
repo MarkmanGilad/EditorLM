@@ -80,7 +80,7 @@ class DesktopSignIn:
     def view(self, cookie):
         with self.store.transaction() as tx:
             flow = self._locked(tx, cookie)
-        return {"locale": flow["locale"], "workspace": bool(flow.get("workspace")), "window": (flow["state"][:8].upper()
+        return {"locale": flow["locale"], "workspace": bool(flow.get("workspace")), "desktop_app": flow["callback"] == PILOT_CALLBACK, "window": (flow["state"][:8].upper()
                 if flow.get("workspace") or flow["callback"] == PILOT_CALLBACK else flow["callback"].split("windowId=")[1])}
 
     def confirm(self, cookie, session_cookie, csrf):
