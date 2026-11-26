@@ -116,7 +116,10 @@ try {
   const args = ['--remote-debugging-port=19243', ...(agentMode ? ['--extensionDevelopmentPath=' + probe] :
     ['--disable-extensions', project, path.join(project, 'notes.txt')])];
   if (mac) execFileSync('open', ['-a', bundle, '--args', ...args], {timeout:30000});
-  else editor = spawn(exe, args, { stdio: ['ignore', 'inherit', 'inherit'] });
+  else editor = spawn(exe, args, {
+    stdio: ['ignore', 'inherit', 'inherit'],
+    env: {...process.env, CODEX_WINDOWS_REGISTERED_CORE:'1', CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY:'OpenAI.Codex_2p2nqsd0c76g0'}
+  });
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
   await wait(() => evaluate(account, 'document.readyState === "complete" && typeof document.getElementById("login")?.onclick === "function"'), 'account sign-in action ready');

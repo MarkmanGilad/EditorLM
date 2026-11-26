@@ -27,6 +27,9 @@ async function exercise() {
   observe();
   const change = vscode.extensions.onDidChange(observe);
   try {
+    if (process.platform === 'win32' && (process.env.CODEX_WINDOWS_REGISTERED_CORE || process.env.CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY)) {
+      throw Error('The extension host inherited another application’s MSIX identity');
+    }
     for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR']) {
       if (!fs.statSync(process.env[key]).isDirectory()) throw Error('Missing private provider directory: ' + key);
     }

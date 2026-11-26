@@ -28,6 +28,13 @@ async function post(route, body, token) {
 }
 
 async function unlock() {
+  if (process.platform === 'win32') {
+    // The bundled VS Code extension runs its own unpackaged Codex executable.
+    // Launching the editor from the Codex desktop app can pass that app's MSIX
+    // identity hints to all descendants. Leave sandbox policy to the provider.
+    delete process.env.CODEX_WINDOWS_REGISTERED_CORE;
+    delete process.env.CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY;
+  }
   const file = path.join(app.getPath('userData'), 'desktop-account.bin');
   let session, challenge, screen, pending, timer, admitted = false, closing = false;
   const platform = process.platform === 'win32' ? 'windows' : 'macos';
