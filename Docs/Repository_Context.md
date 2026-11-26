@@ -100,6 +100,8 @@ The indexes below distinguish delivered implementation from remaining work. A pl
 - [הצעות סקילים שנותרו לבחינה](Future_Plans/Remaining_Skill_Proposals_HE.md)
 - [חיבור EditorLM ל־SharePoint ולתיק הארגוני — רעיונות ראשוניים](Future_Plans/SharePoint_Integration_Initial_Ideas_HE.md)
 - [התנהגות EditorLM עם מידע טבלאי ומספרי](Future_Plans/Tabular_Numeric_Source_Behavior_HE.md)
+- [עבודה חיה עם מסמכי Office — Word, Excel ו־PowerPoint במהדורה המקומית](Future_Plans/Live_Office_Editing_Local_Plan_HE.md)
+- [שמירת גרסאות שקופה — חזרה אחורה כשהסוכן קלקל](Future_Plans/Work_Version_History_Plan_HE.md)
 
 ## Archive navigation
 

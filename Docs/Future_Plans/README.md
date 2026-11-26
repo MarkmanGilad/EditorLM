@@ -7,6 +7,8 @@ This folder contains only ideas whose implementation has not been decided. It is
 | [Detected text defects and visual review](Detected_Text_Defects_Visual_Review_Plan_HE.md) | Principle/order agreed; proposed corrective tool/publication changes are not yet approved for implementation. |
 | [Tabular and numeric source behavior](Tabular_Numeric_Source_Behavior_HE.md) | Behavior proposal; no implementation decision. |
 | [SharePoint integration](SharePoint_Integration_Initial_Ideas_HE.md) | Initial ideas and organizational questions only. |
+| [Live Office editing in the local edition](Live_Office_Editing_Local_Plan_HE.md) | Proposal (2026-11-26): agent edits open Word/Excel/PowerPoint files through the Office application (COM first, Office.js for macOS) with tracked changes, no copies; requires a decision to make Office formats working formats. Not approved. |
+| [Transparent version history](Work_Version_History_Plan_HE.md) | Proposal (2026-11-26): automatic restore points for `work/` in a private hidden Git store, restore through the agent or Explorer, no account; requires a product-boundary decision. Not approved. |
 | [Agent issue reporting](Agent_Issue_Reporting_Plan_HE.md) | Proposed reporting and aggregate download counts; not approved. |
 | [Open technical decisions](Open_Technical_Decisions.md) | Optional retrieval/evaluation, update UI, user-level skills, upstream-viewer choices and OCR path design. |
 | [Remaining skill proposals](Remaining_Skill_Proposals_HE.md) | Optional questions to reassess against current guidance, not the retired skill inventory. |
