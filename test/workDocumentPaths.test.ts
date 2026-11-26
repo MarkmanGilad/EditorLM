@@ -1,11 +1,32 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, symlink, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { initializeTestProject } from "./projectFixture.js";
 import { updateProjectLanguageSettings } from "../src/core/projectSettings.js";
 import { refreshManagedProjectMap } from "../src/project/projectAssets.js";
+import { listWorkDocuments, refreshWorkDocumentRegister } from "../src/project/workDocuments.js";
+
+test("the work register tracks nested working files separately from sources and skips linked directories", async t => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-work-register-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "work/טיוטות"), { recursive: true });
+  await mkdir(join(root, "sources"));
+  await writeFile(join(root, "sources/source.md"), "evidence");
+  await symlink(join(root, "sources"), join(root, "work/linked"), "junction");
+  const file = "work/טיוטות/דף נוסחאות — שיטות כמותיות.md";
+  await writeFile(join(root, file), "draft");
+  await writeFile(join(root, "work/~$notes.docx"), "lock");
+  await refreshWorkDocumentRegister(root, 2);
+  const register = join(root, ".editorlm/state/work-documents.json");
+  assert.deepEqual(JSON.parse(await readFile(register, "utf8")), { documents: [file] });
+  await rename(join(root, file), join(root, "work/final.md"));
+  assert.deepEqual(await listWorkDocuments(root, 2), ["work/final.md"]);
+  await rm(join(root, "work/final.md"));
+  await refreshWorkDocumentRegister(root, 2);
+  assert.deepEqual(JSON.parse(await readFile(register, "utf8")), { documents: [] });
+});
 
 for (const artifact of ["Hebrew", "English"] as const) {
   test(`fresh ${artifact} artifact project uses its filenames despite opposite conversation language`, async () => {

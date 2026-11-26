@@ -14,6 +14,7 @@ import { validateCoreSkillDeclaration } from "./coreSkillDeclaration.js";
 
 import { readProjectSettings } from "../core/projectSettings.js";
 import { workDocumentPaths } from "../core/workDocumentPaths.js";
+import { refreshWorkDocumentRegister } from "./workDocuments.js";
 import type { ProjectLanguage } from "../core/languages.js";
 
 const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-shell");
@@ -96,6 +97,7 @@ export async function refreshManagedProjectMap(projectRoot: string, layoutVersio
   );
   const target = path.join(projectRoot, ".editorlm", "PROJECT_MAP.md");
   await fs.appendFile(target, capabilityMapSection(await readProjectCapabilities(projectRoot)), "utf8");
+  await refreshWorkDocumentRegister(projectRoot, layoutVersion);
 }
 
 export async function refreshManagedTools(projectRoot: string): Promise<void> {

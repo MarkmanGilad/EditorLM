@@ -10,6 +10,8 @@ import { randomUUID } from "node:crypto";
 
 import { EmbeddingBridgeError, EditorLmEmbeddingService, embeddingQuoteRequest, type EmbeddingEstimate } from "../embedding/embeddingService.js";
 import { sameWorkspace } from "../shared/workspaceIdentity.js";
+import { readProjectLayoutVersion } from "../core/projectLayout.js";
+import { listWorkDocuments } from "../project/workDocuments.js";
 import { checkedEmbeddingSourceScopes } from "../embedding/scopedChunks.js";
 import { LocalExtensionBridgeClient } from "./bridgeClient.js";
 import { clientVersion } from "../core/clientVersion.js";
@@ -113,7 +115,9 @@ async function callTool(call: ToolCall): Promise<unknown> {
         result = await bridge.capabilities(projectRoot, { action: "add_ocr_language", language: requiredString(args.language, "language"), idempotency_key: requiredString(args.idempotency_key, "idempotency_key") });
         break;
       case "editorlm_project_status":
-        result = await service.projectStatus();
+        result = args.work_documents_only === true
+          ? { workDocuments: await listWorkDocuments(projectRoot, await readProjectLayoutVersion(projectRoot)) }
+          : await service.projectStatus();
         break;
       case "editorlm_quote_embedding": {
         const sources = optionalStringArray(args.sources);
@@ -297,7 +301,9 @@ const tools = [
     language: { type: "string", description: "Catalog locale, for example fr." },
     idempotency_key: { type: "string", minLength: 8, maxLength: 128 },
   }, ["language", "idempotency_key"]),
-  tool("editorlm_project_status", "Report account allowance and project corpus, embedding and completion readiness. Readiness and completion are separate; refreshes account allowance. processedSources counts completed sources; embeddableSources counts current usable canonical text with valid locations, even with pending reviews. registeredSources, processedSources and embeddableSources include system sources. userSources counts registered non-system sources regardless of readiness; deleted and unresolved unregistered sources are not counted. pathCollisions lists path_collision items with physical spellings and the required user rename action. Use editorlm_get_source_processing_status for per-source domains and approved agentMaintenance tasks.", {}, []),
+  tool("editorlm_project_status", "Report account allowance and project corpus, embedding and completion readiness. Readiness and completion are separate; refreshes account allowance. processedSources counts completed sources; embeddableSources counts current usable canonical text with valid locations, even with pending reviews. registeredSources, processedSources and embeddableSources include system sources. userSources counts registered non-system sources regardless of readiness; deleted and unresolved unregistered sources are not counted. pathCollisions lists path_collision items with physical spellings and the required user rename action. Use editorlm_get_source_processing_status for per-source domains and approved agentMaintenance tasks.", {
+    work_documents_only: { type: "boolean", description: "Return the live local register of working document paths. Read the selected file with native file tools. No account snapshot is needed." },
+  }, []),
   tool("editorlm_quote_embedding", "Estimate or quote embedding cost; omit sources to include all currently usable canonical sources. Automatic maintenance owns normal embedding and refresh; do not issue competing execution requests. Estimate total local tokenizer input with mode estimate, without an account, embedding database or saved quote; mode quote (default) saves a quote for changed input using the account snapshot and local index, with allowance and expiry. Both modes inspect current usable canonical text and valid locations without saving source readiness; neither creates review approval or calls the provider. Pending reviews do not exclude usable text. Incomplete sources do not block eligible sources; excludedSources reports omitted paths and reasons. source_scopes is a technical saved boundary for the later execution, not a per-source permission: do not broaden selected locations into a whole-source quote.", {
     mode: { type: "string", enum: ["estimate", "quote"], default: "quote" },
     sources: { type: "array", items: { type: "string" }, description: "Registered source-relative paths beneath sources/. Omit to include all currently usable canonical sources." },

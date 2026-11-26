@@ -1,4 +1,5 @@
 import { DesktopStartup } from "./integrations/desktopStartup.js";
+import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
 import { desktopSession } from "./gateway/desktopSession.js";
 import { desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
@@ -602,9 +603,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       .catch((error) => reportSourceReconciliationError(error));
   }
   const sourceWatcher = vscode.workspace.createFileSystemWatcher("**/*");
+  let workTimer: NodeJS.Timeout | undefined;
+  let workRefresh = Promise.resolve();
+  function scheduleWorkRegister(uri: vscode.Uri): void {
+    const root = getWorkspaceRoot();
+    if (!root || !/^(work|draft)(\/|$)/.test(vscode.workspace.asRelativePath(uri, false).replaceAll("\\", "/"))) return;
+    clearTimeout(workTimer);
+    workTimer = setTimeout(() => {
+      workRefresh = workRefresh.then(async () => {
+        if (await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md")) && await projectMigrationReady(root.fsPath)) {
+          await refreshWorkDocumentRegister(root.fsPath, await readProjectLayoutVersion(root.fsPath));
+        }
+      }).catch(reportSourceReconciliationError);
+    }, 250);
+  }
   context.subscriptions.push(
+    new vscode.Disposable(() => clearTimeout(workTimer)),
     sourceWatcher,
     sourceWatcher.onDidCreate((uri) => {
+      scheduleWorkRegister(uri);
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       sourceFeedback.changed(uri, "create");
       provider.refresh();
@@ -621,6 +638,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidDelete((uri) => {
+      scheduleWorkRegister(uri);
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       sourceFeedback.changed(uri, "delete");
       provider.refresh();

@@ -19,6 +19,7 @@
 - [Examples]({{EXAMPLES_LINK}}) — result examples; not evidence
 - [User templates]({{USER_TEMPLATES_LINK}}) — user-owned formatting templates; not evidence
 - [Work]({{WORK_LINK}}) — user-facing editable and generated documents
+- [Working document register](state/work-documents.json) lists their project-relative paths. For a live list, call `editorlm_project_status` with `work_documents_only: true`. Use native file tools to read the selected document.
 - Verification: `{{VERIFICATION_PATH}}` — only for a requested full review.
 - `{{MEDICAL_EVIDENCE_INDEX}}` — visible medical evidence index, created on first approved medical use; classification owns scope and coverage.
 - `{{MEDICAL_SUMMARY_PATH}}` — combined medical summary by topic, created after approved classification unless the user requests otherwise. Use current supported passages, qualify material gaps, and preserve the approved scope and truthful coverage status.
