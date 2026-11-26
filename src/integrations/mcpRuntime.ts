@@ -35,7 +35,7 @@ export async function installMcpRuntime(context: RuntimeContext): Promise<{ serv
       await fs.cp(path.join(context.extensionPath, "out", "src", folder), path.join(staging, folder), { recursive: true, force: false, errorOnExist: true });
     }
     await fs.mkdir(path.join(staging, "project"));
-    for (const file of ["projectMigrationGate", "projectMigrationInspection", "coreSkillDeclaration"]) {
+    for (const file of ["projectMigrationGate", "projectMigrationInspection", "coreSkillDeclaration", "workDocuments"]) {
       await fs.copyFile(path.join(context.extensionPath, "out", "src", "project", `${file}.js`), path.join(staging, "project", `${file}.js`));
     }
     await fs.cp(path.join(context.extensionPath, "resources", "project-shell", "skills", "stubs"), path.join(staging, "resources", "project-shell", "skills", "stubs"), { recursive: true });

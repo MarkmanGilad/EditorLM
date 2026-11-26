@@ -145,6 +145,22 @@ def package(args):
                 raise ValueError("Conflicting bundled LibreOffice runtime library: " + library.name)
             shutil.copyfile(library, destination)
     version = json.loads((ROOT/"package.json").read_text(encoding="utf-8"))["version"]
+    # Exercise the retained copy used by both agents, with only the packaged extension and Node.
+    extension = app / "extensions/editorlm"
+    node = app / "editorlm-runtime/node" / ("node" if mac else "node.exe")
+    with tempfile.TemporaryDirectory(prefix="elm-mcp-check-") as scratch:
+        install = """const [extensionPath, fsPath, version] = process.argv.slice(1);
+const {installMcpRuntime} = require(require('node:path').join(extensionPath, 'out/src/integrations/mcpRuntime.js'));
+installMcpRuntime({extensionPath, globalStorageUri:{fsPath}, extension:{packageJSON:{version}}})
+  .catch(error => {console.error(error); process.exitCode = 1;});"""
+        subprocess.run([node, "-e", install, extension, scratch, version], cwd=scratch, check=True, timeout=60)
+        server = Path(scratch) / "mcp-runtimes" / version / "mcp/server.js"
+        probe = subprocess.run([node, server, "--bridge", "unused-bridge.json"], cwd=scratch, check=True, timeout=30,
+                               input='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n',
+                               stdout=subprocess.PIPE, text=True)
+        if not any(json.loads(line).get("result", {}).get("serverInfo", {}).get("name") == "editorlm"
+                   for line in probe.stdout.splitlines() if line.strip()):
+            raise RuntimeError("Packaged agent tools did not initialize")
     write_json(app/"out/editorlm-access/product-version.json", {"version":version})
     shutil.copyfile(ROOT/"resources/capability-trust.json",app/"out/editorlm-access/component-trust.json")
     args.output.mkdir(parents=True,exist_ok=True)

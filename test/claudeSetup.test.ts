@@ -36,7 +36,7 @@ test("retained MCP runtime publishes once across hosts and preserves earlier ver
       await fs.mkdir(join(extensionPath, "out", "src", folder), { recursive: true });
     }
     await fs.mkdir(join(extensionPath, "out", "src", "project"), { recursive: true });
-    for (const file of ["projectMigrationGate", "projectMigrationInspection", "coreSkillDeclaration"]) await fs.writeFile(join(extensionPath, "out", "src", "project", `${file}.js`), "// fixture");
+    for (const file of ["projectMigrationGate", "projectMigrationInspection", "coreSkillDeclaration", "workDocuments"]) await fs.writeFile(join(extensionPath, "out", "src", "project", `${file}.js`), "// fixture");
     await fs.mkdir(join(extensionPath, "resources", "project-shell", "skills", "stubs"), { recursive: true });
     await fs.writeFile(join(extensionPath, "out", "src", "mcp", "server.js"), "// fixture runtime");
     await fs.mkdir(join(extensionPath, "out", "src", "integrations"));
