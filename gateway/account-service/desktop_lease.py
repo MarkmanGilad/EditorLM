@@ -36,7 +36,7 @@ def desktop_access_until(billing, now):
         expiry = min(observed + timedelta(hours=72), instant(assignment["ends_at"]))
     elif plan["administrator_access"] or assignment and assignment["status"] == "retrying":
         # Re-read short-lived exceptions from the same ledger as the cloud.
-        expiry = observed + timedelta(minutes=5)
+        expiry = observed + timedelta(hours=1)
     else:
         return None
     if billing["next_change_at"]:

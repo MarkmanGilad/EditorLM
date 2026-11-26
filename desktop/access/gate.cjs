@@ -3,7 +3,7 @@ const { app, BrowserWindow, dialog, ipcMain, powerMonitor, safeStorage, shell } 
 const { createHash, randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { leaseExpiry } = require('./lease.cjs');
+const { leaseExpiry, renewalDelay } = require('./lease.cjs');
 const config = require('./deployment.json');
 const updates = require('./updates.cjs');
 const {prepareAgents} = require('./prepare-agents.cjs');
@@ -333,8 +333,10 @@ async function unlock() {
     }
     restoreWindows();
     clearTimeout(leaseTimer);
-    leaseTimer = setTimeout(() => { suspend(); void run(check); }, Math.max(1, until - Date.now()));
-    timer = setTimeout(() => run(check), 5 * 60000);
+    const remaining = until - Date.now();
+    leaseTimer = setTimeout(() => { suspend(); void run(check); }, Math.max(1, remaining));
+    const renewIn = renewalDelay(remaining);
+    if (renewIn !== undefined) timer = setTimeout(() => run(check), renewIn);
   }
   function run(action) {
     if (pending) return pending;

@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test desktop/test/components.test.cjs desktop/test/diagnostics.test.cjs desktop/test/save-before-lock.test.cjs
+      - run: node --test desktop/test/components.test.cjs desktop/test/diagnostics.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/lease-renewal.test.cjs
       - run: node desktop/test/native.mjs
   accounts:
     runs-on: ubuntu-latest

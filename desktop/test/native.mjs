@@ -22,6 +22,7 @@ const pair = generateKeyPairSync('ed25519');
 const userId = '3bc2ef53-639a-4fad-a495-e132b86aeba2';
 const code = randomBytes(32).toString('base64url');
 let start, redeemed = false, requested = false, allowed = false, returned = false;
+const issuedDeadlines = [];
 const service = http.createServer(async (req, res) => {
   const chunks = []; for await (const chunk of req) chunks.push(chunk);
   const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
@@ -40,7 +41,10 @@ const service = http.createServer(async (req, res) => {
     if (!allowed) status = 403;
     else {
       const iat = Math.floor(Date.now() / 1000);
-      const payload = Buffer.from(JSON.stringify({ aud: 'editorlm-desktop', sub: userId, iat, exp: iat + (agentMode ? 1800 : 60) })).toString('base64url');
+      const exp = iat + (agentMode ? 1800 : 60);
+      if (!agentMode) await delay(1000);
+      issuedDeadlines.push(exp * 1000);
+      const payload = Buffer.from(JSON.stringify({ aud: 'editorlm-desktop', sub: userId, iat, exp })).toString('base64url');
       result = { payload, signature: sign(null, Buffer.from(payload), pair.privateKey).toString('base64url') };
     }
   } else if (start && req.url === '/auth/connect?state=' + start.state) returned = true;
@@ -196,6 +200,12 @@ try {
     const file = path.join(project, 'notes.txt');
     await wait(() => evaluate(work, '!!document.querySelector(".monaco-editor .view-lines") && document.body.innerText.includes("notes.txt")'), 'named test document opened');
     await debuggerCommand(work, 'Page.bringToFront');
+    await evaluate(work, 'window.leaseHides = 0; document.addEventListener("visibilitychange", () => { if (document.hidden) window.leaseHides++; });');
+    const previousDeadline = issuedDeadlines.at(-1);
+    await wait(() => issuedDeadlines.at(-1) > previousDeadline, 'background entitlement renewal');
+    assert(Date.now() < previousDeadline, 'renewal completed before the existing lease expired');
+    await wait(() => Date.now() > previousDeadline + 1500, 'workbench across the original deadline');
+    assert.equal(await evaluate(work, 'window.leaseHides'), 0, 'workbench remained visible through renewal');
     await wait(() => evaluate(work, '(() => { const input = document.querySelector(".monaco-editor .native-edit-context, .monaco-editor textarea.inputarea"); if (!input) return false; input.focus(); return input === document.activeElement; })()'), 'editor input focus');
     const insertion = 'EditorLM retained edit ';
     await debuggerCommand(work, 'Input.insertText', {text:insertion});

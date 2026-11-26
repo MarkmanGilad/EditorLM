@@ -33,10 +33,12 @@ class DesktopEntitlementTests(unittest.TestCase):
         self.billing["next_change_at"] = (self.now + timedelta(minutes=2)).isoformat()
         self.assertEqual(self.issue(), 120)
 
-    def test_renewal_pending_and_administrator_require_frequent_rechecks(self):
+    def test_renewal_pending_and_administrator_are_limited_to_one_hour(self):
         self.plan["assignment"]["status"] = "retrying"
-        self.assertEqual(self.issue(), 300)
+        self.assertEqual(self.issue(), 3600)
         self.plan.update(assignment=None, administrator_access=True)
+        self.assertEqual(self.issue(), 3600)
+        self.billing["next_change_at"] = (self.now + timedelta(minutes=5)).isoformat()
         self.assertEqual(self.issue(), 300)
 
     def test_revocation_suspension_and_legacy_never_grant_access(self):

@@ -14,4 +14,11 @@ function leaseExpiry(lease, publicKey, user, now = Date.now()) {
     return claims.exp * 1000;
   } catch { return 0; }
 }
-module.exports = { leaseExpiry };
+function renewalDelay(remaining) {
+  // Leave time for both token rotation and entitlement verification. A cached
+  // lease on an unavailable service must not cause a tight retry loop.
+  const delay = Math.min(30 * 60000, Math.max(30000, remaining - 60000));
+  return delay < remaining ? delay : undefined;
+}
+
+module.exports = { leaseExpiry, renewalDelay };
