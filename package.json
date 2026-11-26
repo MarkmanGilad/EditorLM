@@ -3,7 +3,7 @@
   "displayName": "EditorLM",
   "icon": "media/editorlm.png",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.6.98",
+  "version": "2.6.99",
   "publisher": "editorlm",
   "repository": {
     "type": "git",
@@ -75,6 +75,22 @@
           }
         ],
         "priority": "default"
+      },
+      {
+        "viewType": "editorlm.officeLauncher",
+        "displayName": "Microsoft Office",
+        "selector": [
+          {
+            "filenamePattern": "*.docx"
+          },
+          {
+            "filenamePattern": "*.xlsx"
+          },
+          {
+            "filenamePattern": "*.pptx"
+          }
+        ],
+        "priority": "option"
       }
     ],
     "commands": [
@@ -289,14 +305,140 @@
         "title": "ייבוא פרויקט מקובץ…",
         "icon": "$(cloud-download)",
         "enablement": "editorlm.projectTransfer || editorlm.desktopImport"
+      },
+      {
+        "command": "editorlm.openInWord",
+        "title": "Open in Word",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInWordHe",
+        "title": "פתח ב־Word",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInExcel",
+        "title": "Open in Excel",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInExcelHe",
+        "title": "פתח ב־Excel",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInPowerPoint",
+        "title": "Open in PowerPoint",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInPowerPointHe",
+        "title": "פתח ב־PowerPoint",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openReadOnlyInOffice",
+        "title": "Open read-only in Office",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openReadOnlyInOfficeHe",
+        "title": "פתח לקריאה בלבד ב־Office",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newWordDocument",
+        "title": "Word document…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newWordDocumentHe",
+        "title": "מסמך Word…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newExcelWorkbook",
+        "title": "Excel workbook…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newExcelWorkbookHe",
+        "title": "גיליון Excel…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newPowerPointPresentation",
+        "title": "PowerPoint presentation…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newPowerPointPresentationHe",
+        "title": "מצגת PowerPoint…",
+        "enablement": "isWorkspaceTrusted"
       }
     ],
     "menus": {
       "explorer/context": [
         {
           "command": "editorlm.editInOffice",
-          "when": "editorlm.officeEnabled && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|xlsx|pptx)$/i",
+          "when": "editorlm.officeEnabled && !editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|xlsx|pptx)$/i",
           "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInWord",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale != he",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInWordHe",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale == he",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInExcel",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale != he",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInExcelHe",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale == he",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInPowerPoint",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale != he",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInPowerPointHe",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale == he",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openReadOnlyInOffice",
+          "when": "editorlm.desktopPilot && isWindows && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/].*\\.(docx|doc|dotx|rtf|xlsx|xls|xltx|pptx|ppt|potx)$/i && editorlm.interfaceLocale != he",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openReadOnlyInOfficeHe",
+          "when": "editorlm.desktopPilot && isWindows && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/].*\\.(docx|doc|dotx|rtf|xlsx|xls|xltx|pptx|ppt|potx)$/i && editorlm.interfaceLocale == he",
+          "group": "navigation@8"
+        },
+        {
+          "submenu": "editorlm.newOffice",
+          "when": "isWorkspaceTrusted && explorerResourceIsFolder && resourcePath =~ /[\\\\/]work([\\\\/].*)?$/i && editorlm.interfaceLocale != he",
+          "group": "navigation@9"
+        },
+        {
+          "submenu": "editorlm.newOfficeHe",
+          "when": "isWorkspaceTrusted && explorerResourceIsFolder && resourcePath =~ /[\\\\/]work([\\\\/].*)?$/i && editorlm.interfaceLocale == he",
+          "group": "navigation@9"
         }
       ],
       "commandPalette": [
@@ -310,7 +452,7 @@
         },
         {
           "command": "editorlm.editInOffice",
-          "when": "editorlm.officeEnabled"
+          "when": "editorlm.officeEnabled && !editorlm.desktopPilot"
         },
         {
           "command": "editorlm.enableCodexTools",
@@ -411,6 +553,62 @@
         {
           "command": "editorlm.project.importHe",
           "when": "false"
+        },
+        {
+          "command": "editorlm.openInWord",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.openInWordHe",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.openInExcel",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.openInExcelHe",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.openInPowerPoint",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.openInPowerPointHe",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.openReadOnlyInOffice",
+          "when": "editorlm.desktopPilot && isWindows && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.openReadOnlyInOfficeHe",
+          "when": "editorlm.desktopPilot && isWindows && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.newWordDocument",
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.newWordDocumentHe",
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.newExcelWorkbook",
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.newExcelWorkbookHe",
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.newPowerPointPresentation",
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.newPowerPointPresentationHe",
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale == he"
         }
       ],
       "view/title": [
@@ -531,6 +729,66 @@
           "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale == he",
           "group": "transfer@1"
         }
+      ],
+      "editorlm.newOffice": [
+        {
+          "command": "editorlm.newWordDocument",
+          "group": "1@1"
+        },
+        {
+          "command": "editorlm.newExcelWorkbook",
+          "group": "1@2"
+        },
+        {
+          "command": "editorlm.newPowerPointPresentation",
+          "group": "1@3"
+        }
+      ],
+      "editorlm.newOfficeHe": [
+        {
+          "command": "editorlm.newWordDocumentHe",
+          "group": "1@1"
+        },
+        {
+          "command": "editorlm.newExcelWorkbookHe",
+          "group": "1@2"
+        },
+        {
+          "command": "editorlm.newPowerPointPresentationHe",
+          "group": "1@3"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "editorlm.openInWord",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale != he",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInWordHe",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale == he",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInExcel",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale != he",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInExcelHe",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale == he",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInPowerPoint",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale != he",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInPowerPointHe",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale == he",
+          "group": "navigation"
+        }
       ]
     },
     "viewsContainers": {
@@ -632,6 +890,20 @@
           "default": "native",
           "scope": "resource",
           "description": "Claude skill delivery: native authenticated injection and session guidance hooks, or explicit MCP loading when host policy disallows injection. Run EditorLM setup Repair after changing this setting."
+        },
+        "editorlm.office.doubleClickOpens": {
+          "type": "string",
+          "enum": [
+            "viewer",
+            "office"
+          ],
+          "default": "viewer",
+          "scope": "window",
+          "enumDescriptions": [
+            "Double-click opens Word, Excel and PowerPoint files under work/ in the built-in viewer.",
+            "Double-click opens them in the installed Microsoft Office application (desktop edition)."
+          ],
+          "description": "What double-clicking a Word, Excel or PowerPoint file under work/ opens. / מה נפתח בלחיצה כפולה על קובץ Word, ‏Excel או PowerPoint תחת work/."
         }
       }
     },
@@ -708,6 +980,16 @@
         "command": "editorlm.project.delete",
         "key": "delete",
         "when": "view == editorlm.projects && listFocus && !inputFocus"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "editorlm.newOffice",
+        "label": "New Office document"
+      },
+      {
+        "id": "editorlm.newOfficeHe",
+        "label": "מסמך Office חדש"
       }
     ]
   },

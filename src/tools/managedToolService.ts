@@ -778,6 +778,28 @@ export class ManagedToolService {
     return this.run("finalize-word.py", args);
   }
 
+  /** Read, edit or create a work/ Office document in place (live through Office on Windows, else the file). */
+  async officeLive(request: unknown): Promise<unknown> {
+    await assertProjectMigrationReady(this.projectRoot);
+    if (!request || typeof request !== "object" || Array.isArray(request)) throw new ManagedToolError("invalid_office_request", "Office request must be an object.");
+    const directory = path.join(this.projectRoot, ".editorlm", "tmp", "office");
+    await fs.mkdir(directory, { recursive: true });
+    const name = `${randomUUID()}.json`;
+    const requestFile = path.join(directory, name);
+    await fs.writeFile(requestFile, JSON.stringify(request), { encoding: "utf8", flag: "wx" });
+    let output: { stdout: string };
+    try {
+      output = await this.run("office-live.py", ["--request-file", requestFile]);
+    } finally {
+      await fs.unlink(requestFile).catch(() => undefined);
+    }
+    let response: { ok?: boolean; result?: unknown; error?: { code?: string; message?: string } };
+    try { response = JSON.parse(output.stdout); }
+    catch { throw new ManagedToolError("office_automation_failed", "The Office tool returned an unreadable response."); }
+    if (!response.ok) throw new ManagedToolError(response.error?.code ?? "office_automation_failed", response.error?.message ?? "The Office operation failed.");
+    return response.result;
+  }
+
   async openPage(source: string, page: number): Promise<{ path: string; page: number }> {
     await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     if (!Number.isInteger(page) || page < 1) throw new ManagedToolError("invalid_page", "page must be a positive integer.");

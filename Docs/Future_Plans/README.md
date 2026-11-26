@@ -11,6 +11,7 @@ Path-preservation exception: disposable workspace compute was explicitly approve
 | [Tabular and numeric source behavior](Tabular_Numeric_Source_Behavior_HE.md) | Behavior proposal; no implementation decision. |
 | [SharePoint integration](SharePoint_Integration_Initial_Ideas_HE.md) | Initial ideas and organizational questions only. |
 | [Disposable workspace compute and retained document disk](Disposable_Workspace_Compute_Plan_HE.md) | Development approved for the new Azure environment, including automatic archive, self-update and project copying. Local integration and private test infrastructure are in progress. Live acceptance remains open; no customer migration. Original path retained for the owner's direct reference. |
+| [Transparent version history](Work_Version_History_Plan_HE.md) | Proposal (2026-11-26): automatic restore points for `work/` in a private hidden Git store, restore through the agent or Explorer, no account; requires a product-boundary decision. Not approved. |
 | [Agent issue reporting](Agent_Issue_Reporting_Plan_HE.md) | Proposed reporting and aggregate download counts; not approved. |
 | [Open technical decisions](Open_Technical_Decisions.md) | Optional retrieval/evaluation, update UI, user-level skills, upstream-viewer choices and OCR path design. |
 | [Remaining skill proposals](Remaining_Skill_Proposals_HE.md) | Optional questions to reassess against current guidance, not the retired skill inventory. |

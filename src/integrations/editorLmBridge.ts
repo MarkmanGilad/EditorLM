@@ -328,6 +328,7 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
       params.renderOnly,
       params.prepareTemplate,
     );
+    case "office_live": return service.officeLive(params.request);
     default: throw codedError("unknown_managed_operation", "Unknown EditorLM managed operation.");
   }
 }

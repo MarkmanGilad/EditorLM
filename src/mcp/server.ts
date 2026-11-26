@@ -21,6 +21,7 @@ import { renderedMcpResult, renderedToolArguments, type RenderedSourcePage } fro
 import { reviewSubmissionArguments } from "../tools/sourceReviewRequest.js";
 import { assertSupportedSchema, validateToolArguments } from "./argumentValidation.js";
 
+const officePathSchema = { type: "string", minLength: 6, maxLength: 1000, description: "Project-relative DOCX, XLSX or PPTX path inside work/, for example work/brief.docx." };
 const sourceVersionBindingProperties = {
   sourceId: { type: "string" }, versionId: { type: "string", pattern: "^v[1-9][0-9]*$" }, canonicalRevision: { type: "integer", minimum: 0 },
 };
@@ -252,6 +253,19 @@ async function callTool(call: ToolCall): Promise<unknown> {
           prepareTemplate: args.prepare_template === undefined ? false : args.prepare_template,
         });
         break;
+      case "editorlm_office_status":
+      case "editorlm_word_read":
+      case "editorlm_word_edit":
+      case "editorlm_word_revisions":
+      case "editorlm_excel_read":
+      case "editorlm_excel_edit":
+      case "editorlm_pptx_read":
+      case "editorlm_pptx_edit": {
+        const { workspace_root: _root, ...request } = args;
+        const operation = call.name === "editorlm_office_status" ? "status" : call.name.slice("editorlm_".length);
+        result = await bridge.managedTool(projectRoot, "office_live", { request: { ...request, operation } });
+        break;
+      }
       case "get_project_workflow": {
         const workflow = await bridge.getProjectWorkflow(projectRoot, {
           clientVersion: editorLmClientVersion,
@@ -496,6 +510,64 @@ const tools = [
     prepare_template: { type: "boolean", default: false, description: "Create an editable copy of source DOTX/DOCX at output under work/. No markers required. No conversion of draft content or final verification. Do not combine with render_only or template." },
     render_only: { type: "boolean", default: false, description: "Validate and render an existing work/ DOCX without modifying it; omit output and optionally supply template for structural comparison. Otherwise creation also renders automatically. Read returned review.pages images using the native image viewer; ready_for_review is not visual verification." },
   }, ["source"]),
+  tool("editorlm_office_status", "Report whether a work/ Office document is open and which edit route applies. live: open in Office on Windows; edits change the open document immediately and nothing is saved. file: the closed document is saved in place. Call before editing a document the user may have open.", {
+    path: officePathSchema,
+  }, ["path"]),
+  tool("editorlm_word_read", "Read a work/ DOCX as numbered paragraphs. Returns text after tracked changes, style, heading level and table flag, content controls with tags, and the count of pending EditorLM changes. Works while the user has it open in Word on Windows (reads the live document). Paragraph numbers are valid until the next edit; read again after editing.", {
+    path: officePathSchema,
+    start: { type: "integer", minimum: 1, description: "First paragraph number, default 1." },
+    limit: { type: "integer", minimum: 1, maximum: 2000, description: "Paragraphs to return, default 400; paragraphCount gives the total." },
+  }, ["path"]),
+  tool("editorlm_word_edit", "Edit a work/ DOCX in place, never through a copy. While it is open in Word on Windows the change appears in the open document, the user can keep typing elsewhere, Ctrl+Z undoes the whole call, and nothing is saved; otherwise the closed file is saved in place. Changes are tracked changes by EditorLM (the user accepts or rejects them in Word) unless the user explicitly asked for untracked edits. Every paragraph operation repeats expected_text exactly as read; changed text is refused, never overwritten. Paragraph numbers refer to the document as read, for all operations in one call. Do not create a new DOCX to make a change.", {
+    path: officePathSchema,
+    operations: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", additionalProperties: false, required: ["type"], properties: {
+      type: { type: "string", enum: ["replace_text", "insert_paragraph", "delete_paragraph", "apply_style", "add_comment", "add_footnote", "fill_content_control"] },
+      paragraph: { type: "integer", minimum: 1, description: "Target paragraph number from editorlm_word_read (all types except fill_content_control)." },
+      expected_text: { type: "string", maxLength: 100000, description: "The target paragraph's full text exactly as read." },
+      find: { type: "string", minLength: 1, maxLength: 5000, description: "Optional unique excerpt of the paragraph: replace_text changes only it; add_comment anchors to it; add_footnote is placed after it. Omit to use the whole paragraph (footnote: its end)." },
+      text: { type: "string", maxLength: 100000, description: "New text (replace_text, insert_paragraph, add_footnote, fill_content_control). A newline is a line break inside the paragraph." },
+      position: { type: "string", enum: ["before", "after"], description: "insert_paragraph: relative to the target, default after." },
+      style: { type: "string", minLength: 1, maxLength: 200, description: "Existing paragraph style name from the read (insert_paragraph, apply_style)." },
+      comment: { type: "string", minLength: 1, maxLength: 10000, description: "add_comment text, for example the supporting source." },
+      tag: { type: "string", minLength: 1, maxLength: 200, description: "fill_content_control: the control's tag from the read." },
+    } } },
+    track_changes: { type: "boolean", default: true, description: "false only when the user explicitly asked for untracked edits." },
+  }, ["path", "operations"]),
+  tool("editorlm_word_revisions", "Accept or reject tracked changes made by EditorLM in a work/ DOCX, all or within a paragraph range. Only on the user's explicit request; the user normally reviews them in Word. Other authors' changes are never touched.", {
+    path: officePathSchema,
+    action: { type: "string", enum: ["accept", "reject"] },
+    from_paragraph: { type: "integer", minimum: 1 }, to_paragraph: { type: "integer", minimum: 1 },
+  }, ["path", "action"]),
+  tool("editorlm_excel_read", "Read cells of a work/ XLSX. Returns values (v), formulas (f), notes and A1 addresses, up to 2000 cells, plus sheet and defined names. Reads the open workbook live on Windows. Omit range for the used range of the sheet.", {
+    path: officePathSchema,
+    sheet: { type: "string", minLength: 1, maxLength: 200 }, range: { type: "string", minLength: 1, maxLength: 100, description: "A1 range such as A1:D20." },
+  }, ["path"]),
+  tool("editorlm_excel_edit", "Change a work/ XLSX in place, never through a copy. set_values writes values or formulas (strings starting with =) to a range after checking expected; add_sheet; add_note. Changed cells get a note with the previous value unless mark_changes is false. Excel has no tracked changes; describe every change to the user. While the workbook is open in Excel on Windows edits go to the open workbook and nothing is saved. A closed workbook with charts, images, pivots or macros must be opened in Excel first.", {
+    path: officePathSchema,
+    operations: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", additionalProperties: false, required: ["type"], properties: {
+      type: { type: "string", enum: ["set_values", "add_sheet", "add_note"] },
+      sheet: { type: "string", minLength: 1, maxLength: 200 }, range: { type: "string", minLength: 1, maxLength: 100 },
+      values: { type: "array", minItems: 1, maxItems: 2000, items: { type: "array", minItems: 1, maxItems: 200, items: { type: ["string", "number", "boolean", "null"] } }, description: "Rows of new cell contents matching the range shape; null clears a cell." },
+      expected: { type: "array", minItems: 1, maxItems: 2000, items: { type: "array", minItems: 1, maxItems: 200, items: { type: ["string", "number", "boolean", "null"] } }, description: "Rows of current contents as read: the formula when a cell has f, else its value; null for empty." },
+      mark_changes: { type: "boolean", default: true },
+      name: { type: "string", minLength: 1, maxLength: 31, description: "add_sheet: new sheet name." },
+      cell: { type: "string", minLength: 1, maxLength: 20 }, text: { type: "string", minLength: 1, maxLength: 10000 },
+    } } },
+  }, ["path", "operations"]),
+  tool("editorlm_pptx_read", "Read a work/ PPTX by slide and shape. Returns slides by stable slide id and index, layout, shapes by id with placeholder kind and text, speaker notes, and available layout names. Reads the open presentation live on Windows.", {
+    path: officePathSchema,
+  }, ["path"]),
+  tool("editorlm_pptx_edit", "Change a work/ PPTX in place, never through a copy. Operations: set_text (shape), set_notes, add_slide (layout name, optional title/body, after_slide), delete_slide (expected_title), add_comment (open presentation on Windows only). Text changes check expected_text as read. PowerPoint has no tracked changes; describe every change to the user. While open in PowerPoint on Windows edits go to the open presentation and nothing is saved.", {
+    path: officePathSchema,
+    operations: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", additionalProperties: false, required: ["type"], properties: {
+      type: { type: "string", enum: ["set_text", "set_notes", "add_slide", "delete_slide", "add_comment"] },
+      slide: { type: "integer", minimum: 1, description: "Slide id from the read (not the index)." }, shape: { type: "integer", minimum: 1 },
+      expected_text: { type: "string", maxLength: 100000 }, expected_title: { type: "string", maxLength: 10000 },
+      text: { type: "string", maxLength: 100000 }, layout: { type: "string", minLength: 1, maxLength: 200 },
+      title: { type: "string", maxLength: 10000 }, body: { type: "string", maxLength: 100000 },
+      after_slide: { type: "integer", minimum: 1, description: "Insert after this slide id; default last." },
+    } } },
+  }, ["path", "operations"]),
   tool("get_project_workflow", "Load the full project workflow at session start or after context loss unless the current Claude SessionStart hook already delivered it. Follow it without reproducing it.", {}, []),
   tool("get_skill_reference", "Load a reference declared by the loaded skill core. Use only IDs declared by the loaded core. Load each reference in full before its dependent action; shared references requested by a reference must also be declared by this same core. No automatic loading or splitting. Request remaining_reference_ids explicitly in order. Pass the version from the loaded skill identity line. On skill_binding_stale reload that core then retry with its returned version. Do not reproduce the instructions.", {
     name: { type: "string", minLength: 1, maxLength: 100 },

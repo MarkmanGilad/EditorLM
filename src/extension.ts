@@ -4,6 +4,7 @@ import { desktopSession } from "./gateway/desktopSession.js";
 import { desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
 import { registerOfficeCommands } from "./ui/officeCommands.js";
+import { registerOfficeDocumentCommands } from "./ui/officeDocuments.js";
 import { registerCloudIdleSession } from "./integrations/cloudIdleSession.js";
 import { cloudStorageState } from "./gateway/cloudStorage.js";
 import { StorageWarningMonitor, storageWarningText } from "./ui/cloudStorageWarnings.js";
@@ -251,6 +252,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   };
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.myAccount", () => openAccountWebsite("account")));
   registerOfficeCommands(context, accountService);
+  registerOfficeDocumentCommands(context);
   if (serviceDeployment().name === "credits-new-azure") {
     const warnings = new StorageWarningMonitor({
       read: cloudStorageState,

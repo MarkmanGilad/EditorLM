@@ -124,6 +124,21 @@ test("agent-host baseline preserves exact MCP results and generated asset bytes"
         }
       }
       assets[".editorlm/state/managed-skill-stubs.json"] = Buffer.from(manifest).toString("base64");
+      // Apply only the Office documents section appended to the shipped router.
+      const router = await readFile("resources/project-shell/AGENTS.md", "utf8");
+      const office = router.slice(router.indexOf("\n## Office documents\n"));
+      assert.ok(office.startsWith("\n## Office documents\n"));
+      for (const [file, digestFile] of [["AGENTS.md", ".editorlm/state/codex-router.sha256"], ["CLAUDE.md", ".editorlm/state/claude-router.sha256"]]) {
+        if (!assets[file]) continue;
+        const body = Buffer.from(assets[file]!, "base64").toString();
+        if (!body.includes("# EditorLM Project Guide")) continue; // An unselected host keeps only the connection notice.
+        const updated = body + office;
+        assets[file] = Buffer.from(updated).toString("base64");
+        if (assets[digestFile]) {
+          const digest = Buffer.from(assets[digestFile]!, "base64").toString();
+          assets[digestFile] = Buffer.from(digest.replace(createHash("sha256").update(body).digest("hex"), createHash("sha256").update(updated).digest("hex"))).toString("base64");
+        }
+      }
     }
     assert.deepEqual(first, expected);
   }

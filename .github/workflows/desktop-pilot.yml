@@ -2,7 +2,7 @@ name: Private desktop pilot
 on:
   push:
     branches: [codex/offline-desktop-plan]
-    paths: ['desktop/**', 'gateway/account-service/**', '.github/workflows/desktop-pilot.yml']
+    paths: ['desktop/**', 'gateway/account-service/**', '.github/workflows/desktop-pilot.yml', 'resources/project-shell/tools/office*', 'test/office_live_test.py']
 permissions:
   contents: read
 concurrency:
@@ -26,6 +26,23 @@ jobs:
           node-version: '22'
       - run: node --test desktop/test/components.test.cjs desktop/test/diagnostics.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/lease-renewal.test.cjs
       - run: node desktop/test/native.mjs
+      - name: Office live editing engines (file route)
+        run: |
+          python -m pip install --disable-pip-version-check -r installer/python-requirements-runtime.txt
+          python -B test/office_live_test.py
+      - name: Office live automation script parses and runs in Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $script = Join-Path $PWD 'resources\project-shell\tools\office-live-com.ps1'
+          $tokens = $null; $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { $errors | Format-List | Out-String | Write-Host; exit 1 }
+          $request = Join-Path $env:RUNNER_TEMP 'office-request.json'; $response = Join-Path $env:RUNNER_TEMP 'office-response.json'
+          '{"operation":"status","kind":"word","path":"C:\\nothing\\open.docx"}' | Set-Content -LiteralPath $request -Encoding UTF8
+          & powershell.exe -NoProfile -NonInteractive -Sta -ExecutionPolicy Bypass -File $script -RequestPath $request -ResponsePath $response
+          $result = Get-Content -LiteralPath $response -Raw | ConvertFrom-Json
+          if (-not $result.ok -or $result.result.open -ne $false) { Get-Content -LiteralPath $response; exit 1 }
   accounts:
     runs-on: ubuntu-latest
     timeout-minutes: 12

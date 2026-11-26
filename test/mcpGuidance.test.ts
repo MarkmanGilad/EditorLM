@@ -175,12 +175,20 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
       const measurements: Array<{ name: string; kind: string; tokens: number; transportBudgetTokens: number }> = [];
       try {
         const listed = await call('tools/list', {});
-        assert.equal(listed.result.tools.length, 30);
+        assert.equal(listed.result.tools.length, 38);
         const plan = await readFile(join(process.cwd(), 'Docs/Archive/Corrections/08A_Tool_Description_Revision.md'), 'utf8');
         const openings = new Map([...plan.matchAll(/^\| `([^`]+)` \| ([^|]+) \|$/gm)].map(match => [match[1], match[2]]));
         openings.set('editorlm_add_ocr_language', 'Check a source language for cloud OCR.');
         openings.set('editorlm_quote_embedding', 'Estimate or quote embedding cost; omit sources to include all currently usable canonical sources.');
         openings.set('editorlm_update_source_record', 'Save descriptions, approvals and identity decisions in a source record.');
+        openings.set('editorlm_office_status', 'Report whether a work/ Office document is open and which edit route applies.');
+        openings.set('editorlm_word_read', 'Read a work/ DOCX as numbered paragraphs.');
+        openings.set('editorlm_word_edit', 'Edit a work/ DOCX in place, never through a copy.');
+        openings.set('editorlm_word_revisions', 'Accept or reject tracked changes made by EditorLM in a work/ DOCX, all or within a paragraph range.');
+        openings.set('editorlm_excel_read', 'Read cells of a work/ XLSX.');
+        openings.set('editorlm_excel_edit', 'Change a work/ XLSX in place, never through a copy.');
+        openings.set('editorlm_pptx_read', 'Read a work/ PPTX by slide and shape.');
+        openings.set('editorlm_pptx_edit', 'Change a work/ PPTX in place, never through a copy.');
         for (const tool of listed.result.tools) {
           if (!['get_skill', 'get_project_workflow', 'get_skill_reference'].includes(tool.name)) assert.equal(tool.description.match(/^.*?[.!?](?:\s|$)/s)?.[0].trim(), openings.get(tool.name), tool.name);
           assert.ok(tool.description.length <= 1900, `${tool.name}: ${tool.description.length}`);
@@ -198,7 +206,7 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
         assert.doesNotMatch(spanExample, /\[L\d+(?:-L\d+)?\]/);
         assert.doesNotMatch(referenceBodies.get('shared.source-references')!, /\[L\d+(?:-L\d+)?\]/);
         assert.ok(listed.result.tools.some((tool: any) => tool.name === 'search_impairment_schedule'));
-        t.diagnostic(JSON.stringify({ host, measurement: 'all 30 MCP definitions including medical', encoding: 'o200k_base',
+        t.diagnostic(JSON.stringify({ host, measurement: 'all 38 MCP definitions including medical', encoding: 'o200k_base',
           tokens: encoder.encode_ordinary(JSON.stringify(listed.result.tools)).length, baseline: 10159 }));
         for (const [name, core] of cores) {
           const response = await call('tools/call', { name: 'get_skill', arguments: { name } });

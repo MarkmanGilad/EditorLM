@@ -716,6 +716,7 @@ Latest Paddle handoff verification (2026-10-10): [Billing 11 section 1.15](Billi
 ### Implementation_Plans
 
 - [פיילוט שולחני מאושר לפיתוח פנימי במקביל לענן](Implementation_Plans/Desktop_Installation_and_Access_HE.md)
+- [עבודה חיה עם מסמכי Office במהדורה המקומית](Implementation_Plans/Live_Office_Editing_Local_Plan_HE.md) — מומש בפיילוט 2.6.99; עריכה חיה ב־Mac ונקודת חזרה לפני עריכה עדיין פתוחות
 - [מקורות התקנה ורישיונות לפיילוט השולחני](Implementation_Plans/Desktop_Distribution_Sources_and_Licenses_HE.md)
 
 - [החלפת Tesseract ב־Azure OCR](Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md): תוכנית שהתבקשה ב־2026-10-09, ללא מימוש או הפעלה. הבעלים הכריע ש־Azure עדיף; אין שער השוואה נוסף מול Tesseract, והקבלה בודקת את תקינות השילוב במוצר. מחליפה את המנוע הפעיל ללא גיבוי מקומי, כוללת שחזור טבלאות, תור עמיד, בדיקות ותיקונים קיימים, פרטיות וחשבונאות, וקבלה בסביבת Azure החדשה. תוצאות הניסוי מצרפיות בלבד; חומר רפואי נשאר מחוץ למאגר.
@@ -890,6 +891,7 @@ Retained-disk billing checkpoint (2026-10-09): after completed shared-lifecycle 
 ### Future_Plans
 
 
+- [שמירת גרסאות שקופה — חזרה אחורה כשהסוכן קלקל](Future_Plans/Work_Version_History_Plan_HE.md)
 - [Office בדפדפן — OneDrive ובהמשך CSPP](Future_Plans/Office_Web_Personal_Connection_Plan_HE.md): מימוש OneDrive אושר ונמצא בענף `codex/office-web-wopi`; ההפעלה מיועדת תחילה לכל משתמש פעיל ב־Azure הישן, ללא המתנה ל־billing, ובהמשך לסביבה החדשה. הרישום, המאגר והקוד נפרסו במערכת הישנה; ניסוי קצר הופעל בחשבון הבדיקה של הבעלים לפני בדיקת שלושת העורכים ופתיחה לכולם. CSPP הוא שלב שני מותנה. נשמר הנתיב הקנוני לבקשת הבעלים, ללא תוכנית נפרדת לקודקס.
 
 - [תוכנית דיווח תקלות וספירת הורדות](Future_Plans/Agent_Issue_Reporting_Plan_HE.md)
