@@ -17,6 +17,7 @@ ARCHIVES = {"win32-x64": "a1090868af8ac0ac04c22d79fdd02246fa115a78daf38a741d8db0
             "darwin-arm64": "ade8f5e0ebf47e5ea9e2478844f150c68e43def192b6f8be05d0329d25ec0917"}
 HERE = Path(__file__).resolve().parent
 ICONS = HERE / "icons"
+BRAND_MARK = HERE.parent / "media/editorlm.png"
 RCEDIT_URL = "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe"
 RCEDIT_SHA256 = "3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a"
 
@@ -88,8 +89,8 @@ def build(destination, archive, config, native_test=False):
         subprocess.run([editor, executable, "--set-icon", icon], check=True)
         shell_icons = app / "resources/win32"
         shutil.copyfile(icon, shell_icons / "code.ico")
-        for tile in ("code_70x70.png", "code_150x150.png"):
-            shutil.copyfile(ICONS / tile, shell_icons / tile)
+        shutil.copyfile(ICONS / "code_70x70.png", shell_icons / "code_70x70.png")
+        shutil.copyfile(BRAND_MARK, shell_icons / "code_150x150.png")
         manifest = (destination / "VSCodium.VisualElementsManifest.xml").rename(destination / "EditorLM.VisualElementsManifest.xml")
         manifest.write_text(manifest.read_text(encoding="utf-8").replace('ShortDisplayName="VSCodium"', 'ShortDisplayName="EditorLM"'), encoding="utf-8")
     product_file = app / "product.json"
@@ -118,16 +119,28 @@ def build(destination, archive, config, native_test=False):
     source, matches = run_action.subn(lambda m: hook.replace("EDITORLM_NATIVE_IPC", m[1]) + m[0], source)
     if matches != 1:
         raise ValueError("Review native workbench saving before updating this build")
+    # Both native layouts create the title bar drag region after its left-hand controls.
+    anchor = re.compile(r'this\.dragRegion=[\w$]+\(this\.rootContainer,[\w$]+\("div\.titlebar-drag-region"\)\)')
+    label = ('(()=>{const label=this.leftContent.ownerDocument.createElement("span");'
+             'label.className="editorlm-wordmark";label.textContent="EditorLM";this.leftContent.append(label)})(),')
+    source, matches = anchor.subn(lambda match: label + match[0], source)
+    if matches != 1:
+        raise ValueError("Review upstream native title bar before updating this build")
     renderer.write_bytes(source.encode("utf-8"))
-    checksum_key = renderer.relative_to(app / "out").as_posix()
-    if checksum_key not in product["checksums"]:
-        raise ValueError("Review upstream renderer integrity metadata")
-    digest = hashlib.sha256(renderer.read_bytes()).digest()
-    product["checksums"][checksum_key] = base64.b64encode(digest).decode("ascii").rstrip("=")
+    css = renderer.with_suffix(".css")
+    with css.open("ab") as stream:
+        stream.write(b"\n" + (HERE / "access/titlebar.css").read_bytes())
+    shutil.copyfile(BRAND_MARK, app / "out/media/editorlm.png")
+    for asset in (renderer, css):
+        key = asset.relative_to(app / "out").as_posix()
+        if key not in product["checksums"]:
+            raise ValueError("Review upstream workbench integrity metadata: " + key)
+        checksum = hashlib.sha256(asset.read_bytes()).digest()
+        product["checksums"][key] = base64.b64encode(checksum).decode("ascii").rstrip("=")
     write_json(product_file, product)
     access = app / "out/editorlm-access"
     shutil.copytree(HERE / "access", access)
-    shutil.copyfile(ICONS / "code_150x150.png", access / "account-mark.png")
+    shutil.copyfile(BRAND_MARK, access / "account-mark.png")
     write_json(access / "deployment.json", cfg)
     if mac and native_test:
         # Only disposable CI bundles use ad-hoc signing. Production uses Developer ID.

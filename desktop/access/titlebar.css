@@ -1,0 +1,26 @@
+/* Keep the native app icon's hit target and the menu's existing shortcuts. */
+.monaco-workbench .part.titlebar > .titlebar-container > .titlebar-left > .window-appicon:not(.codicon) {
+  width: 32px;
+  background-image: url("../../media/editorlm.png");
+  background-size: 21px;
+}
+.monaco-workbench .titlebar-left > .editorlm-wordmark {
+  order: 1;
+  flex: none;
+  margin-inline-end: 9px;
+  align-self: center;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  direction: ltr;
+}
+/* macOS custom title bars have traffic lights in place of the Windows icon. */
+.monaco-workbench .titlebar-left:not(:has(> .window-appicon)) > .editorlm-wordmark {
+  padding-left: 32px;
+  background: url("../../media/editorlm.png") 6px center / 21px 21px no-repeat;
+  line-height: 24px;
+}
+.monaco-workbench.fullscreen .titlebar-left > .editorlm-wordmark {
+  display: none;
+}

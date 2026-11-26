@@ -146,6 +146,15 @@ try {
       if (phase === 'preparing') observedPreparation = true;
     }
   }, 'entitled editor after renewal and extension preparation', agentMode ? 2000 : 160);
+  await wait(() => debuggerCommand(work, 'Runtime.evaluate', {awaitPromise:true, returnByValue:true, expression:`(async () => {
+    const label = document.querySelector('.part.titlebar .editorlm-wordmark');
+    if (label?.textContent !== 'EditorLM' || !label.getBoundingClientRect().width) return false;
+    const icon = label.parentElement.querySelector('.window-appicon') || label;
+    const url = getComputedStyle(icon).backgroundImage.match(/^url\\("(.*editorlm\\.png)"\\)$/)?.[1];
+    if (!url) return false;
+    const image = new Image(); image.src = url; await image.decode();
+    return image.naturalWidth === 150;
+  })()`}), 'visible EditorLM title bar name and logo');
   if (agentMode) assert(observedPreparation, 'Expected standalone preparation screen before editor');
   if (agentMode) {
     let lastProgress = '', lastChange = Date.now();
