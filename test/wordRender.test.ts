@@ -5,9 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
-import { initializeProject } from "../src/project/projectInitializer.js";
+import { initializeTestProject } from "./projectFixture.js";
 import { ManagedToolService } from "../src/tools/managedToolService.js";
-import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 
 test("Linux Word delivery uses the existing isolated renderer and preserves Windows behavior", async () => {
   const result = await promisify(execFile)("python", ["-B", "test/word_linux_render_test.py"]);
@@ -109,11 +108,7 @@ with tempfile.TemporaryDirectory() as tmp:
 test("installed Word exports and renders a DOCX without opening it or changing it", { skip: process.env.EDITORLM_TEST_WORD_RENDER !== "1" }, async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-word-render-test-"));
   try {
-    await writeProjectCapabilities(root, {
-      schemaVersion: 1, hosts: ["codex"], pendingReload: false,
-      enabled: { "editorlm.core": { version: "1.4.2", enabledAt: new Date().toISOString(), skills: [] } },
-    });
-    await initializeProject(root, { conversation: "English", artifact: "English" });
+    await initializeTestProject(root);
     await writeFile(join(root, "work/input.delivery.md"), '# Visual review\n\nEnglish and français.');
     const service = new ManagedToolService(root, async () => {});
     const creation = await service.finalizeWord("work/input.delivery.md", undefined, undefined, "none") as { stdout: string };
