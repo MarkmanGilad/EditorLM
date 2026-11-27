@@ -31,3 +31,42 @@
   background-position: center;
   background-size: min(100%, 150px) auto;
 }
+
+/* EditorLM title bar: deep brand blue in every theme. Theme variables keep menus,
+   the command center and window controls readable on it. Height is unchanged. */
+.monaco-workbench .part.titlebar {
+  --vscode-titleBar-activeForeground: #e6ecfb;
+  --vscode-titleBar-inactiveForeground: #a9b6d6;
+  --vscode-commandCenter-foreground: #dfe7fb;
+  --vscode-commandCenter-activeForeground: #ffffff;
+  --vscode-commandCenter-background: rgba(255, 255, 255, .07);
+  --vscode-commandCenter-activeBackground: rgba(255, 255, 255, .13);
+  --vscode-commandCenter-border: rgba(255, 255, 255, .16);
+  --vscode-commandCenter-inactiveForeground: #a9b6d6;
+  --vscode-commandCenter-inactiveBorder: rgba(255, 255, 255, .10);
+  background-color: #132650 !important;
+  color: #e6ecfb !important;
+  border-bottom-color: #0b1736 !important;
+}
+.monaco-workbench .part.titlebar.inactive {
+  background-color: #1a2d57 !important;
+  color: #a9b6d6 !important;
+}
+
+/* Empty editor: the product name in large type under the same logo. */
+.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper .editor-group-watermark .letterpress {
+  position: relative;
+  background-size: min(42%, 118px) auto;
+  background-position: center 34%;
+}
+.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper .editor-group-watermark .letterpress::after {
+  content: "EditorLM";
+  position: absolute;
+  inset: 62% 0 auto 0;
+  text-align: center;
+  direction: ltr;
+  font-size: clamp(26px, 3.4vw, 42px);
+  font-weight: 700;
+  letter-spacing: -.02em;
+  color: #6f8fd8;
+}

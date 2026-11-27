@@ -334,3 +334,22 @@ test("a stale failed read cannot replace a newer successful panel", async () => 
   assert.equal(f.html, accepted);
   assert.equal(f.timers.size, 0);
 });
+
+test("readable text waiting for semantic search is never reported as all sources ready", () => {
+  const state = fixture();
+  state.interfaceLocale = "he";
+  const feedback = (values: Partial<NonNullable<panel.EditorLmPanelState["sourceFeedback"]>>) => ({ total: 1, textAvailable: 1, embedded: 0,
+    processing: 0, visualReview: 0, failed: 0, ocrPages: 0, visualItems: 0, unknownReviews: 0, otherChecks: 0, ...values });
+  state.sourceFeedback = feedback({});
+  let texts = panel.getPanelData(state).texts;
+  assert.equal(texts.sourceHeadline, "0 מתוך 1 מקורות זמינים לחיפוש");
+  assert.equal(texts.sourceNext, "הטקסט זמין. החיפוש הסמנטי בהכנה.");
+  state.sourceFeedback = feedback({ total: 11, textAvailable: 11, embedded: 8 });
+  assert.equal(panel.getPanelData(state).texts.sourceNext, "3 מקורות: הטקסט זמין, החיפוש הסמנטי בהכנה");
+  state.sourceFeedback = feedback({ total: 3, textAvailable: 3, embedded: 3 });
+  assert.equal(panel.getPanelData(state).texts.sourceNext, "כל המקורות מוכנים.");
+  state.sourceFeedback = feedback({ total: 2, textAvailable: 0, embedded: 0, processing: 2 });
+  texts = panel.getPanelData(state).texts;
+  assert.equal(texts.sourceNext, "2 בעיבוד");
+  assert.doesNotMatch(texts.sourceNext, /מוכנים/);
+});

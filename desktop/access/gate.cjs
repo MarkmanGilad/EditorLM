@@ -7,6 +7,20 @@ const { leaseExpiry, renewalDelay } = require('./lease.cjs');
 const config = require('./deployment.json');
 const updates = require('./updates.cjs');
 const {prepareAgents} = require('./prepare-agents.cjs');
+
+/** One line saying what happens now. Percent only while the download size is known. */
+function preparationStep(product, step, bytes, total) {
+  const mb = size => Math.max(1, Math.round(size / 1048576));
+  // Isolate the Latin product name and mark the percent so the Hebrew line keeps its order.
+  const name = '\u2068' + product + '\u2069';
+  if (step === 'downloading') {
+    if (total) return `מוריד את ${name} · ${Math.min(99, Math.floor((bytes || 0) * 100 / total))}%\u200f (${mb(bytes || 0)} מתוך ${mb(total)} MB)`;
+    return `מוריד את ${name}` + (bytes ? ` · ${mb(bytes)} MB` : '');
+  }
+  if (step === 'installing') return `מתקין את ${name}`;
+  if (step === 'connecting') return `מתחבר לחנות ההרחבות כדי להוריד את ${name}`;
+  return `${name} מוכן`;
+}
 const diagnostics = require('./diagnostics.cjs');
 const { startBroker } = require('./session-broker.cjs');
 const { saveBeforeLock } = require('./save-before-lock.cjs');
@@ -93,6 +107,12 @@ async function unlock() {
     finally { proposing=false; if (directory) await fs.promises.rm(directory,{recursive:true,force:true}); }
   }
   let phase = 'initial', message = 'הכניסה לחשבון מתבצעת בדפדפן. לאחר אימות המנוי, העורך ייפתח במחשב הזה.';
+  // Short task list for the preparation screen: bundled tools, each agent, then the project.
+  let tasks;
+  function setTask(name, state, detail, percent) {
+    const task = tasks?.find(item => item.name === name);
+    if (task) Object.assign(task, {state, detail, percent});
+  }
   let admit;
   const ready = new Promise(resolve => { admit = resolve; });
   const expiry = () => leaseExpiry(session?.lease, config.publicKey, session?.userId);
@@ -108,7 +128,7 @@ async function unlock() {
   function status(value, nextPhase = phase) {
     phase = nextPhase;
     message = value;
-    if (screen && !screen.isDestroyed()) screen.webContents.send('editorlm:account-status', value, phase);
+    if (screen && !screen.isDestroyed()) screen.webContents.send('editorlm:account-status', value, phase, tasks);
   }
   function show() {
     if (screen && !screen.isDestroyed()) { screen.show(); return; }
@@ -268,19 +288,24 @@ async function unlock() {
         const catalog = componentState?.folder && fs.existsSync(path.join(componentState.folder, '.agent-versions.json'))
           ? path.join(componentState.folder, '.agent-versions.json') : path.join(__dirname, 'agents.json');
         process.env.EDITORLM_AGENT_CATALOG = catalog;
-        status('בודקים את רכיבי סביבת העבודה. העורך ייפתח אוטומטית בסיום.', 'preparing');
+        let agentNames = ['Codex', 'Claude Code'];
+        try { const listed = JSON.parse(fs.readFileSync(catalog, 'utf8')); if (Array.isArray(listed) && listed.every(item => typeof item?.name === 'string')) agentNames = listed.map(item => item.name); } catch {}
+        tasks = [{name:'כלי המסמכים וה־OCR', state:'done'}, ...agentNames.map(name => ({name, state:'wait'})), {name:'הפרויקט ופאנל הסוכן', state:'wait'}];
+        status('בודקים את הרכיבים המותקנים.', 'preparing');
         show();
         try {
           await prepareAgents({appRoot:app.getAppPath(), executable:process.execPath,
             extensions:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), userData:privateRoot, catalog, platform,
             report(name, step, bytes, total) {
-              const mib = size => Math.floor(size / 1048576);
-              const detail = {connecting:'מתחברים לחנות ההרחבות', downloading:'מורידים', installing:'מתקינים ובודקים', ready:'מוכן'};
-              const size = bytes ? ' · ' + mib(bytes) + (total ? ' / ' + mib(total) : '') + ' MiB' : '';
-              status(name + ' · ' + detail[step] + size, 'preparing');
+              const mb = size => Math.max(1, Math.round(size / 1048576));
+              if (step === 'ready') setTask(name, 'done');
+              else if (step === 'downloading') setTask(name, 'run', total ? `${mb(bytes || 0)} / ${mb(total)} MB` : bytes ? `${mb(bytes)} MB` : 'מוריד', total ? Math.floor((bytes || 0) * 100 / total) : undefined);
+              else setTask(name, 'run', step === 'installing' ? 'מתקין' : 'מתחבר');
+              status(preparationStep(name, step, bytes, total), 'preparing');
             }});
         } catch {
           record('agent_install_failed');
+          for (const task of tasks || []) if (task.state === 'run') Object.assign(task, {state:'failed', detail:undefined, percent:undefined});
           status('הכנת הסוכנים לא הושלמה. בדוק את החיבור ונסה שוב. הרכיבים שהותקנו בהצלחה נשמרו.', 'prepareFailed');
           return;
         }
@@ -304,7 +329,8 @@ async function unlock() {
               status('הכנת סביבת העבודה נעצרה. אפשר לפתוח מחדש את EditorLM כדי לנסות שוב.', 'workspaceFailed');
             } else {
               startPreparationTimer();
-              status('מכינים את הפרויקט ופותחים את פאנל הסוכן.', 'preparing');
+              setTask('הפרויקט ופאנל הסוכן', 'run');
+              status('מכינים את הפרויקט ואת פאנל הסוכן.', 'preparing');
             }
           }
           return {acknowledged:true};
@@ -343,7 +369,8 @@ async function unlock() {
       app.releaseSingleInstanceLock();
       if (base) {
         preparingWorkspace = true;
-        status('מכינים את הפרויקט ופותחים את פאנל הסוכן.', 'preparing');
+        setTask('הפרויקט ופאנל הסוכן', 'run');
+        status('מכינים את הפרויקט ואת פאנל הסוכן.', 'preparing');
         show();
         startPreparationTimer();
       } else if (screen) screen.destroy();

@@ -728,6 +728,9 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         return;
       }
       if (message.action === "catalog") { if (!confirmation && !busy) await refresh(message.locale === "he" ? "he" : "en"); return; }
+      // Desktop settings: open an assistant's own panel (its sign-in lives there) or the Office settings.
+      if (message.action === "focusAgent") { if (message.host === "codex" || message.host === "claude-code") await vscode.commands.executeCommand("editorlm.focusAgent", message.host); return; }
+      if (message.action === "officeSettings") { await vscode.commands.executeCommand("workbench.action.openSettings", "editorlm.office"); return; }
       if (busy) return;
       if (message.action === "openAgentExtension") {
         const currentRoots = vscode.workspace.workspaceFolders;

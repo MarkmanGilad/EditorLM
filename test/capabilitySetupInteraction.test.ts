@@ -656,3 +656,28 @@ test("cloud setup always prepares all agents while preserving languages and opti
     assert.equal(page.elements.get("failure-banner")!.hidden, true);
   }
 });
+
+test("desktop project settings show installed assistants, open each one and link Office, without changing the selection logic", () => {
+  const providers: CapabilityRelease[] = ["codex", "claude-code"].map(host => ({ schemaVersion: 1, keyId: "fixture", id: `provider.${host}`, version: "1.4.0", category: "provider",
+    minimumClientVersion: "1.4.0", defaultLocale: "en", locales: { en: { title: host, description: "Assistant" } }, targets: [], dependencies: [], components: [], assets: [] }));
+  const saved = process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  try {
+    process.env.EDITORLM_DESKTOP_SESSION_FILE = "session.json";
+    // The real desktop path: an existing project, agents not marked preinstalled (that flag belongs to the cloud).
+    for (const locale of ["en", "he"]) {
+      const html = capabilitySetupHtml(providers, "", locale, { maintenance: true }, "win32");
+      assert.match(html, locale === "he" ? /<h2>הסוכנים<\/h2>/ : /<h2>Assistants<\/h2>/);
+      assert.match(html, locale === "he" ? /מותקן\. ההתחברות לחשבון/ : /Installed\. Sign in to your/);
+      assert.match(html, /data-focus-host="codex"/);
+      assert.match(html, /data-focus-host="claude-code"/);
+      assert.match(html, /id="office-settings-button"/);
+      assert.match(html, /name="provider" value="provider\.codex"/, "the selection checkboxes stay");
+      assert.match(html, /const fixedProviders=\[\]/, "selection logic is unchanged");
+    }
+    assert.doesNotMatch(capabilitySetupHtml(providers, "", "en", { preProject: true }, "win32"), /data-focus-host="|id="office-settings-button"/);
+    delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
+    assert.doesNotMatch(capabilitySetupHtml(providers, "", "en", { maintenance: true }, "win32"), /data-focus-host="|id="office-settings-button"/);
+  } finally {
+    if (saved === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE; else process.env.EDITORLM_DESKTOP_SESSION_FILE = saved;
+  }
+});

@@ -78,7 +78,7 @@ import {
   scheduleSourceReconciliation,
   type SourceReconciliationState,
 } from "./sources/sourceReconciliation.js";
-import { getEditorLmPanelHtml, getPanelLoadErrorHtml, getPanelLayoutKey, getPanelData, type PanelAction } from "./ui/panel.js";
+import { getEditorLmPanelHtml, getPanelLoadErrorHtml, getPanelLayoutKey, getPanelData, panelAmount, type PanelAction } from "./ui/panel.js";
 import { SourceReadinessFeedback } from "./ui/sourceReadinessFeedback.js";
 import type { SourceFeedbackSummary } from "./sources/sourceReadinessFeedback.js";
 import { capabilityMessage } from "./ui/capabilityMessages.js";
@@ -675,19 +675,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("editorlm.gettingStarted", async () => {
       if (activeGettingStartedPanel) { activeGettingStartedPanel.reveal(); return; }
       const locale = getInterfaceLocale();
+      const guideImages = vscode.Uri.joinPath(context.extensionUri, "resources", "guide");
       const guide = vscode.window.createWebviewPanel("editorlm.gettingStarted",
-        locale === "he" ? "EditorLM · תחילת העבודה" : "EditorLM · Getting Started",
-        vscode.ViewColumn.Active, { enableScripts: true });
+        locale === "he" ? "EditorLM · עזרה" : "EditorLM · Help",
+        vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [guideImages] });
       activeGettingStartedPanel = guide;
       let disposed = false, renderVersion = 0;
       const render = async () => {
         const version = ++renderVersion;
         const hosts = await selectedProjectAgents().catch(() => []);
-        if (!disposed && version === renderVersion) guide.webview.html = gettingStartedHtml(getInterfaceLocale(), hosts);
+        if (!disposed && version === renderVersion) guide.webview.html = gettingStartedHtml(getInterfaceLocale(), hosts,
+          { base: guide.webview.asWebviewUri(guideImages).toString(), csp: guide.webview.cspSource });
       };
       const languageChanges = onInterfaceLocaleChanged(() => {
         const currentLocale = getInterfaceLocale();
-        guide.title = currentLocale === "he" ? "EditorLM · תחילת העבודה" : "EditorLM · Getting Started";
+        guide.title = currentLocale === "he" ? "EditorLM · עזרה" : "EditorLM · Help";
         void render();
       });
       const selectionWatcher = vscode.workspace.createFileSystemWatcher("**/.editorlm/state/capabilities.json");
@@ -1235,9 +1237,11 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const workspace = vscode.workspace as typeof vscode.workspace & {
       requestWorkspaceTrust?(options: {message: string}): Thenable<boolean | undefined>;
     };
+    const folder = vscode.workspace.workspaceFolders?.[0]?.name ?? "";
+    // Identify the folder; the same prompt appears for a new starter and an existing project.
     const message = this.locale === "he"
-      ? "כדי להפעיל את הסוכנים בתיקיית הפרויקט, יש לאשר שזו תיקייה שסומכים עליה."
-      : "To start your assistants, confirm that you trust this project folder.";
+      ? `כדי להפעיל את הסוכנים בתיקייה ״${folder}״, בחר Trust אם אתה מזהה אותה.`
+      : `To start your assistants in the folder "${folder}", choose Trust if you recognize it.`;
     this.trustPrompt ??= Promise.resolve().then(async () => {
       if (workspace.requestWorkspaceTrust) {
         try { return await workspace.requestWorkspaceTrust({message}); }
@@ -1352,7 +1356,19 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const updateAdministrator = async () => {
       const revision = ++administratorRevision;
       let value = false; // Unknown status never offers the administrator action.
-      try { value = (await this.accountService.getDisplayState()).snapshot?.planStatus === "administrator"; } catch { value = false; }
+      let snapshot: Awaited<ReturnType<EditorLmAccountService["getDisplayState"]>>["snapshot"];
+      try { snapshot = (await this.accountService.getDisplayState()).snapshot; value = snapshot?.planStatus === "administrator"; } catch { value = false; }
+      // Three numbers at the top of the account page; unknown values are left out.
+      if (!disposed && revision === administratorRevision) {
+        let summary: Record<string, string | undefined> | undefined;
+        try {
+          const he = this.interfaceLocale() === "he";
+          const status = ({ active: he ? "בתוקף" : "Active", scheduled: he ? "טרם התחילה" : "Scheduled", expired: he ? "הסתיימה" : "Expired", revoked: he ? "בוטלה" : "Ended", retrying: he ? "ניסיון גבייה" : "Payment retry" } as Record<string, string>)[snapshot?.planStatus ?? ""];
+          summary = snapshot ? { available: panelAmount(snapshot, "available"), used: panelAmount(snapshot, "used"),
+            plan: [snapshot.planName, status].filter(Boolean).join(" · ") || undefined } : undefined;
+        } catch { summary = undefined; }
+        if (summary) void page.webview.postMessage({ type: "account-summary", summary });
+      }
       if (!disposed && revision === administratorRevision && value !== administrator) {
         administrator = value;
         if (!busy) renderAccountPage();
@@ -1368,6 +1384,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       if (message?.command === "account-page-ready") {
         // A pending action may have finished while the new language document loaded.
         if (renderedActionPending && !busy) void page.webview.postMessage({ type: "action-finished" });
+        void updateAdministrator(); // Also sends the balance summary to the new document.
         await updateEmail(); return;
       }
       if (message?.command === "close") { page.dispose(); return; }

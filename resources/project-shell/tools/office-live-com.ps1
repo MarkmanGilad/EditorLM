@@ -174,6 +174,15 @@ function Word-FindRange($Doc, $Paragraph, [string]$Find) {
 
 function Word-BodyRange($Doc, $Paragraph) { return $Doc.Range($Paragraph.Range.Start, $Paragraph.Range.End - 1) }
 
+function Check-ControlText($Control, $Operation) {
+  if ($Operation.expected_text -isnot [string]) {
+    Fail 'office_expected_text_required' 'Repeat the content control text returned by word_read in expected_text.'
+  }
+  if (![string]::Equals((Clean-Text $Control.Range.Text), $Operation.expected_text, [StringComparison]::Ordinal)) {
+    Fail 'office_text_changed' 'A matching content control has different text. Read the document again before editing.'
+  }
+}
+
 function Word-Edit($Doc, $Request) {
   $operations = @($Request.operations)
   if ($operations.Count -eq 0) { Fail 'office_operation_invalid' 'operations must list at least one change.' }
@@ -184,10 +193,21 @@ function Word-Edit($Doc, $Request) {
     if ($operation.type -eq 'fill_content_control') {
       $controls = $Doc.SelectContentControlsByTag([string]$operation.tag)
       if ($controls.Count -eq 0) { Fail 'office_content_control_missing' "No content control has tag '$($operation.tag)'. Read the document to see the available tags." }
-      foreach ($control in $controls) { if ($control.LockContents) { Fail 'office_content_control_locked' "Content control '$($operation.tag)' is locked." } }
+      foreach ($control in $controls) {
+        if ($control.LockContents) { Fail 'office_content_control_locked' "Content control '$($operation.tag)' is locked." }
+        Check-ControlText $control $operation
+      }
       [void]$targets.Add($controls)
     } elseif (@('replace_text', 'insert_paragraph', 'delete_paragraph', 'apply_style', 'add_comment', 'add_footnote') -contains $operation.type) {
       $paragraph = Word-Target $Doc $operation
+      if ($operation.type -eq 'apply_style' -or ($operation.type -eq 'insert_paragraph' -and $operation.style)) {
+        if (!$operation.style) { Fail 'office_operation_invalid' 'apply_style needs a style name.' }
+        try { $style = $Doc.Styles.Item([string]$operation.style) }
+        catch { Fail 'office_style_missing' "Style '$($operation.style)' does not exist in this document." }
+        if ($null -eq $style) { Fail 'office_style_missing' "Style '$($operation.style)' does not exist in this document." }
+        # wdStyleTypeParagraph and wdStyleTypeLinked can both style a paragraph.
+        if ($style.Type -notin @(1,6)) { Fail 'office_style_not_paragraph' "Style '$($operation.style)' is not a paragraph style." }
+      }
       if ($operation.find) { [void](Word-FindRange $Doc $paragraph ([string]$operation.find)) }
       [void]$targets.Add($paragraph)
     } else { Fail 'office_operation_unknown' "Unknown Word operation '$($operation.type)'." }
@@ -197,6 +217,7 @@ function Word-Edit($Doc, $Request) {
   $previousTrack = $Doc.TrackRevisions
   $started = Get-Date
   $applied = New-List
+  $i = $null
   $undo = $word.UndoRecord
   $undo.StartCustomRecord('EditorLM: ' + ((@($operations | ForEach-Object { $_.type }) | Select-Object -Unique) -join ', '))
   try {
@@ -242,11 +263,18 @@ function Word-Edit($Doc, $Request) {
           [void]$Doc.Footnotes.Add($Doc.Range($end, $end), [System.Reflection.Missing]::Value, [string]$operation.text)
         }
         'fill_content_control' {
+          foreach ($control in $target) { Check-ControlText $control $operation }
           foreach ($control in $target) { $control.Range.Text = Office-Text $operation.text }
         }
       }
       [void]$applied.Add($operation.type)
     }
+  } catch {
+    if ($null -ne $i -and $i -lt $operations.Count) {
+      $completed = if ($applied.Count) { $applied -join ', ' } else { 'none' }
+      Fail 'office_edit_incomplete' "Completed operations ($($applied.Count)): $completed. Operation $($i + 1) ($($operations[$i].type)) failed and may have partially applied. Later operations were not attempted. Re-read the open document before retrying. $($_.Exception.Message)"
+    }
+    throw
   } finally {
     try {
       $Doc.TrackRevisions = $previousTrack

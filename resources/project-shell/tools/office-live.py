@@ -88,6 +88,8 @@ def run_com(request):
                  "-RequestPath", str(request_path), "-ResponsePath", str(response_path)],
                 capture_output=True, text=True, timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired:
+            if request.get("operation") == "word_edit":
+                raise OfficeEditError("office_edit_outcome_unknown", "Word stopped responding during the edit. Changes may already be present. Read the open document and its comments before retrying.")
             raise OfficeEditError("office_application_busy", "The Office application did not respond in time. Close any open dialog in it and retry.")
         if not response_path.is_file():
             detail = (completed.stderr or completed.stdout or "").strip()[:400]

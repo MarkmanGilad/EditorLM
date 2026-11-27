@@ -139,16 +139,18 @@ class WordDocument:
                 return int(name[len(prefix):].strip())
         return None
 
+    def control_text(self, sdt):
+        content = sdt.find(w("sdtContent"))
+        if content is None:
+            return ""
+        return "".join(run_text(r) for r in content.iter(w("r")) if nearest(r, DELETED_CONTAINERS, content) is None)
+
     def content_controls(self):
         controls = []
         for sdt in self.body.iter(w("sdt")):
             tag = xp(sdt, "string(w:sdtPr/w:tag/@w:val)")
             title = xp(sdt, "string(w:sdtPr/w:alias/@w:val)")
-            content = sdt.find(w("sdtContent"))
-            text = ""
-            if content is not None:
-                text = "".join(run_text(r) for r in content.iter(w("r")) if nearest(r, DELETED_CONTAINERS, content) is None)
-            controls.append({"tag": tag, "title": title, "text": text,
+            controls.append({"tag": tag, "title": title, "text": self.control_text(sdt),
                              "placeholder": sdt.find(w("sdtPr") + "/" + w("showingPlcHdr")) is not None})
         return controls
 
@@ -415,7 +417,7 @@ class WordDocument:
             end = self.find_span(p, operation["find"])[1] if operation.get("find") else len(self.text(p))
             self.add_footnote(p, end, str(operation.get("text", "")), track)
         elif kind == "fill_content_control":
-            self.fill_content_control(str(operation.get("tag", "")), str(operation.get("text", "")), track)
+            self.fill_content_control(str(operation.get("tag", "")), str(operation.get("text", "")), track, operation.get("expected_text"))
         else:
             raise OfficeEditError("office_operation_unknown", "Unknown Word operation '%s'." % kind)
         self.changes.append(kind)
@@ -541,12 +543,16 @@ class WordDocument:
         etree.SubElement(reference, w("footnoteReference")).set(w("id"), str(identifier))
         self.insert_at_offset(p, offset, self.wrap_insert(reference, track))
 
-    def fill_content_control(self, tag, text, track):
+    def fill_content_control(self, tag, text, track, expected_text):
         if not tag:
             raise OfficeEditError("office_operation_invalid", "fill_content_control needs a tag.")
         controls = [sdt for sdt in self.body.iter(w("sdt")) if xp(sdt, "string(w:sdtPr/w:tag/@w:val)") == tag]
         if not controls:
             raise OfficeEditError("office_content_control_missing", "No content control has tag '%s'. Read the document to see the available tags." % tag)
+        if not isinstance(expected_text, str):
+            raise OfficeEditError("office_expected_text_required", "Repeat the content control text returned by word_read in expected_text.")
+        if any(self.control_text(sdt) != expected_text for sdt in controls):
+            raise OfficeEditError("office_text_changed", "A matching content control has different text. Read the document again before editing.")
         for sdt in controls:
             properties = sdt.find(w("sdtPr"))
             lock = properties.find(w("lock")) if properties is not None else None

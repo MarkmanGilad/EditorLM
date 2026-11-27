@@ -291,11 +291,19 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     if (!this.summary) { this.status.hide(); return; }
     const he = this.locale() === "he", s = this.summary;
     this.status.tooltip = sourceFeedbackSummaryText(s, he);
+    // One indicator, counted like the panel card: sources available for semantic search. Zero counts are left out.
+    const searchable = `${s.embedded}/${s.total} ${he ? "זמינים לחיפוש" : "searchable"}`;
+    const waiting = [
+      [s.textAvailable > s.embedded ? 1 : 0, he ? "החיפוש בהכנה" : "search being prepared"],
+      [s.processing, he ? `${s.processing} בעיבוד` : `${s.processing} processing`],
+      [s.visualReview, he ? `${s.visualReview} לבדיקה` : `${s.visualReview} review`],
+      [s.failed, he ? `${s.failed} תקלות` : `${s.failed} failed`],
+    ].filter(([count]) => Number(count) > 0).map(([, text]) => ` · ${text}`).join("");
     this.status.text = s.unavailable ? `$(question) ${this.status.tooltip}`
       : this.notice ? this.notice.finished
-        ? `$(files) ${he ? "עיבוד אוטומטי הסתיים" : "Automatic work finished"}: ${this.notice.count} · ${s.textAvailable}/${s.total} ${he ? "זמינים" : "available"} · ${s.visualReview} ${he ? "לבדיקה" : "review"} · ${s.failed} ${he ? "תקלות" : "failed"}`
+        ? `$(files) ${he ? "עיבוד אוטומטי הסתיים" : "Automatic work finished"}: ${this.notice.count} · ${searchable}${waiting}`
         : `$(files) ${he ? "נוספו מקורות; העיבוד התחיל" : "Sources added; processing started"}: ${this.notice.count}`
-      : `$(files) ${he ? "מקורות" : "Sources"}: ${s.textAvailable}/${s.total} · ${s.processing} ${he ? "בעיבוד" : "processing"} · ${s.visualReview} ${he ? "לבדיקה" : "review"}${s.failed ? ` · ${s.failed} ${he ? "תקלות" : "failed"}` : ""}`;
+      : `$(files) EditorLM · ${searchable}${waiting}`;
     this.status.show();
   }
 

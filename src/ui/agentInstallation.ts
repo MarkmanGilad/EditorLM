@@ -50,7 +50,9 @@ export function mountAgentInstallation(he: boolean, initial: AgentInstallation[]
       progress.hidden = row.phase !== "downloading" && row.phase !== "installing" && row.phase !== "connecting";
       let detail = stage;
       if (row.phase === "downloading" && row.received !== undefined) {
-        detail += " · " + Math.floor(row.received / 1048576) + (row.total ? " / " + Math.ceil(row.total / 1048576) : "") + " MiB";
+        if (row.total) detail += " · " + Math.min(99, Math.floor(row.received * 100 / row.total)) + "%";
+        // Isolated so "4 / 8 MiB" keeps its order inside a Hebrew line.
+        detail += " · \u2068" + Math.floor(row.received / 1048576) + (row.total ? " / " + Math.ceil(row.total / 1048576) : "") + " MiB\u2069";
       }
       if (row.phase === "downloading" && row.total) { progress.max = row.total; progress.value = row.received || 0; }
       else progress.removeAttribute("value");
@@ -59,7 +61,7 @@ export function mountAgentInstallation(he: boolean, initial: AgentInstallation[]
     }
     if (startup && complete) {
       const stageText = {
-        trust: [text("Trust your project folder", "אישור אמון בתיקיית הפרויקט"), text("Confirm the editor’s folder trust prompt to finish setup.", "כדי להשלים את ההכנה, אשר אמון בתיקייה בחלון של העורך.")],
+        trust: [text("Confirm your project folder", "אישור תיקיית הפרויקט"), text("Assistants run only in folders you trust. Choose Trust in the editor’s window if you recognize this folder.", "הסוכנים עובדים רק בתיקייה שאישרת. בחר Trust בחלון של העורך אם אתה מזהה את התיקייה.")],
         consent: [text("Finish setting up this computer", "השלמת ההגדרה במחשב"), text("Continue to enable Codex and Claude Code tools, local processing and semantic search using EditorLM credits. Agent usage is billed by your provider.", "המשך ההגדרה מאשר כלי Codex ו־Claude Code, עיבוד מקומי וחיפוש סמנטי בחיוב נקודות EditorLM. השימוש בסוכן מחויב אצל הספק.")],
         preparing: [text("Preparing your workspace", "מכינים את סביבת העבודה"), text("Your project and assistant panel will open automatically.", "הפרויקט ופאנל הסוכן ייפתחו אוטומטית בסיום.")],
         failed: [text("Workspace setup did not finish", "הכנת סביבת העבודה לא הושלמה"), text("Retry to continue preparing this project.", "אפשר לנסות שוב כדי להשלים את הכנת הפרויקט.")],

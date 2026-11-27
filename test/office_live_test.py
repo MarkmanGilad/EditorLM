@@ -99,7 +99,12 @@ class WordFileRouteTest(unittest.TestCase):
             '<w:sdtContent><w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>לחץ כאן</w:t></w:r></w:sdtContent></w:sdt>' % W_NS)
         document.paragraphs[3]._p.append(inline)
         document.save(str(self.path))
-        self.edit([{"type": "fill_content_control", "tag": "client", "text": "ישראל ישראלי"}])
+        edit = {"type": "fill_content_control", "tag": "client", "text": "ישראל ישראלי"}
+        for extra, code in [({}, "office_expected_text_required"), ({"expected_text": "שם אחר"}, "office_text_changed")]:
+            with self.assertRaises(OfficeEditError) as refused:
+                self.edit([dict(edit, **extra)])
+            self.assertEqual(refused.exception.code, code)
+        self.edit([dict(edit, expected_text="לחץ כאן")])
         controls = WordDocument(self.path).read()["contentControls"]
         self.assertEqual(controls, [{"tag": "client", "title": "Client", "text": "ישראל ישראלי", "placeholder": False}])
         with self.assertRaises(OfficeEditError) as missing:

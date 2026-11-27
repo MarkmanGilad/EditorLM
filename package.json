@@ -3,7 +3,7 @@
   "displayName": "EditorLM",
   "icon": "media/editorlm.png",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.7.1",
+  "version": "2.7.6",
   "publisher": "editorlm",
   "repository": {
     "type": "git",
@@ -194,7 +194,7 @@
       },
       {
         "command": "editorlm.project.openHe",
-        "title": "פתיחת פרויקט",
+        "title": "‫פתיחת פרויקט‬",
         "icon": "$(go-to-file)",
         "enablement": "editorlm.cloudProjectFolders"
       },
@@ -206,7 +206,7 @@
       },
       {
         "command": "editorlm.project.renameHe",
-        "title": "שינוי שם",
+        "title": "‫שינוי שם‬",
         "icon": "$(edit)",
         "enablement": "editorlm.cloudProjectFolders"
       },
@@ -218,7 +218,7 @@
       },
       {
         "command": "editorlm.project.deleteHe",
-        "title": "מחיקת פרויקט…",
+        "title": "‫מחיקת פרויקט…‬",
         "icon": "$(trash)",
         "enablement": "editorlm.cloudProjectFolders"
       },
@@ -230,7 +230,7 @@
       },
       {
         "command": "editorlm.project.createHe",
-        "title": "פרויקט חדש",
+        "title": "‫פרויקט חדש‬",
         "icon": "$(new-folder)",
         "enablement": "editorlm.cloudProjectFolders"
       },
@@ -242,7 +242,7 @@
       },
       {
         "command": "editorlm.project.refreshHe",
-        "title": "רענון",
+        "title": "‫רענון‬",
         "icon": "$(refresh)",
         "enablement": "editorlm.cloudProjectFolders"
       },
@@ -254,7 +254,7 @@
       },
       {
         "command": "editorlm.project.hideHe",
-        "title": "סגירת הרשימה",
+        "title": "‫סגירת הרשימה‬",
         "icon": "$(close)",
         "enablement": "editorlm.cloudProjectFolders"
       },
@@ -266,7 +266,7 @@
       },
       {
         "command": "editorlm.project.shareHe",
-        "title": "שליחת פרויקט למשתמש…",
+        "title": "‫שליחת פרויקט למשתמש…‬",
         "icon": "$(cloud-upload)",
         "enablement": "editorlm.projectTransfer"
       },
@@ -278,7 +278,7 @@
       },
       {
         "command": "editorlm.project.receiveHe",
-        "title": "קבלת פרויקטים…",
+        "title": "‫קבלת פרויקטים…‬",
         "icon": "$(cloud-download)",
         "enablement": "editorlm.projectTransfer"
       },
@@ -290,7 +290,7 @@
       },
       {
         "command": "editorlm.project.exportHe",
-        "title": "ייצוא פרויקט לקובץ…",
+        "title": "‫ייצוא פרויקט לקובץ…‬",
         "icon": "$(export)",
         "enablement": "editorlm.projectTransfer"
       },
@@ -302,7 +302,7 @@
       },
       {
         "command": "editorlm.project.importHe",
-        "title": "ייבוא פרויקט מקובץ…",
+        "title": "‫ייבוא פרויקט מקובץ…‬",
         "icon": "$(cloud-download)",
         "enablement": "editorlm.projectTransfer || editorlm.desktopImport"
       },
@@ -314,7 +314,7 @@
       },
       {
         "command": "editorlm.openInWordHe",
-        "title": "פתח ב־Word",
+        "title": "‫פתח ב־Word‬",
         "icon": "$(link-external)",
         "enablement": "isWorkspaceTrusted"
       },
@@ -326,7 +326,7 @@
       },
       {
         "command": "editorlm.openInExcelHe",
-        "title": "פתח ב־Excel",
+        "title": "‫פתח ב־Excel‬",
         "icon": "$(link-external)",
         "enablement": "isWorkspaceTrusted"
       },
@@ -338,7 +338,7 @@
       },
       {
         "command": "editorlm.openInPowerPointHe",
-        "title": "פתח ב־PowerPoint",
+        "title": "‫פתח ב־PowerPoint‬",
         "icon": "$(link-external)",
         "enablement": "isWorkspaceTrusted"
       },
@@ -349,7 +349,7 @@
       },
       {
         "command": "editorlm.openReadOnlyInOfficeHe",
-        "title": "פתח לקריאה בלבד ב־Office",
+        "title": "‫פתח לקריאה בלבד ב־Office‬",
         "enablement": "isWorkspaceTrusted"
       },
       {
@@ -359,7 +359,7 @@
       },
       {
         "command": "editorlm.newWordDocumentHe",
-        "title": "מסמך Word…",
+        "title": "‫מסמך Word…‬",
         "enablement": "isWorkspaceTrusted"
       },
       {
@@ -369,7 +369,7 @@
       },
       {
         "command": "editorlm.newExcelWorkbookHe",
-        "title": "גיליון Excel…",
+        "title": "‫גיליון Excel…‬",
         "enablement": "isWorkspaceTrusted"
       },
       {
@@ -379,7 +379,7 @@
       },
       {
         "command": "editorlm.newPowerPointPresentationHe",
-        "title": "מצגת PowerPoint…",
+        "title": "‫מצגת PowerPoint…‬",
         "enablement": "isWorkspaceTrusted"
       }
     ],
@@ -989,7 +989,7 @@
       },
       {
         "id": "editorlm.newOfficeHe",
-        "label": "מסמך Office חדש"
+        "label": "‫מסמך Office חדש‬"
       }
     ]
   },

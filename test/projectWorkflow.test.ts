@@ -2371,8 +2371,9 @@ test("the initialized EditorLM panel delegates all workflow guidance to the agen
 
   assert.match(html, /class="agent-direction"/);
   assert.match(html, /Ask the agent how to continue/);
-  assert.match(html, /font-size:\s*2[4-9]px/);
-  assert.match(html, /background:\s*var\(--vscode-button-background\)/);
+  // Owner-approved compact panel (2026-11-27): still the first, emphasized block, on the brand background.
+  assert.match(html, /\.agent-direction \{ background: linear-gradient\(/);
+  assert.ok(html.indexOf('class="agent-direction"') < html.indexOf('class="footer-actions"'));
   assert.doesNotMatch(html, /Restore EditorLM Workflow Defaults/);
   assert.doesNotMatch(html, /Start Project Definition|Assess Source Processing|Review Evidence Gaps/);
 });
