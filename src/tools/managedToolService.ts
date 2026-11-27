@@ -867,6 +867,7 @@ export class ManagedToolService {
     try {
       if (changesRegistry) await readSourceRegistry(this.projectRoot);
       const python = privatePythonPath();
+      const runtimeVersion = await privatePythonVersion(python);
       const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
       await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", `EditorLM managed tool ${script} is unavailable. Refresh the project assets.`); });
       const result = await execFileAsync(python, [...(script === "render-source-page.py" ? ["-B"] : []), scriptPath, "--project-root", this.projectRoot, ...args], {
@@ -874,7 +875,7 @@ export class ManagedToolService {
         windowsHide: true,
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : script === "finalize-word.py" ? 240_000 : 120_000,
         maxBuffer: maxOutputBytes,
-        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion,
+        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: runtimeVersion,
           EDITORLM_PROCESS_DEADLINE: String((Date.now() + (script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000)) / 1000) },
       });
       const source = changesRegistry ? args[args.indexOf("--source") + 1] : undefined;
@@ -937,12 +938,13 @@ export class ManagedToolService {
       });
       if (exists || recovery) await advance();
     }
+    const runtimeVersion = await privatePythonVersion(python);
     try {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
         cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000, killSignal: "SIGKILL", signal,
-        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion,
+        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: runtimeVersion,
           EDITORLM_NODE_EXECUTABLE: process.execPath,
           EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1", EDITORLM_OCR_REQUEST_ID: request.id,
           EDITORLM_PROCESS_DEADLINE: String((Date.now() + (script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000)) / 1000) },
@@ -1000,10 +1002,11 @@ export class ManagedToolService {
       const state = await loadPdfReviewState(this.projectRoot, source);
       if (!pdfInventoryNeedsContinuation(state.map.pdfInventory) || state.map.pdfInventory.continuationAttempted) return;
       const python = privatePythonPath();
+      const runtimeVersion = await privatePythonVersion(python);
       await execFileAsync(python, ["-B", path.join(this.projectRoot, ".editorlm/tools/pdf-inventory-job.py"),
         "--project-root", this.projectRoot, "--source", source], {
         cwd: this.projectRoot, windowsHide: true, timeout: 90_000, maxBuffer: maxOutputBytes, signal,
-        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: pythonVersion,
+        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: runtimeVersion,
           EDITORLM_PROCESS_DEADLINE: String((Date.now() + 90_000) / 1000),
           ...(operation ? { EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }) } : {}) },
       });
@@ -1225,6 +1228,38 @@ function processExists(pid: number): boolean {
 
 function correctionResolvesPage(correction: { status?: string } | undefined, mode: string): boolean {
   return correction?.status === "confirmed" && mode === "ocr" || correction?.status === "corrected" || correction?.status === "unresolved";
+}
+
+const desktopPythonVersions = new Map<string, Promise<string>>();
+
+/**
+ * The version the runtime guard must see. Installed editions use the pinned
+ * private runtime; the desktop pilot bundles its own Python, recorded at build
+ * time in editorlm-runtime/python/editorlm-python.json. A desktop base built
+ * before that receipt existed is asked once for its own version.
+ */
+export async function privatePythonVersion(python: string): Promise<string> {
+  const desktop = process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_PYTHON;
+  if (!desktop || path.resolve(python) !== path.resolve(process.env.EDITORLM_DESKTOP_PYTHON!)) return pythonVersion;
+  let version = desktopPythonVersions.get(python);
+  if (!version) {
+    version = (async () => {
+      const runtime = process.env.EDITORLM_DESKTOP_RUNTIME;
+      if (runtime) {
+        try {
+          const receipt = JSON.parse(await fs.readFile(path.join(runtime, "python", "editorlm-python.json"), "utf8")) as { version?: unknown };
+          if (typeof receipt.version === "string" && /^\d+\.\d+\.\d+$/.test(receipt.version)) return receipt.version;
+        } catch { /* Older desktop base without a receipt. */ }
+      }
+      const { stdout } = await execFileAsync(python, ["-I", "-c", "import sys; print(sys.version.split()[0])"], { windowsHide: true, timeout: 30_000 });
+      const reported = stdout.trim();
+      if (!/^\d+\.\d+\.\d+$/.test(reported)) throw new ManagedToolError("private_runtime_missing", "The EditorLM desktop Python runtime could not report its version. Reinstall EditorLM.");
+      return reported;
+    })();
+    version.catch(() => desktopPythonVersions.delete(python));
+    desktopPythonVersions.set(python, version);
+  }
+  return version;
 }
 
 function privatePythonPath(): string {

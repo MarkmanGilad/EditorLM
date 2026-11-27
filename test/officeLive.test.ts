@@ -57,3 +57,42 @@ test("every Office Explorer action has an English and a Hebrew entry and desktop
     assert.ok(existsSync(path.join(repository, "resources", "project-shell", "tools", tool)), tool);
   }
 });
+
+test("desktop tools run on the bundled Python whatever its version (no wrong_runtime)", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { cpSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { privatePythonVersion } = await import("../src/tools/managedToolService.js");
+  const python = execFileSync("python", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim();
+  const actual = execFileSync(python, ["-c", "import sys; print(sys.version.split()[0])"], { encoding: "utf8" }).trim();
+  const saved = { session: process.env.EDITORLM_DESKTOP_SESSION_FILE, python: process.env.EDITORLM_DESKTOP_PYTHON, runtime: process.env.EDITORLM_DESKTOP_RUNTIME };
+  const root = mkdtempSync(path.join(tmpdir(), "editorlm-desktop-python-"));
+  try {
+    process.env.EDITORLM_DESKTOP_SESSION_FILE = path.join(root, "session.json");
+    process.env.EDITORLM_DESKTOP_PYTHON = python;
+    process.env.EDITORLM_DESKTOP_RUNTIME = path.join(root, "runtime-without-receipt");
+    // An older desktop base has no receipt: the bundled interpreter reports its own version.
+    assert.equal(await privatePythonVersion(python), actual);
+    assert.equal(await privatePythonVersion("/elsewhere/python3"), "3.12.10");
+    const project = path.join(root, "project");
+    mkdirSync(path.join(project, "work"), { recursive: true });
+    cpSync(path.join(repository, "resources", "project-shell", "tools"), path.join(project, ".editorlm", "tools"), { recursive: true });
+    execFileSync(python, ["-c", "import docx,sys; d=docx.Document(); d.add_paragraph('הצעה ראשונית'); d.save(sys.argv[1])", path.join(project, "work", "proposal.docx")]);
+    const service = new ManagedToolService(project, async () => {});
+    const read = await service.officeLive({ operation: "word_read", path: "work/proposal.docx" }) as { paragraphs: Array<{ text: string }> };
+    assert.equal(read.paragraphs[0].text, "הצעה ראשונית");
+    // A receipt written by the installer build is used when present.
+    const receiptRoot = path.join(root, "runtime");
+    mkdirSync(path.join(receiptRoot, "python"), { recursive: true });
+    writeFileSync(path.join(receiptRoot, "python", "editorlm-python.json"), JSON.stringify({ schemaVersion: 1, version: "3.12.16" }));
+    process.env.EDITORLM_DESKTOP_RUNTIME = receiptRoot;
+    const other = path.join(root, process.platform === "win32" ? "python-link.exe" : "python-link");
+    (await import("node:fs")).symlinkSync(python, other);
+    process.env.EDITORLM_DESKTOP_PYTHON = other;
+    assert.equal(await privatePythonVersion(other), "3.12.16");
+  } finally {
+    for (const [key, value] of Object.entries({ EDITORLM_DESKTOP_SESSION_FILE: saved.session, EDITORLM_DESKTOP_PYTHON: saved.python, EDITORLM_DESKTOP_RUNTIME: saved.runtime })) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});

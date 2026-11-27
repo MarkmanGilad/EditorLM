@@ -144,6 +144,11 @@ def package(args):
             if destination.exists() and digest(destination) != digest(library):
                 raise ValueError("Conflicting bundled LibreOffice runtime library: " + library.name)
             shutil.copyfile(library, destination)
+    # Managed tools verify that they run on this exact bundled Python; record its version.
+    python = app / "editorlm-runtime" / ("python/bin/python3" if mac else "python/python.exe")
+    reported = subprocess.run([python, "-I", "-c", "import sys; print(sys.version.split()[0])"],
+                              check=True, capture_output=True, text=True).stdout.strip()
+    write_json(app / "editorlm-runtime/python/editorlm-python.json", {"schemaVersion": 1, "version": reported})
     version = json.loads((ROOT/"package.json").read_text(encoding="utf-8"))["version"]
     # Exercise the retained copy used by both agents, with only the packaged extension and Node.
     extension = app / "extensions/editorlm"
