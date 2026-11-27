@@ -182,10 +182,9 @@ def handle(root, request):
         result = live.get("result") or {}
         if result.get("open") is not False:
             return {"ok": True, "result": dict(result, path=relative, application=APPS[kind])}
-        if result.get("appRunning"):
-            if operation in EDITS:
-                raise OfficeEditError("office_document_unreachable", "%s reports the file as open, but EditorLM cannot reach it (another window, user or computer). Ask the user to close it there, then retry." % APPS[kind])
-            note = "%s reports the file as open elsewhere; unsaved changes there are not included." % APPS[kind]
+        if operation in EDITS:
+            raise OfficeEditError("office_document_unreachable", "%s reports the file as open, but EditorLM cannot reach it (another window, user or computer). Ask the user to close it there, then retry." % APPS[kind])
+        note = "%s reports the file as open elsewhere; unsaved changes there are not included." % APPS[kind]
     elif lock is not None:
         if operation in EDITS:
             raise OfficeEditError("office_open_elsewhere", "%s is open in %s. Live editing of open documents is available on Windows; here, ask the user to save and close it in %s, then retry." % (relative, APPS[kind], APPS[kind]))

@@ -17,6 +17,7 @@ import requests
 ACCOUNT = "editorlmpilotfilesilc"
 CONTAINER = "desktop-installers"
 BLOCK_SIZE = 8 * 1024 * 1024
+MAC_INSTALLER_IDENTITY = "Developer ID Installer: Gilad Markman (3N5S2U6L22)"
 
 
 def signing_receipt(file, target):
@@ -32,8 +33,9 @@ def signing_receipt(file, target):
         return False
     if platform.system() != "Darwin":
         raise ValueError("Verify Apple signature on the signing Mac")
-    certificate = subprocess.check_output(["pkgutil","--check-signature",file],text=True)
-    if "Developer ID Installer:" not in certificate or not re.search(r"(?i)G\.?\s*O\.? Markman Holdings LLC", certificate):
+    certificate = subprocess.check_output(["pkgutil", "--check-signature", file], text=True)
+    leaf = re.search(r"(?m)^[ \t]*1\.[ \t]+(.+)$", certificate)
+    if not leaf or leaf.group(1).strip() != MAC_INSTALLER_IDENTITY:
         raise ValueError("Unexpected Apple installer publisher")
     subprocess.run(["xcrun","stapler","validate",file],check=True)
     subprocess.run(["spctl","--assess","--type","install",file],check=True)
