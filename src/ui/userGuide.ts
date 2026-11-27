@@ -7,7 +7,7 @@ interface GuideStep { image?: string; title: [string, string]; text: [string, st
 interface GuideTopic { id: string; title: [string, string]; summary: [string, string]; steps: GuideStep[] }
 
 // Short topics in working order. Marker letters match scripts/guide-images and the generated positions.
-const topics: GuideTopic[] = [
+const guideTopics = (platform: NodeJS.Platform): GuideTopic[] => [
   { id: "workspace", title: ["Your workspace", "סביבת העבודה"], summary: ["The folders, the document, your assistant and the EditorLM panel.", "התיקיות, המסמך, הסוכן והפאנל של EditorLM."], steps: [
     { image: "workspace", title: ["Four areas in one window", "ארבעה אזורים בחלון אחד"],
       text: ["Everything happens in one window. Your files stay in the project folder on this computer.", "הכול קורה בחלון אחד. הקבצים נשמרים בתיקיית הפרויקט במחשב הזה."],
@@ -31,12 +31,17 @@ const topics: GuideTopic[] = [
     { title: ["You stay in control", "ההחלטה נשארת אצלכם"],
       text: ["The assistant asks before searching the web, downloading files or any other outside action. Sign in to the assistant in its own panel; its usage is billed by its provider.", "הסוכן מבקש אישור לפני חיפוש ברשת, הורדת קבצים או כל פעולה חיצונית אחרת. ההתחברות לסוכן נעשית בפאנל שלו, והשימוש בו מחויב אצל הספק."] },
   ] },
-  { id: "word", title: ["Working with Word", "עבודה עם Word"], summary: ["The assistant edits the open document; you approve each change.", "הסוכן עורך את המסמך הפתוח, ואתם מאשרים כל שינוי."], steps: [
-    { image: "office-menu", title: ["Open the document in Word", "פותחים את המסמך ב־Word"],
+  { id: "word", title: ["Working with Word", "עבודה עם Word"], summary: ["Edit a DOCX in work and review tracked changes in Word.", "עורכים מסמך DOCX בתיקיית work וסוקרים את השינויים ב־Word."], steps: [
+    platform === "win32" ? { image: "office-menu", title: ["Open the document in Word", "פותחים את המסמך ב־Word"],
       text: ["Right-click a Word file in work and choose Open in Word. The assistant edits that open document directly, as tracked changes by EditorLM, and you can keep working in parallel.", "לוחצים לחיצה ימנית על קובץ Word בתיקייה work ובוחרים ״פתח ב־Word״. הסוכן עורך את המסמך הפתוח עצמו, כשינויים במעקב בשם EditorLM, ואפשר להמשיך לעבוד במקביל."],
-      marks: [["Open in Word", "פתח ב־Word"]] },
+      marks: [["Open in Word", "פתח ב־Word"]] } : {
+      title: ["Prepare the document for editing", "מכינים את המסמך לעריכה"],
+      text: ["Save and close the DOCX in Word, then ask the assistant to edit the file in work. Reopen it in Word to review the changes.",
+        "שומרים וסוגרים את המסמך ב־Word, ואז מבקשים מהסוכן לערוך את קובץ ה־DOCX שבתיקיית work. בסיום פותחים אותו שוב ב־Word לסקירת השינויים."] },
     { title: ["Accept or reject changes", "מאשרים או דוחים שינויים"],
-      text: ["In Word, use Review to accept or reject each change. Source files open read-only with Open read-only in Office, so originals are not changed.", "ב־Word, בכרטיסייה ״סקירה״, מאשרים או דוחים כל שינוי. קובצי מקור נפתחים לקריאה בלבד באמצעות ״פתח לקריאה בלבד ב־Office״, כך שהמקור אינו משתנה."] },
+      text: platform === "win32"
+        ? ["In Word, use Review to accept or reject each change. Use Open read-only in Office to read an original in sources.", "ב־Word, בכרטיסייה ״סקירה״, מאשרים או דוחים כל שינוי. לקריאת מסמך מקורי בתיקיית sources בוחרים ״פתח לקריאה בלבד ב־Office״."]
+        : ["In Word, use Review to accept or reject each change. Use the EditorLM viewer to read originals in sources.", "ב־Word, בכרטיסייה ״סקירה״, מאשרים או דוחים כל שינוי. את מסמכי המקור שבתיקיית sources קוראים במציג של EditorLM."] },
   ] },
   { id: "template", title: ["New document from a template", "מסמך חדש מתבנית"], summary: ["Create a Word, Excel or PowerPoint file with a right-click.", "יצירת קובץ Word,‏ Excel או PowerPoint בלחיצה ימנית."], steps: [
     { image: "office-new", title: ["Create from the Explorer", "יוצרים מתוך הסייר"],
@@ -57,7 +62,8 @@ const escape = (value: string) => value.replace(/[&<>"]/g, char => ({ "&": "&amp
 
 /** Topic tiles plus one hidden panel per topic, each a short sequence of steps.
  *  Marker positions are returned as CSS because the webview policy blocks inline styles. */
-export function userGuideTopicsHtml(he: boolean, images?: GuideImageSource): { tiles: string; panels: string; css: string } {
+export function userGuideTopicsHtml(he: boolean, images?: GuideImageSource, platform = process.platform): { tiles: string; panels: string; css: string } {
+  const topics = guideTopics(platform);
   const t = (pair: [string, string]) => he ? pair[1] : pair[0];
   const rules: string[] = [];
   const tiles = topics.map((topic, index) => `<button type="button" class="topic" data-topic="${topic.id}" aria-controls="topic-${topic.id}"><span class="num">${index + 2}</span><strong>${t(topic.title)}</strong><small>${t(topic.summary)}</small><span class="count">${he ? (topic.steps.length === 1 ? "מסך אחד" : `${topic.steps.length} מסכים`) : `${topic.steps.length} screen${topic.steps.length > 1 ? "s" : ""}`}</span></button>`).join("");

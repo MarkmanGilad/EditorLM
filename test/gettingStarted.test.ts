@@ -3,8 +3,17 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { gettingStartedHtml } from "../src/ui/gettingStarted.js";
+import { userGuideTopicsHtml } from "../src/ui/userGuide.js";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 import * as interfaceLocale from "../src/ui/interfaceLocale.js";
+
+test("Word help describes the supported editing route on each desktop OS", () => {
+  const windows = userGuideTopicsHtml(false, undefined, "win32").panels;
+  const mac = userGuideTopicsHtml(false, undefined, "darwin").panels;
+  assert.match(windows, /edits that open document directly/);
+  assert.match(mac, /Save and close the DOCX/);
+  assert.doesNotMatch(mac, /Open read-only in Office|edits that open document directly/);
+});
 
 test("Help dispatches one command and the localized guide closes without other actions", () => {
   for (const locale of ["en", "he"]) {
