@@ -61,16 +61,23 @@ function Get-Application([string]$ProgId) {
 }
 
 function Find-OpenDocument($Collection, [string]$Path) {
-  $name = [IO.Path]::GetFileName($Path)
-  $byName = New-List
   foreach ($item in $Collection) {
     $full = [string]$item.FullName
-    if ([string]::Equals($full, $Path, [StringComparison]::OrdinalIgnoreCase)) { return $item }
-    if ([string]::Equals([string]$item.Name, $name, [StringComparison]::OrdinalIgnoreCase)) { [void]$byName.Add($item) }
+    if ([string]::Equals($full, $Path, [StringComparison]::OrdinalIgnoreCase)) { return ,$item }
+    # Office may expose a OneDrive URL. Match it to the requested local file
+    # only when the sync provider supplies the corresponding URL and mount point.
+    if ($full -notlike 'https://*') { continue }
+    foreach ($key in Get-ChildItem -LiteralPath 'HKCU:\Software\SyncEngines\Providers\OneDrive' -ErrorAction SilentlyContinue) {
+      $mount = $key.GetValue('MountPoint')
+      $namespace = $key.GetValue('UrlNamespace')
+      if (!$mount -or !$namespace) { continue }
+      $prefix = $mount.TrimEnd('\') + '\'
+      if (!$Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+      $parts = $Path.Substring($prefix.Length).Split('\') | ForEach-Object { [Uri]::EscapeDataString($_) }
+      $expected = $namespace.TrimEnd('/') + '/' + ($parts -join '/')
+      if ([Uri]$full -eq [Uri]$expected) { return ,$item }
+    }
   }
-  # Files in a OneDrive-synced folder report an https FullName; their name still identifies them.
-  if ($byName.Count -eq 1) { return $byName[0] }
-  if ($byName.Count -gt 1) { Fail 'office_document_ambiguous' 'More than one open document has this name. Close the other copy and retry.' }
   return $null
 }
 

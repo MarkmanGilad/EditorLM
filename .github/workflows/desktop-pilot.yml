@@ -43,6 +43,12 @@ jobs:
           & powershell.exe -NoProfile -NonInteractive -Sta -ExecutionPolicy Bypass -File $script -RequestPath $request -ResponsePath $response
           $result = Get-Content -LiteralPath $response -Raw | ConvertFrom-Json
           if (-not $result.ok -or $result.result.open -ne $false) { Get-Content -LiteralPath $response; exit 1 }
+          # Exercise the document selection rule on a runner without Office.
+          $other = [pscustomobject]@{ Name = 'brief.docx'; FullName = 'C:\other\brief.docx' }
+          $target = [pscustomobject]@{ Name = 'brief.docx'; FullName = 'C:\project\work\brief.docx' }
+          . $script -RequestPath $request -ResponsePath $response
+          if ($null -ne (Find-OpenDocument @($other) $target.FullName)) { throw 'Selected an unrelated open document' }
+          if ((Find-OpenDocument @($other, $target) $target.FullName) -ne $target) { throw 'Missed the requested document' }
   accounts:
     runs-on: ubuntu-latest
     timeout-minutes: 12

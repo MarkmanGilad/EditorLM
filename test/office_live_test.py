@@ -206,13 +206,11 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.root / "work").iterdir()), ["brief.docx"])
 
     def test_open_document_on_this_platform_is_not_edited(self):
-        if sys.platform == "win32":
-            self.skipTest("Windows uses the live route.")
         (self.root / "work/~$brief.docx").write_bytes(b"owner")
         before = (self.root / "work/brief.docx").read_bytes()
         refused = self.call({"operation": "word_edit", "path": "work/brief.docx", "operations": [
             {"type": "replace_text", "paragraph": 4, "expected_text": "Third paragraph.", "text": "x"}]})
-        self.assertEqual(refused["error"]["code"], "office_open_elsewhere")
+        self.assertEqual(refused["error"]["code"], "office_document_unreachable" if sys.platform == "win32" else "office_open_elsewhere")
         self.assertEqual((self.root / "work/brief.docx").read_bytes(), before)
 
     def test_protected_and_mismatched_paths_are_refused(self):
