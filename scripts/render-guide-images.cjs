@@ -35,7 +35,10 @@ function pages() {
     sourceFeedback: { total: 3, textAvailable: 3, embedded: 2, processing: 0, visualReview: 0, failed: 0, ocrPages: 0, visualItems: 0, unknownReviews: 0, otherChecks: 0 } }, 1);
   const account = ui('accountPage').accountPageHtml('he', false, false);
   process.env.EDITORLM_DESKTOP_SESSION_FILE = path.join(repo, 'session.json');
-  const settings = ui('capabilitySetup').capabilitySetupHtml([], '', 'he', { conversation: 'Hebrew', artifact: 'Hebrew', maintenance: true, preinstalledAgents: true }, 'win32');
+  // The real desktop path: an existing project with the two installed assistants in the catalog.
+  const providers = ['codex', 'claude-code'].map(host => ({ schemaVersion: 1, keyId: 'guide', id: `provider.${host}`, version: '1.0.0', category: 'provider',
+    minimumClientVersion: '1.0.0', defaultLocale: 'en', locales: { en: { title: host === 'codex' ? 'Codex' : 'Claude Code', description: '' } }, targets: [], dependencies: [], components: [], assets: [] }));
+  const settings = ui('capabilitySetup').capabilitySetupHtml(providers, '', 'he', { ids: providers.map(item => item.id), conversation: 'Hebrew', artifact: 'Hebrew', maintenance: true }, 'win32');
   delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
   const days = Array.from({ length: 10 }, (_, i) => ({ day: new Date(Date.now() - (9 - i) * 86400e3).toISOString().slice(0, 10), agent: 'Codex', model: 'gpt', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: [12, 30, 8, 0, 45, 60, 22, 38, 51, 27][i] * 1000 }));
   const messages = {
@@ -48,7 +51,7 @@ function pages() {
   return [
     { name: 'panel', html: panel, width: 340, height: 600, marks: [['א', '.agent-direction'], ['ב', '.sources-card'], ['ג', '.account-balance'], ['ד', '.footer-actions']] },
     { name: 'account', html: account, width: 900, height: 760, messages: messages.account, marks: [['א', '#account-stats'], ['ב', '.actions'], ['ג', '#usage-chart']] },
-    { name: 'settings', html: settings, width: 900, height: 760, marks: [['א', 'section.choice'], ['ב', '#desktop-agents'], ['ג', '#office-settings']] },
+    { name: 'settings', html: settings, width: 900, height: 760, marks: [['א', 'section.choice'], ['ב', '#assistants'], ['ג', '#office-settings']] },
   ];
 }
 

@@ -6,7 +6,15 @@ const titles = {
 // Which of the three opening steps each phase belongs to.
 const stepOf = { initial: 1, browser: 1, signIn: 1, checking: 2, subscription: 2, unavailable: 2, failed: 2,
   starterConsent: 3, preparing: 3, prepareFailed: 3, workspaceFailed: 3 };
-const taglines = { 1: 'כתיבה מבוססת מקורות, עם הסוכן שלך, על המחשב שלך.', 2: 'העבודה שלך נשמרת תמיד במחשב שלך.', 3: 'כמעט מוכן. בעוד רגע נפתח את הפרויקט ואת הסוכן.' };
+// The brand column says whether to wait or act, phase by phase.
+const taglines = { 1: 'כתיבה מבוססת מקורות, עם הסוכן שלך, על המחשב שלך.', 2: 'העבודה שלך נשמרת תמיד במחשב שלך.', 3: 'הפרויקט ופאנל הסוכן ייפתחו אוטומטית.' };
+const phaseTaglines = {
+  prepareFailed: 'הרכיבים שכבר הותקנו נשמרו. לחיצה על ״נסה שוב״ משלימה רק את החסר.',
+  workspaceFailed: 'אפשר להמשיך להמתין, או ללחוץ כדי לפתוח מחדש ולנסות שוב.',
+  starterConsent: 'נדרש אישור אחד כדי להכין את הפרויקט.',
+  unavailable: 'המסמכים שלך שמורים במחשב. אפשר לבדוק שוב כשהחיבור יחזור.',
+  failed: 'המסמכים שלך שמורים במחשב. אפשר לנסות שוב.',
+};
 const taskWords = { done: 'מוכן', run: 'בתהליך', wait: 'ממתין', failed: 'נעצר' };
 let locked = false;
 
@@ -42,7 +50,7 @@ function render(message, phase = 'initial', tasks) {
     item.className = own < step ? 'done' : own === step ? 'on' : '';
     if (own === step) item.setAttribute('aria-current', 'step'); else item.removeAttribute('aria-current');
   }
-  document.getElementById('tagline').textContent = taglines[step] || taglines[1];
+  document.getElementById('tagline').textContent = phaseTaglines[phase] || taglines[step] || taglines[1];
   renderTasks(phase === 'preparing' || phase === 'prepareFailed' ? tasks : undefined);
   const retry = document.getElementById('retry');
   retry.textContent = phase === 'workspaceFailed' ? 'פתיחה מחדש וניסיון נוסף' : phase === 'prepareFailed' ? 'נסה שוב' : 'בדיקה חוזרת';

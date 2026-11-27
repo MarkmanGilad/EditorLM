@@ -97,3 +97,6 @@ body[data-phase="preparing"] #message::before {
 }
 @media (max-width: 520px) { .frame { grid-template-columns: 1fr; } .brand { display: none; } }
 @media (max-height: 380px) { main { padding-top: 14px; } .steps { margin-bottom: 10px; } .actions { margin-top: 12px; } }
+.tasks li[data-state="failed"] { border-color: #e8b4b2; }
+.tasks li[data-state="failed"] .st { background: #c2413d; border-color: #c2413d; }
+.tasks li[data-state="failed"] .st::after { content: "!"; }

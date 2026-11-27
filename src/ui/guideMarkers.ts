@@ -78,12 +78,12 @@ export const guideImages: Record<string, { width: number; height: number; marks:
         "x": 10.4,
         "y": 41.6,
         "w": 79.1,
-        "h": 31
+        "h": 34.1
       },
       {
         "label": "ג",
         "x": 10.4,
-        "y": 72.6,
+        "y": 75.7,
         "w": 79.1,
         "h": 20.9
       }
@@ -145,7 +145,7 @@ export const guideImages: Record<string, { width: number; height: number; marks:
         "label": "ג",
         "x": 1.1,
         "y": 95.8,
-        "w": 10.7,
+        "w": 28.2,
         "h": 4.2
       }
     ]

@@ -1229,7 +1229,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private lastPanelLayout: string | undefined;
   private panelDocument = 0;
   private pendingPanelData: ReturnType<typeof getPanelData> | undefined;
-  private statusItem: vscode.StatusBarItem | undefined;
   private accountPage: vscode.WebviewPanel | undefined;
   desktopStartup?: DesktopStartup;
   private trustPrompt?: Promise<unknown>;
@@ -1565,31 +1564,12 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.lastRenderState = signature;
     const layout = getPanelLayoutKey(state, this.signInForm.renderRevision);
     this.pendingPanelData = getPanelData(state);
-    this.updateStatusItem(state);
     if (layout === this.lastPanelLayout) {
       void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
       return;
     }
     this.lastPanelLayout = layout;
     view.webview.html = getEditorLmPanelHtml(state, ++this.panelDocument);
-  }
-
-  /** Desktop status bar: sources available for search; a click opens the EditorLM panel. Never blocks the panel. */
-  private updateStatusItem(state: Parameters<typeof getEditorLmPanelHtml>[0]): void {
-    try {
-      const summary = state.sourceFeedback;
-      if (!state.initialized || !summary || !process.env.EDITORLM_DESKTOP_SESSION_FILE) { this.statusItem?.hide(); return; }
-      const he = state.interfaceLocale === "he";
-      if (!this.statusItem) {
-        this.statusItem = vscode.window.createStatusBarItem("editorlm.sources", vscode.StatusBarAlignment.Left, 100);
-        this.statusItem.name = "EditorLM";
-        this.statusItem.command = "editorlm.home.focus";
-      }
-      this.statusItem.text = `$(book) EditorLM · ${summary.embedded}/${summary.total}`;
-      this.statusItem.tooltip = he ? `${summary.embedded} מתוך ${summary.total} מקורות זמינים לחיפוש. לחיצה פותחת את EditorLM.`
-        : `${summary.embedded} of ${summary.total} sources available for search. Click to open EditorLM.`;
-      this.statusItem.show();
-    } catch { /* The status bar is optional. */ }
   }
 }
 
