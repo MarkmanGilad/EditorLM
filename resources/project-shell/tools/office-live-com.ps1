@@ -193,14 +193,18 @@ function Word-Edit($Doc, $Request) {
     } else { Fail 'office_operation_unknown' "Unknown Word operation '$($operation.type)'." }
   }
   $word = $Doc.Application
-  $previousUser = $word.UserName
-  $previousInitials = $word.UserInitials
+  $localIdentity = $word.Options.UseLocalUserInfo
   $previousTrack = $Doc.TrackRevisions
   $started = Get-Date
   $applied = New-List
   $undo = $word.UndoRecord
   $undo.StartCustomRecord('EditorLM: ' + ((@($operations | ForEach-Object { $_.type }) | Select-Object -Unique) -join ', '))
   try {
+    # Signed-in Word otherwise attributes agent revisions to the Office account,
+    # which prevents Word-Revisions from selecting only EditorLM's changes.
+    $word.Options.UseLocalUserInfo = $true
+    $previousUser = $word.UserName
+    $previousInitials = $word.UserInitials
     $word.UserName = $author
     $word.UserInitials = $initials
     $Doc.TrackRevisions = [bool]$track
@@ -244,10 +248,14 @@ function Word-Edit($Doc, $Request) {
       [void]$applied.Add($operation.type)
     }
   } finally {
-    $Doc.TrackRevisions = $previousTrack
-    $word.UserName = $previousUser
-    $word.UserInitials = $previousInitials
-    $undo.EndCustomRecord()
+    try {
+      $Doc.TrackRevisions = $previousTrack
+      if ($null -ne $previousUser) { $word.UserName = $previousUser }
+      if ($null -ne $previousInitials) { $word.UserInitials = $previousInitials }
+    } finally {
+      try { $word.Options.UseLocalUserInfo = $localIdentity }
+      finally { $undo.EndCustomRecord() }
+    }
   }
   $result = [ordered]@{ applied = $applied; trackChanges = [bool]$track; saved = $false; route = 'live' }
   if ($track) {
