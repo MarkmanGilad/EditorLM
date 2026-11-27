@@ -70,6 +70,7 @@ The indexes below distinguish delivered implementation from remaining work. A pl
 
 ### Implementation_Plans
 
+- [Audio and video transcription plan](Implementation_Plans/Audio_Video_Transcription_Plan_HE.md): owner-approved OpenAI direction (2026-11-27) for media sources with local audio extraction, time/speaker locations, shared token/credit accounting and required Project Book, skill, guide and legal updates. Plan only; nothing implemented or activated.
 - [Compatibility maintenance](Implementation_Plans/Compatibility_Maintenance.md)
 - [Implementation plans and active work](Implementation_Plans/README.md)
 - [מחשב פעיל אחד לכל חשבון EditorLM](Implementation_Plans/Single_Active_Computer_Per_Account.md)
