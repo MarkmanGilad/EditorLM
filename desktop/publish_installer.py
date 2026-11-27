@@ -109,18 +109,28 @@ def publish_components(file, envelope_file, platform, directory):
     return row
 
 
-def publish(file, directory):
+def publish(file, directory, unsigned_approval=None):
     match=re.fullmatch(r"EditorLM-Setup-([0-9]+\.[0-9]+\.[0-9]+)\.(exe|pkg)",file.name)
     if not match or not file.is_file(): raise ValueError("Invalid installer filename")
     version=match[1]
     target="windows" if match[2]=="exe" else "macos"
-    notarized=signing_receipt(file,target)
     with file.open("rb") as f: sha=hashlib.file_digest(f,"sha256").hexdigest()
     size=file.stat().st_size
     if not 0<size<=4*1024**3: raise ValueError("Invalid installer size")
+    row=dict(version=version,file=file.name,bytes=size,sha256=sha)
+    if unsigned_approval is not None:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'gateway/account-service'))
+        from desktop_release_policy import unsigned_windows_approved
+        row.update(signatureVerified=False,signatureStatus='unsigned')
+        if not unsigned_windows_approved(target,row,unsigned_approval):
+            raise ValueError('Exact unsigned Windows release approval required')
+        notarized=False
+    else:
+        notarized=signing_receipt(file,target)
+        row['signatureVerified']=True
     url=f"https://{ACCOUNT}.blob.core.windows.net/{CONTAINER}/{version}/{target}/{file.name}"
     upload_and_verify(file,url,size,sha)
-    row=dict(version=version,file=file.name,bytes=size,sha256=sha,signatureVerified=True,notarized=notarized,state="verified")
+    row.update(notarized=notarized,state="verified")
     directory.mkdir(parents=True,exist_ok=True)
     (directory/f"{version}-{target}.json").write_text(json.dumps({target:row},indent=2)+"\n",encoding="utf-8")
     return row
@@ -132,9 +142,12 @@ if __name__=="__main__":
     parser.add_argument("--receipts",type=Path,required=True)
     parser.add_argument("--components-envelope", type=Path, help="Publish a signed component archive")
     parser.add_argument("--platform", choices=("windows","macos"))
+    parser.add_argument("--unsigned-windows-approval",type=Path,help="Exact owner approval after paired and clean Windows verification")
     args=parser.parse_args()
     if bool(args.components_envelope) != bool(args.platform):
         parser.error("--components-envelope and --platform must be supplied together")
+    if args.components_envelope and args.unsigned_windows_approval:
+        parser.error("Unsigned approval applies only to a Windows installer")
     result = (publish_components(args.file,args.components_envelope,args.platform,args.receipts) if args.components_envelope
-              else publish(args.file,args.receipts))
+              else publish(args.file,args.receipts,args.unsigned_windows_approval))
     print(json.dumps(result))

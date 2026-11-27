@@ -63,11 +63,23 @@ class WebsiteSignIn:
 
     def policy(self, email=None):
         try:
+            from desktop_policy import public_desktop
+            query = ("select editorlm_web.desktop_signin_policy(%s)" if public_desktop()
+                     and getattr(self.store, 'ledger_unit', 'tokens') == 'microcredits'
+                     else "select editorlm_web.signin_policy(%s)")
             with self.store.transaction() as tx:
-                value = tx.connection.execute("select editorlm_web.signin_policy(%s)", (email,)).fetchone()[0]
+                value = tx.connection.execute(query, (email,)).fetchone()[0]
             if not isinstance(value, dict) or any(type(value.get(k)) is not bool for k in (
                     "web_trial_mode", "registration_open", "send_allowed", "create_user")):
                 raise SignInFault("sign_in_unavailable")
+            from desktop_policy import unified_trial
+            import os
+            if unified_trial() and os.environ.get('EDITORLM_PUBLIC_TRIAL_SANDBOX') == 'true':
+                allowed = {entry.strip().casefold() for entry in os.environ.get('EDITORLM_PUBLIC_TRIAL_TEST_EMAILS','').split(',') if entry.strip()}
+                value = dict(value)
+                if not allowed: value['registration_open'] = False
+                if value['create_user'] and (email is None or email.casefold() not in allowed):
+                    value.update(send_allowed=False,create_user=False)
             return value
         except (psycopg.Error, TypeError, IndexError):
             raise SignInFault("sign_in_unavailable") from None

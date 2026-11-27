@@ -715,6 +715,7 @@ Latest Paddle handoff verification (2026-10-10): [Billing 11 section 1.15](Billi
 
 ### Implementation_Plans
 
+- [ניסיון ציבורי מאוחד — ענן ומחשב](Implementation_Plans/Public_Free_Trial_Plan_HE.md) — חשבון אחד, חודש ו־200 קרדיטים משותפים, בחירת מקום עבודה ומתג ניהול ענן; הארכות וזכאות חינם נפרדת מניהול. אושר מימוש ובדיקות הרשמה בסנדבוקס. חבילת התאמה ממוקדת הוחלה לאחר גיבוי מוצפן ושחזור מאומת; רישומי המשתמשים והחיוב הקיימים נשמרו. פריסה ובדיקות משתמש בסנדבוקס מתועדות בפרק 11; שערי הפצת המתקינים וההשקה הציבורית נשארים נפרדים. מחליף את `Desktop_Public_Free_Trial_Plan_HE.md`.
 - [פיילוט שולחני מאושר לפיתוח פנימי במקביל לענן](Implementation_Plans/Desktop_Installation_and_Access_HE.md)
 - [עבודה חיה עם מסמכי Office במהדורה המקומית](Implementation_Plans/Live_Office_Editing_Local_Plan_HE.md) — מומש בפיילוט 2.6.99; עריכה חיה ב־Mac ונקודת חזרה לפני עריכה עדיין פתוחות
 - [בדיקת היתכנות לעריכה חיה ב־Mac (Office.js)](../desktop/spikes/office-js-mac/README_HE.md) — ערכת בדיקה פנימית; לא חלק מהמתקין
@@ -890,6 +891,7 @@ Retained-disk billing checkpoint (2026-10-09): after completed shared-lifecycle 
 - [06 — מה משתנה בגבייה](Containers/06_Billing_Impact_HE.md): המודל המסחרי נשמר; משתנים מקור מדידת השעות, משמעות הדרגה, העלות לשעה והארכוב. רשימת מסמכי Billing לעדכן רק אחרי החלטה.
 
 ### Future_Plans
+
 
 
 - [שמירת גרסאות ושחזור מסמכי עבודה](Future_Plans/Work_Version_History_Plan_HE.md) — הצעה לפיילוט המקומי. כוללת היסטוריה נפרדת בכל מחשב, שחזור כעותק והגנה על שינויים פתוחים.

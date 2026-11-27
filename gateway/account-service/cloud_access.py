@@ -164,6 +164,11 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         # Historical pilot lists are configuration metadata, not access gates.
         if gateway is None or gateway.billing(context.access_token)["overview"]["status"] != "active":
             raise BrowserFault("request_not_allowed")
+        from desktop_policy import unified_trial
+        if unified_trial():
+            from cloud_availability import availability
+            if not availability(gateway, context.access_token)['enabled']:
+                raise BrowserFault('cloud_service_disabled')
         return context
 
     def context_for(request):
@@ -195,6 +200,11 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             return JSONResponse({"error": "cloud_account_connection_unavailable"}, 403)
 
     def unavailable(error, request=None, locale="en"):
+        if getattr(error, 'code', None) == 'cloud_service_disabled':
+            return page('העבודה בענן אינה זמינה' if locale == 'he' else 'Cloud work is unavailable',
+                'אפשר להמשיך במחשב עם אותו חשבון.' if locale == 'he' else 'Continue on your computer with the same account.',
+                locale=locale, status=503, form='<a class="button" href="/download">' +
+                ('הורדה למחשב' if locale == 'he' else 'Download for desktop') + '</a>')
         # Only known fixed codes may enter logs; never exception messages,
         # provider payloads, cookies, access tokens or account identifiers.
         safe_codes = {"account_service_unavailable", "account_rate_limited", "account_response_invalid",
@@ -361,6 +371,17 @@ setTimeout(check, Number(wait.dataset.delay) * 1000);
         except AuthFault as error:
             return unavailable(error, request)
         he = context.locale == "he"
+        from desktop_policy import unified_trial
+        if unified_trial():
+            from cloud_availability import work_choices, availability
+            try:
+                cloud_open = availability(gateway, context.access_token)['enabled']
+            except AccountFault:
+                cloud_open = False
+            if not cloud_open:
+                return page('עבודה בענן אינה זמינה' if he else 'Cloud work is unavailable',
+                    'אפשר להמשיך לעבוד במחשב עם אותו חשבון.' if he else 'Continue on your computer with the same account.',
+                    locale=context.locale, form=work_choices(gateway, context), status=503)
         continue_url = "/cloud/workspaces"
         if direct_entry:
             owners = request.query_params.getlist("owner")

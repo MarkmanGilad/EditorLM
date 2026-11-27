@@ -78,7 +78,21 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             "closing": text("Account closure is in progress.", "סגירת החשבון בתהליך."),
             "deleted": text("This account is closed.", "החשבון נסגר."),
         }
+        assignment = billing["plan"]["assignment"]
+        desktop_trial = billing.get('desktop_trial') and (not assignment or assignment['kind'] == 'trial')
+        unified = desktop_trial and billing.get('trial_includes_cloud') is True
         content = ''
+        if desktop_trial:
+            from urllib.parse import urlencode
+            contact = 'gilad@markman.co.il'  # Same support contact as the published account terms.
+            query = urlencode({'subject': 'EditorLM — בקשת הארכה או תוספת מכסה',
+                               'body': 'חשבון: ' + context.email + '\nהבקשה שלי: הארכת התקופה / תוספת קרדיטים / שתיהן\n'})
+            content += '<p><a class="button secondary" href="mailto:' + contact + '?' + html.escape(query, quote=True) + '">' + text('Request an extension or more credits', 'בקשת הארכה או תוספת מכסה') + '</a></p>'
+            if unified:
+                from cloud_availability import work_choices
+                content += '<p>' + text('One trial and one credit balance for desktop and cloud. Cloud computing also uses credits.',
+                    'ניסיון אחד ויתרת קרדיטים אחת למחשב ולענן. גם מחשוב ענן צורך קרדיטים.') + '</p>'
+                content += work_choices(gateway, context)
         if ocr_consent:
             content += '<p><a href="/account/ocr-consent">' + text('OCR processing approval', 'אישור עיבוד OCR') + '</a></p>'
         if office_enabled and office_enabled(context.user_id):
@@ -87,12 +101,15 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             from credit_usage_warnings import CreditUsageWarnings, monthly_notices, machine_balance_notice
             try:
                 warnings = CreditUsageWarnings(gateway).read(context.access_token)
-                content += monthly_notices(warnings, context.locale) + machine_balance_notice(warnings, context.locale)
+                content += monthly_notices(warnings, context.locale)
+                if not desktop_trial or unified:
+                    content += machine_balance_notice(warnings, context.locale)
             except AccountFault:
                 content += '<p role="status">' + text('Credit usage warnings are temporarily unavailable.',
                     'התראות ניצול הקרדיטים אינן זמינות כרגע.') + '</p>'
-        assignment = billing["plan"]["assignment"]
-        if billing["plan"]["administrator_access"]:
+        if billing.get('unmetered_access'):
+            content += '<section class="account-plan"><h2>' + text('Free unlimited access', 'גישה חינמית בלתי מוגבלת') + '</h2><p>' + text('No payment, expiry or usage allowance limit. Agent subscriptions remain separate.', 'ללא תשלום, פקיעה או מגבלת מכסת שימוש. מנויי הסוכנים נפרדים.') + '</p></section>'
+        elif billing["plan"]["administrator_access"]:
             content += '<section class="account-plan"><h2>' + text("Administrator account", "חשבון מנהל") + '</h2></section>'
         elif assignment:
             statuses = {"active": text("Active", "בתוקף"), "expired": text("Expired", "הסתיימה"),
@@ -107,13 +124,15 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
         elif billing["plan"]["legacy_fallback"]:
             content += '<p>' + text("Existing account access", "גישת חשבון קיימת") + '</p>'
         if overview["status"] == "active" and not billing["plan_active"]:
-            content += '<p role="status">' + (text(
+            content += '<p role="status">' + (text('Desktop access has expired. Local files are preserved. You can request an extension below.',
+                'תוקף הגישה לשולחן העבודה פג. הקבצים המקומיים נשמרים. אפשר לבקש הארכה בהמשך העמוד.') if desktop_trial else text(
                 "No active plan. Cloud workspace and file access require an active entitlement and an available credit balance. Contact support to request access; adding credits alone does not renew it.",
                 "אין תוכנית בתוקף. גישה לסביבת הענן ולקבצים דורשת זכאות בתוקף ויתרת קרדיטים זמינה. אפשר לפנות לתמיכה לבקשת גישה; תוספת קרדיטים לבדה אינה מחדשת אותה.") if credits else text(
                 "No active plan. New embedding, semantic searches that need a new query vector, and managed skill delivery are unavailable. Local files, editing, text search and cached results remain. Contact support to request an extension; adding tokens alone does not renew access.",
                 "אין תוכנית בתוקף. הטמעה חדשה, חיפוש סמנטי שדורש וקטור שאילתה חדש ומסירת כישורים מנוהלים אינם זמינים. הקבצים, העריכה, חיפוש טקסט ותוצאות שבמטמון נשמרים. אפשר לפנות לתמיכה לבקשת הארכה; תוספת טוקנים לבדה אינה מחדשת גישה.")) + '</p>'
-        elif overview["status"] == "active" and overview[amount_key("available")] == 0:
-            content += '<p role="status">' + (text(
+        elif overview["status"] == "active" and overview[amount_key("available")] == 0 and not billing.get('unmetered_access'):
+            content += '<p role="status">' + (text('No credits remain for new embedding or OCR. Your desktop editor remains open while the trial period is active. You can request more credits below.',
+                'אין יתרת קרדיטים להטמעה או ל־OCR חדשים. העורך נשאר פתוח כל עוד תקופת הניסיון פעילה. אפשר לבקש תוספת בהמשך העמוד.') if desktop_trial else text(
                 "No credits are currently available. New cloud work and ordinary file access require available credits and an active entitlement. You can request more credits below.",
                 "אין כרגע קרדיטים זמינים. עבודה חדשה בענן וגישה רגילה לקבצים דורשות קרדיטים זמינים וזכאות בתוקף. אפשר לבקש תוספת בהמשך העמוד.") if credits else text(
                 "No embedding tokens remain. Your plan is still active; running out of tokens does not disable its managed skills. You can request more tokens below.",
@@ -129,7 +148,7 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
         updated = datetime.fromisoformat(overview["as_of"].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         content += '</dl><p class="small">' + text("Updated", "עודכן") + f' <bdi>{updated}</bdi></p>'
         if overview["status"] == "active":
-            if plan_changes and not billing["plan"]["administrator_access"]:
+            if plan_changes and not billing["plan"]["administrator_access"] and not desktop_trial:
                 content += '<p><a class="button secondary" href="/account/change-plan">' + text("Change plan", "שינוי תוכנית") + '</a></p>'
             if not billing["plan"]["administrator_access"]:
                 content += '<p><a href="/account/access-request">' + text("Request trial access or an extension", "בקשת גישה לניסיון או הארכה") + '</a></p>'
@@ -148,12 +167,12 @@ def register_account_routes(app, sessions, gateway, origin, page, *, plan_change
             content += f'<a href="/account?before={history[-1]["id"]}">' + text("Older activity", "פעילות קודמת") + '</a>'
         content += '<p><a href="/account/usage">' + text("Embedding usage details", "פירוט שימוש בהטמעה") + '</a></p>'
         content += '<nav><a href="/account">' + text("Refresh", "רענון") + '</a>'
-        if purchases and credits:
+        if purchases and credits and not desktop_trial:
             content += '<a href="/account/purchases">' + text("Plans and credits", "מנויים וקרדיטים") + '</a>'
-        if storage_status and credits and overview["status"] == "active":
+        if storage_status and credits and overview["status"] == "active" and (not desktop_trial or unified):
             content += '<a href="/cloud/status">' + text("Environment status", "מצב הסביבה") + '</a>'
             content += '<a href="/cloud/storage">' + text("Storage expansion status", "מצב הרחבת האחסון") + '</a>'
-        if portal and credits:
+        if portal and credits and not desktop_trial:
             content += '<a href="/account/payments">' + text("Payments and subscriptions", "תשלומים ומנויים") + '</a>'
         if overview["admin_available"]:
             content += '<a href="/admin">' + text("Administration", "ניהול חשבונות") + '</a>'

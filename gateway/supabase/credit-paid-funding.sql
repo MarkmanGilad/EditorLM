@@ -293,7 +293,10 @@ returns boolean language sql security definer set search_path=pg_catalog volatil
   select not exists(select 1 from public.editorlm_request_allocations f join public.editorlm_free_allocations a on a.id=f.allocation_id
     where f.account_id=p_account_id and f.request_id=p_request_id and f.attempt_id=p_attempt_id
       and f.charged_tokens is null and a.expires_at<=now())
-    and editorlm_private.paid_funding_allowed(p_account_id,'embedding',p_request_id,p_attempt_id);
+    and editorlm_private.paid_funding_allowed(p_account_id,'embedding',p_request_id,p_attempt_id)
+    and not exists(select 1 from public.embedding_requests r where r.account_id=p_account_id
+      and r.request_id=p_request_id and r.attempt_id=p_attempt_id and r.unmetered
+      and not editorlm_private.desktop_unmetered(p_account_id));
 $$;
 
 create or replace function editorlm_private.free_credit_snapshot(p_account_id uuid) returns jsonb

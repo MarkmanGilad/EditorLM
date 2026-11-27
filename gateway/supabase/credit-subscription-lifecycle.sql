@@ -219,7 +219,7 @@ revoke all on function editorlm_private.assignment_retrying(uuid,timestamptz),ed
 
 create or replace function editorlm_private.plan_access_allowed(p_account_id uuid) returns boolean
 language sql security definer set search_path=pg_catalog stable as $$
-  select editorlm_private.administrator_access(p_account_id)
+  select editorlm_private.administrator_access(p_account_id) or editorlm_private.desktop_unmetered(p_account_id)
     or exists(select 1 from public.editorlm_plan_assignments a where a.account_id=p_account_id
       and editorlm_private.assignment_access_allowed(a.id))
     or editorlm_private.legacy_plan_access(p_account_id)
@@ -289,7 +289,7 @@ end $$;
 -- original shape. ends_at remains the actual paid end, not an invented date.
 create or replace function public.get_current_editorlm_credit_billing() returns jsonb
 language plpgsql security definer set search_path=pg_catalog volatile as $$
-declare snapshot jsonb; boundary timestamptz; assignment jsonb; allowed boolean;
+declare snapshot jsonb; boundary timestamptz; assignment jsonb; allowed boolean; free_access boolean; desktop boolean;
 begin
   snapshot:=public.get_current_editorlm_billing_v2();
   if not (snapshot#>>'{plan,administrator_access}')::boolean then
@@ -313,6 +313,19 @@ begin
     union all select period_start from editorlm_private.paid_credit_allocations where account_id=auth.uid()
       and credit_units>used_units+reserved_units+cancelled_units
   ) boundaries where t>now();
-  return editorlm_private.credit_snapshot_labels(snapshot||jsonb_build_object('next_change_at',boundary))
+  free_access:=editorlm_private.desktop_unmetered(auth.uid());
+  desktop:=free_access or (snapshot#>>'{plan,administrator_access}')::boolean or exists(select 1 from public.editorlm_plan_assignments a
+    join public.editorlm_plan_versions v on (v.plan_id,v.revision)=(a.plan_id,a.plan_revision)
+    where a.account_id=auth.uid() and editorlm_private.assignment_access_allowed(a.id)
+      and v.deployment in ('customer','cloud'));
+  if free_access then
+    snapshot:=snapshot||jsonb_build_object('plan_active',true);
+    snapshot:=jsonb_set(snapshot,'{plan,service_allowed}',to_jsonb(editorlm_private.managed_access_allowed(auth.uid())));
+    boundary:=null;
+  end if;
+  return editorlm_private.credit_snapshot_labels(snapshot||jsonb_build_object('next_change_at',boundary,
+    'unmetered_access',free_access,'desktop_access',desktop,
+    'trial_includes_cloud',exists(select 1 from editorlm_private.desktop_trial_accounts where account_id=auth.uid() and includes_cloud),
+    'desktop_trial',exists(select 1 from editorlm_private.desktop_trial_accounts where account_id=auth.uid())))
     ||jsonb_build_object('balance_unit','microcredits','units_per_credit','1000000');
 end $$;

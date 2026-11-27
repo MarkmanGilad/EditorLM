@@ -219,6 +219,14 @@ class BillingLifecycle(Lifecycle):
 
     def tick(self):
         errors = 0
+        from workspace_cloud_availability import enabled
+        try:
+            cloud_open = enabled(self.c)
+        except Exception:
+            # Unknown policy bars entry/pool creation, but is not an order to
+            # interrupt already funded work or discard pending settlements.
+            cloud_open = None
+            errors += 1
         snapshots=self.c.records()
         warm=getattr(self.c,'warm_pool',None)
         if warm is not None: warm.schedule()
@@ -235,6 +243,8 @@ class BillingLifecycle(Lifecycle):
             if (snapshot.get('operation') or {}).get('kind')=='billing-closure':continue
             user = snapshot['userId']
             try:
+                if cloud_open is False:
+                    self.power.meter.block_new_work(user)
                 with self.c.lock:
                     current=self._record(user)
                     kind=(current.get('operation') or {}).get('kind')

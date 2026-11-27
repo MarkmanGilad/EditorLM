@@ -248,6 +248,8 @@ class BillingEntry:
 
     def _prepare(self, token):
         user, email = self.c.verify.identity(token)
+        from workspace_cloud_availability import require_available
+        require_available(self.c)
         record = self.request(user, email)
         if ((record.get('operation') or {}).get('kind') == 'billing-trial-removal'
                 and (record.get('billingTrialRemoval') or {}).get('recorded') is True):
@@ -332,6 +334,8 @@ class BillingEntry:
 
     def advance(self, user, email, token):
         require(self.c.verify.identity(token) == (user, email))
+        from workspace_cloud_availability import require_available
+        require_available(self.c)
         with self.c.lock:
             record = self._record(user, email)
             require(record.get('computeReserved') is True)

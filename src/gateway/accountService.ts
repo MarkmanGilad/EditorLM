@@ -525,7 +525,8 @@ export class EditorLmAccountService {
       || snapshot.balanceUnit !== previous.balanceUnit || snapshotUnits(snapshot, "allowance") !== snapshotUnits(previous, "allowance") || snapshotUnits(snapshot, "used") !== snapshotUnits(previous, "used")
       || snapshotUnits(snapshot, "reserved") !== snapshotUnits(previous, "reserved") || snapshot.planName !== previous.planName
       || snapshot.planStatus !== previous.planStatus || snapshot.planEndsAt !== previous.planEndsAt
-      || snapshot.planActive !== previous.planActive || snapshot.managedSkillsAllowed !== previous.managedSkillsAllowed;
+      || snapshot.planActive !== previous.planActive || snapshot.managedSkillsAllowed !== previous.managedSkillsAllowed
+      || snapshot.unmeteredAccess !== previous.unmeteredAccess || snapshot.desktopEdition !== previous.desktopEdition;
     this.lastSnapshot = snapshot;
     this.snapshotOwner = accessToken;
     this.appliedStatusSequence = requestSequence;

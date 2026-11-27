@@ -109,13 +109,20 @@ class CreditAccountTests(unittest.TestCase):
             with self.assertRaisesRegex(AccountFault, "account_response_invalid"):
                 self.gateway(lambda request: httpx.Response(200, json=envelope(rows=[row]))).usage_history("fixture-access")
 
-    def client(self, gateway, locale):
+    def client(self, gateway, locale, *, account_options=None):
         now = 1000000
         store, provider = MemoryStore(lambda: now), BrowserProvider()
         sessions = BrowserSessions(store, provider, clock=lambda: now)
         with store.transaction() as tx:
             cookie = sessions.issue(tx, AuthSession("browser-access", "browser-refresh", 3600, USER), locale)
-        app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32), clock=lambda: now), "https://app.editorlm.com", gateway)
+        if account_options is None:
+            app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32), clock=lambda: now), "https://app.editorlm.com", gateway)
+        else:
+            from fastapi import FastAPI
+            from account_routes import register_account_routes
+            from web_app import page
+            app = FastAPI()
+            register_account_routes(app, sessions, gateway, "https://app.editorlm.com", page, **account_options)
         # Sign-in currently pins English. Exercise the Hebrew renderer directly
         # without claiming that changing the site's locale policy is in scope.
         original_read = BrowserSessions.read
@@ -152,6 +159,30 @@ class CreditAccountTests(unittest.TestCase):
                 self.assertEqual(usage.status_code, 200)
                 self.assertIn("נוכו 0.000001 קרדיטים" if locale == "he" else "0.000001 credits charged", usage.text)
                 self.assertIn("100 טוקנים" if locale == "he" else "100 tokens", usage.text)
+
+    def test_desktop_trial_has_no_payment_or_machine_actions_and_keeps_later_paid_management(self):
+        for kind in ('trial', 'personal'):
+            data = snapshot() | {'desktop_trial': True, 'desktop_access': True}
+            data['plan']['assignment']['kind'] = kind
+            def handler(request):
+                if request.url.path.endswith('get_current_editorlm_credit_billing'):
+                    value = data
+                elif request.url.path.endswith('get_current_editorlm_credit_usage_warnings'):
+                    value = {'observed_at':'2026-10-09T12:00:00Z', 'monthly_periods':[],
+                        'machine_balance':{'status':'unavailable'}, 'policy':{'revision':1,
+                            'effective_at':'2026-10-01T00:00:00Z', 'definition':{
+                                'monthly_percent':80,'remaining_minutes':120,'inactive_minutes':60}}}
+                else:
+                    value = envelope(rows=[])
+                return httpx.Response(200, json=value)
+            with self.client(self.gateway(handler), 'en', account_options=dict(
+                    plan_changes=True, purchases=True, portal=True, storage_status=True)) as client:
+                response = client.get('/account')
+                self.assertEqual(response.status_code, 200, response.text)
+                for link in ('/account/purchases', '/account/payments', '/cloud/status', '/cloud/storage', '/account/change-plan'):
+                    self.assertEqual('href="' + link + '"' in response.text, kind == 'personal')
+                self.assertEqual('additional machine time' in response.text, kind == 'personal')
+                self.assertEqual('mailto:gilad@markman.co.il' in response.text, kind == 'trial')
 
     def test_zero_and_expired_credit_pages_do_not_promise_local_file_access(self):
         for active in (True, False):

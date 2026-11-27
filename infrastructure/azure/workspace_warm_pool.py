@@ -37,9 +37,10 @@ def _model(vm):
 
 
 class WarmPool:
-    def __init__(self, catalog, azure, guest_ready, *, clock=lambda: time.time_ns() // 1000, new_id=lambda: str(uuid4())):
+    def __init__(self, catalog, azure, guest_ready, *, clock=lambda: time.time_ns() // 1000, new_id=lambda: str(uuid4()), availability=None):
         self.catalog, self.azure, self.guest_ready = catalog, azure, guest_ready
         self.clock, self.new_id = clock, new_id
+        self.availability = availability
         self.configuration = catalog.configuration
         self.scope = target(self.configuration).scope
         require(getattr(azure, 'scope', None) == self.scope)
@@ -99,21 +100,23 @@ class WarmPool:
         if not self.worker.acquire(blocking=False):
             return {'action': 'wait'}
         try:
+            available = self.availability() if self.availability is not None else True
             previous = self.catalog.read()
             slot = next((s for s in previous['slots'] if s['claim'] is None and s['phase'] != 'retired'), None)
             if slot is None:
+                if not available: return {'action': 'disabled'}
                 return self._plan(previous, self.clock())
-            return self._advance(slot)
+            return self._advance(slot, service_disabled=not available)
         except (OSError, TimeoutError, Fault):
             # Transport failures change nothing durable; observe again later.
             return {'action': 'wait'}
         finally:
             self.worker.release()
 
-    def _advance(self, slot):
+    def _advance(self, slot, *, service_disabled=False):
         intent, phase = slot['intent'], slot['phase']
         now = self.clock()
-        expired = (now >= intent['expiresAtUs'] or not self.catalog.selected['enabled']
+        expired = (service_disabled or now >= intent['expiresAtUs'] or not self.catalog.selected['enabled']
                    or not current_intent(self.configuration, intent))
         paths = self._paths(intent)
         if phase == 'quarantined':

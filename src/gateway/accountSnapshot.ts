@@ -16,6 +16,8 @@ interface AllowanceSnapshotBase {
   planEndsAt?: string;
   planActive?: boolean;
   managedSkillsAllowed?: boolean;
+  unmeteredAccess?: boolean;
+  desktopEdition?: boolean;
 }
 
 export type EditorLmAllowanceSnapshot = AllowanceSnapshotBase & ({
@@ -111,6 +113,14 @@ export function parseBillingSnapshot(value: unknown, now = Date.now(), elapsedMs
     return Number.isFinite(parsed) ? parsed : invalid();
   };
   const asOf = timestamp(plan.as_of);
+  if (data.unmetered_access !== undefined && (unit !== "microcredits" || typeof data.unmetered_access !== "boolean")) invalid();
+  const unmetered = data.unmetered_access === true;
+  for (const flag of ["desktop_access", "desktop_trial"]) {
+    if (data[flag] !== undefined && (unit !== "microcredits" || typeof data[flag] !== "boolean")) invalid();
+  }
+  if (unit === "microcredits" && (data.desktop_access === true || data.desktop_trial === true || unmetered)) snapshot.desktopEdition = true;
+  if (unmetered && snapshot.accountStatus !== "active") invalid();
+  if (data.unmetered_access !== undefined) snapshot.unmeteredAccess = unmetered;
   const administrator = plan.administrator_access === undefined ? false : plan.administrator_access;
   if (typeof administrator !== "boolean" || administrator && (snapshot.accountStatus !== "active"
     || plan.assignment !== null || plan.legacy_fallback)) invalid();
@@ -131,7 +141,7 @@ export function parseBillingSnapshot(value: unknown, now = Date.now(), elapsedMs
     snapshot.planStatus = assignment.status;
     snapshot.planEndsAt = assignment.ends_at;
   }
-  if (data.plan_active !== (snapshot.planStatus === "active" || snapshot.planStatus === "retrying" || snapshot.planStatus === "legacy" || administrator)
+  if (data.plan_active !== (snapshot.planStatus === "active" || snapshot.planStatus === "retrying" || snapshot.planStatus === "legacy" || administrator || unmetered)
     || plan.service_allowed && !data.plan_active) invalid();
   if (data.next_change_at !== null) {
     const remaining = timestamp(data.next_change_at) - asOf;

@@ -20,17 +20,22 @@ def bundle(platform, assets, config, out):
         inputs["third-party/" + row["path"]] = row["sha256"]
     gate = json.loads((config/"gate-public.json").read_text(encoding="utf-8-sig"))
     service = json.loads((config/"service-public.json").read_text(encoding="utf-8-sig"))
-    if (set(gate) != {"origin","publicKey"} or gate["origin"] != "https://test-account.editorlm.com"
+    if (set(gate) != {"origin","publicKey"} or gate["origin"] not in {"https://test-account.editorlm.com", "https://editorlm.com"}
             or not gate["publicKey"].startswith("-----BEGIN PUBLIC KEY-----")
             or set(service) != {"schemaVersion","target","accountDeployment","skillsOrigin","publishableKey"}
             or set(service["accountDeployment"]) != {"projectRef","origin","name","ledgerUnit"}
             or service["accountDeployment"]["origin"] != gate["origin"] or not service["publishableKey"].startswith("sb_publishable_")):
-        raise ValueError("Expected public configuration for the isolated pilot")
+        raise ValueError("Expected reviewed public desktop configuration")
     with zipfile.ZipFile(out,"x",zipfile.ZIP_STORED) as archive:
         for name,sha in inputs.items():
             archive.write(checked(assets/name,sha),"assets/"+name)
         for name,public in (("gate-public",gate),("service-public",service)):
             archive.writestr("config/"+name+".json",json.dumps(public))
+        ocr = config / "ocr-public.json"
+        if gate["origin"] == "https://editorlm.com" and not ocr.is_file():
+            raise ValueError("Explicit OCR public configuration required")
+        if ocr.is_file():
+            archive.writestr("config/ocr-public.json", ocr.read_bytes())
     with out.open("rb") as stream:
         print(hashlib.file_digest(stream,"sha256").hexdigest())
 

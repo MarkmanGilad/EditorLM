@@ -78,4 +78,5 @@ def compose(control, *, clock):
                        assets=Path(configuration['assets']), overlayHash=configuration['overlayHash'],
                        origin=deployment_target(configuration).control_origin)
     guest = GuestReadiness(configuration, control.azure, overlay=overlay)
-    return WarmScheduler(WarmPool(catalog, control.azure, guest, clock=clock))
+    from workspace_cloud_availability import enabled
+    return WarmScheduler(WarmPool(catalog, control.azure, guest, clock=clock, availability=lambda: enabled(control)))

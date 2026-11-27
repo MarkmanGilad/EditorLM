@@ -17,7 +17,9 @@ create table editorlm_private.ocr_credit_jobs (
   region text not null,
   rate_kind text not null default 'ocr' check(rate_kind='ocr'),
   rate_revision integer not null,
-  reserved_units bigint not null check(reserved_units>0),
+  unmetered boolean not null default false,
+  reserved_units bigint not null check(reserved_units>=0),
+  constraint ocr_unmetered_reservation check(unmetered or reserved_units>0),
   state text not null default 'reserved' check(state in ('reserved','dispatched','uncertain','settled','released')),
   measured_pages integer check(measured_pages between 0 and pages),
   charged_units bigint check(charged_units between 0 and reserved_units),
@@ -55,6 +57,7 @@ language sql stable set search_path='' as $$
     'resource',resource,'locale',locale,'consent_version',consent_version,'region',region,'rate_revision',rate_revision,
     'reserved_credit_units',reserved_units::text,'charged_credit_units',charged_units::text,
     'measured_pages',measured_pages,'state',state,'outcome',outcome,'receipt_sha256',receipt_sha256)
+    ||case when unmetered then jsonb_build_object('unmetered',true) else '{}'::jsonb end
   from editorlm_private.ocr_credit_jobs where id=p_id
 $$;
 
@@ -62,7 +65,7 @@ create function editorlm_private.reserve_ocr_credit(
   p_id uuid,p_account_id uuid,p_sha256 text,p_pages integer,p_resource text,p_consent_version text,p_region text,p_locale text
 ) returns jsonb language plpgsql set search_path='' as $$
 declare existing editorlm_private.ocr_credit_jobs%rowtype; entitlement public.embedding_entitlements%rowtype;
-  rate jsonb; hold bigint; remaining bigint; amount bigint; lot public.editorlm_free_allocations%rowtype;
+  rate jsonb; hold bigint; remaining bigint; amount bigint; lot public.editorlm_free_allocations%rowtype; free_access boolean;
 begin
   if p_id is null or p_account_id is null or p_sha256 is null or p_sha256 !~ '^[a-f0-9]{64}$'
     or p_pages is null or p_pages not between 1 and 16 or p_resource is null
@@ -84,11 +87,13 @@ begin
   if not editorlm_private.plan_access_allowed(p_account_id) then return jsonb_build_object('error','entitlement_required'); end if;
   rate:=editorlm_private.active_credit_rate('ocr',p_resource);
   hold:=editorlm_private.credit_usage_delta(0,p_pages,(rate->>'rate_units')::bigint,(rate->>'basis_quantity')::bigint);
+  free_access:=editorlm_private.desktop_unmetered(p_account_id);
+  if free_access then hold:=0; end if;
   if entitlement.allowance_tokens-entitlement.used_tokens-entitlement.reserved_tokens<hold then
     return jsonb_build_object('error','allowance_exhausted'); end if;
   update public.embedding_entitlements set reserved_tokens=reserved_tokens+hold,updated_at=now() where account_id=p_account_id;
-  insert into editorlm_private.ocr_credit_jobs(id,account_id,payload_sha256,pages,resource,consent_version,region,locale,rate_revision,reserved_units)
-    values(p_id,p_account_id,p_sha256,p_pages,p_resource,p_consent_version,p_region,p_locale,(rate->>'revision')::integer,hold);
+  insert into editorlm_private.ocr_credit_jobs(id,account_id,payload_sha256,pages,resource,consent_version,region,locale,rate_revision,reserved_units,unmetered)
+    values(p_id,p_account_id,p_sha256,p_pages,p_resource,p_consent_version,p_region,p_locale,(rate->>'revision')::integer,hold,free_access);
   remaining:=hold;
   for lot in select * from public.editorlm_free_allocations where account_id=p_account_id and expires_at>now()
     and tokens>used_tokens+reserved_tokens+cancelled_tokens order by expires_at,created_at,id for update loop
@@ -118,6 +123,7 @@ begin
     update editorlm_private.ocr_credit_jobs set state='uncertain' where id=p_id;
   elsif entry.state='reserved' then
     perform editorlm_private.active_account(p_account_id);
+    if entry.unmetered and not editorlm_private.desktop_unmetered(p_account_id) then raise exception 'entitlement_required'; end if;
     if not editorlm_private.plan_access_allowed(p_account_id) then raise exception 'entitlement_required'; end if;
     if exists(select 1 from editorlm_private.ocr_credit_allocations f
       join public.editorlm_free_allocations a on a.id=f.allocation_id
@@ -161,7 +167,7 @@ begin
   -- saved result or a definitive failure receipt. No public role can call this.
   update public.embedding_entitlements set reserved_tokens=reserved_tokens-entry.reserved_units,updated_at=now()
     where account_id=p_account_id;
-  if p_outcome='delivered' then
+  if p_outcome='delivered' and not entry.unmetered then
     charge:=editorlm_private.charge_credit_quantity(p_account_id,'ocr',entry.resource,entry.rate_revision,p_pages);
     if charge>entry.reserved_units then raise exception 'credit_reservation_mismatch'; end if;
     if charge>0 then perform editorlm_private.post_credit(p_account_id,'ocr_usage',-charge,

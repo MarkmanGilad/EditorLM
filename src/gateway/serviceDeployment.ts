@@ -22,12 +22,12 @@ function record(value: unknown): Record<string, unknown> {
 function keys(value: Record<string, unknown>, expected: string[]): void {
   if (Object.keys(value).sort().join(",") !== [...expected].sort().join(",")) invalid();
 }
-function isolatedOrigin(value: unknown): string {
+function isolatedOrigin(value: unknown, accountApex = false): string {
   if (typeof value !== "string") return invalid();
   let url: URL;
   try { url = new URL(value); } catch { return invalid(); }
   const host = url.hostname;
-  if (value !== `https://${host}` || host.length > 253 || !host.endsWith(".editorlm.com")
+  if (value !== `https://${host}` || host.length > 253 || !(host.endsWith(".editorlm.com") || accountApex && host === "editorlm.com")
     || host.split(".").some(part => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part))
     || ["app.editorlm.com", "skills.editorlm.com", "www.editorlm.com", "cloud.editorlm.com", "test-cloud.editorlm.com",
       "workspaces.editorlm.com", "test-workspaces.editorlm.com"].includes(host)
@@ -45,7 +45,7 @@ export function parseServiceDeployment(value: unknown): ServiceDeployment {
     || account.ledgerUnit !== "microcredits" || typeof account.projectRef !== "string"
     || !/^[a-z]{20}$/.test(account.projectRef) || account.projectRef === legacyProject
     || typeof data.publishableKey !== "string" || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(data.publishableKey)) invalid();
-  const origin = isolatedOrigin(account.origin), skills = isolatedOrigin(data.skillsOrigin);
+  const origin = isolatedOrigin(account.origin, true), skills = isolatedOrigin(data.skillsOrigin);
   if (origin === skills) invalid();
   return Object.freeze({ name: "credits-new-azure", id: `credits-new-azure:${account.projectRef}:${origin}`, ledgerUnit: "microcredits",
     publishableKey: data.publishableKey as string,
@@ -122,7 +122,8 @@ export function ocrServiceOrigin(): string {
   const target = serviceDeployment();
   if (process.platform !== "linux") {
     const file = join(__dirname, "../../../desktop-ocr.json");
-    return selectedOcr = parseOcrDeployment(JSON.parse(readFileSync(file, "utf8")), target);
+    try { return selectedOcr = parseOcrDeployment(JSON.parse(readFileSync(file, "utf8")), target); }
+    catch { return invalid(); }
   }
   return selectedOcr = parseOcrDeployment(protectedJson("/etc/editorlm/ocr-deployment.json"), target);
 }

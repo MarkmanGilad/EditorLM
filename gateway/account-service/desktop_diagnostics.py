@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from secret_records import record_id
+from desktop_policy import diagnostics_enabled
 
 EVENTS = {"startup", "account_unavailable", "sign_in_required", "subscription_required",
           "workbench_ready", "update_failed", "agent_install_failed"}
@@ -68,7 +69,7 @@ def register_diagnostics(app, store, client_address):
         def error(code, status):
             return JSONResponse({"error":code},status,headers=HEADERS)
         directory = os.environ.get("EDITORLM_DESKTOP_DIAGNOSTIC_DIRECTORY")
-        if not directory or not os.environ.get("EDITORLM_DESKTOP_PILOT_EMAILS"):
+        if not directory or not diagnostics_enabled():
             return error("desktop_unavailable",404)
         if request.headers.get("content-type", "").split(";")[0] != "application/json":
             return error("expected_json",415)

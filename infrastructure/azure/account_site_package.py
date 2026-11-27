@@ -26,7 +26,9 @@ def sources(root):
         name = pending.pop()
         if name in included: continue
         included.add(name)
-        source = (Path(root) / "infrastructure/azure" / name if name in {"workspace_http.py", "blob_delegation.py"} else folder / name)
+        source = folder / name
+        if not source.is_file() and name in {"workspace_http.py", "blob_delegation.py"}:
+            source = Path(root) / "infrastructure/azure" / name
         data = source_bytes(source)
         files['site/' + name] = data
         for node in ast.walk(ast.parse(data, filename=name)):
@@ -46,10 +48,10 @@ def sources(root):
     # repository candidates and arbitrary files do not become published assets.
     legal = ast.parse(files['site/legal_routes.py'])
     mappings = [ast.literal_eval(node.value) for node in legal.body if isinstance(node, ast.Assign)
-                and any(isinstance(target, ast.Name) and target.id == 'LEGAL_FILES' for target in node.targets)]
-    if len(mappings) != 1 or not isinstance(mappings[0], dict): raise ValueError('account_package_legal_map_invalid')
+                and any(isinstance(target, ast.Name) and target.id in {'LEGAL_FILES', 'SANDBOX_LEGAL_FILES'} for target in node.targets)]
+    if len(mappings) != 2 or not all(isinstance(mapping, dict) for mapping in mappings): raise ValueError('account_package_legal_map_invalid')
     assets = list(ASSETS)
-    for name, kind in mappings[0].values():
+    for name, kind in (entry for mapping in mappings for entry in mapping.values()):
         if (not isinstance(name, str) or Path(name).name != name or '/' in name or '\\' in name
                 or kind not in {'text/html', 'text/css'}):
             raise ValueError('account_package_legal_asset_invalid')

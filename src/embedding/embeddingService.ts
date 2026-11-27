@@ -127,7 +127,7 @@ export class EditorLmEmbeddingService {
       const changed = chunks.filter((chunk) => !store.reusableVectorForChunk(chunk));
       const inputTokens = changed.reduce((total, chunk) => total + chunk.inputTokens, 0);
       const available = snapshotUnits(snapshot, "available");
-      if (snapshot.balanceUnit === "microcredits" ? inputTokens > 0 && available === 0n : BigInt(inputTokens) > available) throw new EmbeddingBridgeError("allowance_exhausted", "The embedding scope exceeds the current allowance snapshot.");
+      if (!snapshot.unmeteredAccess && (snapshot.balanceUnit === "microcredits" ? inputTokens > 0 && available === 0n : BigInt(inputTokens) > available)) throw new EmbeddingBridgeError("allowance_exhausted", "The embedding scope exceeds the current allowance snapshot.");
       const quote: EmbeddingQuote = {
         ...(scopes ? { sourceScopes: scopes } : {}),
         quoteId: randomUUID(),

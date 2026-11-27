@@ -9,6 +9,7 @@ import logging
 from pathlib import Path
 
 from fastapi import Request
+from desktop_policy import public_desktop, unified_trial
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, Response
 
@@ -20,7 +21,7 @@ from trial_identity import TrialFault
 from desktop_routes import CONNECT_COOKIE, desktop_handoff_response
 from desktop_signin import DesktopFault
 from desktop_downloads import DOWNLOAD_RETURN_COOKIE, download_return
-from cloud_access import cloud_return_response
+from cloud_access import CLOUD_RETURN_COOKIE, cloud_return_response
 from cloud_onboarding import approve, consent_fields, supports_starter
 from credit_values import credit_units, format_credit_units
 
@@ -69,6 +70,11 @@ def source_address(request, trusted_proxies=(), *, mode="proxy-chain"):
 
 def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None, cloud_enabled=False, cloud_configuration=None):
     credit_mode = getattr(website.trials, "ledger_unit", "tokens") == "microcredits"
+    desktop_registration = credit_mode and public_desktop()
+    if desktop_registration:
+        # The cloud router remains available to existing cloud subscribers;
+        # accepting a desktop trial never submits cloud provisioning consent.
+        cloud_configuration = None
     def connection(request, locale="en"):
         cookie = request.cookies.get(CONNECT_COOKIE, "")
         if not cookie or desktop is None:
@@ -400,11 +406,11 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         if result["state"] == "existing_account":
             if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False):
                 return RedirectResponse("/auth/connect/view", 303)
-            return cloud_return_response(request, cloud_enabled=cloud_enabled)
+            return cloud_return_response(request, cloud_enabled=cloud_enabled and (not desktop_registration or bool(request.cookies.get(CLOUD_RETURN_COOKIE))))
         if result["state"] not in {"trial_available", "trial_transfer_available"}:
             transferred = result["state"] == "trial_transferred"
             success = result["state"] in {"trial_activated", "trial_transferred"}
-            if success and not plan_change and cloud_enabled and not request.cookies.get(CONNECT_COOKIE):
+            if success and not plan_change and cloud_enabled and not desktop_registration and not request.cookies.get(CONNECT_COOKIE):
                 return cloud_return_response(request, cloud_enabled=cloud_enabled)
             message = (("הניסיון הופעל. החשבון כבר מחובר; אפשר להמשיך ל־EditorLM מכאן." if he else "Your trial is active. You are already signed in; continue to EditorLM below.") if success else
                        ("החשבון נוצר ללא ניסיון פעיל, משום שהניסיון כבר נוצל או אינו זמין לכתובת זו. אפשר לפנות לבקשת גישה." if he else
@@ -425,10 +431,13 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                     detail += '<p>' + ("סיום הניסיון (UTC): " if he else "Trial ends (UTC): ") + '<bdi>' + html.escape(result["ends_at"]) + '</bdi></p>'
             if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False):
                 detail += '<p><a class="button" href="/auth/connect/view">' + ("המשך לחיבור האפליקציה" if he else "Continue connecting the app") + '</a></p>'
+            elif unified_trial() and success:
+                from cloud_availability import work_choices
+                detail += work_choices(gateway, context, cloud_enabled=cloud_enabled)
             else:
                 # Reuse the authenticated browser session. The cloud entry still
                 # checks access; registration does not bypass the active-account requirement.
-                target = "/cloud/workspaces" if cloud_enabled else "/account"
+                target = "/download" if desktop_registration and success else "/cloud/workspaces" if cloud_enabled and not desktop_registration else "/account"
                 detail += '<p><a class="button" href="' + target + '">' + ("היכנס ל־EditorLM" if he else "Enter EditorLM") + '</a></p>'
             return page("החשבון מוכן" if he else "Your account is ready", message, locale=context.locale,
                         form=detail + '<p><a href="/account">' + ("פרטי החשבון" if he else "Account details") + '</a></p>')
@@ -441,6 +450,12 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             form += '<p>' + ("תקופת הניסיון נשמרת (UTC): " if he else "The trial period is preserved (UTC): ") + '<bdi>' + html.escape(current["starts_at"]) + ' — ' + html.escape(current["ends_at"]) + '</bdi></p>'
             form += '<p>' + ("המעבר יחול מיד אחרי האישור וללא תשלום או חידוש בתשלום. היתרה הקיימת נשמרת לפי תוקפה, בכפוף לשימוש רגיל; לא ניתן מענק נוסף. חבילות התוכנית יוחלפו כמפורט להלן; מתנות חבילה נפרדות נשמרות." if he else
                 "The change takes effect immediately after approval, with no payment or paid renewal. Existing credit keeps its expiry and remains subject to normal usage; no new grant is added. Plan packages will change as shown below; separate package gifts remain.") + '</p>'
+        elif credit_mode and unified_trial():
+            form += '<p>' + ('חשבון אחד וניסיון אחד לעבודה במחשב ובענן, עם התקופה והקרדיטים המוצגים להלן. הטמעה, OCR ומחשוב ענן צורכים אותה יתרה. אין תשלום או חידוש אוטומטי. חודש הניסיון אינו חודש של מכונה פועלת ברציפות. באפס יתרה העריכה המקומית נשארת זמינה עד סוף התקופה; עיבוד בתשלום ומחשוב ענן חדשים נעצרים. קבצים מקומיים נשמרים אצלך וקובצי ענן כפופים למדיניות השימור. אפשר לבקש הארכה או קרדיטים. מנויי הסוכנים אינם כלולים.' if he else
+                'One account and one trial for desktop and cloud, with the duration and shared credits shown below. Embedding, OCR and cloud computing spend the same balance. No payment or automatic renewal. A trial month is not a continuously running machine month. With no credits, local editing remains available until expiry; new metered processing and cloud computing stop. Local files remain on your computer; cloud files follow the retention policy. You may request an extension or credits. Agent subscriptions are separate.') + '</p>'
+        elif credit_mode and public_desktop():
+            form += '<p>' + ('הניסיון מתחיל לאחר ההפעלה ומוגבל בתקופה ובקרדיטים המוצגים להלן. הטמעה ו־OCR צורכים אותה יתרה. אין תשלום או חידוש אוטומטי. כאשר המכסה נגמרת העורך נשאר פתוח עד סוף התקופה, ושירותים הדורשים מכסה נעצרים. בתום התקופה הגישה לעורך ננעלת לאחר שמירה; הקבצים נשארים במחשב שלך. אפשר לבקש מהמנהל הארכה או תוספת. מנויי Codex ו־Claude הם בחשבונך אצל הספק ואינם כלולים.' if he else
+                'The trial starts after successful activation with the duration and credits shown below. Embedding and OCR share one balance. There is no payment or automatic renewal. When credits run out, the desktop editor stays open until the period ends; metered services stop. At expiry the editor saves and locks; your files remain on your computer. You can request an extension or more credits. Codex and Claude subscriptions use your own provider account and are not included.') + '</p>'
         elif credit_mode:
             form += '<p>' + ("הניסיון מתחיל לאחר האישור וההפעלה המוצלחת, בכמות הקרדיטים ולמשך הזמן המוצגים להלן. שעות מכונה והטמעה צורכות מאותה יתרה; אין הבטחה למספר שעות. אין חיוב אוטומטי בסיום הניסיון. הקרדיטים שלא נוצלו פוקעים. גישה רגילה לסביבת הענן ולקבצים דורשת זכאות בתוקף ויתרה זמינה. אפשר לבקש הארכה דרך החשבון; אישורה אינו מובטח." if he else
                 "The trial starts after approval and successful activation with the credits and duration shown below. Machine time and embedding use the same balance; no number of hours is promised. There is no automatic charge when the trial ends. Unused trial credits expire. Ordinary cloud workspace and file access require an active entitlement and an available balance. You may request an extension through My Account; approval is not guaranteed.") + '</p>'
@@ -448,6 +463,13 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             form += '<p>' + ("הניסיון מתחיל לאחר האישור וההפעלה המוצלחת, ומוגבל בזמן ובטוקנים כמפורט להלן. אין חיוב אוטומטי בסיומו. טוקני הניסיון שלא נוצלו פוקעים, וגישה חדשה להטמעה, לחיפוש המחייב הטמעת שאילתה ולכישורים המנוהלים נעצרת. הקבצים, העריכה וחיפוש הטקסט המקומיים נשארים זמינים. אפשר לבקש הארכה דרך החשבון; אישורה אינו מובטח." if he else
                 "The trial starts after approval and successful activation, with the time and token limits shown below. There is no automatic charge when it ends. Unused trial tokens expire, and new embedding, searches requiring a new query embedding and managed skills stop. Local files, editing and text search remain available. You may request an extension through My Account; approval is not guaranteed.") + '</p>'
         form_action = "/account/change-plan/confirm" if plan_change else "/register/trial"
+        if result.get('usage_rates'):
+            form += '<ul>'
+            for rate in result['usage_rates']:
+                label = {'embedding': ('Embedding per million tokens','הטמעה למיליון טוקנים'),
+                         'ocr': ('OCR per thousand pages','OCR לאלף עמודים'), 'machine': ('Cloud computing per hour','מחשוב ענן לשעה')}[rate['kind']][1 if he else 0]
+                form += '<li>' + label + ': ' + html.escape(str(rate['credits'])) + (' קרדיטים' if he else ' credits') + '</li>'
+            form += '</ul>'
         form += '<form method="post" action="' + form_action + '">' + hidden(context.csrf) + '<input type="hidden" name="review_id" value="' + html.escape(result["review_id"], quote=True) + '">'
         form += '<fieldset class="onboarding-plans"><legend>' + ("התוכנית שלך" if he else "Your plan") + '</legend><div class="plan-strip" tabindex="0" role="region" aria-label="' + ("תוכניות זמינות; אפשר לגלול הצידה" if he else "Available plans; scroll sideways") + '">'
         for offer in result["offers"]:

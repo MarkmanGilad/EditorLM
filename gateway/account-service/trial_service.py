@@ -79,6 +79,9 @@ class TrialService:
         name = {"preview": "preview_trial", "activate": "activate_trial", "transfer": "transfer_trial"}[action]
         if self.ledger_unit == "microcredits":
             name = name.replace("_trial", "_credit_trial")
+            from desktop_policy import public_desktop
+            if public_desktop() and action in {"preview", "activate"}:
+                name = name.replace("_credit_trial", "_desktop_credit_trial")
         return "select editorlm_web." + name + "(" + ",".join(["%s"] * count) + ")"
 
     def _trial_result(self, result):

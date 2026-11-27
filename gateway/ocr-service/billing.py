@@ -38,7 +38,7 @@ class Billing:
     def __init__(self, deployment_id, service_id, credential, *, connection=http.client.HTTPSConnection):
         try:
             identifier(service_id)
-            match = re.fullmatch(r'credits-new-azure:([a-z]{20}):(https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.editorlm\.com)',deployment_id)
+            match = re.fullmatch(r'credits-new-azure:([a-z]{20}):(https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)?editorlm\.com)',deployment_id)
             if not match or match[1]=='kggaqypblwbpttlovtns': raise ValueError()
             host = urlsplit(match[2]).hostname
             if host in {'app.editorlm.com','skills.editorlm.com','www.editorlm.com','cloud.editorlm.com',
@@ -134,6 +134,7 @@ class Billing:
                   'locale','consent_version','region','rate_revision','reserved_credit_units','charged_credit_units',
                   'measured_pages','state','outcome','receipt_sha256'}
             if action=='dispatch': keys.update({'dispatch_permitted','attempt_id','attempt_state'})
+            if receipt.get('unmetered') is True: keys.add('unmetered')
             if (set(receipt)!=keys or receipt['balance_unit']!='microcredits' or receipt['units_per_credit']!='1000000'
                     or receipt['reservation_id']!=payload['id'] or receipt['account_id']!=payload['account_id']
                     or type(receipt['pages']) is not int or not 1<=receipt['pages']<=16
@@ -141,7 +142,7 @@ class Billing:
                     or not isinstance(receipt['locale'],str) or receipt['locale'] not in LOCALES
                     or not isinstance(receipt['consent_version'],str)
                     or not re.fullmatch('ocr-policy:'+re.escape(self.service_id)+r':[1-9][0-9]*',receipt['consent_version'])
-                    or units(receipt['reserved_credit_units'])<=0): raise ValueError()
+                    or (units(receipt['reserved_credit_units'])==0) != (receipt.get('unmetered') is True)): raise ValueError()
             if not isinstance(receipt['payload_sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',receipt['payload_sha256']): raise ValueError()
             state=receipt['state']
             if state in ('settled','released'):

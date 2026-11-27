@@ -41,8 +41,9 @@ function loader(options: { platform?: string; file?: object; parent?: object; re
   const files = new Map<string, unknown>(), handles = new Map<number, string>();
   let opened = 0, closed = 0;
   const filename = join(__dirname, "../src/gateway/serviceDeployment.js"), exports: Record<string, any> = {};
-  runInNewContext(readFileSync(filename, "utf8"), { exports, URL, Error, process: { platform: options.platform ?? "linux" },
+  runInNewContext(readFileSync(filename, "utf8"), { exports, URL, Error, __dirname: join(__dirname, "../src/gateway"), process: { platform: options.platform ?? "linux", env: {} },
     require: (name: string) => {
+      if (name === "node:path") return { join };
       assert.equal(name, "node:fs");
       return { constants: { ...constants, O_NOFOLLOW: 131072 },
         openSync: (file: string, flags: number) => {
@@ -52,7 +53,11 @@ function loader(options: { platform?: string; file?: object; parent?: object; re
         },
         fstatSync: () => ({ isFile: () => true, uid: 0, nlink: 1, mode: 0o100644, size: 100, ...options.file }),
         lstatSync: () => ({ isDirectory: () => true, isSymbolicLink: () => false, uid: 0, mode: 0o40755, ...options.parent }),
-        readFileSync: (fd: number) => options.read ?? JSON.stringify(files.get(handles.get(fd)!)),
+        readFileSync: (fd: number | string) => {
+          const file = typeof fd === "string" ? fd : handles.get(fd)!;
+          if (!files.has(file)) throw Object.assign(Error("fixture"), { code: "ENOENT" });
+          return options.read ?? JSON.stringify(files.get(file));
+        },
         closeSync: (fd: number) => { assert.ok(handles.delete(fd)); closed++; },
       };
     } });

@@ -15,7 +15,7 @@ def account_origin(value):
     if not isinstance(value, str) or not re.fullmatch(r"https://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", value):
         raise ValueError("account_deployment_invalid")
     host = urlsplit(value).hostname
-    if (not host or len(host) > 253 or not host.endswith(".editorlm.com")
+    if (not host or len(host) > 253 or not (host == "editorlm.com" or host.endswith(".editorlm.com"))
             or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part) for part in host.split("."))
             or host in {"app.editorlm.com", "www.editorlm.com", "cloud.editorlm.com", "workspaces.editorlm.com",
                         "test-cloud.editorlm.com", "test-workspaces.editorlm.com"}

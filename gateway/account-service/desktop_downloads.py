@@ -1,5 +1,6 @@
 """Issue short-lived links to approved native installers."""
 import base64
+import html
 import json
 import logging
 import os
@@ -14,6 +15,7 @@ from auth_provider import AuthFault
 from browser_routes import SESSION_COOKIE, bearer
 from browser_sessions import BrowserFault
 from desktop_lease import desktop_access_until, pilot_user
+from desktop_policy import public_desktop
 from secret_records import record_id
 from datetime import datetime, timezone
 
@@ -55,16 +57,25 @@ def released_catalog():
     for platform, row in rows.items():
         if row.get("state") != "released":
             continue
+        if public_desktop() and platform == "macos":
+            continue
         version = row["version"]
         if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
                 or row["file"] != f"EditorLM-Setup-{version}{PLATFORMS[platform]}"
                 or type(row["bytes"]) is not int or not 0 < row["bytes"] <= 4 * 1024**3
-                or not re.fullmatch(r"[a-f0-9]{64}", row["sha256"]) or row.get("signatureVerified") is not True
+                or not re.fullmatch(r"[a-f0-9]{64}", row["sha256"])
+                or not (row.get("signatureVerified") is True or unsigned_windows_approved(platform, row))
                 or platform == "macos" and row.get("notarized") is not True):
             raise ValueError("invalid release receipt")
         result[platform] = {key: row[key] for key in ("version", "file", "bytes", "sha256")}
         result[platform]["path"] = "/download?platform=" + platform
+        result[platform]["signatureStatus"] = "verified" if row.get("signatureVerified") is True else "unsigned"
     return result
+
+
+def unsigned_windows_approved(platform, row):
+    from desktop_release_policy import unsigned_windows_approved as approved
+    return approved(platform, row, os.environ.get("EDITORLM_DESKTOP_UNSIGNED_WINDOWS_APPROVAL"))
 
 
 def component_catalog():
@@ -77,6 +88,8 @@ def component_catalog():
     result = {}
     for platform, row in json.loads(raw).items():
         if platform not in PLATFORMS or row.get("state") != "released":
+            continue
+        if public_desktop() and platform == "macos":
             continue
         envelope = row["envelope"]
         manifest = json.loads(base64.urlsafe_b64decode(envelope["payload"] + "==="))
@@ -133,7 +146,11 @@ class DesktopDownloads:
                 preferred = "macos" if "macintosh" in agent else "windows" if "windows" in agent else None
                 platforms = sorted(catalog, key=lambda name: name != preferred)
                 links = "".join(f'<p><a href="/download?platform={name}">Download for {("Windows" if name == "windows" else "Mac (Apple Silicon)")}</a></p>' for name in platforms)
-                return HTMLResponse('<h1>EditorLM Desktop</h1>' + (links or '<p>A signed installer is being prepared.</p>'), headers=HEADERS)
+                details = "".join('<p>Windows ' + html.escape(row['version']) + ' · ' + str(row['bytes']) + ' bytes</p>'
+                    + ('<p>This Windows installer is not publisher-signed. Windows may warn or block installation. Download only from the official website.</p>'
+                       if row.get('signatureStatus') == 'unsigned' else '') for name, row in catalog.items() if name == 'windows')
+                mac = '<section><h2>Mac (Apple Silicon)</h2><button disabled>Coming soon — after signing and installation testing</button></section>' if public_desktop() else ''
+                return HTMLResponse('<h1>EditorLM Desktop</h1>' + details + (links or '<p>An installer is being prepared.</p>') + mac, headers=HEADERS)
             row = catalog.get(platform)
             if not row:
                 return error("installer_not_released", 404)

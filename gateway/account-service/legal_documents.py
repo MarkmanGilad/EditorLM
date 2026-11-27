@@ -28,3 +28,18 @@ def credit_document_ready(document):
     values = (version.strip().casefold(), *references)
     return not any(any(old in value for old in _HISTORICAL) or _REVIEW_ONLY.search(value)
                    for value in values)
+
+
+def desktop_document_ready(document, kind):
+    return (kind in {'terms', 'privacy'} and credit_document_ready(document)
+            and document['version'].startswith('desktop-trial-' + kind + '-'))
+
+
+def public_document_ready(document, kind):
+    if not (kind in {'terms', 'privacy'} and credit_document_ready(document)
+            and document['version'].startswith('public-trial-' + kind + '-')):
+        return False
+    if '-sandbox-' in document['version'] or '-sandbox-' in document['url']:
+        import os
+        return os.environ.get('EDITORLM_PUBLIC_TRIAL_SANDBOX') == 'true'
+    return True

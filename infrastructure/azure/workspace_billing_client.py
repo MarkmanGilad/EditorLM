@@ -12,7 +12,7 @@ def checked_account_origin(origin):
         host = parsed.hostname if parsed else None
     except ValueError:
         host = None
-    if (not host or origin != 'https://' + host or len(host) > 253 or not host.endswith('.editorlm.com')
+    if (not host or origin != 'https://' + host or len(host) > 253 or not (host.endswith('.editorlm.com') or host == 'editorlm.com')
             or any(not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', part) for part in host.split('.'))
             or host in {'app.editorlm.com', 'skills.editorlm.com', 'www.editorlm.com', 'cloud.editorlm.com', 'test-cloud.editorlm.com',
                         'workspaces.editorlm.com', 'test-workspaces.editorlm.com'}
@@ -81,6 +81,20 @@ class MachineBillingClient:
 
     def reserve(self, intent):
         return self._call('reserve',intent)
+
+    def availability(self, controller_id):
+        from workspace_billing import identifier
+        from datetime import datetime
+        controller_id=identifier(controller_id)
+        value=self._call('availability',{})
+        try:
+            if (set(value)!={'controller_id','enabled','revision','observed_at'} or value['controller_id']!=controller_id
+                    or type(value['enabled']) is not bool or type(value['revision']) is not int
+                    or not 1<=value['revision']<=2147483647 or not isinstance(value['observed_at'],str)
+                    or datetime.fromisoformat(value['observed_at'].replace('Z','+00:00')).tzinfo is None):
+                raise ValueError()
+        except (ValueError,TypeError,KeyError): raise BillingUnavailable('cloud_availability_invalid') from None
+        return value
 
     def provisioning_offer(self, owner_token):
         return self._call('offer',{},owner_token=owner_token)

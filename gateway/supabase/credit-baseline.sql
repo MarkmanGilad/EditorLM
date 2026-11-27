@@ -39,6 +39,25 @@ create table editorlm_private.accounting_contract (
 insert into editorlm_private.accounting_contract values(true,'microcredits',1000000);
 revoke all on editorlm_private.accounting_contract from public,anon,authenticated,service_role,editorlm_account_web;
 
+-- Explicit private free access. Administrator authority never implies this right.
+create table editorlm_private.desktop_free_access (
+  account_id uuid primary key references public.editorlm_accounts(id) on delete restrict,
+  enabled boolean not null,
+  revision integer not null check(revision>0),
+  capability_ids text[] not null,
+  cloud_assignment_id uuid references public.editorlm_plan_assignments(id) on delete restrict,
+  changed_by uuid not null references public.editorlm_accounts(id),
+  changed_at timestamptz not null default now(),
+  reason text not null check(length(btrim(reason)) between 1 and 300)
+);
+revoke all on editorlm_private.desktop_free_access from public,anon,authenticated,service_role,editorlm_account_web;
+create function editorlm_private.desktop_unmetered(p_account_id uuid) returns boolean
+language sql security definer set search_path='' stable as $$
+  select editorlm_private.active_verified_account(p_account_id)
+    and exists(select 1 from editorlm_private.desktop_free_access where account_id=p_account_id and enabled)
+$$;
+revoke all on function editorlm_private.desktop_unmetered(uuid) from public,anon,authenticated,service_role,editorlm_account_web;
+
 -- Startup attestation exposes only the accounting unit, never balances or keys.
 create function editorlm_web.credit_accounting_contract() returns jsonb
 language sql stable security definer set search_path='' as $$
@@ -53,6 +72,7 @@ update public.embedding_service_config set signup_grant_tokens=0,tokens_per_cred
 -- These are declarations for an empty installation, not alterations of any
 -- existing request, balance or schema in a deployed database.
 alter table public.embedding_requests
+  add column unmetered boolean not null default false,
   add column reserved_credit_units bigint not null default 0 check(reserved_credit_units>=0),
   add column charged_credit_units bigint not null default 0 check(charged_credit_units>=0),
   add column credit_rate_revision integer,
@@ -427,7 +447,7 @@ declare
   existing public.embedding_requests%rowtype;
   original public.embedding_requests%rowtype;
   attempt uuid := gen_random_uuid();
-  available bigint; rate jsonb; hold_units bigint:=0;
+  available bigint; rate jsonb; hold_units bigint:=0; free_access boolean;
 begin
   perform editorlm_private.require_worker();
   if p_request_id is null or p_input_tokens is null or p_input_tokens not between 1 and 300000
@@ -456,14 +476,16 @@ begin
     end if;
   end if;
   if not editorlm_private.plan_access_allowed(p_account_id) then return jsonb_build_object('error', 'entitlement_required'); end if;
+  free_access:=editorlm_private.desktop_unmetered(p_account_id);
   if settings.provider_paused then return jsonb_build_object('error', 'provider_paused'); end if;
   if p_recovery_of_request_id is null then
     rate:=editorlm_private.active_credit_rate('embedding',settings.model);
     hold_units:=editorlm_private.credit_usage_delta(0,p_input_tokens,(rate->>'rate_units')::bigint,(rate->>'basis_quantity')::bigint);
+    if free_access then hold_units:=0; end if;
   end if;
   if p_recovery_of_request_id is not null then
     select * into original from public.embedding_requests where account_id = p_account_id and request_id = p_recovery_of_request_id;
-    if not found or original.state <> 'completed' or original.customer_charged_tokens <= 0
+    if not found or original.state <> 'completed' or (original.customer_charged_tokens <= 0 and not original.unmetered)
       or original.recovery_of_request_id is not null or original.input_fingerprint <> p_input_fingerprint
       or original.fingerprint_key_id <> p_fingerprint_key_id then
       raise exception 'embedding_recovery_unavailable';
@@ -477,12 +499,13 @@ begin
     update public.embedding_entitlements set reserved_tokens = reserved_tokens + hold_units, updated_at = now() where account_id = p_account_id;
     available := available - hold_units;
   end if;
-  insert into public.embedding_requests(account_id, request_id, attempt_id, chunk_count, reserved_tokens, reserved_credit_units, credit_rate_resource, credit_rate_revision,
+  insert into public.embedding_requests(account_id, request_id, attempt_id, chunk_count, reserved_tokens, reserved_credit_units, credit_rate_resource, credit_rate_revision, unmetered,
     input_fingerprint, fingerprint_key_id, charged_to_account, recovery_of_request_id, model, pricing_version, input_microusd_per_million_tokens)
-    values(p_account_id, p_request_id, attempt, p_chunk_count, p_input_tokens, hold_units, rate->>'resource', (rate->>'revision')::integer, p_input_fingerprint, p_fingerprint_key_id,
-      p_recovery_of_request_id is null, p_recovery_of_request_id, settings.model, settings.pricing_version, settings.input_microusd_per_million_tokens)
+    values(p_account_id, p_request_id, attempt, p_chunk_count, p_input_tokens, hold_units, rate->>'resource', (rate->>'revision')::integer, free_access, p_input_fingerprint, p_fingerprint_key_id,
+      p_recovery_of_request_id is null and not free_access, p_recovery_of_request_id, settings.model, settings.pricing_version, settings.input_microusd_per_million_tokens)
     on conflict(account_id, request_id) do update set attempt_id = excluded.attempt_id, state = 'reserved',
       reserved_credit_units=excluded.reserved_credit_units,charged_credit_units=0,
+      unmetered=excluded.unmetered,charged_to_account=excluded.charged_to_account,
       credit_rate_resource=excluded.credit_rate_resource,credit_rate_revision=excluded.credit_rate_revision,
       model = excluded.model, pricing_version = excluded.pricing_version,
       input_microusd_per_million_tokens = excluded.input_microusd_per_million_tokens, created_at = now(), failure_code = null,
@@ -656,12 +679,14 @@ create table editorlm_private.machine_credit_hours (
   resource text not null,
   rate_kind text not null default 'machine' check(rate_kind='machine'),
   rate_revision integer not null,
-  reserved_units bigint not null check(reserved_units>0),
+  unmetered boolean not null default false,
+  reserved_units bigint not null check(reserved_units>=0),
   measured_microseconds bigint check(measured_microseconds between 0 and 3600000000),
   charged_units bigint check(charged_units between 0 and reserved_units),
   state text not null default 'reserved' check(state in ('reserved','settled','released')),
   created_at timestamptz not null default now(),
   completed_at timestamptz,
+  constraint machine_unmetered_reservation check(unmetered or reserved_units>0),
   unique(account_id,id),
   unique(workspace_id,cycle_id,hour_number),
   foreign key(rate_kind,resource,rate_revision) references editorlm_private.credit_rate_versions(kind,resource,revision),
@@ -691,6 +716,7 @@ language sql stable set search_path='' as $$
     'cycle_id',cycle_id,'hour_number',hour_number,'resource',resource,'rate_revision',rate_revision,
     'reserved_credit_units',reserved_units::text,'charged_credit_units',charged_units::text,
     'measured_microseconds',measured_microseconds::text,'state',state)
+    ||case when unmetered then jsonb_build_object('unmetered',true) else '{}'::jsonb end
   from editorlm_private.machine_credit_hours where id=p_id
 $$;
 
@@ -698,7 +724,7 @@ create function editorlm_private.reserve_machine_credit_hour(
   p_id uuid,p_account_id uuid,p_workspace_id uuid,p_instance_id uuid,p_cycle_id uuid,p_hour integer,p_resource text
 ) returns jsonb language plpgsql set search_path='' as $$
 declare existing editorlm_private.machine_credit_hours%rowtype; entitlement public.embedding_entitlements%rowtype;
-  rate jsonb; hold bigint; remaining bigint; amount bigint; lot public.editorlm_free_allocations%rowtype;
+  rate jsonb; hold bigint; remaining bigint; amount bigint; lot public.editorlm_free_allocations%rowtype; free_access boolean;
 begin
   if p_id is null or p_account_id is null or p_workspace_id is null or p_instance_id is null
     or p_cycle_id is null or p_hour is null or p_hour<0 or p_resource is null then raise exception 'invalid_machine_reservation'; end if;
@@ -720,11 +746,13 @@ begin
     return jsonb_build_object('error','entitlement_required'); end if;
   rate:=editorlm_private.active_credit_rate('machine',p_resource);
   hold:=(rate->>'rate_units')::bigint;
+  free_access:=editorlm_private.cloud_unmetered(p_account_id,p_resource);
+  if free_access then hold:=0; end if;
   if entitlement.allowance_tokens-entitlement.used_tokens-entitlement.reserved_tokens<hold then
     return jsonb_build_object('error','allowance_exhausted'); end if;
   update public.embedding_entitlements set reserved_tokens=reserved_tokens+hold,updated_at=now() where account_id=p_account_id;
-  insert into editorlm_private.machine_credit_hours(id,account_id,workspace_id,instance_id,cycle_id,hour_number,resource,rate_revision,reserved_units)
-    values(p_id,p_account_id,p_workspace_id,p_instance_id,p_cycle_id,p_hour,p_resource,(rate->>'revision')::integer,hold);
+  insert into editorlm_private.machine_credit_hours(id,account_id,workspace_id,instance_id,cycle_id,hour_number,resource,rate_revision,reserved_units,unmetered)
+    values(p_id,p_account_id,p_workspace_id,p_instance_id,p_cycle_id,p_hour,p_resource,(rate->>'revision')::integer,hold,free_access);
   remaining:=hold;
   for lot in select * from public.editorlm_free_allocations where account_id=p_account_id and expires_at>now()
     and tokens>used_tokens+reserved_tokens+cancelled_tokens order by expires_at,created_at,id for update loop
@@ -761,7 +789,7 @@ begin
   end if;
   update public.embedding_entitlements set reserved_tokens=reserved_tokens-entry.reserved_units,updated_at=now()
     where account_id=p_account_id;
-  if not p_release then
+  if not p_release and not entry.unmetered then
     charge:=editorlm_private.charge_credit_quantity(p_account_id,'machine',entry.resource,entry.rate_revision,p_microseconds);
     if charge>entry.reserved_units then raise exception 'credit_reservation_mismatch'; end if;
     if charge>0 then perform editorlm_private.post_credit(p_account_id,'machine_usage',-charge,
@@ -1032,6 +1060,8 @@ begin
   if not binding.enabled or entry.state<>'reserved' then return jsonb_build_object('error','machine_access_disabled'); end if;
   perform editorlm_private.active_account(p_account_id);
   if not editorlm_private.machine_plan_access_allowed(p_account_id,entry.resource,binding.disk_gib)
+    then return jsonb_build_object('error','entitlement_required'); end if;
+  if entry.unmetered and not editorlm_private.cloud_unmetered(p_account_id,entry.resource)
     then return jsonb_build_object('error','entitlement_required'); end if;
   -- Held money may be settled after expiry, but cannot fund a new start.
   if exists(select 1 from editorlm_private.machine_credit_allocations f

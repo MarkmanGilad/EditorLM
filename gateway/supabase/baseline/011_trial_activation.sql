@@ -196,7 +196,7 @@ begin
 end;
 $$;
 
-create function editorlm_private.trial_offer(p_verified_email text,p_group_hash text,p_selection text) returns jsonb
+create function editorlm_private.trial_offer(p_verified_email text,p_group_hash text,p_selection text,p_desktop boolean) returns jsonb
 language plpgsql security definer set search_path='' stable as $$
 declare invitation public.editorlm_trial_invitations%rowtype; group_row public.editorlm_trial_groups%rowtype;
   selected uuid; offer_id uuid; result jsonb;
@@ -214,7 +214,11 @@ begin
   else
     -- A user may explicitly choose general signup by clearing the offer first.
     if p_group_hash is not null then raise exception 'trial_choice_required'; end if;
-    select default_trial_plan_id into selected from public.embedding_service_config where singleton;
+    if p_desktop then
+      select plan_id into selected from editorlm_private.desktop_trial_policy where singleton and enabled;
+    else
+      select default_trial_plan_id into selected from public.embedding_service_config where singleton;
+    end if;
   end if;
   if selected is null then raise exception 'trial_offer_unavailable'; end if;
   select jsonb_build_object('plan_id',p.id,'revision',v.revision,'name',v.name,'tokens',v.tokens,
@@ -224,9 +228,21 @@ begin
     join public.editorlm_plan_versions v on (v.plan_id,v.revision)=(p.id,p.revision)
     where p.id=selected and p.active and t.active and v.kind='trial'
       and (p_selection<>'default' or (p.is_public and t.is_public));
+  if p_desktop then
+    if not exists(select 1 from editorlm_private.desktop_trial_policy d
+      join public.editorlm_plan_versions v on v.plan_id=d.plan_id and v.revision=(result->>'revision')::integer
+      where d.singleton and d.enabled and d.plan_id=selected
+        and v.deployment=case when d.includes_cloud then 'cloud' else 'customer' end)
+      then raise exception 'trial_offer_unavailable'; end if;
+  end if;
   if result is null then raise exception 'plan_unavailable'; end if;
   return result;
 end;
+$$;
+
+create function editorlm_private.trial_offer(p_verified_email text,p_group_hash text,p_selection text) returns jsonb
+language sql security definer set search_path='' stable as $$
+  select editorlm_private.trial_offer(p_verified_email,p_group_hash,p_selection,false)
 $$;
 
 create function editorlm_private.trial_transfer_context(p_account_id uuid) returns jsonb
@@ -310,7 +326,7 @@ begin
 end;
 $$;
 
-create function editorlm_web.preview_trial(p_account_id uuid,p_verified_email text,p_group_hash text default null,p_general boolean default false) returns jsonb
+create function editorlm_private.preview_trial(p_account_id uuid,p_verified_email text,p_group_hash text,p_general boolean,p_desktop boolean) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare v_email text; settings public.embedding_service_config%rowtype; invitation_id uuid; invitation_plan uuid; group_plan uuid;
   result jsonb; offers jsonb:='[]'::jsonb;
@@ -320,30 +336,31 @@ begin
   if p_general is null or (p_general and p_group_hash is not null) then raise exception 'trial_choice_required'; end if;
   if exists(select 1 from public.editorlm_accounts where id=p_account_id and status='active') then
     return editorlm_private.preview_trial_transfer(p_account_id,v_email,p_group_hash,p_general); end if;
+  if p_desktop then settings:=editorlm_private.desktop_trial_settings(settings); end if;
   if not settings.web_trial_mode or not settings.signup_enabled or not settings.grants_enabled then raise exception 'trial_signup_closed'; end if;
   if p_general then
-    return jsonb_build_object('state','trial_available','offers',jsonb_build_array(editorlm_private.trial_offer(v_email,null,'default')),
+    return jsonb_build_object('state','trial_available','offers',jsonb_build_array(editorlm_private.trial_offer(v_email,null,'default',p_desktop)),
       'terms_version',settings.trial_terms_version,'privacy_version',settings.trial_privacy_version,'choice_required',false);
   end if;
   select id,plan_id into invitation_id,invitation_plan from public.editorlm_trial_invitations where email=v_email
     and revoked_at is null and expires_at>now() and redeemed_by is null;
   if invitation_id is null and p_group_hash is null and exists(select 1 from public.editorlm_trial_invitations where email=v_email)
     then raise exception 'trial_invitation_unavailable'; end if;
-  if invitation_id is not null then offers:=offers||jsonb_build_array(editorlm_private.trial_offer(v_email,null,'invitation')); end if;
+  if invitation_id is not null then offers:=offers||jsonb_build_array(editorlm_private.trial_offer(v_email,null,'invitation',p_desktop)); end if;
   if p_group_hash is not null then
-    result:=editorlm_private.trial_offer(v_email,p_group_hash,'group');
+    result:=editorlm_private.trial_offer(v_email,p_group_hash,'group',p_desktop);
     group_plan:=(result->>'plan_id')::uuid;
     if invitation_id is null or group_plan<>invitation_plan then offers:=offers||jsonb_build_array(result); end if;
   end if;
-  if jsonb_array_length(offers)=0 then offers:=jsonb_build_array(editorlm_private.trial_offer(v_email,null,'default')); end if;
+  if jsonb_array_length(offers)=0 then offers:=jsonb_build_array(editorlm_private.trial_offer(v_email,null,'default',p_desktop)); end if;
   return jsonb_build_object('state','trial_available','offers',offers,'terms_version',settings.trial_terms_version,
     'privacy_version',settings.trial_privacy_version,'choice_required',jsonb_array_length(offers)>1);
 end;
 $$;
 
-create function editorlm_web.activate_trial(p_account_id uuid,p_verified_email text,p_action_id uuid,p_selection text,
+create function editorlm_private.activate_trial(p_account_id uuid,p_verified_email text,p_action_id uuid,p_selection text,
   p_group_hash text,p_plan_id uuid,p_plan_revision integer,p_terms_version text,p_privacy_version text,
-  p_accepted_at timestamptz,p_identity_keys jsonb,p_active_key_id text) returns jsonb
+  p_accepted_at timestamptz,p_identity_keys jsonb,p_active_key_id text,p_desktop boolean) returns jsonb
 language plpgsql security definer set search_path='' set timezone='UTC' as $$
 declare email text; settings public.embedding_service_config%rowtype; previous jsonb; offer jsonb; ending timestamptz;
   item jsonb; known_check text; blocked boolean; restricted boolean; result jsonb; identity_digest text;
@@ -355,11 +372,12 @@ begin
   -- Login never grants again and does not depend on the HMAC secret being loaded.
   if exists(select 1 from public.editorlm_accounts where id=p_account_id and status='active') then
     return jsonb_build_object('state','existing_account'); end if;
+  if p_desktop then settings:=editorlm_private.desktop_trial_settings(settings); end if;
   if not settings.web_trial_mode or not settings.signup_enabled or not settings.grants_enabled then raise exception 'trial_signup_closed'; end if;
   if p_action_id is null or p_terms_version is null or p_privacy_version is null or p_terms_version is distinct from settings.trial_terms_version
     or p_privacy_version is distinct from settings.trial_privacy_version or p_accepted_at is null or not isfinite(p_accepted_at)
     or p_accepted_at>now() or p_accepted_at<now()-interval '15 minutes' then raise exception 'trial_terms_required'; end if;
-  offer:=editorlm_private.trial_offer(email,p_group_hash,p_selection);
+  offer:=editorlm_private.trial_offer(email,p_group_hash,p_selection,p_desktop);
   if p_plan_id is distinct from (offer->>'plan_id')::uuid or p_plan_revision is distinct from (offer->>'revision')::integer
     then raise exception 'plan_revision_conflict'; end if;
   if p_identity_keys is null or jsonb_typeof(p_identity_keys)<>'array' then raise exception 'trial_identity_unavailable'; end if;
@@ -412,6 +430,17 @@ begin
   return result;
 end;
 $$;
+
+create function editorlm_web.preview_trial(p_account_id uuid,p_verified_email text,p_group_hash text default null,p_general boolean default false) returns jsonb
+language plpgsql security definer set search_path='' as $$
+begin return editorlm_private.preview_trial(p_account_id,p_verified_email,p_group_hash,p_general,false); end $$;
+
+create function editorlm_web.activate_trial(p_account_id uuid,p_verified_email text,p_action_id uuid,p_selection text,
+  p_group_hash text,p_plan_id uuid,p_plan_revision integer,p_terms_version text,p_privacy_version text,
+  p_accepted_at timestamptz,p_identity_keys jsonb,p_active_key_id text) returns jsonb
+language plpgsql security definer set search_path='' as $$
+begin return editorlm_private.activate_trial(p_account_id,p_verified_email,p_action_id,p_selection,p_group_hash,p_plan_id,
+  p_plan_revision,p_terms_version,p_privacy_version,p_accepted_at,p_identity_keys,p_active_key_id,false); end $$;
 
 create function editorlm_private.retain_trial_identity() returns trigger
 language plpgsql security definer set search_path='' set timezone='UTC' as $$

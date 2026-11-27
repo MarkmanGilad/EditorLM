@@ -443,6 +443,24 @@ async function testCreditAccounting({ sql, database, check }) {
         assert.match(result.stdout, /PASS real checkout admin HTTP binds reviewed legal policy MFA CSRF and staged GET proofs; lost replies recover without reopening or charging/);
         assert.match(result.stdout, /PASS readiness requires subscription and topup offers with an active plan track and full rates before opening/);
       });
+      await check('unified public trials preserve one shared balance, cloud controls and audited repeat-safe extensions', async () => {
+        const result = spawnSync(process.env.EDITORLM_TEST_PYTHON,
+          [resolve(__dirname, 'verify-desktop-trial.py'), process.env.EDITORLM_TEST_PGPORT || '5432'],
+          {encoding:'utf8',windowsHide:true,timeout:60000});
+        assert.equal(result.status, 0, result.stdout + result.stderr || String(result.error || 'desktop trial probe failed'));
+        assert.match(result.stdout, /PASS more than eight users can enroll/);
+        assert.match(result.stdout, /PASS exhausted allowance keeps editor entitlement/);
+        assert.match(result.stdout, /PASS real desktop admin website uses MFA/);
+        assert.match(result.stdout, /PASS unified/);
+      });
+      await check('populated credit update preserves existing records, pending work, rollback and replay', async () => {
+        const result = spawnSync(process.env.EDITORLM_TEST_PYTHON,
+          [resolve(__dirname, 'verify-public-trial-update.py'), process.env.EDITORLM_TEST_PGPORT || '5432'],
+          {encoding:'utf8',windowsHide:true,timeout:120000});
+        assert.equal(result.status, 0, result.stdout + result.stderr || String(result.error || 'public trial update probe failed'));
+        assert.match(result.stdout, /PASS populated credit update preserves/);
+        assert.match(result.stdout, /PASS held embedding OCR and machine work settles/);
+      });
       await check('managed service admissions record content-free usage before delivery without credit charges', async () => {
         const result = spawnSync(process.env.EDITORLM_TEST_PYTHON,
           [resolve(__dirname, 'verify-managed-usage.py'), process.env.EDITORLM_TEST_PGPORT || '5432'],

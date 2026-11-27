@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import asyncio
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -175,6 +176,9 @@ def expired_page() -> HTMLResponse:
 
 
 def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None, website_options=None, cloud_options=None, machine_billing=None, machine_provisioning=None, ocr_billing=None, ocr_operator=None, purchases=None, paddle_webhook=None, paddle_checkout=None, paddle_portal=None, payment_health=None, trial_health=None, catalog_sync=None, checkout_control=None, office=None) -> FastAPI:
+    from desktop_policy import public_desktop, public_trial_origin
+    if public_desktop() and (not public_trial_origin(web_origin, getattr(gateway, 'deployment', None)) or getattr(gateway, 'ledger_unit', None) != 'microcredits'):
+        raise ValueError('public_desktop_origin_invalid')
     if ocr_operator is not None and (ocr_operator.deployment != getattr(gateway,'deployment',None)
             or ocr_operator.deployment.web_origin != web_origin):
         raise ValueError('ocr_operator_configuration_invalid')
@@ -220,6 +224,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     @asynccontextmanager
     async def lifespan(app):
         normal_exit = False
+        desktop_campaigns = None
         try:
             try:
                 await run_in_threadpool(flow.store.verify_authority)
@@ -229,9 +234,19 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
                 # ASGI startup errors bypass request middleware and are logged
                 # by the host. Never expose raw database/connection diagnostics.
                 raise RuntimeError("account_service_startup_failed") from None
+            from desktop_policy import public_desktop
+            if public_desktop() and getattr(flow.store, 'ledger_unit', None) == 'microcredits':
+                from desktop_trials import campaign_worker
+                desktop_campaigns = asyncio.create_task(campaign_worker(flow.store))
             yield
             normal_exit = True
         finally:
+            if desktop_campaigns is not None:
+                desktop_campaigns.cancel()
+                try:
+                    await desktop_campaigns
+                except asyncio.CancelledError:
+                    pass
             cleanup_failed = False
             for client in (flow.provider, gateway, paddle_checkout.api if paddle_checkout else None, paddle_portal.api if paddle_portal else None,
                            catalog_sync.api if catalog_sync else None, ocr_operator, office.provider if office else None):
@@ -261,7 +276,9 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     import os
     storage_account = os.environ.get("EDITORLM_DESKTOP_STORAGE_ACCOUNT")
     downloads = DesktopDownloads(sessions, flow.provider, gateway, flow.store, installer_store(storage_account)) if storage_account else None
+    from desktop_policy import unified_trial
     register_landing_routes(app, web_origin, downloads=downloads,
+        cloud_available=flow.store.public_trial_cloud_available if unified_trial() and getattr(flow.store, 'ledger_unit', None) == 'microcredits' else None,
         credit_legal=(website_options or {}).get("legal", {})
         if getattr(flow.store, "ledger_unit", "tokens") == "microcredits" else None)
     register_cloud_routes(app, sessions, flow.provider, gateway, web_origin, page, cloud_options)
@@ -286,6 +303,8 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     launch_legal = launch_options.get("legal") if (trials is not None and getattr(trials, "identity", None)
                                                     and launch_options.get("site_key")) else None
     register_plan_admin_routes(app, sessions, gateway, web_origin, page, launch_legal=launch_legal)
+    from desktop_trials import register_desktop_trial_admin
+    register_desktop_trial_admin(app, sessions, gateway, web_origin, page, legal=launch_legal)
     register_sales_admin_routes(app, sessions, gateway, web_origin, page, catalog_target=catalog_sync.target if catalog_sync else None,
                                checkout_controls=checkout_control is not None)
     from catalog_sync_routes import register_catalog_sync_routes

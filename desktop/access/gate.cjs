@@ -75,7 +75,8 @@ async function unlock() {
     let directory;
     try {
       const choice = await dialog.showMessageBox({ type:'info', buttons:['הורד עדכון', 'מאוחר יותר'], cancelId:1,
-        message: 'זמינה גרסת EditorLM ' + release.version, detail: Math.ceil(release.bytes / 1048576) + ' MB' });
+        message: 'זמינה גרסת EditorLM ' + release.version, detail: Math.ceil(release.bytes / 1048576) + ' MB'
+          + (release.signatureStatus === 'unsigned' ? '\nמתקין Windows זה אינו חתום בחתימת מפרסם. Windows עשוי להזהיר או לחסום את ההתקנה.' : '') });
       if (choice.response !== 0) return;
       directory = await fs.promises.mkdtemp(path.join(app.getPath('temp'),'editorlm-update-'));
       const file = path.join(directory, filename);

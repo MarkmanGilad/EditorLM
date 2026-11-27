@@ -62,6 +62,17 @@ class FlowStore:
                 "editorlm_web.catalog_sync(jsonb,uuid,uuid,text,jsonb)",
                 "editorlm_web.checkout_readiness(jsonb,uuid,uuid,text,jsonb)",
             ])
+        from desktop_policy import public_desktop
+        desktop_functions = [
+            "editorlm_web.preview_desktop_credit_trial(uuid,text,text,boolean)",
+            "editorlm_web.desktop_signin_policy(text)",
+            "editorlm_web.activate_desktop_credit_trial(uuid,text,uuid,text,text,uuid,integer,text,text,timestamp with time zone,jsonb,text)",
+            "editorlm_web.run_desktop_trial_campaigns(integer)",
+            "editorlm_web.machine_cloud_availability(uuid)",
+            "editorlm_web.public_trial_cloud_availability()",
+        ] if self.ledger_unit == 'microcredits' else []
+        allowed_functions = functions + desktop_functions
+        required_functions = functions + (desktop_functions if public_desktop() else [])
         with self.transaction() as tx:
             row = tx.connection.execute("""select
               current_user = session_user
@@ -100,13 +111,26 @@ class FlowStore:
                 (values ('editorlm_web.records'), ('editorlm_web.rate_limits')) as t(name)
                 cross join unnest(array['SELECT','INSERT','UPDATE','DELETE']) as rights(privilege)
                 where not has_table_privilege(current_user, t.name, rights.privilege))
-            """, (functions, functions)).fetchone()
+            """, (allowed_functions, required_functions)).fetchone()
             if row != (True,):
                 raise RuntimeError("account_web_database_authority_invalid")
             if self.ledger_unit == "microcredits":
                 contract = tx.connection.execute("select editorlm_web.credit_accounting_contract()").fetchone()
                 if contract != ({"balance_unit": "microcredits", "units_per_credit": "1000000"},):
                     raise RuntimeError("account_web_database_contract_invalid")
+
+    def run_desktop_trial_campaigns(self):
+        if self.ledger_unit != 'microcredits':
+            raise ValueError('accounting_contract_mismatch')
+        with self.transaction() as tx:
+            return tx.connection.execute('select editorlm_web.run_desktop_trial_campaigns(25)').fetchone()[0]
+
+    def public_trial_cloud_available(self):
+        if self.ledger_unit != 'microcredits': raise ValueError('accounting_contract_mismatch')
+        with self.transaction() as tx:
+            value = tx.connection.execute('select editorlm_web.public_trial_cloud_availability()').fetchone()[0]
+        if type(value) is not bool: raise ValueError('cloud_availability_invalid')
+        return value
 
     def payment_monitor_health(self, target):
         if self.ledger_unit != "microcredits":

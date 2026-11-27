@@ -170,6 +170,8 @@ class BillingProvisioner:
         # Provider identity precedes metadata creation, including retries. The
         # browser cannot choose a workspace, a Coder owner or a deployment.
         require(self.c.verify.identity(owner_token) == (user, email))
+        from workspace_cloud_availability import require_available
+        require_available(self.c)
         with self.c.lock:
             pending = self._record(user, email).get('operation') or {}
         if pending.get('kind') == 'billing-warm':

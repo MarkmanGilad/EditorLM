@@ -12,6 +12,10 @@ LEGAL_FILES = {
 }
 
 LEGAL_ROOT = Path(__file__).with_name("legal")
+SANDBOX_LEGAL_FILES = {
+    "public-trial-terms-sandbox-2026-11-27-v1": ("public-trial-terms-sandbox-2026-11-27-v1.html", "text/html"),
+    "public-trial-privacy-sandbox-2026-11-27-v1": ("public-trial-privacy-sandbox-2026-11-27-v1.html", "text/html"),
+}
 # Populated only when owner-reviewed sales documents are added to this release.
 # Each version records its kind and exact SHA-256. Trial documents are not sales
 # terms and a configuration value cannot publish or approve a new document.
@@ -22,6 +26,10 @@ def register_legal_routes(app):
     @app.get("/legal/{document}", include_in_schema=False)
     def legal_document(document: str):
         entry = LEGAL_FILES.get(document)
+        if entry is None:
+            import os
+            if os.environ.get('EDITORLM_PUBLIC_TRIAL_SANDBOX') == 'true':
+                entry = SANDBOX_LEGAL_FILES.get(document)
         if entry is None:
             return Response(status_code=404)
         filename, media_type = entry

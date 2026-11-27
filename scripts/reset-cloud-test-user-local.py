@@ -191,6 +191,14 @@ PY
 
 
 def main(argv=None):
+    selected = list(sys.argv[1:] if argv is None else argv)
+    if '--credit-sandbox' in selected:
+        from credit_sandbox_reset import main as credit_reset, shared as credit_shared
+        selected.remove('--credit-sandbox')
+        try:
+            return credit_reset(selected)
+        except credit_shared.Refused as error:
+            raise r.Refused(str(error)) from None
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--email', choices=sorted(r.APPROVED_EMAILS), default=r.TEST_EMAIL)
     parser.add_argument('--apply', action='store_true')

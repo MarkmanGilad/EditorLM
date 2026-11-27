@@ -87,11 +87,23 @@ def add_extensions(app, assets, config):
     for filename in ("package.json", "README.md"):
         shutil.copyfile(ROOT/filename, extension/filename)
     service = json.loads((config/"service-public.json").read_text(encoding="utf-8-sig"))
-    assert service["accountDeployment"]["origin"] == "https://test-account.editorlm.com"
+    assert service["accountDeployment"]["origin"] in {"https://test-account.editorlm.com", "https://editorlm.com"}
     write_json(extension/"desktop-service.json", service)
     target = service["accountDeployment"]
     deployment_id = "credits-new-azure:" + target["projectRef"] + ":" + target["origin"]
-    write_json(extension/"desktop-ocr.json", {"schemaVersion":1, "deploymentId":deployment_id, "origin":"https://test-ocr.editorlm.com"})
+    ocr_file = config / "ocr-public.json"
+    if ocr_file.is_file():
+        ocr = json.loads(ocr_file.read_text(encoding="utf-8-sig"))
+        if set(ocr) != {"schemaVersion", "deploymentId", "origin"} or ocr["schemaVersion"] != 1 or ocr["deploymentId"] != deployment_id:
+            raise ValueError("OCR public configuration differs from account deployment")
+        import re
+        if not re.fullmatch(r"https://[a-z0-9-]+\.editorlm\.com", ocr["origin"]) or ocr["origin"] == target["origin"]:
+            raise ValueError("Invalid OCR origin")
+    elif target["origin"] == "https://test-account.editorlm.com":
+        ocr = {"schemaVersion":1, "deploymentId":deployment_id, "origin":"https://test-ocr.editorlm.com"}
+    else:
+        raise ValueError("Explicit OCR public configuration required")
+    write_json(extension/"desktop-ocr.json", ocr)
     for relative, sha in VIEWERS.items():
         with zipfile.ZipFile(checked(assets/relative, sha)) as z:
             manifest = json.loads(z.read("extension/package.json"))

@@ -41,6 +41,9 @@ USER_SORTS = ("created", "last_used", "used", "available", "trial_end")
 USER_SUMMARY = ("registered", "registered_7d", "trial_started", "used_once", "active_7d", "trials_ending_7d",
                 "pending_requests", "month_tokens", "month_cost_microusd")
 PLAN_RPCS = {entry[0] for entry in PLAN_ACTIONS.values()} | {"admin_get_editorlm_plans", "admin_get_editorlm_plan_operation", "admin_get_editorlm_trial_offers", "admin_get_editorlm_trial_requests", "admin_get_editorlm_credit_rates", "admin_get_editorlm_credit_rate_operation", "admin_get_editorlm_credit_plans", "admin_get_editorlm_credit_admin_operation"}
+PLAN_RPCS |= {"admin_put_editorlm_desktop_trial", "admin_set_editorlm_desktop_free_access", "admin_preview_editorlm_desktop_campaign",
+              "admin_start_editorlm_desktop_campaign", "admin_get_editorlm_desktop_trials", "admin_control_editorlm_desktop_campaign"}
+PLAN_RPCS |= {'get_editorlm_cloud_availability', 'admin_get_editorlm_cloud_availability', 'admin_put_editorlm_cloud_availability'}
 PLAN_RPCS |= {"admin_get_editorlm_resource_cost_period", "admin_get_editorlm_resource_samples", "admin_get_editorlm_addon_estimate_inputs", "admin_get_editorlm_cost_estimate_inputs", "admin_get_editorlm_cost_quotes", "admin_put_editorlm_cost_quote", "admin_get_editorlm_managed_usage", "admin_get_editorlm_sales_prices", "admin_get_editorlm_sales_price", "admin_put_editorlm_sales_price",
               "admin_get_editorlm_checkout_status", "admin_prepare_editorlm_checkout_open",
               "admin_get_editorlm_checkout_open", "admin_close_editorlm_checkout",
@@ -194,7 +197,7 @@ class AccountGateway:
                             and values.get("code") == "23505"
                             and values.get("message") == 'duplicate key value violates unique constraint "editorlm_trial_groups_code_hash_key"'):
                         raise AccountFault("trial_group_code_collision")
-                    allowed = {"cost_quote_invalid", "cost_quote_conflict", "cost_quote_missing", "cost_quote_identity_conflict", "cost_quote_time_invalid", "payment_portal_invalid", "payment_portal_missing",
+                    allowed = {"invalid_desktop_trial", "desktop_cohort_changed", "desktop_campaign_expired", "cost_quote_invalid", "cost_quote_conflict", "cost_quote_missing", "cost_quote_identity_conflict", "cost_quote_time_invalid", "payment_portal_invalid", "payment_portal_missing",
                                "checkout_control_invalid", "checkout_control_changed", "checkout_not_ready",
                                "checkout_control_missing", "checkout_control_expired", "checkout_control_receipt_conflict",
                                "purchase_policy_invalid", "purchase_policy_conflict",
@@ -384,6 +387,15 @@ class AccountGateway:
         """Plan and expiry-aware balance from one database statement snapshot."""
         credits = self.ledger_unit == "microcredits"
         data = self._rpc("get_current_editorlm_credit_billing" if credits else "get_current_editorlm_billing_v2", token, {})
+        desktop_flags = {}
+        if credits:
+            if not isinstance(data, dict):
+                raise AccountFault("account_response_invalid")
+            for flag in ("unmetered_access", "desktop_access", "desktop_trial", "trial_includes_cloud"):
+                if flag in data:
+                    if type(data[flag]) is not bool:
+                        raise AccountFault("account_response_invalid")
+                    desktop_flags[flag] = data[flag]
         if credits:
             data, labels = self._credit_snapshot(data)
         if not isinstance(data, dict) or type(data.get("plan_active")) is not bool:
@@ -391,7 +403,7 @@ class AccountGateway:
         overview, plan = self._overview(data.get("overview")), self._plan(data.get("plan"), allow_retrying=credits)
         if plan["administrator_access"] and (overview["status"] != "active" or not overview["admin_available"]):
             raise AccountFault("account_response_invalid")
-        active = plan["administrator_access"] or plan["legacy_fallback"] or bool(plan["assignment"] and plan["assignment"]["status"] in {"active", "retrying"})
+        active = desktop_flags.get("unmetered_access", False) or plan["administrator_access"] or plan["legacy_fallback"] or bool(plan["assignment"] and plan["assignment"]["status"] in {"active", "retrying"})
         if data["plan_active"] != active or plan["service_allowed"] and not active:
             raise AccountFault("account_response_invalid")
         boundary = data.get("next_change_at")
@@ -405,7 +417,7 @@ class AccountGateway:
         if credits:
             if plan["legacy_fallback"]:
                 raise AccountFault("account_response_invalid")
-            return self._label_credit_snapshot(result, labels) | {"balance_unit": "microcredits", "units_per_credit": 1000000}
+            return self._label_credit_snapshot(result, labels) | {"balance_unit": "microcredits", "units_per_credit": 1000000} | desktop_flags
         return result
 
     def admin_plan_action(self, token, action, data, action_id, reason):

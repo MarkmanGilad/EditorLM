@@ -56,7 +56,7 @@ def build(destination, archive, config, native_test=False):
     origin = urlsplit(cfg["origin"])
     if set(cfg) != {"origin", "publicKey"} or not cfg["publicKey"].startswith("-----BEGIN PUBLIC KEY-----"):
         raise ValueError("Expected public desktop deployment configuration")
-    if not (re.fullmatch(r"https://[a-z0-9-]+\.editorlm\.com", cfg["origin"]) or
+    if not (cfg["origin"] == "https://editorlm.com" or re.fullmatch(r"https://[a-z0-9-]+\.editorlm\.com", cfg["origin"]) or
             native_test and re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", cfg["origin"])):
         raise ValueError("Invalid account service origin")
     destination.mkdir(parents=True, exist_ok=False)

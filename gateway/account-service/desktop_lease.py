@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from account_gateway import AccountFault
 from auth_provider import AuthFault
 from browser_routes import bearer
+from desktop_policy import desktop_member, public_desktop
 
 
 def encode(value):
@@ -22,24 +23,27 @@ def instant(value):
 
 
 def pilot_user(identity):
-    allowed = {email.strip().casefold() for email in os.environ.get("EDITORLM_DESKTOP_PILOT_EMAILS", "").split(",") if email.strip()}
-    return identity["email"].casefold() in allowed
+    return desktop_member(identity)
 
 
 def desktop_access_until(billing, now):
     plan = billing["plan"]
     if billing.get("balance_unit") != "microcredits" or billing["overview"]["status"] != "active" or not billing["plan_active"]:
         return None
+    if public_desktop() and billing.get("desktop_access") is not True:
+        return None
     observed = instant(plan["as_of"])
     assignment = plan["assignment"]
-    if assignment and assignment["status"] == "active":
+    if billing.get("unmetered_access") is True:
+        expiry = observed + timedelta(hours=72)
+    elif assignment and assignment["status"] == "active":
         expiry = min(observed + timedelta(hours=72), instant(assignment["ends_at"]))
     elif plan["administrator_access"] or assignment and assignment["status"] == "retrying":
         # Re-read short-lived exceptions from the same ledger as the cloud.
         expiry = observed + timedelta(hours=1)
     else:
         return None
-    if billing["next_change_at"]:
+    if billing["next_change_at"] and billing.get("unmetered_access") is not True:
         expiry = min(expiry, instant(billing["next_change_at"]))
     if observed > now + timedelta(seconds=30) or expiry <= now:
         return None

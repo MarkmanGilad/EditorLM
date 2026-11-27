@@ -216,7 +216,7 @@ class MachineBilling:
     def _receipt(intent, receipt, expected, microseconds=None):
         fields = {'balance_unit','units_per_credit','state','reservation_id','account_id','workspace_id','instance_id',
                   'cycle_id','hour_number','resource','rate_revision','reserved_credit_units','charged_credit_units','measured_microseconds'}
-        if (not isinstance(receipt, dict) or set(receipt) != fields or receipt.get('balance_unit') != 'microcredits'
+        if (not isinstance(receipt, dict) or set(receipt) not in (fields, fields | {'unmetered'}) or receipt.get('balance_unit') != 'microcredits'
                 or receipt.get('units_per_credit') != '1000000' or receipt.get('state') != expected
                 or receipt.get('reservation_id') != intent['id']
                 or any(receipt.get(key) != intent[key] for key in ('account_id', 'workspace_id', 'instance_id', 'cycle_id', 'hour_number', 'resource'))
@@ -230,7 +230,9 @@ class MachineBilling:
             if (not isinstance(value, str) or not re.fullmatch(r'0|[1-9][0-9]{0,18}', value)
                     or int(value) > 9223372036854775807):
                 raise BillingUnavailable('billing_response_invalid')
-        if int(receipt['reserved_credit_units']) <= 0:
+        if ('unmetered' in receipt and receipt['unmetered'] is not True
+                or receipt.get('unmetered') is True and receipt['reserved_credit_units'] != '0'
+                or receipt.get('unmetered') is not True and int(receipt['reserved_credit_units']) <= 0):
             raise BillingUnavailable('billing_response_invalid')
         if expected == 'reserved':
             if receipt.get('charged_credit_units') is not None or receipt.get('measured_microseconds') is not None:
@@ -275,7 +277,8 @@ class MachineBilling:
             except BillingDenied:
                 raise BillingUnavailable('billing_settlement_unconfirmed') from None
             self._receipt(entry['intent'], result, 'released' if entry['release'] else 'settled', entry['microseconds'])
-            if any(result[key] != entry['receipt'][key] for key in ('rate_revision', 'reserved_credit_units')):
+            if (any(result[key] != entry['receipt'][key] for key in ('rate_revision', 'reserved_credit_units'))
+                    or result.get('unmetered', False) != entry['receipt'].get('unmetered', False)):
                 raise BillingUnavailable('billing_response_invalid')
             state['queue'].pop(0)
             self._save(record, state)

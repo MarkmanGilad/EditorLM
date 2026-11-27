@@ -146,6 +146,7 @@ def checked_response(value, service, deployment, action, request):
                 'locale','consent_version','region','rate_revision','reserved_credit_units','charged_credit_units',
                 'measured_pages','state','outcome','receipt_sha256'}
         if action == 'dispatch': keys.update({'dispatch_permitted','attempt_id','attempt_state'})
+        if receipt.get('unmetered') is True: keys.add('unmetered')
         if (set(receipt) != keys or receipt['balance_unit'] != 'microcredits' or receipt['units_per_credit'] != '1000000'
                 or receipt['reservation_id'] != request['id'] or receipt['account_id'] != request['account_id']
                 or receipt['state'] not in ('reserved','dispatched','uncertain','settled','released')
@@ -157,7 +158,8 @@ def checked_response(value, service, deployment, action, request):
                 or not re.fullmatch('ocr-policy:'+re.escape(service)+r':[1-9][0-9]*',receipt['consent_version'])):
             raise ValueError('ocr_response_invalid')
         reserved = credit_units(receipt['reserved_credit_units'])
-        if reserved <= 0: raise ValueError('ocr_response_invalid')
+        if reserved == 0 and receipt.get('unmetered') is not True: raise ValueError('ocr_response_invalid')
+        if receipt.get('unmetered') is True and reserved != 0: raise ValueError('ocr_response_invalid')
         if receipt['state'] in ('settled','released'):
             charged = credit_units(receipt['charged_credit_units'])
             measured = receipt['measured_pages']

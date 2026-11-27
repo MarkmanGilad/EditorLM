@@ -37,8 +37,10 @@ def checked_configuration(value):
     required = {'deploymentTarget', 'accountDeployment', 'publishableKey', 'skillsOrigin', 'billingControllerId',
                 'billingMachineSizes', 'templateId', 'imageVersionId', 'sshPublicKey', 'overlayHash', 'assets',
                 'idleEnabled', 'releaseBroker', 'activeLimit'}
-    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'replacementTestUsers', 'coderStartupHelper', 'softwareRetention', 'softwareCleanupEnabled', 'warmPool', 'warmPoolRelease', 'warmPoolHistory'})
+    require(isinstance(value, dict) and required <= set(value) <= required | {'ocrOrigin', 'allowedEmails', 'updateTestUsers', 'updateActivationTestUsers', 'replacementTestUsers', 'coderStartupHelper', 'softwareRetention', 'softwareCleanupEnabled', 'warmPool', 'warmPoolRelease', 'warmPoolHistory', 'cloudAvailability'})
     result = deepcopy(value)
+    if 'cloudAvailability' in result:
+        require(type(result['cloudAvailability']) is bool)
     if 'allowedEmails' in result:
         emails = result['allowedEmails']
         require(isinstance(emails, list) and 1 <= len(emails) <= 50

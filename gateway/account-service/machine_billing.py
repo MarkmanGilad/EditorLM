@@ -61,6 +61,9 @@ def machine_configuration(environment, deployment):
 def validate_request(action, payload):
     if not isinstance(payload, dict):
         raise ValueError('machine_request_invalid')
+    if action == 'availability':
+        if payload: raise ValueError('machine_request_invalid')
+        return ()
     if action == 'observe-resources':
         from resource_observations import arguments
         return arguments(payload)
@@ -123,6 +126,7 @@ class MachineBillingService:
     def execute(self, controller, action, payload):
         values = validate_request(action, payload)
         sql = {'reserve':'select editorlm_web.reserve_machine_credit_hour(%s,%s,%s,%s,%s,%s,%s,%s)',
+               'availability':'select editorlm_web.machine_cloud_availability(%s)',
                'finish':'select editorlm_web.finish_machine_credit_hour(%s,%s,%s,%s,%s)',
                'admit':'select editorlm_web.admit_machine_start(%s,%s,%s)',
                'retention-policy':'select editorlm_web.machine_cloud_retention_policy(%s,%s,%s,%s,%s)',
@@ -147,7 +151,14 @@ class MachineBillingService:
                     return 402, {'error':result['error']}
                 if 'error' in result:
                     raise ValueError('machine_response_invalid')
-                if action == 'observe-resources':
+                if action == 'availability':
+                    from account_gateway import timestamp
+                    if (set(result) != {'controller_id','enabled','revision','observed_at'}
+                            or result['controller_id'] != controller or type(result['enabled']) is not bool
+                            or type(result['revision']) is not int or not 1<=result['revision']<=2147483647):
+                        raise ValueError('machine_response_invalid')
+                    timestamp(result['observed_at'])
+                elif action == 'observe-resources':
                     from resource_observations import receipt
                     receipt(result, controller, payload)
                 elif action == 'observe-disk':
@@ -239,6 +250,10 @@ def register_machine_billing(app, service):
         except Exception:
             return JSONResponse({'error':'machine_billing_unavailable'},503)
         return JSONResponse(result,status)
+
+    @app.post('/internal/cloud-billing/availability')
+    async def availability(request: Request):
+        return await handle(request,'availability')
 
     @app.post('/internal/cloud-billing/reserve')
     async def reserve(request: Request):

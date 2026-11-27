@@ -14,6 +14,7 @@ from fastapi.responses import RedirectResponse
 
 from account_gateway import AccountFault, PLAN_ACTIONS, identifier, timestamp, validate_credit_rate, credit_amount, validate_plan_infrastructure
 from credit_values import format_credit_units
+from desktop_policy import public_desktop
 from admin_routes import escaped, hidden
 from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
@@ -285,6 +286,8 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
         if not editable:
             body += '<div class="banner notice" role="status"><p>' + text(context, "This account is closing or closed. Plan and token changes are not available.",
                                                                         "חשבון זה בתהליך סגירה או סגור. שינויי תוכנית וטוקנים אינם זמינים.") + '</p></div>'
+        if credit_mode and public_desktop():
+            body += '<p><a class="button secondary" href="/admin/desktop-trials?account=' + escaped(target['id']) + '">' + text(context, 'Desktop trials and free unlimited access', 'ניסיון לשולחן העבודה וזכאות חינמית בלתי מוגבלת') + '</a></p>'
         body += '<p><a class="button secondary" href="/admin/credit-rates">' + text(context, "Credit usage prices", "מחירון שימוש בקרדיטים") + '</a></p>'
         body += history_card(context, data["history"])
         if credit_mode:
@@ -406,6 +409,8 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
             body += '<p><a class="button secondary" href="/admin/payment-notifications">' + text(context, "Payment notifications", "התראות גבייה") + '</a></p>'
             body += '<p><a class="button secondary" href="/admin/trial-notifications">' + text(context, "Trial retention notifications", "התראות שימור ניסיון") + '</a></p>'
         body += '<p><a class="button secondary" href="/admin/credit-rates">' + text(context, "Credit usage prices", "מחירון שימוש בקרדיטים") + '</a></p>'
+        if credit_mode and public_desktop():
+            body += '<p><a class="button secondary" href="/admin/desktop-trials">' + text(context, 'Desktop trials and free unlimited access', 'ניסיון לשולחן העבודה וזכאות חינמית בלתי מוגבלת') + '</a></p>'
         return page(text(context, "Plans and trials", "תוכניות וניסיון"),
                     text(context, "Tracks, trial plans, defaults and launch settings for EditorLM accounts.", "מסלולים, תוכניות ניסיון, ברירות מחדל והגדרות השקה של חשבונות EditorLM."),
                     locale=context.locale, form=body, wide=True, nav=admin_shell(context, "/admin/plans"), eyebrow=text(context, "Administration", "ניהול"))

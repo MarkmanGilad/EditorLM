@@ -51,6 +51,8 @@ export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision:
     sourceInventory: Boolean(state.sourceInventory), basicProcessing: undefined, sourceFeedback: Boolean(state.sourceFeedback),
     accountDisplay: display && { state: display.state, stale: display.stale, snapshot: Boolean(snapshot),
       balanceUnit: snapshot?.balanceUnit, planName: snapshot?.planName, planStatus: snapshot?.planStatus, planEndsAt: snapshot?.planEndsAt,
+      unmeteredAccess: snapshot?.unmeteredAccess,
+      desktopEdition: snapshot?.desktopEdition,
       planActive: snapshot?.planActive, managedSkillsAllowed: snapshot?.managedSkillsAllowed,
       empty: snapshot ? snapshotUnits(snapshot, "available") === 0n : false } });
 }
@@ -242,10 +244,11 @@ function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): st
   return `<section class="account-balance" aria-label="${t("Embedding tokens", "טוקני הטמעה")}">
     ${display.stale ? `<p class="warning">${t("Last known balance — not refreshed.", "היתרה האחרונה הידועה — לא רועננה.")}</p>` : ""}
     ${snapshot.planStatus === "administrator" ? `<p><strong>${t("Administrator account", "חשבון מנהל")}</strong></p>` : ""}
+    ${snapshot.unmeteredAccess ? `<p><strong>${t("Free unlimited access", "גישה חינמית בלתי מוגבלת")}</strong></p>` : ""}
     ${snapshot.planName ? `<p><strong>${escapeHtml(snapshot.planName)}</strong> · ${({ active: t("Active", "בתוקף"), scheduled: t("Scheduled", "טרם התחילה"), expired: t("Expired", "הסתיימה"), revoked: t("Ended", "בוטלה"), retrying: t("Payment retry in progress", "ניסיון גבייה בתהליך"), none: "", legacy: "", administrator: "" })[snapshot.planStatus ?? "none"]}</p>` : ""}
-    ${snapshot.planEndsAt ? `<p>${snapshot.planStatus === "retrying" ? t("Paid through (UTC)", "שולם עד (UTC)") : t("Ends (UTC)", "תאריך סיום (UTC)")}: <bdi>${escapeHtml(new Date(snapshot.planEndsAt).toISOString().replace("T", " ").slice(0, 16))}</bdi></p>` : ""}
+    ${snapshot.planEndsAt && !snapshot.unmeteredAccess ? `<p>${snapshot.planStatus === "retrying" ? t("Paid through (UTC)", "שולם עד (UTC)") : t("Ends (UTC)", "תאריך סיום (UTC)")}: <bdi>${escapeHtml(new Date(snapshot.planEndsAt).toISOString().replace("T", " ").slice(0, 16))}</bdi></p>` : ""}
     ${snapshot.planStatus === "retrying" ? `<p>${t("Plan access and purchased credits are retained during payment retries. New monthly credits require successful payment.", "הגישה לפי התוכנית ויתרת הטעינות נשמרות בזמן ניסיונות הגבייה. מכסה חודשית חדשה דורשת תשלום מוצלח.")}</p>` : ""}
-    ${!display.stale && display.state === "active" && snapshot.planActive === false ? `<p class="notice">${snapshot.balanceUnit === "microcredits"
+    ${!display.stale && display.state === "active" && snapshot.planActive === false ? `<p class="notice">${snapshot.desktopEdition ? t("Desktop access has expired. Open My Account to request an extension. Your local files are preserved.", "תוקף הגישה לשולחן העבודה פג. פתח את החשבון שלי לבקשת הארכה. הקבצים המקומיים נשמרים.") : snapshot.balanceUnit === "microcredits"
       ? t("Cloud access requires an active plan and available credits. Open My Account to renew access.", "הגישה לענן דורשת תוכנית בתוקף ויתרת קרדיטים זמינה. פתח את החשבון שלי לחידוש הגישה.")
       : t("No active plan. New embedding, semantic searches needing a new query vector and managed skill delivery are unavailable. Local files, editing, text search and cached results remain. Open My Account for extension guidance.", "אין תוכנית בתוקף. הטמעה חדשה, חיפוש סמנטי שדורש וקטור חדש ומסירת כישורים מנוהלים אינם זמינים. הקבצים, העריכה, חיפוש הטקסט והתוצאות שבמטמון נשמרים. פתח את החשבון שלי להנחיות לבקשת הארכה.")}</p>` : ""}
     <p>${snapshot.balanceUnit === "microcredits" ? t("Available credits", "קרדיטים זמינים") : t("Available embedding tokens", "טוקני הטמעה זמינים")}</p><strong data-panel-text="available">${formatSnapshotAmount(snapshot, "available")}</strong>
@@ -255,7 +258,7 @@ function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): st
       <p class="account-time" data-panel-text="updated">${t("Updated", "עודכן")}: ${updated}</p>
     </details>
     ${display.stale ? `<p class="account-time" data-panel-text="staleUpdated">${t("Last updated", "עדכון אחרון")}: ${updated}</p>` : ""}
-    ${!display.stale && display.state === "active" && snapshot.planActive !== false && available === 0n ? `<p class="notice">${snapshot.balanceUnit === "microcredits" ? t("No credits available. Open My Account to add credits.", "אין קרדיטים זמינים. פתח את החשבון שלי להוספת קרדיטים.") : t("No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.", "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הסקילים המנוהלים נשארים זמינים גם ללא יתרת טוקנים.")}</p>` : ""}
+    ${!display.stale && display.state === "active" && snapshot.planActive !== false && !snapshot.unmeteredAccess && available === 0n ? `<p class="notice">${snapshot.balanceUnit === "microcredits" ? t("No credits available. Open My Account to add credits.", "אין קרדיטים זמינים. פתח את החשבון שלי להוספת קרדיטים.") : t("No embedding tokens available. Open My Account to request more. Running out of tokens does not disable managed skills.", "אין טוקני הטמעה זמינים. פתח את החשבון שלי לבקשת תוספת. הסקילים המנוהלים נשארים זמינים גם ללא יתרת טוקנים.")}</p>` : ""}
   </section>`;
 }
 
