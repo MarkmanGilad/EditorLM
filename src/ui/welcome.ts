@@ -158,7 +158,8 @@ export function getWelcomeHtml(state: WelcomeState): string {
       <li><strong>${t("Sources", "מקורות")}</strong><span>${t("Copy your documents into sources. They are processed automatically.", "מעתיקים את המסמכים אל sources, והם מעובדים אוטומטית.")}</span></li>
       <li><strong>${t("Assistant", "סוכן")}</strong><span>${t("Ask your assistant how to continue.", "שואלים את הסוכן כיצד להמשיך.")}</span></li>
     </ol>` : ""}
-    ${!state.initialized ? editorGuideHtml(state.interfaceLocale, usageConsentAccepted && accountReady && !trustRequired) : ""}`}
+    ${!state.initialized ? editorGuideHtml(state.interfaceLocale, usageConsentAccepted && accountReady && !trustRequired,
+      process.env.EDITORLM_DESKTOP_SESSION_FILE ? ["codex", "claude-code"] : undefined) : ""}`}
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();

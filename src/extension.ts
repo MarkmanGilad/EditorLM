@@ -1233,18 +1233,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private accountPage: vscode.WebviewPanel | undefined;
   desktopStartup?: DesktopStartup;
   private trustPrompt?: Promise<unknown>;
-  private updateStatusItem(state: Parameters<typeof getEditorLmPanelHtml>[0]): void {
-    const content = sourceStatusText(state);
-    if (!content) { this.statusItem?.hide(); return; }
-    if (!this.statusItem) {
-      this.statusItem = vscode.window.createStatusBarItem("editorlm.sources", vscode.StatusBarAlignment.Left, 100);
-      this.statusItem.name = "EditorLM";
-      this.statusItem.command = "editorlm.home.focus";
-    }
-    this.statusItem.text = content.text;
-    this.statusItem.tooltip = content.tooltip;
-    this.statusItem.show();
-  }
   requestDesktopTrust(): Promise<unknown> {
     if (vscode.workspace.isTrusted) return Promise.resolve();
     const workspace = vscode.workspace as typeof vscode.workspace & {
@@ -1369,16 +1357,19 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const updateAdministrator = async () => {
       const revision = ++administratorRevision;
       let value = false; // Unknown status never offers the administrator action.
-      try {
-        const snapshot = (await this.accountService.getDisplayState()).snapshot;
-        value = snapshot?.planStatus === "administrator";
-        // Three numbers at the top of the account page; unknown values are left out.
-        const he = this.interfaceLocale() === "he";
-        const status = ({ active: he ? "בתוקף" : "Active", scheduled: he ? "טרם התחילה" : "Scheduled", expired: he ? "הסתיימה" : "Expired", revoked: he ? "בוטלה" : "Ended", retrying: he ? "ניסיון גבייה" : "Payment retry" } as Record<string, string>)[snapshot?.planStatus ?? ""];
-        const summary = snapshot ? { available: panelAmount(snapshot, "available"), used: panelAmount(snapshot, "used"),
-          plan: [snapshot.planName, status].filter(Boolean).join(" · ") || undefined } : undefined;
-        if (!disposed && revision === administratorRevision) void page.webview.postMessage({ type: "account-summary", summary });
-      } catch { value = false; }
+      let snapshot: Awaited<ReturnType<EditorLmAccountService["getDisplayState"]>>["snapshot"];
+      try { snapshot = (await this.accountService.getDisplayState()).snapshot; value = snapshot?.planStatus === "administrator"; } catch { value = false; }
+      // Three numbers at the top of the account page; unknown values are left out.
+      if (!disposed && revision === administratorRevision) {
+        let summary: Record<string, string | undefined> | undefined;
+        try {
+          const he = this.interfaceLocale() === "he";
+          const status = ({ active: he ? "בתוקף" : "Active", scheduled: he ? "טרם התחילה" : "Scheduled", expired: he ? "הסתיימה" : "Expired", revoked: he ? "בוטלה" : "Ended", retrying: he ? "ניסיון גבייה" : "Payment retry" } as Record<string, string>)[snapshot?.planStatus ?? ""];
+          summary = snapshot ? { available: panelAmount(snapshot, "available"), used: panelAmount(snapshot, "used"),
+            plan: [snapshot.planName, status].filter(Boolean).join(" · ") || undefined } : undefined;
+        } catch { summary = undefined; }
+        if (summary) void page.webview.postMessage({ type: "account-summary", summary });
+      }
       if (!disposed && revision === administratorRevision && value !== administrator) {
         administrator = value;
         if (!busy) renderAccountPage();
@@ -1582,15 +1573,24 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.lastPanelLayout = layout;
     view.webview.html = getEditorLmPanelHtml(state, ++this.panelDocument);
   }
-}
 
-/** Desktop status bar: sources available for search; a click opens the EditorLM panel. */
-function sourceStatusText(state: Parameters<typeof getEditorLmPanelHtml>[0]): { text: string; tooltip: string } | undefined {
-  const summary = state.sourceFeedback;
-  if (!state.initialized || !summary || !process.env.EDITORLM_DESKTOP_SESSION_FILE) return undefined;
-  const he = state.interfaceLocale === "he";
-  return { text: `$(book) EditorLM · ${summary.embedded}/${summary.total}`,
-    tooltip: he ? `${summary.embedded} מתוך ${summary.total} מקורות זמינים לחיפוש. לחיצה פותחת את EditorLM.` : `${summary.embedded} of ${summary.total} sources available for search. Click to open EditorLM.` };
+  /** Desktop status bar: sources available for search; a click opens the EditorLM panel. Never blocks the panel. */
+  private updateStatusItem(state: Parameters<typeof getEditorLmPanelHtml>[0]): void {
+    try {
+      const summary = state.sourceFeedback;
+      if (!state.initialized || !summary || !process.env.EDITORLM_DESKTOP_SESSION_FILE) { this.statusItem?.hide(); return; }
+      const he = state.interfaceLocale === "he";
+      if (!this.statusItem) {
+        this.statusItem = vscode.window.createStatusBarItem("editorlm.sources", vscode.StatusBarAlignment.Left, 100);
+        this.statusItem.name = "EditorLM";
+        this.statusItem.command = "editorlm.home.focus";
+      }
+      this.statusItem.text = `$(book) EditorLM · ${summary.embedded}/${summary.total}`;
+      this.statusItem.tooltip = he ? `${summary.embedded} מתוך ${summary.total} מקורות זמינים לחיפוש. לחיצה פותחת את EditorLM.`
+        : `${summary.embedded} of ${summary.total} sources available for search. Click to open EditorLM.`;
+      this.statusItem.show();
+    } catch { /* The status bar is optional. */ }
+  }
 }
 
 async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promise<void>, choice?: string | SetupFolderChoice): Promise<boolean> {
