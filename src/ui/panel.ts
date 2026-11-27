@@ -77,16 +77,22 @@ function sourceTexts(state: EditorLmPanelState, he: boolean): { headline: string
     [inventory.needsPlacementReview.length, "possible sources outside sources/", "קבצים לבדיקה מחוץ ל־sources"],
   ]) : "";
   if (summary && !summary.unavailable) {
+    // Text can be readable before semantic search is ready; say so instead of "all ready".
+    const searchPending = Math.max(0, Math.min(summary.textAvailable, summary.total) - summary.embedded);
     const next = parts([
       [summary.visualReview, "sources awaiting review", "מקורות ממתינים לבדיקה"],
       [summary.processing, "being processed", "בעיבוד"],
       [summary.failed, "with a problem", "עם תקלה"],
     ]);
+    const searchNote = searchPending === 0 ? ""
+      : searchPending === 1 && summary.total === 1 ? t("The text is available. Semantic search is being prepared.", "הטקסט זמין. החיפוש הסמנטי בהכנה.")
+      : searchPending === 1 ? t("One source: text available, semantic search being prepared", "מקור אחד: הטקסט זמין, החיפוש הסמנטי בהכנה")
+      : t(`${searchPending} sources: text available, semantic search being prepared`, `${searchPending} מקורות: הטקסט זמין, החיפוש הסמנטי בהכנה`);
     return {
       headline: summary.total === 0 ? t("No sources yet", "עדיין אין מקורות")
         : t(`${summary.embedded} of ${summary.total} sources available for search`, `${summary.embedded} מתוך ${summary.total} מקורות זמינים לחיפוש`),
       next: summary.total === 0 ? t("Add files to the sources folder; they are processed automatically.", "מוסיפים קבצים לתיקייה sources, והם מעובדים אוטומטית.")
-        : next || t("All sources are ready.", "כל המקורות מוכנים."),
+        : [searchNote, next].filter(Boolean).join(" · ") || (summary.embedded >= summary.total ? t("All sources are ready.", "כל המקורות מוכנים.") : ""),
       issues,
     };
   }

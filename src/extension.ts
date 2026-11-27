@@ -1236,10 +1236,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       requestWorkspaceTrust?(options: {message: string}): Thenable<boolean | undefined>;
     };
     const folder = vscode.workspace.workspaceFolders?.[0]?.name ?? "";
-    // One sentence on why the prompt appears: EditorLM created this folder, and assistants run only in trusted folders.
+    // Identify the folder; the same prompt appears for a new starter and an existing project.
     const message = this.locale === "he"
-      ? `EditorLM יצר עבורך את תיקיית הפרויקט ״${folder}״. הסוכנים עובדים רק בתיקייה שאישרת, ולכן העורך מבקש לאשר שאתה סומך עליה.`
-      : `EditorLM created the project folder "${folder}" for you. Assistants run only in folders you trust, so the editor asks you to confirm it.`;
+      ? `כדי להפעיל את הסוכנים בתיקייה ״${folder}״, בחר Trust אם אתה מזהה אותה.`
+      : `To start your assistants in the folder "${folder}", choose Trust if you recognize it.`;
     this.trustPrompt ??= Promise.resolve().then(async () => {
       if (workspace.requestWorkspaceTrust) {
         try { return await workspace.requestWorkspaceTrust({message}); }

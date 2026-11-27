@@ -122,7 +122,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
   <main>
     ${desktopTrustRequired ? `<section class="install" aria-labelledby="trust-heading">
           <h1 id="trust-heading">${t("Confirm your project folder", "אישור תיקיית הפרויקט")}</h1>
-          <p class="lead">${t("EditorLM created this project folder for you. Assistants run only in folders you trust: choose Trust in the editor’s window, and setup finishes automatically.", "EditorLM יצר עבורך את תיקיית הפרויקט. הסוכנים עובדים רק בתיקייה שאישרת: בחר Trust בחלון של העורך, וההכנה תסתיים אוטומטית.")}</p>
+          <p class="lead">${t("Assistants run only in folders you trust. Choose Trust in the editor’s window if you recognize this folder; setup then finishes automatically.", "הסוכנים עובדים רק בתיקייה שאישרת. בחר Trust בחלון של העורך אם אתה מזהה את התיקייה, וההכנה תסתיים אוטומטית.")}</p>
           <button class="primary" data-command="manage-trust">${t("Open folder confirmation", "פתיחת חלון האישור")}</button>
         </section>` : state.desktopInstallation ? `<section class="install" aria-labelledby="install-title">
           <h1 id="install-title">${t("Installing your AI assistants", "מתקינים את סוכני ה־AI שלך")}</h1>
