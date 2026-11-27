@@ -58,12 +58,12 @@ test("guide command reuses an open tab and can reopen after disposal", async () 
   let reveals = 0;
   const panels: any[] = [];
   interfaceLocale.setInterfaceLocale("en");
-  const globals = { activeGettingStartedPanel: undefined, interfaceLocale_js_1: interfaceLocale, context: { subscriptions: [] },
+  const globals = { activeGettingStartedPanel: undefined, interfaceLocale_js_1: interfaceLocale, context: { subscriptions: [], extensionUri: "/extension" },
     gettingStarted_js_1: { gettingStartedHtml }, agentNavigation_js_1: { selectedProjectAgents: async () => ["codex"] },
-    vscode: { ViewColumn: { Active: 1 }, commands: { registerCommand: (_: string, cb: () => Promise<void>) => { open = cb; } },
+    vscode: { ViewColumn: { Active: 1 }, Uri: { joinPath: (...parts: string[]) => parts.join("/") }, commands: { registerCommand: (_: string, cb: () => Promise<void>) => { open = cb; } },
       workspace: { createFileSystemWatcher: () => ({ onDidChange: () => ({ dispose() {} }), onDidCreate: () => ({ dispose() {} }), onDidDelete: () => ({ dispose() {} }), dispose() {} }) },
       window: { createWebviewPanel: () => {
-        const panel = { webview: { html: "", onDidReceiveMessage: (cb: any) => { panel.message = cb; } }, message: (_: any) => {},
+        const panel = { webview: { html: "", cspSource: "vscode-resource:", asWebviewUri: (uri: string) => "vscode-resource:" + uri, onDidReceiveMessage: (cb: any) => { panel.message = cb; } }, message: (_: any) => {},
           reveal: () => { reveals++; }, onDidDispose: (cb: any) => { panel.dispose = cb; }, dispose: () => {} };
         panels.push(panel); return panel;
       } } } };
@@ -74,11 +74,13 @@ test("guide command reuses an open tab and can reopen after disposal", async () 
   interfaceLocale.setInterfaceLocale("he");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(panels[0].webview.html, /lang="he" dir="rtl"/);
-  assert.equal(panels[0].title, "EditorLM · תחילת העבודה");
+  assert.equal(panels[0].title, "EditorLM · עזרה");
+  assert.match(panels[0].webview.html, /img-src vscode-resource:;/);
+  assert.match(panels[0].webview.html, /<img src="vscode-resource:\/extension\/resources\/guide\/workspace\.png"/);
   interfaceLocale.setInterfaceLocale("en");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(panels[0].webview.html, /lang="en" dir="ltr"/);
-  assert.equal(panels[0].title, "EditorLM · Getting Started");
+  assert.equal(panels[0].title, "EditorLM · Help");
   panels[0].message({ command: "close" });
   const closedHtml = panels[0].webview.html;
   interfaceLocale.setInterfaceLocale("he");
@@ -167,4 +169,22 @@ test("guide exposes selected agents beside Explorer and sends only the selected 
   button.onclick();assert.equal(messages[0].command, "focus-agent");assert.equal(messages[0].host, "codex");
   assert.doesNotMatch(gettingStartedHtml("en", []), /data-host=/);
   assert.doesNotMatch(gettingStartedHtml("en", ["codex"]), /Which assistant would you like to start with/);
+});
+
+test("Help shows illustrated topics whose markers and images exist, with no inline styles", async () => {
+  const { existsSync } = await import("node:fs");
+  const { guideImages } = await import("../src/ui/guideMarkers.js");
+  for (const locale of ["en", "he"]) {
+    const html = gettingStartedHtml(locale, [], { base: "https://file+.vscode-resource/guide", csp: "https://file+.vscode-resource" });
+    assert.match(html, locale === "he" ? /<h1>עזרה<\/h1>/ : /<h1>Help<\/h1>/);
+    for (const topic of ["start", "workspace", "sources", "agent", "word", "template", "account"]) assert.match(html, new RegExp(`data-topic="${topic}"`));
+    assert.doesNotMatch(html, / style="/, "the webview policy blocks inline styles");
+    for (const image of html.matchAll(/guide\/([a-z-]+)\.png/g)) {
+      assert.ok(guideImages[image[1]], image[1]);
+      assert.ok(existsSync(`resources/guide/${image[1]}.png`), image[1]);
+    }
+    assert.match(html, /<span class="box m-workspace-0-0"><\/span>/);
+    const plain = gettingStartedHtml(locale);
+    assert.doesNotMatch(plain, /<img|img-src/);
+  }
 });

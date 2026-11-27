@@ -22,6 +22,9 @@ export interface WelcomeState {
 
 export const welcomeStartupDelayMs = 750;
 
+// The EditorLM page mark, inline so the welcome page needs no resource access.
+const brandMark = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#132650"/><rect x="6.5" y="4.5" width="11" height="15" rx="2" fill="none" stroke="#acc8ff" stroke-width="1.6"/><path d="M9 9h6M9 12h6M9 15h4" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+
 export function shouldShowWelcome(state: WelcomeState): boolean {
   return !state.initialized || state.usageConsentAccepted === false;
 }
@@ -99,6 +102,16 @@ export function getWelcomeHtml(state: WelcomeState): string {
     strong { overflow-wrap:anywhere; } :focus-visible { outline:2px solid var(--vscode-focusBorder,#70baff); outline-offset:3px; }
     @media(max-width:520px) { main { padding:28px 18px; } h1 { font-size:27px; } }
     .success { color: var(--vscode-testing-iconPassed); font-weight: 600; }
+    .hero { padding-bottom: 6px; }
+    .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--vscode-descriptionForeground); margin-bottom: 12px; }
+    .eyebrow svg { width: 22px; height: 22px; border-radius: 6px; }
+    .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 30px; padding: 0; list-style: none; counter-reset: how; }
+    .how li { counter-increment: how; padding: 14px 16px; border: 1px solid var(--vscode-widget-border,#555); border-radius: 10px; font-size: 14px; line-height: 1.5; }
+    .how li::before { content: counter(how); display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; margin-bottom: 8px; font-weight: 700; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+    .how strong { display: block; margin-bottom: 2px; }
+    .how span { color: var(--vscode-descriptionForeground); }
+    .editor-guide { border-color: var(--vscode-widget-border,#555) !important; background: transparent !important; }
+    .editor-guide h2 { font-size: 20px !important; }
     .agent-direction { background: var(--vscode-button-background); border-radius: 8px; color: var(--vscode-button-foreground); font-size: 34px; font-weight: 800; line-height: 1.2; margin-top: 34px; padding: 28px; text-align: center; }
     code { color: var(--vscode-textPreformat-foreground); }
     button { background: var(--vscode-button-secondaryBackground); border: 0; border-radius: 3px; color: var(--vscode-button-secondaryForeground); cursor: pointer; font: inherit; padding: 9px 14px; }
@@ -108,8 +121,11 @@ export function getWelcomeHtml(state: WelcomeState): string {
     button:disabled { cursor: default; opacity: .55; }
     ${signInFormStyles}
     .install { margin: 0 0 28px; } .install h1 { margin-bottom: 12px; }
-    .install-row { display: grid; grid-template-columns: minmax(86px,1fr) auto; align-items: center; gap: 8px 16px; padding: 16px 0; border-bottom: 1px solid var(--vscode-widget-border,#555); }
-    .install-row strong::before { content: "○"; margin-inline-end: 9px; color: var(--vscode-descriptionForeground); }
+    .install-rows { display: grid; gap: 10px; margin-top: 20px; }
+    .install-row { display: grid; grid-template-columns: minmax(86px,1fr) auto; align-items: center; gap: 10px 16px; padding: 14px 16px; border: 1px solid var(--vscode-widget-border,#555); border-radius: 10px; background: var(--vscode-sideBar-background, transparent); }
+    .install-row[data-phase="downloading"], .install-row[data-phase="installing"], .install-row[data-phase="connecting"] { border-color: var(--vscode-focusBorder,#70baff); }
+    .install-row strong { font-size: 15px; }
+    .install-row strong::before { content: "○"; display: inline-block; width: 18px; margin-inline-end: 8px; color: var(--vscode-descriptionForeground); }
     .install-row[data-phase="ready"] strong::before { content: "✓"; color: var(--vscode-testing-iconPassed); }
     .install-row span { color: var(--vscode-descriptionForeground); } .install-row[data-phase="ready"] span { color: var(--vscode-testing-iconPassed); }
     .install-row[data-phase="failed"] span { color: var(--vscode-errorForeground); }
@@ -127,16 +143,21 @@ export function getWelcomeHtml(state: WelcomeState): string {
         </section>` : state.desktopInstallation ? `<section class="install" aria-labelledby="install-title">
           <h1 id="install-title">${t("Installing your AI assistants", "מתקינים את סוכני ה־AI שלך")}</h1>
           <p id="install-help" class="lead"></p>
-          ${state.desktopInstallation.map((agent,i) => `<div class="install-row" id="install-row-${i}">
+          <div class="install-rows">${state.desktopInstallation.map((agent,i) => `<div class="install-row" id="install-row-${i}">
             <strong dir="ltr">${escapeHtml(agent.name)}</strong><span id="install-state-${i}" role="status"></span>
             <progress id="install-progress-${i}" aria-label="${escapeHtml(agent.name)}" hidden></progress>
-          </div>`).join("")}
+          </div>`).join("")}</div>
           <button class="primary" data-command="manage-trust" id="install-trust" hidden>${t("Open Folder Trust", "אישור אמון בתיקייה")}</button>
           <button class="primary" data-command="approve-desktop-starter" id="install-approve" hidden>${t("Approve and continue", "אישור והמשך")}</button>
           <button class="primary" data-command="retry-desktop-agents" id="install-retry" hidden>${t("Retry installation", "ניסיון התקנה נוסף")}</button>
-        </section><section id="desktop-next" data-required="${!usageConsentAccepted || !accountReady}" hidden>${currentStep}</section>` : `<h1>${t("Welcome to EditorLM", "ברוכים הבאים ל־EditorLM")}</h1>
-    <p class="lead">${t("Write with confidence, using your own documents.", "כתוב בביטחון, על בסיס המסמכים שלך.")}</p>
+        </section><section id="desktop-next" data-required="${!usageConsentAccepted || !accountReady}" hidden>${currentStep}</section>` : `<header class="hero"><div class="eyebrow">${brandMark}<span>EditorLM</span></div><h1>${t("Welcome to EditorLM", "ברוכים הבאים ל־EditorLM")}</h1>
+    <p class="lead">${t("Write with confidence, using your own documents.", "כתוב בביטחון, על בסיס המסמכים שלך.")}</p></header>
     ${currentStep}
+    ${state.workspaceOpen && !state.initialized && accountReady && usageConsentAccepted && !trustRequired ? `<ol class="how" aria-label="${t("How it works", "איך זה עובד")}">
+      <li><strong>${t("Set up", "הגדרה")}</strong><span>${t("EditorLM adds sources and work to this folder. Existing files stay in place.", "EditorLM מוסיף לתיקייה את sources ו־work. הקבצים הקיימים נשארים במקומם.")}</span></li>
+      <li><strong>${t("Sources", "מקורות")}</strong><span>${t("Copy your documents into sources. They are processed automatically.", "מעתיקים את המסמכים אל sources, והם מעובדים אוטומטית.")}</span></li>
+      <li><strong>${t("Assistant", "סוכן")}</strong><span>${t("Ask your assistant how to continue.", "שואלים את הסוכן כיצד להמשיך.")}</span></li>
+    </ol>` : ""}
     ${!state.initialized ? editorGuideHtml(state.interfaceLocale, usageConsentAccepted && accountReady && !trustRequired) : ""}`}
   </main>
   <script nonce="${nonce}">

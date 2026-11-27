@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { editorGuideHtml, editorGuideStyles } from "./editorGuide.js";
 import { agentHosts, type AgentHost } from "../core/agentHosts.js";
+import { userGuideScript, userGuideStyles, userGuideTopicsHtml, type GuideImageSource } from "./userGuide.js";
 
-/** Static orientation only. The agent, not this page, decides what to do next. */
-export function gettingStartedHtml(locale: string, hosts: readonly AgentHost[] = []): string {
+/** Help: getting started plus short illustrated topics. The agent, not this page, decides what to do next. */
+export function gettingStartedHtml(locale: string, hosts: readonly AgentHost[] = [], images?: GuideImageSource): string {
   const he = locale === "he", t = (en: string, hebrew: string) => he ? hebrew : en;
   const nonce = randomBytes(16).toString("base64");
+  const guide = userGuideTopicsHtml(he, images);
   const agentButtons = hosts.map(host => `<button type="button" data-command="focus-agent" data-host="${host}">${t("Switch to", "מעבר ל־")} <bdi>${agentHosts[host].label}</bdi></button>`).join("");
   const folders = [
     ["sources/", t("Your original sources. Organize subfolders by subject or date if useful.", "המקורות המקוריים. אפשר לארגן תיקיות משנה לפי נושא או תאריך.")],
@@ -20,10 +22,10 @@ export function gettingStartedHtml(locale: string, hosts: readonly AgentHost[] =
   const explorerIcon = `<svg class="explorer-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13.5 1h-7l-.5.5V4H3.5l-.5.5v10l.5.5h7l.5-.5V12h2.5l.5-.5v-10l-.5-.5zM10 14H4V5h6v9zm3-3h-2V4.5l-.5-.5H7V2h6v9z"/></svg>`;
   return `<!doctype html><html lang="${he ? "he" : "en"}" dir="${he ? "rtl" : "ltr"}"><head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none';${images ? ` img-src ${images.csp};` : ""} style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'">
   <style nonce="${nonce}">
   *{box-sizing:border-box}body{margin:0;color:var(--vscode-foreground);background:var(--vscode-editor-background);font:14px/1.6 var(--vscode-font-family)}
-  main{max-width:880px;margin:auto;padding:32px 24px}header{border-inline-start:4px solid var(--vscode-focusBorder);padding-inline-start:18px;margin-bottom:28px}
+  main{max-width:1040px;margin:auto;padding:32px 24px}header{border-inline-start:4px solid var(--vscode-focusBorder);padding-inline-start:18px;margin-bottom:28px}
   h1{font-size:28px;margin:0 0 8px}h2{font-size:19px;margin:28px 0 12px}p{margin:8px 0}.hint{color:var(--vscode-descriptionForeground)}
   .explorer-notice{padding:20px;margin:20px 0;border:2px solid var(--vscode-focusBorder);border-radius:8px;background:var(--vscode-textBlockQuote-background)}
   .explorer-notice h2{display:flex;align-items:center;gap:12px;margin:0 0 10px;font-size:22px}.explorer-icon{width:24px;height:24px;flex:none}
@@ -34,8 +36,11 @@ export function gettingStartedHtml(locale: string, hosts: readonly AgentHost[] =
   .folders{list-style:none;padding:0}.folders li{padding:12px 0;border-bottom:1px solid var(--vscode-widget-border)}code{display:inline-block;direction:ltr;font-family:var(--vscode-editor-font-family);color:var(--vscode-textLink-foreground);font-weight:600}
   .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;padding:0;list-style:none;counter-reset:step}.steps li{border:1px solid var(--vscode-widget-border);border-radius:8px;padding:14px;counter-increment:step}.steps li::before{content:counter(step);display:block;font-size:22px;font-weight:700;color:var(--vscode-textLink-foreground)}
   footer{margin-top:28px;border-top:1px solid var(--vscode-widget-border);padding-top:16px}button{font:inherit;padding:9px 18px;color:var(--vscode-button-foreground);background:var(--vscode-button-background);border:0;border-radius:5px;cursor:pointer}button:hover{background:var(--vscode-button-hoverBackground)}:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:3px}
-  ${editorGuideStyles}
-  </style></head><body><main><header><p class="hint">EditorLM</p><h1>${t("Getting started with your sources", "תחילת העבודה עם המקורות")}</h1><section class="explorer-notice" aria-labelledby="explorer-title"><h2 id="explorer-title">${explorerIcon}${t("First: show your project folders", "הצעד הראשון: הצגת תיקיות הפרויקט")}</h2>
+  ${editorGuideStyles}${userGuideStyles}${guide.css}
+  .topic-title{font-size:24px;margin:0 0 8px}
+  </style></head><body><main><div class="help-head"><p class="eyebrow">EditorLM</p><h1>${t("Help", "עזרה")}</h1><p class="hint">${t("Short topics with screenshots. For anything else, ask your assistant.", "נושאים קצרים עם צילומי מסך. לכל שאלה אחרת, שאל את הסוכן.")}</p></div>
+  <nav class="topics" aria-label="${t("Help topics", "נושאי עזרה")}"><button type="button" class="topic" data-topic="start" aria-controls="topic-start" aria-pressed="true"><span class="num">1</span><strong>${t("Getting started", "תחילת העבודה")}</strong><small>${t("Where each file goes, and how to reach your assistant.", "היכן שמים כל קובץ, ואיך פונים לסוכן.")}</small><span class="count">${t("1 page", "דף אחד")}</span></button>${guide.tiles}</nav>
+  <section class="topic-panel" id="topic-start" data-panel="start"><header><h2 class="topic-title">${t("Getting started with your sources", "תחילת העבודה עם המקורות")}</h2><section class="explorer-notice" aria-labelledby="explorer-title"><h2 id="explorer-title">${explorerIcon}${t("First: show your project folders", "הצעד הראשון: הצגת תיקיות הפרויקט")}</h2>
   <p>${t("Click the Explorer icon in the side bar to see your project folders and add your sources to", "לחץ על סמל סייר הקבצים (Explorer) בסרגל הצד כדי לראות את תיקיות הפרויקט ולהוסיף מקורות אל")} <code>sources/</code>.</p>
   ${hosts.length > 1 ? `<p><strong>${t("Which assistant would you like to start with?", "עם איזה סוכן תרצה להתחיל?")}</strong></p>` : ""}
   <div class="navigation-buttons"><button id="open-explorer" type="button">${explorerIcon}${t("Open project folders", "פתח את תיקיות הפרויקט")}</button>${agentButtons}</div>
@@ -44,7 +49,8 @@ export function gettingStartedHtml(locale: string, hosts: readonly AgentHost[] =
   <h2>${t("Where does each file go?", "היכן לשים כל קובץ?")}</h2><ul class="folders">${folders.map(([folder, text]) => `<li><code>${folder}</code> — ${text}</li>`).join("")}</ul>
   <p class="hint">${t("Create excluded, starter, examples and templates only if you need them. Their special role applies directly under sources. System folders are hidden and do not need your attention.", "צור את excluded, starter, examples ו־templates רק אם אתה צריך אותן, ישירות בתוך sources. תיקיות המערכת מוסתרות ואין צורך לטפל בהן.")}</p>
   ${editorGuideHtml(locale, true, hosts)}
+  </section>${guide.panels}
   <p><strong>${t("For any other question, just ask your assistant.", "לכל שאלה נוספת, אפשר לשאול את הסוכן.")}</strong></p>
   <footer><button id="close" type="button">${t("Close guide", "סגור את ההסבר")}</button><p class="hint">${t("Reopen this page any time with Help (?) at the bottom of the EditorLM panel.", "אפשר לפתוח את הדף שוב בכל עת דרך עזרה (?) בתחתית הפאנל של EditorLM.")}</p></footer></main>
-  <script nonce="${nonce}">const api=acquireVsCodeApi();document.querySelectorAll('button[data-command]').forEach(button=>button.onclick=()=>api.postMessage({command:button.dataset.command,...(button.dataset.host?{host:button.dataset.host}:{})}));document.getElementById('open-explorer').onclick=()=>api.postMessage({command:'openExplorer'});document.getElementById('close').onclick=()=>api.postMessage({command:'close'});</script></body></html>`;
+  <script nonce="${nonce}">const api=acquireVsCodeApi();document.querySelectorAll('button[data-command]').forEach(button=>button.onclick=()=>api.postMessage({command:button.dataset.command,...(button.dataset.host?{host:button.dataset.host}:{})}));document.getElementById('open-explorer').onclick=()=>api.postMessage({command:'openExplorer'});document.getElementById('close').onclick=()=>api.postMessage({command:'close'});</script><script nonce="${nonce}">${userGuideScript}</script></body></html>`;
 }

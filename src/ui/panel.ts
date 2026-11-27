@@ -56,7 +56,7 @@ export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision:
 }
 
 /** Credits read as money in the panel: two decimals, never rounded up. Tokens stay whole. */
-function panelAmount(snapshot: NonNullable<EditorLmAccountDisplay["snapshot"]>, kind: "available" | "used" | "reserved"): string {
+export function panelAmount(snapshot: NonNullable<EditorLmAccountDisplay["snapshot"]>, kind: "available" | "used" | "reserved"): string {
   const exact = formatSnapshotAmount(snapshot, kind);
   if (snapshot.balanceUnit !== "microcredits") return exact;
   const [whole, fraction = ""] = exact.split(".");

@@ -8,25 +8,38 @@
 <title>חשבון EditorLM Desktop</title>
 </head>
 <body>
-<header class="brand">
-  <div class="identity" dir="ltr"><img src="account-mark.png" alt="" width="47" height="47"><span>Editor<span class="lm">LM</span></span><span class="edition">Desktop</span></div>
-  <div class="sheets" aria-hidden="true"><i></i><i></i></div>
-</header>
+<div class="frame">
 <main>
+  <ol class="steps" aria-label="שלבי הפתיחה">
+    <li data-step="1"><span class="n" aria-hidden="true">1</span>כניסה</li>
+    <li data-step="2"><span class="n" aria-hidden="true">2</span>אימות מנוי</li>
+    <li data-step="3"><span class="n" aria-hidden="true">3</span>הכנת הסביבה</li>
+  </ol>
   <h1 id="heading">כניסה לסביבת העבודה</h1>
-  <p id="note" class="setup-note">היא תיפתח אוטומטית. אין צורך ללחוץ על דבר.</p>
+  <p id="note" class="setup-note">זה קורה פעם אחת. אין צורך ללחוץ על דבר, והפרויקט ייפתח אוטומטית.</p>
+  <p id="reassure" class="reassure">המסמכים שלך שמורים במחשב ולא נפגעו. אחרי חידוש המנוי העורך ייפתח מיד.</p>
   <p id="message" role="status" aria-live="polite">הכניסה לחשבון מתבצעת בדפדפן. לאחר אימות המנוי, העורך ייפתח במחשב הזה.</p>
-  <p class="setup-consent">הכניסה מאשרת הכנת פרויקט עם Codex ו־Claude Code, עיבוד מקומי וחיפוש סמנטי בחיוב נקודות EditorLM. השימוש בסוכן מחויב בחשבון שלך אצל הספק.</p>
+  <ul id="tasks" class="tasks" aria-label="רכיבים" hidden></ul>
   <div class="actions">
     <button type="button" class="primary" id="login"><span id="login-label">כניסה דרך הדפדפן</span><span class="arrow" aria-hidden="true">←</span></button>
     <button type="button" class="secondary" id="retry" hidden>בדיקה חוזרת</button>
     <button type="button" class="primary" id="save" hidden>ניסיון שמירה נוסף</button>
   </div>
+  <footer>
+    <p class="setup-consent">הכניסה מאשרת הכנת פרויקט עם Codex ו־Claude Code, עיבוד מקומי וחיפוש סמנטי בחיוב נקודות EditorLM. השימוש בסוכן מחויב בחשבון שלך אצל הספק.</p>
+    <div class="links">
+      <button id="account" type="button">ניהול וחידוש מנוי</button>
+      <button id="diagnostics" type="button">שליחת דוח אבחון</button>
+    </div>
+  </footer>
 </main>
-<footer>
-  <button id="account" type="button">ניהול וחידוש מנוי</button>
-  <button id="diagnostics" type="button">שליחת דוח אבחון</button>
-</footer>
+<aside class="brand" aria-hidden="true">
+  <div class="identity" dir="ltr"><img src="account-mark.png" alt="" width="40" height="40"><span>Editor<span class="lm">LM</span></span></div>
+  <div class="edition">DESKTOP</div>
+  <p id="tagline" class="tagline">כתיבה מבוססת מקורות, עם הסוכן שלך, על המחשב שלך.</p>
+  <svg class="sheet" viewBox="0 0 100 130"><rect x="8" y="6" width="80" height="112" rx="8" fill="none" stroke="currentColor" stroke-width="3"/><path d="M22 34h52M22 48h52M22 62h36" stroke="currentColor" stroke-width="3"/></svg>
+</aside>
+</div>
 <script src="account.js"></script>
 </body>
 </html>

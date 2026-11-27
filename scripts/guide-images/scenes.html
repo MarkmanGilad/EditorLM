@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<!-- Scenes for the in-app user guide. Labels match package.json and the EditorLM UI.
+     Regenerate with: node scripts/render-guide-images.cjs -->
+<style>
+:root{--bg:#1f1f1f;--side:#181818;--line:#2b2b2b;--text:#cccccc;--muted:#9d9d9d;--faint:#7a7a7a;--accent:#0078d4;--brand:#132650;--ok:#73c991;--sel:#04395e}
+*{box-sizing:border-box}
+body{margin:0;background:#0d0f13;font:13px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--text);padding:20px;display:flex;flex-direction:column;gap:30px;align-items:flex-start}
+section{position:relative;overflow:hidden;background:var(--bg)}
+code{direction:ltr;unicode-bidi:isolate}
+.win{display:grid;grid-template-rows:34px 1fr 22px}
+.title{display:flex;align-items:center;gap:12px;padding:0 10px;background:var(--brand);color:#dfe7fb;direction:ltr}
+.title .lg{display:flex;align-items:center;gap:7px;font-weight:600}.title .lg i{width:18px;height:18px;border-radius:5px;background:#2a4f9e;display:inline-block}
+.title .menu{display:flex;gap:14px;color:#aebce0;font-size:12.5px}
+.title .center{margin:0 auto;background:#ffffff14;border:1px solid #ffffff1f;border-radius:6px;padding:2px 60px;color:#c9d5f3;font-size:12px}
+.body{display:grid;min-height:0;direction:ltr}
+.act{background:#181818;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding-top:6px;gap:2px}
+.act .a{width:48px;height:44px;display:grid;place-items:center;color:#858585;position:relative}
+.act .a.on{color:#fff}.act .a.on::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:#fff}
+.act svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.6}
+.exp{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;direction:ltr;min-width:0}
+.exp .h{padding:9px 14px;font-size:11px;letter-spacing:.06em;color:var(--muted)}
+.exp .f{padding:3px 14px;display:flex;gap:7px;align-items:center;white-space:nowrap}
+.exp .f.sub{padding-left:32px;color:#b8b8b8}
+.exp .f.sel{background:var(--sel);outline:1px solid #0078d4}
+.editor{display:flex;flex-direction:column;min-width:0;direction:rtl}
+.tabs{display:flex;background:var(--side);border-bottom:1px solid var(--line);direction:ltr}
+.tabs .tb{padding:7px 14px;color:#9d9d9d;border-right:1px solid var(--line)}.tabs .tb.on{background:var(--bg);color:#fff;box-shadow:inset 0 1px 0 var(--accent)}
+.doc{flex:1;padding:26px 48px;line-height:1.9;color:#d4d4d4;font-size:14px;overflow:hidden}
+.doc h1{font-size:21px;margin:0 0 8px;color:#fff;font-weight:600}
+.doc .cite{color:#4daafc}
+.chat{background:var(--side);border-left:1px solid var(--line);direction:rtl;display:flex;flex-direction:column;min-width:0}
+.chat .h{padding:8px 12px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;font-weight:600;direction:ltr}
+.chat .h .ag{padding:2px 8px;border-radius:5px;color:#9d9d9d}.chat .h .ag.on{background:#2a2d2e;color:#fff}
+.chat .m{margin:12px 12px 0;padding:9px 11px;border-radius:8px;background:#252526;font-size:12.5px;line-height:1.6;color:#d4d4d4}
+.chat .m.me{background:#04395e;margin-inline-start:44px}
+.chat .in{margin:auto 10px 10px;border:1px solid #3c3c3c;border-radius:8px;padding:9px 11px;color:#8b8b8b;background:#1f1f1f}
+.ok{color:var(--ok)}
+.status{display:flex;align-items:center;gap:14px;padding:0 10px;background:var(--brand);color:#c9d6f5;font-size:12px;direction:ltr}
+.status .elm{padding:0 8px;height:100%;display:flex;align-items:center}
+.status .sp{margin-left:auto}
+.menu-pop{position:absolute;background:#252526;border:1px solid #454545;border-radius:6px;box-shadow:0 8px 24px #000a;padding:4px 0;min-width:250px;direction:ltr;font-size:13px;z-index:2}
+.menu-pop .it{padding:4px 22px;display:flex;justify-content:space-between;gap:30px;color:#cccccc;white-space:nowrap}
+.menu-pop .it.he{direction:rtl;text-align:right}
+.menu-pop .it.hl{background:#04395e;color:#fff;outline:1px solid #0078d4}
+.menu-pop .sep{height:1px;background:#454545;margin:4px 0}
+.menu-pop .k{color:#8b8b8b}
+.pick{position:absolute;left:50%;top:44px;transform:translateX(-50%);width:560px;background:#252526;border:1px solid #454545;border-radius:7px;box-shadow:0 10px 30px #000b;direction:rtl;z-index:2}
+.pick .q{margin:8px;border:1px solid #0078d4;border-radius:4px;padding:5px 9px;color:#8b8b8b;background:#3c3c3c}
+.pick .o{padding:5px 12px;display:flex;gap:12px;align-items:baseline}.pick .o.hl{background:#04395e;outline:1px solid #0078d4}
+.pick .o small{color:#9d9d9d}.pick .g{padding:6px 12px 2px;font-size:11px;color:#3794ff;border-top:1px solid #3c3c3c;margin-top:4px}
+.pick .o .x{margin-inline-start:auto;color:#8b8b8b;font-size:11px}
+</style>
+</head>
+<body>
+
+<!-- 1. Whole window -->
+<section id="workspace" class="win" style="width:1280px;height:740px">
+  <div class="title"><span class="lg"><i></i>EditorLM</span><span class="menu"><span>File</span><span>Edit</span><span>View</span><span>Help</span></span><span class="center" dir="rtl">My Project</span><span style="width:120px"></span></div>
+  <div class="body" style="grid-template-columns:48px 260px 1fr 380px">
+    <div class="act">
+      <div class="a on" data-mark="א"><svg viewBox="0 0 24 24"><path d="M14 3H6v16h12V7z M14 3v4h4"/><path d="M9 3H4v15"/></svg></div>
+      <div class="a"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg></div>
+      <div class="a" data-mark="ד"><svg viewBox="0 0 24 24"><path d="M6 4h8l4 4v12H6z"/><path d="M9 11h6M9 14h6M9 17h4"/></svg></div>
+    </div>
+    <div class="exp">
+      <div class="h">MY PROJECT</div>
+      <div class="f">▾ sources</div>
+      <div class="f sub">📄 פסק דין מחוזי 2025.pdf</div>
+      <div class="f sub">📄 חוות דעת רפואית.pdf</div>
+      <div class="f sub">📄 תקנות.html</div>
+      <div class="f">▾ work</div>
+      <div class="f sub sel">📝 הצעה ראשונית.docx</div>
+      <div class="f sub">📝 תוכנית.md</div>
+      <div class="f">▸ user Skills</div>
+    </div>
+    <div class="editor" data-mark="ב">
+      <div class="tabs"><div class="tb on">תוכנית.md</div><div class="tb">תקנות.html</div></div>
+      <div class="doc"><h1>תוכנית עבודה</h1>
+        <p>המסמך יציג את הטענות המרכזיות לפי פסק הדין בבית המשפט המחוזי <span class="cite">[פסק דין מחוזי, עמ׳ 12]</span> ואת חוות הדעת הרפואית <span class="cite">[חוות דעת, עמ׳ 3]</span>.</p>
+        <p>בכל טענה תופיע הפניה למקור עם מספר עמוד, כדי שאפשר יהיה לבדוק אותה.</p></div>
+    </div>
+    <div class="chat" data-mark="ג">
+      <div class="h"><span class="ag on">Codex</span><span class="ag">Claude Code</span></div>
+      <div class="m me">איך כדאי להמשיך?</div>
+      <div class="m">יש בפרויקט שלושה מקורות מוכנים. אפשר להתחיל בתוכנית למסמך. להכין אותה?</div>
+      <div class="in" dir="ltr">Ask Codex…</div>
+    </div>
+  </div>
+  <div class="status"><span class="elm">EditorLM · 3/3</span><span class="sp">Ln 4, Col 12</span><span>UTF-8</span></div>
+</section>
+
+<!-- 2. Sources: Explorer and status bar -->
+<section id="sources" class="win" style="width:900px;height:520px">
+  <div class="title"><span class="lg"><i></i>EditorLM</span><span class="center" dir="rtl">My Project</span><span style="width:60px"></span></div>
+  <div class="body" style="grid-template-columns:48px 300px 1fr">
+    <div class="act"><div class="a on"><svg viewBox="0 0 24 24"><path d="M14 3H6v16h12V7z M14 3v4h4"/><path d="M9 3H4v15"/></svg></div><div class="a"><svg viewBox="0 0 24 24"><path d="M6 4h8l4 4v12H6z"/><path d="M9 11h6M9 14h6M9 17h4"/></svg></div></div>
+    <div class="exp">
+      <div class="h">MY PROJECT</div>
+      <div data-mark="א"><div class="f">▾ sources</div>
+      <div class="f sub">📄 פסק דין מחוזי 2025.pdf</div>
+      <div class="f sub">📄 חוות דעת רפואית.pdf</div>
+      <div class="f sub sel">📄 סריקה של מכתב.pdf</div>
+      <div class="f sub">▸ templates</div></div>
+      <div data-mark="ב"><div class="f">▾ work</div>
+      <div class="f sub">📝 תוכנית.md</div></div>
+      <div class="f">▸ user Skills</div>
+    </div>
+    <div class="editor"><div class="doc" style="display:grid;place-items:center;color:#5a5a5a;font-size:42px;font-weight:700;letter-spacing:-1px" dir="ltr">EditorLM</div></div>
+  </div>
+  <div class="status"><span class="elm" data-mark="ג">EditorLM · 2/3</span><span class="sp">UTF-8</span></div>
+</section>
+
+<!-- 3. Agent conversation -->
+<section id="agent" style="width:520px;height:560px;display:flex">
+  <div class="chat" style="flex:1">
+    <div class="h" data-mark="ג"><span class="ag on">Codex</span><span class="ag">Claude Code</span></div>
+    <div class="m me">איך כדאי להמשיך?</div>
+    <div class="m">יש בפרויקט שלושה מקורות מוכנים. אפשר להתחיל בתוכנית למסמך. להכין אותה?</div>
+    <div class="m me">כן, הכן תוכנית.</div>
+    <div class="m" data-mark="ב">הכנתי את התוכנית. כל סעיף מפנה למקור ולעמוד.<br><span class="ok">✓ תוכנית.md · בתיקייה work</span><br>הצעד הבא: לעבור על התוכנית ולאשר אותה.</div>
+    <div class="in" dir="ltr" data-mark="א">Ask Codex…</div>
+  </div>
+</section>
+
+<!-- 4. Right-click on a Word file -->
+<section id="office-menu" class="win" style="width:900px;height:520px">
+  <div class="title"><span class="lg"><i></i>EditorLM</span><span class="center" dir="rtl">My Project</span><span style="width:60px"></span></div>
+  <div class="body" style="grid-template-columns:48px 300px 1fr">
+    <div class="act"><div class="a on"><svg viewBox="0 0 24 24"><path d="M14 3H6v16h12V7z M14 3v4h4"/><path d="M9 3H4v15"/></svg></div></div>
+    <div class="exp">
+      <div class="h">MY PROJECT</div>
+      <div class="f">▾ sources</div><div class="f sub">📄 פסק דין מחוזי 2025.pdf</div>
+      <div class="f">▾ work</div><div class="f sub sel">📝 הצעה ראשונית.docx</div><div class="f sub">📝 תוכנית.md</div>
+    </div>
+    <div class="editor"><div class="doc"></div></div>
+  </div>
+  <div class="status"><span class="elm">EditorLM · 3/3</span></div>
+  <div class="menu-pop" style="left:250px;top:150px">
+    <div class="it he hl" data-mark="א">פתח ב־Word</div>
+    <div class="it">Open to the Side<span class="k">Ctrl+Enter</span></div>
+    <div class="it">Open With...</div>
+    <div class="sep"></div>
+    <div class="it">Reveal in File Explorer<span class="k">Shift+Alt+R</span></div>
+    <div class="it">Copy Path<span class="k">Shift+Alt+C</span></div>
+    <div class="sep"></div>
+    <div class="it">Rename...<span class="k">F2</span></div>
+    <div class="it">Delete<span class="k">Delete</span></div>
+  </div>
+</section>
+
+<!-- 5. New document from a template -->
+<section id="office-new" class="win" style="width:1000px;height:560px">
+  <div class="title"><span class="lg"><i></i>EditorLM</span><span class="center" dir="rtl">My Project</span><span style="width:60px"></span></div>
+  <div class="body" style="grid-template-columns:48px 280px 1fr">
+    <div class="act"><div class="a on"><svg viewBox="0 0 24 24"><path d="M14 3H6v16h12V7z M14 3v4h4"/><path d="M9 3H4v15"/></svg></div></div>
+    <div class="exp">
+      <div class="h">MY PROJECT</div>
+      <div class="f">▸ sources</div><div class="f sel">▾ work</div><div class="f sub">📝 תוכנית.md</div>
+    </div>
+    <div class="editor"><div class="doc"></div></div>
+  </div>
+  <div class="status"><span class="elm">EditorLM · 3/3</span></div>
+  <div class="menu-pop" style="left:220px;top:120px">
+    <div class="it">New File...</div><div class="it">New Folder...</div>
+    <div class="it he hl" data-mark="א">מסמך Office חדש<span class="k">‹</span></div>
+    <div class="sep"></div><div class="it">Reveal in File Explorer</div><div class="it">Find in Folder...</div>
+  </div>
+  <div class="menu-pop" style="left:478px;top:172px;min-width:180px">
+    <div class="it he hl">מסמך Word…</div><div class="it he">גיליון Excel…</div><div class="it he">מצגת PowerPoint…</div>
+  </div>
+  <div class="pick" style="left:600px;top:250px;width:380px;transform:none" data-mark="ב">
+    <div class="q">בחר תבנית</div>
+    <div class="o hl">ריק <small>מסמך ריק בשפת המסמכים של הפרויקט</small></div>
+    <div class="g">תבניות הפרויקט (sources/templates)</div>
+    <div class="o">מכתב רשמי <span class="x">DOTX</span></div>
+    <div class="g">התבניות האישיות שלי ב־Office</div>
+    <div class="o">דוח חודשי <span class="x">DOTX</span></div>
+  </div>
+</section>
+
+</body>
+</html>

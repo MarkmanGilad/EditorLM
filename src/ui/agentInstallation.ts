@@ -50,6 +50,7 @@ export function mountAgentInstallation(he: boolean, initial: AgentInstallation[]
       progress.hidden = row.phase !== "downloading" && row.phase !== "installing" && row.phase !== "connecting";
       let detail = stage;
       if (row.phase === "downloading" && row.received !== undefined) {
+        if (row.total) detail += " · " + Math.min(99, Math.floor(row.received * 100 / row.total)) + "%";
         detail += " · " + Math.floor(row.received / 1048576) + (row.total ? " / " + Math.ceil(row.total / 1048576) : "") + " MiB";
       }
       if (row.phase === "downloading" && row.total) { progress.max = row.total; progress.value = row.received || 0; }

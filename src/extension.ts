@@ -78,7 +78,7 @@ import {
   scheduleSourceReconciliation,
   type SourceReconciliationState,
 } from "./sources/sourceReconciliation.js";
-import { getEditorLmPanelHtml, getPanelLoadErrorHtml, getPanelLayoutKey, getPanelData, type PanelAction } from "./ui/panel.js";
+import { getEditorLmPanelHtml, getPanelLoadErrorHtml, getPanelLayoutKey, getPanelData, panelAmount, type PanelAction } from "./ui/panel.js";
 import { SourceReadinessFeedback } from "./ui/sourceReadinessFeedback.js";
 import type { SourceFeedbackSummary } from "./sources/sourceReadinessFeedback.js";
 import { capabilityMessage } from "./ui/capabilityMessages.js";
@@ -675,19 +675,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("editorlm.gettingStarted", async () => {
       if (activeGettingStartedPanel) { activeGettingStartedPanel.reveal(); return; }
       const locale = getInterfaceLocale();
+      const guideImages = vscode.Uri.joinPath(context.extensionUri, "resources", "guide");
       const guide = vscode.window.createWebviewPanel("editorlm.gettingStarted",
-        locale === "he" ? "EditorLM · תחילת העבודה" : "EditorLM · Getting Started",
-        vscode.ViewColumn.Active, { enableScripts: true });
+        locale === "he" ? "EditorLM · עזרה" : "EditorLM · Help",
+        vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [guideImages] });
       activeGettingStartedPanel = guide;
       let disposed = false, renderVersion = 0;
       const render = async () => {
         const version = ++renderVersion;
         const hosts = await selectedProjectAgents().catch(() => []);
-        if (!disposed && version === renderVersion) guide.webview.html = gettingStartedHtml(getInterfaceLocale(), hosts);
+        if (!disposed && version === renderVersion) guide.webview.html = gettingStartedHtml(getInterfaceLocale(), hosts,
+          { base: guide.webview.asWebviewUri(guideImages).toString(), csp: guide.webview.cspSource });
       };
       const languageChanges = onInterfaceLocaleChanged(() => {
         const currentLocale = getInterfaceLocale();
-        guide.title = currentLocale === "he" ? "EditorLM · תחילת העבודה" : "EditorLM · Getting Started";
+        guide.title = currentLocale === "he" ? "EditorLM · עזרה" : "EditorLM · Help";
         void render();
       });
       const selectionWatcher = vscode.workspace.createFileSystemWatcher("**/.editorlm/state/capabilities.json");
@@ -1227,9 +1229,22 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private lastPanelLayout: string | undefined;
   private panelDocument = 0;
   private pendingPanelData: ReturnType<typeof getPanelData> | undefined;
+  private statusItem: vscode.StatusBarItem | undefined;
   private accountPage: vscode.WebviewPanel | undefined;
   desktopStartup?: DesktopStartup;
   private trustPrompt?: Promise<unknown>;
+  private updateStatusItem(state: Parameters<typeof getEditorLmPanelHtml>[0]): void {
+    const content = sourceStatusText(state);
+    if (!content) { this.statusItem?.hide(); return; }
+    if (!this.statusItem) {
+      this.statusItem = vscode.window.createStatusBarItem("editorlm.sources", vscode.StatusBarAlignment.Left, 100);
+      this.statusItem.name = "EditorLM";
+      this.statusItem.command = "editorlm.home.focus";
+    }
+    this.statusItem.text = content.text;
+    this.statusItem.tooltip = content.tooltip;
+    this.statusItem.show();
+  }
   requestDesktopTrust(): Promise<unknown> {
     if (vscode.workspace.isTrusted) return Promise.resolve();
     const workspace = vscode.workspace as typeof vscode.workspace & {
@@ -1354,7 +1369,16 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const updateAdministrator = async () => {
       const revision = ++administratorRevision;
       let value = false; // Unknown status never offers the administrator action.
-      try { value = (await this.accountService.getDisplayState()).snapshot?.planStatus === "administrator"; } catch { value = false; }
+      try {
+        const snapshot = (await this.accountService.getDisplayState()).snapshot;
+        value = snapshot?.planStatus === "administrator";
+        // Three numbers at the top of the account page; unknown values are left out.
+        const he = this.interfaceLocale() === "he";
+        const status = ({ active: he ? "בתוקף" : "Active", scheduled: he ? "טרם התחילה" : "Scheduled", expired: he ? "הסתיימה" : "Expired", revoked: he ? "בוטלה" : "Ended", retrying: he ? "ניסיון גבייה" : "Payment retry" } as Record<string, string>)[snapshot?.planStatus ?? ""];
+        const summary = snapshot ? { available: panelAmount(snapshot, "available"), used: panelAmount(snapshot, "used"),
+          plan: [snapshot.planName, status].filter(Boolean).join(" · ") || undefined } : undefined;
+        if (!disposed && revision === administratorRevision) void page.webview.postMessage({ type: "account-summary", summary });
+      } catch { value = false; }
       if (!disposed && revision === administratorRevision && value !== administrator) {
         administrator = value;
         if (!busy) renderAccountPage();
@@ -1370,6 +1394,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       if (message?.command === "account-page-ready") {
         // A pending action may have finished while the new language document loaded.
         if (renderedActionPending && !busy) void page.webview.postMessage({ type: "action-finished" });
+        void updateAdministrator(); // Also sends the balance summary to the new document.
         await updateEmail(); return;
       }
       if (message?.command === "close") { page.dispose(); return; }
@@ -1549,6 +1574,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.lastRenderState = signature;
     const layout = getPanelLayoutKey(state, this.signInForm.renderRevision);
     this.pendingPanelData = getPanelData(state);
+    this.updateStatusItem(state);
     if (layout === this.lastPanelLayout) {
       void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
       return;
@@ -1556,6 +1582,15 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.lastPanelLayout = layout;
     view.webview.html = getEditorLmPanelHtml(state, ++this.panelDocument);
   }
+}
+
+/** Desktop status bar: sources available for search; a click opens the EditorLM panel. */
+function sourceStatusText(state: Parameters<typeof getEditorLmPanelHtml>[0]): { text: string; tooltip: string } | undefined {
+  const summary = state.sourceFeedback;
+  if (!state.initialized || !summary || !process.env.EDITORLM_DESKTOP_SESSION_FILE) return undefined;
+  const he = state.interfaceLocale === "he";
+  return { text: `$(book) EditorLM · ${summary.embedded}/${summary.total}`,
+    tooltip: he ? `${summary.embedded} מתוך ${summary.total} מקורות זמינים לחיפוש. לחיצה פותחת את EditorLM.` : `${summary.embedded} of ${summary.total} sources available for search. Click to open EditorLM.` };
 }
 
 async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promise<void>, choice?: string | SetupFolderChoice): Promise<boolean> {
