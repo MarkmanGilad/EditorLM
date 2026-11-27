@@ -4,6 +4,7 @@ This folder holds approved implementation plans and committed maintenance that d
 
 | Work | Status / location |
 | --- | --- |
+| [Audio and video transcription](Audio_Video_Transcription_Plan_HE.md) | Owner-approved direction (2026-11-27): OpenAI `gpt-4o-transcribe-diarize` through the EditorLM gateway, local `ffmpeg` audio extraction, time/speaker locations and documentation updates. Plan only; implementation, paid provider calls, tariff, consent and rollout are not approved. |
 | [Azure OCR replacement](Azure_OCR_Replacement_Plan_HE.md) | Owner-approved implementation on `codex/azure-ocr`; local integration under test. Activation depends on Billing 11, consent/region, service rollout and Linux acceptance. Azure superiority is already decided. |
 | [Dedicated Azure separation](Dedicated_Azure_Separation_2026-10-09.md) | Approved integration of disposable compute, automatic archive, signed updates and project copy. Test controller/storage/signing infrastructure prepared; local checks passed. Delivery/bootstrap integration and live acceptance remain open. Existing production users remain in their environment. |
 | [Cloud-only product decision](Cloud_Only_Product_Decision_2026-10-08_HE.md) | Approved current policy: desktop distribution retired; cloud remains active. Company-owned Azure deployment is discussion only. |

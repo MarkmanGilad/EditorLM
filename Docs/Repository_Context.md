@@ -644,6 +644,7 @@ Start with chapter 13 for cloud entry, Azure runtime, identity, storage, compute
 
 ## Active topic documents
 
+- [Audio and video transcription plan](Implementation_Plans/Audio_Video_Transcription_Plan_HE.md): owner-approved OpenAI direction (2026-11-27) for media sources with local audio extraction, time/speaker locations, shared token/credit accounting and required Project Book, skill, guide and legal updates. Plan only; nothing implemented or activated.
 - [Managed HTML/PDF layout guidance](../gateway/skill-service/skills/finalize/references/pdf-layout.md): server-delivered Finalize reference with styled HTML/browser PDF, print CSS, Hebrew tables/lists, hidden intermediates and visual verification; architecture in [Chapter 4](Project_Book/04_Managed_Skills_and_Agent_Hosts.md#htmlpdf-layout-guidance).
 
 - [Old-cloud recovery and new-Azure handoff (2026-10-11)](Implementation_Plans/Legacy_Cloud_Recovery_New_Azure_Handoff_2026-10-11_HE.md): restored complete Azure OCR/on-demand image/spinner packaging, Documents-only setup tree, preserved agent selectors and Office/OneDrive, local OCR retirement, release evidence and required acceptance before the separate new-Azure rollout. Updated 2026-10-13 with preserved branch snapshots, the installed owner consolidation, Linux validation and independent source/service checks, completed fresh-test-account reset and remaining source/bootstrap alignment gates.
