@@ -1,6 +1,6 @@
 name: Private desktop release
 # Publishes an internal pilot prerelease when desktop/release-request.json changes.
-# macOS is always built; Windows is built when the request names a verified input bundle.
+# Both installers must be ready before an internal prerelease is published.
 on:
   push:
     branches: [codex/offline-desktop-plan]
@@ -30,8 +30,8 @@ jobs:
           if set(request) - {"version", "notes_he", "windows_input_sha"}: raise SystemExit("Unknown request field")
           if request.get("version") != version: raise SystemExit("Request version must equal package.json version " + version)
           if not str(request.get("notes_he", "")).strip(): raise SystemExit("notes_he is required")
-          sha = request.get("windows_input_sha") or ""
-          if sha and not re.fullmatch(r"[0-9a-f]{64}", sha): raise SystemExit("windows_input_sha must be a SHA-256")
+          sha = request.get("windows_input_sha") or "939db0b9478633486e022abd3a58c015f899ab613af5a68a77b8004d4ea14759"
+          if not re.fullmatch(r"[0-9a-f]{64}", sha): raise SystemExit("windows_input_sha must be a SHA-256")
           print("version=" + version)
           print("windows_input_sha=" + sha)
           EOF
@@ -76,7 +76,6 @@ jobs:
 
   windows:
     needs: request
-    if: needs.request.outputs.windows_input_sha != ''
     runs-on: windows-2025
     timeout-minutes: 60
     env:
@@ -124,7 +123,6 @@ jobs:
 
   publish:
     needs: [request, macos, windows]
-    if: always() && needs.request.result == 'success' && needs.macos.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -141,7 +139,8 @@ jobs:
         run: |
           tag="desktop-internal-$VERSION"
           python3 -c "import json;print(json.load(open('desktop/release-request.json',encoding='utf-8'))['notes_he'])" > notes.md
-          ls -l installers
+          test -s "installers/EditorLM-Setup-$VERSION.exe"
+          test -s "installers/EditorLM-Setup-$VERSION.pkg"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" installers/* --clobber
           else
