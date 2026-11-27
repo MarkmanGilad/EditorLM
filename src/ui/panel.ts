@@ -55,18 +55,61 @@ export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision:
       empty: snapshot ? snapshotUnits(snapshot, "available") === 0n : false } });
 }
 
+/** Credits read as money in the panel: two decimals, never rounded up. Tokens stay whole. */
+function panelAmount(snapshot: NonNullable<EditorLmAccountDisplay["snapshot"]>, kind: "available" | "used" | "reserved"): string {
+  const exact = formatSnapshotAmount(snapshot, kind);
+  if (snapshot.balanceUnit !== "microcredits") return exact;
+  const [whole, fraction = ""] = exact.split(".");
+  return `${whole}.${(fraction + "00").slice(0, 2)}`;
+}
+
+/** What the user can do now, then what is still waiting. Zero counts are not mentioned. */
+function sourceTexts(state: EditorLmPanelState, he: boolean): { headline: string; next: string; issues: string } {
+  const t = (en: string, hebrew: string) => he ? hebrew : en;
+  const parts = (rows: Array<[number, string, string]>) => rows.filter(([count]) => count > 0)
+    .map(([count, en, hebrew]) => `${count} ${t(en, hebrew)}`).join(" · ");
+  const inventory = state.sourceInventory, processing = state.basicProcessing, summary = state.sourceFeedback;
+  const files = inventory ? inventory.unprocessed.length + inventory.unsupported.length : 0;
+  const issues = inventory ? parts([
+    [processing?.failed ?? 0, "files could not be registered", "קבצים לא נרשמו"],
+    [inventory.unsupported.length, "files have no built-in converter", "קבצים בלי ממיר מובנה"],
+    [inventory.pathCollisions.length, "conflicting source names", "התנגשויות בשמות מקורות"],
+    [inventory.needsPlacementReview.length, "possible sources outside sources/", "קבצים לבדיקה מחוץ ל־sources"],
+  ]) : "";
+  if (summary && !summary.unavailable) {
+    const next = parts([
+      [summary.visualReview, "sources awaiting review", "מקורות ממתינים לבדיקה"],
+      [summary.processing, "being processed", "בעיבוד"],
+      [summary.failed, "with a problem", "עם תקלה"],
+    ]);
+    return {
+      headline: summary.total === 0 ? t("No sources yet", "עדיין אין מקורות")
+        : t(`${summary.embedded} of ${summary.total} sources available for search`, `${summary.embedded} מתוך ${summary.total} מקורות זמינים לחיפוש`),
+      next: summary.total === 0 ? t("Add files to the sources folder; they are processed automatically.", "מוסיפים קבצים לתיקייה sources, והם מעובדים אוטומטית.")
+        : next || t("All sources are ready.", "כל המקורות מוכנים."),
+      issues,
+    };
+  }
+  if (summary?.unavailable) return { headline: t("Source status is unavailable right now", "מצב המקורות אינו זמין כרגע"), next: "", issues };
+  return { headline: inventory ? t(`${processing?.registered ?? 0} of ${files} files registered`, `${processing?.registered ?? 0} מתוך ${files} קבצים נרשמו`) : "", next: "", issues };
+}
+
 export function getPanelData(state: EditorLmPanelState) {
   const he = state.interfaceLocale === "he", display = state.accountDisplay, snapshot = display?.snapshot;
   const texts: Record<string, string> = {};
   if (snapshot) {
     const updated = new Date(snapshot.fetchedAt).toLocaleString(he ? "he-IL" : "en-US");
-    texts.available = formatSnapshotAmount(snapshot, "available");
-    texts.used = `${he ? "נוצלו" : "Used"}: ${formatSnapshotAmount(snapshot, "used")}`;
-    texts.reserved = `${he ? "שמורים לעבודה בתהליך" : "Reserved for work in progress"}: ${formatSnapshotAmount(snapshot, "reserved")}`;
+    texts.available = panelAmount(snapshot, "available");
+    texts.used = `${he ? "נוצלו" : "Used"}: ${panelAmount(snapshot, "used")}`;
+    texts.reserved = `${he ? "שמורים לעבודה בתהליך" : "Reserved for work in progress"}: ${panelAmount(snapshot, "reserved")}`;
     texts.updated = `${he ? "עודכן" : "Updated"}: ${updated}`;
     texts.staleUpdated = `${he ? "עדכון אחרון" : "Last updated"}: ${updated}`;
   }
   const inventory = state.sourceInventory, processing = state.basicProcessing;
+  if (state.sourceFeedback || inventory) {
+    const sources = sourceTexts(state, he);
+    texts.sourceHeadline = sources.headline; texts.sourceNext = sources.next; texts.sourceIssues = sources.issues;
+  }
   if (state.sourceFeedback) {
     const summary = state.sourceFeedback;
     texts.sourceReadySummary = sourceFeedbackSummaryText(summary, he);
@@ -108,8 +151,20 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     main { padding: 14px; min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; }
     .status { color: var(--vscode-descriptionForeground); font-size: 12px; margin: 0 0 8px; text-transform: uppercase; }
     .account-active { color: var(--vscode-testing-iconPassed); }
-    .agent-buttons { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0; }.agent-buttons button { width:auto; flex:1; }
-    .agent-direction { background: var(--vscode-button-background); border-radius: 6px; color: var(--vscode-button-foreground); font-size: 26px; font-weight: 800; line-height: 1.2; margin: 16px 0; padding: 20px 14px; text-align: center; }
+    .agent-buttons { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px; }.agent-buttons button { width:auto; flex:1; border-radius:7px; text-align:center; }
+    .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; padding-bottom: 10px; border-bottom: 1px solid var(--vscode-widget-border); }
+    .panel-head .status { margin: 0; text-transform: none; }
+    .panel-head .warning { flex-basis: 100%; margin: 6px 0 0; }
+    .agent-direction { background: linear-gradient(160deg, #1d3266, #132650); border: 1px solid #2f4a8a; border-radius: 10px; color: #ffffff; font-size: 15px; font-weight: 600; line-height: 1.35; margin: 14px 0 10px; padding: 12px 14px; }
+    .agent-direction small { display: block; margin-top: 4px; color: #c3d0ef; font-size: 12px; font-weight: 400; }
+    .card { border: 1px solid var(--vscode-widget-border); border-radius: 10px; margin: 10px 0; padding: 12px 14px; background: var(--vscode-sideBarSectionHeader-background, transparent); }
+    .card-title { color: var(--vscode-descriptionForeground); font-size: 12px; font-weight: 600; margin: 0 0 6px; }
+    .sources-card .headline { font-size: 15px; font-weight: 600; margin: 0; }
+    .sources-card .next { color: var(--vscode-descriptionForeground); font-size: 12.5px; margin: 4px 0 0; }
+    .sources-card .issues { border-inline-start: 3px solid var(--vscode-editorWarning-foreground); color: var(--vscode-editorWarning-foreground); font-size: 12px; margin: 8px 0 0; padding: 4px 8px; }
+    .sources-card .next:empty, .sources-card .issues:empty { display: none; }
+    .sources-card details { margin-top: 8px; font-size: 12px; }
+    .sources-card .metrics, .sources-card .source-readiness { margin-top: 8px; }
     .notice { background: var(--vscode-textBlockQuote-background); border-radius: 4px; font-size: 13px; line-height: 1.45; margin: 0 0 14px; padding: 10px; }
     .notice p { margin: 0 0 6px; }
     .warning { border-left: 3px solid var(--vscode-editorWarning-foreground); color: var(--vscode-editorWarning-foreground); font-size: 12px; line-height: 1.45; margin: 0 0 14px; padding: 8px 10px; }
@@ -120,9 +175,10 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     code { color: var(--vscode-textPreformat-foreground); font-family: var(--vscode-editor-font-family); }
     button { background: var(--vscode-button-background); border: 0; border-radius: 3px; color: var(--vscode-button-foreground); cursor: pointer; font: inherit; padding: 8px 10px; text-align: start; width: 100%; }
     button:hover { background: var(--vscode-button-hoverBackground); }
-    .account-balance { border-top: 1px solid var(--vscode-widget-border); margin: 12px 0; padding-top: 12px; }
+    .account-balance { margin: 10px 0; }
     .account-balance p { margin: 5px 0; }
-    .account-balance strong { font-size: 22px; overflow-wrap: anywhere; }
+    .account-balance strong { font-weight: 600; overflow-wrap: anywhere; }
+    .account-balance strong[data-panel-text="available"] { display: block; font-size: 22px; }
     .account-balance details, .account-options { font-size: 12px; margin: 10px 0; }
     summary { cursor: pointer; padding: 4px 0; }
     .account-options button { margin-top: 8px; }
@@ -139,18 +195,17 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
 </head>
 <body>
   <main>
-    <p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
-    ${getAccountStatusHtml(accountState, state.accountStatusError, he)}
+    <header class="panel-head"><p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
+    ${getAccountStatusHtml(accountState, state.accountStatusError, he)}</header>
     ${state.migration ? `<div class="notice"><strong>${state.migration.running ? t("Upgrading…", "משדרג…") : state.migration.state === "upgrade_available" ? t("Project upgrade required", "הפרויקט דורש שדרוג") : t("Project recovery required", "נדרשת בדיקה לפני המשך העבודה")}</strong><p>${state.migration.state === "upgrade_available" ? t("This project was created with an earlier version of EditorLM. Upgrade it to continue. A backup of changed and removed files will be saved first.", "הפרויקט נוצר בגרסה קודמת של EditorLM. יש לשדרג אותו כדי להמשיך. לפני השינוי יישמר גיבוי של הקבצים שיוחלפו או יימחקו.") : t("This project needs recovery or a compatibility check before work can continue. Keep its files intact.", "נדרש שחזור או בירור תאימות לפני המשך העבודה. יש לשמור את קובצי הפרויקט כפי שהם.")}</p><details><summary>${t("Technical details", "פרטים טכניים")}</summary><p dir="ltr">${escapeHtml(state.migration.reasons.join(" "))}</p></details>${!state.migration.running && state.migration.state === "upgrade_available" ? `<button data-command="upgrade-project">${t("Upgrade Project", "שדרוג הפרויקט")}</button>` : !state.migration.running && state.migration.operationId ? `<button data-command="recover-project-upgrade">${t("Restore before upgrade", "שחזור למצב שלפני השדרוג")}</button>` : ""}</div>` : action}
     ${state.migration && (!usageConsentAccepted || ["signed-out", "unconfigured"].includes(accountState)) ? action : ""}
-    ${state.initialized && usageConsentAccepted && !state.migration ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}</div>` : ""}
+    ${state.initialized && usageConsentAccepted && !state.migration ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}<small>${t("The agent knows your sources and suggests the next step.", "הסוכן מכיר את המקורות ומציע את הצעד הבא.")}</small></div>` : ""}
     ${state.pendingTransfers && !["signed-out", "unconfigured"].includes(accountState) ? `<div class="notice"><strong>${state.pendingTransfers === 1 ? t("A project transfer is waiting for you", "משלוח פרויקט ממתין לקבלה") : t(`${state.pendingTransfers} project transfers are waiting for you`, `${state.pendingTransfers} משלוחי פרויקט ממתינים לקבלה`)}</strong><button data-command="receive-transfers">${t("Receive project", "קבלת הפרויקט")}</button></div>` : ""}
     ${state.desktopInstallation ? (state.initialized ? `<div class="agent-buttons">${state.desktopInstallation.filter(agent => agent.phase === "ready").map(agent => `<button type="button" data-command="guide-${agent.name === "Codex" ? "codex" : "claude"}" dir="ltr">${escapeHtml(agent.name)}</button>`).join("")}</div>` : "") : `<div class="agent-buttons"><button type="button" data-command="guide-codex" dir="ltr">Codex</button><button type="button" data-command="guide-claude" dir="ltr">Claude Code</button><button type="button" data-command="guide-copilot" dir="ltr">GitHub Copilot</button></div>`}
     ${state.desktopInstallation?.some(agent => agent.phase !== "ready") ? `<button data-command="open-welcome">${t("Assistant installation", "התקנת הסוכנים")}</button>` : ""}
-    ${!state.desktopInstallation || state.initialized ? getAccountBalanceHtml(state.accountDisplay, he) : ""}
     ${state.sourceRegistrationUnavailable ? `<div class="warning" role="alert">${t("Source registration status could not be read. Ask the agent to check this project's registry; do not delete or reset it.", "לא ניתן לקרוא את מצב רישום המקורות. בקש מהסוכן לבדוק את מאגר הרישום של הפרויקט; אין למחוק או לאפס אותו.")}</div>` : ""}
-    ${state.initialized && state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing, he) : ""}
-    ${state.initialized && state.sourceFeedback ? getSourceFeedbackHtml(state, he) : ""}
+    ${state.initialized && (state.sourceInventory || state.sourceFeedback) ? getSourcesCardHtml(state, he) : ""}
+    ${!state.desktopInstallation || state.initialized ? getAccountBalanceHtml(state.accountDisplay, he) : ""}
     <footer class="panel-footer">
       <div class="footer-actions">
         <button type="button" data-command="help" title="${t("Help", "עזרה")}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 8a3 3 0 0 1 6 0c0 2-3 2-3 5m0 2v2"/></svg>${t("Help", "עזרה")}</button>
@@ -239,19 +294,19 @@ function getAccountBalanceHtml(display?: EditorLmAccountDisplay, he = false): st
   if (!snapshot) return `<p class="account-time">${t("Embedding balance unavailable. Open My Account or retry.", "יתרת טוקני ההטמעה אינה זמינה. פתח את החשבון שלי או נסה שוב.")}</p>`;
   const available = snapshotUnits(snapshot, "available");
   const updated = escapeHtml(new Date(snapshot.fetchedAt).toLocaleString(he ? "he-IL" : "en-US"));
-  return `<section class="account-balance" aria-label="${t("Embedding tokens", "טוקני הטמעה")}">
+  return `<section class="card account-balance" aria-label="${t("Embedding tokens", "טוקני הטמעה")}">
     ${display.stale ? `<p class="warning">${t("Last known balance — not refreshed.", "היתרה האחרונה הידועה — לא רועננה.")}</p>` : ""}
     ${snapshot.planStatus === "administrator" ? `<p><strong>${t("Administrator account", "חשבון מנהל")}</strong></p>` : ""}
-    ${snapshot.planName ? `<p><strong>${escapeHtml(snapshot.planName)}</strong> · ${({ active: t("Active", "בתוקף"), scheduled: t("Scheduled", "טרם התחילה"), expired: t("Expired", "הסתיימה"), revoked: t("Ended", "בוטלה"), retrying: t("Payment retry in progress", "ניסיון גבייה בתהליך"), none: "", legacy: "", administrator: "" })[snapshot.planStatus ?? "none"]}</p>` : ""}
+    ${snapshot.planName ? `<p><strong>${escapeHtml(snapshot.planName)}</strong>${({ active: t("Active", "בתוקף"), scheduled: t("Scheduled", "טרם התחילה"), expired: t("Expired", "הסתיימה"), revoked: t("Ended", "בוטלה"), retrying: t("Payment retry in progress", "ניסיון גבייה בתהליך"), none: "", legacy: "", administrator: "" } as Record<string, string>)[snapshot.planStatus ?? "none"]?.replace(/^(?=.)/, " · ") ?? ""}</p>` : ""}
     ${snapshot.planEndsAt ? `<p>${snapshot.planStatus === "retrying" ? t("Paid through (UTC)", "שולם עד (UTC)") : t("Ends (UTC)", "תאריך סיום (UTC)")}: <bdi>${escapeHtml(new Date(snapshot.planEndsAt).toISOString().replace("T", " ").slice(0, 16))}</bdi></p>` : ""}
     ${snapshot.planStatus === "retrying" ? `<p>${t("Plan access and purchased credits are retained during payment retries. New monthly credits require successful payment.", "הגישה לפי התוכנית ויתרת הטעינות נשמרות בזמן ניסיונות הגבייה. מכסה חודשית חדשה דורשת תשלום מוצלח.")}</p>` : ""}
     ${!display.stale && display.state === "active" && snapshot.planActive === false ? `<p class="notice">${snapshot.balanceUnit === "microcredits"
       ? t("Cloud access requires an active plan and available credits. Open My Account to renew access.", "הגישה לענן דורשת תוכנית בתוקף ויתרת קרדיטים זמינה. פתח את החשבון שלי לחידוש הגישה.")
       : t("No active plan. New embedding, semantic searches needing a new query vector and managed skill delivery are unavailable. Local files, editing, text search and cached results remain. Open My Account for extension guidance.", "אין תוכנית בתוקף. הטמעה חדשה, חיפוש סמנטי שדורש וקטור חדש ומסירת כישורים מנוהלים אינם זמינים. הקבצים, העריכה, חיפוש הטקסט והתוצאות שבמטמון נשמרים. פתח את החשבון שלי להנחיות לבקשת הארכה.")}</p>` : ""}
-    <p>${snapshot.balanceUnit === "microcredits" ? t("Available credits", "קרדיטים זמינים") : t("Available embedding tokens", "טוקני הטמעה זמינים")}</p><strong data-panel-text="available">${formatSnapshotAmount(snapshot, "available")}</strong>
+    <p>${snapshot.balanceUnit === "microcredits" ? t("Available credits", "קרדיטים זמינים") : t("Available embedding tokens", "טוקני הטמעה זמינים")}</p><strong data-panel-text="available">${panelAmount(snapshot, "available")}</strong>
     <details data-disclosure="balance-details"><summary>${t("Balance details", "פירוט היתרה")}</summary>
-      <p data-panel-text="used">${t("Used", "נוצלו")}: ${formatSnapshotAmount(snapshot, "used")}</p>
-      <p data-panel-text="reserved">${t("Reserved for work in progress", "שמורים לעבודה בתהליך")}: ${formatSnapshotAmount(snapshot, "reserved")}</p>
+      <p data-panel-text="used">${t("Used", "נוצלו")}: ${panelAmount(snapshot, "used")}</p>
+      <p data-panel-text="reserved">${t("Reserved for work in progress", "שמורים לעבודה בתהליך")}: ${panelAmount(snapshot, "reserved")}</p>
       <p class="account-time" data-panel-text="updated">${t("Updated", "עודכן")}: ${updated}</p>
     </details>
     ${display.stale ? `<p class="account-time" data-panel-text="staleUpdated">${t("Last updated", "עדכון אחרון")}: ${updated}</p>` : ""}
@@ -264,6 +319,21 @@ function getActionButton(action: PanelAction, he: boolean): string {
   return action === "open-setup"
     ? `<button class="primary" data-command="open-setup">${he ? "הגדרות" : "Settings"}</button>`
     : "";
+}
+
+function getSourcesCardHtml(state: EditorLmPanelState, he: boolean): string {
+  const t = (en: string, hebrew: string) => he ? hebrew : en;
+  const texts = getPanelData(state).texts;
+  return `<section class="card sources-card" aria-label="${t("Sources", "מקורות")}">
+    <p class="card-title">${t("Sources", "מקורות")}</p>
+    <p class="headline" data-panel-text="sourceHeadline">${escapeHtml(texts.sourceHeadline ?? "")}</p>
+    <p class="next" data-panel-text="sourceNext">${escapeHtml(texts.sourceNext ?? "")}</p>
+    <p class="issues" role="status" data-panel-text="sourceIssues">${escapeHtml(texts.sourceIssues ?? "")}</p>
+    <details data-disclosure="source-details"><summary>${t("Details", "פירוט")}</summary>
+      ${state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing, he) : ""}
+      ${state.sourceFeedback ? getSourceFeedbackHtml(state, he) : ""}
+    </details>
+  </section>`;
 }
 
 function getSourceInventoryHtml(
