@@ -147,6 +147,19 @@
 
 בפיילוט 2.6.83 מותקן מסך חשבון בעברית שמציג את מצב הכניסה בדפדפן. הפקודה לפתיחת קובץ עבודה ב־Office המקומי פותחת מסמכי Word, Excel ו־PowerPoint בתיקיית העבודה. ב־Windows נבדקה שמירה במקום בשלושת היישומים. בהמרת Markdown עברי לתבנית עם הסימנייה ‎`EDITORLM_CONTENT`‎, Word שמר גם על הפתיח והסיום הקבועים של התבנית. מסלול Pandoc מהיר יותר בבדיקת הדוגמה ומתאים גם למחשב ללא Word.
 
+**שחרור פנימי דרך CI (מ־2.7.0).** התהליך `.github/workflows/desktop-release.yml` מתחיל כשמשנים את `desktop/release-request.json` בענף הפיילוט ודוחפים.
+- **קובץ הבקשה:** `version` חייב להיות זהה לגרסה ב־`package.json`. `notes_he` הוא תיאור השחרור. `windows_input_sha` הוא גיבוב קלט הבנייה של Windows, ואפשר להשאיר אותו ריק.
+- **מה התהליך עושה:**
+  - בונה PKG למק ומתקין אותו לבדיקה.
+  - בונה EXE ל־Windows כשהוגדר `windows_input_sha`. ההתקנה עצמה לא נבדקת ב־CI, כי המתקין דורש Windows 11 25H2.
+  - יוצר prerelease בשם `desktop-internal-<version>`, או מעדכן אותו, ומשווה את הגיבוב של כל קובץ שהועלה לקובץ שנבנה.
+- **הכנה חד־פעמית לבניית Windows:** ממחשב Windows של הבעלים, עם אותן תיקיות `assets` ו־`config` שמשמשות לבנייה המקומית:
+  ```powershell
+  python desktop\ci_inputs.py windows <assets> <config> pilot-inputs-windows.zip
+  az storage blob upload --account-name editorlmpilotfilesilc --container-name desktop-build-inputs --name windows/<SHA>.zip --file pilot-inputs-windows.zip --auth-mode login --overwrite false
+  ```
+  את ה־SHA שהפקודה הראשונה מדפיסה כותבים ב־`windows_input_sha`. כשקלט הבנייה משתנה מעלים קובץ חדש עם גיבוב חדש.
+
 לאריזת רכיבים מריצים `node desktop/package_components.cjs PLATFORM VERSION MIN_BASE NEW_OUTPUT KEY_FILE AGENTS_JSON_OR_DASH [EXTENSION_DIR ...]` במחשב החתימה. להעלאה מריצים `python desktop/publish_installer.py ARCHIVE --components-envelope ENVELOPE --platform PLATFORM --receipts RECEIPT_DIR`. המפרסם בודק את החתימה מול מפתחות האמון של העורך, מאמת גודל וגיבוב מול האחסון ומפיק קבלה במצב `verified`. לאחר החלטת שחרור נפרדת המפעיל מסמן את הרשומה כ־`released` בקטלוג הרכיבים של השירות (`EDITORLM_DESKTOP_COMPONENT_CATALOG`).
 
 בגרסה 2.6.81 נבדקה הכנת Codex ו־Claude Code מתוך חלון עורך חדש בשתי המערכות. הבדיקה הורידה את ההרחבות מחנות Open VSX, הפעילה אותן ובדקה שהפקודות שהן מפרסמות נרשמו בעורך. ב־Windows העורך ממתין לרישום ההרחבה לאחר חילוץ הקובץ. במהלך בדיקה זו לא בוצעו כניסה לחשבונות הספקים או בקשת מודל. [בדיקת ההפעלה במק וב־Windows](https://github.com/MarkmanGilad/EditorLM/actions/runs/45692629390)

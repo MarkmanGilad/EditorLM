@@ -1,0 +1,155 @@
+name: Private desktop release
+# Publishes an internal pilot prerelease when desktop/release-request.json changes.
+# macOS is always built; Windows is built when the request names a verified input bundle.
+on:
+  push:
+    branches: [codex/offline-desktop-plan]
+    paths: ['desktop/release-request.json']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: private-desktop-release
+  cancel-in-progress: false
+jobs:
+  request:
+    if: github.event.repository.private && vars.PILOT_BUILD_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      windows_input_sha: ${{ steps.read.outputs.windows_input_sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        name: Validate the release request against package.json
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, re
+          request = json.load(open("desktop/release-request.json", encoding="utf-8"))
+          version = json.load(open("package.json", encoding="utf-8"))["version"]
+          if set(request) - {"version", "notes_he", "windows_input_sha"}: raise SystemExit("Unknown request field")
+          if request.get("version") != version: raise SystemExit("Request version must equal package.json version " + version)
+          if not str(request.get("notes_he", "")).strip(): raise SystemExit("notes_he is required")
+          sha = request.get("windows_input_sha") or ""
+          if sha and not re.fullmatch(r"[0-9a-f]{64}", sha): raise SystemExit("windows_input_sha must be a SHA-256")
+          print("version=" + version)
+          print("windows_input_sha=" + sha)
+          EOF
+
+  macos:
+    needs: request
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      INPUT_SHA: 2a225ccd4fee180a3fd653ada6142b3c2a24580a98f19c1ad1857de0bdace678
+      STORAGE: editorlmpilotfilesilc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.PILOT_BUILD_CLIENT_ID }}
+          tenant-id: ${{ vars.PILOT_BUILD_TENANT_ID }}
+          subscription-id: ${{ vars.PILOT_BUILD_SUBSCRIPTION_ID }}
+      - name: Fetch verified packaging inputs
+        run: |
+          az storage blob download --account-name "$STORAGE" --container-name desktop-build-inputs --name "macos/$INPUT_SHA.zip" --file "$RUNNER_TEMP/pilot-inputs.zip" --auth-mode login --only-show-errors --output none
+          echo "$INPUT_SHA  $RUNNER_TEMP/pilot-inputs.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/pilot-inputs.zip" -d "$RUNNER_TEMP/pilot-inputs"
+      - run: npm ci
+      - name: Build per-user PKG
+        run: |
+          python desktop/package_pilot.py --stage "$RUNNER_TEMP/desktop" --cache "$RUNNER_TEMP/cache" --config "$RUNNER_TEMP/pilot-inputs/config" --assets "$RUNNER_TEMP/pilot-inputs/assets" --archive "$RUNNER_TEMP/codium.zip" --output "$RUNNER_TEMP/installer"
+      - name: Install and run the packaged application
+        run: python desktop/test/installed-macos.py "$RUNNER_TEMP/installer"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer
+          path: ${{ runner.temp }}/installer/EditorLM-Setup-${{ needs.request.outputs.version }}.pkg
+          retention-days: 7
+          if-no-files-found: error
+
+  windows:
+    needs: request
+    if: needs.request.outputs.windows_input_sha != ''
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      INPUT_SHA: ${{ needs.request.outputs.windows_input_sha }}
+      STORAGE: editorlmpilotfilesilc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.PILOT_BUILD_CLIENT_ID }}
+          tenant-id: ${{ vars.PILOT_BUILD_TENANT_ID }}
+          subscription-id: ${{ vars.PILOT_BUILD_SUBSCRIPTION_ID }}
+      - name: Fetch verified packaging inputs
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'pilot-inputs.zip'
+          az storage blob download --account-name $env:STORAGE --container-name desktop-build-inputs --name "windows/$env:INPUT_SHA.zip" --file $zip --auth-mode login --only-show-errors --output none
+          if ($LASTEXITCODE) { throw 'Windows packaging inputs are not available in Azure' }
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower() -ne $env:INPUT_SHA) { throw 'Windows packaging inputs do not match the requested SHA-256' }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'pilot-inputs')
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { throw 'Inno Setup compiler missing' }
+      - run: npm ci
+      - name: Build per-user EXE
+        shell: pwsh
+        run: |
+          $t = $env:RUNNER_TEMP
+          python desktop/package_pilot.py --stage "$t\desktop" --cache "$t\cache" --config "$t\pilot-inputs\config" --assets "$t\pilot-inputs\assets" --archive "$t\codium.zip" --output "$t\installer"
+          if ($LASTEXITCODE) { throw 'Windows packaging failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: ${{ runner.temp }}\installer\EditorLM-Setup-${{ needs.request.outputs.version }}.exe
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: [request, macos, windows]
+    if: always() && needs.request.result == 'success' && needs.macos.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.request.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Publish the internal prerelease and verify uploaded digests
+        run: |
+          tag="desktop-internal-$VERSION"
+          python3 -c "import json;print(json.load(open('desktop/release-request.json',encoding='utf-8'))['notes_he'])" > notes.md
+          ls -l installers
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" installers/* --clobber
+          else
+            gh release create "$tag" installers/* --prerelease --target "$GITHUB_SHA" --title "EditorLM Desktop $VERSION · פיילוט פנימי" --notes-file notes.md
+          fi
+          for file in installers/*; do
+            name=$(basename "$file"); local_sha="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            remote_sha=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name==\"$name\") | .digest")
+            if [ "$local_sha" != "$remote_sha" ]; then echo "Digest mismatch for $name: $remote_sha"; exit 1; fi
+            echo "$name $local_sha verified"
+          done
