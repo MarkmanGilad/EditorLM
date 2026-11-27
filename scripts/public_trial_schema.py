@@ -13,7 +13,11 @@ import subprocess
 from psycopg import sql
 
 ROOT = Path(__file__).resolve().parents[1]
-UPDATE_ID = 'public-trial-unified-2026-11-27-v1'
+UPDATE_ID = 'public-trial-unified-2026-11-27-v2'
+PREVIOUS_ID = 'public-trial-unified-2026-11-27-v1'
+PREVIOUS_SHA = '7da3208a3b12e16090d09f3dbd0809b170febc1e919f017e18d2149463d9b9ea'
+READ_SIGNATURE = 'public.get_editorlm_cloud_availability()'
+PREVIOUS_READ_SHA = '7768da667b62cb8f627381473a1da4c89dbf4c792ae8a1e163f3dfaf663f148f'
 BASE_COMMIT = '143aff43b2abadb0416b4d1b67aebd487640c57a'
 RUNTIME_ROLES = ('anon','authenticated','service_role','editorlm_account_web',
                  'editorlm_payment_worker','editorlm_payment_monitor')
@@ -121,7 +125,10 @@ def build(base, candidate):
     result=dict(schemaVersion=1,id=UPDATE_ID,base_commit=BASE_COMMIT,
                 before={key:{k:v for k,v in value.items() if k!='definition'} for key,value in before.items()},
                 after={key:{k:v for k,v in value.items() if k!='definition'} for key,value in after.items()},
-                constraints=constraints,sql=payload,source_hashes={name:digest(body.encode()) for name,body in sources.items()})
+                constraints=constraints,sql=payload,source_hashes={name:digest(body.encode()) for name,body in sources.items()},
+                previous_id=PREVIOUS_ID,previous_sha256=PREVIOUS_SHA,
+                previous_read_sha256=PREVIOUS_READ_SHA,
+                previous_update_sql=after[READ_SIGNATURE]['definition'].rstrip().rstrip(';')+';')
     result['sha256']=digest(result)
     return result
 
@@ -140,6 +147,15 @@ def preflight(connection, package):
     if receipt:
         if receipt[0]!=package['sha256']: raise ValueError('public_trial_update_receipt_conflict')
         return 'installed'
+    previous=connection.execute('select content_sha256 from editorlm_private.schema_updates where id=%s',(PREVIOUS_ID,)).fetchone()
+    if previous:
+        if previous!=(PREVIOUS_SHA,):raise ValueError('public_trial_update_previous_receipt_conflict')
+        expected={key:dict(value) for key,value in package['after'].items()}
+        expected[READ_SIGNATURE]['definition_sha256']=PREVIOUS_READ_SHA
+        actual=function_inventory(connection,{value['name'] for value in expected.values()})
+        actual={key:{k:v for k,v in value.items() if k!='definition'} for key,value in actual.items()}
+        if actual!=expected:raise ValueError('public_trial_update_previous_functions_changed')
+        return 'ready-previous'
     for table in NEW_TABLES:
         if connection.execute('select to_regclass(%s)',('editorlm_private.'+table,)).fetchone()[0] is not None:
             raise ValueError('public_trial_update_partial_schema')
@@ -171,7 +187,7 @@ def apply(connection, package, *, local_test=False, sandbox_target=None, inject_
         connection.execute("select pg_advisory_xact_lock(hashtext('editorlm:public-trial-update'))")
         status=preflight(connection,package)
         if status=='installed': return dict(id=UPDATE_ID,sha256=package['sha256'],replayed=True)
-        connection.execute(package['sql'])
+        connection.execute(package['previous_update_sql'] if status=='ready-previous' else package['sql'])
         if inject_failure: raise RuntimeError('synthetic_update_failure')
         actual=function_inventory(connection,{value['name'] for value in package['after'].values()})
         actual={key:{k:v for k,v in value.items() if k!='definition'} for key,value in actual.items()}

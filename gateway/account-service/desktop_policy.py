@@ -11,6 +11,14 @@ def public_desktop():
     return unified_trial() or os.environ.get("EDITORLM_DESKTOP_PUBLIC_TRIAL") == "true"
 
 
+def sandbox_trial_email(email):
+    if not (unified_trial() and os.environ.get('EDITORLM_PUBLIC_TRIAL_SANDBOX') == 'true'):
+        return True
+    allowed = {value.strip().casefold() for value in
+               os.environ.get('EDITORLM_PUBLIC_TRIAL_TEST_EMAILS', '').split(',') if value.strip()}
+    return isinstance(email, str) and email.casefold() in allowed
+
+
 def public_trial_origin(origin, deployment):
     if origin == 'https://editorlm.com':
         return True

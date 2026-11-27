@@ -9,7 +9,7 @@ from uuid import uuid4
 import psycopg
 from psycopg import sql
 
-from public_trial_schema import ROOT, build, old_baseline, apply, preflight
+from public_trial_schema import ROOT, build, old_baseline, apply, preflight, function_inventory, PREVIOUS_ID, PREVIOUS_SHA, READ_SIGNATURE, PREVIOUS_READ_SHA
 
 AUTH = """create schema auth; create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
 create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb $$;
@@ -86,6 +86,33 @@ def exercise(base, candidate):
     rpc('admin_put_editorlm_cloud_availability',enabled=False,expected_revision=1,action_id=str(uuid4()),reason='Synthetic closed service')
     assert base.execute(sql.SQL('execute old_cloud_gate({})').format(sql.Literal(member))).fetchone()[0]=={'error':'machine_access_disabled'}
     print('PASS held embedding OCR and machine work settles after upgrade and an existing prepared caller honors cloud closure')
+    # Reproduce the exact already-deployed v1 getter, not a relaxed schema.
+    # PostgREST runs STABLE RPCs in read-only transactions; account locking in
+    # v1 made the cloud choice disappear after successful registration.
+    old_read=package['previous_update_sql'].replace(
+        "  -- PostgREST executes STABLE RPCs in a read-only transaction. Authorization\n"
+        "  -- for this read must not take the account's write lock.\n"
+        "  if not editorlm_private.active_verified_account(auth.uid()) then raise exception 'account_inactive'; end if;",
+        '  perform editorlm_private.active_account(auth.uid());')
+    candidate.execute(old_read)
+    assert function_inventory(candidate,{'public.get_editorlm_cloud_availability'})[READ_SIGNATURE]['definition_sha256']==PREVIOUS_READ_SHA
+    candidate.execute('insert into editorlm_private.schema_updates(id,content_sha256,installed_by) values(%s,%s,current_user)',(PREVIOUS_ID,PREVIOUS_SHA))
+    preserved=snapshot(candidate)
+    assert preflight(candidate,package)=='ready-previous'
+    try:apply(candidate,package,local_test=True,inject_failure=True)
+    except RuntimeError as error:assert str(error)=='synthetic_update_failure'
+    else:raise AssertionError('followup_failure_must_roll_back')
+    assert preflight(candidate,package)=='ready-previous'
+    assert apply(candidate,package,local_test=True)['replayed'] is False
+    assert snapshot(candidate)==preserved
+    candidate.execute('insert into auth.users values(%s,%s,now())',(member,member+'@example.invalid'))
+    candidate.execute("update public.editorlm_accounts set status='active' where id=%s",(member,))
+    with candidate.transaction():
+        candidate.execute('set transaction read only')
+        candidate.execute('set local role authenticated')
+        candidate.execute("select set_config('request.jwt.claims',%s,true)",(json.dumps(dict(sub=member,role='authenticated',aal='aal1')),))
+        assert candidate.execute('select public.get_editorlm_cloud_availability()').fetchone()[0]['enabled'] is True
+    print('PASS exact deployed v1 follow-up rolls back or replays safely and authenticated cloud availability works in a read-only PostgREST transaction')
     target=ROOT/'.test-runtime/desktop-public-trial/public-trial-schema-update.json'
     target.write_text(json.dumps(package,indent=2),encoding='utf-8')
     print('Prepared fingerprinted schema package:',package['sha256'])

@@ -78,14 +78,20 @@ def stage_runtime(app, cache, assets):
     return runtime
 
 
-def add_extensions(app, assets, config):
+def add_extensions(app, assets, config, vsix=None, vsix_sha256=None):
     extensions = app / "extensions"
     extension = extensions / "editorlm"
-    extension.mkdir()
-    for folder in ("out/src", "media", "resources"):
-        shutil.copytree(ROOT/folder, extension/folder, ignore=shutil.ignore_patterns("Law", "rtf-editor", "*.map", "__pycache__", "medical-*") if folder == "resources" else shutil.ignore_patterns("*.map"))
-    for filename in ("package.json", "README.md"):
-        shutil.copyfile(ROOT/filename, extension/filename)
+    if vsix is not None:
+        from vsix_input import extract
+        receipt=extract(vsix,vsix_sha256,extension,json.loads((ROOT/'package.json').read_text(encoding='utf-8'))['version'])
+        write_json(app/'out/editorlm-access/shared-extension-receipt.json',receipt)
+    else:
+        if vsix_sha256 is not None:raise ValueError('shared_vsix_input_missing')
+        extension.mkdir()
+        for folder in ("out/src", "media", "resources"):
+            shutil.copytree(ROOT/folder, extension/folder, ignore=shutil.ignore_patterns("Law", "rtf-editor", "*.map", "__pycache__", "medical-*") if folder == "resources" else shutil.ignore_patterns("*.map"))
+        for filename in ("package.json", "README.md"):
+            shutil.copyfile(ROOT/filename, extension/filename)
     service = json.loads((config/"service-public.json").read_text(encoding="utf-8-sig"))
     assert service["accountDeployment"]["origin"] in {"https://test-account.editorlm.com", "https://editorlm.com"}
     write_json(extension/"desktop-service.json", service)
@@ -125,6 +131,8 @@ def add_extensions(app, assets, config):
 
 
 def package(args):
+    if json.loads((args.config/'gate-public.json').read_text(encoding='utf-8-sig'))['origin']=='https://editorlm.com' and not getattr(args,'vsix',None):
+        raise ValueError('public_desktop_requires_shared_verified_vsix')
     root = args.stage.resolve()
     root.mkdir(parents=True, exist_ok=False)
     cache = args.cache.resolve()
@@ -134,7 +142,7 @@ def package(args):
     build(payload, args.archive, args.config/"gate-public.json", False)
     app = payload / ("EditorLM.app/Contents/Resources/app" if mac else "resources/app")
     subprocess.run(["node", "node_modules/typescript/bin/tsc", "-p", "."], cwd=ROOT, check=True)
-    add_extensions(app, args.assets, args.config)
+    add_extensions(app, args.assets, args.config, getattr(args,'vsix',None), getattr(args,'vsix_sha256',None))
     if args.runtime:
         for required in ("python", "pandoc", "node", "office"):
             if not (args.runtime / required).is_dir():
@@ -198,6 +206,9 @@ installMcpRuntime({extensionPath, globalStorageUri:{fsPath}, extension:{packageJ
                         "--version",version,component],check=True)
         subprocess.run(["productbuild","--distribution",ROOT/"desktop/macos-distribution.xml",
                         "--package-path",root,args.output/f"EditorLM-Setup-{version}.pkg"],check=True)
+        if getattr(args,'vsix',None):
+            subprocess.run(['ditto','-c','-k','--sequesterRsrc','--keepParent',bundle,
+                            args.output/f'EditorLM-Setup-{version}-macOS.zip'],check=True)
     else:
         wrapper = payload / "bin/editorlm.cmd"
         wrapper.write_text('@echo off\r\n"%~dp0..\\EditorLM.exe" %*\r\n', encoding="ascii")
@@ -228,4 +239,6 @@ if __name__ == "__main__":
     for arg in ("stage","cache","config","assets","archive","output"):
         parser.add_argument("--"+arg,required=True,type=Path)
     parser.add_argument("--runtime", type=Path, help="Reuse verified output of stage_runtime on this build host")
+    parser.add_argument('--vsix',type=Path,help='One verified shared extension archive for both desktop hosts')
+    parser.add_argument('--vsix-sha256',help='Exact SHA-256 of the shared VSIX')
     package(parser.parse_args())

@@ -13,7 +13,11 @@ from landing_routes import register_landing_routes
 from legal_documents import public_document_ready
 from legal_routes import register_legal_routes, SANDBOX_LEGAL_FILES
 from website_signin import WebsiteSignIn
+from trial_service import TrialService
+from trial_identity import TrialFault
 from contextlib import contextmanager
+from fastapi.responses import HTMLResponse
+from website_routes import register_website_routes
 
 
 class UnifiedTrialTests(unittest.TestCase):
@@ -74,6 +78,35 @@ class UnifiedTrialTests(unittest.TestCase):
             self.assertFalse(flow.policy('unrelated@example.invalid')['send_allowed'])
             value['create_user']=False
             self.assertTrue(flow.policy('existing@example.invalid')['send_allowed'])
+
+    def test_direct_upstream_auth_registration_cannot_obtain_an_unapproved_sandbox_trial(self):
+        provider=SimpleNamespace(verified_user=lambda token:dict(id='77000000-0000-4000-8000-000000000001',
+            email='unapproved@example.invalid',email_confirmed_at='2026-11-27T00:00:00Z'))
+        flow=TrialService(None,provider,None,ledger_unit='microcredits')
+        with patch.dict(os.environ,{'EDITORLM_PUBLIC_TRIAL':'true','EDITORLM_PUBLIC_TRIAL_SANDBOX':'true',
+                'EDITORLM_PUBLIC_TRIAL_TEST_EMAILS':'markman.gilad@gmail.com,markman@mt-law.co.il'}):
+            with self.assertRaises(TrialFault) as error:
+                flow.activate('synthetic',action_id=None,offer=None,terms_version=None,privacy_version=None,accepted_at=None)
+            self.assertEqual(error.exception.code,'trial_signup_closed')
+
+    def test_success_page_after_committed_activation_receives_real_gateway_dependency(self):
+        context=SimpleNamespace(locale='en',access_token='synthetic',csrf='synthetic')
+        result=dict(state='trial_activated',plan_name='Free Trial',credit_units='200000000',
+            ends_at='2026-12-27T00:00:00Z')
+        website=SimpleNamespace(trials=SimpleNamespace(ledger_unit='microcredits'),
+            preview=lambda *args,**kw:(context,result))
+        gateway=SimpleNamespace(_rpc=lambda *args:dict(enabled=True,revision=1,effective_at='2026-11-27T00:00:00Z'))
+        with patch.dict(os.environ,{'EDITORLM_PUBLIC_TRIAL':'true'}):
+            app=FastAPI()
+            register_website_routes(app,website,'https://test-account.editorlm.com',
+                lambda *args,**kw:HTMLResponse(kw.get('form','')),cloud_enabled=True,gateway=gateway)
+            with TestClient(app,client=('127.0.0.1',12345)) as client:
+                for _ in range(2):
+                    response=client.get('/register/trial')
+                    self.assertEqual(response.status_code,200)
+                    self.assertIn('200 credits granted',response.text)
+                    self.assertIn('href="/cloud"',response.text)
+                    self.assertIn('href="/download"',response.text)
 
 
 if __name__=='__main__':unittest.main()

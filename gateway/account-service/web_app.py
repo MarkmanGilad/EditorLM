@@ -369,7 +369,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
         website = WebsiteSignIn(flow.store, flow.provider, sessions, trials, flow.rate_key, clock=flow.clock, **options)
         desktop = DesktopSignIn(flow.store, flow.provider, sessions, website, web_origin, flow.rate_key, clock=flow.clock)
         register_website_routes(app, website, web_origin, page, trusted_proxies=trusted, client_ip_mode=client_ip_mode, desktop=desktop,
-                               cloud_enabled=cloud_options is not None, cloud_configuration=cloud_options)
+                               cloud_enabled=cloud_options is not None, cloud_configuration=cloud_options, gateway=gateway)
         register_desktop_lease(app, flow.provider, gateway)
         register_diagnostics(app, flow.store, lambda request: source_address(request, trusted, mode=client_ip_mode))
         register_desktop_routes(app, desktop, web_origin, page,

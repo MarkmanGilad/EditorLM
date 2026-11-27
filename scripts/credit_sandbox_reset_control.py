@@ -108,6 +108,15 @@ def run(operation,uid,email,expected=None):
  if operation=='finish':
   check(proof['state']=='cloud-cleaned','sandbox_reset_cloud_cleanup_not_complete')
   if path.exists():
-   retired=JOURNALS/(uid+'-retired-binding.json');check(not retired.exists(),'sandbox_reset_retired_binding_exists');os.replace(path,retired)
+   retired=JOURNALS/(uid+'-retired-binding.json')
+   check(not retired.is_symlink(),'sandbox_reset_private_path_invalid')
+   content=path.read_bytes()
+   if not retired.exists():
+    with retired.open('xb') as stream:
+     os.fchmod(stream.fileno(),0o600);stream.write(content);stream.flush();os.fsync(stream.fileno())
+   check(retired.read_bytes()==content,'sandbox_reset_retired_binding_changed')
+   # /srv and /root may be separate filesystems. Keep the verified evidence
+   # before unlinking only this reviewed account's controller record.
+   path.unlink()
   proof['state']='complete';save(journal,proof);return {'binding_retired':True}
  raise RuntimeError('sandbox_reset_operation_not_supported')

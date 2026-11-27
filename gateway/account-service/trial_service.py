@@ -189,6 +189,9 @@ class TrialService:
                             (user["id"], user["email"], None, general), 2))
         if result.get("state") == "existing_account":
             return {"state": "existing_account"}
+        from desktop_policy import sandbox_trial_email
+        if not sandbox_trial_email(user["email"]):
+            raise TrialFault("trial_signup_closed")
         try:
             if (result.get("state") not in {"trial_available", "trial_transfer_available"} or not isinstance(result.get("offers"), list)
                     or not 1 <= len(result["offers"]) <= 2 or type(result.get("choice_required")) is not bool
@@ -232,6 +235,9 @@ class TrialService:
 
     def activate(self, access_token, *, action_id, offer, terms_version, privacy_version, accepted_at, group_code=None, source=None):
         user = self._user(access_token)
+        from desktop_policy import sandbox_trial_email
+        if not sandbox_trial_email(user["email"]):
+            raise TrialFault("trial_signup_closed")
         try:
             if self.ledger_unit == "microcredits":
                 _offer(offer, credits=True)

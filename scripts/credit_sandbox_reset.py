@@ -122,8 +122,21 @@ def main(argv=None):
  uid=shared.uuid(args.account);path=folder/(uid+'.json');receipt=json.loads(path.read_text());plan=receipt['plan']
  check(plan['project']==PROJECT and plan['account']==uid and plan['email']==args.email and args.review==receipt['review']==shared.fingerprint(plan),'sandbox_reset_review_mismatch')
  if receipt['state']=='complete':print(json.dumps(dict(state='complete',account=uid,replayed=True)));return
- def save(state):receipt['state']=state;path.write_text(json.dumps(receipt,indent=2))
- with connect() as c:account(c,uid,args.email,auth_cleanup_started=receipt['state'] in ('cloud-cleaned','auth-delete-started'))
+ def save(state):
+  stages=['reviewed','access-blocked','disk-deleted','cloud-cleaned','auth-delete-started','complete']
+  if stages.index(state)>=stages.index(receipt['state']):receipt['state']=state
+  path.write_text(json.dumps(receipt,indent=2))
+ with connect() as c:
+  previous=account(c,uid,args.email,auth_cleanup_started=receipt['state'] in ('cloud-cleaned','auth-delete-started'))
+  finalized=previous[0]=='deleted' and previous[1] is None and previous[5]==0 and c.execute(
+   'select 1 from public.editorlm_admin_audit where target_id=%s and operation_key=%s',(uid,'sandbox-reset:'+receipt['action'])).fetchone()
+ if finalized:
+  # A lost controller-finalization reply never replays Auth, disk or billing
+  # deletion, and cannot touch a newly registered account with the same email.
+  remote('stop',uid,args.email,plan['control'])
+  try:remote('finish',uid,args.email,plan['control']);save('complete')
+  finally:remote('start',uid,args.email,plan['control'])
+  print(json.dumps(dict(state='complete',account=uid,email=args.email,billing_evidence_retained=True)));return
  stopped=False
  try:
   remote('stop',uid,args.email,plan['control']);stopped=True

@@ -15,7 +15,7 @@ def availability(gateway, token):
 def work_choices(gateway, context, *, cloud_enabled=True):
     he = context.locale == 'he'
     try:
-        cloud = cloud_enabled and availability(gateway, context.access_token)['enabled']
+        cloud = cloud_enabled and gateway is not None and availability(gateway, context.access_token)['enabled']
     except AccountFault:
         cloud = False
     body = '<p><a class="button" href="/download">' + ('הורדה למחשב' if he else 'Download for desktop') + '</a></p>'

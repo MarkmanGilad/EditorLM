@@ -28,7 +28,9 @@ $$;
 create function public.get_editorlm_cloud_availability() returns jsonb
 language plpgsql security definer set search_path='' stable as $$
 begin
-  perform editorlm_private.active_account(auth.uid());
+  -- PostgREST executes STABLE RPCs in a read-only transaction. Authorization
+  -- for this read must not take the account's write lock.
+  if not editorlm_private.active_verified_account(auth.uid()) then raise exception 'account_inactive'; end if;
   return (select jsonb_build_object('enabled',enabled,'revision',revision,'effective_at',effective_at)
     from editorlm_private.cloud_service_policy order by revision desc limit 1);
 end $$;

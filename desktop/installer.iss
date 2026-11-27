@@ -1,6 +1,6 @@
 [Setup]
 AppId={{B0FB4598-7FB1-4884-9D7B-BA05A9DDACC7}
-AppName=EditorLM Desktop (Internal Pilot)
+AppName=EditorLM Desktop
 AppVersion={#Version}
 DefaultDirName={localappdata}\Programs\EditorLM Desktop
 PrivilegesRequired=lowest
