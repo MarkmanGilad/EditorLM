@@ -717,6 +717,7 @@ Latest Paddle handoff verification (2026-10-10): [Billing 11 section 1.15](Billi
 
 - [פיילוט שולחני מאושר לפיתוח פנימי במקביל לענן](Implementation_Plans/Desktop_Installation_and_Access_HE.md)
 - [עבודה חיה עם מסמכי Office במהדורה המקומית](Implementation_Plans/Live_Office_Editing_Local_Plan_HE.md) — מומש בפיילוט 2.6.99; עריכה חיה ב־Mac ונקודת חזרה לפני עריכה עדיין פתוחות
+- [בדיקת היתכנות לעריכה חיה ב־Mac (Office.js)](../desktop/spikes/office-js-mac/README_HE.md) — ערכת בדיקה פנימית; לא חלק מהמתקין
 - [מקורות התקנה ורישיונות לפיילוט השולחני](Implementation_Plans/Desktop_Distribution_Sources_and_Licenses_HE.md)
 
 - [החלפת Tesseract ב־Azure OCR](Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md): תוכנית שהתבקשה ב־2026-10-09, ללא מימוש או הפעלה. הבעלים הכריע ש־Azure עדיף; אין שער השוואה נוסף מול Tesseract, והקבלה בודקת את תקינות השילוב במוצר. מחליפה את המנוע הפעיל ללא גיבוי מקומי, כוללת שחזור טבלאות, תור עמיד, בדיקות ותיקונים קיימים, פרטיות וחשבונאות, וקבלה בסביבת Azure החדשה. תוצאות הניסוי מצרפיות בלבד; חומר רפואי נשאר מחוץ למאגר.
