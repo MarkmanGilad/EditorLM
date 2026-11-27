@@ -51,6 +51,11 @@ test("every Office Explorer action has an English and a Hebrew entry and desktop
   assert.match(context.find(item => item.command === "editorlm.openReadOnlyInOffice")!.when, /sources/);
   assert.ok(context.some(item => item.submenu === "editorlm.newOfficeHe" && /interfaceLocale == he/.test(item.when)));
   assert.equal(manifest.contributes.configuration.properties["editorlm.office.doubleClickOpens"].default, "viewer");
+  // VS Code menus are left-to-right: every Hebrew title is an explicit right-to-left embedding.
+  const titles = [...manifest.contributes.commands.map((command: { title: string }) => command.title), ...(manifest.contributes.submenus ?? []).map((menu: { label: string }) => menu.label)];
+  for (const title of titles.filter((value: string) => /[\u0590-\u05FF]/.test(value))) {
+    assert.ok(title.startsWith("\u202b") && title.endsWith("\u202c"), title);
+  }
   const assets = readFileSync(path.join(repository, "src", "project", "projectAssets.ts"), "utf8");
   for (const tool of ["office-live.py", "office-live-com.ps1", "office_word_ooxml.py", "office_pptx_xlsx_ooxml.py"]) {
     assert.match(assets, new RegExp(`"${tool.replace(/[.]/g, "\\.")}"`));
