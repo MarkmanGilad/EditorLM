@@ -1,5 +1,6 @@
 """Prepare an isolated internal native editor from a pinned VSCodium build."""
 import argparse
+import os
 import base64
 import hashlib
 import json
@@ -86,7 +87,18 @@ def build(destination, archive, config, native_test=False):
         executable = (destination / "VSCodium.exe").rename(destination / "EditorLM.exe")
         icon = ICONS / "editorlm.ico"
         editor = fetch(archive.parent, RCEDIT_URL, RCEDIT_SHA256)
-        subprocess.run([editor, executable, "--set-icon", icon], check=True)
+        # Windows names the taskbar button and jump list after the executable's
+        # FileDescription when no Start-menu shortcut claims the window.
+        names = {"FileDescription": "EditorLM", "ProductName": "EditorLM", "CompanyName": "EditorLM",
+                 "InternalName": "EditorLM", "OriginalFilename": "EditorLM.exe"}
+        strings = [item for key, value in names.items() for item in ("--set-version-string", key, value)]
+        subprocess.run([editor, executable, "--set-icon", icon, *strings], check=True)
+        described = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                                    "$v=(Get-Item -LiteralPath $env:ELM_EXE).VersionInfo; $v.FileDescription + '|' + $v.ProductName"],
+                                   env={**os.environ, "ELM_EXE": str(executable)},
+                                   capture_output=True, text=True, check=True).stdout.strip()
+        if described != "EditorLM|EditorLM":
+            raise ValueError("Executable still describes itself as: " + described)
         shell_icons = app / "resources/win32"
         shutil.copyfile(icon, shell_icons / "code.ico")
         shutil.copyfile(ICONS / "code_70x70.png", shell_icons / "code_70x70.png")
