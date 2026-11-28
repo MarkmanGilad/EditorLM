@@ -122,7 +122,23 @@ class CloudAccessTests(unittest.TestCase):
         client.get('/cloud/open'); self.status = 'suspended'
         self.assertEqual(client.post(endpoint, headers=headers).status_code, 403)
 
-    def test_new_active_account_can_enter_without_pilot_membership(self):
+    def test_new_credit_cloud_requires_preapproval_even_after_desktop_signin(self):
+        from account_deployment import AccountDeployment, NEW_CLOUD_ORIGIN
+        from dataclasses import replace
+        from unittest.mock import patch
+        target = AccountDeployment("credits-new-azure", "a" * 20, "https://test-account.editorlm.com", "microcredits")
+        config = replace(CONFIG, origin=NEW_CLOUD_ORIGIN, deployment=target, automatic_workspaces=True,
+                         users=frozenset(), emails=frozenset({"approved@example.invalid"}))
+        self.setUp(config)
+        with patch("cloud_access.prepare_workspace") as provision:
+            for route in ("/cloud", "/cloud/open", "/cloud/new", "/cloud/workspaces", "/cloud/preferences",
+                          "/oauth/consent?authorization_id=" + AUTHORIZATION):
+                self.assertEqual(self.client.get(route).status_code, 403, route)
+            provision.assert_not_called()
+            self.context.email = "APPROVED@example.invalid"
+            self.assertEqual(self.client.get("/cloud").status_code, 200)
+
+    def test_new_active_legacy_account_can_enter_without_pilot_membership(self):
         self.setUp(CloudConfiguration(CONFIG.origin, CLIENT, frozenset()))
         self.context.user_id = OTHER
         self.context.email = 'new@example.invalid'

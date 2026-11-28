@@ -295,7 +295,8 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     from ocr_consent_routes import register_ocr_consent_routes
     ocr_consent = register_ocr_consent_routes(app, sessions, gateway, web_origin, page, ocr_billing, (website_options or {}).get('legal', {}))
     register_account_routes(app, sessions, gateway, web_origin, page, plan_changes=trials is not None, purchases=purchases is not None, portal=paddle_portal is not None,
-        ocr_consent=ocr_consent, office_enabled=office.enabled if office else None, storage_status=cloud_options is not None and cloud_options.deployment is not None and cloud_options.deployment.name=='credits-new-azure')
+        ocr_consent=ocr_consent, office_enabled=office.enabled if office else None, cloud_configuration=cloud_options,
+        storage_status=cloud_options is not None and cloud_options.deployment is not None and cloud_options.deployment.name=='credits-new-azure')
     register_paddle_portal(app, sessions, paddle_portal, web_origin, page)
     register_admin_routes(app, sessions, gateway, web_origin, page,
                           group_code_alert=getattr(trials, "group_code_alert", None))

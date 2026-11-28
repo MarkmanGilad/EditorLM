@@ -125,9 +125,9 @@ class Verify:
         self.auth_url = self.credit_target.auth_url if self.credit_target else AUTH
         self.billing_url = self.credit_target.billing_url if self.credit_target else BILLING
         self.key = configuration['publishableKey']
-        self.allowed = ({e.casefold() for e in configuration['allowedEmails']}
-                        if configuration.get('deploymentTarget') == 'dedicated-test'
-                        and 'allowedEmails' in configuration else None)
+        self.allowed = ({e.casefold() for e in configuration.get('allowedEmails', [])}
+                        if self.credit_target or (configuration.get('deploymentTarget') == 'dedicated-test'
+                        and 'allowedEmails' in configuration) else None)
         # Isolate concurrent checks and discard connections that may have
         # become stale while the workspace was idle. Only this identity check
         # owns the short-lived session; background Azure clients are unchanged.
