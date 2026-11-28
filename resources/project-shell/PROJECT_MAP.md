@@ -33,4 +33,4 @@
 
 ## Evidence rule
 
-Use material under `sources/` as evidence except the direct starter, examples, templates, and excluded subtrees. Documents in `sources/excluded/` are not processed or indexed; move them to an ordinary source folder before including them as evidence.
+Use material under `sources/` as evidence except the direct starter, examples, templates, and excluded subtrees. Documents in `sources/excluded/` are not processed or indexed; move them to an ordinary source folder before including them as evidence. A recording's evidence is its active transcript; the editable copy is in `work/transcripts/`, and comparison transcripts in `work/transcripts/compare/` are not evidence.
