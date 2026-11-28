@@ -82,22 +82,24 @@ async function unlock() {
       extensionsRoot:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), accessState:admitted && !closing ? 'open':'locked', events}),
     send: report => post('/api/desktop/diagnostics', report)
   });
-  async function offerBase({download = false} = {}) {
-    if (preparingWorkspace || !workbenchReady || proposing || closing || !base) return;
+  async function offerBase({download = false, progress:openedProgress} = {}) {
+    if (preparingWorkspace || !workbenchReady || proposing || closing || !base) { openedProgress?.close(); return; }
     const release = session?.lease?.releases?.[platform];
-    if (!updateStatus({base, release, platform}).availableVersion) return;
+    if (!updateStatus({base, release, platform}).availableVersion) { openedProgress?.close(); return; }
     const filename = 'EditorLM-Setup-' + release.version + (platform === 'windows' ? '.exe' : '.pkg');
     if (release.file !== filename || release.path !== '/download?platform=' + platform || !/^[a-f0-9]{64}$/.test(release.sha256)
       || !Number.isSafeInteger(release.bytes) || release.bytes <= 0 || release.bytes > 4 * 1024 ** 3) return;
     proposing = true;
-    let directory, progress;
+    let directory, progress=openedProgress;
     try {
       const choice = download ? {response:0} : await dialog.showMessageBox({ type:'info', buttons:['הורד עדכון', 'מאוחר יותר'], cancelId:1,
         message: 'זמינה גרסת EditorLM ' + release.version, detail: Math.ceil(release.bytes / 1048576) + ' MB'
           + (release.signatureStatus === 'unsigned' ? '\nמתקין Windows זה אינו חתום בחתימת מפרסם. Windows עשוי להזהיר או לחסום את ההתקנה.' : '') });
       if (choice.response !== 0) return;
-      progress = showUpdateProgress({version:release.version, bytes:release.bytes, unsigned:release.signatureStatus === 'unsigned'});
+      if (!progress) progress = showUpdateProgress({version:release.version, bytes:release.bytes, unsigned:release.signatureStatus === 'unsigned'});
       await progress.ready;
+      progress.signal.throwIfAborted();
+      progress.update({phase:'connecting',version:release.version,total:release.bytes,unsigned:release.signatureStatus === 'unsigned'});
       directory = await fs.promises.mkdtemp(path.join(app.getPath('temp'),'editorlm-update-'));
       const file = path.join(directory, filename);
       await updates.download({origin:config.origin, access:session.accessToken, route:release.path,
@@ -377,12 +379,19 @@ async function unlock() {
             try { return await inspect(); } finally { checkingUpdate=false; }
           }
           // Only the separate, explicit download action may open the progress view.
+          const cached=session?.lease?.releases?.[platform];
+          const progress=showUpdateProgress({version:cached?.version||base,bytes:cached?.bytes||0,unsigned:cached?.signatureStatus==='unsigned',phase:'checking'});
           void (async()=>{
+            await progress.ready;
             const result=await inspect();
-            if(result.state==='available') await offerBase({download:true});
-            else await dialog.showMessageBox({type:'info',message:result.state==='current'
-              ? 'הגרסה המותקנת מעודכנת.' : 'לא ניתן לבדוק את העדכון כעת. נסה שוב.'});
-          })().catch(()=>{record('update_failed');}).finally(()=>{checkingUpdate=false;});
+            if(progress.signal.aborted)return;
+            if(result.state==='available') await offerBase({download:true,progress});
+            else progress.update({phase:result.state==='current'?'current':'unavailable'});
+          })().catch(()=>{
+            const cancelled=progress.signal.aborted&&progress.signal.reason?.name==='AbortError';
+            progress.close();
+            if(!cancelled){record('update_failed');void dialog.showMessageBox({type:'warning',message:'לא ניתן לפתוח את ההורדה. נסה שוב.'});}
+          }).finally(()=>{checkingUpdate=false;});
           return {state:'downloading',currentVersion:base,busy:true};
         }
         if (closing) return undefined;
