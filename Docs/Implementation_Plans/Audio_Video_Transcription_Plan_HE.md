@@ -241,7 +241,11 @@
 - **שלב 3:** הקלטה נרשמת כמקור מסוג מדיה ולא נשלחת לחילוץ טקסט. התמליל הפעיל מתפרסם כטקסט קנוני, עם מיקומי זמן וכיסוי דיבור. מיקום הזמן עובר לנתחי החיפוש. אחרי תיקון, תוצאת חיפוש ישנה מוחלפת בנוסח הנוכחי של אותו טווח, או מוסתרת.
 - **שלב 4:** שירות שער נפרד עם מתאמי OpenAI ו־Azure ושמירת תוצאה מוצפנת; מדיניות האסימונים וטיוטת SQL, שניהם לא מאושרים.
 - **כלי הסוכן:** מצב, קביעת ספק ברירת מחדל, תמלול או השוואה (הערכה תחילה), והפיכת השוואה לתמליל הפעיל בלי שליחה חוזרת.
-- **שלב 5, חלקית:** כלל קצר בכישור עיבוד המקורות, ומשפט בכלל הראיות של מפת הפרויקט.
+- **שלב 5, חלקית:** משפט בכלל הראיות של מפת הפרויקט. הנוסח המוצע לכישור עיבוד המקורות ממתין לאישור הבעלים, כי שינוי כישור מנוהל דורש רשומת שינוי מאושרת. הנוסח המוצע, כסעיף חדש לפני הכלל על מחברות:
+
+```markdown
+- **Audio or video:** use `editorlm_transcribe_source`; only the audio track is transcribed. The user reads and corrects the transcript in `work/transcripts/`; keep each line's `[#id time]` prefix. Cite time ranges as returned. Report remaining gaps from the result. Use another provider only when the user asks to compare: show the returned estimate, then repeat with `confirm_cost` after approval. A comparison in `work/transcripts/compare/` is never evidence until the user selects it with `editorlm_select_active_transcript`. Change the default provider with `editorlm_set_transcription_provider` only on request.
+```
 
 נותר:
 
