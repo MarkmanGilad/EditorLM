@@ -113,7 +113,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(rejected.status_code, 403)
         self.assertEqual(self.client.post("/auth/complete/open", data={"csrf": "unknown"}).status_code, 403)
 
-    def test_cloud_only_landing_and_retired_downloads_preserve_account_origin(self):
+    def test_cloud_and_desktop_landing_preserves_original_account_routes(self):
         from landing_routes import DOWNLOAD_PLATFORMS
         app_home = self.client.get("/")
         self.assertEqual(app_home.status_code, 308)
@@ -123,10 +123,11 @@ class WebTests(unittest.TestCase):
         self.assertIn('<html lang="en" dir="ltr">', landing.text)
         self.assertIn('class="logo-mark"', landing.text)
         self.assertNotIn("{{logo}}", landing.text)
-        self.assertNotIn("/download", landing.text)
+        self.assertIn('href="https://account.editorlm.com/download"', landing.text)
         self.assertNotIn("#download", landing.text)
-        self.assertNotIn("Windows", landing.text)
-        self.assertNotIn("macOS", landing.text)
+        self.assertIn("Windows pilot download", landing.text)
+        self.assertIn("Mac download is not yet open", landing.text)
+        self.assertIn('href="https://account.editorlm.com/cloud"', landing.text)
         self.assertIn("No installation required", landing.text)
         self.assertIn("personal cloud workspace on Azure", landing.text)
         self.assertIn('href="https://app.editorlm.com/sign-in"', landing.text)
@@ -146,7 +147,7 @@ class WebTests(unittest.TestCase):
             response = self.client.get("https://editorlm.com/assets/" + image)
             self.assertEqual((response.status_code, response.headers["content-type"]), (200, "image/webp"))
             self.assertEqual(response.content[8:12], b"WEBP")
-        self.assertIn('<a class="btn btn-gold" href="https://app.editorlm.com/cloud">Open EditorLM</a>', landing.text)
+        self.assertIn('href="https://app.editorlm.com/cloud">Open original workspace</a>', landing.text)
         self.assertNotIn("Access is currently limited to approved accounts.", landing.text)
         self.assertNotIn("See how it works", landing.text)
         self.assertNotIn("stays in your folder", landing.text)
