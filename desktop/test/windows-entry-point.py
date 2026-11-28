@@ -31,4 +31,4 @@ for version,script in [('9.9.0',old),('9.9.1',stable),('9.9.2',stable)]:
 
 if not args.build_only:
  if os.environ.get('GITHUB_ACTIONS')!='true' and not Path('C:/EditorLM-2711-UpgradeCheck/.isolated-test').exists():raise RuntimeError('Disposable runner required')
- subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(root/'desktop/test/windows-entry-point.ps1'),'-Fixtures',str(out)],check=True,timeout=120)
+ subprocess.run([shutil.which('pwsh') or 'powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(root/'desktop/test/windows-entry-point.ps1'),'-Fixtures',str(out)],check=True,timeout=120)

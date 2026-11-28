@@ -66,8 +66,34 @@ jobs:
           node desktop/test/assert-update-window.cjs --reset
           node desktop/test/native.mjs --agents
           node desktop/test/assert-update-window.cjs
+  windows-entry-point:
+    if: github.event.repository.private
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install the existing Windows packaging tool
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE) { throw 'Inno Setup installation failed' }
+      - name: Real Windows pinned shortcut and repeated-upgrade regression
+        shell: pwsh
+        run: python desktop/test/windows-entry-point.py --output "${{ runner.temp }}/entry-point-check"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-entry-point-verification
+          path: |
+            ${{ runner.temp }}/entry-point-check/verification.json
+            ${{ runner.temp }}/entry-point-check/setup-*.log
+          retention-days: 7
+          if-no-files-found: warn
   shared-extension:
-    needs: [native-access, native-agent-preparation]
+    needs: [native-access, native-agent-preparation, windows-entry-point]
     if: github.event_name == 'workflow_dispatch' && inputs.package_candidate && github.event.repository.private
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -168,19 +194,6 @@ jobs:
             'artifacts':{p.name:{'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'bytes':p.stat().st_size} for p in (temp/'installer').iterdir() if p.is_file()}}
           (temp/'installer/candidate-receipt.json').write_text(json.dumps(result,indent=2))
           PY
-      - name: Real Windows pinned shortcut and repeated-upgrade regression
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: python desktop/test/windows-entry-point.py --output "${{ runner.temp }}/entry-point-check"
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows' && always()
-        with:
-          name: windows-entry-point-verification
-          path: |
-            ${{ runner.temp }}/entry-point-check/verification.json
-            ${{ runner.temp }}/entry-point-check/setup-*.log
-          retention-days: 7
-          if-no-files-found: warn
       - name: Native Mac installation and bundled document tools
         if: runner.os == 'macOS'
         run: python desktop/test/installed-macos.py "${{ runner.temp }}/installer"
