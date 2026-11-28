@@ -6,7 +6,9 @@ import { buildPdfPageLink } from "../integrations/pdfPageNavigation.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
+import { isDirectTextSourcePath, isMediaSourcePath } from "../shared/sourceFormats.js";
+import { buildMediaRangeLink, transcriptLineLinks } from "../transcription/mediaLink.js";
+import { parseTimeLocation } from "../transcription/transcriptModel.js";
 import { textLines } from "../shared/textLines.js";
 import { responseFitsBudget } from "../shared/responseBudget.js";
 import { currentSourceVersion, readSourceRegistry, safeProjectFile, sameVersion, samePublicationVersion, saveSourceRegistry, sourceVersionMismatch, withRegistryLock, type SourceVersion } from "./sourceRegistry.js";
@@ -40,6 +42,8 @@ function localCitationProject(root: string) {
 }
 
 function linkFor(projectId: string | undefined, source: string, version: SourceVersion, entry?: MappingEntry): string {
+  const time = entry ? parseTimeLocation(entry.sourceLocation) : undefined;
+  if (time && isMediaSourcePath(source)) return buildMediaRangeLink({ sourceId: version.sourceId!, versionId: version.versionId! }, time.startMs, time.endMs);
   return entry && source.toLowerCase().endsWith(".pdf") && /^page\[\d+\]$/.test(entry.sourceLocation)
     ? buildPdfPageLink(source, Number(entry.sourceLocation.slice(5, -1)), { sourceId: version.sourceId!, versionId: version.versionId!, canonicalRevision: version.canonicalRevision! }, projectId)
     : source;
@@ -243,6 +247,15 @@ export async function getSourceLineMetadata(root: string, source: string, reques
   }
   const projectId = localCitationProject(root);
   const locations: any[] = [...mapped].map(([entry, requestedLines]) => mappingLocation(projectId, source, version, entry, requestedLines, detail));
+  if (isMediaSourcePath(source)) {
+    // A recording quote carries two links: the moment in the recording and the line in the visible transcript.
+    const segments = [...mapped.keys()].map(entry => entry.segmentId).filter((id): id is number => Number.isSafeInteger(id));
+    const transcriptLinks = await transcriptLineLinks(root, source, segments);
+    [...mapped.keys()].forEach((entry, index) => {
+      const link = transcriptLinks.get(entry.segmentId);
+      if (link) locations[index].transcriptLink = link;
+    });
+  }
   let pagination: { status: string; limitation: string; renderId?: string } | undefined;
   if (source.toLowerCase().endsWith(".docx")) {
     pagination = { status: "unavailable", limitation: "No verified page mapping is available. The source link opens the Word file without a page target." };

@@ -3,6 +3,7 @@ import { desktopEvidence } from "./integrations/desktopEvidence.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
 import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckForUpdates } from "./gateway/desktopSession.js";
 import { desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
+import { MediaRangePlayer, transcriptRangeLinks } from "./integrations/mediaRangePlayer.js";
 import { configureTranscription } from "./transcription/transcriptionTools.js";
 import { TranscriptionGatewayClient } from "./gateway/transcriptionGatewayClient.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
@@ -300,6 +301,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.adminDashboard", () => openAccountWebsite("admin")));
   const localEvidence = desktopEvidence(context, query => handlePdfPageUri({ query }, pdfViewerProvider));
   if (process.env.EDITORLM_DESKTOP_RUNTIME) void localEvidence.resume().catch(error => vscode.window.showErrorMessage(String(error)));
+  const mediaRangePlayer = new MediaRangePlayer(() => requireWorkspaceRoot().fsPath);
+  context.subscriptions.push(mediaRangePlayer);
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
       if (uri.path === "/open-pdf") {
@@ -307,6 +310,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           try { await localEvidence.dispatch(uri.query); }
           catch (error) { void vscode.window.showErrorMessage(String(error)); }
         } else await handlePdfPageUri(uri, pdfViewerProvider);
+        return;
+      }
+      if (uri.path === "/open-media") {
+        await mediaRangePlayer.openLink(uri.query).catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
         return;
       }
       if (uri.path === "/account-browser-callback") {
@@ -760,6 +767,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // Preserve percent escapes until the evidence parser decodes the query once.
       await handlePdfPageUri({ query: uri.search.slice(1) }, pdfViewerProvider);
     }),
+    vscode.commands.registerCommand("editorlm.openMediaRangeLink", async (link: string) => {
+      const uri = new URL(link);
+      if (!["vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-media") {
+        throw new Error("Invalid recording link.");
+      }
+      await mediaRangePlayer.openLink(uri.search.slice(1));
+    }),
+    vscode.commands.registerCommand("editorlm.playRecordingRange", async (sourcePath: string, startMs: number, endMs: number) => {
+      if (typeof sourcePath !== "string" || !Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || endMs <= startMs) return;
+      await mediaRangePlayer.playRange(sourcePath, startMs, endMs)
+        .catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
+    }),
+    vscode.commands.registerCommand("editorlm.saveTranscriptClip", async () => {
+      await mediaRangePlayer.clipFromEditor(vscode.window.activeTextEditor)
+        .catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
+    }),
+    vscode.languages.registerDocumentLinkProvider({ scheme: "file", pattern: "**/work/transcripts/**/*.md" },
+      transcriptRangeLinks(() => getWorkspaceRoot()?.fsPath)),
     vscode.commands.registerCommand("editorlm.openPdfAtPage", async (relativePath: string, page: number) => {
       const query = new URLSearchParams({ path: relativePath, page: String(page) }).toString();
       await openPdfAtPage(resolvePdfPageTarget(requireWorkspaceRoot().fsPath, query), pdfViewerProvider);

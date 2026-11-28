@@ -381,6 +381,18 @@
         "command": "editorlm.newPowerPointPresentationHe",
         "title": "‫מצגת PowerPoint…‬",
         "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.saveTranscriptClip",
+        "title": "EditorLM: Save segment as file"
+      },
+      {
+        "command": "editorlm.playRecordingRange",
+        "title": "EditorLM: Play recording segment"
+      },
+      {
+        "command": "editorlm.openMediaRangeLink",
+        "title": "EditorLM: Open recording link"
       }
     ],
     "menus": {
@@ -609,6 +621,18 @@
         {
           "command": "editorlm.newPowerPointPresentationHe",
           "when": "isWorkspaceTrusted && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.saveTranscriptClip",
+          "when": "resourcePath =~ /[\\/]work[\\/]transcripts[\\/].*.md$/i"
+        },
+        {
+          "command": "editorlm.playRecordingRange",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.openMediaRangeLink",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -788,6 +812,13 @@
           "command": "editorlm.openInPowerPointHe",
           "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale == he",
           "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "editorlm.saveTranscriptClip",
+          "when": "resourcePath =~ /[\\/]work[\\/]transcripts[\\/].*.md$/i",
+          "group": "navigation@9"
         }
       ]
     },
