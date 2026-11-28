@@ -286,8 +286,19 @@
 - **Audio or video:** use `editorlm_transcribe_source`; only the audio track is transcribed. The user reads and corrects the transcript in `work/transcripts/`; keep each line's `[#id time]` prefix. Cite time ranges as returned. In a document, give each quoted recording range both returned links: `link` opens the recording at that range and `transcriptLink` opens the transcript line. Report remaining gaps from the result. Use another provider only when the user asks to compare: show the returned estimate, then repeat with `confirm_cost` after approval. A comparison in `work/transcripts/compare/` is never evidence until the user selects it with `editorlm_select_active_transcript`. Change the default provider with `editorlm_set_transcription_provider` only on request.
 ```
 
+תיקונים בעקבות סקירת קוד (28 בנובמבר 2026):
+
+- **התמליל הגלוי קשור לגרסת ההקלטה.** בראש הקובץ יש סימון נסתר עם מזהה המקור, גיבוב המדיה והספק. תיקונים נקלטים רק מקובץ שמסומן לאותה גרסה. קובץ של גרסה קודמת לא נקרא כתיקון של ההקלטה החדשה. התיקונים שבו חוזרים לגרסה שלו, ואם אי אפשר לשייך אותם, הקובץ נשמר בצד בלי שינוי.
+- **שמירה מעדכנת את הטקסט הקנוני.** שמירת התמליל, בעורך או בכלי קבצים, מפרסמת את התיקון לחיפוש ולציטוט בלי קריאה לספק. שמירה בלי שינוי לא יוצרת גרסה חדשה של הטקסט.
+- **ניגון ושמירת קטע מתוך תמליל** משתמשים בגרסה שהתמליל מציין. אם ההקלטה הוחלפה, מופיעה אזהרת הגרסה הקודמת, כמו בקישור ציטוט.
+- **אישור קבלת התוצאה בשער** מתבצע מהיומן המקומי לכל קטע שנשמר. אישור שנכשל חוזר בהרצה הבאה, ודחייה מוחלטת נרשמת ולא פוגעת בתמליל.
+- **בניית `ffmpeg`:** תיקיית הפלט נקבעת כנתיב מוחלט לפני המעבר לתיקיית הבנייה. מקודד `pcm_s16le` נוסף, כי פלט ה־`null` של המדידות דורש אותו. הבנייה עוצרת אם המקודד חסר.
+- **רמז שפה ל־OpenAI** נשלח בשדה הרשימה `languages[]`. צורת הקידוד תאומת בבקשה החיה המאושרת הראשונה.
+- **מחיקה אחרי 72 שעות** רצה גם במשימת רקע כל 15 דקות, בלי תלות בבקשות.
+
 נותר:
 
+- הרצת הבינארי שנבנה על קובץ שמע אמיתי עד הפקת קטע, כבדיקת קבלה לבנייה.
 - תמלול אוטומטי של הקלטה חדשה דרך תור העיבוד. כרגע הסטטוס מפנה את הסוכן לכלי התמלול.
 - התקנת `ffmpeg` שנבנה עם הכלים המנוהלים.
 - כלי סוכן לאישור קטע אחרי האזנה.

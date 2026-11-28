@@ -15,6 +15,8 @@ class Application:
         if policy is None: raise ValueError('An authoritative transcription admission and settlement policy is required')
         self.policy = policy
         self.service = Service(database, providers, policy, cipher)
+        # The 72-hour deletion promise must hold even when the service sees no traffic.
+        self.stop_purge = self.service.schedule_purge()
 
     def body(self, env, bound):
         try: size = int(env.get('CONTENT_LENGTH', ''))

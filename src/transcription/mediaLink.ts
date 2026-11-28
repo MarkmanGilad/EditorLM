@@ -38,6 +38,24 @@ export function parseMediaRangeQuery(query: string): MediaRangeIdentity & { star
 
 export async function resolveMediaRangeLink(root: string, query: string, snapshot?: SourceRegistry): Promise<MediaRangeResolution> {
   const request = parseMediaRangeQuery(query);
+  return resolveRange(root, request.sourceId, request.startMs, request.endMs, record => record.currentVersion === request.versionId, snapshot);
+}
+
+/**
+ * A range chosen in a visible transcript. The transcript names the media it was made from, so a
+ * line in a transcript of a replaced recording warns exactly like an old citation link.
+ */
+export async function resolveTranscriptRange(root: string, range: { sourceId: string; mediaSha256: string; startMs: number; endMs: number }, snapshot?: SourceRegistry): Promise<MediaRangeResolution> {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(range.sourceId) || !/^[a-f0-9]{64}$/.test(range.mediaSha256)
+    || !Number.isSafeInteger(range.startMs) || !Number.isSafeInteger(range.endMs) || range.startMs < 0 || range.startMs >= range.endMs || range.endMs > maximumMs) {
+    throw new Error("Invalid recording range.");
+  }
+  return resolveRange(root, range.sourceId, range.startMs, range.endMs, record => record.versions?.[record.currentVersion]?.sourceSha256 === range.mediaSha256, snapshot);
+}
+
+async function resolveRange(root: string, sourceId: string, startMs: number, endMs: number,
+  isCurrent: (record: SourceRegistry["sources"][string]) => boolean, snapshot?: SourceRegistry): Promise<MediaRangeResolution> {
+  const request = { sourceId, startMs, endMs };
   const registry = snapshot ?? await readSourceRegistry(root);
   const entry = Object.entries(registry.sources).find(([, record]) => record.sourceId === request.sourceId);
   if (!entry) {
@@ -53,7 +71,7 @@ export async function resolveMediaRangeLink(root: string, query: string, snapsho
   if (!current || await fileSha256(absolutePath) !== current.sourceSha256) {
     throw new Error("The recording changed since registration; wait for it to be registered again, then retry.");
   }
-  if (record.currentVersion !== request.versionId) {
+  if (!isCurrent(record)) {
     return { status: "version_changed", currentTarget: target,
       reason: "This reference belongs to an earlier version of the recording. The file was replaced, so the cited moment may be elsewhere in the current recording." };
   }

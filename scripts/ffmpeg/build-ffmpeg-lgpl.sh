@@ -4,13 +4,16 @@
 # Clips: AAC (native LGPL encoder) for sound, and stream copy for video without any video encoder.
 # No GPL or non-free parts, no external libraries, no network protocols, no ffprobe.
 #
-# Usage: build-ffmpeg-lgpl.sh <ffmpeg-version> <expected-sha256-of-tarball> <output-dir>
+# Usage: build-ffmpeg-lgpl.sh <ffmpeg-version> <expected-sha256-of-tarball> <output-dir> [sample-recording]
 # The caller must supply the tarball SHA-256 from a verified release; the build refuses otherwise.
 set -euo pipefail
 version="${1:?ffmpeg version required, for example 7.1.1}"
 expected="${2:?expected tarball SHA-256 required}"
 output="${3:?output directory required}"
 [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo "invalid SHA-256" >&2; exit 2; }
+# Resolve the output before changing into the temporary build tree, which is deleted on exit.
+mkdir -p "$output"
+output="$(cd "$output" && pwd)"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -37,15 +40,29 @@ filters="aresample,aformat,anull,silencedetect,volumedetect"
   --enable-protocol=file,pipe \
   --enable-demuxer="$demuxers" --enable-decoder="$decoders" --enable-parser="$parsers" \
   --enable-filter="$filters" \
-  --enable-encoder=flac,aac --enable-muxer="$muxers" --enable-bsf="$bsfs" \
+  --enable-encoder=flac,aac,pcm_s16le --enable-muxer="$muxers" --enable-bsf="$bsfs" \
   ${FFMPEG_EXTRA_CONFIGURE:-}
 
 make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
-mkdir -p "$output"
 binary="ffmpeg"; [[ -f ffmpeg.exe ]] && binary="ffmpeg.exe"
+# The measuring commands write to the null muxer, whose default audio encoder is pcm_s16le.
+"./$binary" -hide_banner -encoders | grep -q ' pcm_s16le ' || { echo "pcm_s16le encoder missing for the null output" >&2; exit 5; }
 cp "$binary" "$output/"
 cp COPYING.LGPLv2.1 "$output/LICENSE-ffmpeg-LGPL-2.1.txt"
 { echo "ffmpeg ${version}, source https://ffmpeg.org/releases/${tarball} (sha256 ${expected})"; ./"$binary" -hide_banner -buildconf; } > "$output/BUILD-ffmpeg.txt"
 # The build must state LGPL; refuse any GPL or non-free configuration.
 "./$binary" -hide_banner -L | grep -q 'GNU Lesser General Public License' || { echo "not an LGPL build" >&2; exit 4; }
+# Acceptance on a real recording (optional 4th argument): the packaged binary must read it,
+# measure silence and level, and produce a FLAC piece, exactly as EditorLM runs it.
+sample="${4:-}"
+if [[ -n "$sample" ]]; then
+  packaged="$output/$binary"
+  "$packaged" -hide_banner -nostdin -i "$sample" -vn -map 0:a:0 -af silencedetect=noise=-50dB:d=0.4 -f null - 2>/dev/null \
+    || { echo "silence measurement failed on the sample" >&2; exit 6; }
+  "$packaged" -hide_banner -nostdin -ss 0 -t 5 -i "$sample" -vn -map 0:a:0 -af volumedetect -f null - 2>&1 | grep -q max_volume \
+    || { echo "level measurement failed on the sample" >&2; exit 7; }
+  "$packaged" -hide_banner -nostdin -y -ss 0 -t 5 -i "$sample" -vn -map 0:a:0 -ac 1 -ar 16000 -c:a flac -f flac "$work/piece.flac" 2>/dev/null \
+    && [[ -s "$work/piece.flac" ]] || { echo "piece extraction failed on the sample" >&2; exit 8; }
+  echo "sample accepted: $sample"
+fi
 ls -l "$output/$binary"

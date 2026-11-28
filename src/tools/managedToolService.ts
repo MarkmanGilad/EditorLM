@@ -32,6 +32,7 @@ import * as path from "node:path";
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
 import { collectSourceInventory, readSourcePathCollisions, pathCollisionStatus } from "../sources/sourceDiscovery.js";
 import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
+import { sourceOfTranscriptPath, visibleTranscriptPath } from "../transcription/visibleTranscript.js";
 import { selectEmbeddableSources, type SearchSourceExclusion } from "../embedding/projectCorpus.js";
 import { chunkApprovedScope, checkedEmbeddingSourceScopes } from "../embedding/scopedChunks.js";
 import { evidenceSelectionError, evidencePdfDiagnostic } from "./evidenceSelection.js";
@@ -333,6 +334,29 @@ export class ManagedToolService {
     const recording = await this.transcriptionSource(source);
     const result = await this.transcriptionCall(() => selectActiveTranscript(recording, provider)) as Record<string, unknown>;
     return { ...result, ...await this.publishActiveTranscript(recording, { ...result, status: result.status === "selected" ? "transcribed" : result.status }) };
+  }
+
+  /**
+   * Publishes the user's saved corrections of an active visible transcript as canonical text, so
+   * search and citations follow the saved wording. Sends nothing to any provider.
+   */
+  async applyTranscriptEdits(transcriptPath: string): Promise<Record<string, unknown>> {
+    const relative = transcriptPath.replace(/\\/g, "/");
+    const source = sourceOfTranscriptPath(relative);
+    if (!source || getSourceFormat(source) !== "media" || visibleTranscriptPath(source) !== relative) return { status: "not_active_transcript" };
+    const registry = await readSourceRegistry(this.projectRoot);
+    if (!registry.sources[source]?.sourceSha256) return { status: "not_active_transcript" };
+    const recording = await this.transcriptionSource(source);
+    const outcome = await activeTranscriptOutcome(recording);
+    if (!outcome) return { status: "not_transcribed" };
+    if (outcome.rejectedEdits.length) return { status: "edits_rejected", visibleTranscript: outcome.visiblePath, rejectedEdits: outcome.rejectedEdits };
+    const result: Record<string, unknown> = { status: "applied", ...(outcome.previousVersionCopy ? { previousVersionCopy: outcome.previousVersionCopy } : {}) };
+    if (!outcome.canonical.text.trim()) return { ...result, publication: { status: "no_speech_yet" } };
+    try { return { ...result, publication: await publishTranscript(this.projectRoot, source, outcome.transcript, outcome.canonical) }; }
+    catch (error) {
+      if (error instanceof TranscriptPublicationError) throw new ManagedToolError(error.code, error.message);
+      throw error;
+    }
   }
 
   private async publishActiveTranscript(recording: TranscriptionSource, result: Record<string, unknown>): Promise<Record<string, unknown>> {

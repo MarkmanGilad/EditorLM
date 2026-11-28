@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -23,6 +24,8 @@ MAX_INPUT = {'openai': 25 * 1024 * 1024, 'azure': 48 * 1024 * 1024}
 MAX_DURATION_MS = {'openai': 30 * 60_000, 'azure': 60 * 60_000}
 MAX_RESULT = 8 * 1024 * 1024
 RESULT_RETENTION_SECONDS = 72 * 3600
+# Expired results are deleted on this schedule even when no request arrives.
+PURGE_INTERVAL_SECONDS = 15 * 60
 ACTIVE = ('reserving', 'submitting')
 STALE_SUBMISSION_SECONDS = 15 * 60
 
@@ -94,6 +97,20 @@ class Service:
         with self.db() as db:
             db.execute("UPDATE jobs SET result=NULL,receipt=NULL,state='expired',updated=? WHERE state='delivered' AND expires<?",
                        (self.clock(), self.clock()))
+
+    def schedule_purge(self, interval=PURGE_INTERVAL_SECONDS):
+        """Runs purge() now and then every interval on a daemon thread; returns a function that stops it."""
+        stopped = threading.Event()
+        def loop():
+            while True:
+                try: self.purge()
+                except Exception: pass  # the next run retries; nothing private is logged
+                if stopped.wait(interval): return
+        thread = threading.Thread(target=loop, name='transcription-purge', daemon=True)
+        thread.start()
+        def stop():
+            stopped.set(); thread.join(5)
+        return stop
 
     def owned(self, owner, job):
         identifier(job)

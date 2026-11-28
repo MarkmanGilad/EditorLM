@@ -69,7 +69,8 @@ class OpenAI:
         if not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9_\-]{20,512}', key): raise ValueError('invalid credential')
         fields = [('model', None, None, OPENAI_MODEL.encode()), ('response_format', None, None, b'json'),
                   ('file', 'audio.' + EXTENSIONS[media], media, data)]
-        if language: fields.append(('language', None, None, language.encode()))
+        # gpt-transcribe takes a list of expected languages (`languages`), not the older single `language`.
+        if language: fields.append(('languages[]', None, None, language.encode()))
         body, content_type = multipart(fields)
         value = send(self.connection, OPENAI_HOST, '/v1/audio/transcriptions',
                      {'Authorization': 'Bearer ' + key, 'Content-Type': content_type}, body, 300)

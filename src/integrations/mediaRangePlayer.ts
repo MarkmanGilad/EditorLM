@@ -2,11 +2,11 @@ import * as vscode from "vscode";
 import * as path from "node:path";
 import { randomBytes } from "node:crypto";
 import { readSourceRegistry } from "../sources/sourceRegistry.js";
-import { resolveMediaRangeLink } from "../transcription/mediaLink.js";
+import { resolveMediaRangeLink, resolveTranscriptRange, type MediaRangeResolution } from "../transcription/mediaLink.js";
 import { clipsDirectory, exportClip, ClipExportError } from "../transcription/clipExport.js";
 import { ffmpegRunner } from "../transcription/audioExtraction.js";
 import { managedFfmpegPath } from "../transcription/transcriptionTools.js";
-import { sourceOfTranscriptPath, transcriptLineRanges } from "../transcription/visibleTranscript.js";
+import { readRecordingMarker, transcriptLineRanges } from "../transcription/visibleTranscript.js";
 import { getInterfaceLocale } from "../ui/interfaceLocale.js";
 
 /**
@@ -36,22 +36,27 @@ export class MediaRangePlayer implements vscode.Disposable {
 
   /** Opens a citation link (vscode://editorlm.editorlm/open-media?...), warning when the file was replaced. */
   async openLink(query: string): Promise<void> {
-    const root = this.projectRoot();
-    const result = await resolveMediaRangeLink(root, query);
+    await this.open(await resolveMediaRangeLink(this.projectRoot(), query), "play");
+  }
+
+  /**
+   * Plays (or prepares a clip of) a range from a transcript line. The transcript names the media
+   * version it was made from; if the recording was replaced since, the user is warned first.
+   */
+  async playRange(range: { sourceId: string; mediaSha256: string; startMs: number; endMs: number }, mode: "play" | "clip" = "play"): Promise<void> {
+    await this.open(await resolveTranscriptRange(this.projectRoot(), range), mode);
+  }
+
+  private async open(result: MediaRangeResolution, mode: "play" | "clip"): Promise<void> {
     if (result.status === "current") {
-      const record = await this.versionOf(result.target.relativePath);
-      return this.show({ sourcePath: result.target.relativePath, versionId: record, startMs: result.target.startMs, endMs: result.target.endMs, mode: "play" });
+      const target = result.target;
+      return this.show({ sourcePath: target.relativePath, versionId: await this.versionOf(target.relativePath), startMs: target.startMs, endMs: target.endMs, mode });
     }
     const open = getInterfaceLocale() === "he" ? "פתח את הגרסה הנוכחית" : "Open current recording";
     const message = getInterfaceLocale() === "he" ? "ההפניה שייכת לגרסה קודמת של ההקלטה. הקובץ הוחלף, ולכן ייתכן שהרגע המצוטט נמצא במקום אחר." : result.reason;
     if (await vscode.window.showWarningMessage(message, open) !== open) return;
     const target = result.currentTarget;
-    await this.show({ sourcePath: target.relativePath, versionId: await this.versionOf(target.relativePath), startMs: target.startMs, endMs: target.endMs, mode: "play", warning: message });
-  }
-
-  /** Plays a range from a transcript line in the current version of its recording. */
-  async playRange(sourcePath: string, startMs: number, endMs: number, mode: "play" | "clip" = "play"): Promise<void> {
-    await this.show({ sourcePath, versionId: await this.versionOf(sourcePath), startMs, endMs, mode });
+    await this.show({ sourcePath: target.relativePath, versionId: await this.versionOf(target.relativePath), startMs: target.startMs, endMs: target.endMs, mode, warning: message });
   }
 
   /** "Save segment as file": the selected consecutive transcript lines define the initial bounds. */
@@ -59,8 +64,8 @@ export class MediaRangePlayer implements vscode.Disposable {
     const he = getInterfaceLocale() === "he";
     const root = this.projectRoot();
     const relative = editor ? path.relative(root, editor.document.uri.fsPath).split(path.sep).join("/") : "";
-    const source = sourceOfTranscriptPath(relative);
-    if (!editor || !source) {
+    const marker = editor && /^work\/transcripts\/.+\.md$/i.test(relative) ? readRecordingMarker(editor.document.getText()) : undefined;
+    if (!editor || !marker) {
       void vscode.window.showWarningMessage(he ? "פתחו תמליל מתוך work/transcripts ובחרו בו שורות." : "Open a transcript in work/transcripts and select its lines.");
       return;
     }
@@ -70,7 +75,8 @@ export class MediaRangePlayer implements vscode.Disposable {
       void vscode.window.showWarningMessage(he ? "בחרו לפחות שורת תמליל אחת עם טווח זמן." : "Select at least one transcript line with a time range.");
       return;
     }
-    await this.playRange(source, Math.min(...lines.map(item => item.startMs)), Math.max(...lines.map(item => item.endMs)), "clip");
+    await this.playRange({ sourceId: marker.sourceId, mediaSha256: marker.mediaSha256,
+      startMs: Math.min(...lines.map(item => item.startMs)), endMs: Math.max(...lines.map(item => item.endMs)) }, "clip");
   }
 
   private async versionOf(sourcePath: string): Promise<string> {
@@ -118,17 +124,61 @@ export class MediaRangePlayer implements vscode.Disposable {
   }
 }
 
+/**
+ * Publishes the user's corrections whenever a visible transcript is saved, in the editor or by any
+ * file tool, so search and citations never lag behind the saved wording. Nothing is sent to a provider.
+ */
+export function watchTranscriptEdits(projectRoot: () => string | undefined,
+  apply: (root: string, relative: string) => Promise<Record<string, unknown>>): vscode.Disposable {
+  const watcher = vscode.workspace.createFileSystemWatcher("**/work/transcripts/**/*.md");
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const running = new Map<string, Promise<void>>();
+  const schedule = (uri: vscode.Uri) => {
+    const root = projectRoot();
+    if (!root) return;
+    const relative = path.relative(root, uri.fsPath).split(path.sep).join("/");
+    if (!/^work\/transcripts\/(?!compare\/).+\.md$/i.test(relative)) return;
+    clearTimeout(timers.get(relative));
+    timers.set(relative, setTimeout(() => {
+      timers.delete(relative);
+      const previous = running.get(relative) ?? Promise.resolve();
+      const next = previous.then(() => apply(root, relative)).then(result => report(result), error => {
+        void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not apply the transcript corrections.");
+      });
+      running.set(relative, next);
+      void next.finally(() => { if (running.get(relative) === next) running.delete(relative); });
+    }, 600));
+  };
+  const report = (result: Record<string, unknown>) => {
+    const he = getInterfaceLocale() === "he";
+    if (result.status === "edits_rejected") {
+      const lines = (result.rejectedEdits as Array<{ line: number }>).map(item => item.line).join(", ");
+      void vscode.window.showWarningMessage(he
+        ? `חלק מהתיקונים בתמליל לא נקלטו, כי הסוגריים בתחילת השורה שונו. שורות: ${lines}`
+        : `Some transcript corrections were not applied because a line's bracket was changed. Lines: ${lines}`);
+    } else if (typeof result.previousVersionCopy === "string") {
+      void vscode.window.showInformationMessage(he
+        ? `התמליל של ההקלטה הקודמת נשמר בצד: ${result.previousVersionCopy}`
+        : `The transcript of the earlier recording was kept aside: ${result.previousVersionCopy}`);
+    }
+  };
+  return vscode.Disposable.from(watcher, watcher.onDidChange(schedule), watcher.onDidCreate(schedule),
+    { dispose: () => { for (const timer of timers.values()) clearTimeout(timer); timers.clear(); } });
+}
+
 /** Document links on each transcript line's time range. */
 export function transcriptRangeLinks(projectRoot: () => string | undefined): vscode.DocumentLinkProvider {
   return {
     provideDocumentLinks(document) {
       const root = projectRoot();
       if (!root) return [];
-      const source = sourceOfTranscriptPath(path.relative(root, document.uri.fsPath).split(path.sep).join("/"));
-      if (!source) return [];
+      if (!/^work\/transcripts\/.+\.md$/i.test(path.relative(root, document.uri.fsPath).split(path.sep).join("/"))) return [];
+      // Links name the recording version from the transcript itself, not from its file name.
+      const marker = readRecordingMarker(document.getText());
+      if (!marker) return [];
       return transcriptLineRanges(document.getText()).map(item => {
         const link = new vscode.DocumentLink(new vscode.Range(item.line, 0, item.line, item.prefixLength),
-          vscode.Uri.parse(`command:editorlm.playRecordingRange?${encodeURIComponent(JSON.stringify([source, item.startMs, item.endMs]))}`));
+          vscode.Uri.parse(`command:editorlm.playRecordingRange?${encodeURIComponent(JSON.stringify([marker.sourceId, marker.mediaSha256, item.startMs, item.endMs]))}`));
         link.tooltip = getInterfaceLocale() === "he" ? "נגן את הקטע בהקלטה" : "Play this segment of the recording";
         return link;
       });

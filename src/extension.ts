@@ -1,4 +1,4 @@
-import { MediaRangePlayer, transcriptRangeLinks } from "./integrations/mediaRangePlayer.js";
+import { MediaRangePlayer, transcriptRangeLinks, watchTranscriptEdits } from "./integrations/mediaRangePlayer.js";
 import { configureTranscription } from "./transcription/transcriptionTools.js";
 import { TranscriptionGatewayClient } from "./gateway/transcriptionGatewayClient.js";
 import { configureAzureOcr } from "./sources/azureOcrWork.js";
@@ -613,9 +613,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       await mediaRangePlayer.openLink(uri.search.slice(1));
     }),
-    vscode.commands.registerCommand("editorlm.playRecordingRange", async (sourcePath: string, startMs: number, endMs: number) => {
-      if (typeof sourcePath !== "string" || !Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || endMs <= startMs) return;
-      await mediaRangePlayer.playRange(sourcePath, startMs, endMs)
+    vscode.commands.registerCommand("editorlm.playRecordingRange", async (sourceId: string, mediaSha256: string, startMs: number, endMs: number) => {
+      if (typeof sourceId !== "string" || typeof mediaSha256 !== "string" || !Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || endMs <= startMs) return;
+      await mediaRangePlayer.playRange({ sourceId, mediaSha256, startMs, endMs })
         .catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
     }),
     vscode.commands.registerCommand("editorlm.saveTranscriptClip", async () => {
@@ -624,6 +624,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.languages.registerDocumentLinkProvider({ scheme: "file", pattern: "**/work/transcripts/**/*.md" },
       transcriptRangeLinks(() => getWorkspaceRoot()?.fsPath)),
+    watchTranscriptEdits(() => getWorkspaceRoot()?.fsPath, (root, relative) => new ManagedToolService(root, openManagedSourcePage).applyTranscriptEdits(relative)),
     vscode.commands.registerCommand("editorlm.simplifyProjectStructure", async () => {
       const root = getWorkspaceRoot();
       if (!root || !await pathExists(path.join(root.fsPath, "AGENTS.md"))) {

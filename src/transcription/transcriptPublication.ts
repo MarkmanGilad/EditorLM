@@ -48,6 +48,16 @@ export async function publishTranscript(root: string, source: string, transcript
     }
     const original = await safeProjectFile(root, source);
     if (await fileSha256(original) !== transcript.mediaSha256) throw new TranscriptPublicationError("transcript_stale", "The recording changed during publication.");
+    const gaps = transcriptGaps(transcript);
+    const canonicalTextSha256 = sha(canonical.text);
+    const entriesSha256 = sha(JSON.stringify(canonical.entries));
+    const previous = record.lastProcessed;
+    // Saving an unchanged transcript (for example EditorLM's own rewrite of the visible file) adds no revision.
+    if (previous?.kind === "media-transcribed" && previous.sourceSha256 === transcript.mediaSha256 && previous.canonicalTextSha256 === canonicalTextSha256
+      && previous.transcription?.provider === transcript.provider && previous.transcription?.entriesSha256 === entriesSha256
+      && JSON.stringify(previous.transcription?.gaps) === JSON.stringify(gaps)) {
+      return { source, parsedTextPath: previous.parsedTextPath, locationMapPath: previous.locationMapPath, complete: gaps.length === 0, gaps, unchanged: true };
+    }
     const stem = path.posix.parse(source).name;
     const slug = stem.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "source";
     const relative = `.editorlm/processed/${slug}--${sha(source).slice(0, 12)}/transcript/${randomUUID()}`;
@@ -57,7 +67,6 @@ export async function publishTranscript(root: string, source: string, transcript
     if (path.relative(await fs.realpath(root), resolved).startsWith("..")) throw new TranscriptPublicationError("transcript_path_invalid", "Transcript directory must remain inside the project.");
     const parsedTextPath = `${relative}/parsed-text.txt`;
     const locationMapPath = `${relative}/location-map.json`;
-    const canonicalTextSha256 = sha(canonical.text);
     await fs.writeFile(path.join(directory, "parsed-text.txt"), canonical.text, "utf8");
     const map = `${JSON.stringify({ schemaVersion: 4, format: "media", sourcePath: source, sourceSha256: transcript.mediaSha256,
       canonicalTextSha256, parsedTextPath, provider: transcript.provider, audioTrackOnly: transcript.audioTrackOnly,
@@ -66,7 +75,6 @@ export async function publishTranscript(root: string, source: string, transcript
     const locationMapSha256 = sha(map);
     const stats = await fs.stat(original);
     const lines = canonical.text.split("\n").length - (canonical.text.endsWith("\n") ? 1 : 0);
-    const gaps = transcriptGaps(transcript);
     const now = new Date().toISOString();
     record.format = "media";
     record.lastProcessed = {
@@ -75,7 +83,7 @@ export async function publishTranscript(root: string, source: string, transcript
       estimatedTokenCount: Math.max(1, Math.ceil(canonical.text.length / 4)), structuralUnitCount: canonical.entries.length,
       parsedTextPath, locationMapPath, locationMapSha256, canonicalTextSha256,
       textOrigin: canonical.entries.some(entry => entry.textOrigin === "user_supplied") ? "audio_transcription_corrected" : "audio_transcription",
-      transcription: { provider: transcript.provider, durationMs: transcript.durationMs, audioTrackOnly: transcript.audioTrackOnly, gaps },
+      transcription: { provider: transcript.provider, durationMs: transcript.durationMs, audioTrackOnly: transcript.audioTrackOnly, gaps, entriesSha256 },
       coverage: transcriptCoverage(transcript, canonicalTextSha256, locationMapSha256),
     };
     record.lastAttempt = { at: now, outcome: "processed" };

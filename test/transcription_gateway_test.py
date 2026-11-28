@@ -75,6 +75,19 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual((self.count('reserve'), provider.calls), (1, 1))
         self.assertEqual(self.count('capture'), 2)  # idempotent at the ledger: same job ID
 
+    def test_scheduled_purge_deletes_expired_results_without_any_request(self):
+        provider = Provider([dict(phrases=[dict(text='א')])]); service = self.service(provider); job = uid()
+        self.submit(service, job)
+        self.now += RESULT_RETENTION_SECONDS + 1
+        stop = service.schedule_purge(0.01)
+        try:
+            for _ in range(200):
+                with service.db() as db: row = db.execute('SELECT result,state FROM jobs WHERE id=?', (job,)).fetchone()
+                if row['state'] == 'expired': break
+                import time; time.sleep(0.01)
+        finally: stop()
+        self.assertEqual((row['result'], row['state']), (None, 'expired'))
+
     def test_disconnect_after_provider_before_save_recovers_without_second_call_or_charge(self):
         provider = Provider([dict(phrases=[dict(text='שלום')])]); service = self.service(provider); job = uid()
         first = self.submit(service, job)  # the workspace never received this answer
@@ -120,6 +133,7 @@ class ApplicationTests(unittest.TestCase):
         self.policy = Policy(); self.policy.owner = uid()
         self.provider = Provider([dict(phrases=[dict(text='שלום', startMs=0, endMs=900, speaker='1')])])
         self.app = Application(Path(self.temp.name)/'jobs.sqlite', {'azure': self.provider}, self.policy, XorCipher())
+        self.addCleanup(self.app.stop_purge)
     def call(self, method, path, body=b'', **headers):
         env = dict(REQUEST_METHOD=method, PATH_INFO=path, QUERY_STRING='', HTTP_AUTHORIZATION='Bearer verified',
                    CONTENT_LENGTH=str(len(body)), **{'wsgi.input': io.BytesIO(body)}, **headers)
@@ -162,7 +176,7 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result, dict(phrases=[dict(text=' שלום עולם ')]))
         host, method, path, body, headers = connection.requests[0]
         self.assertEqual((host, method, path), ('api.openai.com', 'POST', '/v1/audio/transcriptions'))
-        self.assertIn(b'gpt-transcribe', body); self.assertIn(b'name="language"', body); self.assertIn(AUDIO, body)
+        self.assertIn(b'gpt-transcribe', body); self.assertIn(b'name="languages[]"', body); self.assertNotIn(b'name="language"', body); self.assertIn(AUDIO, body)
         self.assertEqual(OpenAI(lambda: 'sk-' + 'a'*40, connection=Connection(200, dict(text=''))).transcribe(AUDIO, 'audio/ogg'), dict(phrases=[]))
         with self.assertRaisesRegex(Fault, 'audio_rejected'):
             OpenAI(lambda: 'sk-' + 'a'*40, connection=Connection(400, {})).transcribe(AUDIO, 'audio/ogg')
