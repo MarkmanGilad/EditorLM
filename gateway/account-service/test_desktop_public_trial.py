@@ -13,6 +13,17 @@ from desktop_trial_costs import trial_costs
 
 
 class DesktopPublicTrialTests(unittest.TestCase):
+    def test_desktop_public_enrollment_uses_the_configured_credit_site_without_cloud_invitation(self):
+        from account_deployment import AccountDeployment
+        from desktop_policy import public_trial_origin, sandbox_trial_email
+        origin = 'https://test-account.editorlm.com'
+        target = AccountDeployment('credits-new-azure', 'a' * 20, origin, 'microcredits')
+        with patch.dict(os.environ, {'EDITORLM_DESKTOP_PUBLIC_TRIAL': 'true'}, clear=True):
+            self.assertTrue(public_trial_origin(origin, target))
+            self.assertFalse(public_trial_origin('https://other.editorlm.com', target))
+            self.assertTrue(sandbox_trial_email('new@example.invalid'))
+            self.assertTrue(desktop_member({'email':'new@example.invalid'}))
+
     def test_closed_deployment_does_not_expose_admin_routes_requiring_new_sql(self):
         from types import SimpleNamespace
         from fastapi import FastAPI
