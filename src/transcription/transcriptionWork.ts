@@ -1,0 +1,234 @@
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { AudioExtractor, extractedMediaType, silenceThresholdDb } from "./audioExtraction.js";
+import { TranscriptionGatewayError, type TranscriptionGateway } from "./provider.js";
+import { planSegments, providerSegmentation } from "./segmentation.js";
+import {
+  canonicalTranscript, piecesToSend, plannedTranscript, rebaseCorrections, withPieceResult,
+  type CanonicalTranscript, type CorrectionForReview, type ProviderResult, type TextCorrections, type Transcript, type TranscriptionProviderId,
+} from "./transcriptModel.js";
+import { comparisonTranscriptPath, readVisibleTranscriptEdits, renderVisibleTranscript, visibleTranscriptPath, type RejectedEdit, type TranscriptLocale } from "./visibleTranscript.js";
+
+export class TranscriptionDeferred extends Error {
+  readonly code = "transcription_pending";
+  constructor(readonly retryAt: number) { super("Transcription is waiting; the saved work will resume."); }
+}
+
+export class MediaNotTranscribable extends Error {
+  constructor(readonly reason: "no_audio_track" | "unreadable_media") { super(reason); }
+}
+
+export interface TranscriptionJob {
+  projectRoot: string;
+  /** Path under sources/, using forward slashes. */
+  sourcePath: string;
+  sourceId: string;
+  mediaSha256: string;
+  provider: TranscriptionProviderId;
+  /** The active transcript is searched and cited; a comparison transcript is only shown. */
+  purpose: "active" | "comparison";
+  language?: string;
+  locale: TranscriptLocale;
+}
+
+export interface TranscriptionOutcome {
+  transcript: Transcript;
+  corrections: TextCorrections;
+  canonical: CanonicalTranscript;
+  visiblePath: string;
+  /** Edits in the visible file that could not be attributed; the file is then left untouched. */
+  rejectedEdits: RejectedEdit[];
+  /** Earlier corrections that could not be carried onto this transcript. */
+  correctionsForReview: CorrectionForReview[];
+  complete: boolean;
+}
+
+type PieceJournal = { jobId: string; phase: "submitting" | "saved" | "acknowledged"; resultSha256?: string; failures: number; retryAt: number };
+type SavedResult = { result: ProviderResult; resultSha256: string; maxVolumeDb?: number | null };
+
+const sha = (value: string | Buffer | Uint8Array) => createHash("sha256").update(value).digest("hex");
+
+/** A UUID-shaped identifier derived from stable inputs, so a crash before journaling reuses the same job. */
+export function derivedId(...parts: string[]): string {
+  const hex = sha(parts.join("\0"));
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${"89ab"[parseInt(hex[16]!, 16) % 4]}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+export function recordingId(job: Pick<TranscriptionJob, "sourceId" | "mediaSha256" | "provider" | "purpose">): string {
+  return derivedId("editorlm-recording-v1", job.sourceId, job.mediaSha256, job.provider, job.purpose);
+}
+
+export function transcriptionDirectory(projectRoot: string, recording: string): string {
+  if (!/^[a-f0-9-]{36}$/.test(recording)) throw new Error("transcription_request_invalid");
+  return path.join(projectRoot, ".editorlm", "transcription-jobs", recording);
+}
+
+async function atomicWrite(target: string, content: string | Buffer): Promise<void> {
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  const temporary = `${target}.${randomUUID()}.tmp`;
+  const file = await fs.open(temporary, "wx", 0o600);
+  try { await file.writeFile(content); await file.sync(); }
+  finally { await file.close(); }
+  try {
+    await fs.rename(temporary, target);
+    if (process.platform !== "win32") {
+      const directory = await fs.open(path.dirname(target), "r");
+      try { await directory.sync(); } finally { await directory.close(); }
+    }
+  } finally { await fs.unlink(temporary).catch(() => {}); }
+}
+
+async function readJson<T>(file: string): Promise<T | undefined> {
+  try { return JSON.parse(await fs.readFile(file, "utf8")) as T; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
+}
+
+function inside(root: string, relative: string): string {
+  const target = path.resolve(root, ...relative.split("/"));
+  if (path.relative(path.resolve(root), target).startsWith("..")) throw new Error("transcription_path_invalid");
+  return target;
+}
+
+export class TranscriptionWorker {
+  constructor(private readonly gateway: TranscriptionGateway, private readonly extractor: AudioExtractor, private readonly now = () => Date.now()) {}
+
+  /**
+   * One bounded advance per wake: plan the recording, send every missing piece, save each
+   * result durably before acknowledging it, then publish the transcript. Re-entrant after any crash.
+   */
+  async advance(job: TranscriptionJob, signal?: AbortSignal): Promise<TranscriptionOutcome> {
+    const recording = recordingId(job);
+    const directory = transcriptionDirectory(job.projectRoot, recording);
+    const media = inside(job.projectRoot, job.sourcePath);
+    const transcriptFile = path.join(directory, "transcript.json");
+    let transcript = await readJson<Transcript>(transcriptFile);
+    if (!transcript) {
+      const probe = await this.extractor.probe(media, signal).catch(() => { throw new MediaNotTranscribable("unreadable_media"); });
+      if (!probe.hasAudio) throw new MediaNotTranscribable("no_audio_track");
+      if (probe.durationMs <= 0) throw new MediaNotTranscribable("unreadable_media");
+      const silences = await this.extractor.silences(media, signal).catch(() => { throw new MediaNotTranscribable("unreadable_media"); });
+      transcript = plannedTranscript({ provider: job.provider, sourcePath: job.sourcePath, sourceId: job.sourceId, mediaSha256: job.mediaSha256,
+        durationMs: probe.durationMs, audioTrackOnly: probe.hasVideo }, planSegments(probe.durationMs, silences, providerSegmentation[job.provider]));
+      await atomicWrite(transcriptFile, JSON.stringify(transcript));
+    }
+    if (transcript.mediaSha256 !== job.mediaSha256 || transcript.provider !== job.provider || transcript.sourceId !== job.sourceId) {
+      throw new Error("transcription_request_invalid");
+    }
+    let deferred: TranscriptionDeferred | undefined;
+    for (const piece of piecesToSend(transcript)) {
+      signal?.throwIfAborted();
+      const journalFile = path.join(directory, `piece-${String(piece.index).padStart(5, "0")}.json`);
+      const resultFile = path.join(directory, `piece-${String(piece.index).padStart(5, "0")}.result.json`);
+      const journal = await readJson<PieceJournal>(journalFile)
+        ?? { jobId: derivedId("editorlm-piece-v1", recording, String(piece.index), String(piece.startMs), String(piece.endMs)), phase: "submitting" as const, failures: 0, retryAt: 0 };
+      if (journal.retryAt > this.now()) { deferred ??= new TranscriptionDeferred(journal.retryAt); continue; }
+      try {
+        if (journal.phase === "submitting") {
+          const response = await this.recoverOrSubmit(job, recording, journal.jobId, media, piece, directory, signal);
+          if (response.status !== "succeeded") {
+            journal.retryAt = this.now() + 5_000;
+            await atomicWrite(journalFile, JSON.stringify(journal));
+            deferred ??= new TranscriptionDeferred(journal.retryAt);
+            continue;
+          }
+          const empty = !response.result.phrases.some(phrase => phrase.text.trim());
+          const level = empty ? await this.extractor.maxVolume(media, piece, signal) : undefined;
+          const saved: SavedResult = { result: response.result, resultSha256: response.resultSha256, maxVolumeDb: level === undefined ? undefined : Number.isFinite(level) ? level : null };
+          await atomicWrite(resultFile, JSON.stringify(saved));
+          Object.assign(journal, { phase: "saved", resultSha256: response.resultSha256, failures: 0, retryAt: 0 });
+          await atomicWrite(journalFile, JSON.stringify(journal));
+        }
+        const saved = await readJson<SavedResult>(resultFile);
+        if (!saved || saved.resultSha256 !== journal.resultSha256) throw new Error("transcription_result_invalid");
+        const maxVolumeDb = saved.maxVolumeDb === null ? -Infinity : saved.maxVolumeDb;
+        transcript = withPieceResult(transcript, piece.index, { result: saved.result, level: { maxVolumeDb }, silenceThresholdDb });
+        await atomicWrite(transcriptFile, JSON.stringify(transcript));
+        // The result is durable in the workspace: only now is the gateway asked to settle and delete it.
+        await this.gateway.acknowledge(journal.jobId, journal.resultSha256!, signal);
+        journal.phase = "acknowledged";
+        await atomicWrite(journalFile, JSON.stringify(journal));
+      } catch (error) {
+        if (!(error instanceof TranscriptionGatewayError)) throw error;
+        if (!error.retryable) {
+          transcript = withPieceResult(transcript, piece.index, { failure: error.code });
+          await atomicWrite(transcriptFile, JSON.stringify(transcript));
+          continue;
+        }
+        journal.failures++;
+        journal.retryAt = this.now() + Math.max(error.retryAfterMs, Math.min(300_000, 5_000 * 2 ** Math.min(journal.failures, 6)));
+        await atomicWrite(journalFile, JSON.stringify(journal));
+        if (journal.failures >= 8) {
+          transcript = withPieceResult(transcript, piece.index, { failure: "transcription_retry_exhausted" });
+          await atomicWrite(transcriptFile, JSON.stringify(transcript));
+          continue;
+        }
+        deferred ??= new TranscriptionDeferred(journal.retryAt);
+      }
+    }
+    const outcome = await this.publish(job, directory, transcript);
+    if (deferred && !outcome.complete) throw deferred;
+    return outcome;
+  }
+
+  private async recoverOrSubmit(job: TranscriptionJob, recording: string, jobId: string, media: string,
+    piece: { index: number; startMs: number; endMs: number }, directory: string, signal?: AbortSignal) {
+    // A result retained after a lost answer is recovered without sending audio again.
+    try {
+      const retained = await this.gateway.poll(jobId, signal);
+      if (retained.status === "succeeded") return retained;
+    } catch (error) {
+      if (!(error instanceof TranscriptionGatewayError)) throw error;
+      if (!["transcription_request_not_found", "transcription_result_expired", "transcription_submission_unknown"].includes(error.code)) throw error;
+    }
+    const output = path.join(directory, `piece-${String(piece.index).padStart(5, "0")}.${randomUUID()}.flac`);
+    try {
+      await this.extractor.extractPiece(media, piece, output, signal).catch(() => { throw new MediaNotTranscribable("unreadable_media"); });
+      const bytes = await fs.readFile(output);
+      return await this.gateway.submit({ jobId, recordingId: recording, provider: job.provider, bytes, sha256: sha(bytes),
+        mediaType: extractedMediaType, durationMs: piece.endMs - piece.startMs, ...(job.language ? { language: job.language } : {}) }, signal);
+    } finally { await fs.unlink(output).catch(() => {}); }
+  }
+
+  /**
+   * Absorbs the user's edits from the visible file, then writes it again only when doing so
+   * cannot lose an edit. Comparison transcripts are written but never read back as corrections.
+   */
+  private async publish(job: TranscriptionJob, directory: string, transcript: Transcript): Promise<TranscriptionOutcome> {
+    const visiblePath = job.purpose === "active" ? visibleTranscriptPath(job.sourcePath) : comparisonTranscriptPath(job.sourcePath, job.provider);
+    const visibleFile = inside(job.projectRoot, visiblePath);
+    const stateFile = path.join(directory, "visible.json");
+    const correctionsFile = path.join(directory, "corrections.json");
+    const state = await readJson<{ renderedSha256: string }>(stateFile);
+    let corrections = await readJson<TextCorrections>(correctionsFile) ?? { mediaSha256: transcript.mediaSha256, provider: transcript.provider, bySegment: {} };
+    let rejected: RejectedEdit[] = [];
+    let current: string | undefined;
+    try { current = await fs.readFile(visibleFile, "utf8"); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    if (job.purpose === "active" && current !== undefined && (!state || sha(current) !== state.renderedSha256)) {
+      const edits = readVisibleTranscriptEdits(current, transcript, corrections, job.locale);
+      corrections = edits.corrections;
+      rejected = edits.rejected;
+      await atomicWrite(correctionsFile, JSON.stringify(corrections));
+    }
+    const rendered = renderVisibleTranscript(transcript, corrections, job.locale, { comparison: job.purpose === "comparison" });
+    const userEdited = current !== undefined && (!state || sha(current) !== state.renderedSha256);
+    // Active: edits were absorbed into corrections, so re-rendering keeps them. Comparison: never
+    // overwrite a file the user changed, because its edits are not read back.
+    if (!rejected.length && !(job.purpose === "comparison" && userEdited)) {
+      if (current !== rendered) await atomicWrite(visibleFile, rendered);
+      await atomicWrite(stateFile, JSON.stringify({ renderedSha256: sha(rendered) }));
+    }
+    const pending = transcript.pieces.some(piece => piece.status === "pending" || piece.status === "failed" || piece.status === "unclear_audio");
+    return { transcript, corrections, canonical: canonicalTranscript(transcript, corrections), visiblePath, rejectedEdits: rejected,
+      correctionsForReview: [], complete: !pending };
+  }
+
+  /**
+   * Makes another transcript the active one (for example after a comparison). Earlier corrections
+   * are never guessed onto different text: they are returned for review.
+   */
+  static switchActive(previous: Transcript, corrections: TextCorrections, next: Transcript): { corrections: TextCorrections; review: CorrectionForReview[] } {
+    return rebaseCorrections(previous, corrections, next);
+  }
+}

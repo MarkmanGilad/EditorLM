@@ -23,6 +23,8 @@ export type TranscriptionResponse =
  */
 export interface TranscriptionGateway {
   submit(request: TranscriptionRequest, signal?: AbortSignal): Promise<TranscriptionResponse>;
+  /** Recovers a result the gateway still retains, without sending audio again. */
+  poll(jobId: string, signal?: AbortSignal): Promise<TranscriptionResponse>;
   acknowledge(jobId: string, resultSha256: string, signal?: AbortSignal): Promise<{ status: "acknowledged" }>;
 }
 
