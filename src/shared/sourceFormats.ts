@@ -14,6 +14,7 @@ export type SourceFormat =
   | "pptx"
   | "notebook"
   | "image"
+  | "media"
   | "opaque";
 
 const markdownExtensions = new Set([".md", ".markdown"]);
@@ -39,6 +40,16 @@ const specialFormatExtensions = new Set([
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff",
 ]);
 
+/** Audio and video recordings; only the audio track is transcribed. */
+export const mediaExtensions = new Set([
+  ".mp3", ".m4a", ".wav", ".aac", ".ogg", ".opus", ".flac", ".wma",
+  ".webm", ".mp4", ".mov", ".m4v", ".mkv", ".avi",
+]);
+
+export function isMediaSourcePath(relativePath: string): boolean {
+  return mediaExtensions.has(path.extname(relativePath).toLowerCase());
+}
+
 export function isSupportedSourcePath(relativePath: string): boolean {
   if (isTemporaryOfficeFile(relativePath)) return false;
   const extension = path.extname(relativePath).toLowerCase();
@@ -46,7 +57,8 @@ export function isSupportedSourcePath(relativePath: string): boolean {
     || plainTextExtensions.has(extension)
     || codeExtensions.has(extension)
     || structuredTextExtensions.has(extension)
-    || specialFormatExtensions.has(extension);
+    || specialFormatExtensions.has(extension)
+    || mediaExtensions.has(extension);
 }
 
 export function isDirectTextSourcePath(relativePath: string): boolean {
@@ -63,6 +75,7 @@ export function getSourceFormat(relativePath: string): SourceFormat {
   if (plainTextExtensions.has(extension)) return "text";
   if (codeExtensions.has(extension)) return "code";
   if (structuredTextExtensions.has(extension)) return "structured-text";
+  if (mediaExtensions.has(extension)) return "media";
   switch (extension) {
     case ".html":
     case ".htm": return "html";

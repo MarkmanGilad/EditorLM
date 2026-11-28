@@ -3,6 +3,8 @@ import { desktopEvidence } from "./integrations/desktopEvidence.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
 import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckForUpdates } from "./gateway/desktopSession.js";
 import { desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
+import { configureTranscription } from "./transcription/transcriptionTools.js";
+import { TranscriptionGatewayClient } from "./gateway/transcriptionGatewayClient.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
 import { registerOfficeCommands } from "./ui/officeCommands.js";
 import { registerOfficeDocumentCommands } from "./ui/officeDocuments.js";
@@ -166,6 +168,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const accountService = new EditorLmAccountService(context.secrets);
   configureAzureOcr(new OcrGatewayClient(accountService));
   context.subscriptions.push(new vscode.Disposable(() => configureAzureOcr(undefined)));
+  // Consent and allowance are enforced by the gateway admission before any audio is sent.
+  configureTranscription(new TranscriptionGatewayClient(accountService));
+  context.subscriptions.push({ dispose: () => configureTranscription(undefined) });
   const openManagedSourcePage: SourcePageOpener = async (projectRoot, sourcePath, page) => {
     const query = new URLSearchParams({ path: sourcePath, page: String(page) }).toString();
     await openPdfAtPage(resolvePdfPageTarget(projectRoot, query), pdfViewerProvider);

@@ -496,6 +496,17 @@ export class EditorLmEmbeddingService {
       const ranked = rankByCosine(queryVector, survivors.map((item) => ({ item, vector: item.vector })), 50);
       const suggestions = new Map(initial.sources.map(source => [source.relativePath, source.reviewSuggestions ?? []]));
       const reviewStates = new Map(initial.sources.map(source => [source.relativePath, source.reviewState]));
+      // A corrected transcript must not be served from its older wording while it is re-embedded:
+      // the current text of the same time ranges replaces the stale excerpt, or the excerpt is withheld.
+      const currentMedia = new Map(initial.sources.filter(source => source.format === "media").map(source => [source.relativePath, source]));
+      const currentExcerpt = (item: { sourcePath: string; lineStart: number; lineEnd: number; sourceLocations: string[]; text: string }, stale: boolean) => {
+        const media = stale ? currentMedia.get(item.sourcePath) : undefined;
+        if (!media) return { excerpt: item.text };
+        const locations = [...new Set(media.locations.filter(entry => entry.parsedTextLineEnd >= item.lineStart && entry.parsedTextLineStart <= item.lineEnd)
+          .map(entry => entry.sourceLocation))];
+        if (JSON.stringify(locations) !== JSON.stringify(item.sourceLocations)) return { excerpt: "", excerptWithheld: true as const };
+        return { excerpt: media.text.split("\n").slice(item.lineStart - 1, item.lineEnd).join("\n").trim(), excerptFromCurrentText: true as const };
+      };
       const results = ranked.map(({ item, score }) => ({
         sourceRevision: item.sourceRevision,
         sourcePath: item.sourcePath,
@@ -507,7 +518,7 @@ export class EditorLmEmbeddingService {
         pageEnd: item.pageEnd,
         pages: item.pages,
         pageSpans: item.pageSpans,
-        excerpt: item.text,
+        ...currentExcerpt(item, current.get(item.sourcePath) !== item.sourceFingerprint),
         score,
         ...(current.get(item.sourcePath) !== item.sourceFingerprint ? { stale: true as const } : {}),
         reviewState: reviewStates.get(item.sourcePath),

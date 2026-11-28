@@ -5,7 +5,7 @@ export const coverageDomains: Record<string, string[]> = {
   html: ["text", "objects", "presentation", "external-content"], rtf: ["text", "objects", "presentation"],
   pdf: ["text", "appearance", "attachments"], image: ["appearance"],
   docx: ["text", "structure", "objects", "presentation"], pptx: ["text", "visuals"],
-  notebook: ["text", "visuals"], opaque: ["structure", "content"],
+  notebook: ["text", "visuals"], media: ["speech"], opaque: ["structure", "content"],
 };
 export const coverageAdapter = (format: string) => `${format}:${format === "docx" ? 7 : format === "pdf" ? 5 : ["html", "rtf"].includes(format) ? 4 : format === "csv" ? 2 : 1}`;
 export function coverageDomainComplete(domain: any, format: string): boolean {

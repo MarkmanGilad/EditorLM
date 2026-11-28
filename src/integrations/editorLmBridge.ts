@@ -296,6 +296,11 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
     case "update_source_record": return service.updateSourceRecord(requiredBridgeString(params.source, "source"), params.version as import("../sources/sourceRegistry.js").SourceVersion, params.fields as Record<string, unknown>);
     case "source_processing_status": return service.sourceProcessingStatus(params.source === undefined ? undefined : requiredBridgeString(params.source, "source"), { detail: params.detail, refresh: params.refresh });
     case "extract_source": return service.extractSource(requiredBridgeString(params.source, "source"), params.notebook_output_limits);
+    case "transcription_status": return service.transcriptionStatus();
+    case "set_transcription_provider": return service.setTranscriptionProvider(params.provider);
+    case "transcribe_source": return service.transcribeSource(requiredBridgeString(params.source, "source"),
+      { provider: params.provider, purpose: params.purpose, confirmCost: params.confirm_cost, language: params.language });
+    case "select_active_transcript": return service.selectActiveTranscript(requiredBridgeString(params.source, "source"), params.provider);
     case "start_source_ocr": return service.startSourceOcr(
       requiredBridgeString(params.source, "source"),
       params.mode === undefined ? "ocr" : requiredOcrMode(params.mode),

@@ -1,3 +1,5 @@
+import { TranscriptionToolError, activeTranscriptOutcome, selectActiveTranscript, setDefaultProvider, transcribeSource, transcriptionStatus, type TranscriptionSource } from "../transcription/transcriptionTools.js";
+import { TranscriptPublicationError, publishTranscript } from "../transcription/transcriptPublication.js";
 import { assertProjectMigrationReady, assertSourceMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { isSystemSource } from "../sources/regulationsDescription.js";
 import { writeLocalError, localErrorLogNotice } from "../shared/localErrorLog.js";
@@ -147,6 +149,7 @@ export class ManagedToolService {
           nextAction: diagnostic?.code === "source_ocr_required" || getSourceFormat(sourcePath) === "image" ? "editorlm_start_source_ocr" : "editorlm_extract_source" };
       }
       if (isDirectTextSourcePath(sourcePath)) return { path: sourcePath, format: getSourceFormat(sourcePath), state: "automatic_processing_pending" };
+      if (getSourceFormat(sourcePath) === "media") return { path: sourcePath, format: "media", state: "transcription_required", nextAction: "editorlm_transcribe_source" };
       if (getSourceFormat(sourcePath) === "image") return { path: sourcePath, format: "image", state: "extractable_or_ocr_required", nextAction: "editorlm_start_source_ocr" };
       if ([".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"].some((suffix) => sourcePath.toLowerCase().endsWith(suffix))) {
         return { path: sourcePath, format: getSourceFormat(sourcePath), state: "extractable_or_ocr_required", nextAction: "editorlm_extract_source" };
@@ -285,6 +288,9 @@ export class ManagedToolService {
   async extractSource(source: string, limits?: unknown): Promise<unknown> {
     await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
     const sourcePath = this.evidenceSource(source);
+    if (getSourceFormat(sourcePath) === "media") {
+      throw new ManagedToolError("source_transcription_required", "Recordings are transcribed with editorlm_transcribe_source; editorlm_extract_source does not support audio or video.");
+    }
     if (getSourceFormat(sourcePath) === "image") {
       throw new ManagedToolError("source_ocr_required", "Images require editorlm_start_source_ocr with OCR or agent vision, followed by visual review; editorlm_extract_source does not support images.");
     }
@@ -312,6 +318,64 @@ export class ManagedToolService {
       : sourceOcrLanguages((await readSourceRegistry(this.projectRoot)).sources[sourcePath],
         (await readProjectSettings(this.projectRoot))?.ocrLanguages ?? ["eng", "heb"]);
     return this.processingQueue().submit(sourcePath, { mode, languages: selected, ...(pages === undefined ? {} : { pages }) });
+  }
+
+  async transcriptionStatus(): Promise<unknown> {
+    await assertProjectMigrationReady(this.projectRoot);
+    return transcriptionStatus(this.projectRoot);
+  }
+
+  async setTranscriptionProvider(provider: unknown): Promise<unknown> {
+    await assertProjectMigrationReady(this.projectRoot);
+    return this.transcriptionCall(() => setDefaultProvider(this.projectRoot, provider));
+  }
+
+  /** Transcribes one registered recording, then publishes the active transcript as canonical text. */
+  async transcribeSource(source: string, options: { provider?: unknown; purpose?: unknown; confirmCost?: unknown; language?: unknown }): Promise<unknown> {
+    const recording = await this.transcriptionSource(source);
+    if (options.language !== undefined && (typeof options.language !== "string" || !/^[a-z]{2}$/.test(options.language))) {
+      throw new ManagedToolError("invalid_transcription_language", "Use a two-letter language code such as he or en, or omit it for automatic detection.");
+    }
+    const result = await this.transcriptionCall(() => transcribeSource(recording, { ...options, language: options.language as string | undefined })) as Record<string, unknown>;
+    return { ...result, ...await this.publishActiveTranscript(recording, result) };
+  }
+
+  async selectActiveTranscript(source: string, provider: unknown): Promise<unknown> {
+    const recording = await this.transcriptionSource(source);
+    const result = await this.transcriptionCall(() => selectActiveTranscript(recording, provider)) as Record<string, unknown>;
+    return { ...result, ...await this.publishActiveTranscript(recording, { ...result, status: result.status === "selected" ? "transcribed" : result.status }) };
+  }
+
+  private async publishActiveTranscript(recording: TranscriptionSource, result: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (result.status !== "transcribed") return {};
+    const outcome = await activeTranscriptOutcome(recording);
+    if (!outcome?.canonical.text.trim()) return { publication: { status: "no_speech_yet" } };
+    try { return { publication: await publishTranscript(this.projectRoot, recording.sourcePath, outcome.transcript, outcome.canonical) }; }
+    catch (error) {
+      if (error instanceof TranscriptPublicationError) throw new ManagedToolError(error.code, error.message);
+      throw error;
+    }
+  }
+
+  private async transcriptionSource(source: string): Promise<TranscriptionSource> {
+    await assertSourceMigrationReady(this.projectRoot, this.evidenceSource(source));
+    const sourcePath = this.evidenceSource(source);
+    if (getSourceFormat(sourcePath) !== "media") throw new ManagedToolError("source_not_media", "Only audio and video sources are transcribed.");
+    await this.ensureSourceRegistration(sourcePath);
+    const record = (await readSourceRegistry(this.projectRoot)).sources[sourcePath];
+    if (!record?.sourceId || !record.sourceSha256) throw new ManagedToolError("source_registration_pending", "Wait for the recording to finish registering, then retry.");
+    const settings = await readProjectSettings(this.projectRoot);
+    return { projectRoot: this.projectRoot, sourcePath, sourceId: record.sourceId, mediaSha256: record.sourceSha256,
+      locale: settings?.artifact === "Hebrew" ? "he" : "en" };
+  }
+
+  private async transcriptionCall<T>(action: () => Promise<T>): Promise<T> {
+    try { return await action(); }
+    catch (error) {
+      if (error instanceof TranscriptionToolError) throw new ManagedToolError(error.code, error.message);
+      if (error instanceof Error && error.message === "invalid_transcription_provider") throw new ManagedToolError("invalid_transcription_provider", "Use openai or azure.");
+      throw error;
+    }
   }
 
   private async ensureSourceRegistration(source: string): Promise<void> {

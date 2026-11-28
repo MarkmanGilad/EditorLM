@@ -208,6 +208,20 @@ async function callTool(call: ToolCall): Promise<unknown> {
       case "editorlm_extract_source":
         result = await bridge.managedTool(projectRoot, "extract_source", { source: requiredString(args.source, "source"), notebook_output_limits: args.notebook_output_limits });
         break;
+      case "editorlm_transcription_status":
+        result = await bridge.managedTool(projectRoot, "transcription_status", {});
+        break;
+      case "editorlm_set_transcription_provider":
+        result = await bridge.managedTool(projectRoot, "set_transcription_provider", { provider: requiredString(args.provider, "provider") });
+        break;
+      case "editorlm_transcribe_source":
+        result = await bridge.managedTool(projectRoot, "transcribe_source", { source: requiredString(args.source, "source"),
+          ...(args.provider === undefined ? {} : { provider: args.provider }), ...(args.purpose === undefined ? {} : { purpose: args.purpose }),
+          ...(args.confirm_cost === undefined ? {} : { confirm_cost: args.confirm_cost }), ...(args.language === undefined ? {} : { language: args.language }) });
+        break;
+      case "editorlm_select_active_transcript":
+        result = await bridge.managedTool(projectRoot, "select_active_transcript", { source: requiredString(args.source, "source"), provider: requiredString(args.provider, "provider") });
+        break;
       case "editorlm_start_source_ocr":
         result = await bridge.managedTool(projectRoot, "start_source_ocr", {
           source: requiredString(args.source, "source"), mode: optionalOcrMode(args.mode), ...(optionalString(args.pages) === undefined ? {} : { pages: optionalString(args.pages) }),
@@ -430,6 +444,21 @@ const tools = [
       max_total_output_bytes: { type: "integer", minimum: 1, maximum: 128000000 }
     }, description: "Optional notebook text-output limits; re-extracts unchanged notebooks with these limits. Defaults: 2000 lines and 256000 UTF-8 bytes per output, 2000000 bytes total. Truncation is marked and does not waive visual review." },
   }, ["source"]),
+  tool("editorlm_transcription_status", "Show the project's default transcription provider and which providers can be used. Read-only.", {}, []),
+  tool("editorlm_set_transcription_provider", "Set the project's default transcription provider for new recordings, only when the user asks. Existing transcripts are not redone.", {
+    provider: { type: "string", enum: ["openai", "azure"] },
+  }, ["provider"]),
+  tool("editorlm_transcribe_source", "Transcribe one registered audio or video source (audio track only). Default purpose active uses the source's active provider and publishes the searchable transcript; the visible transcript is in work/transcripts/. Purpose comparison uses another provider into work/transcripts/compare/, which is never searched or cited: the first call returns confirmation_required with an estimate; show it to the user and repeat with confirm_cost true only after approval. Returns pending while work resumes; call again later without other changes.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 },
+    provider: { type: "string", enum: ["openai", "azure"], description: "Required for comparison; omit for the active provider." },
+    purpose: { type: "string", enum: ["active", "comparison"], default: "active" },
+    confirm_cost: { type: "boolean", description: "Comparison only: true after the user approved the shown estimate." },
+    language: { type: "string", pattern: "^[a-z]{2}$", description: "Optional spoken-language hint, for example he or en." },
+  }, ["source"]),
+  tool("editorlm_select_active_transcript", "Make another provider's finished comparison transcript the searched and cited one, only when the user chooses it. Nothing is sent again. Earlier corrections that cannot be carried exactly are returned for review.", {
+    source: { type: "string", minLength: 1, maxLength: 1000 },
+    provider: { type: "string", enum: ["openai", "azure"] },
+  }, ["source", "provider"]),
   tool("editorlm_start_source_ocr", "Queue OCR or agent-vision preparation for one PDF or image source. Queue OCR or prepare pages for agent vision for one PDF or image source. Preparation does not reopen an existing OCR review: review its current queue instead. Unsafe route changes are rejected without replacing protected text or decisions; explicit selectable pages may retain their native text while awaiting transcription. Returns queued while waiting for local capacity or started after dispatch. Poll source processing status without resubmitting; identical requests coalesce. Default mode ocr performs OCR; agent_vision prepares all pages, agent_vision_pages only the listed pages. Correct OCR errors through page review, not route changes.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
     languages: { type: "array", minItems: 1, maxItems: 12, uniqueItems: true, items: { type: "string", pattern: "^(auto|[a-z]{3}(_[a-z]{3,8})?)$" }, description: "Use [auto] for automatic OCR of all Azure supported languages. Optional source-only hints include eng, heb, fra, ara, rus, spa or deu. The default is automatic multilingual recognition across Azure supported languages. One supported code forces that language; multiple codes keep automatic recognition, not an exclusive filter. Does not change project defaults." },
