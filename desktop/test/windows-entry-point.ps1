@@ -16,7 +16,10 @@ $pins=Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinn
 New-Item -ItemType Directory -Path $pins -Force | Out-Null
 $pin=Join-Path $pins 'EditorLM fixture.lnk'
 $link=$shell.CreateShortcut($pin);$link.TargetPath=$old;$link.Arguments='"C:\Project With Spaces" --reuse-window';$link.Description='Preserve custom description';$link.WorkingDirectory=Split-Path -Parent $old;$link.IconLocation="$old,0";$link.WindowStyle=7;$link.Save()
-$desktopPin=Join-Path ([Environment]::GetFolderPath('Desktop')) 'EditorLM fixture.lnk'
+$desktop=[Environment]::GetFolderPath('Desktop')
+if(!$desktop){$desktop=Join-Path $env:USERPROFILE 'Desktop'}
+New-Item -ItemType Directory -Path $desktop -Force | Out-Null
+$desktopPin=Join-Path $desktop 'EditorLM fixture.lnk'
 Copy-Item -LiteralPath $pin -Destination $desktopPin
 $customFolder=Join-Path $target 'custom';New-Item -ItemType Directory -Path $customFolder | Out-Null
 $custom=Join-Path $customFolder 'EditorLM.exe';Copy-Item -LiteralPath $old -Destination $custom
