@@ -16,7 +16,8 @@ export interface SegmentationOptions {
  */
 export const providerSegmentation: Record<TranscriptionProviderId, SegmentationOptions> = {
   openai: { targetMs: 20_000, maximumMs: 30_000, minimumMs: 5_000 },
-  azure: { targetMs: 50 * 60_000, maximumMs: 60 * 60_000, minimumMs: 5 * 60_000 },
+  // 30 minutes of mono 16 kHz FLAC stays well inside the gateway's per-request bound.
+  azure: { targetMs: 25 * 60_000, maximumMs: 30 * 60_000, minimumMs: 5 * 60_000 },
 };
 
 /**
