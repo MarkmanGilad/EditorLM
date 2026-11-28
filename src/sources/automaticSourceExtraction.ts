@@ -1,7 +1,7 @@
 import { projectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { isEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
 import { readProjectSettings } from "../core/projectSettings.js";
-import { getSourceFormat, isDirectTextSourcePath, isSupportedSourcePath } from "../shared/sourceFormats.js";
+import { getSourceFormat, isDirectTextSourcePath, isMediaSourcePath, isSupportedSourcePath } from "../shared/sourceFormats.js";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
 import { readSourceRegistry } from "./sourceRegistry.js";
 import { enqueueSourceProcessingRequest, registeredProcessingRequest, sourceOcrLanguages } from "./sourceProcessingRequests.js";
@@ -16,7 +16,7 @@ export async function enqueueAutomaticSourceExtraction(root: string): Promise<nu
   let queued = 0;
   for (const [source, record] of Object.entries(registry.sources)) {
     if (recordMigrationHold(record)) continue;
-    if (!isEvidenceSourcePath(source, layout) || !isSupportedSourcePath(source) || isDirectTextSourcePath(source)
+    if (!isEvidenceSourcePath(source, layout) || !isSupportedSourcePath(source) || isDirectTextSourcePath(source) || isMediaSourcePath(source)
       || registry.unresolvedIdentities[source]) continue;
     const current = sourceRevision(record as SourceLifecycle);
     const previous = registeredProcessingRequest(record);

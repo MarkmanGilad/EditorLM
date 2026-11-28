@@ -10,6 +10,8 @@ export interface TranscriptionSettings {
   schemaVersion: 1;
   /** Provider for automatic transcription of new recordings. Existing transcripts are not redone. */
   defaultProvider: TranscriptionProviderId;
+  /** The provider whose transcript is searched and cited, per source path. */
+  activeBySource: Record<string, TranscriptionProviderId>;
 }
 
 export function transcriptionSettingsPath(projectRoot: string): string {
@@ -20,18 +22,34 @@ export async function readTranscriptionSettings(projectRoot: string): Promise<Tr
   let raw: string;
   try { raw = await fs.readFile(transcriptionSettingsPath(projectRoot), "utf8"); }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 1, defaultProvider: initialTranscriptionProvider };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 1, defaultProvider: initialTranscriptionProvider, activeBySource: {} };
     throw error;
   }
   const value = JSON.parse(raw) as Partial<TranscriptionSettings>;
-  if (value?.schemaVersion !== 1 || !isTranscriptionProvider(value.defaultProvider)) throw new Error("transcription_settings_invalid");
-  return { schemaVersion: 1, defaultProvider: value.defaultProvider };
+  const active = value?.activeBySource ?? {};
+  if (value?.schemaVersion !== 1 || !isTranscriptionProvider(value.defaultProvider) || typeof active !== "object" || Array.isArray(active)
+    || Object.values(active).some(provider => !isTranscriptionProvider(provider))) throw new Error("transcription_settings_invalid");
+  return { schemaVersion: 1, defaultProvider: value.defaultProvider, activeBySource: { ...active } };
+}
+
+async function write(projectRoot: string, settings: TranscriptionSettings): Promise<TranscriptionSettings> {
+  await fs.mkdir(path.dirname(transcriptionSettingsPath(projectRoot)), { recursive: true });
+  await atomicWrite(transcriptionSettingsPath(projectRoot), `${JSON.stringify(settings, null, 2)}\n`);
+  return settings;
 }
 
 export async function setDefaultTranscriptionProvider(projectRoot: string, provider: unknown): Promise<TranscriptionSettings> {
   if (!isTranscriptionProvider(provider)) throw new Error("invalid_transcription_provider");
-  const settings: TranscriptionSettings = { schemaVersion: 1, defaultProvider: provider };
-  await fs.mkdir(path.dirname(transcriptionSettingsPath(projectRoot)), { recursive: true });
-  await atomicWrite(transcriptionSettingsPath(projectRoot), `${JSON.stringify(settings, null, 2)}\n`);
-  return settings;
+  return write(projectRoot, { ...await readTranscriptionSettings(projectRoot), defaultProvider: provider });
+}
+
+/** The active provider of a source: its recorded choice, else the project default. */
+export async function activeTranscriptionProvider(projectRoot: string, sourcePath: string): Promise<TranscriptionProviderId> {
+  const settings = await readTranscriptionSettings(projectRoot);
+  return settings.activeBySource[sourcePath] ?? settings.defaultProvider;
+}
+
+export async function setActiveTranscriptionProvider(projectRoot: string, sourcePath: string, provider: TranscriptionProviderId): Promise<TranscriptionSettings> {
+  const settings = await readTranscriptionSettings(projectRoot);
+  return write(projectRoot, { ...settings, activeBySource: { ...settings.activeBySource, [sourcePath]: provider } });
 }

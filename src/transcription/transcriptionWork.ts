@@ -55,8 +55,12 @@ export function derivedId(...parts: string[]): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${"89ab"[parseInt(hex[16]!, 16) % 4]}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-export function recordingId(job: Pick<TranscriptionJob, "sourceId" | "mediaSha256" | "provider" | "purpose">): string {
-  return derivedId("editorlm-recording-v1", job.sourceId, job.mediaSha256, job.provider, job.purpose);
+/**
+ * One recording per source, media version and provider. Purpose only decides where it is shown,
+ * so promoting a comparison to the active transcript never sends or charges the audio again.
+ */
+export function recordingId(job: Pick<TranscriptionJob, "sourceId" | "mediaSha256" | "provider">): string {
+  return derivedId("editorlm-recording-v1", job.sourceId, job.mediaSha256, job.provider);
 }
 
 export function transcriptionDirectory(projectRoot: string, recording: string): string {
@@ -88,6 +92,10 @@ function inside(root: string, relative: string): string {
   const target = path.resolve(root, ...relative.split("/"));
   if (path.relative(path.resolve(root), target).startsWith("..")) throw new Error("transcription_path_invalid");
   return target;
+}
+
+function visibleStateFile(directory: string, visiblePath: string): string {
+  return path.join(directory, `visible-${sha(visiblePath).slice(0, 16)}.json`);
 }
 
 export class TranscriptionWorker {
@@ -197,7 +205,7 @@ export class TranscriptionWorker {
   private async publish(job: TranscriptionJob, directory: string, transcript: Transcript): Promise<TranscriptionOutcome> {
     const visiblePath = job.purpose === "active" ? visibleTranscriptPath(job.sourcePath) : comparisonTranscriptPath(job.sourcePath, job.provider);
     const visibleFile = inside(job.projectRoot, visiblePath);
-    const stateFile = path.join(directory, "visible.json");
+    const stateFile = visibleStateFile(directory, visiblePath);
     const correctionsFile = path.join(directory, "corrections.json");
     const state = await readJson<{ renderedSha256: string }>(stateFile);
     let corrections = await readJson<TextCorrections>(correctionsFile) ?? { mediaSha256: transcript.mediaSha256, provider: transcript.provider, bySegment: {} };
@@ -222,6 +230,45 @@ export class TranscriptionWorker {
     const pending = transcript.pieces.some(piece => piece.status === "pending" || piece.status === "failed" || piece.status === "unclear_audio");
     return { transcript, corrections, canonical: canonicalTranscript(transcript, corrections), visiblePath, rejectedEdits: rejected,
       correctionsForReview: [], complete: !pending };
+  }
+
+  /** Publishes saved work without sending anything, for example to absorb the user's edits. */
+  async publishSaved(job: TranscriptionJob): Promise<TranscriptionOutcome | undefined> {
+    const directory = transcriptionDirectory(job.projectRoot, recordingId(job));
+    const transcript = await readJson<Transcript>(path.join(directory, "transcript.json"));
+    if (!transcript) return undefined;
+    if (transcript.mediaSha256 !== job.mediaSha256 || transcript.provider !== job.provider || transcript.sourceId !== job.sourceId) throw new Error("transcription_request_invalid");
+    return this.publish(job, directory, transcript);
+  }
+
+  /**
+   * Makes another provider's saved transcript the active one. The current visible file's edits are
+   * absorbed first; corrections that cannot be carried exactly are returned for review, never guessed.
+   */
+  async promote(previous: TranscriptionJob | undefined, next: TranscriptionJob): Promise<TranscriptionOutcome & { review: CorrectionForReview[] }> {
+    if (next.purpose !== "active") throw new Error("transcription_request_invalid");
+    const nextDirectory = transcriptionDirectory(next.projectRoot, recordingId(next));
+    const nextTranscript = await readJson<Transcript>(path.join(nextDirectory, "transcript.json"));
+    if (!nextTranscript) throw new Error("transcription_not_available");
+    let review: CorrectionForReview[] = [];
+    const visiblePath = visibleTranscriptPath(next.sourcePath);
+    if (previous && previous.provider !== next.provider) {
+      const before = await this.publishSaved({ ...previous, purpose: "active" });
+      if (before?.rejectedEdits.length) throw new Error("transcription_visible_edits_unresolved");
+      if (before) {
+        const rebased = rebaseCorrections(before.transcript, before.corrections, nextTranscript);
+        review = rebased.review;
+        await atomicWrite(path.join(nextDirectory, "corrections.json"), JSON.stringify(rebased.corrections));
+        await atomicWrite(path.join(nextDirectory, "corrections-review.json"), JSON.stringify(review));
+      }
+    }
+    // The visible file now holds absorbed edits only, so the next provider may replace it.
+    try {
+      const current = await fs.readFile(inside(next.projectRoot, visiblePath), "utf8");
+      await atomicWrite(visibleStateFile(nextDirectory, visiblePath), JSON.stringify({ renderedSha256: sha(current) }));
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    const outcome = await this.publish(next, nextDirectory, nextTranscript);
+    return { ...outcome, correctionsForReview: review, review };
   }
 
   /**

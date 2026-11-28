@@ -131,3 +131,23 @@ test("media without an audio track is refused before anything is sent", async ()
     assert.equal(gateway.submits.length, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("promoting a comparison keeps exact corrections, returns the rest for review, and sends nothing again", async () => {
+  const root = await project();
+  try {
+    const openai = new FakeGateway(() => ({ phrases: [{ text: "יש כאב" }] }));
+    const worker = new TranscriptionWorker(openai, new AudioExtractor(fakeFfmpeg(20)));
+    await worker.advance(job(root));
+    const file = join(root, "work", "transcripts", "meetings", "committee.mp4.md");
+    await writeFile(file, (await readFile(file, "utf8")).replace("יש כאב", "אין כאב"));
+    const azure = new FakeGateway(() => ({ phrases: [{ text: "יש כאב חזק", startMs: 0, endMs: 20_000, speaker: "1" }] }));
+    await new TranscriptionWorker(azure, new AudioExtractor(fakeFfmpeg(20))).advance(job(root, { provider: "azure", purpose: "comparison" }));
+    const promoted = await new TranscriptionWorker(azure, new AudioExtractor(fakeFfmpeg(20))).promote(job(root), job(root, { provider: "azure" }));
+    assert.equal(azure.submits.length, 1);
+    assert.equal(promoted.review.length, 1);
+    assert.match(await readFile(file, "utf8"), /Microsoft Azure[\s\S]*\] 1: יש כאב חזק/);
+    // Promotion reuses the saved recording: advancing the active job afterwards sends nothing.
+    await new TranscriptionWorker(azure, new AudioExtractor(fakeFfmpeg(20))).advance(job(root, { provider: "azure" }));
+    assert.equal(azure.submits.length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

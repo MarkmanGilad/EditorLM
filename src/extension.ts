@@ -1,3 +1,5 @@
+import { configureTranscription } from "./transcription/transcriptionTools.js";
+import { TranscriptionGatewayClient } from "./gateway/transcriptionGatewayClient.js";
 import { configureAzureOcr } from "./sources/azureOcrWork.js";
 import { OcrGatewayClient } from "./gateway/ocrGatewayClient.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
@@ -147,6 +149,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }, action) === action;
   }));
   context.subscriptions.push({ dispose: () => configureAzureOcr(undefined) });
+  // Consent and allowance are enforced by the gateway admission before any audio is sent.
+  configureTranscription(new TranscriptionGatewayClient(accountService));
+  context.subscriptions.push({ dispose: () => configureTranscription(undefined) });
   const openManagedSourcePage: SourcePageOpener = async (projectRoot, sourcePath, page) => {
     const query = new URLSearchParams({ path: sourcePath, page: String(page) }).toString();
     await openPdfAtPage(resolvePdfPageTarget(projectRoot, query), pdfViewerProvider);
