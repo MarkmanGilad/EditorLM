@@ -88,6 +88,9 @@ function summary(outcome: TranscriptionOutcome) {
     pieces: counts,
     rejectedEdits: outcome.rejectedEdits,
     correctionsForReview: outcome.correctionsForReview,
+    ...(outcome.settlementPending ? { settlementPending: true } : {}),
+    ...(outcome.previousVersionCopy ? { previousVersionCopy: outcome.previousVersionCopy,
+      previousVersionNote: "The transcript of the earlier recording held edits; it was kept aside unchanged and is not evidence." } : {}),
   };
 }
 

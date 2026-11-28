@@ -59,6 +59,8 @@ export function renderVisibleTranscript(transcript: Transcript, corrections: Tex
   const header = [
     `# ${options.comparison ? label.comparison : label.title}: ${path.posix.basename(transcript.sourcePath)}`,
     "",
+    recordingMarkerLine(transcript),
+    "",
     `${label.source}: \`${transcript.sourcePath}\``,
     `${label.duration}: ${clockTime(transcript.durationMs)}`,
     `${label.provider}: ${providerNames[transcript.provider]}`,
@@ -75,6 +77,26 @@ export function renderVisibleTranscript(transcript: Transcript, corrections: Tex
   for (const segment of transcript.segments) body.push({ startMs: segment.startMs, order: segment.id, line: segmentLine(segment, transcript, corrections) });
   body.sort((a, b) => a.startMs - b.startMs || a.order - b.order);
   return `${[...header, ...body.map(item => item.line)].join("\n")}\n`;
+}
+
+/**
+ * Binds a visible transcript to the exact recording it was made from. Edits, playback and clips
+ * from this file use this identity, never the file name, so a replaced recording is never confused
+ * with the one the transcript belongs to.
+ */
+export interface RecordingMarker { sourceId: string; mediaSha256: string; provider: TranscriptionProviderId }
+
+function recordingMarkerLine(transcript: Pick<Transcript, "sourceId" | "mediaSha256" | "provider">): string {
+  return `<!-- editorlm-recording sourceId=${transcript.sourceId} media=${transcript.mediaSha256} provider=${transcript.provider} -->`;
+}
+
+export function readRecordingMarker(content: string): RecordingMarker | undefined {
+  const found = /^<!-- editorlm-recording sourceId=([A-Za-z0-9_-]{1,128}) media=([a-f0-9]{64}) provider=(openai|azure) -->$/m.exec(content);
+  return found ? { sourceId: found[1]!, mediaSha256: found[2]!, provider: found[3] as TranscriptionProviderId } : undefined;
+}
+
+export function markerMatches(marker: RecordingMarker | undefined, transcript: Pick<Transcript, "sourceId" | "mediaSha256" | "provider">): boolean {
+  return !!marker && marker.sourceId === transcript.sourceId && marker.mediaSha256 === transcript.mediaSha256 && marker.provider === transcript.provider;
 }
 
 export type RejectedEdit =
