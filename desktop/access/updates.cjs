@@ -33,19 +33,31 @@ function validateEnvelope(envelope, keys, platform) {
   return manifest;
 }
 
-async function download({ origin, access, route, blobPath, bytes, sha256, file }) {
+async function download({ origin, access, route, blobPath, bytes, sha256, file, signal, report = () => {} }) {
+  const limit = ms => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
+  report({phase:'connecting', bytes:0, total:bytes});
   const grant = await fetch(origin + route, { headers: { Authorization: 'Bearer ' + access },
-    redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    redirect: 'manual', signal: limit(15000) });
   if (grant.status !== 303) throw Error('Download unavailable');
   const url = new URL(grant.headers.get('location'));
   if (url.origin !== store || url.username || url.password || url.hash || url.pathname !== '/desktop-installers/' + blobPath
       || url.searchParams.get('sp') !== 'r' || url.searchParams.get('sr') !== 'b' || url.searchParams.get('spr') !== 'https') throw Error('Unexpected storage link');
-  const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30 * 60000) });
+  const res = await fetch(url, { redirect: 'error', signal: limit(30 * 60000) });
   if (!res.ok || !res.body || Number(res.headers.get('content-length')) !== bytes) throw Error('Package size mismatch');
-  const hash = createHash('sha256'); let count = 0;
-  const meter = new Transform({ transform(chunk, _enc, cb) { count += chunk.length; if (count > bytes) return cb(Error('Package size mismatch')); hash.update(chunk); cb(null, chunk); } });
+  const hash = createHash('sha256'); let count = 0, last = 0;
+  report({phase:'downloading', bytes:0, total:bytes});
+  const meter = new Transform({ transform(chunk, _enc, cb) {
+    count += chunk.length;
+    if (count > bytes) return cb(Error('Package size mismatch'));
+    hash.update(chunk);
+    if (Date.now()-last >= 200 || count === bytes) { report({phase:'downloading', bytes:count, total:bytes}); last=Date.now(); }
+    cb(null, chunk);
+  } });
   await pipeline(Readable.fromWeb(res.body), meter, createWriteStream(file, { flags: 'wx', mode: 0o600 }));
+  signal?.throwIfAborted();
+  report({phase:'verifying', bytes:count, total:bytes});
   if (count !== bytes || hash.digest('hex') !== sha256) throw Error('Package integrity mismatch');
+  report({phase:'verified', bytes:count, total:bytes});
 }
 
 async function atomicJson(file, value) {

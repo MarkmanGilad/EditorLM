@@ -23,12 +23,31 @@ test('a failed provider blocks completion, retry keeps the completed provider an
       fs.writeFileSync(p.join(dir,name,'package.json'),JSON.stringify({publisher,name:short,version:'1.2.3'}));
       rows.push({identifier:{id:name},relativeLocation:name,version:'1.2.3'});
     }fs.writeFileSync(recordsFile,JSON.stringify(rows));`);
-  let fail=true,requests=[];
+  let fail=true,requests=[],interrupted=false;
   t.mock.method(global,'fetch',async url=>{
     const id=ids.find(id=>url.includes('/'+id+'-'));requests.push(id);
+    if(!interrupted) {interrupted=true;throw Error('Synthetic connection reset');}
     return new Response(fail && id===ids[1]?Buffer.from('corrupt'):bytes);
   });
   await assert.rejects(prepareAgents(opts),/agent_checksum/);
   fail=false; await prepareAgents(opts); await prepareAgents(opts);
-  assert.deepEqual(requests,[ids[0],ids[1],ids[1]]);
+  assert.deepEqual(requests,[ids[0],ids[0],ids[1],ids[1]]);
+});
+
+
+test('CLI failures retain safe stage evidence without provider output or local secrets', async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-failed-agent-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const bytes=Buffer.from('verified fixture'), hash=createHash('sha256').update(bytes).digest('hex');
+  const opts={appRoot:root,executable:process.execPath,extensions:path.join(root,'extensions'),userData:path.join(root,'profile'),catalog:path.join(root,'agents.json'),platform:'windows',report(){}};
+  await fs.mkdir(path.join(root,'out'));
+  await fs.writeFile(opts.catalog,JSON.stringify(['openai.chatgpt','anthropic.claude-code'].map(id=>({id,version:'1.2.3',windows:hash}))));
+  await fs.writeFile(path.join(root,'out','cli.js'), 'console.error("private-token-and-provider-output");process.exit(1);');
+  t.mock.method(global,'fetch',async()=>new Response(bytes));
+  await assert.rejects(prepareAgents(opts),error=>error.preparation?.reason==='agent_install_exit');
+  const saved=await fs.readFile(path.join(opts.userData,'agent-preparation-failure.json'),'utf8');
+  const failure=JSON.parse(saved);
+  assert.equal(failure.agent,'openai.chatgpt');assert.equal(failure.stage,'install');
+  assert.equal(failure.reason,'agent_install_exit');assert.ok(failure.elapsedMs>=0);
+  assert.ok(!saved.includes(root));assert.ok(!saved.includes('private-token'));
 });

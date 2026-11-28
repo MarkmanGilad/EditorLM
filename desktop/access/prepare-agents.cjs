@@ -9,6 +9,7 @@ const {pipeline} = require('node:stream/promises');
 const path = require('node:path');
 const os = require('node:os');
 const execute = promisify(execFile);
+const installTimeout = 15 * 60000;
 const providers = {'openai.chatgpt':'Codex', 'anthropic.claude-code':'Claude Code'};
 
 async function registered(extensions, id, version) {
@@ -36,30 +37,55 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
     if (await complete()) { report(providers[id], 'ready'); continue; }
     const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'editorlm-agent-'));
     const file = path.join(folder, id + '.vsix');
+    let stage = 'download', started = Date.now();
     try {
-      report(providers[id], 'connecting');
-      const url = 'https://open-vsx.org/api/' + id.replace('.', '/') + '/' + target + '/' + agent.version + '/file/' + id + '-' + agent.version + '@' + target + '.vsix';
-      const response = await fetch(url, {signal: AbortSignal.timeout(20*60000)});
-      if (!response.ok || !response.body) throw Error('agent_store');
-      const hash = createHash('sha256');
-      let bytes = 0, last = 0;
-      const total = Number(response.headers.get('content-length'));
-      const meter = new Transform({ transform(chunk, encoding, next) {
-        bytes += chunk.length;
-        if (bytes > 1024**3) return next(Error('agent_size'));
-        hash.update(chunk);
-        if (bytes - last >= 4*1024**2) { report(providers[id], 'downloading', bytes, total); last = bytes; }
-        next(null,chunk);
-      }});
-      await pipeline(Readable.fromWeb(response.body), meter, createWriteStream(file, {flags:'wx'}));
-      if (hash.digest('hex') !== agent[platform]) throw Error('agent_checksum');
+      for (let attempt=0; ; attempt++) {
+        try {
+          report(providers[id], 'connecting');
+          const url = 'https://open-vsx.org/api/' + id.replace('.', '/') + '/' + target + '/' + agent.version + '/file/' + id + '-' + agent.version + '@' + target + '.vsix';
+          const response = await fetch(url, {signal: AbortSignal.timeout(10*60000)});
+          if (!response.ok || !response.body) throw Object.assign(Error('agent_store'), {retryable:response.status === 429 || response.status >= 500});
+          const hash = createHash('sha256');
+          let bytes = 0, last = 0;
+          const total = Number(response.headers.get('content-length'));
+          const meter = new Transform({ transform(chunk, encoding, next) {
+            bytes += chunk.length;
+            if (bytes > 1024**3) return next(Error('agent_size'));
+            hash.update(chunk);
+            if (bytes - last >= 4*1024**2) { report(providers[id], 'downloading', bytes, total); last = bytes; }
+            next(null,chunk);
+          }});
+          await pipeline(Readable.fromWeb(response.body), meter, createWriteStream(file, {flags:'wx'}));
+          if (hash.digest('hex') !== agent[platform]) throw Error('agent_checksum');
+          break;
+        } catch (error) {
+          const permanent = ['agent_checksum','agent_size'].includes(error.message)
+            || error.message === 'agent_store' && !error.retryable;
+          if (attempt || permanent) throw error;
+          await fs.rm(file, {force:true});
+          report(providers[id], 'retrying');
+        }
+      }
+      stage = 'install'; started = Date.now();
       report(providers[id], 'installing');
       const env = {...process.env, ELECTRON_RUN_AS_NODE:'1'};
       delete env.VSCODE_IPC_HOOK_CLI;
       await execute(executable, [path.join(appRoot, 'out', 'cli.js'), '--user-data-dir', userData, '--extensions-dir', extensions,
-        '--install-extension', file, '--force'], {env, timeout:240000, windowsHide:true});
+        '--install-extension', file, '--force'], {env, timeout:installTimeout, windowsHide:true});
+      stage = 'registration';
       if (!await complete()) throw Error('agent_registration');
       report(providers[id], 'ready');
+      await fs.rm(path.join(userData, 'agent-preparation-failure.json'), {force:true}).catch(()=>{});
+    } catch (error) {
+      // Never persist provider output, request URLs, local paths or credentials.
+      const known = new Set(['agent_store','agent_size','agent_checksum','agent_registration']);
+      const reason = known.has(error.message) ? error.message : stage === 'install'
+        ? (error.killed ? 'agent_install_timeout' : 'agent_install_exit')
+        : (error.name === 'TimeoutError' ? 'agent_download_timeout' : 'agent_download_network');
+      const failure = {schema:1, agent:id, stage, reason, elapsedMs:Date.now()-started, time:Math.floor(Date.now()/1000)};
+      await fs.mkdir(userData, {recursive:true, mode:0o700});
+      await fs.writeFile(path.join(userData, 'agent-preparation-failure.json'), JSON.stringify(failure)+'\n', {mode:0o600}).catch(()=>{});
+      throw Object.assign(Error(reason), {preparation:failure});
     } finally { await fs.rm(folder, {recursive:true, force:true, maxRetries:5, retryDelay:250}).catch(() => {}); }
   }
 }

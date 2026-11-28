@@ -6,6 +6,7 @@ const path = require('node:path');
 const { leaseExpiry, renewalDelay } = require('./lease.cjs');
 const config = require('./deployment.json');
 const updates = require('./updates.cjs');
+const {showUpdateProgress} = require('./update-progress.cjs');
 const {prepareAgents} = require('./prepare-agents.cjs');
 
 /** One line saying what happens now. Percent only while the download size is known. */
@@ -17,6 +18,7 @@ function preparationStep(product, step, bytes, total) {
     if (total) return `מוריד את ${name} · ${Math.min(99, Math.floor((bytes || 0) * 100 / total))}%\u200f (${mb(bytes || 0)} מתוך ${mb(total)} MB)`;
     return `מוריד את ${name}` + (bytes ? ` · ${mb(bytes)} MB` : '');
   }
+  if (step === 'retrying') return `הורדת ${name} נקטעה. מנסים שוב אוטומטית.`;
   if (step === 'installing') return `מתקין את ${name}`;
   if (step === 'connecting') return `מתחבר לחנות ההרחבות כדי להוריד את ${name}`;
   return `${name} מוכן`;
@@ -86,25 +88,41 @@ async function unlock() {
     if (release.file !== filename || release.path !== '/download?platform=' + platform || !/^[a-f0-9]{64}$/.test(release.sha256)
       || !Number.isSafeInteger(release.bytes) || release.bytes <= 0 || release.bytes > 4 * 1024 ** 3) return;
     proposing = true;
-    let directory;
+    let directory, progress;
     try {
       const choice = await dialog.showMessageBox({ type:'info', buttons:['הורד עדכון', 'מאוחר יותר'], cancelId:1,
         message: 'זמינה גרסת EditorLM ' + release.version, detail: Math.ceil(release.bytes / 1048576) + ' MB'
           + (release.signatureStatus === 'unsigned' ? '\nמתקין Windows זה אינו חתום בחתימת מפרסם. Windows עשוי להזהיר או לחסום את ההתקנה.' : '') });
       if (choice.response !== 0) return;
+      progress = showUpdateProgress({version:release.version, bytes:release.bytes, unsigned:release.signatureStatus === 'unsigned'});
+      await progress.ready;
       directory = await fs.promises.mkdtemp(path.join(app.getPath('temp'),'editorlm-update-'));
       const file = path.join(directory, filename);
       await updates.download({origin:config.origin, access:session.accessToken, route:release.path,
-        blobPath:release.version + '/' + platform + '/' + filename, bytes:release.bytes, sha256:release.sha256, file});
-      const confirmed = await dialog.showMessageBox({ type:'question', buttons:['פתיחת המתקין','מאוחר יותר'], cancelId:1,
+        blobPath:release.version + '/' + platform + '/' + filename, bytes:release.bytes, sha256:release.sha256, file,
+        signal:progress.signal, report:progress.update});
+      progress.signal.throwIfAborted();
+      const confirmed = await dialog.showMessageBox(progress.window, { type:'question', buttons:['פתיחת המתקין','מאוחר יותר'], cancelId:1,
         message:'העדכון הורד ונבדק. לפתוח את המתקין עכשיו?' });
       if (confirmed.response === 0) {
+        progress.signal.throwIfAborted();
+        progress.update({phase:'opening'});
         const failure = await shell.openPath(file);
         if (failure) throw Error('Unable to open installer');
         directory = undefined; // The running installer still owns its file.
+        progress.update({phase:'installer'});
+        progress = undefined; // Keep the handoff visible until the user closes it.
       }
-    } catch { record('update_failed'); await dialog.showMessageBox({ type:'warning', message:'העדכון לא הושלם. אפשר לנסות שוב דרך העורך.' }); }
-    finally { proposing=false; if (directory) await fs.promises.rm(directory,{recursive:true,force:true}); }
+    } catch {
+      if (!progress?.signal.aborted || progress.signal.reason?.name !== 'AbortError') {
+        record('update_failed');
+        progress?.update({phase:'failed'});
+        await dialog.showMessageBox({ type:'warning', message:'העדכון לא הושלם. אפשר לנסות שוב דרך העורך.' });
+      }
+    } finally {
+      progress?.close(); proposing=false;
+      if (directory) await fs.promises.rm(directory,{recursive:true,force:true});
+    }
   }
   let phase = 'initial', message = 'הכניסה לחשבון מתבצעת בדפדפן. לאחר אימות המנוי, העורך ייפתח במחשב הזה.';
   // Short task list for the preparation screen: bundled tools, each agent, then the project.
@@ -303,10 +321,11 @@ async function unlock() {
               else setTask(name, 'run', step === 'installing' ? 'מתקין' : 'מתחבר');
               status(preparationStep(name, step, bytes, total), 'preparing');
             }});
-        } catch {
+        } catch (error) {
           record('agent_install_failed');
           for (const task of tasks || []) if (task.state === 'run') Object.assign(task, {state:'failed', detail:undefined, percent:undefined});
-          status('הכנת הסוכנים לא הושלמה. בדוק את החיבור ונסה שוב. הרכיבים שהותקנו בהצלחה נשמרו.', 'prepareFailed');
+          const timedOut = error.preparation?.reason === 'agent_install_timeout';
+          status(timedOut ? 'התקנת הסוכן לא הסתיימה בזמן. הרכיבים שהותקנו נשמרו. אפשר לנסות שוב.' : 'הכנת הסוכנים לא הושלמה. בדוק את החיבור ונסה שוב. הרכיבים שהותקנו בהצלחה נשמרו.', 'prepareFailed');
           return;
         }
         if (!expiry() || expiry() <= Date.now()) { status('נדרש אימות מנוי מחודש לפני הכניסה לעורך.', 'unavailable'); return; }
@@ -437,6 +456,8 @@ async function unlock() {
     if (action === 'retry') run(check);
     if (action === 'account') run(() => shell.openExternal(config.origin + '/account'));
   });
+  status(session ? 'בודקים את החשבון ומכינים את סביבת העבודה…' : message, session ? 'checking' : 'initial');
+  show(); // Paint before account/network checks or first-run preparation.
   await run(check);
   return ready;
 }
