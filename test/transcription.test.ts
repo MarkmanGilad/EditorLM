@@ -11,6 +11,7 @@ import { comparisonTranscriptPath, readVisibleTranscriptEdits, renderVisibleTran
 import { chargeSavedPiece, cumulativeUsageDelta, emptyRecordingUsage } from "../src/transcription/transcriptionBilling.js";
 import { planSegments, providerSegmentation } from "../src/transcription/segmentation.js";
 import { readTranscriptionSettings, setDefaultTranscriptionProvider } from "../src/transcription/transcriptionSettings.js";
+import { AudioExtractor, parseMaxVolume, parseProbe, parseSilenceMidpoints, pieceArguments } from "../src/transcription/audioExtraction.js";
 
 const media = "a".repeat(64);
 const loud = { level: { maxVolumeDb: -12 }, silenceThresholdDb: -50 };
@@ -31,8 +32,8 @@ test("segmentation covers the recording, cuts at silence near the target and nev
   const forced = planSegments(70_000, []);
   assert.deepEqual(forced.map(window => window.endMs), [30_000, 60_000, 70_000]);
   for (const window of [...windows, ...forced]) assert.ok(window.endMs - window.startMs <= 30_000);
-  const azure = planSegments(150 * 60_000, [49 * 60_000, 101 * 60_000], providerSegmentation.azure);
-  assert.deepEqual(azure.map(window => window.endMs / 60_000), [49, 101, 150]);
+  const azure = planSegments(80 * 60_000, [24 * 60_000, 51 * 60_000], providerSegmentation.azure);
+  assert.deepEqual(azure.map(window => window.endMs / 60_000), [24, 51, 80]);
   assert.throws(() => plannedTranscript(base(), [{ startMs: 0, endMs: 30_000 }]), /cover/);
   assert.throws(() => plannedTranscript({ ...base(), provider: "other" as TranscriptionProviderId }, thirds), /provider/);
 });
@@ -210,4 +211,20 @@ test("the project default provider starts at OpenAI and only accepts known provi
     await assert.rejects(setDefaultTranscriptionProvider(root, "whisper"), /invalid_transcription_provider/);
     assert.equal((await readTranscriptionSettings(root)).defaultProvider, "azure");
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("ffmpeg reports are parsed for duration, streams, silences and levels without touching the source", async () => {
+  const report = "Input #0, mov,mp4\n  Duration: 00:01:02.50, start: 0.000\n  Stream #0:0[0x1](und): Video: h264\n  Stream #0:1[0x2](heb): Audio: aac (LC), 48000 Hz, stereo\n";
+  assert.deepEqual(parseProbe(report), { durationMs: 62_500, hasAudio: true, hasVideo: true });
+  assert.deepEqual(parseProbe("Duration: 00:00:05.00\n  Stream #0:0: Video: png"), { durationMs: 5_000, hasAudio: false, hasVideo: true });
+  assert.deepEqual(parseSilenceMidpoints("[silencedetect] silence_start: 9.5\n[silencedetect] silence_end: 10.5 | silence_duration: 1\nsilence_start: 30\n"), [10_000]);
+  assert.equal(parseMaxVolume("[Parsed_volumedetect_0] max_volume: -23.4 dB"), -23.4);
+  assert.equal(parseMaxVolume("max_volume: -inf dB"), -Infinity);
+  assert.equal(parseMaxVolume("nothing"), undefined);
+  const args = pieceArguments("sources/a.mp4", { startMs: 20_000, endMs: 40_500 }, "piece.flac");
+  assert.deepEqual(args.slice(args.indexOf("-ss"), args.indexOf("-ss") + 4), ["-ss", "20.000", "-t", "20.500"]);
+  assert.equal(args.at(-1), "piece.flac");
+  assert.ok(args.includes("-vn") && !args.includes("sources/a.mp4.tmp"));
+  const failing = new AudioExtractor(async () => { throw new Error("spawn failed"); });
+  assert.equal(await failing.maxVolume("x", { startMs: 0, endMs: 1 }), undefined);
 });
