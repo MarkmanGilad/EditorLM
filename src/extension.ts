@@ -602,6 +602,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // Preserve percent escapes until the evidence parser decodes the query once.
       await handlePdfPageUri({ query: uri.search.slice(1) }, pdfViewerProvider);
     }),
+    vscode.commands.registerCommand("editorlm.openPdfAtPage", async (relativePath: string, page: number) => {
+      const query = new URLSearchParams({ path: relativePath, page: String(page) }).toString();
+      await openPdfAtPage(resolvePdfPageTarget(requireWorkspaceRoot().fsPath, query), pdfViewerProvider);
+    }),
     vscode.commands.registerCommand("editorlm.openMediaRangeLink", async (link: string) => {
       const uri = new URL(link);
       if (!["vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-media") {
@@ -620,10 +624,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.languages.registerDocumentLinkProvider({ scheme: "file", pattern: "**/work/transcripts/**/*.md" },
       transcriptRangeLinks(() => getWorkspaceRoot()?.fsPath)),
-    vscode.commands.registerCommand("editorlm.openPdfAtPage", async (relativePath: string, page: number) => {
-      const query = new URLSearchParams({ path: relativePath, page: String(page) }).toString();
-      await openPdfAtPage(resolvePdfPageTarget(requireWorkspaceRoot().fsPath, query), pdfViewerProvider);
-    }),
     vscode.commands.registerCommand("editorlm.simplifyProjectStructure", async () => {
       const root = getWorkspaceRoot();
       if (!root || !await pathExists(path.join(root.fsPath, "AGENTS.md"))) {
