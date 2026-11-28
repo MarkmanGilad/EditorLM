@@ -9,7 +9,7 @@ export function isSupportedLink(value: unknown): value is string {
   if (scheme === 'editorlm' || scheme === 'vscode' || scheme === 'vscode-insiders') {
     try {
       const target = new URL(url);
-      return target.hostname === 'editorlm.editorlm' && target.pathname === '/open-pdf';
+      return target.hostname === 'editorlm.editorlm' && ['/open-pdf', '/open-media'].includes(target.pathname);
     } catch { return false; }
   }
   return false;

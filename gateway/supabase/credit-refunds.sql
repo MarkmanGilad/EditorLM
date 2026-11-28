@@ -391,11 +391,11 @@ begin
     return existing.id;
   end if;
   if account_row.status = 'deleted' then raise exception 'account_closed'; end if;
-  if account_row.status = 'closing' and p_kind not in ('embedding_usage','machine_usage','ocr_usage')
+  if account_row.status = 'closing' and p_kind not in ('embedding_usage','machine_usage','ocr_usage','transcription_usage')
     and p_operation_key <> 'account-closure:' || p_account_id::text
     and not (p_kind='adjustment' and p_delta<0 and p_operation_key like 'paid-refund:%')
     then raise exception 'account_closing'; end if;
-  if p_kind in ('embedding_usage','machine_usage','ocr_usage') then
+  if p_kind in ('embedding_usage','machine_usage','ocr_usage','transcription_usage') then
     if p_delta >= 0 or entitlement.allowance_tokens - entitlement.used_tokens - entitlement.reserved_tokens < -p_delta then
       raise exception 'insufficient_available_credit';
     end if;

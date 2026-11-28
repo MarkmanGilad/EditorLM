@@ -299,9 +299,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
   // Shown only for administrator accounts; the website still enforces the role and MFA.
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.adminDashboard", () => openAccountWebsite("admin")));
-  const localEvidence = desktopEvidence(context, query => handlePdfPageUri({ query }, pdfViewerProvider));
-  if (process.env.EDITORLM_DESKTOP_RUNTIME) void localEvidence.resume().catch(error => vscode.window.showErrorMessage(String(error)));
   const mediaRangePlayer = new MediaRangePlayer(() => requireWorkspaceRoot().fsPath);
+  const localEvidence = desktopEvidence(context, async (query, media) => {
+    if (media) await mediaRangePlayer.openLink(query);
+    else await handlePdfPageUri({ query }, pdfViewerProvider);
+  });
+  if (process.env.EDITORLM_DESKTOP_RUNTIME) void localEvidence.resume().catch(error => vscode.window.showErrorMessage(String(error)));
   context.subscriptions.push(mediaRangePlayer);
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
@@ -313,7 +316,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         return;
       }
       if (uri.path === "/open-media") {
-        await mediaRangePlayer.openLink(uri.query).catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
+        await (uri.scheme === "editorlm" ? localEvidence.dispatch(uri.query, true) : mediaRangePlayer.openLink(uri.query)).catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
         return;
       }
       if (uri.path === "/account-browser-callback") {
@@ -760,6 +763,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     )),
     vscode.commands.registerCommand("editorlm.openPdfEvidenceLink", async (link: string) => {
       const uri = new URL(link);
+      if (uri.pathname === "/open-media") return vscode.commands.executeCommand("editorlm.openMediaRangeLink", link);
       if (uri.username || uri.password || uri.hash || !["editorlm:", "vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-pdf") {
         throw new Error("Invalid PDF evidence link.");
       }
@@ -773,9 +777,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.commands.registerCommand("editorlm.openMediaRangeLink", async (link: string) => {
       const uri = new URL(link);
-      if (!["vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-media") {
+      if (uri.username || uri.password || uri.hash || !["editorlm:", "vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-media") {
         throw new Error("Invalid recording link.");
       }
+      if (uri.protocol === "editorlm:") return localEvidence.dispatch(uri.search, true);
       await mediaRangePlayer.openLink(uri.search.slice(1));
     }),
     vscode.commands.registerCommand("editorlm.playRecordingRange", async (sourceId: string, mediaSha256: string, startMs: number, endMs: number) => {

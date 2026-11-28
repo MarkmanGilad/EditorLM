@@ -264,6 +264,7 @@ begin
     or exists(select 1 from public.embedding_requests where account_id=p_account and state in ('reserved','dispatched','reconciliation_pending'))
     or exists(select 1 from editorlm_private.machine_credit_hours where account_id=p_account and state='reserved')
     or exists(select 1 from editorlm_private.ocr_credit_jobs where account_id=p_account and state in ('reserved','dispatched','uncertain'))
+    or exists(select 1 from editorlm_private.transcription_credit_jobs where account_id=p_account and state in ('reserved','dispatched','uncertain'))
     then blockers:=array_append(blockers,'unsettled_work'); end if;
   if exists(select 1 from editorlm_private.payment_subscriptions where account_id=p_account and (state<>'ended' or ended_at is null))
     then blockers:=array_append(blockers,'subscription_cancellation_pending'); end if;

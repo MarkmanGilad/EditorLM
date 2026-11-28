@@ -36,7 +36,7 @@ language sql stable security definer set search_path=pg_catalog as $$
   ) p on true
   left join lateral (
     select sum(-l.delta_tokens::numeric) filter(where l.created_at>now()-interval '7 days') used_7d,max(l.created_at) last_used_at
-    from public.credit_ledger l where l.account_id=a.id and l.kind in ('embedding_usage','machine_usage','ocr_usage')
+    from public.credit_ledger l where l.account_id=a.id and l.kind in ('embedding_usage','machine_usage','ocr_usage','transcription_usage')
   ) charges on true
   left join lateral (
     select round(sum(r.provider_cost_microusd)) cost_microusd,max(r.completed_at) last_used_at
@@ -121,7 +121,7 @@ begin
       'pending_requests',(select count(*) from customers where pending_request),
       'month_start',month_start,
       'month_credit_units',(select coalesce(sum(-l.delta_tokens::numeric),0)::text from public.credit_ledger l
-        join customers c on c.id=l.account_id where l.kind in ('embedding_usage','machine_usage','ocr_usage') and l.created_at>=month_start),
+        join customers c on c.id=l.account_id where l.kind in ('embedding_usage','machine_usage','ocr_usage','transcription_usage') and l.created_at>=month_start),
       'month_embedding_cost_microusd',(select coalesce(round(sum(r.provider_cost_microusd)),0)::text
         from public.embedding_requests r join customers c on c.id=r.account_id where r.state='completed' and r.completed_at>=month_start),
       'as_of',now()));

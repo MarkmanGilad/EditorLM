@@ -6,19 +6,30 @@ import { randomUUID } from "node:crypto";
 import { readProjectIdentity } from "../usage/projectIdentity.js";
 import { splitDesktopEvidenceQuery } from "./pdfPageNavigation.js";
 
+import { parseMediaRangeQuery } from "../transcription/mediaLink.js";
+
+// Older queued tickets contain only a PDF query.
+function unpack(ticket: string) {
+  const media = ticket.startsWith("/open-media?");
+  const query = media ? ticket.slice("/open-media?".length) : ticket;
+  return { ...splitDesktopEvidenceQuery(query, media ? parseMediaRangeQuery : undefined), media };
+}
+
 function identity(root?: string) {
   try { return root && readProjectIdentity(root).id; } catch { return undefined; }
 }
 
 /** Remember only locally visited folders. No path supplied by a document is opened. */
-export function desktopEvidence(context: vscode.ExtensionContext, open: (query: string) => Promise<void>) {
+export function desktopEvidence(context: vscode.ExtensionContext, open: (query: string, media: boolean) => Promise<void>) {
   const folders = vscode.workspace.workspaceFolders;
   const root = folders?.length === 1 ? folders[0]?.uri.fsPath : undefined;
   const directory = path.join(context.globalStorageUri.fsPath, "evidence-links");
   const key = (id: string) => "editorlm.evidence.folder." + id;
-  async function dispatch(query: string) {
-    const { projectId, evidence } = splitDesktopEvidenceQuery(query);
-    if (identity(root) === projectId) return open(evidence);
+  async function dispatch(query: string, media = false) {
+    const value = media ? "/open-media?" + query.replace(/^\?/, "") : query;
+    const { projectId, evidence } = unpack(value);
+    if (!media && value.startsWith("/open-media?")) throw Error("Invalid PDF evidence link.");
+    if (identity(root) === projectId) return open(evidence, media);
     let folder = context.globalState.get<string>(key(projectId));
     if (identity(folder) !== projectId) {
       const selection = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true,
@@ -30,7 +41,7 @@ export function desktopEvidence(context: vscode.ExtensionContext, open: (query: 
     const inbox = path.join(directory, projectId);
     await fs.mkdir(inbox, { recursive: true });
     const ticket = path.join(inbox, randomUUID());
-    await fs.writeFile(ticket + ".tmp", query, { flag: "wx", mode: 0o600 });
+    await fs.writeFile(ticket + ".tmp", value, { flag: "wx", mode: 0o600 });
     await fs.rename(ticket + ".tmp", ticket);
     try { await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(folder!), { forceNewWindow: true }); }
     catch (error) { await fs.rm(ticket, { force: true }); throw error; }
@@ -63,8 +74,8 @@ export function desktopEvidence(context: vscode.ExtensionContext, open: (query: 
       try { await fs.rename(ticket, claimed); } catch { continue; }
       try {
         if (Date.now() - (await fs.stat(claimed)).mtimeMs < 600000) {
-          const { projectId, evidence } = splitDesktopEvidenceQuery(await fs.readFile(claimed, "utf8"));
-          if (projectId === identity(root)) await open(evidence);
+          const { projectId, evidence, media } = unpack(await fs.readFile(claimed, "utf8"));
+          if (projectId === identity(root)) await open(evidence, media);
         }
       } finally { await fs.rm(claimed, { force: true }); }
     }

@@ -18,9 +18,14 @@ export type MediaRangeResolution =
 
 const maximumMs = 1_000 * 3600 * 1000;
 
-export function buildMediaRangeLink(identity: MediaRangeIdentity, startMs: number, endMs: number): string {
+export function buildMediaRangeLink(identity: MediaRangeIdentity, startMs: number, endMs: number, projectId?: string): string {
   const parameters = new URLSearchParams({ sourceId: identity.sourceId, versionId: identity.versionId, start: String(startMs), end: String(endMs) });
   parseMediaRangeQuery(parameters.toString());
+  if (projectId !== undefined) {
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(projectId)) throw new Error("Invalid project identity.");
+    parameters.set("projectId", projectId);
+    return `editorlm://editorlm.editorlm/open-media?${parameters}`;
+  }
   return `vscode://editorlm.editorlm/open-media?${parameters.toString()}`;
 }
 

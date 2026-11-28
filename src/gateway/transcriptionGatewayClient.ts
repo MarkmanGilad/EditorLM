@@ -1,10 +1,15 @@
+import { serviceDeployment } from "./serviceDeployment.js";
 import { boundedJson } from "./transportPolicy.js";
 import type { EditorLmGatewaySessionProvider } from "./embeddingGatewayClient.js";
-import { TranscriptionGatewayError, type TranscriptionGateway, type TranscriptionRequest, type TranscriptionResponse } from "../transcription/provider.js";
+import { TranscriptionGatewayError, type TranscriptionGateway, type TranscriptionRequest, type TranscriptionResponse, type TranscriptionRates } from "../transcription/provider.js";
 import type { ProviderResult } from "../transcription/transcriptModel.js";
 
-/** A product-owned origin only: no workspace URL settings or provider secrets. Not deployed yet. */
-export const transcriptionGatewayOrigin = "https://cloud.editorlm.com/editorlm-transcription";
+/** The account service proxies the sandbox gateway on the same authenticated origin. */
+function transcriptionGatewayOrigin(): string {
+  const target = serviceDeployment();
+  if (target.name !== "credits-new-azure") throw new TranscriptionGatewayError("transcription_provider_unavailable");
+  return target.origins["account-web"] + "/editorlm-transcription";
+}
 
 const publicCodes = ["transcription_consent_required", "transcription_allowance_required", "transcription_provider_unavailable",
   "transcription_submission_unknown", "transcription_result_expired", "transcription_unavailable", "transcription_audio_rejected",
@@ -15,13 +20,15 @@ const resubmit = new Set(["transcription_submission_unknown", "transcription_res
 export class TranscriptionGatewayClient implements TranscriptionGateway {
   constructor(private readonly session: EditorLmGatewaySessionProvider, private readonly transport: typeof fetch = fetch) {}
 
-  private async send(id: string, method: string, suffix: string, signal: AbortSignal | undefined,
+  private async send(id: string | null, method: string, suffix: string, signal: AbortSignal | undefined,
     body?: Uint8Array | string, headers: Record<string, string> = {}, refreshed = false): Promise<Record<string, unknown>> {
-    if (!/^[a-f0-9-]{36}$/.test(id)) throw new TranscriptionGatewayError("transcription_request_invalid");
+    if (id !== null && !/^[a-f0-9-]{36}$/.test(id)) throw new TranscriptionGatewayError("transcription_request_invalid");
     let response: Response;
     const signals = [AbortSignal.timeout(20 * 60_000), ...(signal ? [signal] : [])];
+    const origin = transcriptionGatewayOrigin();
+    const path = id === null ? "/v1/status" : `/v1/transcriptions/${id}${suffix}`;
     try {
-      response = await this.transport(`${transcriptionGatewayOrigin}/v1/transcriptions/${id}${suffix}`, {
+      response = await this.transport(origin + path, {
         method, body: body as RequestInit["body"], headers: { ...headers, Authorization: `Bearer ${await this.session.getActiveAccessToken(refreshed)}` },
         redirect: "error", signal: AbortSignal.any(signals),
       });
@@ -45,6 +52,24 @@ export class TranscriptionGatewayClient implements TranscriptionGateway {
     return value;
   }
 
+  async creditRates(): Promise<TranscriptionRates> {
+    const status = await this.send(null, "GET", "", undefined);
+    if (status.balanceUnit !== "microcredits" || !status.providers || typeof status.providers !== "object") {
+      throw new TranscriptionGatewayError("transcription_response_invalid");
+    }
+    const rates: TranscriptionRates = { openai: null, azure: null };
+    for (const provider of ["openai", "azure"] as const) {
+      const entry = (status.providers as Record<string, { enabled?: unknown; microcreditsPerMinute?: unknown }>)[provider];
+      if (entry?.enabled === false) continue;
+      if (entry?.enabled !== true || typeof entry.microcreditsPerMinute !== "string" ||
+          !/^[1-9][0-9]{0,17}$/.test(entry.microcreditsPerMinute)) {
+        throw new TranscriptionGatewayError("transcription_response_invalid");
+      }
+      rates[provider] = entry.microcreditsPerMinute;
+    }
+    return rates;
+  }
+
   private reply(value: Record<string, unknown>): TranscriptionResponse {
     if (value.status === "running") return { status: "running" };
     const result = value.result as ProviderResult | undefined;
@@ -60,7 +85,7 @@ export class TranscriptionGatewayClient implements TranscriptionGateway {
     const provider = { "X-Transcription-Provider": request.provider };
     // Consent and entitlement for the selected provider are confirmed before audio leaves the workspace.
     const admission = await this.send(request.jobId, "POST", "/admission", signal, undefined, provider);
-    if (admission.status !== "admitted") throw new TranscriptionGatewayError("transcription_response_invalid");
+    if (admission.status !== "admitted" || admission.balanceUnit !== "microcredits") throw new TranscriptionGatewayError("transcription_response_invalid");
     return this.reply(await this.send(request.jobId, "PUT", "", signal, request.bytes, {
       ...provider, "Content-Type": request.mediaType, "X-Content-SHA256": request.sha256, "X-Recording-Id": request.recordingId,
       "X-Audio-Duration-Ms": String(request.durationMs), ...(request.language ? { "X-Transcription-Language": request.language } : {}),

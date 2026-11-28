@@ -10,6 +10,12 @@ set -euo pipefail
 version="${1:?ffmpeg version required, for example 7.1.1}"
 expected="${2:?expected tarball SHA-256 required}"
 output="${3:?output directory required}"
+[[ "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "invalid release version" >&2; exit 2; }
+sample="${4:-}"
+if [[ -n "$sample" ]]; then
+  [[ -f "$sample" && -r "$sample" ]] || { echo "recording missing" >&2; exit 2; }
+  sample="$(cd "$(dirname "$sample")" && pwd)/$(basename "$sample")"
+fi
 [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo "invalid SHA-256" >&2; exit 2; }
 # Resolve the output before changing into the temporary build tree, which is deleted on exit.
 mkdir -p "$output"
@@ -54,7 +60,6 @@ cp COPYING.LGPLv2.1 "$output/LICENSE-ffmpeg-LGPL-2.1.txt"
 "./$binary" -hide_banner -L | grep -q 'GNU Lesser General Public License' || { echo "not an LGPL build" >&2; exit 4; }
 # Acceptance on a real recording (optional 4th argument): the packaged binary must read it,
 # measure silence and level, and produce a FLAC piece, exactly as EditorLM runs it.
-sample="${4:-}"
 if [[ -n "$sample" ]]; then
   packaged="$output/$binary"
   "$packaged" -hide_banner -nostdin -i "$sample" -vn -map 0:a:0 -af silencedetect=noise=-50dB:d=0.4 -f null - 2>/dev/null \

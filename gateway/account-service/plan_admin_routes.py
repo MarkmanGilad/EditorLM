@@ -99,7 +99,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
                   "assignment_id": ("Assignment ID", "מזהה הקצאה"), "grant_id": ("Gift ID", "מזהה מתנה")}
         labels.update(terms_version=("Terms version", "גרסת התנאים"), privacy_version=("Privacy version", "גרסת הפרטיות"),
                       web_trial_mode=("Website trials enabled", "ניסיון באתר פעיל"))
-        labels.update(credits=("Credits", "קרדיטים"), resource=("Model or machine tier", "מודל או דרגת מכונה"),
+        labels.update(credits=("Credits", "קרדיטים"), resource=("Model, machine tier, or transcription provider (openai / azure)", "מודל, דרגת מכונה או ספק תמלול (openai / azure)"),
                       per=("Price basis", "יחידת התמחור"), credit_units=("Credits", "קרדיטים"))
         labels.update(deployment=("Deployment", "יעד פריסה"), machine_resource=("Machine tier", "דרגת מכונה"),
                       disk_gib=("Personal disk (GiB)", "דיסק אישי (GiB)"))
@@ -127,8 +127,9 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
                 elif key == 'deployment':
                     value = text(context, *{'unconfigured':('Not configured','לא הוגדר'),
                         'cloud':('EditorLM cloud','ענן EditorLM'),'customer':('Customer server','שרת לקוח')}.get(value,(value,value)))
-                elif value in {"embedding", "machine", "ocr", "million_tokens", "hour", "thousand_pages"}:
+                elif value in {"embedding", "machine", "ocr", "million_tokens", "hour", "thousand_pages", "transcription", "audio_minute"}:
                     value = text(context, *{"embedding": ("Embedding", "הטמעה"), "machine": ("Machine time", "זמן מכונה"),
+                                            "transcription": ("Transcription", "תמלול"), "audio_minute": ("Per audio minute", "לדקת שמע"),
                                             "ocr": ("OCR", "זיהוי טקסט"), "thousand_pages": ("Per thousand pages", "לאלף עמודים"),
                                             "million_tokens": ("Per million tokens", "למיליון טוקנים"), "hour": ("Per hour", "לשעה")}[value])
                 elif value in {"trial", "personal", "company", "month", "day", "invitation", "group"}:
@@ -472,8 +473,9 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
         contents = field(context, "kind", "Usage", "סוג שימוש", "embedding", [
             ("embedding", text(context, "Embedding: credits per million tokens", "הטמעה: קרדיטים למיליון טוקנים")),
             ("machine", text(context, "Machine: credits per hour", "מכונה: קרדיטים לשעה")),
+            ("transcription", text(context, "Transcription credits per audio minute", "קרדיטים לדקת תמלול")),
             ("ocr", text(context, "OCR: credits per thousand pages", "זיהוי טקסט: קרדיטים לאלף עמודים"))])
-        contents += field(context, "resource", "Model or machine tier", "מודל או דרגת מכונה")
+        contents += field(context, "resource", "Model, machine tier, or transcription provider (openai / azure)", "מודל, דרגת מכונה או ספק תמלול (openai / azure)")
         contents += field(context, "credits", "Credits", "קרדיטים") + hidden("expected_revision", 0)
         contents += field(context, "enabled", "Available for new reservations", "זמין לשמירות חדשות", "false", [
             ("false", text(context, "No", "לא")), ("true", text(context, "Yes", "כן"))])
@@ -563,7 +565,7 @@ def register_plan_admin_routes(app, sessions, gateway, origin, page, *, launch_l
         review = ''
         if action == "credit_rate":
             validate_credit_rate(payload)
-            review = details(context, {"per": {"embedding": "million_tokens", "machine": "hour", "ocr": "thousand_pages"}[payload["kind"]]})
+            review = details(context, {"per": {"embedding": "million_tokens", "machine": "hour", "ocr": "thousand_pages", "transcription": "audio_minute"}[payload["kind"]]})
             review += '<p>' + text(context, "This changes usage pricing, not trial grants or customer balances.", "השינוי קובע מחיר שימוש ואינו משנה מענקי ניסיון או יתרות של לקוחות.") + '</p>'
         if action == "enable_trials":
             review = '<p>' + text(context, "This permanently replaces the old signup mode. Confirm only after checking CAPTCHA, email and existing-account access.", "פעולה זו מחליפה לצמיתות את מסלול ההרשמה הישן. יש לאשר רק לאחר בדיקת הגנת האדם, הדואר וגישת החשבונות הקיימים.") + '</p>'

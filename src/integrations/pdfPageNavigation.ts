@@ -21,7 +21,7 @@ export interface PdfEvidenceIdentity {
 }
 
 /** A native link identifies a project without disclosing its directory. */
-export function splitDesktopEvidenceQuery(query: string) {
+export function splitDesktopEvidenceQuery(query: string, validate: (query: string) => unknown = value => parsePdfEvidenceQuery(path.resolve("."), value)) {
   if (query.length > 4096 || /%(?![0-9a-fA-F]{2})/.test(query)) throw new Error("Invalid desktop evidence link.");
   const params = new URLSearchParams(query);
   const projectId = params.get("projectId");
@@ -30,7 +30,7 @@ export function splitDesktopEvidenceQuery(query: string) {
       params.has("path") || !params.get("sourceId")) throw new Error("Invalid desktop evidence link.");
   params.delete("projectId");
   const evidence = params.toString();
-  parsePdfEvidenceQuery(path.resolve("."), evidence);
+  validate(evidence);
   return { projectId, evidence };
 }
 

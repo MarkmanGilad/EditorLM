@@ -44,8 +44,10 @@ jobs:
         run: brew install nasm
       - name: Build
         env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_SHA256: ${{ inputs.sha256 }}
           FFMPEG_EXTRA_CONFIGURE: ${{ matrix.os == 'windows-2022' && '--extra-ldflags=-static' || '' }}
-        run: bash scripts/ffmpeg/build-ffmpeg-lgpl.sh "${{ inputs.version }}" "${{ inputs.sha256 }}" "out/ffmpeg-${{ matrix.name }}"
+        run: bash scripts/ffmpeg/build-ffmpeg-lgpl.sh "$RELEASE_VERSION" "$RELEASE_SHA256" "out/ffmpeg-${{ matrix.name }}"
       - name: Smoke test
         run: |
           bin="out/ffmpeg-${{ matrix.name }}/ffmpeg"; [ -f "$bin.exe" ] && bin="$bin.exe"

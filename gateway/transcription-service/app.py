@@ -7,7 +7,8 @@ Audio bytes reach only the selected provider; access logs never see bodies or me
 import json
 import re
 from http import HTTPStatus
-from service import Service, Fault, MAX_INPUT, PROVIDERS, identifier
+from duration import measured_duration
+from service import Service, Fault, MAX_INPUT, MAX_DURATION_MS, PROVIDERS, identifier
 
 
 class Application:
@@ -60,9 +61,12 @@ class Application:
                     self.policy.admit(owner, provider)
                     try: duration = int(env.get('HTTP_X_AUDIO_DURATION_MS', ''))
                     except ValueError: raise Fault('transcription_request_invalid') from None
+                    if not 0 < duration <= MAX_DURATION_MS[provider]: raise Fault('transcription_request_invalid')
                     data = self.body(env, MAX_INPUT[provider])
+                    media = env.get('CONTENT_TYPE')
+                    duration = measured_duration(data, media, provider)
                     result = self.service.submit(owner, job, identifier(env.get('HTTP_X_RECORDING_ID', '')), provider, data,
-                                                 env.get('HTTP_X_CONTENT_SHA256'), duration, env.get('CONTENT_TYPE'),
+                                                 env.get('HTTP_X_CONTENT_SHA256'), duration, media,
                                                  env.get('HTTP_X_TRANSCRIPTION_LANGUAGE') or None)
                 else: raise Fault('transcription_request_invalid', 405)
         except Fault as error:

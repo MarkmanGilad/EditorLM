@@ -229,12 +229,13 @@ async function unlock() {
     void saveAndRestart();
   }
   const onUrl = (event, url) => { if (url.startsWith(callback + '?')) { event.preventDefault(); receive(url); } };
+  const evidenceUrl = value => typeof value === 'string' && /^editorlm:\/\/editorlm\.editorlm\/open-(?:pdf|media)\?/.test(value);
   const waitingEvidence = [];
   const onInstance = (_event, argv) => {
     const url = argv.find(arg => arg.startsWith(callback + '?'));
     if (url) receive(url);
     else {
-      const link = argv.find(arg => arg.startsWith('editorlm://editorlm.editorlm/open-pdf?'));
+      const link = argv.find(evidenceUrl);
       if (link && link.length < 4096 && waitingEvidence.length < 32) waitingEvidence.push(link);
       screen?.show();
     }
@@ -428,13 +429,12 @@ async function unlock() {
       if (screen) app.once('window-all-closed', () => {});
       app.removeListener('open-url', onUrl);
       app.removeListener('second-instance', onInstance);
-      const evidencePrefix = 'editorlm://editorlm.editorlm/open-pdf?';
-      if (process.argv.some(arg => arg.startsWith(evidencePrefix)) || waitingEvidence.length)
+      if (process.argv.some(evidenceUrl) || waitingEvidence.length)
         process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE = '1';
       const earlyUrls = global.getOpenUrls;
       if (earlyUrls || waitingEvidence.length) global.getOpenUrls = () => {
         const urls = [...(earlyUrls?.() || []), ...waitingEvidence.splice(0)];
-        if (urls.some(url => url.startsWith(evidencePrefix))) process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE = '1';
+        if (urls.some(evidenceUrl)) process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE = '1';
         return urls;
       };
       app.releaseSingleInstanceLock();

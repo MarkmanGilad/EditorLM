@@ -83,6 +83,8 @@ create trigger trial_resource_machine_fence before insert on editorlm_private.ma
   for each row execute function editorlm_private.guard_trial_resource_use();
 create trigger trial_resource_embedding_fence before insert on public.embedding_requests
   for each row execute function editorlm_private.guard_trial_resource_use();
+create trigger trial_resource_transcription_fence before insert on editorlm_private.transcription_credit_jobs
+  for each row execute function editorlm_private.guard_trial_resource_use();
 create trigger trial_resource_ocr_fence before insert on editorlm_private.ocr_credit_jobs
   for each row execute function editorlm_private.guard_trial_resource_use();
 

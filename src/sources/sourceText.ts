@@ -43,7 +43,7 @@ function localCitationProject(root: string) {
 
 function linkFor(projectId: string | undefined, source: string, version: SourceVersion, entry?: MappingEntry): string {
   const time = entry ? parseTimeLocation(entry.sourceLocation) : undefined;
-  if (time && isMediaSourcePath(source)) return buildMediaRangeLink({ sourceId: version.sourceId!, versionId: version.versionId! }, time.startMs, time.endMs);
+  if (time && isMediaSourcePath(source)) return buildMediaRangeLink({ sourceId: version.sourceId!, versionId: version.versionId! }, time.startMs, time.endMs, projectId);
   return entry && source.toLowerCase().endsWith(".pdf") && /^page\[\d+\]$/.test(entry.sourceLocation)
     ? buildPdfPageLink(source, Number(entry.sourceLocation.slice(5, -1)), { sourceId: version.sourceId!, versionId: version.versionId!, canonicalRevision: version.canonicalRevision! }, projectId)
     : source;

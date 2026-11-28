@@ -1,3 +1,4 @@
+import { splitDesktopEvidenceQuery } from "../src/integrations/pdfPageNavigation.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as fs from "node:fs/promises";
@@ -112,4 +113,16 @@ test("citations get recording and transcript links; corrections keep them, repla
     disposeSourceProcessingQueues();
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+test("desktop recording citations route to their project and retain the checked time interval", () => {
+  const projectId = "b32bac52-8904-4af3-a18d-f4dc62f37346";
+  const uri = new URL(buildMediaRangeLink({sourceId: "src-1", versionId: "v-1"}, 110, 2430, projectId));
+  assert.equal(uri.protocol, "editorlm:");
+  assert.equal(uri.pathname, "/open-media");
+  const target = splitDesktopEvidenceQuery(uri.search, parseMediaRangeQuery);
+  assert.equal(target.projectId, projectId);
+  assert.deepEqual(parseMediaRangeQuery(target.evidence), {sourceId: "src-1", versionId: "v-1", startMs: 110, endMs: 2430});
+  assert.throws(() => splitDesktopEvidenceQuery(uri.search));
+  assert.throws(() => splitDesktopEvidenceQuery(uri.search + "&projectId=" + projectId, parseMediaRangeQuery));
 });

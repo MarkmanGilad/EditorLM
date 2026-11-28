@@ -21,7 +21,11 @@ export type TranscriptionResponse =
  * The client's only boundary toward transcription. Provider adapters live in the EditorLM gateway;
  * the workspace never holds a provider key and depends on ProviderResult alone.
  */
+export type TranscriptionRates = Record<TranscriptionProviderId, string | null>;
+
 export interface TranscriptionGateway {
+  /** Enabled rates from the account gateway, in integer microcredits per audio minute. */
+  creditRates?(): Promise<TranscriptionRates>;
   submit(request: TranscriptionRequest, signal?: AbortSignal): Promise<TranscriptionResponse>;
   /** Recovers a result the gateway still retains, without sending audio again. */
   poll(jobId: string, signal?: AbortSignal): Promise<TranscriptionResponse>;

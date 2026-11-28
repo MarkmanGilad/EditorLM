@@ -27,7 +27,8 @@ RESULT_RETENTION_SECONDS = 72 * 3600
 # Expired results are deleted on this schedule even when no request arrives.
 PURGE_INTERVAL_SECONDS = 15 * 60
 ACTIVE = ('reserving', 'submitting')
-STALE_SUBMISSION_SECONDS = 15 * 60
+STALE_RESERVATION_SECONDS = 2 * 60
+STALE_SUBMISSION_SECONDS = 20 * 60
 
 
 class Fault(Exception):
@@ -84,6 +85,7 @@ class Service:
         db = sqlite3.connect(self.database, timeout=10)
         db.row_factory = sqlite3.Row
         try:
+            db.execute('PRAGMA secure_delete=ON')
             db.execute('BEGIN IMMEDIATE')
             yield db
             db.commit()
@@ -95,7 +97,7 @@ class Service:
     def purge(self):
         """Deletes retained results past their deadline. The job and its hold remain for a resubmission."""
         with self.db() as db:
-            db.execute("UPDATE jobs SET result=NULL,receipt=NULL,state='expired',updated=? WHERE state='delivered' AND expires<?",
+            db.execute("UPDATE jobs SET result=NULL,receipt=NULL,state='expired',updated=? WHERE state='delivered' AND expires<=?",
                        (self.clock(), self.clock()))
 
     def schedule_purge(self, interval=PURGE_INTERVAL_SECONDS):
@@ -142,11 +144,14 @@ class Service:
             # again under the SAME reservation: EditorLM bears that provider cost, never the user.
             stale = bool(old and old['state'] == 'submitting' and self.clock() - old['updated'] > STALE_SUBMISSION_SECONDS)
             repeat = bool(old and (old['state'] in ('submission_unknown', 'expired') or stale))
-            if old and not (denied or repeat):
+            reclaim = bool(old and old['state'] == 'reserving' and self.clock() - old['updated'] > STALE_RESERVATION_SECONDS)
+            if old and old['state'] == 'reserving' and not reclaim:
+                return dict(status='running')
+            if old and not (denied or repeat or reclaim):
                 state = old['state']
             else:
-                active = db.execute('SELECT COUNT(*) FROM jobs WHERE state IN (?,?)', ACTIVE).fetchone()[0]
-                per_owner = db.execute('SELECT COUNT(*) FROM jobs WHERE owner=? AND state IN (?,?)', (owner, *ACTIVE)).fetchone()[0]
+                active = db.execute('SELECT COUNT(*) FROM jobs WHERE state IN (?,?) AND id<>?', (*ACTIVE, job)).fetchone()[0]
+                per_owner = db.execute('SELECT COUNT(*) FROM jobs WHERE owner=? AND state IN (?,?) AND id<>?', (owner, *ACTIVE, job)).fetchone()[0]
                 if active >= self.concurrency or per_owner >= 3: raise Fault('transcription_unavailable', 429, 2)
                 now = self.clock()
                 if old:
@@ -178,7 +183,7 @@ class Service:
             result = validated_result(self.providers[provider].transcribe(data, media, language))
         except Fault as error:
             if error.status == 429:
-                self.update(job, state='submission_unknown' if repeat else 'reserving')
+                self.update(job, state='submission_unknown')
                 raise
             if error.status == 400:
                 # The provider definitively rejected the audio; nothing was transcribed.
@@ -194,7 +199,7 @@ class Service:
         if len(raw) > MAX_RESULT: raise Fault('transcription_response_invalid', 502)
         receipt = hashlib.sha256(raw).hexdigest()
         self.update(job, state='delivered', receipt=receipt, result=self.cipher.encrypt(raw, job.encode()),
-                    expires=self.clock() + RESULT_RETENTION_SECONDS, failure=None)
+                    expires=self.clock() + RESULT_RETENTION_SECONDS - PURGE_INTERVAL_SECONDS, failure=None)
         return dict(status='succeeded', result=result, resultSha256=receipt)
 
     def poll(self, owner, job):
@@ -202,7 +207,8 @@ class Service:
         row = self.owned(owner, job)
         state = row['state']
         if state == 'acknowledged': return dict(status='acknowledged')
-        if state == 'submitting' and self.clock() - row['updated'] > STALE_SUBMISSION_SECONDS:
+        if ((state == 'submitting' and self.clock() - row['updated'] > STALE_SUBMISSION_SECONDS)
+                or (state == 'reserving' and self.clock() - row['updated'] > STALE_RESERVATION_SECONDS)):
             # The process calling the provider ended; the client resubmits under the same job.
             raise Fault('transcription_submission_unknown', 503, 5)
         if state in ('reserving', 'submitting'): return dict(status='running')
@@ -219,6 +225,7 @@ class Service:
         row = self.owned(owner, job)
         if not re.fullmatch('[a-f0-9]{64}', str(receipt)): raise Fault('transcription_request_invalid', 409)
         if row['state'] == 'acknowledged':
+            if receipt != row['receipt']: raise Fault('transcription_request_invalid', 409)
             # Settlement is idempotent; repeating it never charges twice.
             self.policy.capture(owner, job, row['recording'], row['provider'], row['duration_ms'])
             return dict(status='acknowledged')

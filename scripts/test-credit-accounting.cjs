@@ -89,6 +89,14 @@ async function testCreditAccounting({ sql, database, check }) {
       await manage(`select public.admin_assign_editorlm_plan('${account}','${plan}',1,'${id(action)}','Synthetic access')`);
     }
 
+    if (process.env.EDITORLM_TEST_PYTHON) {
+      await check('transcription duration settles once at each provider rate and releases unused holds', async () => {
+        const result = spawnSync(process.env.EDITORLM_TEST_PYTHON, [
+          resolve(__dirname, 'verify-transcription-credit.py'), fresh, process.env.EDITORLM_TEST_PGPORT || '55439',
+        ], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+        assert.equal(result.status, 0, result.stderr || 'transcription credit verification failed');
+      });
+    }
     await check('credit plan and gift administration are explicit, exact and do not reinterpret earlier versions', async () => {
       const updated = await createPlan('500',1,14);
       assert.equal(updated.before.credits, '400'); assert.equal(updated.after.credits, '500');

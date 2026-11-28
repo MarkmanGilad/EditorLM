@@ -7,12 +7,6 @@ import { activeTranscriptionProvider, readTranscriptionSettings, setActiveTransc
 import { MediaNotTranscribable, TranscriptionDeferred, TranscriptionWorker, type TranscriptionJob, type TranscriptionOutcome } from "./transcriptionWork.js";
 import type { TranscriptLocale } from "./visibleTranscript.js";
 
-/**
- * Proposed rates only (tokens per audio minute). They mirror the gateway's proposal and are used
- * for the estimate shown before a comparison; the gateway's approved rate is authoritative.
- * Azure has no approved price, so an Azure transcription is refused until one is set.
- */
-export const proposedTokensPerMinute: Record<TranscriptionProviderId, number | null> = { openai: 170, azure: null };
 export const providerNames: Record<TranscriptionProviderId, string> = { openai: "OpenAI", azure: "Microsoft Azure" };
 
 export class TranscriptionToolError extends Error {
@@ -38,6 +32,9 @@ export function configureTranscription(value: TranscriptionGateway | undefined, 
 /** The bundled LGPL ffmpeg beside the private runtime. It is installed with the managed tools. */
 export function managedFfmpegPath(): string {
   const executable = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
+  if (process.env.EDITORLM_DESKTOP_RUNTIME && process.env.EDITORLM_DESKTOP_SESSION_FILE) {
+    return path.join(process.env.EDITORLM_DESKTOP_RUNTIME, "ffmpeg", executable);
+  }
   if (process.platform === "win32") {
     if (!process.env.LOCALAPPDATA) throw new TranscriptionToolError("transcription_tool_missing", "EditorLM private runtime location is unavailable.");
     return path.join(process.env.LOCALAPPDATA, "EditorLM", "runtime", "ffmpeg", executable);
@@ -69,10 +66,13 @@ function job(source: TranscriptionSource, selected: TranscriptionProviderId, pur
   return { ...source, provider: selected, purpose, ...(language ? { language } : {}) };
 }
 
-/** A token estimate from the proposed rate, rounded up for the whole recording as the gateway does. */
-export function estimatedTokens(selected: TranscriptionProviderId, durationMs: number): number | null {
-  const rate = proposedTokensPerMinute[selected];
-  return rate === null ? null : Math.ceil(durationMs * rate / 60_000);
+export function estimatedCredits(rate: string, durationMs: number): string {
+  if (!/^[1-9][0-9]{0,17}$/.test(rate) || !Number.isSafeInteger(durationMs) || durationMs < 0) {
+    throw new TranscriptionToolError("transcription_quote_invalid", "Invalid duration or transcription rate.");
+  }
+  const units = (BigInt(rate) * BigInt(durationMs) + 59999n) / 60000n;
+  const fraction = (units % 1000000n).toString().padStart(6, "0").replace(/0+$/, "");
+  return (units / 1000000n).toString() + (fraction ? "." + fraction : "");
 }
 
 function summary(outcome: TranscriptionOutcome) {
@@ -112,8 +112,9 @@ export async function setDefaultProvider(projectRoot: string, value: unknown) {
 
 export async function transcriptionStatus(projectRoot: string) {
   const settings = await readTranscriptionSettings(projectRoot);
+  const rates = await gateway?.creditRates?.();
   return { defaultProvider: settings.defaultProvider, providers: Object.entries(providerNames).map(([id, name]) => ({
-    id, name, priced: proposedTokensPerMinute[id as TranscriptionProviderId] !== null })) };
+    id, name, microcreditsPerMinute: rates?.[id as TranscriptionProviderId] ?? null, priced: rates?.[id as TranscriptionProviderId] != null })) };
 }
 
 /**
@@ -131,16 +132,17 @@ export async function transcribeSource(source: TranscriptionSource, options: { p
   if (purpose === "comparison" && selected === active) {
     throw new TranscriptionToolError("transcription_comparison_same_provider", "A comparison needs a provider other than the active one.");
   }
+  const rate = purpose === "comparison" ? (await gateway?.creditRates?.())?.[selected] : undefined;
   if (purpose === "comparison" && options.confirmCost !== true) {
     const probe = await (await extractor()).probe(path.resolve(source.projectRoot, ...source.sourcePath.split("/"))).catch(() => {
       throw new TranscriptionToolError("media_unreadable_media", "EditorLM could not read this recording.");
     });
     if (!probe.hasAudio) throw new TranscriptionToolError("media_no_audio_track", "This file has no audio track to transcribe.");
     return { status: "confirmation_required", provider: selected, providerName: providerNames[selected], durationMs: probe.durationMs,
-      estimatedTokens: estimatedTokens(selected, probe.durationMs),
-      note: estimatedTokens(selected, probe.durationMs) === null ? "No price is set for this provider yet; it cannot be used." : "Show this estimate to the user and repeat with confirm_cost true after approval." };
+      estimatedTokens: null, estimatedCredits: rate ? estimatedCredits(rate, probe.durationMs) : null,
+      note: !rate ? "No price is set for this provider yet; it cannot be used." : "Show this estimate to the user and repeat with confirm_cost true after approval." };
   }
-  if (estimatedTokens(selected, 0) === null) {
+  if (purpose === "comparison" && !rate) {
     throw new TranscriptionToolError("transcription_provider_unpriced", `No price is set for ${providerNames[selected]} transcription yet.`);
   }
   if (purpose === "active") await setActiveTranscriptionProvider(source.projectRoot, source.sourcePath, selected);

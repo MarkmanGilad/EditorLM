@@ -124,7 +124,8 @@ def credit_amount(value, *, allow_zero=False):
 
 def validate_credit_rate(data):
     if (not isinstance(data, dict) or set(data) != PLAN_ACTIONS["credit_rate"][1]
-            or not isinstance(data.get("kind"), str) or data["kind"] not in {"embedding", "machine", "ocr"}
+            or not isinstance(data.get("kind"), str) or data["kind"] not in {"embedding", "machine", "ocr", "transcription"}
+            or data.get("kind") == "transcription" and data.get("resource") not in ("openai", "azure")
             or not isinstance(data.get("resource"), str)
             or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,79}", data["resource"])
             or type(data.get("enabled")) is not bool
@@ -545,7 +546,7 @@ class AccountGateway:
             # The final SQL revision may be read even though it cannot be advanced.
             validate_credit_rate({key: row.get(key) for key in ("kind", "resource", "credits", "enabled")}
                                  | {"expected_revision": row["revision"] - 1})
-            if row.get("per") != {"embedding": "million_tokens", "machine": "hour", "ocr": "thousand_pages"}[row["kind"]]:
+            if row.get("per") != {"embedding": "million_tokens", "machine": "hour", "ocr": "thousand_pages", "transcription": "audio_minute"}[row["kind"]]:
                 raise AccountFault()
         except AccountFault:
             raise AccountFault("account_response_invalid") from None

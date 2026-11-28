@@ -93,23 +93,26 @@ create index paid_funding_order on editorlm_private.paid_credit_allocations(acco
 
 create table editorlm_private.paid_credit_holds (
   account_id uuid not null,
-  kind text not null check(kind in ('embedding','machine','ocr')),
+  kind text not null check(kind in ('embedding','machine','ocr','transcription')),
   operation_id uuid not null,
   attempt_id uuid not null,
   allocation_id uuid not null,
   request_id uuid,
   machine_id uuid,
   ocr_id uuid,
+  transcription_id uuid,
   reserved_units bigint not null check(reserved_units>0),
   charged_units bigint check(charged_units between 0 and reserved_units),
   primary key(account_id,kind,operation_id,attempt_id,allocation_id),
   foreign key(account_id,allocation_id) references editorlm_private.paid_credit_allocations(account_id,id) on delete restrict,
   foreign key(account_id,request_id) references public.embedding_requests(account_id,request_id) on delete restrict,
   foreign key(account_id,machine_id) references editorlm_private.machine_credit_hours(account_id,id) on delete restrict,
+  foreign key(account_id,transcription_id) references editorlm_private.transcription_credit_jobs(account_id,id) on delete restrict,
   foreign key(account_id,ocr_id) references editorlm_private.ocr_credit_jobs(account_id,id) on delete restrict,
-  check((kind='embedding' and request_id is not null and request_id=operation_id and machine_id is null and ocr_id is null)
-    or (kind='machine' and machine_id is not null and machine_id=operation_id and attempt_id=operation_id and request_id is null and ocr_id is null)
-    or (kind='ocr' and ocr_id is not null and ocr_id=operation_id and attempt_id=operation_id and request_id is null and machine_id is null))
+  check((kind='embedding' and request_id is not null and request_id=operation_id and machine_id is null and ocr_id is null and transcription_id is null)
+    or (kind='machine' and machine_id is not null and machine_id=operation_id and attempt_id=operation_id and request_id is null and ocr_id is null and transcription_id is null)
+    or (kind='transcription' and transcription_id is not null and transcription_id=operation_id and attempt_id=operation_id and request_id is null and machine_id is null and ocr_id is null)
+    or (kind='ocr' and ocr_id is not null and transcription_id is null and ocr_id=operation_id and attempt_id=operation_id and request_id is null and machine_id is null))
 );
 revoke all on editorlm_private.paid_credit_allocations,editorlm_private.paid_credit_holds
   from public,anon,authenticated,service_role,editorlm_account_web;
@@ -138,7 +141,7 @@ returns bigint language plpgsql security definer set search_path=pg_catalog as $
 declare lot editorlm_private.paid_credit_allocations; amount bigint; expected bigint;
 begin
   if p_account is null or p_operation is null or p_attempt is null or p_remaining is null or p_remaining<0
-    or p_kind is null or p_kind not in ('embedding','machine','ocr') then raise exception 'paid_funding_invalid'; end if;
+    or p_kind is null or p_kind not in ('embedding','machine','ocr','transcription') then raise exception 'paid_funding_invalid'; end if;
   perform 1 from public.editorlm_accounts where id=p_account for update;
   perform 1 from public.embedding_entitlements where account_id=p_account for update;
   if p_kind='embedding' then
@@ -154,6 +157,10 @@ begin
     select r.reserved_units-coalesce((select sum(f.reserved_units) from editorlm_private.ocr_credit_allocations f
       where f.account_id=p_account and f.reservation_id=p_operation),0)
       into expected from editorlm_private.ocr_credit_jobs r where r.account_id=p_account and r.id=p_operation and r.state='reserved';
+  elsif p_kind='transcription' and p_attempt=p_operation then
+    select r.reserved_units-coalesce((select sum(f.reserved_units) from editorlm_private.transcription_credit_allocations f
+      where f.account_id=p_account and f.reservation_id=p_operation),0)
+      into expected from editorlm_private.transcription_credit_jobs r where r.account_id=p_account and r.id=p_operation and r.state='reserved';
   end if;
   if expected is distinct from p_remaining then raise exception 'paid_funding_reservation_mismatch'; end if;
   for lot in select * from editorlm_private.paid_credit_allocations where account_id=p_account
@@ -172,10 +179,10 @@ begin
       then raise exception 'refund_credit_pending'; end if;
     update editorlm_private.paid_credit_allocations set reserved_units=reserved_units+amount where id=lot.id;
     insert into editorlm_private.paid_credit_holds(account_id,kind,operation_id,attempt_id,allocation_id,
-      request_id,machine_id,ocr_id,reserved_units)
+      request_id,machine_id,ocr_id,transcription_id,reserved_units)
       values(p_account,p_kind,p_operation,p_attempt,lot.id,
         case when p_kind='embedding' then p_operation end,case when p_kind='machine' then p_operation end,
-        case when p_kind='ocr' then p_operation end,amount);
+        case when p_kind='ocr' then p_operation end,case when p_kind='transcription' then p_operation end,amount);
     p_remaining:=p_remaining-amount;
   end loop;
   return p_remaining;

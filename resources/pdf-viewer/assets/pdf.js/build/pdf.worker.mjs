@@ -37463,7 +37463,7 @@ class Catalog {
           break;
         case "URI":
           url = action.get("URI");
-          if (typeof url === "string" && /^(?:editorlm|vscode(?:-insiders)?):\/\/editorlm\.editorlm\/open-pdf\?/i.test(url)) {
+          if (typeof url === "string" && /^(?:editorlm|vscode(?:-insiders)?):\/\/editorlm\.editorlm\/open-(?:pdf|media)\?/i.test(url)) {
             resultObj.editorlmEvidence = url;
           }
           if (url instanceof Name) {

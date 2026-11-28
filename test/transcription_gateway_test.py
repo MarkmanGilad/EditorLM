@@ -5,7 +5,10 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import unittest
+from unittest.mock import patch
 import uuid
 from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,6 +119,26 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(Fault, 'audio_rejected'): self.submit(service, other)
         self.assertEqual(self.policy.actions[-1], ('release', other))
 
+    def test_concurrent_duplicate_while_reserving_uses_one_hold_and_one_provider_call(self):
+        adapter = Provider([dict(phrases=[])])
+        service = self.service(adapter)
+        job, entered, resume = uid(), threading.Event(), threading.Event()
+        reserve = self.policy.reserve
+        def paused(*args):
+            reserve(*args)
+            entered.set()
+            if not resume.wait(5): raise RuntimeError("reservation test timed out")
+        self.policy.reserve = paused
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(self.submit, service, job)
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertEqual(self.submit(service, job), dict(status='running'))
+            finally:
+                resume.set()
+            self.assertEqual(first.result(timeout=5)['status'], 'succeeded')
+        self.assertEqual((self.count('reserve'), self.count('dispatch'), adapter.calls), (1, 1, 1))
+
     def test_job_fields_are_pinned_and_invalid_results_never_reach_the_workspace(self):
         service = self.service(Provider([dict(phrases=[dict(text='x', startMs=5, endMs=2)])])); job = uid()
         with self.assertRaisesRegex(Fault, 'submission_unknown'): self.submit(service, job)
@@ -134,6 +157,9 @@ class ApplicationTests(unittest.TestCase):
         self.provider = Provider([dict(phrases=[dict(text='שלום', startMs=0, endMs=900, speaker='1')])])
         self.app = Application(Path(self.temp.name)/'jobs.sqlite', {'azure': self.provider}, self.policy, XorCipher())
         self.addCleanup(self.app.stop_purge)
+        meter = patch('app.measured_duration', return_value=5244)
+        self.measure = meter.start()
+        self.addCleanup(meter.stop)
     def call(self, method, path, body=b'', **headers):
         env = dict(REQUEST_METHOD=method, PATH_INFO=path, QUERY_STRING='', HTTP_AUTHORIZATION='Bearer verified',
                    CONTENT_LENGTH=str(len(body)), **{'wsgi.input': io.BytesIO(body)}, **headers)
@@ -147,6 +173,8 @@ class ApplicationTests(unittest.TestCase):
                                   HTTP_X_TRANSCRIPTION_LANGUAGE='he')
         self.assertEqual((status, value['result']['phrases'][0]['speaker']), (200, '1'))
         self.assertEqual(self.policy.actions[0], ('admit', 'azure'))
+        self.measure.assert_called_once_with(AUDIO, 'audio/ogg', 'azure')
+        self.assertIn(('reserve', job, 5244), self.policy.actions)
         status, value = self.call('POST', f'/v1/transcriptions/{job}/ack', json.dumps(dict(resultSha256=value['resultSha256'])).encode(),
                                   CONTENT_TYPE='application/json')
         self.assertEqual((status, value), (200, dict(status='acknowledged')))

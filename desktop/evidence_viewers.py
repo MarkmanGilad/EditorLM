@@ -11,7 +11,7 @@ def adapt_desktop_links(folder, name):
         data = file.read_bytes()
         # Route through the preview's existing relative-link message to the host.
         marker = b"./?editorlm-evidence="
-        citation = rb'/^(?:editorlm|vscode(?:-insiders)?):\/\/editorlm\.editorlm\/open-pdf\?/'
+        citation = rb'/^(?:editorlm|vscode(?:-insiders)?):\/\/editorlm\.editorlm\/open-(?:pdf|media)\?/'
         data = replace_one(data, b't.normalizeLink=r=>{try{',
                            b't.normalizeLink=r=>{if(' + citation + b'.test(r))return n(r);try{')
         data = replace_one(data, b'c.attrSet("data-href",u)', b'c.attrSet("data-href",' + citation +
@@ -25,6 +25,8 @@ def adapt_desktop_links(folder, name):
             file = folder / entry
             check = variable + b' === "vscode-insiders"'
             data = replace_one(file.read_bytes(), check, check + b' || ' + variable + b' === "editorlm"')
+            data = replace_one(data, b'target.pathname === "/open-pdf"',
+                               b'["/open-pdf", "/open-media"].includes(target.pathname)')
             if entry.startswith("dist/"):
                 data = replace_one(data, b'/^vscode(?:-insiders)?:/i.test(raw)', b'/^(?:editorlm|vscode(?:-insiders)?):/i.test(raw)')
             else:

@@ -1,3 +1,4 @@
+import { parseMediaRangeQuery, resolveMediaRangeLink } from "../transcription/mediaLink.js";
 import { splitDesktopEvidenceQuery } from "../integrations/pdfPageNavigation.js";
 import { readProjectIdentity } from "../usage/projectIdentity.js";
 import { readProjectSettings } from "../core/projectSettings.js";
@@ -158,13 +159,19 @@ export async function checkReferences(root: string, documents: string[]) {
         if (/^(?:editorlm|vscode(?:-insiders)?):/.test(link.target)) {
           if (/%(?![0-9a-fA-F]{2})/.test(link.target)) throw new Error("Invalid URL encoding.");
           const url = new URL(link.target);
-          if (url.hostname !== "editorlm.editorlm" || url.pathname !== "/open-pdf" || url.hash) throw new Error("Unsupported local source URL.");
+          if (url.hostname !== "editorlm.editorlm" || !["/open-pdf", "/open-media"].includes(url.pathname) || url.hash) throw new Error("Unsupported local source URL.");
           if (url.username || url.password || url.port) throw new Error("Unsupported local source URL.");
           let query = url.search;
           if (url.protocol === "editorlm:") {
-            const local = splitDesktopEvidenceQuery(query);
+            const local = splitDesktopEvidenceQuery(query, url.pathname === "/open-media" ? parseMediaRangeQuery : undefined);
             if (local.projectId !== readProjectIdentity(root).id) throw new Error("The citation belongs to another project.");
             query = local.evidence;
+          }
+          if (url.pathname === "/open-media") {
+            const media = await resolveMediaRangeLink(root, query, registry);
+            if (media.status === "version_changed") add(link.offset, link.target, "stale", media.reason);
+            else add(link.offset, link.target, "not_checked", "The recording identity and version match. Playback and the cited content still need checking.");
+            continue;
           }
           const resolved = await resolvePdfEvidenceLink(root, query, registry);
           if (resolved.status === "version_changed") { add(link.offset, link.target, "stale", resolved.reason); continue; }

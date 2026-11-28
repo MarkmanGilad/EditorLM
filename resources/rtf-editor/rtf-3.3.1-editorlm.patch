@@ -333,7 +333,7 @@ new file mode 100644
 +  if (scheme === 'vscode' || scheme === 'vscode-insiders') {
 +    try {
 +      const target = new URL(url);
-+      return target.hostname === 'editorlm.editorlm' && target.pathname === '/open-pdf';
++      return target.hostname === 'editorlm.editorlm' && ['/open-pdf', '/open-media'].includes(target.pathname);
 +    } catch { return false; }
 +  }
 +  return false;

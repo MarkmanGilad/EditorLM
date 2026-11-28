@@ -170,7 +170,7 @@ begin
   end if;
   select coalesce(jsonb_agg(to_jsonb(r) order by r.kind,r.resource),'[]'::jsonb) into rates_ from (
     select r.kind,r.resource,r.revision,r.enabled,editorlm_private.credit_text(v.rate_units) credits,
-      case r.kind when 'embedding' then 'million_tokens' when 'ocr' then 'thousand_pages' else 'hour' end per
+      case r.kind when 'embedding' then 'million_tokens' when 'ocr' then 'thousand_pages' when 'transcription' then 'audio_minute' else 'hour' end per
     from editorlm_private.credit_rates r join editorlm_private.credit_rate_versions v using(kind,resource,revision)
     order by r.kind,r.resource limit 1000) r;
   select coalesce(jsonb_agg(to_jsonb(v) order by v.quote_id),'[]'::jsonb) into quotes_ from (

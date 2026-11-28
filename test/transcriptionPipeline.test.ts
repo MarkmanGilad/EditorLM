@@ -1,3 +1,4 @@
+import { estimatedCredits } from "../src/transcription/transcriptionTools.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as fs from "node:fs/promises";
@@ -88,4 +89,12 @@ test("a recording is transcribed, published with time locations, and a compariso
     disposeSourceProcessingQueues();
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+test("quotes use the selected provider's microcredit rate and round once for the recording", () => {
+  assert.equal(estimatedCredits("1000000", 5244), "0.0874");
+  assert.equal(estimatedCredits("1000000", 60000), "1");
+  assert.equal(estimatedCredits("1000000", 1), "0.000017");
+  assert.equal(estimatedCredits("2500000", 120000), "5");
+  assert.throws(() => estimatedCredits("0", 10));
 });

@@ -208,6 +208,7 @@ begin
       select x.account_id,x.reserved_credit_units units from public.embedding_requests x
         where x.charged_to_account and x.state in ('reserved','dispatched','reconciliation_pending')
       union all select m.account_id,m.reserved_units from editorlm_private.machine_credit_hours m where m.state='reserved'
+      union all select t.account_id,t.reserved_units from editorlm_private.transcription_credit_jobs t where t.state in ('reserved','dispatched','uncertain')
       union all select o.account_id,o.reserved_units from editorlm_private.ocr_credit_jobs o where o.state in ('reserved','dispatched','uncertain')
     ) holds group by holds.account_id) r on r.account_id=e.account_id
     where coalesce(l.balance,0)<>e.allowance_tokens-e.used_tokens or coalesce(r.holds,0)<>e.reserved_tokens;
