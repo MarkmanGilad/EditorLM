@@ -31,7 +31,7 @@ import { prepareMigrationShell } from "./project/projectMigrationPackages.js";
 import { CapabilityGatewayClient } from "./gateway/capabilityGatewayClient.js";
 import { readBuildTrust } from "./capabilities/trust.js";
 import { registerCopilotMcpProvider, applyCopilotMcpRegistration } from "./integrations/copilotMcpProvider.js";
-import { agentHostIds, agentHosts , guideAgentHost} from "./core/agentHosts.js";
+import { agentHostIds, agentHosts, desktopStarterHosts, guideAgentHost} from "./core/agentHosts.js";
 import { resumeAutomaticSourceWork } from "./sources/automaticSourceExtraction.js";
 import { SourceEmbeddingMaintenance } from "./embedding/sourceEmbeddingMaintenance.js";
 import { SourcePublicationMonitor } from "./sources/sourcePublicationMonitor.js";
@@ -1164,7 +1164,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
     }
     if (message.command === "approve-desktop-starter" && provider.desktopStartup?.stage === "consent" && await provider.desktopStartup.ownsCurrent()) {
       if (!await hasUsageConsent()) await acceptUsageConsent();
-      await acceptHostConsent(["codex", "claude-code"]);
+      await acceptHostConsent([...desktopStarterHosts()]);
       await provider.desktopStartup.finish();
       return;
     }

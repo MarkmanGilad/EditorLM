@@ -5,7 +5,8 @@ import type { AgentInstallation } from "./agentInstallation.js";
 
 const providers = [
   { name: "Codex", id: "openai.chatgpt" },
-  { name: "Claude Code", id: "anthropic.claude-code" }
+  { name: "Claude Code", id: "anthropic.claude-code" },
+  ...(process.env.EDITORLM_DESKTOP_COPILOT_VERSION ? [{ name: "Copilot", id: "github.copilot-chat" }] : [])
 ];
 let current = providers.map(({name}): AgentInstallation => ({name, phase: "queued"}));
 export const desktopAgentInstallation = (): AgentInstallation[] => current;
@@ -26,7 +27,7 @@ async function activateProviders(report: Report): Promise<void> {
     if (settings.get("autoUpdate") !== false) await settings.update("autoUpdate", false, vscode.ConfigurationTarget.Global);
     for (const provider of providers) {
       const extension = vscode.extensions.getExtension(provider.id);
-      const version = catalog.find(row => row.id === provider.id)?.version;
+      const version = provider.id === "github.copilot-chat" ? process.env.EDITORLM_DESKTOP_COPILOT_VERSION : catalog.find(row => row.id === provider.id)?.version;
       let active = false;
       if (extension && version && extension.packageJSON.version === version) {
         try { await extension.activate(); active = extension.isActive; } catch { /* Report a stable error code. */ }

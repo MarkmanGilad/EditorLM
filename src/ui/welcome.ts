@@ -1,3 +1,4 @@
+import { desktopStarterHosts } from "../core/agentHosts.js";
 import { mountAgentInstallation, type AgentInstallation } from "./agentInstallation.js";
 import { randomBytes } from "node:crypto";
 import { editorGuideHtml, editorGuideStyles } from "./editorGuide.js";
@@ -159,7 +160,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
       <li><strong>${t("Assistant", "סוכן")}</strong><span>${t("Ask your assistant how to continue.", "שואלים את הסוכן כיצד להמשיך.")}</span></li>
     </ol>` : ""}
     ${!state.initialized ? editorGuideHtml(state.interfaceLocale, usageConsentAccepted && accountReady && !trustRequired,
-      process.env.EDITORLM_DESKTOP_SESSION_FILE ? ["codex", "claude-code"] : undefined) : ""}`}
+      process.env.EDITORLM_DESKTOP_SESSION_FILE ? desktopStarterHosts() : undefined) : ""}`}
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();

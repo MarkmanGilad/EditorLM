@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
+from bundled_copilot import build_copilot, VERSION as COPILOT_VERSION, replace_once
 
 VERSION = "1.143.17232"
 ARCHIVES = {"win32-x64": "a1090868af8ac0ac04c22d79fdd02246fa115a78daf38a741d8db06df1753c1d",
@@ -46,6 +47,27 @@ def fetch(cache, url, sha):
 
 def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def configure_copilot_workbench(source):
+    # Only the native container and its merged view share the new tab name.
+    ident = re.search(r'([\w$]+)="workbench\.panel\.chat"', source)[1]
+    pattern = (rf'(registerViewContainer\(\{{id:{re.escape(ident)},title:)([\w$]+\(\d+,"Chat"\))'
+               r'(.{1,600}?singleViewPaneContainerTitle:[\w$]+\.title\.value,name:)\2')
+    title = '{value:"Copilot",original:"Copilot"}'
+    source, count = re.subn(pattern, lambda m: m[1] + title + m[3] + title, source)
+    if count != 1:
+        raise ValueError("Review native Copilot tab registration")
+    # Set the distribution default, leaving explicit profile and policy values effective.
+    setting = re.search(r'([\w$]+)="chat\.disableAIFeatures"', source)[1]
+    source, count = re.subn(rf'(\[{re.escape(setting)}\]:\{{type:"boolean",description:[^,]+\(\d+,null\),default:)!0',
+                            r'\g<1>!1', source)
+    if count != 1:
+        raise ValueError("Review the native chat setting default")
+    # Upstream disables the extension on fresh profiles until VS Code's own chat
+    # enrollment completes. EditorLM ships it ready for provider-owned sign-in.
+    return replace_once(source, 'this.logService.debug("Disabling builtin chat extension as chat set up is not completed"),this._disableExtension({id:this._chatExtensionId})',
+                        'this.logService.debug("EditorLM includes Copilot for provider sign-in")')
 
 
 def build(destination, archive, config, native_test=False):
@@ -139,7 +161,7 @@ def build(destination, archive, config, native_test=False):
     source, matches = anchor.subn(lambda match: label + match[0], source)
     if matches != 1:
         raise ValueError("Review upstream native title bar before updating this build")
-    renderer.write_bytes(source.encode("utf-8"))
+    renderer.write_bytes(configure_copilot_workbench(source).encode("utf-8"))
     css = renderer.with_suffix(".css")
     with css.open("ab") as stream:
         stream.write(b"\n" + (HERE / "access/workbench-branding.css").read_bytes())
@@ -153,6 +175,8 @@ def build(destination, archive, config, native_test=False):
     write_json(product_file, product)
     access = app / "out/editorlm-access"
     shutil.copytree(HERE / "access", access)
+    build_copilot(app / "extensions/copilot", target)
+    write_json(access / "bundled-copilot.json", {"version": COPILOT_VERSION})
     shutil.copyfile(BRAND_MARK, access / "account-mark.png")
     write_json(access / "deployment.json", cfg)
     if native_test:

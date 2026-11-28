@@ -277,7 +277,7 @@ async function unlock() {
       closing = false;
     }
     if (!admitted) {
-      if (base && session.starterConsentVersion !== 1) {
+      if (base && ![1, 2].includes(session.starterConsentVersion)) {
         status('כדי להכין את סביבת העבודה במחשב הזה, נדרש אישור חד־פעמי.', 'starterConsent');
         show(); return;
       }
@@ -319,9 +319,15 @@ async function unlock() {
         const catalog = componentState?.folder && fs.existsSync(path.join(componentState.folder, '.agent-versions.json'))
           ? path.join(componentState.folder, '.agent-versions.json') : path.join(__dirname, 'agents.json');
         process.env.EDITORLM_AGENT_CATALOG = catalog;
+        const {version} = JSON.parse(fs.readFileSync(path.join(__dirname, 'bundled-copilot.json'), 'utf8'));
+        const builtin = path.join(app.getAppPath(), 'extensions', 'copilot');
+        const manifest = JSON.parse(fs.readFileSync(path.join(builtin, 'package.json'), 'utf8'));
+        if (manifest.publisher.toLowerCase() !== 'github' || manifest.name !== 'copilot-chat' ||
+            manifest.version !== version || !fs.existsSync(path.join(builtin, 'dist', 'extension.js'))) throw Error('bundled_copilot_missing');
+        process.env.EDITORLM_DESKTOP_COPILOT_VERSION = version;
         let agentNames = ['Codex', 'Claude Code'];
         try { const listed = JSON.parse(fs.readFileSync(catalog, 'utf8')); if (Array.isArray(listed) && listed.every(item => typeof item?.name === 'string')) agentNames = listed.map(item => item.name); } catch {}
-        tasks = [{name:'כלי המסמכים וה־OCR', state:'done'}, ...agentNames.map(name => ({name, state:'wait'})), {name:'הפרויקט ופאנל הסוכן', state:'wait'}];
+        tasks = [{name:'כלי המסמכים וה־OCR', state:'done'}, ...agentNames.map(name => ({name, state:'wait'})), {name:'Copilot', state:'done'}, {name:'הפרויקט ופאנל הסוכן', state:'wait'}];
         status('בודקים את הרכיבים המותקנים.', 'preparing');
         show();
         try {
@@ -416,7 +422,7 @@ async function unlock() {
       admitted = true;
       process.env.EDITORLM_DESKTOP_DOCUMENTS = app.getPath('documents');
       process.env.EDITORLM_DESKTOP_OWNER = session.userId;
-      if (session.starterConsentVersion === 1) process.env.EDITORLM_DESKTOP_STARTER_OWNER = session.userId;
+      if (session.starterConsentVersion === 2) process.env.EDITORLM_DESKTOP_STARTER_OWNER = session.userId;
       else delete process.env.EDITORLM_DESKTOP_STARTER_OWNER;
       const runtime = path.join(app.getAppPath(), 'editorlm-runtime');
       process.env.EDITORLM_DESKTOP_RUNTIME = runtime;
@@ -483,7 +489,7 @@ async function unlock() {
       status('לאחר האימות, סביבת העבודה תיפתח במחשב הזה.', 'checking');
       const user = await post('/api/desktop/redeem', { state, verifier, code: proof[2] });
       if (!user.userId || !user.accessToken || !user.refreshToken || !(user.expiresIn > 0)) throw Error('Invalid session');
-      session = { starterConsentVersion: 1, userId: user.userId, accessToken: user.accessToken, refreshToken: user.refreshToken, tokenEnd: Date.now() + user.expiresIn * 1000 };
+      session = { starterConsentVersion: 2, userId: user.userId, accessToken: user.accessToken, refreshToken: user.refreshToken, tokenEnd: Date.now() + user.expiresIn * 1000 };
       persist(); await check();
     };
     Promise.resolve(pending).then(() => run(finish));
@@ -501,7 +507,7 @@ async function unlock() {
     if (action === 'diagnostics') void showDiagnostics();
     if (action === 'save' && closing) void saveAndRestart();
     if (action === 'login' && phase === 'starterConsent' && session && expiry() && !admitted) {
-      session.starterConsentVersion = 1; persist(); run(check); return;
+      session.starterConsentVersion = 2; persist(); run(check); return;
     }
     if (action === 'login') { if (closing) void saveAndRestart(); else run(start); }
     if (action === 'retry' && phase === 'workspaceFailed' && preparingWorkspace && !closing) { app.relaunch(); app.quit(); return; }
