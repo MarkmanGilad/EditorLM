@@ -1,52 +1,80 @@
 import * as path from "node:path";
-import { clockRange, clockTime, effectiveText, type TextCorrections, type Transcript, type TranscriptSegment } from "./transcriptModel.js";
+import {
+  clockRange, clockTime, effectiveText, emptyCorrections, segmentPrefix,
+  type TextCorrections, type Transcript, type TranscriptionProviderId, type TranscriptPiece, type TranscriptSegment,
+} from "./transcriptModel.js";
 
 export type TranscriptLocale = "en" | "he";
 
+const providerNames: Record<TranscriptionProviderId, string> = { openai: "OpenAI", azure: "Microsoft Azure" };
+
 const labels = {
-  en: { title: "Transcript", source: "Source", duration: "Duration", automatic: "Automatic transcription, not verified.",
-    audioOnly: "Video: only the audio track was processed.", edit: "You can correct the wording after the time range. Keep the bracket at the start of each line.",
+  en: { title: "Transcript", comparison: "Comparison transcript", source: "Source", duration: "Duration", provider: "Transcribed by",
+    automatic: "Automatic transcription, not verified.", audioOnly: "Video: only the audio track was processed.",
+    notSearched: "This comparison is not used for search or citation.",
+    edit: "You can correct the wording after the bracket. Keep the bracket at the start of each line.",
     silence: "(silence)", unclear: "— no speech recognized; there may be quiet speech", failed: "— not transcribed", pending: "— not transcribed yet" },
-  he: { title: "תמליל", source: "מקור", duration: "משך", automatic: "תמלול אוטומטי, לא אומת.",
-    audioOnly: "וידאו: עובד פס הקול בלבד.", edit: "אפשר לתקן את הנוסח שאחרי טווח הזמן. אין לשנות את הסוגריים שבתחילת כל שורה.",
+  he: { title: "תמליל", comparison: "תמליל השוואה", source: "מקור", duration: "משך", provider: "תומלל על ידי",
+    automatic: "תמלול אוטומטי, לא אומת.", audioOnly: "וידאו: עובד פס הקול בלבד.",
+    notSearched: "תמליל ההשוואה לא משמש לחיפוש או לציטוט.",
+    edit: "אפשר לתקן את הנוסח שאחרי הסוגריים. אין לשנות את הסוגריים שבתחילת כל שורה.",
     silence: "(שקט)", unclear: "— לא זוהה דיבור; ייתכן דיבור חלש", failed: "— לא תומלל", pending: "— עדיין לא תומלל" },
 } as const;
 
-/** work/transcripts mirrors the path under sources/, so equal file names in different folders never collide. */
-export function visibleTranscriptPath(sourcePath: string): string {
+function relativeToSources(sourcePath: string): string {
   const normalized = sourcePath.replace(/\\/g, "/");
-  if (!normalized.startsWith("sources/") || normalized.split("/").some(part => part === ".." || part === "")) throw new Error("invalid_source_path");
-  return path.posix.join("work/transcripts", `${normalized.slice("sources/".length)}.md`);
+  if (!normalized.startsWith("sources/") || normalized.split("/").some(part => part === ".." || part === "" || part === ".")) throw new Error("invalid_source_path");
+  return normalized.slice("sources/".length);
 }
 
-function segmentLine(segment: TranscriptSegment, transcript: Transcript, corrections: TextCorrections | undefined, locale: TranscriptLocale): string {
-  const prefix = `[#${segment.id} ${clockRange(segment)}]`;
-  const text = effectiveText(segment, corrections, transcript.mediaSha256);
-  if (text !== undefined) return `${prefix} ${segment.speaker ? `${segment.speaker}: ` : ""}${text}`;
+/** work/transcripts mirrors the path under sources/, so equal file names in different folders never collide. */
+export function visibleTranscriptPath(sourcePath: string): string {
+  return path.posix.join("work/transcripts", `${relativeToSources(sourcePath)}.md`);
+}
+
+/** Comparison transcripts live apart from the active transcript and are never searched. */
+export function comparisonTranscriptPath(sourcePath: string, provider: TranscriptionProviderId): string {
+  return path.posix.join("work/transcripts/compare", `${relativeToSources(sourcePath)}.${provider}.md`);
+}
+
+function pieceMarker(piece: TranscriptPiece): string { return `[~${piece.index + 1} ${clockRange(piece)}]`; }
+
+function pieceLine(piece: TranscriptPiece, locale: TranscriptLocale): string {
   const label = labels[locale];
-  switch (segment.status) {
-    case "silence": return `${prefix} ${label.silence}`;
-    case "unclear_audio": return `${prefix} ${label.unclear}`;
-    case "failed": return `${prefix} ${label.failed}${segment.failureReason ? ` (${segment.failureReason})` : ""}`;
-    default: return `${prefix} ${label.pending}`;
+  switch (piece.status) {
+    case "silence": return `${pieceMarker(piece)} ${label.silence}`;
+    case "unclear_audio": return `${pieceMarker(piece)} ${label.unclear}`;
+    case "failed": return `${pieceMarker(piece)} ${label.failed}${piece.failureReason ? ` (${piece.failureReason})` : ""}`;
+    default: return `${pieceMarker(piece)} ${label.pending}`;
   }
 }
 
-export function renderVisibleTranscript(transcript: Transcript, corrections: TextCorrections | undefined, locale: TranscriptLocale = "en"): string {
+function segmentLine(segment: TranscriptSegment, transcript: Transcript, corrections: TextCorrections | undefined): string {
+  return `${segmentPrefix(segment)} ${segment.speaker ? `${segment.speaker}: ` : ""}${effectiveText(segment, corrections, transcript)}`;
+}
+
+export function renderVisibleTranscript(transcript: Transcript, corrections: TextCorrections | undefined,
+  locale: TranscriptLocale = "en", options: { comparison?: boolean } = {}): string {
   const label = labels[locale];
   const header = [
-    `# ${label.title}: ${path.posix.basename(transcript.sourcePath)}`,
+    `# ${options.comparison ? label.comparison : label.title}: ${path.posix.basename(transcript.sourcePath)}`,
     "",
     `${label.source}: \`${transcript.sourcePath}\``,
     `${label.duration}: ${clockTime(transcript.durationMs)}`,
+    `${label.provider}: ${providerNames[transcript.provider]}`,
     "",
     label.automatic,
     ...(transcript.audioTrackOnly ? [label.audioOnly] : []),
-    label.edit,
+    options.comparison ? label.notSearched : label.edit,
     "",
   ];
-  const body = transcript.segments.map(segment => segmentLine(segment, transcript, corrections, locale));
-  return `${[...header, ...body].join("\n")}\n`;
+  const body: Array<{ startMs: number; order: number; line: string }> = [];
+  for (const piece of transcript.pieces) {
+    if (piece.status !== "transcribed") body.push({ startMs: piece.startMs, order: 0, line: pieceLine(piece, locale) });
+  }
+  for (const segment of transcript.segments) body.push({ startMs: segment.startMs, order: segment.id, line: segmentLine(segment, transcript, corrections) });
+  body.sort((a, b) => a.startMs - b.startMs || a.order - b.order);
+  return `${[...header, ...body.map(item => item.line)].join("\n")}\n`;
 }
 
 export type RejectedEdit =
@@ -55,7 +83,7 @@ export type RejectedEdit =
   | { kind: "duplicate_segment"; line: number; segmentId: number }
   | { kind: "time_changed"; line: number; segmentId: number }
   | { kind: "speaker_changed"; line: number; segmentId: number }
-  | { kind: "not_editable"; line: number; segmentId: number }
+  | { kind: "not_editable"; line: number }
   | { kind: "empty_text"; line: number; segmentId: number };
 
 /**
@@ -65,28 +93,30 @@ export type RejectedEdit =
  */
 export function readVisibleTranscriptEdits(content: string, transcript: Transcript, corrections: TextCorrections | undefined, locale: TranscriptLocale = "en"):
   { corrections: TextCorrections; changedSegmentIds: number[]; rejected: RejectedEdit[] } {
-  const current: TextCorrections = corrections?.mediaSha256 === transcript.mediaSha256
-    ? { mediaSha256: corrections.mediaSha256, bySegment: { ...corrections.bySegment } }
-    : { mediaSha256: transcript.mediaSha256, bySegment: {} };
+  const current = corrections?.mediaSha256 === transcript.mediaSha256 && corrections.provider === transcript.provider
+    ? { ...corrections, bySegment: { ...corrections.bySegment } } : emptyCorrections(transcript);
   const byId = new Map(transcript.segments.map(segment => [segment.id, segment]));
+  const pieces = new Map(transcript.pieces.map(piece => [piece.index + 1, piece]));
   const seen = new Set<number>();
   const changed: number[] = [];
   const rejected: RejectedEdit[] = [];
-  const lines = content.replace(/\r\n?/g, "\n").split("\n");
-  lines.forEach((raw, index) => {
+  content.replace(/\r\n?/g, "\n").split("\n").forEach((raw, index) => {
     const line = index + 1;
     if (!raw.startsWith("[")) return;
+    const gap = /^\[~(\d{1,9}) /.exec(raw);
+    if (gap) {
+      const piece = pieces.get(Number(gap[1]));
+      if (!piece || raw.trimEnd() !== pieceLine(piece, locale)) rejected.push({ kind: "not_editable", line });
+      return;
+    }
     const match = /^\[#(\d{1,9}) (\d{2}:\d{2}:\d{2})–(\d{2}:\d{2}:\d{2})\] ?(.*)$/.exec(raw);
-    if (!match) { if (/^\[#?\d/.test(raw)) rejected.push({ kind: "damaged_prefix", line }); return; }
+    if (!match) { if (/^\[[#~]?\d/.test(raw)) rejected.push({ kind: "damaged_prefix", line }); return; }
     const segmentId = Number(match[1]);
     const segment = byId.get(segmentId);
     if (!segment) { rejected.push({ kind: "unknown_segment", line, segmentId }); return; }
     if (seen.has(segmentId)) { rejected.push({ kind: "duplicate_segment", line, segmentId }); return; }
     seen.add(segmentId);
     if (`${match[2]}–${match[3]}` !== clockRange(segment)) { rejected.push({ kind: "time_changed", line, segmentId }); return; }
-    const expected = segmentLine(segment, transcript, current, locale);
-    if (raw === expected) return;
-    if (segment.status !== "transcribed") { rejected.push({ kind: "not_editable", line, segmentId }); return; }
     let text = match[4]!;
     if (segment.speaker) {
       if (!text.startsWith(`${segment.speaker}: `)) { rejected.push({ kind: "speaker_changed", line, segmentId }); return; }
@@ -94,9 +124,9 @@ export function readVisibleTranscriptEdits(content: string, transcript: Transcri
     }
     text = text.replace(/\s+/g, " ").trim();
     if (!text) { rejected.push({ kind: "empty_text", line, segmentId }); return; }
-    if (text === effectiveText(segment, current, transcript.mediaSha256)) return;
+    if (text === effectiveText(segment, current, transcript)) return;
     if (text === segment.machineText) delete current.bySegment[String(segmentId)];
-    else current.bySegment[String(segmentId)] = { text, machineText: segment.machineText! };
+    else current.bySegment[String(segmentId)] = { text, machineText: segment.machineText };
     changed.push(segmentId);
   });
   return { corrections: current, changedSegmentIds: changed, rejected };
