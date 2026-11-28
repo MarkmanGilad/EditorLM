@@ -12,11 +12,10 @@ async function preparePublication(inputs, keys) {
   const seen = new Set();
   for (const { envelope, assetDirectory } of inputs) {
     const release = verifyCapabilityRelease(envelope, keys);
-    if (compareVersions(release.version, lastPlatformCoreVersion) > 0) {
-      if (release.id === "editorlm.core" && !isSharedCoreRelease(release)) throw Error("publication_shared_core_required");
-      if (release.dependencies.some(dependency => dependency.id === "editorlm.core"
-        && compareVersions(dependency.version, lastPlatformCoreVersion) <= 0)) throw Error("publication_shared_core_dependency_required");
-    }
+    if (release.id === "editorlm.core" && (!isSharedCoreRelease(release)
+      || compareVersions(release.version, lastPlatformCoreVersion) <= 0)) throw Error("publication_shared_core_required");
+    if (release.dependencies.some(dependency => dependency.id === "editorlm.core"
+      && compareVersions(dependency.version, lastPlatformCoreVersion) <= 0)) throw Error("publication_shared_core_dependency_required");
     const identity = `${release.id}@${release.version}`;
     if (seen.has(identity)) throw Error("publication_duplicate_release");
     seen.add(identity);

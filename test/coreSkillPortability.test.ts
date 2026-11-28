@@ -12,7 +12,7 @@ import type { CapabilityRelease, SignedCapabilityRelease } from "../src/capabili
 import { buildProjectSettingsMarkdown } from "../src/core/projectSettings.js";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { isSharedCoreRelease, validateRelease } from "../src/capabilities/contracts.js";
+import { isSharedCoreRelease, validateRelease, sharedCoreTargets } from "../src/capabilities/contracts.js";
 import { resolveCapabilityReleases } from "../src/capabilities/resolver.js";
 
 const signing = generateKeyPairSync("ed25519");
@@ -52,10 +52,20 @@ test("publication refuses a new platform-specific core or a new dependency on a 
   try {
     const { preparePublication } = createRequire(resolve("package.json"))("./scripts/prepare-capability-publication.cjs");
     const [legacy] = await cores();
-    await assert.rejects(preparePublication([{ envelope: envelope({ ...legacy, version: "2.4.0" }), assetDirectory: root }], keys), /publication_shared_core_required/);
+    for (const version of ["1.0.1", "2.4.0"]) {
+      await assert.rejects(preparePublication([{ envelope: envelope({ ...legacy, version }), assetDirectory: root }], keys), /publication_shared_core_required/);
+    }
     const provider: CapabilityRelease = { ...legacy, id: "provider.codex", category: "provider", version: "2.4.1",
       dependencies: [{ id: "editorlm.core", version: "2.3.7" }], components: [{ type: "provider", handlerVersion: 1, config: { host: "codex" } }] };
-    await assert.rejects(preparePublication([{ envelope: envelope(provider), assetDirectory: root }], keys), /publication_shared_core_dependency_required/);
+    for (const version of ["1.0.1", "2.4.1"]) {
+      await assert.rejects(preparePublication([{ envelope: envelope({ ...provider, version }), assetDirectory: root }], keys), /publication_shared_core_dependency_required/);
+    }
+    const shared = { ...legacy, version: "2.4.0", minimumClientVersion: "2.7.9", targets: sharedCoreTargets };
+    await assert.rejects(preparePublication([{ envelope: envelope({ ...shared, version: "2.3.5" }), assetDirectory: root }], keys), /publication_shared_core_required/);
+    const independent = { ...provider, version: "1.0.1", dependencies: [{ id: "editorlm.core", version: shared.version }] };
+    const sql = await preparePublication([shared, independent].map(release => ({ envelope: envelope(release), assetDirectory: root })), keys);
+    assert.match(sql, /'editorlm.core'/);
+    assert.match(sql, /'provider.codex'/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 function envelope(release: CapabilityRelease): SignedCapabilityRelease {

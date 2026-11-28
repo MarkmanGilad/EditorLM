@@ -3017,3 +3017,23 @@ Verification: TypeScript compilation passed. The focused client/service/platform
 Broader checks are not all green: a repository-wide run during development used the default Python lacking dependencies such as lxml and reported 108 failures out of 1498 tests; it also exposed untouched account-fixture/host-adapter/parity issues. A full managed-service run with its existing dependencies had one failure in the unchanged router-body expectation (`test_bootstrap_and_discovery_descriptions_match_approved_scope`). These runs do not establish full-release acceptance and their unrelated files were not changed to force a pass. Logs remain in the same private evidence directory. The paired native gate workflow now includes the portability/settings tests on Windows and Mac and catalog/resolver tests before candidate packaging.
 
 The installed application/internal catalog remain 2.7.8. Private native gates and matched candidate packaging are the next verification step; no replacement installer, catalog promotion, main deployment or user-project mutation is claimed. The two pre-existing parallel worktree files remain excluded from this change.
+
+
+### 2026-11-28 — Paired private 2.7.9 candidate verified; active distribution unchanged
+
+[Private CI run 46142990444](https://github.com/MarkmanGilad/EditorLM/actions/runs/46142990444) passed all seven jobs against runtime source `c336060d5b226c4da6534733fbaff66c983e29ce`: native entitlement/browser return, actual native agent preparation on Windows and Mac, portability/settings tests on both hosts, shared extension and service catalog/resolver checks, and both installer builds. Native Mac PKG installation and bundled document tools passed. Both installers used the same verified VSIX.
+
+| Artifact | Bytes | SHA-256 |
+|---|---:|---|
+| Windows EXE 2.7.9 | 808,892,683 | `1aa843b7e63bfb948b87b55f3d14bc91c851bb2bd79b40fec459babfb1e42d59` |
+| Mac PKG 2.7.9 | 671,806,719 | `6c3668a7273f784ad1d5ed49b679e742a8dd2c32e9cffc26fb8f692fce5aaee9` |
+| Mac ZIP 2.7.9 | 690,969,946 | `306895fbb5f25e78be9305390771ad801c2bb64b1db05c7870a654db407f8743` |
+| Shared VSIX 2.7.9 | 21,348,670 | `22dae4cfa90859e62adc36d0f51a2550eb637ab2a2d7badbc131ab7e83830c8f` |
+
+All outer private-artifact digests, CRCs, extracted binary hashes and paired receipts were verified locally. The VSIX passed isolated module/tokenizer verification. An additional guarded clone from the immutable Pre-EditorLM baseline verified clean Windows 11 25H2 build 26200.9457 with no prior product, profile or extensions. This exact EXE installed silently with exit 0 and no manual installer intervention. The installed shared-extension receipt and hashes of all six changed runtime modules matched the verified VSIX. Bundled Python, Node SQLite, Pandoc, Office DLL identities, bilingual document conversion/rendering and browser-protocol registration passed; no account was created. This is not interactive GUI-install or browser-download-protection acceptance.
+
+The disposable test VM was removed only after its evidence was saved externally. The original running VM, its immutable parent and the retained prior diagnostic VM/disk were verified preserved. Both temporary build-input secrets were removed after both input downloads completed, with metadata ownership checks and absence verification.
+
+An operator-only follow-up closes publication loopholes for new low-version components and prevents reuse of historical core versions for shared manifests; positive shared-core publication also passes. All 23 publication/core-contract tests passed. These scripts, tests and documentation are excluded from the verified VSIX, so the installer runtime source remains the exact CI commit above. The updated release-management document also requires reading the active catalog back and comparing its manifest SHA before claiming publication complete.
+
+Evidence: `.test-runtime/desktop-core-2.7.9/release-assets/verification-2.7.9.json`, `ci-run.json`, `clean-install-runtime.json`, `clean-vm-cleanup.json` and the platform download receipts. The broader unrelated test failures recorded above remain open. The existing user installation and internal catalog remain **2.7.8**; no 2.7.9 release/catalog promotion, shared-core metadata publication or service deployment occurred. Installing the verified candidate in the owner's active application and checking the same shared project is the next acceptance step and requires restarting its open EditorLM windows.
