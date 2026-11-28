@@ -17,26 +17,28 @@ Compression=lzma2/fast
 SolidCompression=no
 WizardStyle=modern
 SetupIconFile={#Payload}\resources\app\resources\win32\code.ico
-UninstallDisplayIcon={app}\{#Version}\EditorLM.exe
+UninstallDisplayIcon={app}\EditorLM.exe
 CloseApplications=yes
 ChangesAssociations=yes
 
 [Files]
-Source: "{#Payload}\*"; DestDir: "{app}\{#Version}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#Payload}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{userprograms}\EditorLM Desktop"; Filename: "{app}\{#Version}\EditorLM.exe"
+Name: "{userprograms}\EditorLM Desktop"; Filename: "{app}\EditorLM.exe"; AppUserModelID: "EditorLM.Desktop"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\editorlm"; ValueType: string; ValueName: ""; ValueData: "URL:EditorLM Desktop"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\editorlm"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\editorlm\Application"; ValueType: string; ValueName: "ApplicationName"; ValueData: "EditorLM Desktop"; Flags: uninsdeletevalue uninsdeletekeyifempty
-Root: HKCU; Subkey: "Software\Classes\editorlm\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#Version}\EditorLM.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\editorlm\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EditorLM.exe"" ""%1"""
 
 [Run]
-Filename: "{app}\{#Version}\EditorLM.exe"; Flags: nowait skipifsilent
+Filename: "{app}\EditorLM.exe"; Flags: nowait skipifsilent
 
 [Code]
+#include "windows-entry-point.iss"
+
 procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
 begin
   if MaxProgress > 0 then

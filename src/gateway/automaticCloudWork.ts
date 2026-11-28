@@ -8,8 +8,12 @@ let selected: AutomaticWorkAdmission | undefined;
 function admission(): AutomaticWorkAdmission {
   if (selected) return selected;
   const target = serviceDeployment();
-  // Preserve the historical edition; only the isolated credit environment has
-  // this protected root grant and native save/stop handshake.
+  // Desktop entitlement is enforced by the native gate; OCR/embedding keep
+  // their server-side authorization. Linux machine funding/fences do not
+  // exist on a personal computer and must not block local registration.
+  if (process.platform !== "linux")
+    return selected = { canStart: () => true, begin: () => () => {}, beginRecovery: () => () => {} };
+  // Preserve the historical Linux edition's existing admission contract.
   if (target.name !== "credits-new-azure") return selected = { canStart: () => true, begin: () => () => {} };
   return selected = new StorageWorkAdmission(new FundingWorkAdmission(createReader(target.id), () => acquire?.()),
     cloudStorageState);

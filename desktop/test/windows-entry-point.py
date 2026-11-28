@@ -1,0 +1,24 @@
+import os,subprocess,shutil,json,argparse,sys
+from pathlib import Path
+root=Path(__file__).resolve().parents[2]
+parser=argparse.ArgumentParser();parser.add_argument('--output',required=True,type=Path);parser.add_argument('--build-only',action='store_true');args=parser.parse_args()
+out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
+csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+source=out/'EditorLM.cs'
+source.write_text('using System;using System.IO;using System.Reflection;using System.Threading;class TestApp{[STAThread]static void Main(string[] args){if(args.Length>0&&args[0]=="--hold"){Thread.Sleep(120000);return;}File.WriteAllLines(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"launch-receipt.txt"),new[]{Assembly.GetExecutingAssembly().Location,String.Join("|",args)});}}',encoding='utf-8')
+payload=out/'payload';payload.mkdir(exist_ok=True)
+subprocess.run([str(csc),'/nologo','/target:winexe','/out:'+str(payload/'EditorLM.exe'),str(source)],check=True)
+icon=payload/'resources/app/resources/win32';icon.mkdir(parents=True,exist_ok=True)
+shutil.copyfile(root/'desktop/icons/editorlm.ico',icon/'code.ico')
+compiler=next(p for p in [Path(os.environ.get('LOCALAPPDATA',''))/'Programs/Inno Setup 6/ISCC.exe',Path(os.environ.get('ProgramFiles(x86)',''))/'Inno Setup 6/ISCC.exe'] if p.is_file())
+old=root/'desktop/test/fixtures/versioned-installer.iss'
+for version,script in [('9.9.0',old),('9.9.1',root/'desktop/installer.iss'),('9.9.2',root/'desktop/installer.iss')]:
+ meta=payload/'resources/app/out/editorlm-access';meta.mkdir(parents=True,exist_ok=True);(meta/'product-version.json').write_text(json.dumps({'version':version}),encoding='utf-8')
+ result=subprocess.run([str(compiler),'/DVersion='+version,'/DPayload='+str(payload),'/DOutput='+str(out),str(script)],capture_output=True,text=True)
+ (out/('compile-'+version+'.log')).write_text(result.stdout+'\n'+result.stderr,encoding='utf-8')
+ if result.returncode:print(result.stdout[-2000:]+result.stderr);raise SystemExit(result.returncode)
+ print('Compiled real installer fixture '+version,flush=True)
+
+if not args.build_only:
+ if os.environ.get('GITHUB_ACTIONS')!='true' and not Path('C:/EditorLM-2711-UpgradeCheck/.isolated-test').exists():raise RuntimeError('Disposable runner required')
+ subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(root/'desktop/test/windows-entry-point.ps1'),'-Fixtures',str(out)],check=True,timeout=120)

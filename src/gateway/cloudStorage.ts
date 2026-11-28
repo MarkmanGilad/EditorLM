@@ -11,7 +11,9 @@ export function cloudStorageState(): CloudStorageState {
   try {
     if (!read) {
       const target = serviceDeployment();
-      read = target.name === "credits-new-azure" ? createStorageReader(target.id!) : () => ({ state: "available" });
+      // This is the Azure workspace disk quota, not the user's desktop disk.
+      read = process.platform === "linux" && target.name === "credits-new-azure"
+        ? createStorageReader(target.id!) : () => ({ state: "available" });
     }
     return read();
   } catch { return { state: "unknown" }; }

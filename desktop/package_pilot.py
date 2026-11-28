@@ -188,6 +188,22 @@ installMcpRuntime({extensionPath, globalStorageUri:{fsPath}, extension:{packageJ
             raise RuntimeError("Packaged agent tools did not initialize")
     write_json(app/"out/editorlm-access/product-version.json", {"version":version})
     shutil.copyfile(ROOT/"resources/capability-trust.json",app/"out/editorlm-access/component-trust.json")
+    # Exercise the actual credit-configured desktop modules, not a legacy/mock
+    # deployment that cannot expose Linux-only funding/disk admission leaks.
+    subprocess.run([node, "-e", """const [extension,root]=process.argv.slice(1);
+const path=require('node:path'),fs=require('node:fs/promises');
+(async()=>{
+ const moduleAt=p=>require(path.join(extension,'out/src',p));
+ const work=moduleAt('gateway/automaticCloudWork.js').automaticCloudWork;
+ if(!work.canStart()||!work.begin()||moduleAt('gateway/cloudStorage.js').cloudStorageState().state!=='available')throw Error('desktop_local_work_blocked');
+ await fs.mkdir(path.join(root,'sources'),{recursive:true});
+ await moduleAt('core/projectSettings.js').writeProjectSettings(root,{conversation:'English',artifact:'English',layoutVersion:2});
+ await fs.writeFile(path.join(root,'sources/sample.txt'),'Synthetic desktop registration check.');
+ const result=await moduleAt('sources/basicProcessing.js').processExistingBasicTextSources(root);
+ if(result.length!==1||result[0].outcome!=='processed')throw Error('desktop_registration_deferred');
+ console.log('Packaged desktop local registration passed.');
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", extension, root/"registration-check"], check=True, timeout=60)
     args.output.mkdir(parents=True,exist_ok=True)
     if mac:
         # Internal build only. Distribution follows the owner-run Developer ID and notary flow.

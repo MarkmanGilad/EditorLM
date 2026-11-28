@@ -16,7 +16,7 @@ export function cloudIdleSession(context: vscode.ExtensionContext): CloudIdleSes
  * chat messages or credentials are returned in idle evidence. */
 export function registerCloudIdleSession(context: vscode.ExtensionContext, background: () => Promise<IdleWorkState>): void {
   const target = serviceDeployment();
-  if (target.name !== "credits-new-azure") return;
+  if (process.platform !== "linux" || target.name !== "credits-new-azure") return;
   let browser: { identity: string; sequence: number } | undefined;
   let inputHoldId: string | undefined;
   let browserRead: Promise<boolean> | undefined;

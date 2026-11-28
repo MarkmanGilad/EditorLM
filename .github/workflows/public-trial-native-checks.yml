@@ -60,6 +60,8 @@ jobs:
       - run: npm ci
       - run: node node_modules/typescript/bin/tsc -p .
       - run: node --test out/test/desktopPanelUpdate.test.js out/test/panelInteraction.test.js out/test/panelLiveData.test.js out/test/coreSkillPortability.test.js out/test/capabilitySetupInteraction.test.js
+      - name: Desktop local registration and preserved Linux admission
+        run: node --test out/test/desktopWorkAdmission.test.js out/test/cloudStorage.test.js out/test/automaticWorkAdmission.test.js out/test/sourceRegistrationFunding.test.js out/test/cloudIdleNative.test.js
       - run: |
           node desktop/test/assert-update-window.cjs --reset
           node desktop/test/native.mjs --agents
@@ -166,6 +168,19 @@ jobs:
             'artifacts':{p.name:{'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'bytes':p.stat().st_size} for p in (temp/'installer').iterdir() if p.is_file()}}
           (temp/'installer/candidate-receipt.json').write_text(json.dumps(result,indent=2))
           PY
+      - name: Real Windows pinned shortcut and repeated-upgrade regression
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python desktop/test/windows-entry-point.py --output "${{ runner.temp }}/entry-point-check"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && always()
+        with:
+          name: windows-entry-point-verification
+          path: |
+            ${{ runner.temp }}/entry-point-check/verification.json
+            ${{ runner.temp }}/entry-point-check/setup-*.log
+          retention-days: 7
+          if-no-files-found: warn
       - name: Native Mac installation and bundled document tools
         if: runner.os == 'macOS'
         run: python desktop/test/installed-macos.py "${{ runner.temp }}/installer"

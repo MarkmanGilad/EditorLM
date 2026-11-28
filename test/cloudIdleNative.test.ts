@@ -101,7 +101,7 @@ test("native cloud idle evidence uses the existing authenticated bridge, events 
   async function load(relative: string, dependencies: Record<string, unknown>) {
     const filename = path.resolve(__dirname, relative), exports = {};
     const require = (name: string) => name in dependencies ? dependencies[name] : name.startsWith("node:") ? localRequire(name) : {};
-    runInNewContext(await readFile(filename, "utf8"), { exports, require, Buffer, process, console, setTimeout, clearTimeout }, { filename });
+    runInNewContext(await readFile(filename, "utf8"), { exports, require, Buffer, process: {...process, platform:"linux"}, console, setTimeout, clearTimeout }, { filename });
     return exports as any;
   }
   const claudeActivity = await load("../src/integrations/cloudClaudeActivity.js", { vscode });

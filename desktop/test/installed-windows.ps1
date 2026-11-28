@@ -12,7 +12,7 @@ try {
   if (Test-Path -LiteralPath $target) { throw "Clean installation requires a new test profile" }
   $setup = Start-Process -FilePath $installer[0].FullName -ArgumentList "/SILENT /NORESTART /SUPPRESSMSGBOXES /LOG=`"$log`"" -Wait -PassThru
   if ($setup.ExitCode -ne 0) { throw "Installer returned $($setup.ExitCode)" }
-  $product = Join-Path $target "$version\resources\app"
+  $product = Join-Path $target 'resources\app'
   $runtime = Join-Path $product 'editorlm-runtime'
   foreach ($name in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
     $original = Get-FileHash -LiteralPath (Join-Path $runtime ('office\System64\' + $name))
@@ -31,10 +31,10 @@ try {
   $protocolName = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Classes\editorlm\Application' -Name ApplicationName
   if ($protocolName -ne 'EditorLM Desktop') { throw 'Wrong browser handoff application name' }
   $entry = (Get-Item 'HKCU:\Software\Classes\editorlm\shell\open\command').GetValue('')
-  if (!$entry.Contains("$target\$version\EditorLM.exe")) { throw 'Wrong editor registration' }
+  if (!$entry.Contains("$target\EditorLM.exe")) { throw 'Wrong editor registration' }
   $project = Join-Path $env:TEMP 'clean-editorlm-project'
   New-Item -ItemType Directory -Path $project | Out-Null
-  Start-Process "$target\$version\EditorLM.exe" -ArgumentList @('--remote-debugging-port=19247', '--disable-extensions', $project)
+  Start-Process "$target\EditorLM.exe" -ArgumentList @('--remote-debugging-port=19247', '--disable-extensions', $project)
   $locked = $false
   for ($i=0; $i -lt 50; $i++) {
     Start-Sleep -Seconds 1

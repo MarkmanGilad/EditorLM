@@ -4,14 +4,14 @@ import path from "node:path";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 
-function load(target: () => { name: string; id?: string }, create: (id: string) => () => { state: string }) {
+function load(target: () => { name: string; id?: string }, create: (id: string) => () => { state: string }, platform = "linux") {
   const exports: Record<string, any> = {};
   const dependencies: Record<string, unknown> = {
     "./serviceDeployment.js": { serviceDeployment: target },
     "./cloudStorageReader.js": { createStorageReader: create },
   };
   runInNewContext(readFileSync(path.resolve(__dirname, "../src/gateway/cloudStorage.js"), "utf8"), {
-    exports, require: (name: string) => {
+    exports, process: {platform}, require: (name: string) => {
       assert.ok(Object.hasOwn(dependencies, name), "Quota lookup must not access a project, editor or provider");
       return dependencies[name];
     },
@@ -26,6 +26,11 @@ test("cloud quota is read through one deployment-bound reader without a native e
   });
   assert.deepEqual(read(),{state:"available"});state="full";
   assert.deepEqual(read(),{state:"full"});assert.equal(selected,1);assert.equal(created,1);
+});
+
+for (const platform of ["win32", "darwin"]) test(`${platform} local storage does not require Azure disk metadata`, () => {
+  const read=load(()=>({name:"credits-new-azure",id:"synthetic"}),()=>{throw Error("Desktop must not read cloud disk metadata");},platform);
+  assert.deepEqual(read(),{state:"available"});
 });
 
 test("a storage reader or deployment failure stays unknown without a legacy fallback", () => {
