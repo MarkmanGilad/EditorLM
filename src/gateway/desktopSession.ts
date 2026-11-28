@@ -7,17 +7,44 @@ export function desktopSessionFile(): string | undefined {
   return locator && path.isAbsolute(locator) && /^session-[1-9][0-9]*\.json$/.test(path.basename(locator)) ? locator : undefined;
 }
 
-export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-trust" | "workspace-consent") {
+async function desktopRequest(action: string, timeout = 35000) {
   const locator = desktopSessionFile();
   if (!locator) return undefined;
   const { port, secret } = JSON.parse(await readFile(locator, "utf8"));
   if (!Number.isInteger(port) || port < 1 || port > 65535 || typeof secret !== "string" || !/^[0-9a-f]{64}$/.test(secret))
     throw Error("editorlm_desktop_session_invalid");
   const result = await fetch(`http://127.0.0.1:${port}/${action}`, {
-    method: "POST", headers: { Authorization: "Bearer " + secret }, redirect: "error", signal: AbortSignal.timeout(35000)
+    method: "POST", headers: { Authorization: "Bearer " + secret }, redirect: "error", signal: AbortSignal.timeout(timeout)
   });
   if (result.status === 401) return undefined;
   if (!result.ok) throw Error("editorlm_desktop_session_unavailable");
+  return result;
+}
+
+export interface DesktopUpdateStatus { currentVersion?: string; availableVersion?: string; busy: boolean }
+
+export function parseDesktopUpdateStatus(value: unknown): DesktopUpdateStatus {
+  const data = value as Record<string, unknown> | null;
+  const version = (v: unknown): v is string => typeof v === "string" && /^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(v);
+  if (!data || !version(data.currentVersion) || typeof data.busy !== "boolean") throw Error("editorlm_desktop_update_invalid");
+  const current = data.currentVersion.split(".").map(Number);
+  const next = version(data.availableVersion) ? data.availableVersion.split(".").map(Number) : undefined;
+  const difference = next && (next[0] - current[0] || next[1] - current[1] || next[2] - current[2]);
+  return {currentVersion: data.currentVersion, busy: data.busy,
+    ...(difference && difference > 0 ? {availableVersion: data.availableVersion as string} : {})};
+}
+
+export async function desktopUpdateStatus(): Promise<DesktopUpdateStatus | undefined> {
+  if (!desktopSessionFile()) return undefined;
+  try {
+    const response = await desktopRequest("update-status", 1500);
+    return response ? parseDesktopUpdateStatus(await response.json()) : {busy:false};
+  } catch { return {busy:false}; } // Older hosts still support the manual update command.
+}
+
+export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "download-update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-trust" | "workspace-consent") {
+  const result = await desktopRequest(action);
+  if (!result) return undefined;
   if (action !== "session" && action !== "refresh") return undefined;
   const data = await result.json() as { accessToken?: unknown; userId?: unknown; expiresAt?: unknown };
   if (typeof data.accessToken !== "string" || !/^[^\s\x00-\x1f]{1,16384}$/.test(data.accessToken)

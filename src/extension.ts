@@ -1,6 +1,6 @@
 import { DesktopStartup } from "./integrations/desktopStartup.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
-import { desktopSession } from "./gateway/desktopSession.js";
+import { desktopSession, desktopSessionFile, desktopUpdateStatus } from "./gateway/desktopSession.js";
 import { desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
 import { registerOfficeCommands } from "./ui/officeCommands.js";
@@ -1229,6 +1229,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private lastPanelLayout: string | undefined;
   private panelDocument = 0;
   private pendingPanelData: ReturnType<typeof getPanelData> | undefined;
+  private desktopUpdateState: Awaited<ReturnType<typeof desktopUpdateStatus>>;
   private accountPage: vscode.WebviewPanel | undefined;
   desktopStartup?: DesktopStartup;
   private trustPrompt?: Promise<unknown>;
@@ -1428,6 +1429,17 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
           void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
         return;
       }
+      if (message.command === "check-desktop-update" || message.command === "download-desktop-update") {
+        if (!desktopSessionFile()) return;
+        try {
+          await desktopSession(message.command === "download-desktop-update" ? "download-update" : "update");
+        } catch {
+          void vscode.window.showWarningMessage(this.interfaceLocale() === "he"
+            ? "לא ניתן לפתוח את בדיקת העדכון. נסה שוב לאחר פתיחה מחדש של EditorLM."
+            : "The update check could not open. Try again after reopening EditorLM.");
+        } finally { this.refresh(); }
+        return;
+      }
       if (message.command === "guide-codex" || message.command === "guide-claude" || message.command === "guide-copilot") {
         await handleEditorGuideCommand(message.command);
         return;
@@ -1474,6 +1486,15 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       }
     });
     view.onDidChangeVisibility(() => { if (view.visible) this.refresh(); });
+    if (desktopSessionFile()) {
+      const updateTimer = setInterval(async () => {
+        if (!view.visible || this.view !== view) return;
+        const status = await desktopUpdateStatus();
+        if (this.view === view && JSON.stringify(status) !== JSON.stringify(this.desktopUpdateState)) this.refresh();
+      }, 15_000);
+      updateTimer.unref?.();
+      view.onDidDispose(() => clearInterval(updateTimer));
+    }
     this.refresh();
   }
 
@@ -1516,6 +1537,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 
   private async renderState(view: vscode.WebviewView, revision: number): Promise<void> {
+    const desktopUpdate = await desktopUpdateStatus();
     const snapshot = await getInitializationSnapshot();
     const usageConsentAccepted = await hasUsageConsent();
     const accountDisplay = await this.accountService.getDisplayState();
@@ -1539,9 +1561,11 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     const primaryAction = getPrimaryInitializationAction(snapshot);
 
     if (revision !== this.renderRevision || this.view !== view) return;
+    this.desktopUpdateState = desktopUpdate;
     clearTimeout(this.panelLoadTimer);
     this.panelLoadTimer = undefined;
     const state: Parameters<typeof getEditorLmPanelHtml>[0] = {
+      desktopUpdate,
       desktopInstallation: this.desktopInstallation,
       initialized: snapshot.initialized,
       usageConsentAccepted,

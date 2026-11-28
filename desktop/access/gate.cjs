@@ -8,6 +8,7 @@ const config = require('./deployment.json');
 const updates = require('./updates.cjs');
 const {showUpdateProgress} = require('./update-progress.cjs');
 const {checkForUpdate} = require('./manual-update.cjs');
+const {updateStatus} = require('./update-status.cjs');
 const {prepareAgents} = require('./prepare-agents.cjs');
 
 /** One line saying what happens now. Percent only while the download size is known. */
@@ -81,17 +82,17 @@ async function unlock() {
       extensionsRoot:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), accessState:admitted && !closing ? 'open':'locked', events}),
     send: report => post('/api/desktop/diagnostics', report)
   });
-  async function offerBase() {
+  async function offerBase({download = false} = {}) {
     if (preparingWorkspace || !workbenchReady || proposing || closing || !base) return;
     const release = session?.lease?.releases?.[platform];
-    if (!release || updates.compare(release.version, base) <= 0) return;
+    if (!updateStatus({base, release, platform}).availableVersion) return;
     const filename = 'EditorLM-Setup-' + release.version + (platform === 'windows' ? '.exe' : '.pkg');
     if (release.file !== filename || release.path !== '/download?platform=' + platform || !/^[a-f0-9]{64}$/.test(release.sha256)
       || !Number.isSafeInteger(release.bytes) || release.bytes <= 0 || release.bytes > 4 * 1024 ** 3) return;
     proposing = true;
     let directory, progress;
     try {
-      const choice = await dialog.showMessageBox({ type:'info', buttons:['הורד עדכון', 'מאוחר יותר'], cancelId:1,
+      const choice = download ? {response:0} : await dialog.showMessageBox({ type:'info', buttons:['הורד עדכון', 'מאוחר יותר'], cancelId:1,
         message: 'זמינה גרסת EditorLM ' + release.version, detail: Math.ceil(release.bytes / 1048576) + ' MB'
           + (release.signatureStatus === 'unsigned' ? '\nמתקין Windows זה אינו חתום בחתימת מפרסם. Windows עשוי להזהיר או לחסום את ההתקנה.' : '') });
       if (choice.response !== 0) return;
@@ -359,7 +360,12 @@ async function unlock() {
         if (action === '/diagnostics') { void showDiagnostics(); return {opened:true}; }
         if (action === '/agent-failed') { record('agent_install_failed'); return {recorded:true}; }
         if (action === '/ready') { record('workbench_ready'); if (componentState) await componentState.confirm(); workbenchReady=true; void offerBase(); return {ready:true}; }
-        if (action === '/update') {
+        if (action === '/update-status') {
+          if (closing || !expiry() || expiry() <= Date.now()) return undefined;
+          return updateStatus({base, release:session?.lease?.releases?.[platform], platform,
+            busy:checkingUpdate || proposing});
+        }
+        if (action === '/update' || action === '/download-update') {
           if (checkingUpdate || proposing) return {checking:true};
           if (preparingWorkspace || !workbenchReady || closing) {
             void dialog.showMessageBox({type:'info',message:'אפשר לבדוק עדכון לאחר השלמת הכנת סביבת העבודה.'});
@@ -367,7 +373,8 @@ async function unlock() {
           }
           checkingUpdate=true;
           void checkForUpdate({base, check:async()=>{await run(check);return accountOnline;},
-            release:()=>session?.lease?.releases?.[platform], offer:offerBase, progress:showUpdateProgress})
+            release:()=>session?.lease?.releases?.[platform],
+            offer:()=>offerBase({download:action === '/download-update'}), progress:showUpdateProgress})
             .finally(()=>{checkingUpdate=false;});
           return {checking:true};
         }

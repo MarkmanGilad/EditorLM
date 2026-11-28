@@ -81,6 +81,7 @@ test("provider posts live data without assigning html and recovers latest data o
   assert.ok(start > 0 && end > start);
   const state = fixture();
   const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
+    desktopSession_js_1: {desktopSessionFile: () => undefined, desktopUpdateStatus: async () => undefined},
     setTimeout, clearTimeout, process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
       projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state: "current" }) },
     projectMigrationGate_js_1: { isMigrationRunning: () => false },
@@ -140,6 +141,7 @@ test("source read failures leave the panel usable without fabricated counts and 
     let failing = true, html = "", writes = 0;
     const error = new Error("Unsupported source registry schema: PRIVATE_SOURCE_PATH");
     const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
+      desktopSession_js_1: {desktopSessionFile: () => undefined, desktopUpdateStatus: async () => undefined},
       setTimeout, clearTimeout, process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
       projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state: "current" }) },
     projectMigrationGate_js_1: { isMigrationRunning: () => false },
@@ -249,6 +251,7 @@ async function pendingPanelFixture() {
   const timers = new Map<object, () => void>();
   let html = "", options: unknown, receive!: (message: any) => Promise<void>, dispose!: () => void;
   const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
+    desktopSession_js_1: {desktopSessionFile: () => undefined, desktopUpdateStatus: async () => undefined},
     setTimeout(callback: () => void, delay: number) {
       assert.equal(delay, 15_000);
       const timer = { unref() {} }; timers.set(timer, callback); return timer;

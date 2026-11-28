@@ -1,4 +1,5 @@
 import type { AgentInstallation } from "./agentInstallation.js";
+import type { DesktopUpdateStatus } from "../gateway/desktopSession.js";
 import { snapshotUnits, formatSnapshotAmount } from "../gateway/accountSnapshot.js";
 import { randomBytes } from "node:crypto";
 
@@ -9,9 +10,10 @@ import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
-export type PanelAction = "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
+export type PanelAction = "check-desktop-update" | "download-desktop-update" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
 
 export interface EditorLmPanelState {
+  desktopUpdate?: DesktopUpdateStatus;
   desktopInstallation?: AgentInstallation[];
   migration?: { state: string; reasons: string[]; running?: boolean; operationId?: string };
   initialized: boolean;
@@ -183,6 +185,14 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     code { color: var(--vscode-textPreformat-foreground); font-family: var(--vscode-editor-font-family); }
     button { background: var(--vscode-button-background); border: 0; border-radius: 3px; color: var(--vscode-button-foreground); cursor: pointer; font: inherit; padding: 8px 10px; text-align: start; width: 100%; }
     button:hover { background: var(--vscode-button-hoverBackground); }
+    button:disabled { cursor: default; opacity: .65; }
+    .desktop-update { margin: 10px 0 0; font-size: 12px; color: var(--vscode-descriptionForeground); }
+    .desktop-update p { margin: 0 0 8px; line-height: 1.5; }
+    .desktop-update.available { padding: 10px; border: 1px solid var(--vscode-focusBorder); border-radius: 7px; }
+    .desktop-update.available p { color: var(--vscode-foreground); }
+    .desktop-update button { text-align: center; }
+    .desktop-update .update-check { background: transparent; color: var(--vscode-textLink-foreground); width: auto; padding: 3px 0; font-size: 12px; }
+    .desktop-update .update-check:hover { text-decoration: underline; }
     .account-balance { margin: 10px 0; }
     .account-balance p { margin: 5px 0; }
     .account-balance strong { font-weight: 600; overflow-wrap: anywhere; }
@@ -205,6 +215,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
   <main>
     <header class="panel-head"><p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError, he)}</header>
+    ${getDesktopUpdateHtml(state.desktopUpdate, he)}
     ${state.migration ? `<div class="notice"><strong>${state.migration.running ? t("Upgrading…", "משדרג…") : state.migration.state === "upgrade_available" ? t("Project upgrade required", "הפרויקט דורש שדרוג") : t("Project recovery required", "נדרשת בדיקה לפני המשך העבודה")}</strong><p>${state.migration.state === "upgrade_available" ? t("This project was created with an earlier version of EditorLM. Upgrade it to continue. A backup of changed and removed files will be saved first.", "הפרויקט נוצר בגרסה קודמת של EditorLM. יש לשדרג אותו כדי להמשיך. לפני השינוי יישמר גיבוי של הקבצים שיוחלפו או יימחקו.") : t("This project needs recovery or a compatibility check before work can continue. Keep its files intact.", "נדרש שחזור או בירור תאימות לפני המשך העבודה. יש לשמור את קובצי הפרויקט כפי שהם.")}</p><details><summary>${t("Technical details", "פרטים טכניים")}</summary><p dir="ltr">${escapeHtml(state.migration.reasons.join(" "))}</p></details>${!state.migration.running && state.migration.state === "upgrade_available" ? `<button data-command="upgrade-project">${t("Upgrade Project", "שדרוג הפרויקט")}</button>` : !state.migration.running && state.migration.operationId ? `<button data-command="recover-project-upgrade">${t("Restore before upgrade", "שחזור למצב שלפני השדרוג")}</button>` : ""}</div>` : action}
     ${state.migration && (!usageConsentAccepted || ["signed-out", "unconfigured"].includes(accountState)) ? action : ""}
     ${state.initialized && usageConsentAccepted && !state.migration ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}<small>${t("The agent knows your sources and suggests the next step.", "הסוכן מכיר את המקורות ומציע את הצעד הבא.")}</small></div>` : ""}
@@ -236,7 +247,13 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     });
     ${getSignInFormScript(state.interfaceLocale)}
     document.querySelectorAll('button[data-command]').forEach((button) => {
-      button.addEventListener('click', () => vscode.postMessage({ command: button.dataset.command, language: button.dataset.language }));
+      button.addEventListener('click', () => {
+        if (button.dataset.command === 'check-desktop-update' || button.dataset.command === 'download-desktop-update') {
+          button.disabled = true;
+          button.textContent = ${JSON.stringify(t("Checking update…", "בודקים עדכון…"))};
+        }
+        vscode.postMessage({ command: button.dataset.command, language: button.dataset.language });
+      });
     });
   </script>
   <script nonce="${nonce}">
@@ -256,6 +273,18 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
   </script>
 </body>
 </html>`;
+}
+
+function getDesktopUpdateHtml(status: DesktopUpdateStatus | undefined, he: boolean): string {
+  if (!status) return "";
+  const t = (en: string, hebrew: string) => he ? hebrew : en;
+  const version = (value: string) => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
+  const available = status.availableVersion;
+  return `<section class="desktop-update${available ? " available" : ""}" aria-label="${t("EditorLM update", "עדכון EditorLM")}">
+    ${available ? `<p>${t("Update available", "זמין עדכון")} <strong>${version(available)}</strong></p>`
+      : status.currentVersion ? `<span>${t("Version", "גרסה")} ${version(status.currentVersion)} · </span>` : ""}
+    <button type="button" class="${available ? "update-download" : "update-check"}" data-command="${available ? "download-desktop-update" : "check-desktop-update"}"${status.busy ? ' disabled aria-busy="true"' : ""}>${status.busy ? t("Update in progress…", "העדכון בתהליך…") : available ? t("Download update", "הורדת עדכון") : t("Check for update", "בדיקת עדכון")}</button>
+  </section>`;
 }
 
 function getAccountStatusHtml(accountState: EditorLmAccountState, statusError?: string, he = false): string {
