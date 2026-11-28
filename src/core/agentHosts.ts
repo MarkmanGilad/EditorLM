@@ -47,6 +47,10 @@ export function hostExtensionIdsForPlatform(host: AgentHost, platform: string,
 export const defaultAgentHost: AgentHost = "codex";
 /** Preinstalled assistants covered by version 1 of the website starter consent. */
 export const cloudStarterHosts: readonly AgentHost[] = ["codex", "claude-code"];
+/** The desktop base advertises its bundled Copilot version to independently updated components. */
+export function desktopStarterHosts(): readonly AgentHost[] {
+  return process.env.EDITORLM_DESKTOP_COPILOT_VERSION ? agentHostIds : cloudStarterHosts;
+}
 export function isAgentHost(value: unknown): value is AgentHost {
   return typeof value === "string" && Object.hasOwn(agentHosts, value);
 }
@@ -93,10 +97,10 @@ export function distinctAssetHosts(hosts: readonly AgentHost[], field: "skillsDi
 
 export const copilotAgentHost = "github-copilot" as const satisfies AgentHost;
 export function hostAvailableOnPlatform(host: AgentHost, platform: string = process.platform): boolean {
-  return host !== copilotAgentHost || (!process.env.EDITORLM_DESKTOP_SESSION_FILE && ["win32", "darwin", "linux"].includes(platform));
+  return host !== copilotAgentHost || ((!process.env.EDITORLM_DESKTOP_SESSION_FILE || Boolean(process.env.EDITORLM_DESKTOP_COPILOT_VERSION)) && ["win32", "darwin", "linux"].includes(platform));
 }
 export function initialProviderIds(_platform: string = process.platform): string[] {
-  return [];
+  return process.env.EDITORLM_DESKTOP_SESSION_FILE ? desktopStarterHosts().map(host => agentHosts[host].providerId) : [];
 }
 
 /** Existing guide action identifiers route only to registered native host panels. */

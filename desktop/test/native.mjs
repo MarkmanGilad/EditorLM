@@ -189,8 +189,9 @@ try {
       if (update !== lastProgress) { console.log('Agent setup: ' + update); lastProgress = update; lastChange = Date.now(); }
       if (messages.some(message => message.includes('אפשר להמשיך עם סוכן')) || Date.now() - lastChange > 90000) return {stalled:true, progress:update};
       return JSON.parse(readFileSync(path.join(probe, 'result.json'), 'utf8'));
-    }, 'automatic store installation of both providers', 1200);
-    assert.deepEqual(result, {'openai.chatgpt':'26.51120.50957', 'anthropic.claude-code':'2.1.332'});
+    }, 'automatic preparation of all three providers', 1200);
+    assert.deepEqual(result, {'openai.chatgpt':'26.51120.50957', 'anthropic.claude-code':'2.1.332', 'github.copilot-chat':'0.71.0'});
+    await wait(() => evaluate(work, `Array.from(document.querySelectorAll('.composite-bar [role="tab"]')).some(tab => /^Copilot(?:$|\\s|\\()/i.test((tab.getAttribute('aria-label') || tab.textContent).trim()))`), 'native Copilot tab');
     let controls = [];
     try {
       await wait(async () => {

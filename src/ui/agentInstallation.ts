@@ -62,7 +62,7 @@ export function mountAgentInstallation(he: boolean, initial: AgentInstallation[]
     if (startup && complete) {
       const stageText = {
         trust: [text("Confirm your project folder", "אישור תיקיית הפרויקט"), text("Assistants run only in folders you trust. Choose Trust in the editor’s window if you recognize this folder.", "הסוכנים עובדים רק בתיקייה שאישרת. בחר Trust בחלון של העורך אם אתה מזהה את התיקייה.")],
-        consent: [text("Finish setting up this computer", "השלמת ההגדרה במחשב"), text("Continue to enable Codex and Claude Code tools, local processing and semantic search using EditorLM credits. Agent usage is billed by your provider.", "המשך ההגדרה מאשר כלי Codex ו־Claude Code, עיבוד מקומי וחיפוש סמנטי בחיוב נקודות EditorLM. השימוש בסוכן מחויב אצל הספק.")],
+        consent: [text("Finish setting up this computer", "השלמת ההגדרה במחשב"), text("Continue to enable the installed assistants’ tools, local processing and semantic search using EditorLM credits. Agent usage is billed by your provider.", "המשך ההגדרה מאשר את הכלים של הסוכנים המותקנים, עיבוד מקומי וחיפוש סמנטי בחיוב נקודות EditorLM. השימוש בסוכן מחויב אצל הספק.")],
         preparing: [text("Preparing your workspace", "מכינים את סביבת העבודה"), text("Your project and assistant panel will open automatically.", "הפרויקט ופאנל הסוכן ייפתחו אוטומטית בסיום.")],
         failed: [text("Workspace setup did not finish", "הכנת סביבת העבודה לא הושלמה"), text("Retry to continue preparing this project.", "אפשר לנסות שוב כדי להשלים את הכנת הפרויקט.")],
         ready: [text("Your workspace is ready", "סביבת העבודה מוכנה"), text("Opening your assistant panel…", "פותחים את פאנל הסוכן…")]

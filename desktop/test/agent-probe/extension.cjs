@@ -21,23 +21,23 @@ async function exercise() {
   await writeFile(path.join(__dirname, 'progress.txt'), 'Extension host started. Desktop session present: ' + Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE));
   let observed = '';
   const observe = () => {
-    const versions = ['openai.chatgpt','anthropic.claude-code'].map(id => id + '=' + (vscode.extensions.getExtension(id)?.packageJSON.version || 'absent')).join(' ');
+    const versions = ['openai.chatgpt','anthropic.claude-code','github.copilot-chat'].map(id => id + '=' + (vscode.extensions.getExtension(id)?.packageJSON.version || 'absent')).join(' ');
     if (observed !== versions) { trace(versions); observed = versions; }
   };
   observe();
   const change = vscode.extensions.onDidChange(observe);
   try {
     if (process.platform === 'win32' && (process.env.CODEX_WINDOWS_REGISTERED_CORE || process.env.CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY)) {
-      throw Error('The extension host inherited another application’s MSIX identity');
+      throw Error('The extension host inherited another applicationâ€™s MSIX identity');
     }
     for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR']) {
       if (!fs.statSync(process.env[key]).isDirectory()) throw Error('Missing private provider directory: ' + key);
     }
-    for (const id of ['openai.chatgpt', 'anthropic.claude-code']) {
+    for (const id of ['openai.chatgpt', 'anthropic.claude-code','github.copilot-chat']) {
       if (!vscode.extensions.getExtension(id)) throw Error('Workbench opened before provider installation: ' + id);
     }
     await prepareDesktopAgents();
-    for (const id of ['openai.chatgpt', 'anthropic.claude-code']) {
+    for (const id of ['openai.chatgpt', 'anthropic.claude-code','github.copilot-chat']) {
       const extension = vscode.extensions.getExtension(id);
       if (!extension) throw Error('Required provider missing: ' + id);
       trace('Activating ' + id);
@@ -47,7 +47,10 @@ async function exercise() {
       if (!extension.isActive || !registered) throw Error('Provider did not activate its commands: ' + id);
       report[id] = extension.packageJSON.version;
     }
-    await vscode.commands.executeCommand('chatgpt.openSidebar');
+    // Reveal each native panel without credentials or submitting a provider request.
+    for (const command of ['workbench.action.chat.open', 'claude-vscode.sidebar.open', 'chatgpt.openSidebar']) {
+      await vscode.commands.executeCommand(command);
+    }
   } catch (error) {
     trace('Preparation error ' + error.name + ': ' + error.message);
   } finally {

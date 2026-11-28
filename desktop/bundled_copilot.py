@@ -1,0 +1,76 @@
+"""Build the Code OSS Copilot extension for the same native target as the editor."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+UPSTREAM = "https://github.com/microsoft/vscode.git"
+TAG = "1.143.0"
+COMMIT = "2d0b7506a36c1d6db9a466440131a8e01eab2289"
+VERSION = "0.71.0"
+
+
+def replace_once(source, before, after):
+    if source.count(before) != 1:
+        raise ValueError("Review the pinned Copilot integration: " + before)
+    return source.replace(before, after)
+
+
+def stage(source, destination, target):
+    manifest = json.loads((source / "package.json").read_bytes())
+    if (manifest["publisher"].lower(), manifest["name"], manifest["version"], manifest["engines"]["vscode"]) != (
+        "github", "copilot-chat", VERSION, "^" + TAG
+    ):
+        raise ValueError("Unexpected upstream Copilot identity or editor version")
+    listing = subprocess.check_output(["node", "node_modules/@vscode/vsce/vsce", "ls", "--no-dependencies"],
+                                      cwd=source, encoding="utf-8").splitlines()
+    for name in listing:
+        file = source / name
+        if not file.resolve().is_relative_to(source.resolve()) or not file.is_file():
+            raise ValueError("Unexpected Copilot package file")
+        out = destination / name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(file, out)
+    # VSCE's no-dependencies list omits the external TypeScript plugin.
+    modules = destination / "node_modules"
+    plugin = Path("@vscode/copilot-typescript-server-plugin")
+    shutil.copytree(source / "node_modules" / plugin, modules / plugin)
+    # Use the platform package's public SDK export. Keep the licensed CLI intact,
+    # including its native helpers, executable and notices, outside the JS bundle.
+    runtime = "@github/copilot-" + target
+    shutil.copytree(source / "node_modules" / runtime, modules / runtime)
+    if not (modules / runtime / "LICENSE.md").is_file():
+        raise ValueError("Missing Copilot runtime license")
+    entry = destination / "dist/extension.js"
+    js = replace_once(entry.read_text("utf-8"), 'import("@github/copilot/sdk")', f'import("{runtime}/sdk")')
+    # The complete native package already contains its own PTY and ripgrep.
+    # A signed macOS application must never write shims into its own bundle.
+    js = replace_once(js, "this._ensureShimsPromise=this.ensureShims()", "this._ensureShimsPromise=Promise.resolve()")
+    entry.write_bytes(js.encode("utf-8"))
+    notices = []
+    for directory, dirs, names in os.walk(source / "node_modules"):
+        dirs[:] = [d for d in dirs if d != ".bin"]
+        for name in names:
+            if name.lower().split(".")[0] not in {"license", "licence", "copying", "notice", "thirdpartynotices"}:
+                continue
+            file = Path(directory, name)
+            notices.append(str(file.relative_to(source / "node_modules").as_posix()) + "\n" + file.read_text("utf-8", errors="replace"))
+    (destination / "ThirdPartyNotices.txt").write_bytes("\n\n".join(sorted(notices)).encode("utf-8"))
+
+
+def build_copilot(destination, target):
+    with tempfile.TemporaryDirectory(prefix="elm-cp-") as temp:
+        repo = Path(temp) / "src"
+        subprocess.run(["git", "clone", "--quiet", "--sparse", "--depth=1", "--filter=blob:none",
+                        "--branch", TAG, UPSTREAM, repo], check=True)
+        if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip() != COMMIT:
+            raise ValueError("Unexpected VS Code source revision")
+        subprocess.run(["git", "sparse-checkout", "set", "extensions/copilot"], cwd=repo, check=True)
+        source = repo / "extensions/copilot"
+        npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+        for args in (["ci", "--ignore-scripts", "--no-audit", "--no-fund"], ["run", "postinstall"], ["run", "build"]):
+            subprocess.run([npm, *args], cwd=source, check=True)
+        stage(source, destination, target)

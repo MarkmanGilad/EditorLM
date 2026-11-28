@@ -5,7 +5,7 @@ import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
-import { copilotAgentHost, cloudStarterHosts, hostAvailableOnPlatform, initialProviderIds } from "../core/agentHosts.js";
+import { copilotAgentHost, cloudStarterHosts, desktopStarterHosts, hostAvailableOnPlatform, initialProviderIds } from "../core/agentHosts.js";
 import { applyCopilotMcpRegistration, disableCopilotMcp, verifyCopilotDefinition } from "./copilotMcpProvider.js";
 import { agentHosts, agentHostIds, hostExtensionIdsForPlatform, hostFromProviderId, isAgentHost, unhandledAgentHost } from "../core/agentHosts.js";
 import * as vscode from "vscode";
@@ -193,10 +193,10 @@ export async function hasIncompleteCapabilitySetup(context: vscode.ExtensionCont
   }
 }
 
-/** The native account screen authorizes only the base tools and the two bundled agent registrations. */
+/** The native account screen authorizes only the base tools and the bundled agent registrations. */
 export async function installDesktopStarter(context: vscode.ExtensionContext, account: EditorLmAccountService,
   project: string, registry: string, owner: string, stillOwned: () => Promise<boolean>): Promise<void> {
-  const hosts = [...cloudStarterHosts];
+  const hosts = [...desktopStarterHosts()];
   const ids = ["editorlm.core", ...hosts.map(host => agentHosts[host].providerId)];
   const permitted = async () => vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length === 1
     && vscode.workspace.workspaceFolders[0].uri.fsPath === project && await stillOwned()
@@ -205,10 +205,10 @@ export async function installDesktopStarter(context: vscode.ExtensionContext, ac
   if (!await permitted()) throw Error("capability_consent_required");
   const service = await capabilityService(context, account, project, registry);
   const operation = await service.installSetup(ids,
-    {hosts, settings: {conversation: "English", artifact: "English", ocrLanguages: ["eng", "heb"]}}, "desktop-first-project-v1", false,
+    {hosts, settings: {conversation: "English", artifact: "English", ocrLanguages: ["eng", "heb"]}}, hosts.includes(copilotAgentHost) ? "desktop-first-project-v2" : "desktop-first-project-v1", false,
     async plan => {
       if (!await permitted() || plan.totalBytes !== 0 || !plan.releases.some(item => item.id === "editorlm.core")
-        || !plan.releases.some(item => hosts.some(host => item.id === agentHosts[host].providerId))
+        || !hosts.every(host => plan.releases.some(item => item.id === agentHosts[host].providerId))
         || !plan.releases.every(item => ids.includes(item.id) && !item.assets.length)
         || plan.releases.some(item => item.components.some(component => component.type === "provider"
           ? !hosts.some(host => item.id === agentHosts[host].providerId && component.config?.host === host)
@@ -729,7 +729,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       }
       if (message.action === "catalog") { if (!confirmation && !busy) await refresh(message.locale === "he" ? "he" : "en"); return; }
       // Desktop settings: open an assistant's own panel (its sign-in lives there) or the Office settings.
-      if (message.action === "focusAgent") { if (message.host === "codex" || message.host === "claude-code") await vscode.commands.executeCommand("editorlm.focusAgent", message.host); return; }
+      if (message.action === "focusAgent") { if (isAgentHost(message.host)) await vscode.commands.executeCommand("editorlm.focusAgent", message.host); return; }
       if (message.action === "officeSettings") { await vscode.commands.executeCommand("workbench.action.openSettings", "editorlm.office"); return; }
       if (busy) return;
       if (message.action === "openAgentExtension") {
