@@ -1,12 +1,14 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {checkForUpdate}=require('../access/manual-update.cjs');
-test('manual checking paints first, refreshes the server catalog and never treats offline cache as current',async()=>{
-  let current={version:'2.7.5'},painted=false,offered=0,events=[];
-  const make=()=>{const abort=new AbortController();return {ready:Promise.resolve(),signal:abort.signal,update:e=>events.push(e.phase),close:()=>abort.abort()};};
-  const opts={base:'2.7.6',release:()=>current,offer:async()=>{offered++;},progress:state=>{assert.equal(state.phase,'checking');painted=true;return make();},check:async()=>{assert.equal(painted,true);current={version:'2.7.7'};return true;}};
-  await checkForUpdate(opts);assert.equal(offered,1);
-  events=[];await checkForUpdate({...opts,check:async()=>false});assert.deepEqual(events,['unavailable']);assert.equal(offered,1);
-  events=[];current={version:'2.7.6'};await checkForUpdate({...opts,check:async()=>true});assert.deepEqual(events,['current']);assert.equal(offered,1);
-  const view=make();await checkForUpdate({...opts,progress:()=>view,check:async()=>{view.close();return true;}});assert.equal(offered,1);
+test('manual checking refreshes metadata without opening a window, offering or downloading',async()=>{
+  let fresh=0,current;
+  const opts={base:'2.7.10',platform:'windows',check:async()=>{fresh++;current={version:'2.7.11',file:'EditorLM-Setup-2.7.11.exe',path:'/download?platform=windows',sha256:'a'.repeat(64),bytes:100};return true;},
+    release:()=>current,offer:()=>assert.fail('Check must not offer installation'),progress:()=>assert.fail('Check must not open progress'),download:()=>assert.fail('Check must not download')};
+  assert.deepEqual(await checkForUpdate(opts),{currentVersion:'2.7.10',availableVersion:'2.7.11',busy:false,state:'available'});
+  assert.equal(fresh,1);
+  assert.deepEqual(await checkForUpdate({...opts,check:async()=>false}),{currentVersion:'2.7.10',busy:false,state:'unavailable'});
+  assert.deepEqual(await checkForUpdate({...opts,check:async()=>{throw Error('offline');}}),{currentVersion:'2.7.10',busy:false,state:'unavailable'});
+  assert.deepEqual(await checkForUpdate({...opts,check:async()=>true,release:()=>undefined}),{currentVersion:'2.7.10',busy:false,state:'current'});
+  assert.deepEqual(await checkForUpdate({...opts,check:async()=>true,release:()=>({...current,version:'2.7.10'})}),{currentVersion:'2.7.10',busy:false,state:'current'});
 });

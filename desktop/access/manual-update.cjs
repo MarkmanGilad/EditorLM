@@ -1,19 +1,13 @@
 'use strict';
-const {compare}=require('./updates.cjs');
+const {updateStatus}=require('./update-status.cjs');
 
-async function checkForUpdate({base,check,release,offer,progress}) {
-  const view=progress({version:base,bytes:0,unsigned:false,phase:'checking'});
+// A check returns metadata only. No update window, download, offer or installation.
+async function checkForUpdate({base,platform,check,release}) {
   try {
-    await view.ready;
     const online=await check();
-    if(view.signal.aborted)return;
-    if(!online){view.update({phase:'unavailable'});return;}
-    const current=release();
-    if(!current || compare(current.version,base)<=0){view.update({phase:'current'});return;}
-    view.close();
-    await offer();
-  } catch {
-    if(!view.signal.aborted)view.update({phase:'failed'});
-  }
+    if(!online)return {state:'unavailable',currentVersion:base,busy:false};
+    const status=updateStatus({base,platform,release:release()});
+    return {...status,state:status.availableVersion?'available':'current'};
+  } catch { return {state:'unavailable',currentVersion:base,busy:false}; }
 }
 module.exports={checkForUpdate};

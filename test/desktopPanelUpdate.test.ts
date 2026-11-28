@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { getEditorLmPanelHtml, getPanelLayoutKey } from "../src/ui/panel.js";
-import { parseDesktopUpdateStatus } from "../src/gateway/desktopSession.js";
+import { parseDesktopUpdateStatus, parseDesktopUpdateCheck } from "../src/gateway/desktopSession.js";
 
 test("desktop update status rejects malformed metadata and strips credentials and URLs", () => {
   assert.deepEqual(parseDesktopUpdateStatus({currentVersion:"2.7.8", availableVersion:"2.7.9", busy:false,
@@ -45,7 +45,7 @@ test("clicking download provides immediate feedback and sends only the fixed hos
     document:{querySelectorAll: (selector: string) => selector === "button[data-command]" ? [button] : [], querySelector: () => null}});
   click();
   assert.equal(button.disabled, true);
-  assert.equal(button.textContent, "בודקים עדכון…");
+  assert.equal(button.textContent, "פותחים הורדה…");
   assert.equal(JSON.stringify(messages), '[{"command":"download-desktop-update"}]');
 });
 
@@ -60,6 +60,7 @@ test("panel host routes fixed updater actions and stops metadata polling when di
     setInterval: (handler: () => Promise<void>) => { poll = handler; return {unref() {}}; }, clearInterval: () => { cleared++; },
     desktopSession_js_1: {desktopSessionFile: () => "fixture", desktopUpdateStatus: async () => metadata,
       desktopSession: async (action: string) => {actions.push(action);}},
+    checkForDesktopUpdates: async () => {actions.push("update");},
   });
   Object.assign(provider, {refresh() {refreshed++;}});
   const view = {visible:true, show() {}, onDidDispose: (callback: () => void) => disposals.push(callback),
@@ -73,4 +74,29 @@ test("panel host routes fixed updater actions and stops metadata polling when di
   view.visible = false; await poll(); assert.equal(refreshed, before + 1);
   for (const dispose of disposals) dispose();
   assert.equal(cleared, 1);
+});
+
+
+test("check results are metadata only and distinct from unavailable or busy states", () => {
+  const status = {currentVersion:"2.7.10",busy:false};
+  assert.deepEqual(parseDesktopUpdateCheck({...status,state:"available",availableVersion:"2.7.11",url:"https://private.invalid",accessToken:"secret"}),
+    {...status,state:"available",availableVersion:"2.7.11"});
+  for (const value of [{...status,state:"available"},{...status,state:"current",availableVersion:"2.7.11"},{...status,state:"installing"}])
+    assert.throws(() => parseDesktopUpdateCheck(value));
+  assert.equal(parseDesktopUpdateCheck({...status,state:"unavailable"}).state,"unavailable");
+});
+
+test("checking reports a result without offering installation or calling download", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async function checkForDesktopUpdates()"), end = source.indexOf("\n}\n",start)+2;
+  let answer: unknown, checks=0;const messages:string[]=[];
+  const check = runInNewContext(`(${source.slice(start,end)})`, {
+    interfaceLocale_js_1:{getInterfaceLocale:()=>"en"}, desktopSession_js_1:{desktopCheckForUpdates:async()=>{checks++;return answer;}},
+    vscode:{ProgressLocation:{Window:1},window:{withProgress:async (_options:unknown,task:()=>Promise<unknown>)=>task(),
+      showInformationMessage:(message:string)=>messages.push(message),showWarningMessage:(message:string)=>messages.push(message)}}
+  });
+  answer={state:"available",availableVersion:"2.7.11"};await check();assert.match(messages.at(-1)!,/Download update in the EditorLM panel/);
+  answer={state:"current"};await check();assert.match(messages.at(-1)!,/up to date/);
+  answer={state:"unavailable"};await check();assert.match(messages.at(-1)!,/could not be checked/);
+  assert.equal(checks,3);
 });

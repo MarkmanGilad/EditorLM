@@ -7,7 +7,9 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
   const window = new BrowserWindow({title:'עדכון EditorLM',width:490,height:330,useContentSize:true,
     minWidth:400,minHeight:290,show:true,autoHideMenuBar:true,
     icon:path.join(__dirname,'account-mark.png'),
-    webPreferences:{preload:path.join(__dirname,'update-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
+    // Code - OSS restricts file: in its default workbench session. Keep this
+    // app-owned view isolated, just like the account screen, without sharing cookies.
+    webPreferences:{partition:'editorlm-update',preload:path.join(__dirname,'update-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
   let state = {version, total:bytes, bytes:0, unsigned, phase};
   const update = value => {
     state = {...state, ...value};

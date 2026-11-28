@@ -366,17 +366,24 @@ async function unlock() {
             busy:checkingUpdate || proposing});
         }
         if (action === '/update' || action === '/download-update') {
-          if (checkingUpdate || proposing) return {checking:true};
+          if (checkingUpdate || proposing) return {state:'busy',currentVersion:base,busy:true};
           if (preparingWorkspace || !workbenchReady || closing) {
-            void dialog.showMessageBox({type:'info',message:'אפשר לבדוק עדכון לאחר השלמת הכנת סביבת העבודה.'});
-            return {checking:false};
+            return {state:'preparing',currentVersion:base,busy:false};
           }
           checkingUpdate=true;
-          void checkForUpdate({base, check:async()=>{await run(check);return accountOnline;},
-            release:()=>session?.lease?.releases?.[platform],
-            offer:()=>offerBase({download:action === '/download-update'}), progress:showUpdateProgress})
-            .finally(()=>{checkingUpdate=false;});
-          return {checking:true};
+          const inspect=()=>checkForUpdate({base,platform,check:async()=>{await run(check);return accountOnline;},
+            release:()=>session?.lease?.releases?.[platform]});
+          if (action === '/update') {
+            try { return await inspect(); } finally { checkingUpdate=false; }
+          }
+          // Only the separate, explicit download action may open the progress view.
+          void (async()=>{
+            const result=await inspect();
+            if(result.state==='available') await offerBase({download:true});
+            else await dialog.showMessageBox({type:'info',message:result.state==='current'
+              ? 'הגרסה המותקנת מעודכנת.' : 'לא ניתן לבדוק את העדכון כעת. נסה שוב.'});
+          })().catch(()=>{record('update_failed');}).finally(()=>{checkingUpdate=false;});
+          return {state:'downloading',currentVersion:base,busy:true};
         }
         if (closing) return undefined;
         if (action === '/sign-out') {

@@ -59,6 +59,8 @@ test('progress window is immediate, replays current state on load and accepts ca
   assert.equal(progress.window.options.show,true);
   assert.equal(progress.window.options.webPreferences.sandbox,true);
   assert.equal(progress.window.options.webPreferences.nodeIntegration,false);
+  assert.equal(progress.window.options.webPreferences.partition,'editorlm-update');
+  assert.equal(progress.window.options.webPreferences.contextIsolation,true);
   progress.update({phase:'downloading',bytes:10});
   progress.window.webContents.emit('did-finish-load');
   assert.equal(messages.at(-1).bytes,10);assert.equal(progress.window.taskbar,0.5);

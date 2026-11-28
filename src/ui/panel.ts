@@ -250,7 +250,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
       button.addEventListener('click', () => {
         if (button.dataset.command === 'check-desktop-update' || button.dataset.command === 'download-desktop-update') {
           button.disabled = true;
-          button.textContent = ${JSON.stringify(t("Checking update…", "בודקים עדכון…"))};
+          button.textContent = button.dataset.command === "download-desktop-update" ? ${JSON.stringify(t("Opening download…", "פותחים הורדה…"))} : ${JSON.stringify(t("Checking for updates…", "בודקים עדכונים…"))};
         }
         vscode.postMessage({ command: button.dataset.command, language: button.dataset.language });
       });

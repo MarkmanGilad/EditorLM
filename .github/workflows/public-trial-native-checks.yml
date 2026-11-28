@@ -36,7 +36,10 @@ jobs:
       - name: Lease, save-before-lock and diagnostics checks
         run: node --test desktop/test/components.test.cjs desktop/test/diagnostics.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/lease-renewal.test.cjs desktop/test/prepare-agents.test.cjs desktop/test/update-progress.test.cjs desktop/test/manual-update.test.cjs desktop/test/update-status.test.cjs
       - name: Native entitlement locking and browser callback
-        run: node desktop/test/native.mjs
+        run: |
+          node desktop/test/assert-update-window.cjs --reset
+          node desktop/test/native.mjs
+          node desktop/test/assert-update-window.cjs
   native-agent-preparation:
     needs: native-access
     if: github.event.repository.private
@@ -57,7 +60,10 @@ jobs:
       - run: npm ci
       - run: node node_modules/typescript/bin/tsc -p .
       - run: node --test out/test/desktopPanelUpdate.test.js out/test/panelInteraction.test.js out/test/panelLiveData.test.js out/test/coreSkillPortability.test.js out/test/capabilitySetupInteraction.test.js
-      - run: node desktop/test/native.mjs --agents
+      - run: |
+          node desktop/test/assert-update-window.cjs --reset
+          node desktop/test/native.mjs --agents
+          node desktop/test/assert-update-window.cjs
   shared-extension:
     needs: [native-access, native-agent-preparation]
     if: github.event_name == 'workflow_dispatch' && inputs.package_candidate && github.event.repository.private

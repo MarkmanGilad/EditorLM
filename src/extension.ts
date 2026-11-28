@@ -1,6 +1,6 @@
 import { DesktopStartup } from "./integrations/desktopStartup.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
-import { desktopSession, desktopSessionFile, desktopUpdateStatus } from "./gateway/desktopSession.js";
+import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckForUpdates } from "./gateway/desktopSession.js";
 import { desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
 import { registerOfficeCommands } from "./ui/officeCommands.js";
@@ -863,8 +863,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE) {
     context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopDiagnostics", () => desktopSession("diagnostics")));
-    context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopUpdate", () => desktopSession("update")));
+    context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopUpdate", () => checkForDesktopUpdates().finally(() => provider.refresh())));
     await desktopSession("ready");
+  }
+}
+
+async function checkForDesktopUpdates(): Promise<void> {
+  const he = getInterfaceLocale() === "he";
+  const result = await vscode.window.withProgress({location:vscode.ProgressLocation.Window,
+    title:he ? "בודקים עדכונים…" : "Checking for updates…"}, () => desktopCheckForUpdates().catch(() => undefined));
+  if (result?.state === "available") {
+    void vscode.window.showInformationMessage(he
+      ? `גרסה ${result.availableVersion} זמינה. כפתור ״הורדת עדכון״ מופיע בפאנל EditorLM.`
+      : `Version ${result.availableVersion} is available. Use Download update in the EditorLM panel.`);
+  } else if (result?.state === "current") {
+    void vscode.window.showInformationMessage(he ? "EditorLM מעודכן. אין כרגע עדכון חדש." : "EditorLM is up to date.");
+  } else if (result?.state === "preparing" || result?.state === "busy") {
+    void vscode.window.showInformationMessage(he ? "יש להמתין לסיום הכנת סביבת העבודה או העדכון הפעיל." : "Wait for workspace preparation or the active update to finish.");
+  } else {
+    void vscode.window.showWarningMessage(he ? "לא ניתן לבדוק עדכונים כעת. נסה שוב." : "Updates could not be checked. Try again.");
   }
 }
 
@@ -1432,7 +1449,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       if (message.command === "check-desktop-update" || message.command === "download-desktop-update") {
         if (!desktopSessionFile()) return;
         try {
-          await desktopSession(message.command === "download-desktop-update" ? "download-update" : "update");
+          if (message.command === "check-desktop-update") await checkForDesktopUpdates();
+          else await desktopSession("download-update");
         } catch {
           void vscode.window.showWarningMessage(this.interfaceLocale() === "he"
             ? "לא ניתן לפתוח את בדיקת העדכון. נסה שוב לאחר פתיחה מחדש של EditorLM."

@@ -42,6 +42,23 @@ export async function desktopUpdateStatus(): Promise<DesktopUpdateStatus | undef
   } catch { return {busy:false}; } // Older hosts still support the manual update command.
 }
 
+export interface DesktopUpdateCheck extends DesktopUpdateStatus {
+  state: "available" | "current" | "unavailable" | "busy" | "preparing";
+}
+
+export function parseDesktopUpdateCheck(value: unknown): DesktopUpdateCheck {
+  const status = parseDesktopUpdateStatus(value);
+  const state = (value as Record<string, unknown>).state;
+  if (!["available", "current", "unavailable", "busy", "preparing"].includes(String(state))
+    || state === "available" && !status.availableVersion || state === "current" && status.availableVersion) throw Error("editorlm_desktop_update_invalid");
+  return {...status, state: state as DesktopUpdateCheck["state"]};
+}
+
+export async function desktopCheckForUpdates(): Promise<DesktopUpdateCheck | undefined> {
+  const result = await desktopRequest("update");
+  return result ? parseDesktopUpdateCheck(await result.json()) : undefined;
+}
+
 export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "download-update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-trust" | "workspace-consent") {
   const result = await desktopRequest(action);
   if (!result) return undefined;

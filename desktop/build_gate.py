@@ -155,6 +155,12 @@ def build(destination, archive, config, native_test=False):
     shutil.copytree(HERE / "access", access)
     shutil.copyfile(BRAND_MARK, access / "account-mark.png")
     write_json(access / "deployment.json", cfg)
+    if native_test:
+        # Real-window regression probe after the workbench installs its file protocol
+        # guard. Production bundles contain neither the test hook nor the probe.
+        shutil.copyfile(HERE / "test/native-update-probe.cjs", access / "native-update-probe.cjs")
+        with (access / "gate.cjs").open("a", encoding="utf-8") as stream:
+            stream.write('\nrequire("./native-update-probe.cjs").install();\n')
     if mac and native_test:
         # Only disposable CI bundles use ad-hoc signing. Production uses Developer ID.
         subprocess.run(["codesign", "--force", "--deep", "--sign", "-", bundle], check=True)
