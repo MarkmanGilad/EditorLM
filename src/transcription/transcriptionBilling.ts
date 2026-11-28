@@ -11,27 +11,27 @@ export function cumulativeUsageDelta(beforeMs: bigint, afterMs: bigint, rateUnit
 }
 
 export interface RecordingUsage {
-  /** Segment IDs already charged for this media version. */
-  chargedSegmentIds: number[];
+  /** Piece indexes already charged for this recording version. */
+  chargedPieces: number[];
   chargedMs: number;
 }
 
 export function emptyRecordingUsage(): RecordingUsage {
-  return { chargedSegmentIds: [], chargedMs: 0 };
+  return { chargedPieces: [], chargedMs: 0 };
 }
 
 /**
- * Charges one durably saved segment. A segment that was already charged returns a zero delta, so
+ * Charges one durably saved piece. A piece that was already charged returns a zero delta, so
  * a retry, a resume or a reused gateway result cannot be billed twice.
  */
-export function chargeSavedSegment(usage: RecordingUsage, segment: { id: number; startMs: number; endMs: number },
+export function chargeSavedPiece(usage: RecordingUsage, piece: { index: number; startMs: number; endMs: number },
   rate: { rateUnits: bigint; basisQuantity: bigint }): { usage: RecordingUsage; delta: bigint } {
-  if (usage.chargedSegmentIds.includes(segment.id)) return { usage, delta: 0n };
-  const duration = segment.endMs - segment.startMs;
-  if (!Number.isSafeInteger(duration) || duration <= 0) throw new Error("invalid_segment_duration");
+  if (usage.chargedPieces.includes(piece.index)) return { usage, delta: 0n };
+  const duration = piece.endMs - piece.startMs;
+  if (!Number.isSafeInteger(duration) || duration <= 0) throw new Error("invalid_piece_duration");
   const after = usage.chargedMs + duration;
   return {
-    usage: { chargedSegmentIds: [...usage.chargedSegmentIds, segment.id], chargedMs: after },
+    usage: { chargedPieces: [...usage.chargedPieces, piece.index], chargedMs: after },
     delta: cumulativeUsageDelta(BigInt(usage.chargedMs), BigInt(after), rate.rateUnits, rate.basisQuantity),
   };
 }

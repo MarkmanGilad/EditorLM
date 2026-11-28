@@ -1,21 +1,29 @@
-import type { SegmentWindow } from "./transcriptModel.js";
+import type { SegmentWindow, TranscriptionProviderId } from "./transcriptModel.js";
 
 export interface SegmentationOptions {
-  /** Preferred segment length. The first version starts at 20 seconds; the quality check tunes it. */
+  /** Preferred piece length. */
   targetMs: number;
-  /** Hard upper bound; also the widest time range a citation may show. */
+  /** Hard upper bound per request. */
   maximumMs: number;
-  /** Shortest segment produced by a silence split, except the final remainder. */
+  /** Shortest piece produced by a silence split, except the final remainder. */
   minimumMs: number;
 }
 
-export const defaultSegmentation: SegmentationOptions = { targetMs: 20_000, maximumMs: 30_000, minimumMs: 5_000 };
+/**
+ * OpenAI returns no times, so its piece is the citation range: about 20 seconds, never above 30.
+ * Azure returns phrase times and speakers, so long pieces keep speaker labels consistent and bound
+ * the cost of a lost response. The quality check tunes both.
+ */
+export const providerSegmentation: Record<TranscriptionProviderId, SegmentationOptions> = {
+  openai: { targetMs: 20_000, maximumMs: 30_000, minimumMs: 5_000 },
+  azure: { targetMs: 50 * 60_000, maximumMs: 60 * 60_000, minimumMs: 5 * 60_000 },
+};
 
 /**
  * Splits a recording into consecutive windows that cover it exactly. Silences are kept in the audio;
  * silence midpoints only choose where to cut. Without a usable silence, the cut falls at the maximum.
  */
-export function planSegments(durationMs: number, silenceMidpointsMs: readonly number[], options: SegmentationOptions = defaultSegmentation): SegmentWindow[] {
+export function planSegments(durationMs: number, silenceMidpointsMs: readonly number[], options: SegmentationOptions = providerSegmentation.openai): SegmentWindow[] {
   const { targetMs, maximumMs, minimumMs } = options;
   if (!Number.isSafeInteger(durationMs) || durationMs <= 0) throw new Error("invalid_media_duration");
   if (!(minimumMs > 0 && minimumMs <= targetMs && targetMs <= maximumMs)) throw new Error("invalid_segmentation_options");
