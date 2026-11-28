@@ -2,13 +2,15 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
-const { validateRelease, versionParts, compareVersions } = require("../out/src/capabilities/contracts.js");
+const { validateRelease, versionParts, compareVersions, sharedCoreTargets, sharedCoreMinimumClientVersion } = require("../out/src/capabilities/contracts.js");
 
-function buildPackages(repository, output, keyId, version, { includeMacos = false, linuxPreview = false } = {}) {
+function buildPackages(repository, output, keyId, version, { includeMacos = false, linuxPreview = false, coreVersion = version, legacyPlatformCore = false } = {}) {
   if (typeof includeMacos !== "boolean") throw Error("includeMacos must be a boolean");
   if (typeof linuxPreview !== "boolean") throw Error("linuxPreview must be a boolean");
   if (includeMacos && linuxPreview) throw Error("Linux preview must be a separate release");
   versionParts(version);
+  versionParts(coreVersion);
+  if (typeof legacyPlatformCore !== "boolean") throw Error("legacyPlatformCore must be a boolean");
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(keyId)) throw Error("Invalid signing key identifier");
   const target = path.resolve(output);
   if (fs.existsSync(target)) throw Error("Output must be a new directory");
@@ -16,7 +18,8 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
   const acquisition = service.skills?.["editorlm-source-acquisition"];
   if (acquisition && (acquisition.capability !== "editorlm.core" || acquisition.directory !== "source-acquisition" || !fs.existsSync(path.join(repository, "gateway/skill-service/skills/source-acquisition/SKILL.md")))) throw Error("Source Acquisition must have a core manifest entry and service body before activation");
   const skills = fs.readdirSync(path.join(repository, "resources/project-shell/skills/stubs"), { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && (entry.name !== "source-acquisition" || acquisition)).map(entry => {
+    .filter(entry => entry.isDirectory() && (entry.name !== "source-acquisition" || acquisition))
+    .sort((a,b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0).map(entry => {
       const markdown = fs.readFileSync(path.join(repository, "resources/project-shell/skills/stubs", entry.name, "SKILL.md"), "utf8");
       const name = markdown.match(/^name:\s*(.+)$/m)?.[1].trim();
       const description = markdown.match(/^description:\s*(.+)$/m)?.[1].trim();
@@ -25,7 +28,7 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
     });
   const common = { schemaVersion: 1, keyId, version, minimumClientVersion: service.minimumClientVersion ?? "1.4.0", defaultLocale: "en",
     targets: [{ os: "win32", arch: "x64" }], dependencies: [], assets: [] };
-  const coreDependency = [{ id: "editorlm.core", version }];
+  const coreDependency = [{ id: "editorlm.core", version: coreVersion }];
   const releases = [
     { ...common, id: "editorlm.core", category: "core", locales: { en: { title: "EditorLM", description: "Source-grounded document workflows" }, he: { title: "EditorLM", description: "כתיבת מסמכים מבוססי מקורות" } }, components: [{ type: "managed-skills", handlerVersion: 1, config: { skills: skills.filter(skill => !skill.name.startsWith("editorlm-medical-")) } }] },
     ...["codex", "claude-code", "github-copilot"].map(host => ({ ...common, id: `provider.${host}`, category: "provider", minimumClientVersion: host === "github-copilot" ? "2.5.27" : common.minimumClientVersion, dependencies: coreDependency, locales: { en: { title: ({ codex: "Codex", "claude-code": "Claude Code", "github-copilot": "GitHub Copilot" })[host], description: "VS Code agent extension and EditorLM connection" } }, components: [{ type: "provider", handlerVersion: 1, config: { host } }] })),
@@ -88,6 +91,16 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
     release.targets = [{ os: "linux", arch: "x64" }];
     if (compareVersions(release.minimumClientVersion, "2.6.48") < 0) release.minimumClientVersion = "2.6.48";
   }
+  if (!legacyPlatformCore) {
+    // One exact manifest for all four supported targets. Native releases have independent
+    // versions and pin this same coreVersion; platform builds must never fork its bytes.
+    const core = releases[0];
+    core.version = coreVersion;
+    core.targets = sharedCoreTargets.map(target => ({ ...target }));
+    if (compareVersions(core.minimumClientVersion, sharedCoreMinimumClientVersion) < 0) core.minimumClientVersion = sharedCoreMinimumClientVersion;
+    for (const release of selectedReleases) if (release.dependencies.some(dependency => dependency.id === core.id)
+      && compareVersions(release.minimumClientVersion, core.minimumClientVersion) < 0) release.minimumClientVersion = core.minimumClientVersion;
+  }
   for (const release of selectedReleases) validateRelease(release);
   fs.mkdirSync(target, { recursive: true });
   for (const release of selectedReleases) {
@@ -100,8 +113,8 @@ function buildPackages(repository, output, keyId, version, { includeMacos = fals
 }
 module.exports = { buildPackages };
 if (require.main === module) {
-  const [output, keyId, version, flag] = process.argv.slice(2);
-  if (!output || !keyId || !version || process.argv.length > 6 || (flag !== undefined && !["--include-macos", "--linux-preview"].includes(flag))) throw Error("Usage: node scripts/build-capability-packages.cjs NEW_OUTPUT KEY_ID VERSION [--include-macos|--linux-preview]");
-  buildPackages(path.resolve(__dirname, ".."), output, keyId, version, { includeMacos: flag === "--include-macos", linuxPreview: flag === "--linux-preview" });
+  const [output, keyId, version, flag, coreVersion] = process.argv.slice(2);
+  if (!output || !keyId || !version || process.argv.length > 7 || (flag !== undefined && !["--include-macos", "--linux-preview"].includes(flag))) throw Error("Usage: node scripts/build-capability-packages.cjs NEW_OUTPUT KEY_ID NATIVE_VERSION [--include-macos|--linux-preview] [SHARED_CORE_VERSION]");
+  buildPackages(path.resolve(__dirname, ".."), output, keyId, version, { includeMacos: flag === "--include-macos", linuxPreview: flag === "--linux-preview", coreVersion: coreVersion ?? version });
   process.stdout.write("Unsigned capability candidates prepared; nothing published.\n");
 }

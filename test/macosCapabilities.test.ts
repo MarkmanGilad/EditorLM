@@ -22,11 +22,11 @@ const { signRelease } = requireScript("./scripts/sign-capability-release.cjs");
 test("Mac candidate declarations resolve all three providers on both architectures without widening optional packages", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-mac-packages-"));
   try {
-    const defaults = buildPackages(process.cwd(), join(root, "windows"), "test-key", "2.2.0") as CapabilityRelease[];
+    const defaults = buildPackages(process.cwd(), join(root, "windows"), "test-key", "2.2.0", { legacyPlatformCore: true }) as CapabilityRelease[];
     // Model the previously published Windows catalog independently of the current service floor.
     for (const release of defaults) release.minimumClientVersion = "2.4.5";
     assert.ok(defaults.every(release => release.targets.length === 1 && release.targets[0].os === "win32"));
-    const releases = buildPackages(process.cwd(), join(root, "mac"), "test-key", "2.3.0", { includeMacos: true }) as CapabilityRelease[];
+    const releases = buildPackages(process.cwd(), join(root, "mac"), "test-key", "2.3.0", { legacyPlatformCore: true, includeMacos: true }) as CapabilityRelease[];
     assert.equal(releases.length, 5);
     const copilot = releases.find(release => release.id === "provider.github-copilot")!;
     assert.equal(copilot.minimumClientVersion, "2.6.41");
@@ -73,7 +73,7 @@ for arch in ['arm64','x64']:
  else: raise AssertionError('Mac medical release unexpectedly offered')
 `, resolve("gateway/skill-service")], { input: JSON.stringify(rows), encoding: "utf8", windowsHide: true, timeout: 10_000 });
     assert.equal(serverCheck.status, 0, `${serverCheck.error ?? ""}\n${serverCheck.stderr}`);
-    assert.throws(() => buildPackages(process.cwd(), join(root, "bad"), "test-key", "2.3.0", { includeMacos: "yes" }), /boolean/);
+    assert.throws(() => buildPackages(process.cwd(), join(root, "bad"), "test-key", "2.3.0", { legacyPlatformCore: true, includeMacos: "yes" }), /boolean/);
     await assert.rejects(fs.stat(join(root, "bad")), { code: "ENOENT" });
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
@@ -81,7 +81,7 @@ for arch in ['arm64','x64']:
 test("signed Mac candidates complete isolated setup for each host selection; incompatible and corrupt catalog entries stay blocked", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-mac-setup-"));
   try {
-    const releases = buildPackages(process.cwd(), join(root, "packages"), "test-key", "2.3.0", { includeMacos: true }) as CapabilityRelease[];
+    const releases = buildPackages(process.cwd(), join(root, "packages"), "test-key", "2.3.0", { legacyPlatformCore: true, includeMacos: true }) as CapabilityRelease[];
     const key = generateKeyPairSync("ed25519");
     const entries = releases.map(release => ({ id: release.id, version: release.version, category: release.category, releaseStatus: "published",
       envelope: signRelease(Buffer.from(JSON.stringify(release)), key.privateKey.export({ type: "pkcs8", format: "pem" })).envelope as SignedCapabilityRelease }));

@@ -1,4 +1,4 @@
-import { agentHosts, agentHostIds, isAgentHostList, isAgentHost } from "../core/agentHosts.js";
+import { agentHosts, agentHostIds, isAgentHostList, isAgentHost, hostAvailableOnPlatform } from "../core/agentHosts.js";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -6,8 +6,8 @@ import { CapabilityManager, type CapabilityInstallHandler, type CapabilitySetupS
 import { readInstalledState } from "./state.js";
 import { readPartialSetup } from "./partialSetup.js";
 import { readProjectCapabilities, readProjectCapabilitiesOptional, writeProjectCapabilities, type AgentHost } from "./projectState.js";
-import { requireContract, isCapabilityId, CapabilityContractError, type CapabilityRelease } from "./contracts.js";
-import { verifyCachedRelease } from "./trust.js";
+import { requireContract, isCapabilityId, CapabilityContractError, compareVersions, type CapabilityRelease } from "./contracts.js";
+import { CapabilityCacheMissingError, verifyCachedRelease } from "./trust.js";
 import { CapabilityGatewayClient, CapabilityServiceUnavailableError, type ResolvedCapabilities } from "../gateway/capabilityGatewayClient.js";
 import { ManagedServiceUnavailableError, type ManagedReadOperation } from "../gateway/managedReadDeadline.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
@@ -27,7 +27,8 @@ export interface CapabilityServiceOptions {
   project: string;
   scope: string;
   keys: ReadonlyMap<string, string>;
-  gateway: Pick<CapabilityGatewayClient, "catalog" | "resolve" | "authorize" | "asset">;
+  gateway: Pick<CapabilityGatewayClient, "catalog" | "resolve" | "authorize" | "asset">
+    & Partial<Pick<CapabilityGatewayClient, "equivalentCoreSkillRelease">>;
   tessdata: string;
   confirm(plan: ResolvedCapabilities, setup?: CapabilitySetupSelection): Promise<boolean>;
   requiresConfirmation?(plan: ResolvedCapabilities): Promise<boolean>;
@@ -129,7 +130,17 @@ export class CapabilityService {
       // Local metadata is only a candidate index; the signed manifest below is
       // authoritative. Unrelated damaged optional caches must not block core skills.
       if (!entry.skills?.some(skill => skill.name === name)) continue;
-      const release = await verifyCachedRelease(this.options.root, id, entry.version, this.options.keys);
+      let release: CapabilityRelease;
+      try {
+        release = await verifyCachedRelease(this.options.root, id, entry.version, this.options.keys);
+        if (id === "editorlm.core" && this.options.gateway.equivalentCoreSkillRelease
+          && !release.targets.some(target => target.os === process.platform && target.arch === process.arch)) {
+          release = await this.portableCoreSkills(entry.version);
+        }
+      } catch (error) {
+        if (!(error instanceof CapabilityCacheMissingError) || id !== "editorlm.core" || !this.options.gateway.equivalentCoreSkillRelease) throw error;
+        release = await this.portableCoreSkills(entry.version);
+      }
       if (release.components.some(component => component.type === "managed-skills" && component.config?.skills?.some(skill => skill.name === name))) owners.push(release);
     }
     requireContract(owners.length === 1, owners.length ? "capability_skill_collision" : "capability_skill_not_enabled");
@@ -144,6 +155,14 @@ export class CapabilityService {
     catch (error) {
       if (error instanceof CapabilityServiceUnavailableError) throw new ManagedServiceUnavailableError(operation);
       throw error; // Revocation, account changes and invalid signed state stay distinct.
+    }
+  }
+
+  private async portableCoreSkills(version: string): Promise<CapabilityRelease> {
+    try { return await this.options.gateway.equivalentCoreSkillRelease!(version); }
+    catch (error) {
+      if (error instanceof CapabilityServiceUnavailableError) throw new ManagedServiceUnavailableError("guidance");
+      throw error;
     }
   }
 
@@ -165,6 +184,7 @@ export class CapabilityService {
       requireContract(ids.filter(id => id.startsWith("provider.")).every(id => setup.hosts.some(host => id === agentHosts[host].providerId)), "capability_provider_required");
       const settings = await fs.readFile(join(this.options.project, ".editorlm", "PROJECT_SETTINGS.md"), "utf8");
       setup.replace = { project: await readProjectCapabilities(this.options.project), settingsSha256: createHash("sha256").update(settings).digest("hex") };
+      requireContract(setup.replace.project.hosts.every(host => hostAvailableOnPlatform(host) || setup.hosts.includes(host)), "capability_shared_host_unavailable");
     }
     return this.manager.install(ids.map(id => ({ id })), key, setup, undefined, undefined, confirmSetup, recoverInterrupted);
   }
@@ -177,8 +197,12 @@ export class CapabilityService {
   }
 
   private validateSettingsPlan(plan: ResolvedCapabilities, setup: CapabilitySetupSelection): void {
+    requireContract(!setup.replace || setup.replace.project.hosts.every(host => hostAvailableOnPlatform(host) || setup.hosts.includes(host)), "capability_shared_host_unavailable");
     requireContract(!setup.replace?.project.enabled["editorlm.core"] || plan.releases.some(release => release.id === "editorlm.core"), "capability_core_required");
     requireContract(plan.releases.filter(release => release.category === "provider").every(release => setup.hosts.some(host => release.id === agentHosts[host].providerId)), "capability_provider_selection_conflict");
+    const previousCore = setup.replace?.project.enabled["editorlm.core"];
+    const nextCore = plan.releases.find(release => release.id === "editorlm.core");
+    requireContract(!previousCore || !nextCore || compareVersions(nextCore.version, previousCore.version) >= 0, "capability_core_downgrade_blocked");
   }
 
   private async reconcileProject(plan: ResolvedCapabilities, operation: CapabilityOperation): Promise<void> {

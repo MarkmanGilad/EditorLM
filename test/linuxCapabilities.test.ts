@@ -23,7 +23,7 @@ test("Linux project instructions use the provisioned server runtime and POSIX sh
 test("Linux preview keeps desktop packages separate and resolves only tested provider targets", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-linux-packages-"));
   try {
-    const releases: CapabilityRelease[] = buildPackages(process.cwd(), join(root, "linux"), "test-key", "2.3.6", { linuxPreview: true });
+    const releases: CapabilityRelease[] = buildPackages(process.cwd(), join(root, "linux"), "test-key", "2.3.6", { legacyPlatformCore: true, linuxPreview: true });
     assert.deepEqual(releases.map(release => release.id), ["editorlm.core", "provider.codex", "provider.claude-code", "provider.github-copilot", "medical.il-disability"]);
     const medicalPlan = resolveCapabilityReleases([{ id: "medical.il-disability", version: "2.3.6" }], releases,
       { os: "linux", arch: "x64", clientVersion: "2.6.48" });
@@ -36,7 +36,7 @@ test("Linux preview keeps desktop packages separate and resolves only tested pro
       assert.equal(bytes.length, asset.size);
       assert.equal(createHash("sha256").update(bytes).digest("hex"), asset.sha256);
     }
-    const desktop: CapabilityRelease[] = buildPackages(process.cwd(), join(root, "desktop"), "test-key", "2.3.5", { includeMacos: true });
+    const desktop: CapabilityRelease[] = buildPackages(process.cwd(), join(root, "desktop"), "test-key", "2.3.5", { legacyPlatformCore: true, includeMacos: true });
     assert.ok(desktop.every(release => release.targets.every(target => target.os !== "linux")));
     for (const host of ["codex", "claude-code", "github-copilot"]) {
       const requested = [{ id: `provider.${host}`, version: "2.3.6" }];
@@ -50,7 +50,7 @@ test("Linux preview keeps desktop packages separate and resolves only tested pro
       ] as const) assert.throws(() => resolveCapabilityReleases(requested, releases, target), /incompatible/);
     }
     assert.throws(() => validateRelease({ ...releases[0], targets: [...releases[0].targets, { os: "win32", arch: "x64" }] }), /capability_platform_mixed/);
-    assert.throws(() => buildPackages(process.cwd(), join(root, "mixed"), "test-key", "2.3.6", { linuxPreview: true, includeMacos: true }), /separate release/);
+    assert.throws(() => buildPackages(process.cwd(), join(root, "mixed"), "test-key", "2.3.6", { legacyPlatformCore: true, linuxPreview: true, includeMacos: true }), /separate release/);
 
     const { privateKey, publicKey } = generateKeyPairSync("ed25519");
     const entries = releases.map(release => ({ id: release.id, version: release.version, category: release.category,

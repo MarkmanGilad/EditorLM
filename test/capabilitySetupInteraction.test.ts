@@ -205,7 +205,8 @@ test("reinstall label is localized while keeping the existing repair action", ()
 test("settings has one Apply changes action and Reinstall ignores unsaved selections", () => {
   for (const locale of ["he", "en"]) {
     const ids = ["editorlm.core", "provider.codex"];
-    const page = render({ ids, maintenance: true, revision: "settings-current" }, undefined, locale);
+    const catalog = ["provider.codex", "provider.claude-code"].map(id => ({ schemaVersion: 1, keyId: "fixture", minimumClientVersion: "1.4.0", targets: [], dependencies: [], components: [], assets: [], id, category: "provider", version: "1.4.0", defaultLocale: "en", locales: { en: { title: id, description: "Assistant" } } } as CapabilityRelease));
+    const page = render({ ids, maintenance: true, revision: "settings-current" }, undefined, locale, "", catalog);
     assert.match(page.html, locale === "he" ? /החל שינויים/ : /Apply changes/);
     assert.doesNotMatch(page.html, /data-action="(?:update|disable)"|Advanced options|אפשרויות מתקדמות/);
     page.inputs[0].checked = false;
@@ -677,6 +678,28 @@ test("desktop project settings show installed assistants, open each one and link
     assert.doesNotMatch(capabilitySetupHtml(providers, "", "en", { preProject: true }, "win32"), /data-focus-host="|id="office-settings-button"/);
     delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
     assert.doesNotMatch(capabilitySetupHtml(providers, "", "en", { maintenance: true }, "win32"), /data-focus-host="|id="office-settings-button"/);
+  } finally {
+    if (saved === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE; else process.env.EDITORLM_DESKTOP_SESSION_FILE = saved;
+  }
+});
+
+
+test("shared project settings explain unavailable saved assistants and block Apply and Reinstall", () => {
+  const saved = process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  try {
+    process.env.EDITORLM_DESKTOP_SESSION_FILE = "test-session.json";
+    for (const locale of ["en", "he"]) {
+      const catalog = ["provider.codex", "provider.claude-code", "provider.github-copilot"].map(id => ({ schemaVersion: 1, keyId: "fixture", minimumClientVersion: "1.4.0", targets: [], dependencies: [], components: [], assets: [], id, category: "provider", version: "1.4.0", defaultLocale: "en", locales: { en: { title: id, description: "Assistant" } } } as CapabilityRelease));
+      const page = render({ maintenance: true, ids: ["provider.codex", "provider.github-copilot"] }, undefined, locale, "", catalog);
+      assert.match(page.html, locale === "he" ? /כדי לשמור את ההגדרות המשותפות/ : /preserve its shared settings/);
+      assert.equal(page.elements.get("install")!.disabled, true);
+      assert.equal(page.repair.disabled, true);
+      page.submit(); page.repair.onclick!();
+      page.receive({status: "An unrelated service error"});
+      assert.equal(page.repair.disabled, true);
+      page.submit(); page.repair.onclick!();
+      assert.ok(!page.messages.some(message => ["install", "repair"].includes(message.action)));
+    }
   } finally {
     if (saved === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE; else process.env.EDITORLM_DESKTOP_SESSION_FILE = saved;
   }

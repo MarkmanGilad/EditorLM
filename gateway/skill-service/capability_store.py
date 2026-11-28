@@ -14,11 +14,33 @@ MAX_PAYLOAD_BYTES = 2 * 1024 * 1024
 ID_PATTERN = re.compile(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*")
 VERSION_PATTERN = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 CATEGORIES = {"core", "provider", "expertise", "ocr-language"}
+SHARED_CORE_CLIENT = (2, 7, 9)
+SHARED_CORE_TARGETS = {("win32", "x64"), ("darwin", "arm64"), ("darwin", "x64"), ("linux", "x64")}
+
+
+def client_version_tuple(value: str) -> tuple[int, ...]:
+    if not isinstance(value, str) or not VERSION_PATTERN.fullmatch(value):
+        raise ValueError()
+    return tuple(int(part) for part in value.split("."))
+
+
+def shared_core(payload: dict) -> bool:
+    components = payload.get("components")
+    return (payload.get("id") == "editorlm.core" and payload.get("category") == "core"
+            and payload.get("assets") == [] and payload.get("dependencies") == []
+            and isinstance(components, list) and len(components) == 1
+            and isinstance(components[0], dict) and components[0].get("type") == "managed-skills"
+            and components[0].get("handlerVersion") == 1
+            and isinstance(components[0].get("config"), dict) and set(components[0]["config"]) == {"skills"}
+            and isinstance(components[0]["config"]["skills"], list)
+            and client_version_tuple(payload.get("minimumClientVersion")) >= SHARED_CORE_CLIENT
+            and len(payload["targets"]) == len(SHARED_CORE_TARGETS)
+            and {(target["os"], target["arch"]) for target in payload["targets"]} == SHARED_CORE_TARGETS)
 
 
 def catalog_response(rows: object, *, category: str | None = None,
                      os: str | None = None, arch: str | None = None,
-                     include_linux: bool = False) -> dict:
+                     include_linux: bool = False, client_version: str | None = None) -> dict:
     """Fail the whole response on corrupt data; never disguise an outage as no packages."""
     try:
         if not isinstance(rows, list) or len(rows) > 1000:
@@ -66,11 +88,16 @@ def catalog_response(rows: object, *, category: str | None = None,
                 if not isinstance(target, dict) or target.get("os") not in {"win32", "darwin", "linux"} or target.get("arch") not in {"x64", "arm64"}:
                     raise ValueError()
             linux = any(target["os"] == "linux" for target in targets)
-            if linux and not all(target["os"] == "linux" for target in targets):
+            common_core = shared_core(payload) if linux and not all(target["os"] == "linux" for target in targets) else False
+            if linux and not all(target["os"] == "linux" for target in targets) and not common_core:
                 raise ValueError()
             # Validate first, then protect legacy clients that verify every
             # envelope and do not understand Linux, even for other platforms.
-            if linux and os != "linux" and not include_linux:
+            if common_core and (client_version is None or client_version_tuple(client_version) < SHARED_CORE_CLIENT):
+                continue
+            if client_version is not None and client_version_tuple(payload["minimumClientVersion"]) > client_version_tuple(client_version):
+                continue
+            if linux and not common_core and os != "linux" and not include_linux:
                 continue
             if category is not None and category != row["category"]:
                 continue

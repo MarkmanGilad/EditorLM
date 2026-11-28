@@ -8,7 +8,7 @@ export function currentCapabilityReleases(root: string) {
   const requireScript = createRequire(resolve("package.json"));
   const { buildPackages } = requireScript("./scripts/build-capability-packages.cjs");
   const keys = generateKeyPairSync("ed25519");
-  const releases = buildPackages(process.cwd(), join(root, "unsigned-packages"), "fixture-key", "1.4.0") as CapabilityRelease[];
+  const releases = buildPackages(process.cwd(), join(root, "unsigned-packages"), "fixture-key", "1.4.0", { legacyPlatformCore: true }) as CapabilityRelease[];
   const envelopes = releases.map(release => {
     const bytes = Buffer.from(JSON.stringify(release));
     return { schemaVersion: 1 as const, keyId: "fixture-key", payloadBase64: bytes.toString("base64"),

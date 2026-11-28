@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
-from test_capability_store import fixture
+from test_capability_store import fixture, shared_core_fixture
 
 try:
     from fastapi import HTTPException
@@ -21,6 +21,14 @@ class CapabilityRouteTests(unittest.TestCase):
 
     def test_catalog_requires_authentication(self):
         self.assertEqual(self.client.get("/v1/capabilities/catalog").status_code, 401)
+
+    def test_catalog_passes_client_compatibility_and_preserves_legacy_entries(self):
+        for version, expected in [("2.7.8", 1), ("2.7.9", 2)]:
+            headers = {**self.headers, "X-EditorLM-Client-Version": version}
+            with patch("app.authorize_capability_transport_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value=[fixture(), shared_core_fixture()])):
+                result = self.client.get("/v1/capabilities/catalog", headers=headers)
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(len(result.json()["entries"]), expected)
 
     def test_catalog_returns_unchanged_signed_data(self):
         with patch("app.authorize_capability_transport_request", new=AsyncMock()), patch("capability_routes.rpc", new=AsyncMock(return_value=[fixture()])):

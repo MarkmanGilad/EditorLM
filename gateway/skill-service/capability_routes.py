@@ -94,7 +94,7 @@ async def catalog(response: Response,
     token = await validate(authorization, client_version, request_id, "capability_catalog")
     rows = await rpc(token, "list_capability_releases", {})
     try:
-        result = catalog_response(rows, category=category, os=os, arch=arch)
+        result = catalog_response(rows, category=category, os=os, arch=arch, client_version=client_version)
     except ValueError:
         raise HTTPException(503, "capability_catalog_unavailable") from None
     # Never rewrite signed locale fields. The client selects the requested translation.

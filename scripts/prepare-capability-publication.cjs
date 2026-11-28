@@ -3,6 +3,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { verifyCapabilityRelease } = require("../out/src/capabilities/signatures.js");
 const { verifyReleaseFiles } = require("../out/src/capabilities/state.js");
+const { compareVersions, isSharedCoreRelease, lastPlatformCoreVersion } = require("../out/src/capabilities/contracts.js");
 const quote = value => "'" + value.replace(/'/g, "''") + "'";
 
 async function preparePublication(inputs, keys) {
@@ -11,6 +12,11 @@ async function preparePublication(inputs, keys) {
   const seen = new Set();
   for (const { envelope, assetDirectory } of inputs) {
     const release = verifyCapabilityRelease(envelope, keys);
+    if (compareVersions(release.version, lastPlatformCoreVersion) > 0) {
+      if (release.id === "editorlm.core" && !isSharedCoreRelease(release)) throw Error("publication_shared_core_required");
+      if (release.dependencies.some(dependency => dependency.id === "editorlm.core"
+        && compareVersions(dependency.version, lastPlatformCoreVersion) <= 0)) throw Error("publication_shared_core_dependency_required");
+    }
     const identity = `${release.id}@${release.version}`;
     if (seen.has(identity)) throw Error("publication_duplicate_release");
     seen.add(identity);

@@ -7,6 +7,23 @@ import unittest
 from capability_store import catalog_response
 
 
+def shared_core_fixture():
+    row = fixture()
+    payload = json.loads(base64.b64decode(row["signed_envelope"]["payloadBase64"]))
+    payload.update(id="editorlm.core", category="core", version="2.4.0", minimumClientVersion="2.7.9",
+                   components=[{"type": "managed-skills", "handlerVersion": 1, "config": {"skills": [{"name": "editorlm-draft", "description": "Draft"}]}}],
+                   targets=[{"os": "win32", "arch": "x64"}, {"os": "darwin", "arch": "arm64"},
+                            {"os": "darwin", "arch": "x64"}, {"os": "linux", "arch": "x64"}])
+    return with_payload(row, payload)
+
+
+def with_payload(row, payload):
+    data = json.dumps(payload).encode()
+    row.update(capability_id=payload["id"], category=payload["category"], version=payload["version"])
+    row["signed_envelope"].update(payloadBase64=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest())
+    return row
+
+
 def fixture():
     payload = {"schemaVersion": 1, "keyId": "test", "id": "medical.il-disability", "version": "1.0.0",
                "category": "expertise", "targets": [{"os": "win32", "arch": "x64"}],
@@ -21,6 +38,32 @@ def fixture():
 
 
 class CapabilityStoreTests(unittest.TestCase):
+    def test_shared_core_is_identical_for_all_platforms_and_hidden_from_older_clients(self):
+        row = shared_core_fixture()
+        for os, arch in [("win32", "x64"), ("darwin", "arm64"), ("darwin", "x64"), ("linux", "x64")]:
+            result = catalog_response([row], os=os, arch=arch, client_version="2.7.9")
+            self.assertEqual(result["entries"][0]["envelope"], row["signed_envelope"])
+            self.assertEqual(catalog_response([row], os=os, arch=arch, client_version="2.7.8")["entries"], [])
+        self.assertEqual(catalog_response([row])["entries"], [])
+        self.assertEqual(catalog_response([row], client_version="2.7.9")["entries"][0]["id"], "editorlm.core")
+
+    def test_mixed_native_or_asset_bearing_core_stays_invalid(self):
+        for change in ["native", "asset", "dependency", "old_client", "handler"]:
+            row = shared_core_fixture()
+            payload = json.loads(base64.b64decode(row["signed_envelope"]["payloadBase64"]))
+            if change == "native":
+                payload.update(id="provider.codex", category="provider")
+            if change == "asset":
+                payload["assets"] = [{"path": "run.bin", "size": 1, "sha256": "a" * 64}]
+            if change == "dependency":
+                payload["dependencies"] = [{"id": "provider.codex", "version": "2.4.0"}]
+            if change == "old_client":
+                payload["minimumClientVersion"] = "2.7.8"
+            if change == "handler":
+                payload["components"][0]["type"] = "node-handler"
+            with self.assertRaises(ValueError, msg=change):
+                catalog_response([with_payload(row, payload)], client_version="2.7.9")
+
     def test_preserves_envelope_and_filters_targets(self):
         row = fixture()
         result = catalog_response([row], category="expertise", os="win32", arch="x64")

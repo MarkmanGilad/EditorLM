@@ -27,6 +27,23 @@ export interface SignedCapabilityRelease {
   signatureBase64: string;
 }
 
+/** First client that accepts the shared, data-only core on desktop and cloud. */
+export const sharedCoreMinimumClientVersion = "2.7.9";
+/** Published platform-specific cores are immutable; all later core publications are shared. */
+export const lastPlatformCoreVersion = "2.3.7";
+export const sharedCoreTargets: CapabilityRelease["targets"] = [
+  { os: "win32", arch: "x64" }, { os: "darwin", arch: "arm64" },
+  { os: "darwin", arch: "x64" }, { os: "linux", arch: "x64" },
+];
+
+export function isSharedCoreRelease(release: CapabilityRelease): boolean {
+  return release.id === "editorlm.core" && release.category === "core" && !release.assets.length && !release.dependencies.length
+    && release.components.length === 1 && release.components[0].type === "managed-skills" && release.components[0].handlerVersion === 1
+    && compareVersions(release.minimumClientVersion, sharedCoreMinimumClientVersion) >= 0
+    && release.targets.length === sharedCoreTargets.length
+    && sharedCoreTargets.every(target => release.targets.some(item => item.os === target.os && item.arch === target.arch));
+}
+
 export class CapabilityContractError extends Error {
   constructor(readonly code: string, options?: ErrorOptions) {
     super(code, options);
@@ -104,10 +121,6 @@ export function validateRelease(value: unknown): CapabilityRelease {
     requireContract(!targets.has(identity));
     targets.add(identity);
   }
-  // Existing desktop clients reject unknown operating systems before filtering.
-  // Keep Linux releases separate so their signed payload never reaches them.
-  requireContract(!value.targets.some(target => target.os === "linux")
-    || value.targets.every(target => target.os === "linux"), "capability_platform_mixed");
   requireContract(Array.isArray(value.dependencies) && value.dependencies.length <= 100);
   const dependencies = new Set<string>();
   for (const dependency of value.dependencies) {
@@ -178,7 +191,11 @@ export function validateRelease(value: unknown): CapabilityRelease {
     if (component.type === "provider") requireContract(value.category === "provider" && value.id === `provider.${config.host}`, "capability_provider_invalid");
     if (component.type === "ocr-language") requireContract(value.category === "ocr-language", "ocr_language_invalid");
   }
-  return value as unknown as CapabilityRelease;
+  const release = value as unknown as CapabilityRelease;
+  // Mixed native packages remain forbidden. Only the asset-free shared core is portable.
+  requireContract(!release.targets.some(target => target.os === "linux")
+    || release.targets.every(target => target.os === "linux") || isSharedCoreRelease(release), "capability_platform_mixed");
+  return release;
 }
 
 /** Labels are data: UI callers must escape them, not insert them as HTML. */

@@ -110,7 +110,7 @@ test("package builder keeps optional law and executable code out of core and pro
   try {
     const requireScript = createRequire(resolve("package.json"));
     const { buildPackages } = requireScript("./scripts/build-capability-packages.cjs");
-    const releases = buildPackages(process.cwd(), join(root, "packages"), "test-key", "1.0.0") as CapabilityRelease[];
+    const releases = buildPackages(process.cwd(), join(root, "packages"), "test-key", "1.0.0", { legacyPlatformCore: true }) as CapabilityRelease[];
     assert.equal(releases.length, 5);
     const core = releases.find(release => release.id === "editorlm.core")!;
     assert.equal(core.assets.length, 0);
@@ -145,13 +145,13 @@ test("Source Acquisition packaging requires its service body and all consumers r
     const manifest = { skills: { "editorlm-source-acquisition": { directory: "source-acquisition", capability: "editorlm.core", minimumClientVersion: "2.2.8" } } };
     await fs.writeFile(join(serviceRoot, "manifest.json"), JSON.stringify(manifest));
     const { buildPackages } = createRequire(resolve("package.json"))("./scripts/build-capability-packages.cjs");
-    assert.throws(() => buildPackages(fixture, join(root, "missing"), "test-key", "3.0.0"), /service body before activation/);
+    assert.throws(() => buildPackages(fixture, join(root, "missing"), "test-key", "3.0.0", { legacyPlatformCore: true }), /service body before activation/);
     await fs.mkdir(join(serviceRoot, "skills/source-acquisition"), { recursive: true });
     await fs.writeFile(join(serviceRoot, "skills/source-acquisition/SKILL.md"), "Test service body only.");
     for (const minimum of ["2.1.11", "2.3.0"]) {
       manifest.skills["editorlm-source-acquisition"].minimumClientVersion = minimum;
       await fs.writeFile(join(serviceRoot, "manifest.json"), JSON.stringify(manifest));
-      const releases = buildPackages(fixture, join(root, minimum), "test-key", "3.0.0") as CapabilityRelease[];
+      const releases = buildPackages(fixture, join(root, minimum), "test-key", "3.0.0", { legacyPlatformCore: true }) as CapabilityRelease[];
       const core = releases.find(item => item.id === "editorlm.core")!;
       assert.equal(core.minimumClientVersion, minimum === "2.1.11" ? "2.2.8" : minimum);
       assert.equal(core.components[0].config?.skills?.length, 10);
@@ -163,7 +163,7 @@ test("Source Acquisition packaging requires its service body and all consumers r
       "editorlm-draft": { capability: "editorlm.core", minimumClientVersion: "6.0.0" },
     });
     await fs.writeFile(join(serviceRoot, "manifest.json"), JSON.stringify(manifest));
-    const gated = buildPackages(fixture, join(root, "all-floors"), "test-key", "3.0.0") as CapabilityRelease[];
+    const gated = buildPackages(fixture, join(root, "all-floors"), "test-key", "3.0.0", { legacyPlatformCore: true }) as CapabilityRelease[];
     assert.equal(gated.find(item => item.id === "editorlm.core")!.minimumClientVersion, "7.0.0");
     assert.equal(gated.find(item => item.id === "medical.il-disability")!.minimumClientVersion, "5.0.0");
     assert.equal(gated.find(item => item.id === "provider.codex")!.minimumClientVersion, "4.0.0");

@@ -7,7 +7,7 @@ import unittest
 
 from capability_resolution import resolve_releases
 from capability_assets import open_release_asset
-from test_capability_store import fixture
+from test_capability_store import fixture, shared_core_fixture, with_payload
 
 
 def row(identity="medical.il-disability", version="1.0.0", **changes):
@@ -21,6 +21,19 @@ def row(identity="medical.il-disability", version="1.0.0", **changes):
 
 
 class ResolutionTests(unittest.TestCase):
+    def test_one_core_resolves_for_every_platform_and_new_native_versions_pin_the_same_core(self):
+        core = shared_core_fixture()
+        for os, arch in [("win32", "x64"), ("darwin", "arm64"), ("darwin", "x64"), ("linux", "x64")]:
+            provider = fixture()
+            payload = json.loads(base64.b64decode(provider["signed_envelope"]["payloadBase64"]))
+            payload.update(id="provider.codex", category="provider", version="2.4.1", minimumClientVersion="2.7.9",
+                           targets=[{"os": os, "arch": arch}], dependencies=[{"id": "editorlm.core", "version": "2.4.0"}])
+            provider = with_payload(provider, payload)
+            result = resolve_releases([core, provider], [{"id": "provider.codex"}], "2.7.9", os, arch)
+            self.assertEqual([(r["id"], r["version"]) for r in result["releases"]], [("editorlm.core", "2.4.0"), ("provider.codex", "2.4.1")])
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                resolve_releases([core, provider], [{"id": "provider.codex"}], "2.7.8", os, arch)
+
     def test_latest_compatible_version_and_exact_dependencies(self):
         rows = [row("package.a", dependencies=[{"id": "package.b", "version": "1.0.0"}]), row("package.b"), row("package.a", "2.0.0", minimumClientVersion="2.0.0")]
         result = resolve_releases(rows, [{"id": "package.a"}], "1.4.0", "win32", "x64")

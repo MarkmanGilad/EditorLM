@@ -1,5 +1,6 @@
 import { randomUUID, type KeyObject } from "node:crypto";
-import { CapabilityContractError, isCapabilityId, record, requireContract, versionParts, type CapabilityRelease, type SignedCapabilityRelease } from "../capabilities/contracts.js";
+import { isDeepStrictEqual } from "node:util";
+import { CapabilityContractError, compareVersions, isCapabilityId, record, requireContract, versionParts, type CapabilityRelease, type SignedCapabilityRelease } from "../capabilities/contracts.js";
 import { resolveCapabilityReleases, type CapabilityTarget } from "../capabilities/resolver.js";
 import { verifyCapabilityRelease } from "../capabilities/signatures.js";
 import type { SkillGatewaySessionProvider } from "./skillGatewayClient.js";
@@ -90,6 +91,43 @@ export class CapabilityGatewayClient {
       const entry = (payload.releases as { id: string; version: string; envelope: SignedCapabilityRelease }[]).find(entry => entry.id === release.id && entry.version === release.version)!;
       return entry.envelope;
     }) };
+  }
+
+  /** Read-only portability for core skill declarations, never native packages or project state.
+   * Both exact releases must still be signed, published and authorized now. */
+  async equivalentCoreSkillRelease(projectVersion: string): Promise<CapabilityRelease> {
+    versionParts(projectVersion);
+    const catalogs = await Promise.all([
+      this.json("/v1/capabilities/catalog?category=core"),
+      this.json("/v1/capabilities/catalog?category=core&os=linux&arch=x64"),
+    ]);
+    const releases = catalogs.flatMap(payload => {
+      requireContract(Array.isArray(payload.entries) && payload.entries.length <= 1000);
+      const verified = payload.entries.map(entry => this.release(entry));
+      requireContract(new Set(verified.map(item => `${item.id}@${item.version}`)).size === verified.length);
+      return verified;
+    });
+    const identities = new Map<string, CapabilityRelease>();
+    for (const release of releases) {
+      const key = `${release.id}@${release.version}`;
+      requireContract(!identities.has(key) || isDeepStrictEqual(identities.get(key), release), "capability_resolution_mismatch");
+      identities.set(key, release);
+    }
+    const eligible = (release: CapabilityRelease) => release.id === "editorlm.core" && release.category === "core"
+      && release.assets.length === 0 && release.dependencies.length === 0 && release.components.length === 1
+      && release.components[0].type === "managed-skills" && release.components[0].handlerVersion === 1
+      && compareVersions(this.options.target.clientVersion, release.minimumClientVersion) >= 0;
+    const source = releases.find(release => release.id === "editorlm.core" && release.version === projectVersion);
+    requireContract(source && eligible(source), "capability_core_equivalence_unavailable");
+    const native = releases.filter(release => eligible(release)
+      && release.targets.some(target => target.os === this.options.target.os && target.arch === this.options.target.arch)
+      && isDeepStrictEqual(release.components, source.components))
+      .sort((a, b) => compareVersions(b.version, a.version))[0];
+    requireContract(native, "capability_core_equivalence_unavailable");
+    // Separate requests retain the server's one-version-per-package authorization contract.
+    await this.authorize([source]);
+    if (source.version !== native.version) await this.authorize([native]);
+    return native;
   }
 
   async authorize(releases: readonly CapabilityRelease[]): Promise<void> {
