@@ -3062,3 +3062,22 @@ Compilation, Python syntax and 43 focused updater/panel/account/native-preparati
 
 
 The preliminary 2.7.10 native run 46148989015 passed actual update-window rendering/session-isolation checks on Windows and Mac, together with access and agent-preparation gates. Packaging was stopped before the shared VSIX job so the candidate could also retain immediate feedback on the explicit Download click: that view now opens before the fresh network check, while Check remains metadata-only. A broker-level regression verifies ordering and cancellation, including no late download after cancellation. The native fixture and branding files being edited in parallel remain untouched. Final paired verification will use the follow-up source commit.
+
+### 2026-11-28 — Paired 2.7.10 candidate verified; clean Windows installation completed
+
+Final [native CI run 46149566015](https://github.com/MarkmanGilad/EditorLM/actions/runs/46149566015) succeeded from source `e6d8850908bba0a86eb6e5fedbddbd1ebfbb6415`. Windows and macOS entitlement/browser-return and agent-preparation gates passed, including the actual update-window DOM/session-isolation assertion after workbench protocol protection is active. The Mac native installer and bundled document-tool check passed. The final focused local updater/account/panel/agent-preparation group passed **46 tests, no failures or skips**. The shared VSIX validator also passed isolated module loading and tokenizer/WASM execution. This does not supersede the broader-suite limitations recorded above.
+
+All three downloaded artifact archives matched GitHub's digest and ZIP CRC. Full independent file hashes and candidate receipts confirmed the same verified VSIX for both platform installers:
+
+| Artifact | Bytes | SHA-256 |
+|---|---:|---|
+| `EditorLM-Setup-2.7.10.exe` | 808893693 | `e0e39c54d750ff1ae9752f7699a4e32bf10c2cb98cd005900a86081819362d61` |
+| `EditorLM-Setup-2.7.10.pkg` | 671804734 | `d77aaac23d033894f3018b5236eb3d0acdd93a4e4734d2a77d6d06f1661bc445` |
+| `EditorLM-Setup-2.7.10-macOS.zip` | 690970023 | `57650219f7bb3727674b509e0e2cc202e6dd05d795fcaeb077d979a5f9a15a57` |
+| `editorlm-2.7.10.vsix` | 21349188 | `c34719215b10ca963843bd1e2cfd197a46f3cd8bc9e607e7cab40925a3aeb9df` |
+
+The exact Windows EXE was installed silently on a separate VM cloned from the immutable clean Windows 11 25H2 baseline, build 26200.9457, with no EditorLM product, profile or agent extensions. Installation exited 0 without manual intervention or OS restart. Installed receipt and nine runtime-code hashes matched the shared VSIX. Bundled Python dependencies, bilingual DOCX-to-text/PDF conversion and rendered output, Node SQLite, Pandoc, Office DLL identities and the native callback registration passed. The production install contained neither the native-test-only probe nor its gate hook. This is an automated silent-install/runtime check, not an interactive GUI-install or complete owner account/project/update acceptance claim.
+
+The temporary build-input secrets were removed after both final jobs downloaded their inputs; absence was verified. Evidence is outside the VM under `.test-runtime/desktop-update-2.7.10/`: `ci-run.json`, `final-focused-tests.log`, `release-assets/artifact-downloads.json`, `release-assets/verification-2.7.10.json`, `clean-install-runtime.json`, `ci-secret-cleanup.json` and `clean-vm-cleanup.json`. Only the exact identity/disk/path-guarded disposable VM was recycled; the original VM, immutable baseline/checkpoint and prior diagnostic VM remain intact.
+
+**Publication state:** 2.7.10 remains an unpublished private candidate, and was not installed into the owner's active 2.7.8 application. The live internal catalog and GitHub prerelease remain 2.7.9. The one-time direct installer is available locally for owner pilot testing; save work and close all EditorLM windows before installing. No installer was launched on the owner's desktop. No shared core/service publication, source-registry reconciliation, account/agent registration, model or preference change was performed. Exact-version release/catalog promotion remains a separate owner decision under the repository release rule.
