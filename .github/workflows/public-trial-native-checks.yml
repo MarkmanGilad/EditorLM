@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: '24'
       - name: Lease, save-before-lock and diagnostics checks
-        run: node --test desktop/test/components.test.cjs desktop/test/diagnostics.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/lease-renewal.test.cjs desktop/test/prepare-agents.test.cjs desktop/test/update-progress.test.cjs
+        run: node --test desktop/test/components.test.cjs desktop/test/diagnostics.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/lease-renewal.test.cjs desktop/test/prepare-agents.test.cjs desktop/test/update-progress.test.cjs desktop/test/manual-update.test.cjs
       - name: Native entitlement locking and browser callback
         run: node desktop/test/native.mjs
   native-agent-preparation:

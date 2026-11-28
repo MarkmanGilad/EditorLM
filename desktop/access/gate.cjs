@@ -7,6 +7,7 @@ const { leaseExpiry, renewalDelay } = require('./lease.cjs');
 const config = require('./deployment.json');
 const updates = require('./updates.cjs');
 const {showUpdateProgress} = require('./update-progress.cjs');
+const {checkForUpdate} = require('./manual-update.cjs');
 const {prepareAgents} = require('./prepare-agents.cjs');
 
 /** One line saying what happens now. Percent only while the download size is known. */
@@ -66,7 +67,7 @@ async function unlock() {
         status('ההכנה עדיין לא הסתיימה. אפשר להמשיך להמתין. אם אין התקדמות, הכפתור יפתח מחדש את EditorLM וינסה שוב.', 'workspaceFailed');
     }, 120000);
   }
-  let componentState, proposing = false, workbenchReady = false;
+  let componentState, proposing = false, checkingUpdate = false, accountOnline = false, workbenchReady = false;
   const events = [];
   function record(code) {
     if (events.at(-1)?.code === code) return;
@@ -231,6 +232,7 @@ async function unlock() {
   };
   async function check(forceRefresh = false) {
     clearTimeout(timer);
+    accountOnline = false;
     try {
       if (session && (forceRefresh || Date.now() >= session.tokenEnd - 30000)) {
         const next = await post('/api/desktop/refresh', { user_id: session.userId, refresh_token: session.refreshToken });
@@ -241,7 +243,7 @@ async function unlock() {
       if (session) {
         const lease = await post('/api/desktop/entitlement', {}, session.accessToken);
         if (!leaseExpiry(lease, config.publicKey, session.userId)) throw new HttpError(403);
-        session.lease = lease; persist();
+        session.lease = lease; persist(); accountOnline = true;
       }
     } catch (err) {
       if ([401, 403].includes(err.status)) {
@@ -357,7 +359,18 @@ async function unlock() {
         if (action === '/diagnostics') { void showDiagnostics(); return {opened:true}; }
         if (action === '/agent-failed') { record('agent_install_failed'); return {recorded:true}; }
         if (action === '/ready') { record('workbench_ready'); if (componentState) await componentState.confirm(); workbenchReady=true; void offerBase(); return {ready:true}; }
-        if (action === '/update') { void offerBase(); return {checked:true}; }
+        if (action === '/update') {
+          if (checkingUpdate || proposing) return {checking:true};
+          if (preparingWorkspace || !workbenchReady || closing) {
+            void dialog.showMessageBox({type:'info',message:'אפשר לבדוק עדכון לאחר השלמת הכנת סביבת העבודה.'});
+            return {checking:false};
+          }
+          checkingUpdate=true;
+          void checkForUpdate({base, check:async()=>{await run(check);return accountOnline;},
+            release:()=>session?.lease?.releases?.[platform], offer:offerBase, progress:showUpdateProgress})
+            .finally(()=>{checkingUpdate=false;});
+          return {checking:true};
+        }
         if (closing) return undefined;
         if (action === '/sign-out') {
           session = undefined; persist(); relock();
