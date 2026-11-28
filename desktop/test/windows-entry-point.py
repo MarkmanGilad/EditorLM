@@ -11,8 +11,18 @@ subprocess.run([str(csc),'/nologo','/target:winexe','/out:'+str(payload/'EditorL
 icon=payload/'resources/app/resources/win32';icon.mkdir(parents=True,exist_ok=True)
 shutil.copyfile(root/'desktop/icons/editorlm.ico',icon/'code.ico')
 compiler=next(p for p in [Path(os.environ.get('LOCALAPPDATA',''))/'Programs/Inno Setup 6/ISCC.exe',Path(os.environ.get('ProgramFiles(x86)',''))/'Inno Setup 6/ISCC.exe'] if p.is_file())
-old=root/'desktop/test/fixtures/versioned-installer.iss'
-for version,script in [('9.9.0',old),('9.9.1',root/'desktop/installer.iss'),('9.9.2',root/'desktop/installer.iss')]:
+# The 9.9.x fixtures test upgrade mechanics on Windows Server CI. The
+# production installer retains its Windows 25H2 minimum and is checked on a
+# real supported clean VM separately. Only these disposable script copies differ.
+def fixture_script(source,name):
+ text=source.read_text(encoding='utf-8')
+ assert text.count('MinVersion=10.0.26200')==1
+ copy=out/name;copy.write_text(text.replace('MinVersion=10.0.26200','MinVersion=10.0'),encoding='utf-8')
+ return copy
+shutil.copyfile(root/'desktop/windows-entry-point.iss',out/'windows-entry-point.iss')
+old=fixture_script(root/'desktop/test/fixtures/versioned-installer.iss','versioned-fixture.iss')
+stable=fixture_script(root/'desktop/installer.iss','stable-fixture.iss')
+for version,script in [('9.9.0',old),('9.9.1',stable),('9.9.2',stable)]:
  meta=payload/'resources/app/out/editorlm-access';meta.mkdir(parents=True,exist_ok=True);(meta/'product-version.json').write_text(json.dumps({'version':version}),encoding='utf-8')
  result=subprocess.run([str(compiler),'/DVersion='+version,'/DPayload='+str(payload),'/DOutput='+str(out),str(script)],capture_output=True,text=True)
  (out/('compile-'+version+'.log')).write_text(result.stdout+'\n'+result.stderr,encoding='utf-8')
