@@ -149,6 +149,12 @@
 - תיקון מילה בתמליל לא משנה את גרסת הקובץ, ולכן ההפניה נשמרת.
 - אם ההקלטה הוחלפה בקובץ אחר בעל אותו שם, מופיעה הודעה שההפניה שייכת לגרסה קודמת. המשתמש יכול לבחור לפתוח את הגרסה הנוכחית באותו טווח.
 
+**שני קישורים בכל ציטוט במסמך.**
+
+- כשהסוכן יוצר מסמך עם ציטוט מהקלטה, הוא מצרף שני קישורים: לשורה בתמליל הגלוי, ולאותו טווח בהקלטה עצמה.
+- כלי EditorLM מחזירים לכל מיקום זמן את שני הקישורים מוכנים, והסוכן לא בונה אותם בעצמו.
+- הקישור לתמליל הוא קישור רגיל לקובץ ב־`work/transcripts/`, עם מספר השורה של המקטע. הוא נפתח בעורך הקיים.
+
 **שמירת קטע כקובץ.**
 
 - המשתמש בוחר בתמליל מקטע אחד או כמה מקטעים רצופים ומפעיל **„שמור קטע כקובץ”**.
@@ -277,7 +283,7 @@
 - **שלב 5, חלקית:** משפט בכלל הראיות של מפת הפרויקט. הנוסח המוצע לכישור עיבוד המקורות ממתין לאישור הבעלים, כי שינוי כישור מנוהל דורש רשומת שינוי מאושרת. הנוסח המוצע, כסעיף חדש לפני הכלל על מחברות:
 
 ```markdown
-- **Audio or video:** use `editorlm_transcribe_source`; only the audio track is transcribed. The user reads and corrects the transcript in `work/transcripts/`; keep each line's `[#id time]` prefix. Cite time ranges as returned. Report remaining gaps from the result. Use another provider only when the user asks to compare: show the returned estimate, then repeat with `confirm_cost` after approval. A comparison in `work/transcripts/compare/` is never evidence until the user selects it with `editorlm_select_active_transcript`. Change the default provider with `editorlm_set_transcription_provider` only on request.
+- **Audio or video:** use `editorlm_transcribe_source`; only the audio track is transcribed. The user reads and corrects the transcript in `work/transcripts/`; keep each line's `[#id time]` prefix. Cite time ranges as returned. In a document, give each quoted recording range both returned links: `link` opens the recording at that range and `transcriptLink` opens the transcript line. Report remaining gaps from the result. Use another provider only when the user asks to compare: show the returned estimate, then repeat with `confirm_cost` after approval. A comparison in `work/transcripts/compare/` is never evidence until the user selects it with `editorlm_select_active_transcript`. Change the default provider with `editorlm_set_transcription_provider` only on request.
 ```
 
 נותר:

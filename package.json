@@ -216,6 +216,18 @@
         "title": "סגירת הרשימה",
         "icon": "$(close)",
         "enablement": "editorlm.cloudProjectFolders"
+      },
+      {
+        "command": "editorlm.saveTranscriptClip",
+        "title": "EditorLM: Save segment as file"
+      },
+      {
+        "command": "editorlm.playRecordingRange",
+        "title": "EditorLM: Play recording segment"
+      },
+      {
+        "command": "editorlm.openMediaRangeLink",
+        "title": "EditorLM: Open recording link"
       }
     ],
     "menus": {
@@ -298,6 +310,18 @@
         {
           "command": "editorlm.project.hideHe",
           "when": "false"
+        },
+        {
+          "command": "editorlm.saveTranscriptClip",
+          "when": "resourcePath =~ /[\\/]work[\\/]transcripts[\\/].*.md$/i"
+        },
+        {
+          "command": "editorlm.playRecordingRange",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.openMediaRangeLink",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -377,6 +401,13 @@
           "command": "editorlm.project.createHe",
           "when": "view == editorlm.projects && viewItem == editorlmProject && editorlm.interfaceLocale == he",
           "group": "0_create@0"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "editorlm.saveTranscriptClip",
+          "when": "resourcePath =~ /[\\/]work[\\/]transcripts[\\/].*.md$/i",
+          "group": "navigation@9"
         }
       ]
     },

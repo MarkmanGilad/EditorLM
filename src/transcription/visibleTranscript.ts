@@ -131,3 +131,26 @@ export function readVisibleTranscriptEdits(content: string, transcript: Transcri
   });
   return { corrections: current, changedSegmentIds: changed, rejected };
 }
+
+/** The recording a visible or comparison transcript belongs to, or undefined for any other file. */
+export function sourceOfTranscriptPath(relativePath: string): string | undefined {
+  const normalized = relativePath.replace(/\\/g, "/");
+  const comparison = /^work\/transcripts\/compare\/(.+)\.(?:openai|azure)\.md$/.exec(normalized);
+  const active = comparison ? undefined : /^work\/transcripts\/(?!compare\/)(.+)\.md$/.exec(normalized);
+  const rest = (comparison ?? active)?.[1];
+  if (!rest || rest.split("/").some(part => part === ".." || part === "" || part === ".")) return undefined;
+  return `sources/${rest}`;
+}
+
+/** Time ranges of segment lines, with their exact text offsets, for editor links and clip selection. */
+export function transcriptLineRanges(text: string): Array<{ line: number; segmentId: number; startMs: number; endMs: number; prefixLength: number }> {
+  const result: Array<{ line: number; segmentId: number; startMs: number; endMs: number; prefixLength: number }> = [];
+  const ms = (clock: string) => { const [h, m, s] = clock.split(":").map(Number); return ((h! * 60 + m!) * 60 + s!) * 1000; };
+  text.split(/\r?\n/).forEach((line, index) => {
+    const match = /^\[#(\d+) (\d{2,}:\d{2}:\d{2})–(\d{2,}:\d{2}:\d{2})\]/.exec(line);
+    if (!match) return;
+    const startMs = ms(match[2]!), endMs = ms(match[3]!);
+    if (endMs > startMs) result.push({ line: index, segmentId: Number(match[1]), startMs, endMs, prefixLength: match[0].length });
+  });
+  return result;
+}
