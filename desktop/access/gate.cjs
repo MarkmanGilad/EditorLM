@@ -229,9 +229,15 @@ async function unlock() {
     void saveAndRestart();
   }
   const onUrl = (event, url) => { if (url.startsWith(callback + '?')) { event.preventDefault(); receive(url); } };
+  const waitingEvidence = [];
   const onInstance = (_event, argv) => {
     const url = argv.find(arg => arg.startsWith(callback + '?'));
-    if (url) receive(url); else screen?.show();
+    if (url) receive(url);
+    else {
+      const link = argv.find(arg => arg.startsWith('editorlm://editorlm.editorlm/open-pdf?'));
+      if (link && link.length < 4096 && waitingEvidence.length < 32) waitingEvidence.push(link);
+      screen?.show();
+    }
   };
   async function check(forceRefresh = false) {
     clearTimeout(timer);
@@ -301,7 +307,8 @@ async function unlock() {
             origin:config.origin, access:session.accessToken, envelope:session.lease.components?.[platform],
             keys:JSON.parse(fs.readFileSync(path.join(__dirname,'component-trust.json'),'utf8')).keys, platform});
           if (componentState.folder) {
-            process.argv.push('--builtin-extensions-dir', componentState.folder);
+            const separator = process.argv.indexOf('--');
+            process.argv.splice(separator < 0 ? process.argv.length : separator, 0, '--builtin-extensions-dir', componentState.folder);
             const catalog = path.join(componentState.folder, '.agent-versions.json');
             if (fs.existsSync(catalog)) process.env.EDITORLM_AGENT_CATALOG = catalog;
           }
@@ -361,7 +368,7 @@ async function unlock() {
         }
         if (action === '/diagnostics') { void showDiagnostics(); return {opened:true}; }
         if (action === '/agent-failed') { record('agent_install_failed'); return {recorded:true}; }
-        if (action === '/ready') { record('workbench_ready'); if (componentState) await componentState.confirm(); workbenchReady=true; void offerBase(); return {ready:true}; }
+        if (action === '/ready') { delete process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE; record('workbench_ready'); if (componentState) await componentState.confirm(); workbenchReady=true; void offerBase(); return {ready:true}; }
         if (action === '/update-status') {
           if (closing || !expiry() || expiry() <= Date.now()) return undefined;
           return updateStatus({base, release:session?.lease?.releases?.[platform], platform,
@@ -421,6 +428,15 @@ async function unlock() {
       if (screen) app.once('window-all-closed', () => {});
       app.removeListener('open-url', onUrl);
       app.removeListener('second-instance', onInstance);
+      const evidencePrefix = 'editorlm://editorlm.editorlm/open-pdf?';
+      if (process.argv.some(arg => arg.startsWith(evidencePrefix)) || waitingEvidence.length)
+        process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE = '1';
+      const earlyUrls = global.getOpenUrls;
+      if (earlyUrls || waitingEvidence.length) global.getOpenUrls = () => {
+        const urls = [...(earlyUrls?.() || []), ...waitingEvidence.splice(0)];
+        if (urls.some(url => url.startsWith(evidencePrefix))) process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE = '1';
+        return urls;
+      };
       app.releaseSingleInstanceLock();
       if (base) {
         preparingWorkspace = true;

@@ -27,6 +27,14 @@ function loadConfig() {
 const config = loadConfig();
 const vscode = acquireVsCodeApi();
 
+document.addEventListener("click", event => {
+  const href = event.target.closest?.("a[data-editorlm-evidence]")?.dataset.editorlmEvidence;
+  if (!href) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  vscode.postMessage({ evidenceLink: href });
+}, true);
+
 // Browser-hosted webviews cannot open print dialogs. Open the bound PDF in
 // the browser's own viewer through the host, without changing its sandbox.
 if (config.browserPrint) {

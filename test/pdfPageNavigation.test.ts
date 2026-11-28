@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 
-import { buildPdfPageLink, resolvePdfPageTarget } from "../src/integrations/pdfPageNavigation.js";
+import { buildPdfPageLink, splitDesktopEvidenceQuery, resolvePdfPageTarget } from "../src/integrations/pdfPageNavigation.js";
 
 test("separate PDF citation views keep their own pages when resolved out of order or restored", async () => {
   class Uri {
@@ -142,4 +142,20 @@ test("the packaged EditorLM viewer waits for PDF.js pages before applying the re
   assert.doesNotMatch(extensionSource, /matchingTabs/);
   assert.doesNotMatch(extensionSource, /resource\.with\(\{ fragment: `page=/);
   assert.match(license, /Apache License/);
+});
+
+test("desktop citations disclose only identities and retain the evidence version across formats", () => {
+  const project = "5291bb2f-312d-4acd-8aa5-930bc649c7ba";
+  const identity = { sourceId: "source-1", versionId: "v2", canonicalRevision: 3 };
+  const url = new URL(buildPdfPageLink("sources/private.pdf", 17, identity, project));
+  assert.equal(url.protocol, "editorlm:");
+  assert.equal(url.host, "editorlm.editorlm");
+  assert.ok(!url.href.includes("private"));
+  const decoded = splitDesktopEvidenceQuery(url.search);
+  assert.equal(decoded.projectId, project);
+  const params = new URLSearchParams(decoded.evidence);
+  assert.deepEqual(Object.fromEntries(params), { page: "17", ...identity, canonicalRevision: "3" });
+  for (const suffix of ["&projectId=" + project, "&path=other.pdf", "&page=2", "&other=1"]) {
+    assert.throws(() => splitDesktopEvidenceQuery(url.search + suffix));
+  }
 });

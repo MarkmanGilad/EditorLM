@@ -6,13 +6,13 @@ export async function openDocumentLink(href: unknown, documentUri: vscode.Uri): 
   try {
     if (!isSupportedLink(href)) throw new Error('Unsupported or empty link.');
     const raw = href.trim();
-    if (/^vscode(?:-insiders)?:/i.test(raw)) {
+    if (/^(?:editorlm|vscode(?:-insiders)?):/i.test(raw)) {
       const url = new URL(raw);
-      const source = url.searchParams.get('path');
+      // Forward the original query so the shared resolver can verify the cited version.
       const page = Number(url.searchParams.get('page'));
-      if (!source || !Number.isSafeInteger(page) || page < 1) throw new Error('Invalid PDF page link.');
-      // Call the known handler directly, avoiding OS protocol prompts and double decoding.
-      await vscode.commands.executeCommand('editorlm.openPdfAtPage', source, page);
+      if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid PDF page link.');
+
+      await vscode.commands.executeCommand('editorlm.openPdfEvidenceLink', raw);
       return;
     }
     if (/^(https?|mailto|tel|ftps?):/i.test(raw)) {

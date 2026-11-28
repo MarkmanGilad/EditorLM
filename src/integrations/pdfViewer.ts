@@ -184,6 +184,10 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
         this.log(document.uri, Number((message as { pdfPageApplied: number }).pdfPageApplied), "applied by viewer");
         return;
       }
+      if ("evidenceLink" in message && typeof message.evidenceLink === "string") {
+        await vscode.commands.executeCommand("editorlm.openPdfEvidenceLink", message.evidenceLink);
+        return;
+      }
       if (!("open" in message)) return;
       const requested = (message as { open?: unknown }).open;
       if (typeof requested !== "string") return;

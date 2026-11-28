@@ -1,3 +1,4 @@
+import { ensureProjectIdentity } from "../usage/projectIdentity.js";
 import { currentDocxPageView, wordPageLimitation } from "./docxPageView.js";
 import { assertCanonicalWriterAvailable } from "./sourceRegistry.js";
 import { inspectCanonicalTextReadiness } from "./canonicalTextReadiness.js";
@@ -34,9 +35,13 @@ function integer(value: number | undefined, fallback: number, field: string, min
 
 type MappingEntry = { sourceLocation: string; parsedTextLineStart: number; parsedTextLineEnd: number; [key: string]: any };
 
-function linkFor(source: string, version: SourceVersion, entry?: MappingEntry): string {
+function localCitationProject(root: string) {
+  return process.env.EDITORLM_DESKTOP_RUNTIME ? ensureProjectIdentity(root).id : undefined;
+}
+
+function linkFor(projectId: string | undefined, source: string, version: SourceVersion, entry?: MappingEntry): string {
   return entry && source.toLowerCase().endsWith(".pdf") && /^page\[\d+\]$/.test(entry.sourceLocation)
-    ? buildPdfPageLink(source, Number(entry.sourceLocation.slice(5, -1)), { sourceId: version.sourceId!, versionId: version.versionId!, canonicalRevision: version.canonicalRevision! })
+    ? buildPdfPageLink(source, Number(entry.sourceLocation.slice(5, -1)), { sourceId: version.sourceId!, versionId: version.versionId!, canonicalRevision: version.canonicalRevision! }, projectId)
     : source;
 }
 
@@ -56,10 +61,10 @@ function rangesFromLines(lines: Iterable<number>): Array<{ start: number; end: n
   return ranges;
 }
 
-function mappingLocation(source: string, version: SourceVersion, entry: MappingEntry, requestedLines: Iterable<number>, detail: SourceLineMetadataDetail = "full") {
+function mappingLocation(projectId: string | undefined, source: string, version: SourceVersion, entry: MappingEntry, requestedLines: Iterable<number>, detail: SourceLineMetadataDetail = "full") {
   const location = {
     requestedRanges: rangesFromLines(requestedLines), sourceLocation: entry.sourceLocation,
-    link: linkFor(source, version, entry),
+    link: linkFor(projectId, source, version, entry),
   };
   if (detail === "links") return location;
   return {
@@ -198,10 +203,11 @@ export async function readSourceText(root: string, source: string, request: Sour
   if (!responseFitsBudget(result)) throw new SourceTextError("Output exceeds the response budget; request a smaller range.");
   // Keep the direct TypeScript helper usable by in-process callers while the
   // MCP result remains compact: non-enumerable properties are not serialized.
+  const projectId = localCitationProject(root);
   const legacyLines = returned.map(n => {
     const segment = returnedSegments.get(n)!;
     const entryLocations = entries.filter(entry => entry.parsedTextLineStart <= n && entry.parsedTextLineEnd >= n)
-      .map(entry => mappingLocation(source, version, entry, [n]));
+      .map(entry => mappingLocation(projectId, source, version, entry, [n]));
     return { line: n, column: segment.column, text: `${request.numbered === false ? "" : `${n}: `}${lines[n - 1]!.slice(segment.column - 1, segment.column - 1 + segment.length)}`,
       match: matches.includes(n), locations: entryLocations };
   });
@@ -235,7 +241,8 @@ export async function getSourceLineMetadata(root: string, source: string, reques
       entryLines.add(line);
     }
   }
-  const locations: any[] = [...mapped].map(([entry, requestedLines]) => mappingLocation(source, version, entry, requestedLines, detail));
+  const projectId = localCitationProject(root);
+  const locations: any[] = [...mapped].map(([entry, requestedLines]) => mappingLocation(projectId, source, version, entry, requestedLines, detail));
   let pagination: { status: string; limitation: string; renderId?: string } | undefined;
   if (source.toLowerCase().endsWith(".docx")) {
     pagination = { status: "unavailable", limitation: "No verified page mapping is available. The source link opens the Word file without a page target." };
@@ -248,7 +255,7 @@ export async function getSourceLineMetadata(root: string, source: string, reques
         if (match?.status === "matched") {
           location.originalLink = source;
           location.link = buildPdfPageLink(view.pdfPath, match.pageStart!, { sourceId: version.sourceId!, versionId: version.versionId!,
-            canonicalRevision: version.canonicalRevision!, renderId: view.renderId });
+            canonicalRevision: version.canonicalRevision!, renderId: view.renderId }, projectId);
           location.pageStart = match.pageStart;
           location.pageEnd = match.pageEnd;
           location.pageBasis = view.pageBasis;

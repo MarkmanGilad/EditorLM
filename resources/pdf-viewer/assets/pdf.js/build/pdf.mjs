@@ -14116,7 +14116,11 @@ class LinkAnnotationElement extends AnnotationElement {
     const link = document.createElement("a");
     link.setAttribute("data-element-id", data.id);
     let isBound = false;
-    if (data.url) {
+    if (data.editorlmEvidence) {
+      link.href = "#";
+      link.dataset.editorlmEvidence = data.editorlmEvidence;
+      isBound = true;
+    } else if (data.url) {
       linkService.addLinkAttributes(link, data.url, data.newWindow);
       isBound = true;
     } else if (data.action) {

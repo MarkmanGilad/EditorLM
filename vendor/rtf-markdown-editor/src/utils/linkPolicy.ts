@@ -6,7 +6,7 @@ export function isSupportedLink(value: unknown): value is string {
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1].toLowerCase();
   if (!scheme) return true; // Relative files and fragments are not websites.
   if (['http', 'https', 'mailto', 'tel', 'ftp', 'ftps', 'file'].includes(scheme)) return true;
-  if (scheme === 'vscode' || scheme === 'vscode-insiders') {
+  if (scheme === 'editorlm' || scheme === 'vscode' || scheme === 'vscode-insiders') {
     try {
       const target = new URL(url);
       return target.hostname === 'editorlm.editorlm' && target.pathname === '/open-pdf';

@@ -1,4 +1,5 @@
 import { DesktopStartup } from "./integrations/desktopStartup.js";
+import { desktopEvidence } from "./integrations/desktopEvidence.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
 import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckForUpdates } from "./gateway/desktopSession.js";
 import { desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
@@ -220,7 +221,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_OWNER) {
     provider.desktopStartup = new DesktopStartup(context, accountService, process.env.EDITORLM_DESKTOP_OWNER,
       async () => (await bridgePromise).registryPath, () => provider.refresh());
-    if (await provider.desktopStartup.selectFolder()) return;
+    if (!process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE && await provider.desktopStartup.selectFolder()) return;
     context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => {
       void desktopSession("workspace-preparing").then(() => provider.prepareAgents());
     }));
@@ -292,10 +293,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
   // Shown only for administrator accounts; the website still enforces the role and MFA.
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.adminDashboard", () => openAccountWebsite("admin")));
+  const localEvidence = desktopEvidence(context, query => handlePdfPageUri({ query }, pdfViewerProvider));
+  if (process.env.EDITORLM_DESKTOP_RUNTIME) void localEvidence.resume().catch(error => vscode.window.showErrorMessage(String(error)));
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: async (uri) => {
       if (uri.path === "/open-pdf") {
-        await handlePdfPageUri(uri, pdfViewerProvider);
+        if (uri.scheme === "editorlm") {
+          try { await localEvidence.dispatch(uri.query); }
+          catch (error) { void vscode.window.showErrorMessage(String(error)); }
+        } else await handlePdfPageUri(uri, pdfViewerProvider);
         return;
       }
       if (uri.path === "/account-browser-callback") {
@@ -742,9 +748,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     )),
     vscode.commands.registerCommand("editorlm.openPdfEvidenceLink", async (link: string) => {
       const uri = new URL(link);
-      if (!["vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-pdf") {
+      if (uri.username || uri.password || uri.hash || !["editorlm:", "vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-pdf") {
         throw new Error("Invalid PDF evidence link.");
       }
+      if (uri.protocol === "editorlm:") return localEvidence.dispatch(uri.search);
       // Preserve percent escapes until the evidence parser decodes the query once.
       await handlePdfPageUri({ query: uri.search.slice(1) }, pdfViewerProvider);
     }),

@@ -20,6 +20,20 @@ export interface PdfEvidenceIdentity {
   renderId?: string;
 }
 
+/** A native link identifies a project without disclosing its directory. */
+export function splitDesktopEvidenceQuery(query: string) {
+  if (query.length > 4096 || /%(?![0-9a-fA-F]{2})/.test(query)) throw new Error("Invalid desktop evidence link.");
+  const params = new URLSearchParams(query);
+  const projectId = params.get("projectId");
+  if (params.getAll("projectId").length !== 1 || !projectId ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(projectId) ||
+      params.has("path") || !params.get("sourceId")) throw new Error("Invalid desktop evidence link.");
+  params.delete("projectId");
+  const evidence = params.toString();
+  parsePdfEvidenceQuery(path.resolve("."), evidence);
+  return { projectId, evidence };
+}
+
 /** Decode once, reject ambiguous parameters, and keep path hints separate from identity. */
 export function parsePdfEvidenceQuery(workspaceRoot: string, query: string) {
   for (const pair of query.replace(/^\?/, "").split("&")) decodeURIComponent(pair.replace(/\+/g, " "));
@@ -83,7 +97,7 @@ export function resolvePdfPageTarget(workspaceRoot: string, query: string): PdfP
   };
 }
 
-export function buildPdfPageLink(relativePath: string, page: number, identity?: PdfEvidenceIdentity): string {
+export function buildPdfPageLink(relativePath: string, page: number, identity?: PdfEvidenceIdentity, projectId?: string): string {
   if (!relativePath || path.isAbsolute(relativePath)) {
     throw new Error("The PDF path must be relative to the open project.");
   }
@@ -98,5 +112,10 @@ export function buildPdfPageLink(relativePath: string, page: number, identity?: 
     if (identity.canonicalRevision !== undefined) parameters.set("canonicalRevision", String(identity.canonicalRevision));
   }
   parsePdfEvidenceQuery(path.resolve("."), parameters.toString());
+  if (projectId && identity) {
+    parameters.delete("path");
+    parameters.set("projectId", projectId);
+    return `editorlm://editorlm.editorlm/open-pdf?${parameters}`;
+  }
   return `vscode://editorlm.editorlm/open-pdf?${parameters.toString()}`;
 }

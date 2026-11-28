@@ -530,7 +530,7 @@ function initializeEditor() {
       }),
       Underline,
       Link.configure({
-        protocols: ['vscode', 'vscode-insiders', 'file'],
+        protocols: ['editorlm', 'vscode', 'vscode-insiders', 'file'],
         isAllowedUri: (url) => isSupportedLink(url),
         openOnClick: false,
         autolink: true,

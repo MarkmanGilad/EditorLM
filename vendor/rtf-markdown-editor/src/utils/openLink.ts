@@ -6,7 +6,7 @@ export async function openDocumentLink(href: unknown, documentUri: vscode.Uri): 
   try {
     if (!isSupportedLink(href)) throw new Error('Unsupported or empty link.');
     const raw = href.trim();
-    if (/^vscode(?:-insiders)?:/i.test(raw)) {
+    if (/^(?:editorlm|vscode(?:-insiders)?):/i.test(raw)) {
       // Keep identity, revision and encoded path intact for the shared evidence handler.
       await vscode.commands.executeCommand('editorlm.openPdfEvidenceLink', raw);
       return;

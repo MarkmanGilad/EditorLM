@@ -14,8 +14,9 @@ beforeEach(() => { vi.resetAllMocks(); calls.stat.mockResolvedValue({ type: 1 })
 const source = URI.file('C:/case/work/summary.docx');
 describe('host document links', () => {
   it('opens EditorLM PDF links without double-decoding', async () => {
-    await openDocumentLink('vscode://editorlm.editorlm/open-pdf?path=sources%2F%D7%AA%D7%99%D7%A7.pdf&page=17', source as never);
-    expect(calls.executeCommand).toHaveBeenCalledWith('editorlm.openPdfAtPage', 'sources/תיק.pdf', 17);
+    const href = 'vscode://editorlm.editorlm/open-pdf?path=sources%2F%D7%AA%D7%99%D7%A7.pdf&page=17&sourceId=report&versionId=v2&canonicalRevision=3';
+    await openDocumentLink(href, source as never);
+    expect(calls.executeCommand).toHaveBeenCalledWith('editorlm.openPdfEvidenceLink', href);
   });
   it('opens an HTML regulation with its fragment inside the editor', async () => {
     await openDocumentLink('file:///C:/case/sources/rules.html#section-9', source as never);

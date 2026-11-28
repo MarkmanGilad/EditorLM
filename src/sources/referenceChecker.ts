@@ -1,3 +1,5 @@
+import { splitDesktopEvidenceQuery } from "../integrations/pdfPageNavigation.js";
+import { readProjectIdentity } from "../usage/projectIdentity.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { workDocumentPaths } from "../core/workDocumentPaths.js";
 import { withProjectPathCache } from "../shared/projectPaths.js";
@@ -153,12 +155,18 @@ export async function checkReferences(root: string, documents: string[]) {
     }
     for (const link of markdownLinks(text)) {
       try {
-        if (link.target.startsWith("vscode:")) {
+        if (/^(?:editorlm|vscode(?:-insiders)?):/.test(link.target)) {
           if (/%(?![0-9a-fA-F]{2})/.test(link.target)) throw new Error("Invalid URL encoding.");
           const url = new URL(link.target);
           if (url.hostname !== "editorlm.editorlm" || url.pathname !== "/open-pdf" || url.hash) throw new Error("Unsupported local source URL.");
           if (url.username || url.password || url.port) throw new Error("Unsupported local source URL.");
-          const resolved = await resolvePdfEvidenceLink(root, url.search, registry);
+          let query = url.search;
+          if (url.protocol === "editorlm:") {
+            const local = splitDesktopEvidenceQuery(query);
+            if (local.projectId !== readProjectIdentity(root).id) throw new Error("The citation belongs to another project.");
+            query = local.evidence;
+          }
+          const resolved = await resolvePdfEvidenceLink(root, query, registry);
           if (resolved.status === "version_changed") { add(link.offset, link.target, "stale", resolved.reason); continue; }
           const { relativePath: source, page } = resolved.target;
           if (resolved.status === "path_only") { add(link.offset, link.target, "unverifiable", "Path-only evidence link: source identity and replacement cannot be verified. No document was opened."); continue; }

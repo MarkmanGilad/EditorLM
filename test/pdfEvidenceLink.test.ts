@@ -207,3 +207,46 @@ test("Markdown path-only links require consent and malformed queries cannot open
   assert.equal(editor.opened.length, 1);
   assert.equal(editor.errors.length, 4);
 });
+
+
+test("native citation handoff reaches the cited project on startup and rejects a mismatched selection", async t => {
+  const cited = await fixture(t), other = await fixture(t);
+  const { ensureProjectIdentity } = await import("../src/usage/projectIdentity.js");
+  const id = ensureProjectIdentity(cited.root).id;
+  ensureProjectIdentity(other.root);
+  const query = new URL(buildPdfPageLink(cited.source, 7, cited.identity, id)).search;
+  const known = new Map<string, string>();
+  const subscriptions: { dispose(): void }[] = [];
+  t.after(() => subscriptions.forEach(item => item.dispose()));
+  let selection = other.root;
+  const openedFolders: string[] = [];
+  const openedPages: string[] = [];
+  const moduleFile = require.resolve("../src/integrations/desktopEvidence.js");
+  const moduleRequire = (await import("node:module")).createRequire(moduleFile);
+  const compiled = await fs.readFile(moduleFile, "utf8");
+  function windowFor(root: string) {
+    const exports: any = {};
+    const api = { workspace: { workspaceFolders: [{ uri: { fsPath: root } }] },
+      Uri: { file: (value: string) => value },
+      window: { showOpenDialog: async () => [{ fsPath: selection }] },
+      commands: { executeCommand: async (_command: string, folder: string) => openedFolders.push(folder) } };
+    runInNewContext(compiled, { exports, process, require: (key: string) => key === "vscode" ? api : moduleRequire(key) });
+    return exports.desktopEvidence({ globalStorageUri: { fsPath: other.root }, subscriptions,
+      globalState: { get: (k: string) => known.get(k), update: (k: string, v: string) => known.set(k, v) } },
+      async (evidence: string) => {
+        const resolved = await resolvePdfEvidenceLink(root, evidence);
+        assert.equal(resolved.status, "current");
+        if (resolved.status === "current") openedPages.push(resolved.target.absolutePath + "#" + resolved.target.page);
+      });
+  }
+  const origin = windowFor(other.root);
+  await assert.rejects(origin.dispatch(query), /not the cited project/);
+  selection = cited.root;
+  await origin.dispatch(query);
+  assert.deepEqual(openedFolders, [cited.root]);
+  assert.equal(openedPages.length, 0);
+  const target = windowFor(cited.root);
+  await target.resume();
+  await target.dispatch(query);
+  assert.deepEqual(openedPages, Array(2).fill(path.join(cited.root, cited.source) + "#7"));
+});

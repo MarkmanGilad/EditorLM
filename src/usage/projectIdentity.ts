@@ -27,6 +27,11 @@ export function ensureProjectIdentity(root: string): ProjectIdentity {
     } catch (error: any) { if (error.code !== "EEXIST") throw error; }
     finally { if (fd !== undefined) fs.closeSync(fd); }
   }
+  return readProjectIdentity(root);
+}
+
+export function readProjectIdentity(root: string): ProjectIdentity {
+  const file = path.join(root, ".editorlm", identityName);
   const info = fs.lstatSync(file);
   if (!info.isFile() || info.isSymbolicLink() || info.size > 4096) throw Error("Unsafe project identity file.");
   const value = JSON.parse(fs.readFileSync(file, "utf8"));
