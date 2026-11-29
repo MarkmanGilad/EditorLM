@@ -1,5 +1,15 @@
 # EditorLM Repository Context
 
+## Release branches
+
+| Branch | Deployment |
+| --- | --- |
+| `cloud-legacy` | Original cloud, public entry site and existing Render services. Default branch. |
+| `cloud-azure` | Dedicated Azure environment, controller and signed cloud releases. |
+| `desktop` | Windows and macOS desktop application, shared VSIX and internal installer catalog. |
+
+Start short-lived feature branches from their target release branch. Integrate cross-edition changes explicitly and verify each affected edition. Remove temporary branches after integration and preserve published release tags. Historical receipts retain the branch names used at the time.
+
 **2026-10-31 08:41 UTC — ניסוי יחיד הסתיים וכובה בתוך התקציב:** פרק 11 בשתי השפות מתעד שיוך חם אחרי 21.5 שניות, כניסה מלאה איטית של כ־7 דקות, כשל רענון עם הודעות שגיאה תקינות, וניקוי מסייע של תהליך הניסוי לפני כיבוי מאומת בתוך 28 דקות. המאגר מושבת והדיסק נשמר. תיקון מועמד מסיר פניית ARM אחת מהתקנה ואימות בשני מסלולי המסירה, כולל המסלול המשמש את הכניסה החמה בפועל. תשתית בדיקת הפקודה המשולבת תוקנה; 53 בדיקות מקומיות, 15 בדיקות Linux ו־CI מלא 41187024092 עברו. ב־09:18 UTC נפרסה חבילת הבקר `d56f6160` בחדש בלבד עם בריאות תקינה ושמירת הדיסק, החשבונות והישן. לא נפתחה מכונה נוספת; השיפור בזמן הכניסה טרם נמדד. מוכנות החברים נותרה פתוחה.
 
 2026-10-31: [Source readiness color precedence](Project_Book/11_Current_State_Verification.md) fixes Git ignored-source gray masking current EditorLM status. Seventeen focused tests passed; scoped browser adapter deployed and actual Formula sheets Markdown sources verified green in a new owner-workspace tab. Original tab preserved; no source/Git-setting changes or service restarts. Other environments/bootstrap archives were not deployed.

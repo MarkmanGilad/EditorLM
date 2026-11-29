@@ -13,8 +13,8 @@ from cloud_release_promotion import promotion_guard, key_vault_signer, promote, 
 class PromotionBoundaryTests(unittest.TestCase):
     def test_owner_dispatch_and_owner_rerun_only_from_isolated_branch(self):
         env = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REPOSITORY': 'MarkmanGilad/EditorLM',
-               'GITHUB_WORKFLOW_REF': 'MarkmanGilad/EditorLM/.github/workflows/cloud-release-promote.yml@refs/heads/codex/azure-integrated-rollout',
-               'GITHUB_REF': 'refs/heads/codex/azure-integrated-rollout', 'GITHUB_ACTOR': 'MarkmanGilad', 'GITHUB_TRIGGERING_ACTOR': 'MarkmanGilad'}
+               'GITHUB_WORKFLOW_REF': 'MarkmanGilad/EditorLM/.github/workflows/cloud-release-promote.yml@refs/heads/cloud-azure',
+               'GITHUB_REF': 'refs/heads/cloud-azure', 'GITHUB_ACTOR': 'MarkmanGilad', 'GITHUB_TRIGGERING_ACTOR': 'MarkmanGilad'}
         promotion_guard(env)
         for field, value in [('GITHUB_EVENT_NAME', 'push'), ('GITHUB_REF', 'refs/heads/main'), ('GITHUB_WORKFLOW_REF', 'other'), ('GITHUB_REF', 'refs/heads/other'),
                              ('GITHUB_ACTOR', 'other'), ('GITHUB_TRIGGERING_ACTOR', 'other'),

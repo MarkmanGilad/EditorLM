@@ -28,7 +28,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' &&
       github.repository == 'MarkmanGilad/EditorLM' &&
-      github.ref == 'refs/heads/codex/azure-integrated-rollout' &&
+      github.ref == 'refs/heads/cloud-azure' &&
       github.actor == 'MarkmanGilad' &&
       github.triggering_actor == 'MarkmanGilad'
     environment: dedicated-cloud-releases

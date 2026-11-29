@@ -6,7 +6,7 @@ services:
     runtime: python
     plan: 0.5c-512mb
     region: frankfurt
-    branch: main
+    branch: cloud-legacy
     rootDir: gateway/account-service
     buildCommand: python -m pip install -r requirements.txt
     startCommand: python serve.py

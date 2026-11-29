@@ -172,7 +172,7 @@ class CandidateTests(unittest.TestCase):
 
     def test_promotion_binds_candidate_to_exact_workflow_commit_and_attempt(self):
         receipt = self.build()
-        run = {'status':'completed', 'conclusion':'success', 'head_branch':'codex/azure-integrated-rollout', 'event':'workflow_dispatch',
+        run = {'status':'completed', 'conclusion':'success', 'head_branch':'cloud-azure', 'event':'workflow_dispatch',
                'head_repository':{'full_name':REPOSITORY}, 'path':WORKFLOW, 'head_sha':self.commit,
                'id':123, 'run_attempt':2}
         provenance = {'schemaVersion':1, 'repository':REPOSITORY, 'workflow':WORKFLOW, 'sourceCommit':self.commit,

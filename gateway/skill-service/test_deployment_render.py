@@ -14,7 +14,7 @@ OLD_SHA, NEW_SHA = "a" * 40, "b" * 40
 
 def service():
     return {"id": SERVICE_ID, "ownerId": OWNER_ID, "name": "editorlm-managed-service", "type": "web_service",
-            "repo": REPOSITORY, "branch": "main", "rootDir": "gateway/skill-service",
+            "repo": REPOSITORY, "branch": "cloud-legacy", "rootDir": "gateway/skill-service",
             "suspended": "not_suspended", "autoDeploy": "no", "serviceDetails": {
                 "env": "docker", "runtime": "docker", "region": "frankfurt", "plan": "0.5c-512mb",
                 "numInstances": 1, "healthCheckPath": "/healthz", "buildPlan": "starter",
