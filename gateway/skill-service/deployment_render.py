@@ -87,7 +87,7 @@ class RenderHosting:
         require(value.get("id") == SERVICE_ID and value.get("ownerId") == OWNER_ID
                 and value.get("name") == "editorlm-managed-service" and value.get("type") == "web_service"
                 and value.get("repo") in {REPOSITORY, REPOSITORY + ".git"}
-                and value.get("branch") == "main" and value.get("rootDir") == "gateway/skill-service"
+                and value.get("branch") == "cloud-legacy" and value.get("rootDir") == "gateway/skill-service"
                 and not value.get("imagePath"), "deployment_service_mismatch")
         require(value.get("suspended") == "not_suspended" and value.get("autoDeploy") == "no",
                 "deployment_single_controller_required")

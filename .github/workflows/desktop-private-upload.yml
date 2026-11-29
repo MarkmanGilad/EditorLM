@@ -15,7 +15,7 @@ permissions:
   actions: read
 jobs:
   upload:
-    if: github.ref == 'refs/heads/codex/offline-desktop-plan'
+    if: github.ref == 'refs/heads/desktop'
     runs-on: windows-2025
     environment: desktop-pilot
     permissions:
@@ -36,7 +36,7 @@ jobs:
         run: |
           if ($env:PILOT_VERSION -notmatch '^\d+\.\d+\.\d+$' -or $env:BUILD_RUN -notmatch '^\d+$') { throw 'Invalid build reference' }
           $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:BUILD_RUN" | ConvertFrom-Json
-          if ($LASTEXITCODE -or $run.head_branch -ne 'codex/offline-desktop-plan' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY -or $run.conclusion -ne 'success') { throw 'Successful private branch build required' }
+          if ($LASTEXITCODE -or $run.head_branch -ne 'desktop' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY -or $run.conclusion -ne 'success') { throw 'Successful private branch build required' }
       - uses: actions/download-artifact@v4
         with:
           name: signed-windows-${{ inputs.version }}

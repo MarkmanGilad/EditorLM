@@ -18,7 +18,7 @@ if ($storage.allowBlobPublicAccess -ne $false -or $storage.allowSharedKeyAccess 
 $identity = Azure @('identity','create','-g',$group,'-n',$identityName,'-l',$storage.primaryLocation,'-o','json') | ConvertFrom-Json
 $repo = gh api "repos/$repository" | ConvertFrom-Json
 if ($repo.full_name -ne $repository -or !$repo.private -or !$repo.id -or !$repo.owner.id) { throw 'Cannot verify repository identity' }
-$branch = 'ref:refs/heads/codex/offline-desktop-plan'
+$branch = 'ref:refs/heads/desktop'
 $oldSubject = "repo:${repository}:$branch"
 $subject = "repo:$($repo.owner.login)@$($repo.owner.id)/$($repo.name)@$($repo.id):$branch"
 $issuer = 'https://token.actions.githubusercontent.com'

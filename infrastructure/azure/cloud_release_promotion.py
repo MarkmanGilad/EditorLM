@@ -18,8 +18,8 @@ from cloud_release_contract import MAX_MANIFEST, parse, require, verify_release
 def promotion_guard(environment):
     require(environment.get('GITHUB_EVENT_NAME') == 'workflow_dispatch', 'owner_dispatch_required')
     require(environment.get('GITHUB_REPOSITORY') == 'MarkmanGilad/EditorLM'
-            and environment.get('GITHUB_REF') == 'refs/heads/codex/azure-integrated-rollout'
-            and environment.get('GITHUB_WORKFLOW_REF') == 'MarkmanGilad/EditorLM/.github/workflows/cloud-release-promote.yml@refs/heads/codex/azure-integrated-rollout'
+            and environment.get('GITHUB_REF') == 'refs/heads/cloud-azure'
+            and environment.get('GITHUB_WORKFLOW_REF') == 'MarkmanGilad/EditorLM/.github/workflows/cloud-release-promote.yml@refs/heads/cloud-azure'
             and environment.get('GITHUB_ACTOR') == 'MarkmanGilad'
             and environment.get('GITHUB_TRIGGERING_ACTOR') == 'MarkmanGilad', 'owner_dispatch_required')
 

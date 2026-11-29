@@ -1,7 +1,7 @@
 name: Private desktop first-run agent installation
 on:
   push:
-    branches: [codex/offline-desktop-plan]
+    branches: [desktop]
     paths: ['package.json', 'src/extension.ts', 'src/integrations/desktopStartup.ts', 'src/project/desktopFolders.ts', 'desktop/test/prepare-agents.test.cjs', 'desktop/test/workspace-startup.test.cjs', 'src/ui/desktopAgents.ts', 'desktop/test/agent-probe/**', 'desktop/test/native.mjs', 'desktop/access/**', '.github/workflows/desktop-agent-install.yml']
 permissions:
   contents: read

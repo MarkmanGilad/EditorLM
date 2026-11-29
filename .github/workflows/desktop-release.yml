@@ -3,7 +3,7 @@ name: Private desktop release
 # Both installers must be ready before an internal prerelease is published.
 on:
   push:
-    branches: [codex/offline-desktop-plan]
+    branches: [desktop]
     paths: ['desktop/release-request.json']
 permissions:
   contents: read

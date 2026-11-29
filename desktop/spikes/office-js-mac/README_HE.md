@@ -21,7 +21,7 @@
    - חוברת Excel ריקה.
    - מצגת עם שקף אחד שיש בו כותרת.
 2. **סוגרים** את Word, Excel ו־PowerPoint.
-3. **מריצים בטרמינל**, מתוך שורש עותק המאגר בענף `codex/offline-desktop-plan` (`git pull` לפני כן):
+3. **מריצים בטרמינל**, מתוך שורש עותק המאגר בענף `desktop` (`git pull` לפני כן):
    ```bash
    ./desktop/spikes/office-js-mac/run-spike.sh
    ```

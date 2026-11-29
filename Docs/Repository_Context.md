@@ -1,5 +1,15 @@
 # EditorLM Repository Context
 
+## Release branches
+
+| Branch | Deployment |
+| --- | --- |
+| `cloud-legacy` | Original cloud, public entry site and existing Render services. Default branch. |
+| `cloud-azure` | Dedicated Azure environment, controller and signed cloud releases. |
+| `desktop` | Windows and macOS desktop application, shared VSIX and internal installer catalog. |
+
+Start short-lived feature branches from their target release branch. Integrate cross-edition changes explicitly and verify each affected edition. Remove temporary branches after integration and preserve published release tags. Historical receipts retain the branch names used at the time.
+
 2026-11-28: מועמד 2.7.13 מתקן חסימה של רישום מקומי בגלל בדיקות מימון/אחסון Linux, ומקבע את נתיב ההפעלה ב־Windows עם עדכון קיצורים קיימים. 55 בדיקות ממוקדות ובדיקת שדרוג אמיתית במכונת Windows נקייה עברו; עותק פרויקט חזר ל־15/16 זמינים תוך שימור האינדקס. הותאם סף OS בעותקי בדיקה בלבד לשרת CI; סף המוצר נשמר. האריזה בשתי המערכות והתקנת Windows 25H2 מלאה ושקטה עברו, כולל רישום מקומי באמצעות הקוד המותקן. גרסה 2.7.13 פורסמה באישור הבעלים בקטלוג Windows וב־Releases הפרטי; בדיקת המטאדטה מתוך 2.7.10 הפעילה הציעה 2.7.13 ללא הורדה. התקנת המשתמש ואימות הפרויקט המקורי עדיין ממתינים. פרק 11 מפרט את שחזור הכשל ואת ראיות השימור.
 
 2026-11-28: לאחר התקנת 2.7.10, הסמל המוצמד הפעיל בפועל 2.6.99 ולכן הוצע עדכון. הקיצור המוצמד תוקן עם גיבוי; האפליקציה הפתוחה לא שונתה. נדרשת סגירה ופתיחה מחדש בידי המשתמש. פרק 11 מתעד את האבחון ואת פער הקיצורים התלויים בגרסה.

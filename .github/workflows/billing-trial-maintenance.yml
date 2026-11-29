@@ -15,7 +15,7 @@ concurrency:
 jobs:
   maintain:
     # Configure the variable and protected environment only at approved launch.
-    if: github.ref == 'refs/heads/main' && vars.EDITORLM_TRIAL_MAINTENANCE_ENABLED == 'true'
+    if: github.ref == 'refs/heads/cloud-legacy' && vars.EDITORLM_TRIAL_MAINTENANCE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     environment: billing-maintenance

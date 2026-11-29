@@ -16,7 +16,7 @@ SHA = "a" * 40
 
 def ci():
     return {"EDITORLM_MANAGED_DEPLOY_ENABLED": "true", "GITHUB_ACTIONS": "true",
-            "GITHUB_REPOSITORY": "MarkmanGilad/EditorLM", "GITHUB_REF": "refs/heads/main",
+            "GITHUB_REPOSITORY": "MarkmanGilad/EditorLM", "GITHUB_REF": "refs/heads/cloud-legacy",
             "GITHUB_EVENT_NAME": "push", "GITHUB_SHA": SHA}
 
 
@@ -58,7 +58,7 @@ class DeploymentEntryPointTests(unittest.TestCase):
             git("add", ".")
             git("commit", "--quiet", "-m", "synthetic release")
             commit = git("rev-parse", "HEAD")
-            git("update-ref", "refs/remotes/origin/main", commit)
+            git("update-ref", "refs/remotes/origin/cloud-legacy", commit)
             environment = {**ci(), "GITHUB_SHA": commit}
             self.assertEqual(runner.validate_run(environment, root), commit)
             with self.assertRaisesRegex(DeploymentFailure, "deployment_checkout_mismatch"):

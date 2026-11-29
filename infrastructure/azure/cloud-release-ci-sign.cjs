@@ -6,7 +6,7 @@ const path = require('node:path');
 const { verify } = require('./cloud-release-signature.cjs');
 const OWNER = 'MarkmanGilad', OWNER_ID = '83140578', REPO_ID = '1335407330';
 const REPO = `${OWNER}/EditorLM`, ENVIRONMENT = 'cloud-releases';
-const WORKFLOW = `${REPO}/.github/workflows/cloud-release-signing.yml@refs/heads/main`;
+const WORKFLOW = `${REPO}/.github/workflows/cloud-release-signing.yml@refs/heads/cloud-legacy`;
 const SUBJECT = `repo:${OWNER}@${OWNER_ID}/EditorLM@${REPO_ID}:environment:${ENVIRONMENT}`;
 const fail = code => { throw Error(code); };
 const sha = data => crypto.createHash('sha256').update(data).digest('hex');
@@ -15,7 +15,7 @@ function authorize(env, payload) {
   if (env.GITHUB_REPOSITORY !== REPO || env.GITHUB_REPOSITORY_ID !== REPO_ID ||
       env.GITHUB_ACTOR !== OWNER || env.GITHUB_ACTOR_ID !== OWNER_ID ||
       env.GITHUB_TRIGGERING_ACTOR !== OWNER || env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
-      env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_WORKFLOW_REF !== WORKFLOW) fail('owner_main_dispatch_required');
+      env.GITHUB_REF !== 'refs/heads/cloud-legacy' || env.GITHUB_WORKFLOW_REF !== WORKFLOW) fail('owner_main_dispatch_required');
   const body = JSON.parse(payload.toString('utf8'));
   if (body.purpose !== 'editorlm-signing-infrastructure-proof' || body.releaseId !== 'infra-proof-20261008' ||
       env.RELEASE_ID !== body.releaseId || !/^[a-f0-9]{64}$/.test(env.PAYLOAD_SHA256 || '') ||
@@ -25,7 +25,7 @@ function authorize(env, payload) {
 function claimsGuard(claims) {
   if (claims.iss !== 'https://token.actions.githubusercontent.com' || claims.aud !== 'api://AzureADTokenExchange' ||
       claims.sub !== SUBJECT || claims.repository !== REPO || claims.repository_visibility !== 'private' || String(claims.repository_id) !== REPO_ID ||
-      String(claims.actor_id) !== OWNER_ID || claims.ref !== 'refs/heads/main' ||
+      String(claims.actor_id) !== OWNER_ID || claims.ref !== 'refs/heads/cloud-legacy' ||
       claims.environment !== ENVIRONMENT || claims.event_name !== 'workflow_dispatch' || claims.workflow_ref !== WORKFLOW) fail('oidc_scope_invalid');
 }
 async function requestJson(fetcher, url, options, label) {

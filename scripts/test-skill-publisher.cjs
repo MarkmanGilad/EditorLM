@@ -31,8 +31,8 @@ async function fixture(action, validation = 'Write-Host "Fixture validation pass
   try {
     await fs.mkdir(work);
     await fs.writeFile(env.GIT_CONFIG_GLOBAL, '');
-    await git('init', '--bare', '--initial-branch=main', remote);
-    await git('init', '--initial-branch=main');
+    await git('init', '--bare', '--initial-branch=cloud-legacy', remote);
+    await git('init', '--initial-branch=cloud-legacy');
     await git('config', 'user.name', 'Publisher Fixture');
     await git('config', 'user.email', 'publisher@example.invalid');
     await git('config', 'core.autocrlf', 'false');
@@ -51,13 +51,13 @@ async function fixture(action, validation = 'Write-Host "Fixture validation pass
     await git('add', '--all');
     await git('commit', '-m', 'Fixture initial state');
     await git('remote', 'add', 'origin', remote);
-    await git('push', '--set-upstream', 'origin', 'main');
+    await git('push', '--set-upstream', 'origin', 'cloud-legacy');
     const base = await git('rev-parse', 'HEAD');
     const manifestFile = join(work, 'gateway/skill-service/manifest.json');
     const manifest = await fs.readFile(manifestFile, 'utf8');
     const edit = () => fs.appendFile(join(work, 'gateway/skill-service/skills/draft/SKILL.md'), '\n<!-- Publisher fixture wording. -->\n');
     const publish = (message = 'Update fixture guidance') => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(work, 'scripts/publish-server-skills.ps1'), '-Message', message]);
-    const remoteHead = () => git('--git-dir', remote, 'rev-parse', 'refs/heads/main');
+    const remoteHead = () => git('--git-dir', remote, 'rev-parse', 'refs/heads/cloud-legacy');
     const checkEarlyRefusal = async (pattern) => {
       const before = await git('rev-parse', 'HEAD'), remoteBefore = await remoteHead();
       const result = await publish();
@@ -80,30 +80,30 @@ const check = async (name, action, validation) => {
   process.stdout.write(`ok ${++checks} - ${name}\n`);
 };
 async function main() {
-  await check('non-main branch stops before versioning', async f => {
+  await check('non-cloud-legacy branch stops before versioning', async f => {
     await f.edit(); await f.git('switch', '-c', 'fixture-other');
-    await f.checkEarlyRefusal(/only from main/);
+    await f.checkEarlyRefusal(/only from cloud-legacy/);
   });
   await check('detached HEAD stops before versioning', async f => {
     await f.edit(); await f.git('switch', '--detach');
     await f.checkEarlyRefusal(/Could not verify the Git publication state/);
   });
   await check('unexpected upstream stops before versioning', async f => {
-    await f.edit(); await f.git('config', 'branch.main.merge', 'refs/heads/elsewhere');
+    await f.edit(); await f.git('config', 'branch.cloud-legacy.merge', 'refs/heads/elsewhere');
     await f.git('update-ref', 'refs/remotes/origin/elsewhere', f.base);
-    await f.checkEarlyRefusal(/main must track origin\/main/);
+    await f.checkEarlyRefusal(/cloud-legacy must track origin\/cloud-legacy/);
   });
   await check('earlier unpushed service-code commit cannot ride along', async f => {
     await f.write('gateway/skill-service/app.py', '# earlier unrelated code\n');
     await f.git('add', 'gateway/skill-service/app.py'); await f.git('commit', '-m', 'Earlier local code'); await f.edit();
-    await f.checkEarlyRefusal(/main must exactly match/);
+    await f.checkEarlyRefusal(/cloud-legacy must exactly match/);
   });
   await check('stale remote-tracking state is refreshed before versioning', async f => {
     const advanced = await f.git('commit-tree', `${f.base}^{tree}`, '-p', f.base, '-m', 'Remote changed');
-    await f.git('push', 'origin', `${advanced}:refs/heads/main`);
-    await f.git('update-ref', 'refs/remotes/origin/main', f.base); await f.edit();
-    await f.checkEarlyRefusal(/main must exactly match/);
-    assert.equal(await f.git('rev-parse', 'refs/remotes/origin/main'), advanced);
+    await f.git('push', 'origin', `${advanced}:refs/heads/cloud-legacy`);
+    await f.git('update-ref', 'refs/remotes/origin/cloud-legacy', f.base); await f.edit();
+    await f.checkEarlyRefusal(/cloud-legacy must exactly match/);
+    assert.equal(await f.git('rev-parse', 'refs/remotes/origin/cloud-legacy'), advanced);
   });
   await check('existing staged work is preserved and blocks publication', async f => {
     await f.write('unrelated.txt', 'keep\n'); await f.git('add', 'unrelated.txt'); await f.edit();
@@ -134,7 +134,7 @@ async function main() {
     assert.deepEqual((await f.git('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD')).split(/\r?\n/), [
       'gateway/skill-service/manifest.json', 'gateway/skill-service/skills/draft/SKILL.md',
     ]);
-    assert.equal(await f.git('--git-dir', f.remote, 'for-each-ref', '--format=%(refname)'), 'refs/heads/main');
+    assert.equal(await f.git('--git-dir', f.remote, 'for-each-ref', '--format=%(refname)'), 'refs/heads/cloud-legacy');
     assert.match(result.stdout, /Deployment has not been verified/);
     const before = JSON.parse(f.manifest), after = JSON.parse(await fs.readFile(f.manifestFile, 'utf8'));
     assert.equal(Number(after.skillCatalogRevision), Number(before.skillCatalogRevision) + 1);
@@ -173,11 +173,11 @@ async function main() {
   });
   await check('remote advancement during validation prevents the final push', async f => {
     await f.edit(); const result = await f.publish();
-    assert.notEqual(result.code, 0); assert.match(result.stderr, /origin\/main changed during validation/);
+    assert.notEqual(result.code, 0); assert.match(result.stderr, /origin\/cloud-legacy changed during validation/);
     const local = await f.git('rev-parse', 'HEAD'), remote = await f.remoteHead();
     assert.notEqual(remote, f.base); assert.notEqual(remote, local);
     assert.equal(await f.git('rev-parse', 'HEAD^'), f.base);
-  }, '$fixtureBase = git rev-parse HEAD\n$fixtureRemote = git commit-tree "$fixtureBase`^{tree}" -p $fixtureBase -m "Concurrent remote change"\ngit push origin "${fixtureRemote}:refs/heads/main"\n');
+  }, '$fixtureBase = git rev-parse HEAD\n$fixtureRemote = git commit-tree "$fixtureBase`^{tree}" -p $fixtureBase -m "Concurrent remote change"\ngit push origin "${fixtureRemote}:refs/heads/cloud-legacy"\n');
   await check('a rejected push retains the local commit and refuses a blind re-versioning retry', async f => {
     await fs.writeFile(join(f.remote, 'hooks/pre-receive'), '#!/bin/sh\nexit 1\n');
     await f.edit(); const result = await f.publish();
@@ -185,7 +185,7 @@ async function main() {
     assert.equal(await f.remoteHead(), f.base);
     const commit = await f.git('rev-parse', 'HEAD'), prepared = await fs.readFile(f.manifestFile, 'utf8');
     const retry = await f.publish();
-    assert.notEqual(retry.code, 0); assert.match(retry.stderr, /main must exactly match/);
+    assert.notEqual(retry.code, 0); assert.match(retry.stderr, /cloud-legacy must exactly match/);
     assert.equal(await f.git('rev-parse', 'HEAD'), commit);
     assert.equal(await fs.readFile(f.manifestFile, 'utf8'), prepared);
   });

@@ -77,7 +77,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 
 - Desktop customer delivery requires a separate owner decision. Previous paired release, promotion and upload procedures below apply only to a separately approved release. Keep the current cloud/service deployment path.
-- Owner reminder: pushing eligible changes to `main` triggers the configured automatic service deployment after CI. Use that path; do not trigger a duplicate manual deployment. Installer publication remains the separate verified `publish:installers` flow below.
+- Owner reminder: pushing eligible changes to `cloud-legacy` triggers the configured automatic service deployment after CI. Use that path; do not trigger a duplicate manual deployment. Installer publication remains the separate verified `publish:installers` flow below.
 - Run relevant tests and build checks before reporting an implementation complete.
 - Always package Windows and macOS together at the same version, using the same verified VSIX (including shared installation diagnostics). `npm run package:release` builds both platforms. Report native-platform checks separately from archive/build verification.
 - After live verification, use `npm run publish:installers -- --project <open-EditorLM-project>` to promote and automatically upload only the matched EXE/macOS ZIP/VSIX set to `MarkmanGilad/EditorLM-Downloads`. Keep the downloads repository private unless the owner explicitly requests a visibility change. `npm run upload:installers` resumes an already verified upload.
