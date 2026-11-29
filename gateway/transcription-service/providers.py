@@ -78,6 +78,29 @@ class OpenAI:
         return dict(phrases=[dict(text=value['text'])] if value['text'].strip() else [])
 
 
+class HostedOpenAI:
+    """Use the provider key in the same Edge project as embeddings.
+
+    The server owns only a transcription-specific caller credential. Both the
+    Edge project and its public key come from the protected account deployment.
+    """
+    def __init__(self, project_ref, publishable_key, caller, *, connection=http.client.HTTPSConnection):
+        if (not re.fullmatch(r'[a-z]{20}', project_ref)
+                or not re.fullmatch(r'sb_publishable_[A-Za-z0-9_-]+', publishable_key)
+                or not re.fullmatch(r'[A-Za-z0-9_-]{43}', caller)):
+            raise ValueError('invalid transcription service configuration')
+        self.host = project_ref + '.supabase.co'
+        self.publishable_key, self.caller, self.connection = publishable_key, caller, connection
+
+    def transcribe(self, data, media, language=None):
+        headers = {'apikey': self.publishable_key, 'x-editorlm-service': self.caller, 'Content-Type': media}
+        if language: headers['x-editorlm-language'] = language
+        result = send(self.connection, self.host, '/functions/v1/transcription-provider', headers, data, 180)
+        if not isinstance(result, dict) or not isinstance(result.get('text'), str):
+            raise Fault('transcription_response_invalid', 502)
+        return dict(phrases=[dict(text=result['text'])] if result['text'].strip() else [])
+
+
 class Azure:
     """Route C: provider phrase times and speaker labels, synchronous fast transcription."""
 

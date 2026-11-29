@@ -137,7 +137,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   private-installer:
-    needs: shared-extension
+    needs: [shared-extension, transcription-tools]
     strategy:
       fail-fast: false
       matrix:
@@ -162,6 +162,10 @@ jobs:
         with:
           name: shared-extension
           path: shared-extension
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.platform == 'windows' && 'ffmpeg-windows-x64' || 'ffmpeg-macos-arm64' }}
+          path: native-ffmpeg
       - name: Fetch the existing private pinned build inputs
         env:
           INPUT_URL: ${{ matrix.platform == 'windows' && secrets.TRIAL_WINDOWS_BUILD_INPUTS_URL || secrets.TRIAL_MACOS_BUILD_INPUTS_URL }}
@@ -198,7 +202,8 @@ jobs:
           assert hashlib.sha256(files[0].read_bytes()).hexdigest()==sha
           subprocess.run([sys.executable,'desktop/package_pilot.py','--stage',str(temp/'desktop'),
             '--cache',str(temp/'cache'),'--config',str(temp/'trial-inputs/config'),'--assets',str(temp/'trial-inputs/assets'),
-            '--archive',str(temp/'codium.zip'),'--output',str(temp/'installer'),'--vsix',str(files[0]),'--vsix-sha256',sha],check=True)
+            '--archive',str(temp/'codium.zip'),'--output',str(temp/'installer'),'--ffmpeg-dir','native-ffmpeg',
+            '--vsix',str(files[0]),'--vsix-sha256',sha],check=True)
           version=json.loads(pathlib.Path('package.json').read_text(encoding='utf-8'))['version']
           result={'version':version,'platform':os.environ['TRIAL_PLATFORM'],'vsixSha256':sha,'sourceCommit':os.environ['GITHUB_SHA'],
             'artifacts':{p.name:{'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'bytes':p.stat().st_size} for p in (temp/'installer').iterdir() if p.is_file()}}

@@ -153,6 +153,23 @@ def package(args):
         shutil.copytree(args.runtime, app/"editorlm-runtime", symlinks=True)
     else:
         stage_runtime(app, cache, args.assets)
+    media_dir = app / "editorlm-runtime/ffmpeg"
+    media_input = getattr(args, "ffmpeg_dir", None)
+    if media_input is None and not media_dir.exists() and (args.assets / "ffmpeg").is_dir():
+        media_input = args.assets / "ffmpeg"
+    if media_input:
+        if media_dir.exists():
+            raise ValueError("Two FFmpeg inputs were supplied for the same installer")
+        shutil.copytree(media_input, media_dir)
+    binary = media_dir / ("ffmpeg" if mac else "ffmpeg.exe")
+    if not binary.is_file() or not (media_dir / "LICENSE-ffmpeg-LGPL-2.1.txt").is_file():
+        raise ValueError("Missing verified LGPL media runtime or bundled license")
+    build = (media_dir / "BUILD-ffmpeg.txt").read_text(encoding="utf-8")
+    if "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f" not in build:
+        raise ValueError("Unexpected FFmpeg source provenance")
+    if mac:
+        binary.chmod(0o755)
+    subprocess.run([str(binary), "-version"], check=True, stdout=subprocess.DEVNULL, timeout=15)
     if not mac:
         # The upstream MSI puts the x64 VC runtime in the system directory.
         # Our per-user extraction must make these same pinned libraries visible
@@ -258,6 +275,7 @@ if __name__ == "__main__":
     for arg in ("stage","cache","config","assets","archive","output"):
         parser.add_argument("--"+arg,required=True,type=Path)
     parser.add_argument("--runtime", type=Path, help="Reuse verified output of stage_runtime on this build host")
+    parser.add_argument("--ffmpeg-dir", type=Path, help="Native FFmpeg artifact from the matching verified LGPL workflow")
     parser.add_argument('--vsix',type=Path,help='One verified shared extension archive for both desktop hosts')
     parser.add_argument('--vsix-sha256',help='Exact SHA-256 of the shared VSIX')
     package(parser.parse_args())

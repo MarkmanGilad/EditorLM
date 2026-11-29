@@ -57,7 +57,9 @@ cp "$binary" "$output/"
 cp COPYING.LGPLv2.1 "$output/LICENSE-ffmpeg-LGPL-2.1.txt"
 { echo "ffmpeg ${version}, source https://ffmpeg.org/releases/${tarball} (sha256 ${expected})"; ./"$binary" -hide_banner -buildconf; } > "$output/BUILD-ffmpeg.txt"
 # The build must state LGPL; refuse any GPL or non-free configuration.
-"./$binary" -hide_banner -L | grep -q 'GNU Lesser General Public License' || { echo "not an LGPL build" >&2; exit 4; }
+"./$binary" -hide_banner -L > "$work/runtime-license.txt"
+tr '\r\n' '  ' < "$work/runtime-license.txt" | tr -s ' ' | grep -F 'under the terms of the GNU Lesser General Public License' > /dev/null \
+  || { echo "not an LGPL build" >&2; exit 4; }
 # Acceptance on a real recording (optional 4th argument): the packaged binary must read it,
 # measure silence and level, and produce a FLAC piece, exactly as EditorLM runs it.
 if [[ -n "$sample" ]]; then
