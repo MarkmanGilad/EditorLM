@@ -66,8 +66,16 @@ def configure_copilot_workbench(source):
         raise ValueError("Review the native chat setting default")
     # Upstream disables the extension on fresh profiles until VS Code's own chat
     # enrollment completes. EditorLM ships it ready for provider-owned sign-in.
-    return replace_once(source, 'this.logService.debug("Disabling builtin chat extension as chat set up is not completed"),this._disableExtension({id:this._chatExtensionId})',
-                        'this.logService.debug("EditorLM includes Copilot for provider sign-in")')
+    source = replace_once(source, 'this.logService.debug("Disabling builtin chat extension as chat set up is not completed"),this._disableExtension({id:this._chatExtensionId})',
+                          'this.logService.debug("EditorLM includes Copilot for provider sign-in")')
+    prompt = (HERE / "workbench-copilot-signin.js").read_text(encoding="utf-8")
+    # Run only on submission, after native policy and local command handling.
+    anchor = "t.preserveInput||this._onDidAcceptInput.fire()"
+    source = replace_once(source, anchor, "if(await this.editorlmPromptForAccount())return;" + anchor)
+    anchor = "async rerunLastRequest(){"
+    source = replace_once(source, anchor, "editorlmPromptForAccount(){return (" + prompt + ")(this)}" + anchor)
+    anchor = "let e=this.viewModel.sessionResource,t=this.chatService.getSession(e)?.getRequests().at(-1);if(!t)return;"
+    return replace_once(source, anchor, anchor + "if(await this.editorlmPromptForAccount())return;")
 
 
 def build(destination, archive, config, native_test=False):

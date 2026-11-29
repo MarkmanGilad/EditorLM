@@ -219,7 +219,32 @@ try {
       console.log('Fresh runner controls: ' + [...new Set(controls)].slice(-80).join(' | '));
       throw error;
     }
-    console.log(JSON.stringify({platform:process.platform, installedAndActivated:result, codexSignInRendered:true}));
+    const setupDialog = 'document.querySelector(".chat-setup-dialog")';
+    assert.equal(await evaluate(work, `Boolean(${setupDialog})`), false, 'preparing tabs must not ask for a Copilot account');
+    const tab = await evaluate(work, `(() => {
+      const target = Array.from(document.querySelectorAll('.composite-bar [role="tab"]')).find(el =>
+        /^Copilot\\b/i.test((el.getAttribute('aria-label') || el.textContent).trim()));
+      const r = target.getBoundingClientRect();
+      return {x:r.x+r.width/2,y:r.y+r.height/2};
+    })()`);
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await debuggerCommand(work, 'Input.dispatchMouseEvent', {type, button:'left', clickCount:1, ...tab});
+    await wait(() => evaluate(work, `(() => {
+      const el = Array.from(document.querySelectorAll('.interactive-input-part .native-edit-context, .interactive-input-part textarea.inputarea'))
+        .find(node => node.getBoundingClientRect().height > 0);
+      if (!el) return false;
+      el.focus(); return el === document.activeElement;
+    })()`), 'Copilot composer');
+    const draft = 'EditorLM sign-in test';
+    await debuggerCommand(work, 'Input.insertText', {text:draft});
+    for (const type of ['keyDown','keyUp'])
+      await debuggerCommand(work, 'Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
+    await wait(() => evaluate(work, `/Continue with GitHub/i.test(${setupDialog}?.textContent || '')`), 'Copilot sign-in on first send');
+    for (const type of ['keyDown','keyUp'])
+      await debuggerCommand(work, 'Input.dispatchKeyEvent', {type, key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+    await wait(() => evaluate(work, `!${setupDialog} && Array.from(document.querySelectorAll('.interactive-input-part')).some(el =>
+      el.innerText.replaceAll(String.fromCharCode(160),' ').includes(${JSON.stringify(draft)}))`), 'cancel preserves unsent Copilot draft');
+    console.log(JSON.stringify({platform:process.platform, installedAndActivated:result, codexSignInRendered:true, copilotSignInOnSend:true}));
   } else {
     const file = path.join(project, 'notes.txt');
     await wait(() => evaluate(work, '!!document.querySelector(".monaco-editor .view-lines") && document.body.innerText.includes("notes.txt")'), 'named test document opened');

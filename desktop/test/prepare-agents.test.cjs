@@ -6,6 +6,41 @@ const os=require('node:os');
 const {createHash}=require('node:crypto');
 const {prepareAgents}=require('../access/prepare-agents.cjs');
 
+test('Copilot account prompt respects the chosen model, account, session and pending dialog', async () => {
+  const source = await fs.readFile(path.join(__dirname, '../workbench-copilot-signin.js'), 'utf8');
+  const prompt = require('node:vm').runInNewContext('(' + source + ')');
+  let signedOut = true, canSignUp = false, vendor, resolveDialog;
+  const commands = [];
+  const widget = {
+    viewModel:{sessionResource:{scheme:'vscode-chat-session'}}, viewOptions:{},
+    input:{selectedLanguageModel:{get:()=>vendor && {metadata:{vendor}}}},
+    chatEntitlementService:{sentiment:{}},
+    contextKeyService:{getContextKeyValue:key=>({chatEntitlementSignedOut:signedOut,chatPlanCanSignUp:canSignUp})[key]},
+    commandService:{executeCommand:id=>{commands.push(id);return new Promise(resolve=>{resolveDialog=resolve;});}}
+  };
+  const first = prompt(widget), repeated = prompt(widget);
+  assert.deepEqual(commands, ['workbench.action.chat.triggerSetupForceSignIn']);
+  resolveDialog(false);
+  assert.equal(await first, true);
+  assert.equal(await repeated, true);
+  vendor = 'ollama';
+  assert.equal(await prompt(widget), false);
+  vendor = 'copilot';
+  signedOut = false;
+  assert.equal(await prompt(widget), false);
+  canSignUp = true;
+  const registration = prompt(widget);
+  assert.equal(commands.at(-1), 'workbench.action.chat.triggerSetup');
+  resolveDialog(true);
+  assert.equal(await registration, true);
+  widget.chatEntitlementService.sentiment.disabledInWorkspace = true;
+  assert.equal(await prompt(widget), false);
+  widget.chatEntitlementService.sentiment = {};
+  widget.viewModel.sessionResource.scheme = 'another-agent';
+  assert.equal(await prompt(widget), false);
+  assert.equal(commands.length, 2);
+});
+
 test('a failed provider blocks completion, retry keeps the completed provider and repeat launch needs no download', async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-preparation-test-'));
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
