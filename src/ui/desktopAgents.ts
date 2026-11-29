@@ -32,6 +32,11 @@ async function activateProviders(report: Report): Promise<void> {
       let active = false;
       if (extension && version && extension.packageJSON.version === version) {
         try { await extension.activate(); active = extension.isActive; } catch { /* Report a stable error code. */ }
+      } else if (!extension && provider.id === "github.copilot-chat" && version) {
+        // A signed-out profile can use the native Copilot onboarding even when
+        // the bundled provider is globally disabled. The query changes no settings.
+        const bundled = await vscode.commands.executeCommand<string>("_editorlm.copilotAvailableForSignIn").then(value => value, () => undefined);
+        active = bundled === version;
       }
       current = current.map(row => row.name !== provider.name ? row : active
         ? {name: provider.name, phase:"ready"} : {name:provider.name, phase:"failed", reason:"registration"});

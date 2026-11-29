@@ -237,13 +237,15 @@ try {
     })()`), 'Copilot composer');
     const draft = 'EditorLM sign-in test';
     await debuggerCommand(work, 'Input.insertText', {text:draft});
+    const draftVisible = `Array.from(document.querySelectorAll('.interactive-input-part')).some(el =>
+      el.innerText.replaceAll(String.fromCharCode(160),' ').includes(${JSON.stringify(draft)}))`;
+    await wait(() => evaluate(work, draftVisible), 'Copilot draft visible before sending');
     for (const type of ['keyDown','keyUp'])
       await debuggerCommand(work, 'Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
     await wait(() => evaluate(work, `/Continue with GitHub/i.test(${setupDialog}?.textContent || '')`), 'Copilot sign-in on first send');
     for (const type of ['keyDown','keyUp'])
       await debuggerCommand(work, 'Input.dispatchKeyEvent', {type, key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
-    await wait(() => evaluate(work, `!${setupDialog} && Array.from(document.querySelectorAll('.interactive-input-part')).some(el =>
-      el.innerText.replaceAll(String.fromCharCode(160),' ').includes(${JSON.stringify(draft)}))`), 'cancel preserves unsent Copilot draft');
+    await wait(() => evaluate(work, `!${setupDialog} && ${draftVisible}`), 'cancel preserves unsent Copilot draft');
     console.log(JSON.stringify({platform:process.platform, installedAndActivated:result, codexSignInRendered:true, copilotSignInOnSend:true}));
   } else {
     const file = path.join(project, 'notes.txt');

@@ -14,7 +14,24 @@ if len(packages) != 1 or os.geteuid() == 0:
 app = Path.home() / "Applications/EditorLM.app"
 if app.exists():
     raise RuntimeError("Expected a clean CI profile")
+manifest = app / "Contents/Resources/app/extensions/editorlm/package.json"
+candidate_version = json.loads((Path(__file__).resolve().parents[2] / "package.json").read_text())["version"]
+settings = Path.home() / "Library/Application Support/EditorLM/User/settings.json"
+if len(sys.argv) == 3:
+    previous = Path(sys.argv[2])
+    subprocess.run(["installer", "-pkg", previous, "-target", "CurrentUserHomeDirectory"], check=True)
+    old_version = json.loads(manifest.read_text())["version"]
+    if previous.name != f"EditorLM-Setup-{old_version}.pkg" or old_version == candidate_version:
+        raise RuntimeError("Previous release identity mismatch")
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    if settings.exists():
+        raise RuntimeError("Expected a disposable test profile")
+    settings.write_text('{"editor.fontSize":17}')
 subprocess.run(["installer","-pkg",packages[0],"-target","CurrentUserHomeDirectory"],check=True)
+if json.loads(manifest.read_text())["version"] != candidate_version:
+    raise RuntimeError("Installed extension does not match candidate version")
+if len(sys.argv) == 3 and json.loads(settings.read_text()).get("editor.fontSize") != 17:
+    raise RuntimeError("Existing profile settings lost during upgrade")
 info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
 installed_icon = app / "Contents/Resources" / info["CFBundleIconFile"]
 approved_icon = Path(__file__).resolve().parents[1] / "icons/editorlm.icns"

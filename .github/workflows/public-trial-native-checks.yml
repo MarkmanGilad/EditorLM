@@ -12,6 +12,10 @@ on:
         description: Build matched private installers after both native access gates
         type: boolean
         default: false
+      upgrade_from:
+        description: Previous private release to install before the macOS upgrade check
+        type: string
+        default: ''
 permissions:
   contents: read
 defaults:
@@ -220,3 +224,28 @@ jobs:
           path: ${{ runner.temp }}/installer/*
           retention-days: 7
           if-no-files-found: error
+  macos-upgrade:
+    needs: private-installer
+    if: inputs.upgrade_from != ''
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: private-macos-candidate
+          path: candidate
+      - name: Verify previous release and upgrade its per-user installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ inputs.upgrade_from }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          pkg="EditorLM-Setup-$BASE.pkg"
+          tag="desktop-internal-$BASE"
+          mkdir -p previous
+          gh release download "$tag" --pattern "$pkg" --dir previous
+          digest=$(gh release view "$tag" --json assets | jq -er --arg f "$pkg" '.assets[] | select(.name==$f) | .digest | select(startswith("sha256:")) | sub("^sha256:";"")')
+          echo "$digest  previous/$pkg" | shasum -a 256 --check
+          python3 desktop/test/installed-macos.py candidate "previous/$pkg"

@@ -69,6 +69,10 @@ def configure_copilot_workbench(source):
     source = replace_once(source, 'this.logService.debug("Disabling builtin chat extension as chat set up is not completed"),this._disableExtension({id:this._chatExtensionId})',
                           'this.logService.debug("EditorLM includes Copilot for provider sign-in")')
     prompt = (HERE / "workbench-copilot-signin.js").read_text(encoding="utf-8")
+    availability = (HERE / "workbench-copilot-availability.js").read_text(encoding="utf-8")
+    anchor = 'registerActions(e,t,i){class n extends j{static{this.CHAT_SETUP_ACTION_LABEL='
+    source = replace_once(source, anchor, anchor.replace('class n', 'this._register(Ke.registerCommand('
+                          '"_editorlm.copilotAvailableForSignIn",()=>(' + availability + ')(this)));class n'))
     # Run only on submission, after native policy and local command handling.
     anchor = "t.preserveInput||this._onDidAcceptInput.fire()"
     source = replace_once(source, anchor, "if(await this.editorlmPromptForAccount())return;" + anchor)

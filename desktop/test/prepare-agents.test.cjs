@@ -41,6 +41,32 @@ test('Copilot account prompt respects the chosen model, account, session and pen
   assert.equal(commands.length, 2);
 });
 
+test('only a usable, bundled, globally disabled Copilot is offered for first-use sign-in', async () => {
+  const source = await fs.readFile(path.join(__dirname, '../workbench-copilot-availability.js'), 'utf8');
+  const available = require('node:vm').runInNewContext('(' + source + ')');
+  let state = 10, changeable = true, signedOut = true;
+  const local = {isValid:true, isBuiltin:true, manifest:{version:'0.71.0'}};
+  const workbench = {
+    environmentService:{}, configurationService:{getValue:()=>false}, contextKeyService:{getContextKeyValue:()=>signedOut},
+    extensionsWorkbenchService:{queryLocal:async()=>{}, local:[{identifier:{id:'GitHub.copilot-chat'},local}]},
+    extensionEnablementService:{getEnablementState:()=>state, canChangeEnablement:()=>changeable}
+  };
+  assert.equal(await available(workbench), '0.71.0');
+  for (const disabled of [0, 2, 4, 6, 7, 11]) {
+    state = disabled;
+    assert.equal(await available(workbench), undefined);
+  }
+  state = 10;
+  changeable = false;
+  assert.equal(await available(workbench), undefined);
+  changeable = true;
+  signedOut = false;
+  assert.equal(await available(workbench), undefined);
+  signedOut = true;
+  local.isBuiltin = false;
+  assert.equal(await available(workbench), undefined);
+});
+
 test('a failed provider blocks completion, retry keeps the completed provider and repeat launch needs no download', async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-preparation-test-'));
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
