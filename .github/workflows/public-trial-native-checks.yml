@@ -34,7 +34,9 @@ jobs:
       matrix:
         os: [windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 18
+    # The Windows fixture builds the pinned Copilot extension from source before
+    # the browser handoff starts. Keep the native test's own timeouts intact.
+    timeout-minutes: ${{ matrix.os == 'windows-2025' && 40 || 18 }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v7
