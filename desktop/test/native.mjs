@@ -162,8 +162,13 @@ try {
     const watermark = document.querySelector('.editor-group-watermark .letterpress');
     const label = document.querySelector('.part.titlebar .editorlm-wordmark');
     const icon = label.parentElement.querySelector('.window-appicon') || label;
-    return watermark && getComputedStyle(watermark).backgroundImage === getComputedStyle(icon).backgroundImage;
-  })()`), 'empty editor uses the same EditorLM logo as the title bar');
+    if (!watermark || getComputedStyle(watermark).backgroundImage !== getComputedStyle(icon).backgroundImage) return false;
+    const wordmark = getComputedStyle(watermark, '::after');
+    if (wordmark.content !== '"EditorLM"' || parseFloat(wordmark.fontSize) < 18) return false;
+    // The document and lease fixture starts with notes.txt open, which hides the watermark.
+    const height = watermark.getBoundingClientRect().height;
+    return !height || height > parseFloat(getComputedStyle(watermark, '::before').height);
+  })()`), 'empty editor uses the EditorLM logo and responsive wordmark');
   if (agentMode) assert(observedPreparation, 'Expected standalone preparation screen before editor');
   if (agentMode) {
     let lastProgress = '', lastChange = Date.now();

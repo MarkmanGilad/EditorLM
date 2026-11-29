@@ -25,13 +25,6 @@
   display: none;
 }
 
-/* Match the built-in light, dark and high-contrast watermark rules. */
-.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper .editor-group-watermark .letterpress {
-  background-image: url("../../media/editorlm.png");
-  background-position: center;
-  background-size: min(100%, 150px) auto;
-}
-
 /* EditorLM title bar: deep brand blue in every theme. Theme variables keep menus,
    the command center and window controls readable on it. Height is unchanged. */
 .monaco-workbench .part.titlebar {
@@ -53,20 +46,35 @@
   color: #a9b6d6 !important;
 }
 
-/* Empty editor: the product name in large type under the same logo. */
-.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper .editor-group-watermark .letterpress {
-  position: relative;
-  background-size: min(42%, 118px) auto;
-  background-position: center 34%;
+/* Match the built-in light, dark and high-contrast watermark rules. */
+.editor-group-watermark > .watermark-container {
+  container-type: inline-size;
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper .editor-group-watermark .letterpress::after {
+
+.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper .editor-group-watermark .letterpress {
+  --editorlm-mark-size: min(54cqi, 132px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(8px, 5cqi, 14px);
+  aspect-ratio: auto;
+  background-image: url("../../media/editorlm.png");
+  background-position: center top;
+  background-size: var(--editorlm-mark-size) auto;
+}
+
+.editor-group-watermark .letterpress::before {
+  content: "";
+  height: var(--editorlm-mark-size);
+}
+
+.editor-group-watermark .letterpress::after {
   content: "EditorLM";
-  position: absolute;
-  inset: 62% 0 auto 0;
-  text-align: center;
   direction: ltr;
-  font-size: clamp(26px, 3.4vw, 42px);
-  font-weight: 700;
-  letter-spacing: -.02em;
-  color: #6f8fd8;
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-font-family, inherit);
+  font-size: clamp(18px, 16cqi, 42px);
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
 }
