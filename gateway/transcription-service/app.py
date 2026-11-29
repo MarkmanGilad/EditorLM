@@ -12,9 +12,10 @@ from service import Service, Fault, MAX_INPUT, MAX_DURATION_MS, PROVIDERS, ident
 
 
 class Application:
-    def __init__(self, database, providers, policy, cipher):
+    def __init__(self, database, providers, policy, cipher, *, measure=None):
         if policy is None: raise ValueError('An authoritative transcription admission and settlement policy is required')
         self.policy = policy
+        self.measure = measure
         self.service = Service(database, providers, policy, cipher)
         # The 72-hour deletion promise must hold even when the service sees no traffic.
         self.stop_purge = self.service.schedule_purge()
@@ -46,8 +47,10 @@ class Application:
                 provider = env.get('HTTP_X_TRANSCRIPTION_PROVIDER')
                 if method == 'POST' and suffix == '/admission':
                     if provider not in PROVIDERS: raise Fault('transcription_request_invalid')
-                    self.policy.admit(owner, provider)
+                    admission = self.policy.admit(owner, provider)
                     result = dict(status='admitted')
+                    if admission is not None:
+                        result['balanceUnit'] = admission['balanceUnit']
                 elif method == 'GET' and not suffix:
                     result = self.service.poll(owner, job)
                 elif method == 'POST' and suffix == '/ack':
@@ -64,7 +67,7 @@ class Application:
                     if not 0 < duration <= MAX_DURATION_MS[provider]: raise Fault('transcription_request_invalid')
                     data = self.body(env, MAX_INPUT[provider])
                     media = env.get('CONTENT_TYPE')
-                    duration = measured_duration(data, media, provider)
+                    duration = (self.measure or measured_duration)(data, media, provider)
                     result = self.service.submit(owner, job, identifier(env.get('HTTP_X_RECORDING_ID', '')), provider, data,
                                                  env.get('HTTP_X_CONTENT_SHA256'), duration, media,
                                                  env.get('HTTP_X_TRANSCRIPTION_LANGUAGE') or None)

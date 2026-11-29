@@ -92,7 +92,7 @@ class TokenPolicy:
         if not state['consented']: raise Fault('transcription_consent_required', 403)
         # Balance is checked atomically at reservation.
 
-    def reserve(self, owner, job, recording, provider, duration_ms):
+    def reserve(self, owner, job, recording, provider, duration_ms, sha=None, language=None):
         self.admit(owner, provider)
         result = self.authority.action(owner, job, 'reserve', recording, provider, duration_ms)
         if result.get('state') not in ('reserved', 'dispatched', 'completed', 'reconciliation_pending'):
@@ -102,9 +102,9 @@ class TokenPolicy:
         if self.authority.action(owner, job, 'dispatch').get('dispatched') is not True:
             raise Fault('transcription_allowance_required', 403)
 
-    def capture(self, owner, job, recording, provider, duration_ms):
+    def capture(self, owner, job, recording, provider, duration_ms, receipt=None):
         result = self.authority.action(owner, job, 'capture', recording, provider, duration_ms)
         if type(result.get('chargedTokens')) is not int or result['chargedTokens'] < 0: raise Fault('transcription_unavailable', 503)
 
-    def release(self, owner, job):
+    def release(self, owner, job, outcome=None, failure=None):
         self.authority.action(owner, job, 'release')

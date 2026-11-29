@@ -34,10 +34,10 @@ class Policy:
     def __init__(self): self.actions = []
     def authenticate(self, token): return self.owner
     def admit(self, owner, provider): self.actions.append(('admit', provider))
-    def reserve(self, owner, job, recording, provider, duration): self.actions.append(('reserve', job, duration))
+    def reserve(self, owner, job, recording, provider, duration, sha, language): self.actions.append(('reserve', job, duration))
     def before_submit(self, owner, job): self.actions.append(('dispatch', job))
-    def capture(self, owner, job, recording, provider, duration): self.actions.append(('capture', job, duration))
-    def release(self, owner, job): self.actions.append(('release', job))
+    def capture(self, owner, job, recording, provider, duration, receipt): self.actions.append(('capture', job, duration))
+    def release(self, owner, job, outcome, failure): self.actions.append(('release', job))
     def status(self, owner): return dict(ok=True)
 
 

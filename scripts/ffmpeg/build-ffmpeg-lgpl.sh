@@ -35,7 +35,7 @@ decoders="aac,aac_latm,mp3,mp3float,mp2,opus,vorbis,flac,alac,ac3,eac3,wmav1,wma
 parsers="aac,aac_latm,mpegaudio,opus,vorbis,flac,ac3,h264,hevc,mpeg4video,vp8,vp9,av1"
 muxers="flac,null,mp4,mov,ipod,matroska,webm"
 bsfs="aac_adtstoasc,extract_extradata,vp9_superframe"
-filters="aresample,aformat,anull,silencedetect,volumedetect"
+filters="aresample,aformat,anull,asetpts,silencedetect,volumedetect"
 
 ./configure \
   --prefix="$work/install" \
@@ -70,6 +70,9 @@ if [[ -n "$sample" ]]; then
     || { echo "level measurement failed on the sample" >&2; exit 7; }
   "$packaged" -hide_banner -nostdin -y -ss 0 -t 5 -i "$sample" -vn -map 0:a:0 -ac 1 -ar 16000 -c:a flac -f flac "$work/piece.flac" 2>/dev/null \
     && [[ -s "$work/piece.flac" ]] || { echo "piece extraction failed on the sample" >&2; exit 8; }
+  "$packaged" -v error -xerror -nostdin -progress pipe:1 -protocol_whitelist pipe -f flac -i pipe:0 \
+    -map 0:a:0 -af asetpts=N/SR/TB -ac 1 -ar 16000 -c:a pcm_s16le -f null - < "$work/piece.flac" > "$work/meter.txt"
+  awk -F= '/^out_time_us=/ && $2+0>0 { measured=1 } /^progress=end/ { finished=1 } END { exit !(measured && finished) }' "$work/meter.txt"
   echo "sample accepted: $sample"
 fi
 ls -l "$output/$binary"

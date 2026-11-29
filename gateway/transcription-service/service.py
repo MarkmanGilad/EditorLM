@@ -167,12 +167,12 @@ class Service:
             return dict(status='running')
         if state == 'reserving':
             try:
-                self.policy.reserve(owner, job, recording, provider, duration_ms)
+                self.policy.reserve(owner, job, recording, provider, duration_ms, sha, language)
                 self.policy.before_submit(owner, job)
             except Fault as error:
                 if 400 <= error.status < 500 and error.status != 429:
                     self.update(job, state='failed', failure=error.code)
-                    self.policy.release(owner, job)
+                    self.policy.release(owner, job, 'not_submitted', None)
                 raise
             with self.db() as db:
                 claimed = db.execute("UPDATE jobs SET state='submitting',updated=? WHERE id=? AND state='reserving'", (self.clock(), job)).rowcount
@@ -188,7 +188,7 @@ class Service:
             if error.status == 400:
                 # The provider definitively rejected the audio; nothing was transcribed.
                 self.update(job, state='failed', failure=error.code)
-                self.policy.release(owner, job)
+                self.policy.release(owner, job, 'provider_failed', error.code)
                 raise
             self.update(job, state='submission_unknown', failure='transcription_submission_unknown')
             raise Fault('transcription_submission_unknown', 503, 5) from None
@@ -215,7 +215,8 @@ class Service:
         if state == 'expired': raise Fault('transcription_result_expired', 410)
         if state == 'submission_unknown': raise Fault('transcription_submission_unknown', 503, 5)
         if state == 'failed':
-            self.policy.release(owner, job)
+            outcome = 'provider_failed' if row['provider_calls'] else 'not_submitted'
+            self.policy.release(owner, job, outcome, row['failure'] if row['provider_calls'] else None)
             raise Fault(row['failure'] or 'transcription_provider_failed', 422)
         raw = self.cipher.decrypt(row['result'], job.encode())
         if hashlib.sha256(raw).hexdigest() != row['receipt']: raise Fault('transcription_unavailable', 503)
@@ -227,10 +228,10 @@ class Service:
         if row['state'] == 'acknowledged':
             if receipt != row['receipt']: raise Fault('transcription_request_invalid', 409)
             # Settlement is idempotent; repeating it never charges twice.
-            self.policy.capture(owner, job, row['recording'], row['provider'], row['duration_ms'])
+            self.policy.capture(owner, job, row['recording'], row['provider'], row['duration_ms'], receipt)
             return dict(status='acknowledged')
         if row['state'] != 'delivered' or receipt != row['receipt']: raise Fault('transcription_request_invalid', 409)
-        self.policy.capture(owner, job, row['recording'], row['provider'], row['duration_ms'])
+        self.policy.capture(owner, job, row['recording'], row['provider'], row['duration_ms'], receipt)
         # The workspace saved the result durably: delete the retained copy at once.
         with self.db() as db:
             db.execute("UPDATE jobs SET state='acknowledged',result=NULL,expires=NULL,updated=? WHERE id=?", (self.clock(), job))

@@ -1,0 +1,1 @@
+alter type public.editorlm_credit_kind add value if not exists 'transcription_usage';

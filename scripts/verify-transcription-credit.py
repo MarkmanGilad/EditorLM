@@ -45,6 +45,37 @@ def exercise(db):
     assert balance()==(200000000,174800,0),balance()
     assert one("select sum(-delta_tokens) from public.credit_ledger where account_id=%s and kind='transcription_usage'",(user,))==174800
     print('isolated native ledger: 200 -> 199.8252 credits; both providers 0.0874 each; duplicate settlements, splitting, and release verified')
+    with db.transaction():
+        db.execute('set local role authenticated')
+        one("select set_config('request.jwt.claims',%s,true)", (json.dumps(dict(sub=str(user),role='authenticated')),))
+        state = one("select public.get_editorlm_transcription_status()")
+        azure = state['providers']['azure']
+        assert state['balanceUnit']=='microcredits' and azure['enabled'] and not azure['consented']
+        assert azure['microcreditsPerMinute']=='1000000'
+        accepted = one("select public.accept_editorlm_transcription_consent('azure',%s)",(azure['policy'],))
+        assert accepted['accepted'] and accepted['provider']=='azure'
+        state = one("select public.get_editorlm_transcription_status()")
+        assert state['providers']['azure']['consented'] and not state['providers']['openai']['consented']
+    db.execute('reset role')
+    assert not one("select has_function_privilege('authenticated','editorlm_web.transcription_worker(uuid,uuid,text,jsonb)','execute')")
+    job = uuid4()
+    def worker(action, payload):
+        return one('select editorlm_web.transcription_worker(%s,%s,%s,%s::jsonb)',(user,job,action,json.dumps(payload)))
+    meta = dict(provider='azure',recording=str(recording),sha='a'*64,duration=12000,language='he')
+    with db.transaction(force_rollback=True):
+        try:
+            with db.transaction():
+                worker('reserve',dict(meta,provider='openai'))
+        except psycopg.Error as error:
+            assert error.diag.message_primary=='transcription_consent_required'
+        else: raise AssertionError('consent for Azure admitted OpenAI')
+    assert worker('reserve',meta)['state']=='reserved'
+    assert worker('dispatch',{})['dispatch_permitted']
+    receipt = dict(duration=12000,receipt='d'*64)
+    settled = worker('delivered',receipt)
+    assert settled['charged_credit_units']=='200000' and worker('delivered',receipt)==settled
+    assert balance()==(200000000,374800,0)
+    print('Verified provider-specific consent, worker-only settlement, 12 seconds = 0.2 credit, and duplicate acknowledgement.')
 
 if __name__ == '__main__':
     database, port = sys.argv[1:]

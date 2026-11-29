@@ -169,6 +169,7 @@ class AccountGateway:
                         "admin_lookup_editorlm_credit_account", "admin_remove_editorlm_credits",
                         "get_current_editorlm_credit_billing", "get_editorlm_credit_ledger_history",
                         "get_current_editorlm_credit_usage_warnings", "get_editorlm_ocr_consent", "accept_editorlm_ocr_consent",
+                        "get_editorlm_transcription_status", "accept_editorlm_transcription_consent",
                         "get_editorlm_credit_usage_history", "get_current_editorlm_credit_closure",
                         "request_editorlm_credit_account_closure", "finish_editorlm_credit_account_closure",
                         "admin_get_editorlm_cloud_retention_policy", "admin_put_editorlm_cloud_retention_policy",
