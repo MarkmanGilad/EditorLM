@@ -1,6 +1,33 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {checkForUpdate}=require('../access/manual-update.cjs');
+test('Windows update exits normally only after saving and successful installer launch', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const {runInNewContext} = require('node:vm');
+  const source = fs.readFileSync(path.join(__dirname, '../access/gate.cjs'), 'utf8');
+  const offer = source.slice(source.indexOf('let offeredVersion;'), source.indexOf("  let phase = 'initial'"));
+  async function attempt({save = true, failure = '', automatic = false} = {}) {
+    const events = [];
+    const file = 'EditorLM-Setup-2.7.14.exe';
+    const release = {version:'2.7.14', file, bytes:10, sha256:'0'.repeat(64), path:'/download?platform=windows'};
+    const view = {ready:Promise.resolve(), update:()=>{}, close:()=>events.push('close'), signal:new AbortController().signal};
+    const setup = runInNewContext('(function(){' + offer + '; return offerBase;})()', {
+      preparingWorkspace:false, workbenchReady:true, proposing:false, closing:false, base:'2.7.10', platform:'windows',
+      session:{lease:{releases:{windows:release}}}, config:{origin:'unused'}, path, fs:{existsSync:()=>true},
+      updateStatus:()=>({availableVersion:release.version}), updates:{prepareInstaller:async()=>events.push('verify')},
+      app:{getPath:()=>'downloads', quit:()=>events.push('quit')}, BrowserWindow:{getAllWindows:()=>[]}, ipcMain:{},
+      saveBeforeLock:async()=>{events.push('save');return save;}, shell:{openPath:async()=>{events.push('launch');return failure;}},
+      dialog:{showMessageBox:async(...args)=>({response:args.at(-1).type==='question'?0:1})}, record:()=>{}
+    });
+    await setup(automatic ? {} : {download:true, progress:view});
+    return events;
+  }
+  assert.deepEqual(await attempt(), ['verify','save','launch','close','quit']);
+  assert.deepEqual(await attempt({save:false}), ['verify','save','close']);
+  assert.deepEqual(await attempt({failure:'blocked'}), ['verify','save','launch','close']);
+  assert.deepEqual(await attempt({automatic:true}), []);
+});
 test('manual checking refreshes metadata without opening a window, offering or downloading',async()=>{
   let fresh=0,current;
   const opts={base:'2.7.10',platform:'windows',check:async()=>{fresh++;current={version:'2.7.11',file:'EditorLM-Setup-2.7.11.exe',path:'/download?platform=windows',sha256:'a'.repeat(64),bytes:100};return true;},

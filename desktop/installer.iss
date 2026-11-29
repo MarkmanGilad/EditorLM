@@ -19,6 +19,7 @@ WizardStyle=modern
 SetupIconFile={#Payload}\resources\app\resources\win32\code.ico
 UninstallDisplayIcon={app}\EditorLM.exe
 CloseApplications=yes
+SetupLogging=yes
 ChangesAssociations=yes
 
 [Files]

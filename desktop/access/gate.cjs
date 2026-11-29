@@ -82,6 +82,7 @@ async function unlock() {
       extensionsRoot:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), accessState:admitted && !closing ? 'open':'locked', events}),
     send: report => post('/api/desktop/diagnostics', report)
   });
+  let offeredVersion;
   async function offerBase({download = false, progress:openedProgress} = {}) {
     if (preparingWorkspace || !workbenchReady || proposing || closing || !base) { openedProgress?.close(); return; }
     const release = session?.lease?.releases?.[platform];
@@ -90,8 +91,11 @@ async function unlock() {
     if (release.file !== filename || release.path !== '/download?platform=' + platform || !/^[a-f0-9]{64}$/.test(release.sha256)
       || !Number.isSafeInteger(release.bytes) || release.bytes <= 0 || release.bytes > 4 * 1024 ** 3) return;
     proposing = true;
-    let directory, progress=openedProgress;
+    const file = path.join(app.getPath('downloads'), 'EditorLM Updates', filename);
+    let verified = false, progress=openedProgress;
     try {
+      if (!download && (offeredVersion === release.version || fs.existsSync(file))) return;
+      offeredVersion = release.version;
       const choice = download ? {response:0} : await dialog.showMessageBox({ type:'info', buttons:['הורד עדכון', 'מאוחר יותר'], cancelId:1,
         message: 'זמינה גרסת EditorLM ' + release.version, detail: Math.ceil(release.bytes / 1048576) + ' MB'
           + (release.signatureStatus === 'unsigned' ? '\nמתקין Windows זה אינו חתום בחתימת מפרסם. Windows עשוי להזהיר או לחסום את ההתקנה.' : '') });
@@ -100,32 +104,50 @@ async function unlock() {
       await progress.ready;
       progress.signal.throwIfAborted();
       progress.update({phase:'connecting',version:release.version,total:release.bytes,unsigned:release.signatureStatus === 'unsigned'});
-      directory = await fs.promises.mkdtemp(path.join(app.getPath('temp'),'editorlm-update-'));
-      const file = path.join(directory, filename);
-      await updates.download({origin:config.origin, access:session.accessToken, route:release.path,
-        blobPath:release.version + '/' + platform + '/' + filename, bytes:release.bytes, sha256:release.sha256, file,
+      await updates.prepareInstaller(file, {origin:config.origin, access:session.accessToken, route:release.path,
+        blobPath:release.version + '/' + platform + '/' + filename, bytes:release.bytes, sha256:release.sha256,
         signal:progress.signal, report:progress.update});
+      verified = true;
       progress.signal.throwIfAborted();
-      const confirmed = await dialog.showMessageBox(progress.window, { type:'question', buttons:['פתיחת המתקין','מאוחר יותר'], cancelId:1,
-        message:'העדכון הורד ונבדק. לפתוח את המתקין עכשיו?' });
+      const windows = platform === 'windows';
+      const confirmed = await dialog.showMessageBox(progress.window, { type:'question',
+        buttons:[windows ? 'שמירה, יציאה והתקנה' : 'פתיחת המתקין','מאוחר יותר','הצגה בתיקייה'], cancelId:1,
+        message:'מתקין העדכון מוכן. להתקין עכשיו?', detail:file });
+      if (confirmed.response === 2) shell.showItemInFolder(file);
       if (confirmed.response === 0) {
         progress.signal.throwIfAborted();
+        if (windows) {
+          const editors = BrowserWindow.getAllWindows().filter(win => /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()));
+          if (!await saveBeforeLock(ipcMain, editors)) {
+            await dialog.showMessageBox({type:'info', message:'השמירה לא הושלמה. העורך נשאר פתוח. המתקין שמור בתיקיית ההורדות.'});
+            return;
+          }
+          progress.signal.throwIfAborted();
+        }
         progress.update({phase:'opening'});
         const failure = await shell.openPath(file);
         if (failure) throw Error('Unable to open installer');
-        directory = undefined; // The running installer still owns its file.
-        progress.update({phase:'installer'});
-        progress = undefined; // Keep the handoff visible until the user closes it.
+        if (windows) {
+          progress.close();
+          progress = undefined;
+          app.quit(); // Normal workbench shutdown can still be vetoed.
+        } else {
+          progress.update({phase:'installer'});
+          progress = undefined;
+        }
       }
     } catch {
       if (!progress?.signal.aborted || progress.signal.reason?.name !== 'AbortError') {
         record('update_failed');
         progress?.update({phase:'failed'});
-        await dialog.showMessageBox({ type:'warning', message:'העדכון לא הושלם. אפשר לנסות שוב דרך העורך.' });
+        if (verified) {
+          const answer = await dialog.showMessageBox({type:'warning', buttons:['הצגה בתיקייה','סגירה'], cancelId:1,
+            message:'פתיחת המתקין לא הושלמה. הקובץ המאומת נשמר.', detail:file});
+          if (answer.response === 0) shell.showItemInFolder(file);
+        } else await dialog.showMessageBox({ type:'warning', message:'הורדת העדכון או אימות הקובץ נכשלו. אפשר לנסות שוב דרך העורך.' });
       }
     } finally {
       progress?.close(); proposing=false;
-      if (directory) await fs.promises.rm(directory,{recursive:true,force:true});
     }
   }
   let phase = 'initial', message = 'הכניסה לחשבון מתבצעת בדפדפן. לאחר אימות המנוי, העורך ייפתח במחשב הזה.';

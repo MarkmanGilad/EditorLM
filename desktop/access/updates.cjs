@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { gunzipSync } = require('node:zlib');
 const { Readable, Transform } = require('node:stream');
-const { createWriteStream } = require('node:fs');
+const { createReadStream, createWriteStream } = require('node:fs');
 const { pipeline } = require('node:stream/promises');
 
 const versionPattern = /^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/;
@@ -58,6 +58,45 @@ async function download({ origin, access, route, blobPath, bytes, sha256, file, 
   report({phase:'verifying', bytes:count, total:bytes});
   if (count !== bytes || hash.digest('hex') !== sha256) throw Error('Package integrity mismatch');
   report({phase:'verified', bytes:count, total:bytes});
+}
+
+// The caller has already validated the filename and the current account's release.
+// Publish only a complete download; a cancelled retry cannot destroy a good copy.
+async function markInstallerOrigin(file) {
+  if (process.platform !== 'win32') return;
+  const stream = file + ':Zone.Identifier';
+  const mark = await fs.readFile(stream, 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  });
+  if (!/^ZoneId=[34]\s*$/mi.test(mark)) await fs.writeFile(stream, '[ZoneTransfer]\r\nZoneId=3\r\n');
+}
+
+async function prepareInstaller(file, options, fetchPackage = download) {
+  const {bytes, sha256, signal, report} = options;
+  signal.throwIfAborted();
+  const existing = await fs.lstat(file).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (existing?.isFile() && existing.size === bytes) {
+    report({phase:'verifying', bytes, total:bytes});
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(file, {signal})) hash.update(chunk);
+    if (hash.digest('hex') === sha256) {
+      await markInstallerOrigin(file);
+      return;
+    }
+  }
+  await fs.mkdir(path.dirname(file), {recursive:true, mode:0o700});
+  const partial = file + '.' + randomUUID() + '.part';
+  try {
+    await fetchPackage({...options, file:partial});
+    await markInstallerOrigin(partial);
+    signal.throwIfAborted();
+    await fs.rename(partial, file);
+  } finally {
+    await fs.rm(partial, {force:true});
+  }
 }
 
 async function atomicJson(file, value) {
@@ -155,4 +194,4 @@ async function components({ base, userData, builtin, origin, access, envelope, k
   } };
 }
 
-module.exports = { managed, validComponentPath, validateAgents, compare, validateEnvelope, download, installSnapshot, components };
+module.exports = { managed, validComponentPath, validateAgents, compare, validateEnvelope, download, prepareInstaller, installSnapshot, components };

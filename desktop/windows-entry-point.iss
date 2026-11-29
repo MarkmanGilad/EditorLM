@@ -27,7 +27,7 @@ begin
      ((CompareText(ExtractFileDir(Folder), Root) = 0) and IsVersionDirectory(ExtractFileName(Folder))));
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function CheckEditorClosed: String;
 var Locator, Services, Processes, Process: Variant; I: Integer;
 begin
   Result := '';
@@ -39,12 +39,23 @@ begin
       Process := Processes.ItemIndex(I);
       if not VarIsNull(Process.ExecutablePath) then
         if IsOwnedEditor(Process.ExecutablePath) then begin
-          Result := 'Save your work and close all EditorLM windows, then click Retry to install the update.';
+          Result := 'Save your work and choose File > Exit in EditorLM, then click Retry to continue installing.';
           Exit;
         end;
     end;
   except
     Result := 'EditorLM could not check whether the editor is closed. Close EditorLM and retry Setup.';
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := CheckEditorClosed;
+  while Result <> '' do begin
+    Log('EditorLM setup paused: ' + Result);
+    if WizardSilent then Exit;
+    if MsgBox(Result, mbInformation, MB_RETRYCANCEL) <> IDRETRY then Exit;
+    Result := CheckEditorClosed;
   end;
 end;
 

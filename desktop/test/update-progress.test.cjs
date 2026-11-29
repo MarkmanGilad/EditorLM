@@ -5,7 +5,33 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
 const {createHash}=require('node:crypto');
-const {download}=require('../access/updates.cjs');
+const {download, prepareInstaller}=require('../access/updates.cjs');
+
+test('a verified installer survives restart and a cancelled retry; damaged bytes are downloaded again', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'editorlm-install-cache-'));
+  t.after(() => fs.rm(dir, {recursive:true, force:true}));
+  const file = path.join(dir, 'EditorLM-Setup-1.2.3.exe');
+  const payload = Buffer.from('tested installer');
+  const options = {bytes:payload.length, sha256:createHash('sha256').update(payload).digest('hex'),
+    signal:new AbortController().signal, report:() => {}};
+  let downloads = 0;
+  const fetchPackage = async ({file}) => { downloads++; await fs.writeFile(file, payload); };
+  await prepareInstaller(file, options, fetchPackage);
+  await prepareInstaller(file, options, fetchPackage);
+  assert.equal(downloads, 1);
+  if (process.platform === 'win32') assert.match(await fs.readFile(file + ':Zone.Identifier','utf8'), /ZoneId=3/);
+  const damaged = Buffer.alloc(payload.length);
+  await fs.writeFile(file, damaged);
+  const abort = new AbortController();
+  await assert.rejects(prepareInstaller(file, {...options, signal:abort.signal}, async ({file}) => {
+    await fs.writeFile(file, payload); abort.abort();
+  }), {name:'AbortError'});
+  assert.deepEqual(await fs.readFile(file), damaged);
+  assert.deepEqual(await fs.readdir(dir), [path.basename(file)]);
+  await prepareInstaller(file, options, fetchPackage);
+  assert.equal(downloads, 2);
+  assert.deepEqual(await fs.readFile(file), payload);
+});
 
 test('download reports bytes and verifies integrity before reporting success; corrupt and cancelled transfers never succeed',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-visible-update-'));
