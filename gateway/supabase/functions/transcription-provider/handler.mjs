@@ -6,9 +6,21 @@ const extensions = new Map([["audio/flac", "flac"], ["audio/wav", "wav"],
   ["audio/ogg", "ogg"], ["audio/mpeg", "mp3"]]);
 const json = (status, value) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 
+// The Edge gateway verifies the signature. A signed project-level key has no
+// account subject and cannot stand in for the user's authenticated session.
+function isAccountSession(header) {
+  const token = header?.match(/^Bearer [\w-]+\.([\w-]+)\.[\w-]+$/i);
+  if (!token || token[1].length > 16384) return false;
+  try {
+    const claims = JSON.parse(atob(token[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return claims.role === "authenticated" && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(claims.sub);
+  } catch { return false; }
+}
+
 export function createProviderHandler(env, transport = fetch) {
   return async function handle(request) {
     if (request.method !== "POST" || new URL(request.url).search) return json(405, {});
+    if (!isAccountSession(request.headers.get("authorization"))) return json(401, {});
     const expected = env("EDITORLM_TRANSCRIPTION_CALLER_SHA256");
     const credential = request.headers.get("x-editorlm-service") ?? "";
     if (!/^[a-f0-9]{64}$/.test(expected ?? "") || !/^[A-Za-z0-9_-]{43}$/.test(credential)) return json(403, {});
