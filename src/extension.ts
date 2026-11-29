@@ -142,30 +142,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(pdfViewerProvider.register(),
     vscode.commands.registerCommand("editorlm.openPreviewPdfPage", (uri: vscode.Uri) => pdfViewerProvider.openPreviewPage(uri)));
   context.subscriptions.push(registerHtmlPreview());
-  void suppressMicrosoftWelcome();
-  if (context.globalStorageUri.scheme === "file") {
-    const chat = vscode.workspace.getConfiguration("chat");
-    void initializeEditorLmChatSetting(context.globalStorageUri.fsPath, {
-      profileId: vscode.workspace.getConfiguration().inspect<string>(installationProfileSetting)?.globalValue,
-      globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
-      migrateExisting: !context.globalState.get<boolean>("editorlm.assistantPanelRestore.v2"),
-      markMigrated: () => context.globalState.update("editorlm.assistantPanelRestore.v2", true),
-      applyToAllProfiles: vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
-      update: () => chat.update("disableAIFeatures", false, vscode.ConfigurationTarget.Global),
-      recordOwner: owner => context.globalState.update(chatSettingOwnerKey, owner),
-    }).catch(() => { /* Settings defaults must not block activation. */ });
-  }
-  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
-    if (!event.affectsConfiguration("chat.disableAIFeatures")) return;
-    const owner = context.globalState.get<ChatSettingOwner>(chatSettingOwnerKey);
-    const next = reconcileChatSettingOwner(owner, vscode.workspace.getConfiguration("chat").inspect<boolean>("disableAIFeatures")?.globalValue);
-    if (next !== owner) void context.globalState.update(chatSettingOwnerKey, next);
-  }));
-  const closeWelcomeTimer = setTimeout(() => void closeMicrosoftWelcomeTabs(), 250);
-  context.subscriptions.push(
-    vscode.window.tabGroups.onDidChangeTabs(() => void closeMicrosoftWelcomeTabs()),
-    new vscode.Disposable(() => clearTimeout(closeWelcomeTimer)),
-  );
   const accountService = new EditorLmAccountService(context.secrets);
   configureAzureOcr(new OcrGatewayClient(accountService));
   context.subscriptions.push(new vscode.Disposable(() => configureAzureOcr(undefined)));
@@ -232,6 +208,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       void desktopSession("workspace-preparing").then(() => provider.prepareAgents());
     }));
   }
+  // A fresh desktop window only selects the project and then closes. Updating
+  // settings there can open a native save dialog during the folder handoff.
+  void suppressMicrosoftWelcome();
+  if (context.globalStorageUri.scheme === "file") {
+    const chat = vscode.workspace.getConfiguration("chat");
+    void initializeEditorLmChatSetting(context.globalStorageUri.fsPath, {
+      profileId: vscode.workspace.getConfiguration().inspect<string>(installationProfileSetting)?.globalValue,
+      globalValue: chat.inspect<boolean>("disableAIFeatures")?.globalValue,
+      migrateExisting: !context.globalState.get<boolean>("editorlm.assistantPanelRestore.v2"),
+      markMigrated: () => context.globalState.update("editorlm.assistantPanelRestore.v2", true),
+      applyToAllProfiles: vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
+      update: () => chat.update("disableAIFeatures", false, vscode.ConfigurationTarget.Global),
+      recordOwner: owner => context.globalState.update(chatSettingOwnerKey, owner),
+    }).catch(() => { /* Settings defaults must not block activation. */ });
+  }
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
+    if (!event.affectsConfiguration("chat.disableAIFeatures")) return;
+    const owner = context.globalState.get<ChatSettingOwner>(chatSettingOwnerKey);
+    const next = reconcileChatSettingOwner(owner, vscode.workspace.getConfiguration("chat").inspect<boolean>("disableAIFeatures")?.globalValue);
+    if (next !== owner) void context.globalState.update(chatSettingOwnerKey, next);
+  }));
+  const closeWelcomeTimer = setTimeout(() => void closeMicrosoftWelcomeTabs(), 250);
+  context.subscriptions.push(
+    vscode.window.tabGroups.onDidChangeTabs(() => void closeMicrosoftWelcomeTabs()),
+    new vscode.Disposable(() => clearTimeout(closeWelcomeTimer)),
+  );
   context.subscriptions.push(transfers.onDidChangePending(() => provider.refresh()));
   sourceFeedback.register();
   context.subscriptions.push(sourceFeedback);

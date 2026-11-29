@@ -2466,7 +2466,8 @@ test("language setup uses the dedicated capability view", async () => {
 
 test("registration does not inherit a saved setup language", async () => {
   const source = await readFile("src/extension.ts", "utf8");
-  const provider = source.slice(source.indexOf("const provider: EditorLmPanelProvider"), source.indexOf("context.subscriptions.push(accountService"));
+  const provider = source.match(/const provider: EditorLmPanelProvider = new EditorLmPanelProvider\([^;]+;/)?.[0];
+  assert.ok(provider);
   assert.doesNotMatch(provider, /globalState/);
   assert.match(provider, /getInterfaceLocale/);
   assert.match(source, /getWorkspaceRoot\(\) \? context.workspaceState.get\(interfaceLocaleKey\) : "en"/);
@@ -2505,6 +2506,11 @@ test("EditorLM suppresses VS Code's built-in Welcome page by default", async () 
   };
 
   assert.match(extensionSource, /suppressMicrosoftWelcome\(\)/);
+  const selectFolder = extensionSource.indexOf("await provider.desktopStartup.selectFolder()");
+  assert.ok(selectFolder >= 0);
+  for (const writeSettings of ["void suppressMicrosoftWelcome()", "void initializeEditorLmChatSetting("]) {
+    assert.ok(extensionSource.indexOf(writeSettings) > selectFolder, "the initial desktop folder switch must precede profile setting writes");
+  }
   assert.match(extensionSource, /closeMicrosoftWelcomeTabs/);
   assert.match(microsoftWelcomeSource, /workbench\.update\("startupEditor", "none", vscode\.ConfigurationTarget\.Global\)/);
   assert.match(microsoftWelcomeSource, /vscode_getting_started/);
