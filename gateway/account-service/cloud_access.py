@@ -56,6 +56,11 @@ class CloudConfiguration:
     def callback(self):
         return self.origin + "/api/v2/users/oidc/callback"
 
+    def admits(self, context):
+        if self.deployment is None or self.deployment.ledger_unit != "microcredits":
+            return True
+        return context.user_id in self.users or context.email.casefold() in self.emails
+
 
 def cloud_configuration(environment, *, deployment=None):
     if deployment is not None and not isinstance(deployment, AccountDeployment):
@@ -156,12 +161,12 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
         context = sessions.read(cookie)
         if getattr(context, "needs_cloud_sign_in", False):
             raise BrowserFault("browser_sign_in_required")
+        if not configuration.admits(context):
+            raise BrowserFault("cloud_invitation_required")
         return context
 
     def context_for_cookie(cookie):
         context = cloud_session(cookie)
-        # Every provider-verified active account can enter its own workspace.
-        # Historical pilot lists are configuration metadata, not access gates.
         if gateway is None or gateway.billing(context.access_token)["overview"]["status"] != "active":
             raise BrowserFault("request_not_allowed")
         from desktop_policy import unified_trial
@@ -200,6 +205,10 @@ def register_cloud_routes(app, sessions, provider, gateway, origin, page, config
             return JSONResponse({"error": "cloud_account_connection_unavailable"}, 403)
 
     def unavailable(error, request=None, locale="en"):
+        if getattr(error, 'code', None) == 'cloud_invitation_required':
+            return page('Cloud access requires an invitation',
+                        'Your verified email must be approved for a cloud workspace. You can use EditorLM Desktop with the same account.',
+                        status=403, form='<a class="button" href="/download">Continue on desktop</a>')
         if getattr(error, 'code', None) == 'cloud_service_disabled':
             return page('העבודה בענן אינה זמינה' if locale == 'he' else 'Cloud work is unavailable',
                 'אפשר להמשיך במחשב עם אותו חשבון.' if locale == 'he' else 'Continue on your computer with the same account.',

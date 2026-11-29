@@ -50,6 +50,14 @@ class BillingIdentityTests(unittest.TestCase):
                                  (200, {}, snapshot() if account is None else account)]
         return http
 
+    def test_missing_list_denies_direct_credit_workspace_request(self):
+        config = configuration()
+        del config['allowedEmails']
+        http = self.provider()
+        with self.assertRaises(Fault) as result:
+            Verify(config, http).identity(legacy_tests.TOKEN)
+        self.assertEqual(result.exception.status, 403)
+
     def test_explicit_test_allowlist_rejects_before_credit_rpc(self):
         http = self.provider()
         config = configuration()

@@ -22,6 +22,10 @@ def sandbox_trial_email(email):
 def public_trial_origin(origin, deployment):
     if origin == 'https://editorlm.com':
         return True
+    if (public_desktop() and not unified_trial() and origin in {
+            'https://account.editorlm.com', 'https://test-account.editorlm.com'}):
+        return (getattr(deployment, 'name', None) == 'credits-new-azure'
+                and getattr(deployment, 'web_origin', None) == origin)
     return (unified_trial() and os.environ.get('EDITORLM_PUBLIC_TRIAL_SANDBOX') == 'true'
             and origin == 'https://test-account.editorlm.com'
             and getattr(deployment, 'name', None) == 'credits-new-azure'

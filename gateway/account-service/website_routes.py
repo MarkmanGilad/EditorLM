@@ -71,6 +71,7 @@ def source_address(request, trusted_proxies=(), *, mode="proxy-chain"):
 def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None, cloud_enabled=False, cloud_configuration=None, gateway=None):
     credit_mode = getattr(website.trials, "ledger_unit", "tokens") == "microcredits"
     desktop_registration = credit_mode and public_desktop()
+    workspace_configuration = cloud_configuration
     if desktop_registration:
         # The cloud router remains available to existing cloud subscribers;
         # accepting a desktop trial never submits cloud provisioning consent.
@@ -433,7 +434,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                 detail += '<p><a class="button" href="/auth/connect/view">' + ("המשך לחיבור האפליקציה" if he else "Continue connecting the app") + '</a></p>'
             elif unified_trial() and success:
                 from cloud_availability import work_choices
-                detail += work_choices(gateway, context, cloud_enabled=cloud_enabled)
+                detail += work_choices(gateway, context, cloud_enabled=cloud_enabled, configuration=workspace_configuration)
             else:
                 # Reuse the authenticated browser session. The cloud entry still
                 # checks access; registration does not bypass the active-account requirement.

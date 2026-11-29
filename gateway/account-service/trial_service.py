@@ -235,7 +235,13 @@ class TrialService:
 
     def activate(self, access_token, *, action_id, offer, terms_version, privacy_version, accepted_at, group_code=None, source=None):
         user = self._user(access_token)
-        from desktop_policy import sandbox_trial_email
+        from desktop_policy import sandbox_trial_email, public_desktop, unified_trial
+        if self.ledger_unit == "microcredits" and public_desktop() and not unified_trial():
+            # The activation RPC locks and checks the current offer's exact legal
+            # versions. A stale shared/cloud offer cannot enroll a desktop visitor.
+            if not (isinstance(terms_version, str) and terms_version.startswith("desktop-trial-terms-")
+                    and isinstance(privacy_version, str) and privacy_version.startswith("desktop-trial-privacy-")):
+                raise TrialFault("trial_terms_required")
         if not sandbox_trial_email(user["email"]):
             raise TrialFault("trial_signup_closed")
         try:
