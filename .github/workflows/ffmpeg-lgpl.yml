@@ -3,6 +3,14 @@ name: ffmpeg LGPL build
 # Manual only. Produces the minimal LGPL ffmpeg used for local audio extraction.
 # Publishing it in an installer or workspace image is a separate, owner-approved release step.
 on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      sha256:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       version:
@@ -23,7 +31,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             name: linux-x64
-          - os: macos-14
+          - os: macos-15
             name: macos-arm64
           - os: windows-2022
             name: windows-x64
@@ -47,7 +55,22 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_SHA256: ${{ inputs.sha256 }}
           FFMPEG_EXTRA_CONFIGURE: ${{ matrix.os == 'windows-2022' && '--extra-ldflags=-static' || '' }}
-        run: bash scripts/ffmpeg/build-ffmpeg-lgpl.sh "$RELEASE_VERSION" "$RELEASE_SHA256" "out/ffmpeg-${{ matrix.name }}"
+        run: |
+          sample="transcription-sample.ogv"
+          curl --fail --location --retry 2 --proto '=https' -A 'EditorLM release evaluation (editorlm.com)' \
+            -o "$sample" 'https://commons.wikimedia.org/wiki/Special:FilePath/Yona_Alon_Video.ogv'
+          actual=$(shasum -a 256 "$sample" 2>/dev/null || sha256sum "$sample")
+          test "${actual%% *}" = '7e331add76a5fd1d0096c28f36586c7b126b83307f251d33087d819ea6cc55a2'
+          bash scripts/ffmpeg/build-ffmpeg-lgpl.sh "$RELEASE_VERSION" "$RELEASE_SHA256" "out/ffmpeg-${{ matrix.name }}" "$sample"
+      - if: runner.os == 'Linux'
+        name: Extract public Hebrew speech for provider acceptance
+        run: out/ffmpeg-linux-x64/ffmpeg -nostdin -ss 10 -t 12 -i transcription-sample.ogv -vn -map 0:a:0 -ar 16000 -ac 1 -c:a flac hebrew-sample.flac
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: transcription-hebrew-acceptance
+          path: hebrew-sample.flac
+          retention-days: 7
       - name: Smoke test
         run: |
           bin="out/ffmpeg-${{ matrix.name }}/ffmpeg"; [ -f "$bin.exe" ] && bin="$bin.exe"

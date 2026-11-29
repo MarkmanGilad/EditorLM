@@ -4,6 +4,10 @@ on:
     branches: [codex/public-trial-20261127]
   workflow_dispatch:
     inputs:
+      prepare_transcription_tools:
+        description: Build the pinned LGPL media tools and verify with recorded Hebrew speech
+        type: boolean
+        default: false
       package_candidate:
         description: Build matched private installers after both native access gates
         type: boolean
@@ -14,9 +18,15 @@ defaults:
   run:
     shell: bash
 concurrency:
-  group: unified-trial-native-${{ github.ref }}
+  group: unified-trial-native-${{ github.ref }}${{ inputs.prepare_transcription_tools && '-with-media' || '' }}
   cancel-in-progress: true
 jobs:
+  transcription-tools:
+    if: github.event.repository.private && (inputs.prepare_transcription_tools || inputs.package_candidate)
+    uses: ./.github/workflows/ffmpeg-lgpl.yml
+    with:
+      version: '7.1.5'
+      sha256: de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f
   native-access:
     if: github.event.repository.private
     strategy:
