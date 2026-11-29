@@ -164,8 +164,8 @@ def package(args):
     binary = media_dir / ("ffmpeg" if mac else "ffmpeg.exe")
     if not binary.is_file() or not (media_dir / "LICENSE-ffmpeg-LGPL-2.1.txt").is_file():
         raise ValueError("Missing verified LGPL media runtime or bundled license")
-    build = (media_dir / "BUILD-ffmpeg.txt").read_text(encoding="utf-8")
-    if "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f" not in build:
+    media_build_info = (media_dir / "BUILD-ffmpeg.txt").read_text(encoding="utf-8")
+    if "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f" not in media_build_info:
         raise ValueError("Unexpected FFmpeg source provenance")
     if mac:
         binary.chmod(0o755)
