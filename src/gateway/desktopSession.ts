@@ -59,7 +59,7 @@ export async function desktopCheckForUpdates(): Promise<DesktopUpdateCheck | und
   return result ? parseDesktopUpdateCheck(await result.json()) : undefined;
 }
 
-export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "download-update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-trust" | "workspace-consent") {
+export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "download-update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-trust" | "workspace-consent" | "workspace-agent-recovery") {
   const result = await desktopRequest(action);
   if (!result) return undefined;
   if (action !== "session" && action !== "refresh") return undefined;

@@ -26,7 +26,7 @@ test('the local metadata/download routes retain the broker origin and bearer pro
       const {startBroker}=require(${JSON.stringify(require.resolve('../access/session-broker.cjs'))});
       (async()=>{await startBroker(process.argv[1],async route=>({route}));
         const {port,secret}=JSON.parse(fs.readFileSync(process.env.EDITORLM_DESKTOP_SESSION_FILE));
-        for(const route of ['update-status','download-update']) {
+        for(const route of ['update-status','download-update','workspace-agent-recovery']) {
           const url='http://127.0.0.1:'+port+'/'+route;
           const headers={Authorization:'Bearer '+secret};
           assert.equal((await fetch(url,{method:'POST'})).status,403);

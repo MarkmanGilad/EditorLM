@@ -2,7 +2,7 @@ import { DesktopStartup } from "./integrations/desktopStartup.js";
 import { desktopEvidence } from "./integrations/desktopEvidence.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
 import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckForUpdates } from "./gateway/desktopSession.js";
-import { desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
+import { desktopAgentExtension, desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { MediaRangePlayer, transcriptRangeLinks, watchTranscriptEdits } from "./integrations/mediaRangePlayer.js";
 import { configureTranscription } from "./transcription/transcriptionTools.js";
 import { TranscriptionGatewayClient } from "./gateway/transcriptionGatewayClient.js";
@@ -1325,7 +1325,27 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       void activeWelcomePanel?.webview.postMessage({type: "agent-installation", rows});
     });
     if (this.desktopInstallation?.every(row => row.phase === "ready")) await this.desktopStartup?.finish();
-    if (this.desktopStartup && this.desktopInstallation?.some(row => row.phase === "failed")) await desktopSession("workspace-failed");
+    const failed = this.desktopInstallation?.find(row => row.phase === "failed");
+    if (this.desktopStartup && failed) {
+      // An older desktop base has only the generic recovery screen.
+      if (process.env.EDITORLM_DESKTOP_AGENT_RECOVERY === "1") {
+        await desktopSession("workspace-agent-recovery");
+        await vscode.commands.executeCommand("editorlm.openWelcome");
+        const id = desktopAgentExtension(failed.name);
+        if (id && failed.reason === "registration") {
+          const he = this.locale === "he";
+          const retry = he ? "בדיקה חוזרת" : "Try again";
+          await vscode.commands.executeCommand("extension.open", id).then(undefined, () => undefined);
+          void vscode.window.showWarningMessage(he
+            ? `טעינת ${failed.name} נעצרה. אם מופיע Enable, יש ללחוץ עליו. לאחר מכן בחרו Reload אם התבקש, או בדיקה חוזרת.`
+            : `${failed.name} could not start. If Enable is shown, select it. Then reload if prompted, or choose Try again.`, retry)
+            .then(choice => { if (choice === retry) void this.prepareAgents(); });
+        }
+        this.refresh();
+        return;
+      }
+      await desktopSession("workspace-failed");
+    }
     this.refresh();
     if (this.desktopInstallation?.some(row => row.phase === "failed") && !activeWelcomePanel?.visible) {
       const he = this.locale === "he";

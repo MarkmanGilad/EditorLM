@@ -377,7 +377,7 @@ async function unlock() {
           if (action === '/workspace-ready') {
             preparingWorkspace = false; reviewingTrust = false;
             clearTimeout(preparationTimer); restoreWindows(); void offerBase();
-          } else if (action === '/workspace-trust' || action === '/workspace-consent') {
+          } else if (action === '/workspace-trust' || action === '/workspace-consent' || action === '/workspace-agent-recovery') {
             clearTimeout(preparationTimer);
             reviewingTrust = true;
             screen?.hide();
@@ -442,6 +442,7 @@ async function unlock() {
         return { accessToken: session.accessToken, userId: session.userId, expiresAt: session.tokenEnd };
       });
       admitted = true;
+      process.env.EDITORLM_DESKTOP_AGENT_RECOVERY = '1';
       process.env.EDITORLM_DESKTOP_DOCUMENTS = app.getPath('documents');
       process.env.EDITORLM_DESKTOP_OWNER = session.userId;
       if (session.starterConsentVersion === 2) process.env.EDITORLM_DESKTOP_STARTER_OWNER = session.userId;

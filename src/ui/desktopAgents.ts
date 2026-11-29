@@ -10,6 +10,7 @@ const providers = [
 ];
 let current = providers.map(({name}): AgentInstallation => ({name, phase: "queued"}));
 export const desktopAgentInstallation = (): AgentInstallation[] => current;
+export const desktopAgentExtension = (name: string) => providers.find(provider => provider.name === name)?.id;
 type Report = (rows: AgentInstallation[]) => void;
 let running: Promise<void> | undefined;
 
