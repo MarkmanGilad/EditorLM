@@ -84,16 +84,18 @@ class HostedOpenAI:
     The server owns only a transcription-specific caller credential. Both the
     Edge project and its public key come from the protected account deployment.
     """
-    def __init__(self, project_ref, publishable_key, caller, *, connection=http.client.HTTPSConnection):
+    def __init__(self, project_ref, publishable_key, caller, session_token, *, connection=http.client.HTTPSConnection):
         if (not re.fullmatch(r'[a-z]{20}', project_ref)
                 or not re.fullmatch(r'sb_publishable_[A-Za-z0-9_-]+', publishable_key)
                 or not re.fullmatch(r'[A-Za-z0-9_-]{43}', caller)):
             raise ValueError('invalid transcription service configuration')
         self.host = project_ref + '.supabase.co'
         self.publishable_key, self.caller, self.connection = publishable_key, caller, connection
+        self.session_token = session_token
 
     def transcribe(self, data, media, language=None):
-        headers = {'apikey': self.publishable_key, 'x-editorlm-service': self.caller, 'Content-Type': media}
+        headers = {'apikey': self.publishable_key, 'x-editorlm-service': self.caller, 'Content-Type': media,
+                   'Authorization': 'Bearer ' + self.session_token()}
         if language: headers['x-editorlm-language'] = language
         result = send(self.connection, self.host, '/functions/v1/transcription-provider', headers, data, 180)
         if not isinstance(result, dict) or not isinstance(result.get('text'), str):

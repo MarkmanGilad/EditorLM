@@ -49,6 +49,11 @@ class CreditPolicy:
             raise Fault('transcription_unavailable',503)
         return data
 
+    def provider_session_token(self):
+        session = self.session.get(None)
+        if session is None: raise Fault('transcription_authentication_required',401)
+        return session[1]
+
     def admit(self, owner, provider):
         info = self.status(owner)['providers'][provider]
         if info.get('enabled') is not True or info.get('microcreditsPerMinute') != '1000000':

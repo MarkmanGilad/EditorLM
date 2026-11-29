@@ -2,3 +2,8 @@ project_id = "editorlm"
 
 [functions.embedding-gateway]
 verify_jwt = true
+
+# Supabase validates the account JWT before the function verifies the independent
+# transcription worker credential. The user's bearer token stays inside EditorLM.
+[functions.transcription-provider]
+verify_jwt = true

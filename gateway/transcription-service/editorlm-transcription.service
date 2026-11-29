@@ -13,10 +13,9 @@ StateDirectoryMode=0700
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=EDITORLM_TRANSCRIPTION_CONFIG=/etc/editorlm-transcription/config.json
 LoadCredential=billing-dsn:/etc/editorlm-transcription/billing-dsn
-LoadCredential=azure-speech-key:/etc/editorlm-transcription/azure-speech-key
 LoadCredential=openai-relay-caller:/etc/editorlm-transcription/openai-relay-caller
 LoadCredential=retention-key:/etc/editorlm-transcription/retention-key
-ExecStart=/opt/editorlm-transcription/venv/bin/gunicorn --bind 127.0.0.1:3913 --workers 1 --threads 8 --timeout 1100 production:create_app()
+ExecStart=/opt/editorlm-accounts/venv/bin/python -B -m gunicorn --bind 127.0.0.1:3913 --workers 1 --threads 8 --timeout 1100 production:create_app()
 Restart=on-failure
 UMask=0077
 PrivateTmp=yes

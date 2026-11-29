@@ -11,6 +11,7 @@ from cipher import ResultCipher
 from credit_policy import CreditPolicy
 from duration import measured_duration
 from providers import Azure, HostedOpenAI
+from speech_identity import SpeechIdentity
 
 
 def create_app():
@@ -32,9 +33,8 @@ def create_app():
         if current!='editorlm_transcription_worker': raise ValueError('unexpected billing identity')
     key = config['publishableKey']
     policy = CreditPolicy(project,key,connect)
-    azure_key = secret('azure-speech-key')
-    providers = dict(openai=HostedOpenAI(project,key,secret('openai-relay-caller')),
-                     azure=Azure(config['azureEndpoint'],lambda:{'Ocp-Apim-Subscription-Key':azure_key}))
+    providers = dict(openai=HostedOpenAI(project,key,secret('openai-relay-caller'),policy.provider_session_token),
+                     azure=Azure(config['azureEndpoint'],SpeechIdentity()))
     decoder = Path(config['ffmpeg'])
     if not decoder.is_absolute() or not os.access(decoder,os.X_OK): raise ValueError('verified decoder required')
     return Application(Path(os.environ['STATE_DIRECTORY'])/'jobs.sqlite',providers,policy,
