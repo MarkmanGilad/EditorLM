@@ -2,7 +2,7 @@ name: Skill service
 
 on:
   pull_request:
-    branches: [main]
+    branches: [cloud-legacy]
     paths:
       - "gateway/skill-service/**"
       - "scripts/smoke-managed-service.ps1"
@@ -13,7 +13,7 @@ on:
       - "render.yaml"
       - ".github/workflows/skill-service.yml"
   push:
-    branches: [main]
+    branches: [cloud-legacy]
     paths:
       - "gateway/skill-service/**"
       - "scripts/smoke-managed-service.ps1"
@@ -70,7 +70,7 @@ jobs:
     needs: [test, wording-publisher]
     if: >-
       github.repository == 'MarkmanGilad/EditorLM' &&
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/cloud-legacy' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       vars.EDITORLM_MANAGED_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest

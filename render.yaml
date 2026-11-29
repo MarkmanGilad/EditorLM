@@ -10,9 +10,9 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /healthz
-    # Owner-approved automatic deployment from main after GitHub checks pass.
+    # Owner-approved automatic deployment from cloud-legacy after GitHub checks pass.
     # Keep the separate GitHub deployment controller disabled to avoid two writers.
-    branch: main
+    branch: cloud-legacy
     autoDeployTrigger: checksPass
     envVars:
       - key: SUPABASE_URL

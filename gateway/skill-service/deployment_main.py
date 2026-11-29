@@ -34,7 +34,7 @@ def validate_run(environment, repository=REPOSITORY):
     require(environment.get("EDITORLM_MANAGED_DEPLOY_ENABLED") == "true", "deployment_not_enabled")
     require(environment.get("GITHUB_ACTIONS") == "true"
             and environment.get("GITHUB_REPOSITORY") == "MarkmanGilad/EditorLM"
-            and environment.get("GITHUB_REF") == "refs/heads/main"
+            and environment.get("GITHUB_REF") == "refs/heads/cloud-legacy"
             and environment.get("GITHUB_EVENT_NAME") in {"push", "workflow_dispatch"}, "deployment_ci_required")
     commit = environment.get("GITHUB_SHA")
     validate_commit(commit)
@@ -47,7 +47,7 @@ def validate_run(environment, repository=REPOSITORY):
             return subprocess.run(["git", *arguments], cwd=repository, env=child_env, check=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=15,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
-        require(git("rev-parse", "HEAD") == commit and git("rev-parse", "refs/remotes/origin/main") == commit,
+        require(git("rev-parse", "HEAD") == commit and git("rev-parse", "refs/remotes/origin/cloud-legacy") == commit,
                 "deployment_checkout_mismatch")
         require(not git("status", "--porcelain", "--untracked-files=normal"), "deployment_checkout_dirty")
     except DeploymentFailure:

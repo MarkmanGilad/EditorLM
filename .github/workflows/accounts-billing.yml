@@ -2,7 +2,7 @@ name: Accounts and billing
 
 on:
   pull_request:
-    branches: [main]
+    branches: [cloud-legacy]
     paths:
       - "gateway/supabase/**"
       - "gateway/account-service/**"
@@ -86,7 +86,7 @@ on:
       - "resources/runtime-dependencies/tiktoken/**"
       - ".github/workflows/accounts-billing.yml"
   push:
-    branches: [main]
+    branches: [cloud-legacy]
     paths:
       - "gateway/supabase/**"
       - "gateway/account-service/**"

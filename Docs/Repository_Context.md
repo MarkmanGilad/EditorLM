@@ -1,5 +1,15 @@
 # EditorLM Repository Context
 
+## Release branches
+
+| Branch | Deployment |
+| --- | --- |
+| `cloud-legacy` | Original cloud, public entry site and existing Render services. Default branch. |
+| `cloud-azure` | Dedicated Azure environment, controller and signed cloud releases. |
+| `desktop` | Windows and macOS desktop application, shared VSIX and internal installer catalog. |
+
+Start short-lived feature branches from their target release branch. Integrate cross-edition changes explicitly and verify each affected edition. Remove temporary branches after integration and preserve published release tags. Historical receipts retain the branch names used at the time.
+
 PPTX media repair candidate (2026-10-23): [verification and handoff](Implementation_Plans/PPTX_Media_Resilience_2026-10-23.md) documents isolated legacy branch `codex/pptx-media-resilience`, Office Viewer 0.86.6, local media failures, safe static source processing and original 48-slide acceptance. Not deployed; old Azure reauthentication and Linux/live acceptance remain pending. The new-Azure transfer must preserve its later renderer changes. Static OLE/animation fidelity remains explicitly limited.
 
 Legacy OCR token restoration (2026-10-14): [service contract](../gateway/ocr-service/README.md) and [verification record](Project_Book/11_Current_State_Verification.md) record the restored and live 50 tokens/page shared balance, replacing the historical page cap. Source `d54db1d1`, successful CI/automatic deployment, production accounting rollback test and client/bootstrap receipts are documented; user end-to-end acceptance remains separate. No new-Azure billing change or user-data migration is included.

@@ -283,7 +283,7 @@ test("managed service Blueprint deploys main after CI and keeps its subtree isol
   assert.match(blueprint, /^\s*rootDir: gateway\/skill-service$/m);
   assert.match(blueprint, /^\s*healthCheckPath: \/healthz$/m);
   assert.match(blueprint, /^\s*autoDeployTrigger: checksPass$/m);
-  assert.match(blueprint, /^\s*branch: main$/m);
+  assert.match(blueprint, /^\s*branch: cloud-legacy$/m);
   assert.equal(blueprint.match(/^\s*autoDeployTrigger:/gm)?.length, 1);
   assert.doesNotMatch(blueprint, /^\s*autoDeploy:/m, "No competing legacy trigger");
   assert.match(blueprint, /^\s*plan: free$/m);
@@ -312,8 +312,8 @@ test("wording-only skill publisher versions, validates, and stages only protecte
   assert.match(publisher, /git add -- gateway\/skill-service\/skills gateway\/skill-service\/shared-references gateway\/skill-service\/workflow gateway\/skill-service\/manifest\.json/);
   assert.doesNotMatch(publisher, /git add\s+\.|git add\s+-A/);
   assert.match(publisher, /symbolic-ref.*--quiet.*--short.*HEAD/);
-  assert.match(publisher, /main must exactly match the current origin\/main/);
-  assert.match(publisher, /push --porcelain origin "\$\{publishCommit\}:refs\/heads\/main"/);
+  assert.match(publisher, /cloud-legacy must exactly match the current origin\/cloud-legacy/);
+  assert.match(publisher, /push --porcelain origin "\$\{publishCommit\}:refs\/heads\/cloud-legacy"/);
   assert.match(publisher, /Deployment has not been verified/);
 
   const tasks = await readFile(join(".vscode", "tasks.json"), "utf8");
@@ -344,14 +344,14 @@ test("operator smoke uses the pinned production origin and a hidden private toke
   assert.match(workflow, /py_compile[^\r\n]*smoke_service\.py/);
 });
 
-test("managed deployment is opt-in, main-only, serialized and dependent on both test jobs", async () => {
+test("managed deployment is opt-in, cloud-legacy-only, serialized and dependent on both test jobs", async () => {
   const workflow = await readFile(join(".github", "workflows", "skill-service.yml"), "utf8");
   assert.match(workflow, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
   const deployment = workflow.slice(workflow.indexOf("\n  deploy:\n") >= 0
     ? workflow.indexOf("\n  deploy:\n") : workflow.indexOf("\r\n  deploy:\r\n"));
   assert.match(deployment, /needs: \[test, wording-publisher\]/);
   assert.match(deployment, /github\.repository == 'MarkmanGilad\/EditorLM'/);
-  assert.match(deployment, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(deployment, /github\.ref == 'refs\/heads\/cloud-legacy'/);
   assert.match(deployment, /github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'/);
   assert.match(deployment, /vars\.EDITORLM_MANAGED_DEPLOY_ENABLED == 'true'/);
   assert.match(deployment, /environment: managed-service-production/);
