@@ -149,6 +149,10 @@ jobs:
           if-no-files-found: error
   private-installer:
     needs: [shared-extension, transcription-tools]
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -177,19 +181,23 @@ jobs:
         with:
           name: ${{ matrix.platform == 'windows' && 'ffmpeg-windows-x64' || 'ffmpeg-macos-arm64' }}
           path: native-ffmpeg
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.PILOT_BUILD_CLIENT_ID }}
+          tenant-id: ${{ vars.PILOT_BUILD_TENANT_ID }}
+          subscription-id: ${{ vars.PILOT_BUILD_SUBSCRIPTION_ID }}
       - name: Fetch the existing private pinned build inputs
         env:
-          INPUT_URL: ${{ matrix.platform == 'windows' && secrets.TRIAL_WINDOWS_BUILD_INPUTS_URL || secrets.TRIAL_MACOS_BUILD_INPUTS_URL }}
           INPUT_SHA: ${{ matrix.input_sha }}
+          TRIAL_PLATFORM: ${{ matrix.platform }}
         run: |
+          az storage blob download --account-name editorlmpilotfilesilc --container-name desktop-build-inputs \
+            --name "$TRIAL_PLATFORM/$INPUT_SHA.zip" --file "$RUNNER_TEMP/trial-inputs.zip" \
+            --auth-mode login --only-show-errors --output none
           python - <<'PY'
-          import hashlib,os,pathlib,urllib.request,zipfile
+          import hashlib,os,pathlib,zipfile
           folder=pathlib.Path(os.environ['RUNNER_TEMP'])
-          url=os.environ['INPUT_URL']
-          assert url.startswith('https://editorlmpilotfilesilc.blob.core.windows.net/desktop-build-inputs/')
           archive=folder/'trial-inputs.zip'
-          with urllib.request.urlopen(url,timeout=120) as source,archive.open('wb') as target:
-              while block:=source.read(1024*1024):target.write(block)
           with archive.open('rb') as stream:assert hashlib.file_digest(stream,'sha256').hexdigest()==os.environ['INPUT_SHA']
           with zipfile.ZipFile(archive) as z:z.extractall(folder/'trial-inputs')
           PY
