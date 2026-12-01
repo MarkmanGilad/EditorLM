@@ -279,9 +279,10 @@ try {
     const modifiers = mac ? 12 : 10; // Meta/Control plus Shift.
     for (const type of ['keyDown', 'keyUp'])
       await debuggerCommand(reopened, 'Input.dispatchKeyEvent', {type, key:'P', code:'KeyP', windowsVirtualKeyCode:80, modifiers});
-    await wait(() => evaluate(reopened, 'Boolean(document.querySelector(".quick-input-widget input"))'), 'command palette for auxiliary editor');
+    await wait(() => evaluate(reopened, '(() => { const input = document.querySelector(".quick-input-widget input"); if (!input) return false; input.focus(); return document.activeElement === input; })()'), 'command palette focus for auxiliary editor');
     await debuggerCommand(reopened, 'Input.insertText', {text:'Copy Editor into New Window'});
-    await wait(() => evaluate(reopened, 'document.querySelector(".quick-input-widget")?.innerText.includes("Copy Editor into New Window")'), 'native copy-editor command');
+    await wait(() => evaluate(reopened, 'document.querySelector(".quick-input-widget input")?.value.includes("Copy Editor into New Window")'), 'native copy-editor query');
+    await wait(() => evaluate(reopened, '[...document.querySelectorAll(".quick-input-widget .monaco-list-row")].some(row => row.textContent?.includes("Copy Editor into New Window"))'), 'native copy-editor command');
     for (const type of ['keyDown', 'keyUp'])
       await debuggerCommand(reopened, 'Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
     const auxiliary = await wait(async () => (await pages()).find(page => !existingPages.has(page.id)), 'auxiliary editor window');
