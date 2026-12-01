@@ -16,8 +16,13 @@ on:
         description: Previous private release to install before the macOS upgrade check
         type: string
         default: ''
+      verify_windows_run_id:
+        description: Existing paired candidate run to verify on a clean Windows runner
+        type: string
+        default: ''
 permissions:
   contents: read
+  actions: read
 defaults:
   run:
     shell: bash
@@ -26,13 +31,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   transcription-tools:
-    if: github.event.repository.private && (inputs.prepare_transcription_tools || inputs.package_candidate)
+    if: github.event.repository.private && inputs.verify_windows_run_id == '' && (inputs.prepare_transcription_tools || inputs.package_candidate)
     uses: ./.github/workflows/ffmpeg-lgpl.yml
     with:
       version: '7.1.5'
       sha256: de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f
   native-access:
-    if: github.event.repository.private
+    if: github.event.repository.private && inputs.verify_windows_run_id == ''
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +63,7 @@ jobs:
           node desktop/test/assert-update-window.cjs
   native-agent-preparation:
     needs: native-access
-    if: github.event.repository.private
+    if: github.event.repository.private && inputs.verify_windows_run_id == ''
     strategy:
       fail-fast: false
       matrix:
@@ -83,7 +88,7 @@ jobs:
           node desktop/test/native.mjs --agents
           node desktop/test/assert-update-window.cjs
   windows-entry-point:
-    if: github.event.repository.private
+    if: github.event.repository.private && inputs.verify_windows_run_id == ''
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
@@ -249,3 +254,49 @@ jobs:
           digest=$(gh release view "$tag" --json assets | jq -er --arg f "$pkg" '.assets[] | select(.name==$f) | .digest | select(startswith("sha256:")) | sub("^sha256:";"")')
           echo "$digest  previous/$pkg" | shasum -a 256 --check
           python3 desktop/test/installed-macos.py candidate "previous/$pkg"
+  clean-windows-candidate:
+    if: github.event_name == 'workflow_dispatch' && github.event.repository.private && inputs.verify_windows_run_id != ''
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: private-windows-candidate
+          path: candidate
+          run-id: ${{ inputs.verify_windows_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify candidate receipt and install in a clean profile
+        shell: pwsh
+        run: |
+          $receipt = Get-Content -LiteralPath 'candidate/candidate-receipt.json' -Raw | ConvertFrom-Json
+          $installer = @(Get-ChildItem -LiteralPath 'candidate' -Filter 'EditorLM-Setup-*.exe')
+          if ($installer.Count -ne 1 -or $receipt.platform -ne 'windows') { throw 'Expected one Windows candidate' }
+          $expected = $receipt.artifacts.PSObject.Properties[$installer[0].Name].Value
+          if ($expected.bytes -ne $installer[0].Length -or $expected.sha256 -ne (Get-FileHash -LiteralPath $installer[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()) {
+            throw 'Windows candidate does not match its paired build receipt'
+          }
+          $testDir = Join-Path $env:RUNNER_TEMP 'clean-windows-candidate'
+          New-Item -ItemType Directory -Path $testDir | Out-Null
+          Copy-Item -LiteralPath $installer[0].FullName -Destination $testDir
+          Copy-Item -LiteralPath 'desktop/test/installed-windows.ps1' -Destination $testDir
+          Copy-Item -LiteralPath 'desktop/test/document-runtime.py' -Destination $testDir
+          & (Join-Path $testDir 'installed-windows.ps1')
+          if ($LASTEXITCODE) { throw 'Clean Windows installation failed' }
+      - name: Collect clean-install evidence
+        if: always()
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:LOCALAPPDATA 'EditorLM-Pilot-Test'
+          if (Test-Path -LiteralPath $source) {
+            $destination = Join-Path $env:RUNNER_TEMP 'clean-windows-result'
+            New-Item -ItemType Directory -Path $destination | Out-Null
+            Copy-Item -Path (Join-Path $source '*') -Destination $destination
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clean-windows-candidate-verification
+          path: ${{ runner.temp }}/clean-windows-result/*
+          retention-days: 7
+          if-no-files-found: warn
