@@ -8,6 +8,10 @@ import { parseDesktopUpdateStatus, parseDesktopUpdateCheck } from "../src/gatewa
 test("desktop update status rejects malformed metadata and strips credentials and URLs", () => {
   assert.deepEqual(parseDesktopUpdateStatus({currentVersion:"2.7.8", availableVersion:"2.7.9", busy:false,
     accessToken:"secret", url:"https://private.invalid"}), {currentVersion:"2.7.8", availableVersion:"2.7.9", busy:false});
+  assert.deepEqual(parseDesktopUpdateStatus({currentVersion:"2.7.8", availableVersion:"2.7.9", installerReady:true, busy:false}),
+    {currentVersion:"2.7.8", availableVersion:"2.7.9", installerReady:true, busy:false});
+  assert.deepEqual(parseDesktopUpdateStatus({currentVersion:"2.7.8", availableVersion:"2.7.8", installerReady:true, busy:false}),
+    {currentVersion:"2.7.8", busy:false});
   for (const version of ["2.7.8", "2.7.7", "<script>"]) {
     assert.deepEqual(parseDesktopUpdateStatus({currentVersion:"2.7.8", availableVersion:version, busy:true}),
       {currentVersion:"2.7.8", busy:true});
@@ -28,6 +32,9 @@ test("the panel shows desktop-only check/download controls, isolated version tex
     assert.match(html, /<bdi dir="ltr">2\.7\.9<\/bdi>/);
     assert.match(html, /data-command="download-desktop-update"/);
     assert.match(html, interfaceLocale === "he" ? /הורדת עדכון/ : /Download update/);
+    const saved = getEditorLmPanelHtml({...available, desktopUpdate:{...available.desktopUpdate, installerReady:true}});
+    assert.match(saved, /data-command="download-desktop-update" data-installer-ready="true"/);
+    assert.match(saved, interfaceLocale === "he" ? /פתיחת המתקין שהורד/ : /Open downloaded installer/);
     assert.notEqual(getPanelLayoutKey(idle, 0), getPanelLayoutKey(available, 0));
     assert.match(getEditorLmPanelHtml({...available, desktopUpdate:{...available.desktopUpdate, busy:true}}),
       /data-command="download-desktop-update" disabled aria-busy="true"/);
@@ -37,7 +44,7 @@ test("the panel shows desktop-only check/download controls, isolated version tex
 test("clicking download provides immediate feedback and sends only the fixed host action", () => {
   let click!: () => void;
   const messages: unknown[] = [];
-  const button = {dataset:{command:"download-desktop-update"}, disabled:false, textContent:"הורדת עדכון",
+  const button = {dataset:{command:"download-desktop-update", installerReady:"false"}, disabled:false, textContent:"הורדת עדכון",
     addEventListener: (_event: string, handler: () => void) => { click = handler; }};
   const html = getEditorLmPanelHtml({initialized:true, interfaceLocale:"he", desktopUpdate:{busy:false, availableVersion:"2.7.9"}});
   const script = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)][0][1];
@@ -47,6 +54,9 @@ test("clicking download provides immediate feedback and sends only the fixed hos
   assert.equal(button.disabled, true);
   assert.equal(button.textContent, "פותחים הורדה…");
   assert.equal(JSON.stringify(messages), '[{"command":"download-desktop-update"}]');
+  button.disabled = false; button.dataset.installerReady = "true"; click();
+  assert.equal(button.textContent, "בודקים את המתקין השמור…");
+  assert.equal(JSON.stringify(messages), '[{"command":"download-desktop-update"},{"command":"download-desktop-update"}]');
 });
 
 test("panel host routes fixed updater actions and stops metadata polling when disposed", async () => {

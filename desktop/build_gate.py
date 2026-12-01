@@ -82,6 +82,19 @@ def configure_copilot_workbench(source):
     return replace_once(source, anchor, anchor + "if(await this.editorlmPromptForAccount())return;")
 
 
+def brand_workbench_titlebar(source):
+    # Both native layouts create the title bar drag region after its left-hand controls.
+    anchor = re.compile(r'this\.dragRegion=[\w$]+\(this\.rootContainer,[\w$]+\("div\.titlebar-drag-region"\)\)')
+    # Auxiliary editor windows deliberately forbid createElement on their own
+    # document; use the main renderer document for the branded titlebar node.
+    label = ('(()=>{const label=document.createElement("span");'
+             'label.className="editorlm-wordmark";label.textContent="EditorLM";this.leftContent.append(label)})(),')
+    source, matches = anchor.subn(lambda match: label + match[0], source)
+    if matches != 1:
+        raise ValueError("Review upstream native title bar before updating this build")
+    return source
+
+
 def build(destination, archive, config, native_test=False):
     target = {"Windows": "win32-x64", "Darwin": "darwin-arm64"}[platform.system()]
     if platform.machine().lower() not in ({"amd64", "x86_64"} if target == "win32-x64" else {"arm64"}):
@@ -166,14 +179,7 @@ def build(destination, archive, config, native_test=False):
     source, matches = run_action.subn(lambda m: hook.replace("EDITORLM_NATIVE_IPC", m[1]) + m[0], source)
     if matches != 1:
         raise ValueError("Review native workbench saving before updating this build")
-    # Both native layouts create the title bar drag region after its left-hand controls.
-    anchor = re.compile(r'this\.dragRegion=[\w$]+\(this\.rootContainer,[\w$]+\("div\.titlebar-drag-region"\)\)')
-    label = ('(()=>{const label=this.leftContent.ownerDocument.createElement("span");'
-             'label.className="editorlm-wordmark";label.textContent="EditorLM";this.leftContent.append(label)})(),')
-    source, matches = anchor.subn(lambda match: label + match[0], source)
-    if matches != 1:
-        raise ValueError("Review upstream native title bar before updating this build")
-    renderer.write_bytes(configure_copilot_workbench(source).encode("utf-8"))
+    renderer.write_bytes(configure_copilot_workbench(brand_workbench_titlebar(source)).encode("utf-8"))
     css = renderer.with_suffix(".css")
     with css.open("ab") as stream:
         stream.write(b"\n" + (HERE / "access/workbench-branding.css").read_bytes())

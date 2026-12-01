@@ -9,9 +9,13 @@ test('panel update metadata exposes only a newer validated release and no downlo
     const input = {base:'2.7.8', platform, release};
     assert.deepEqual(updateStatus(input), {currentVersion:'2.7.8', busy:false, availableVersion:'2.7.9'});
     assert.deepEqual(updateStatus({...input, busy:true}), {currentVersion:'2.7.8', busy:true, availableVersion:'2.7.9'});
+    assert.deepEqual(updateStatus({...input, installerReady:true}), {currentVersion:'2.7.8', busy:false,
+      availableVersion:'2.7.9', installerReady:true});
     for (const patch of [{version:'invalid'}, {version:'2.7.8'}, {version:'2.7.7'}, {file:'other.exe'},
       {path:'https://other.invalid'}, {sha256:'bad'}, {bytes:-1}, {bytes:2 ** 33}]) {
       assert.deepEqual(updateStatus({...input, release:{...release, ...patch}}), {currentVersion:'2.7.8', busy:false});
+      assert.deepEqual(updateStatus({...input, release:{...release, ...patch}, installerReady:true}),
+        {currentVersion:'2.7.8', busy:false});
     }
   }
 });
@@ -35,7 +39,7 @@ test('the local metadata/download routes retain the broker origin and bearer pro
           assert.equal(response.headers.get('cache-control'),'no-store');
           assert.equal((await response.json()).route,'/'+route);
         }
-      })().then(()=>process.exit(0),()=>process.exit(1));`;
+      })().then(()=>{process.exitCode=0},error=>{console.error(error);process.exitCode=1});`;
     const result = spawnSync(process.execPath, ['-e', script, directory], {timeout:10000, encoding:'utf8'});
     assert.equal(result.status, 0, result.stderr);
   } finally { rmSync(directory, {recursive:true, force:true}); }

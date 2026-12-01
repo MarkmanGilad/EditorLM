@@ -272,7 +272,20 @@ try {
     assert(readFileSync(file, 'utf8').includes(insertion), 'dirty edit persisted to the original file');
     allowed = true;
     await retryAccount(locked);
-    await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'same installation reopens after renewal');
+    const reopened = await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'same installation reopens after renewal');
+    await wait(() => evaluate(reopened, 'document.body.innerText.includes("notes.txt")'), 'test editor restored after renewal');
+    await debuggerCommand(reopened, 'Page.bringToFront');
+    const existingPages = new Set((await pages()).map(page => page.id));
+    const modifiers = mac ? 12 : 10; // Meta/Control plus Shift.
+    for (const type of ['keyDown', 'keyUp'])
+      await debuggerCommand(reopened, 'Input.dispatchKeyEvent', {type, key:'P', code:'KeyP', windowsVirtualKeyCode:80, modifiers});
+    await wait(() => evaluate(reopened, 'Boolean(document.querySelector(".quick-input-widget input"))'), 'command palette for auxiliary editor');
+    await debuggerCommand(reopened, 'Input.insertText', {text:'Copy Editor into New Window'});
+    await wait(() => evaluate(reopened, 'document.querySelector(".quick-input-widget")?.innerText.includes("Copy Editor into New Window")'), 'native copy-editor command');
+    for (const type of ['keyDown', 'keyUp'])
+      await debuggerCommand(reopened, 'Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
+    const auxiliary = await wait(async () => (await pages()).find(page => !existingPages.has(page.id)), 'auxiliary editor window');
+    await wait(() => evaluate(auxiliary, 'document.querySelector(".editorlm-wordmark")?.textContent === "EditorLM" && document.body.innerText.includes("notes.txt")'), 'branded auxiliary editor content');
     console.log(JSON.stringify({ platform: process.platform, entitlement: 'denied then active', nativeCallback: true, savedOnExpiry: true, workbench: true, browserVisited: returned }));
   }
 } finally {

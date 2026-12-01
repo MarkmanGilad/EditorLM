@@ -1,8 +1,42 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
-import { mountAgentInstallation, type AgentInstallation } from "../src/ui/agentInstallation.js";
+import { readFile } from "node:fs/promises";
+import { mountAgentInstallation, requiredDesktopAgentsReady, type AgentInstallation } from "../src/ui/agentInstallation.js";
 import { getWelcomeHtml } from "../src/ui/welcome.js";
+
+test("a globally disabled bundled Copilot can complete desktop readiness without changing its enablement", async () => {
+  const source = await readFile("out/src/ui/desktopAgents.js", "utf8");
+  const loaded: {exports: Record<string, unknown>} = {exports: {}};
+  const active = new Map(["openai.chatgpt", "anthropic.claude-code"].map(id => [id,
+    {packageJSON:{version:"1.2.3"}, isActive:false, async activate() { this.isActive = true; }}]));
+  const commands: string[] = [], changed: string[] = [], failures: string[] = [];
+  runInNewContext(source, {module:loaded, exports:loaded.exports,
+    process:{env:{EDITORLM_DESKTOP_SESSION_FILE:"session.json", EDITORLM_AGENT_CATALOG:"catalog.json",
+      EDITORLM_DESKTOP_COPILOT_VERSION:"0.71.0"}},
+    require:(id: string) => id === "node:fs/promises" ? {readFile:async () => JSON.stringify([
+      {id:"openai.chatgpt",version:"1.2.3"},{id:"anthropic.claude-code",version:"1.2.3"}])}
+      : id === "vscode" ? {workspace:{getConfiguration:() => ({get:() => false, update:async () => changed.push("setting")})},
+        extensions:{getExtension:(name:string) => active.get(name)},
+        commands:{executeCommand:async (name:string) => {commands.push(name); return "0.71.0";}}}
+      : id === "../gateway/desktopSession.js" ? {desktopSession:async (name:string) => failures.push(name)}
+      : undefined});
+  const prepare = loaded.exports.prepareDesktopAgents as () => Promise<void>;
+  const rows = loaded.exports.desktopAgentInstallation as () => AgentInstallation[];
+  await prepare();
+  assert.deepEqual(JSON.parse(JSON.stringify(rows().map(row => [row.name,row.phase]))),
+    [["Codex","ready"],["Claude Code","ready"],["Copilot","ready"]]);
+  assert.deepEqual(commands,["_editorlm.copilotAvailableForSignIn"]);
+  assert.deepEqual(changed,[]);
+  assert.deepEqual(failures,[]);
+});
+
+test("a failed optional Copilot does not block a workspace with both required agents ready", () => {
+  const core: AgentInstallation[] = [{name:"Codex",phase:"ready"},{name:"Claude Code",phase:"ready"}];
+  assert.equal(requiredDesktopAgentsReady([...core,{name:"Copilot",phase:"failed",reason:"registration"}]),true);
+  assert.equal(requiredDesktopAgentsReady([...core.slice(0,1),{name:"Claude Code",phase:"failed"}]),false);
+  assert.equal(requiredDesktopAgentsReady([{name:"Copilot",phase:"ready"}]),false);
+});
 
 test("a restricted desktop folder shows its confirmation action before queued assistants in both languages", () => {
   const rows: AgentInstallation[] = [{name: "Codex", phase: "queued"}, {name: "Claude Code", phase: "queued"}];

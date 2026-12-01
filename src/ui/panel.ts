@@ -250,7 +250,9 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
       button.addEventListener('click', () => {
         if (button.dataset.command === 'check-desktop-update' || button.dataset.command === 'download-desktop-update') {
           button.disabled = true;
-          button.textContent = button.dataset.command === "download-desktop-update" ? ${JSON.stringify(t("Opening download…", "פותחים הורדה…"))} : ${JSON.stringify(t("Checking for updates…", "בודקים עדכונים…"))};
+          button.textContent = button.dataset.command === "download-desktop-update"
+            ? button.dataset.installerReady === 'true' ? ${JSON.stringify(t("Checking saved installer…", "בודקים את המתקין השמור…"))} : ${JSON.stringify(t("Opening download…", "פותחים הורדה…"))}
+            : ${JSON.stringify(t("Checking for updates…", "בודקים עדכונים…"))};
         }
         vscode.postMessage({ command: button.dataset.command, language: button.dataset.language });
       });
@@ -283,7 +285,7 @@ function getDesktopUpdateHtml(status: DesktopUpdateStatus | undefined, he: boole
   return `<section class="desktop-update${available ? " available" : ""}" aria-label="${t("EditorLM update", "עדכון EditorLM")}">
     ${available ? `<p>${t("Update available", "זמין עדכון")} <strong>${version(available)}</strong></p>`
       : status.currentVersion ? `<span>${t("Version", "גרסה")} ${version(status.currentVersion)} · </span>` : ""}
-    <button type="button" class="${available ? "update-download" : "update-check"}" data-command="${available ? "download-desktop-update" : "check-desktop-update"}"${status.busy ? ' disabled aria-busy="true"' : ""}>${status.busy ? t("Update in progress…", "העדכון בתהליך…") : available ? t("Download update", "הורדת עדכון") : t("Check for update", "בדיקת עדכון")}</button>
+    <button type="button" class="${available ? "update-download" : "update-check"}" data-command="${available ? "download-desktop-update" : "check-desktop-update"}"${available && status.installerReady ? ' data-installer-ready="true"' : ''}${status.busy ? ' disabled aria-busy="true"' : ""}>${status.busy ? t("Update in progress…", "העדכון בתהליך…") : available ? status.installerReady ? t("Open downloaded installer", "פתיחת המתקין שהורד") : t("Download update", "הורדת עדכון") : t("Check for update", "בדיקת עדכון")}</button>
   </section>`;
 }
 

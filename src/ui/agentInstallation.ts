@@ -9,6 +9,12 @@ export interface AgentInstallation {
   reason?: "store" | "checksum" | "registration" | "setup";
 }
 
+// A Copilot registration problem must not keep an otherwise usable desktop
+// workspace behind the account screen. Codex and Claude Code remain required.
+export function requiredDesktopAgentsReady(rows: readonly AgentInstallation[] | undefined): boolean {
+  return ["Codex", "Claude Code"].every(name => rows?.some(row => row.name === name && row.phase === "ready") === true);
+}
+
 interface InstallationElement {
   textContent: string | null;
   hidden: boolean;

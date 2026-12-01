@@ -39,7 +39,7 @@ begin
       Process := Processes.ItemIndex(I);
       if not VarIsNull(Process.ExecutablePath) then
         if IsOwnedEditor(Process.ExecutablePath) then begin
-          Result := 'Save your work and choose File > Exit in EditorLM, then click Retry to continue installing.';
+          Result := 'EditorLM is still open. Save your work and choose File > Exit in EditorLM. Then click Retry in this dialog.';
           Exit;
         end;
     end;
@@ -54,7 +54,10 @@ begin
   while Result <> '' do begin
     Log('EditorLM setup paused: ' + Result);
     if WizardSilent then Exit;
-    if MsgBox(Result, mbInformation, MB_RETRYCANCEL) <> IDRETRY then Exit;
+    if MsgBox(Result, mbInformation, MB_RETRYCANCEL) <> IDRETRY then begin
+      Result := 'Setup stopped because EditorLM is still open. Click Cancel below to close Setup. After exiting EditorLM, open the saved installer from Downloads\EditorLM Updates.';
+      Exit;
+    end;
     Result := CheckEditorClosed;
   end;
 end;

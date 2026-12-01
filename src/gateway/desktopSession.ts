@@ -21,7 +21,7 @@ async function desktopRequest(action: string, timeout = 35000) {
   return result;
 }
 
-export interface DesktopUpdateStatus { currentVersion?: string; availableVersion?: string; busy: boolean }
+export interface DesktopUpdateStatus { currentVersion?: string; availableVersion?: string; installerReady?: boolean; busy: boolean }
 
 export function parseDesktopUpdateStatus(value: unknown): DesktopUpdateStatus {
   const data = value as Record<string, unknown> | null;
@@ -31,7 +31,8 @@ export function parseDesktopUpdateStatus(value: unknown): DesktopUpdateStatus {
   const next = version(data.availableVersion) ? data.availableVersion.split(".").map(Number) : undefined;
   const difference = next && (next[0] - current[0] || next[1] - current[1] || next[2] - current[2]);
   return {currentVersion: data.currentVersion, busy: data.busy,
-    ...(difference && difference > 0 ? {availableVersion: data.availableVersion as string} : {})};
+    ...(difference && difference > 0 ? {availableVersion: data.availableVersion as string,
+      ...(data.installerReady === true ? {installerReady:true} : {})} : {})};
 }
 
 export async function desktopUpdateStatus(): Promise<DesktopUpdateStatus | undefined> {

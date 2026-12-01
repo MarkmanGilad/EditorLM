@@ -3,6 +3,7 @@ import { desktopEvidence } from "./integrations/desktopEvidence.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
 import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckForUpdates } from "./gateway/desktopSession.js";
 import { desktopAgentExtension, desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
+import { requiredDesktopAgentsReady } from "./ui/agentInstallation.js";
 import { MediaRangePlayer, transcriptRangeLinks, watchTranscriptEdits } from "./integrations/mediaRangePlayer.js";
 import { configureTranscription } from "./transcription/transcriptionTools.js";
 import { TranscriptionGatewayClient } from "./gateway/transcriptionGatewayClient.js";
@@ -1326,9 +1327,9 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     await prepareDesktopAgents(rows => {
       void activeWelcomePanel?.webview.postMessage({type: "agent-installation", rows});
     });
-    if (this.desktopInstallation?.every(row => row.phase === "ready")) await this.desktopStartup?.finish();
+    if (requiredDesktopAgentsReady(this.desktopInstallation)) await this.desktopStartup?.finish();
     const failed = this.desktopInstallation?.find(row => row.phase === "failed");
-    if (this.desktopStartup && failed) {
+    if (this.desktopStartup && failed && !["ready", "consent", "trust"].includes(this.desktopStartup.stage)) {
       // An older desktop base has only the generic recovery screen.
       if (process.env.EDITORLM_DESKTOP_AGENT_RECOVERY === "1") {
         await desktopSession("workspace-agent-recovery");

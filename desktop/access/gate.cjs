@@ -10,6 +10,7 @@ const {showUpdateProgress} = require('./update-progress.cjs');
 const {checkForUpdate} = require('./manual-update.cjs');
 const {updateStatus} = require('./update-status.cjs');
 const {prepareAgents} = require('./prepare-agents.cjs');
+const {clearIncompleteGitConfig} = require('./inherited-git-config.cjs');
 
 /** One line saying what happens now. Percent only while the download size is known. */
 function preparationStep(product, step, bytes, total) {
@@ -46,6 +47,7 @@ async function post(route, body, token) {
 }
 
 async function unlock() {
+  clearIncompleteGitConfig();
   if (process.platform === 'win32') {
     // The bundled VS Code extension runs its own unpackaged Codex executable.
     // Launching the editor from the Codex desktop app can pass that app's MSIX
@@ -83,6 +85,18 @@ async function unlock() {
     send: report => post('/api/desktop/diagnostics', report)
   });
   let offeredVersion;
+  function currentUpdateStatus(busy = false) {
+    const release = session?.lease?.releases?.[platform];
+    const status = updateStatus({base, release, platform, busy});
+    if (!status.availableVersion) return status;
+    const file = path.join(app.getPath('downloads'), 'EditorLM Updates', release.file);
+    try {
+      const saved = fs.lstatSync(file);
+      if (saved.isFile() && saved.size === release.bytes)
+        return updateStatus({base, release, platform, busy, installerReady:true});
+    } catch { /* No saved installer. */ }
+    return status;
+  }
   async function offerBase({download = false, progress:openedProgress} = {}) {
     if (preparingWorkspace || !workbenchReady || proposing || closing || !base) { openedProgress?.close(); return; }
     const release = session?.lease?.releases?.[platform];
@@ -112,7 +126,8 @@ async function unlock() {
       const windows = platform === 'windows';
       const confirmed = await dialog.showMessageBox(progress.window, { type:'question',
         buttons:[windows ? 'שמירה, יציאה והתקנה' : 'פתיחת המתקין','מאוחר יותר','הצגה בתיקייה'], cancelId:1,
-        message:'מתקין העדכון מוכן. להתקין עכשיו?', detail:file });
+        message:'מתקין העדכון מוכן. להתקין עכשיו?', detail:file + (windows
+          ? '\nEditorLM ישמור את העבודה וייצא עם פתיחת המתקין. אם המתקין עדיין מזהה חלון פתוח, סגור את EditorLM דרך File > Exit ולחץ Retry בחלון המתקין.' : '') });
       if (confirmed.response === 2) shell.showItemInFolder(file);
       if (confirmed.response === 0) {
         progress.signal.throwIfAborted();
@@ -400,8 +415,7 @@ async function unlock() {
         if (action === '/ready') { delete process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE; record('workbench_ready'); if (componentState) await componentState.confirm(); workbenchReady=true; void offerBase(); return {ready:true}; }
         if (action === '/update-status') {
           if (closing || !expiry() || expiry() <= Date.now()) return undefined;
-          return updateStatus({base, release:session?.lease?.releases?.[platform], platform,
-            busy:checkingUpdate || proposing});
+          return currentUpdateStatus(checkingUpdate || proposing);
         }
         if (action === '/update' || action === '/download-update') {
           if (checkingUpdate || proposing) return {state:'busy',currentVersion:base,busy:true};
@@ -416,13 +430,18 @@ async function unlock() {
           }
           // Only the separate, explicit download action may open the progress view.
           const cached=session?.lease?.releases?.[platform];
-          const progress=showUpdateProgress({version:cached?.version||base,bytes:cached?.bytes||0,unsigned:cached?.signatureStatus==='unsigned',phase:'checking'});
+          const installerReady=expiry() > Date.now() && currentUpdateStatus().installerReady;
+          const progress=showUpdateProgress({version:cached?.version||base,bytes:cached?.bytes||0,unsigned:cached?.signatureStatus==='unsigned',phase:installerReady?'verifying':'checking'});
           void (async()=>{
             await progress.ready;
-            const result=await inspect();
             if(progress.signal.aborted)return;
-            if(result.state==='available') await offerBase({download:true,progress});
-            else progress.update({phase:result.state==='current'?'current':'unavailable'});
+            if(installerReady) await offerBase({download:true,progress});
+            else {
+              const result=await inspect();
+              if(progress.signal.aborted)return;
+              if(result.state==='available') await offerBase({download:true,progress});
+              else progress.update({phase:result.state==='current'?'current':'unavailable'});
+            }
           })().catch(()=>{
             const cancelled=progress.signal.aborted&&progress.signal.reason?.name==='AbortError';
             progress.close();

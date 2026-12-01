@@ -144,6 +144,10 @@ def package(args):
     payload = root / "payload"
     build(payload, args.archive, args.config/"gate-public.json", False)
     app = payload / ("EditorLM.app/Contents/Resources/app" if mac else "resources/app")
+    workbench = (app / "out/vs/workbench/workbench.desktop.main.js").read_text(encoding="utf-8")
+    if workbench.count('const label=document.createElement("span");label.className="editorlm-wordmark"') != 1 or \
+            'this.leftContent.ownerDocument.createElement("span")' in workbench:
+        raise ValueError("Packaged workbench does not include the auxiliary-window titlebar correction")
     subprocess.run(["node", "node_modules/typescript/bin/tsc", "-p", "."], cwd=ROOT, check=True)
     add_extensions(app, args.assets, args.config, getattr(args,'vsix',None), getattr(args,'vsix_sha256',None))
     if args.runtime:
