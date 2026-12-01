@@ -27,6 +27,7 @@ p { margin: 0; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; padding: 0 26px; border-radius: 12px;
   font: inherit; font-weight: 700; text-decoration: none; border: 1.5px solid transparent; transition: transform .15s ease, box-shadow .15s ease, background .15s ease; }
 .btn:hover { transform: translateY(-1px); }
+.btn:disabled { background: #eee; color: #535353; border: 1px solid #aaa; cursor: default; box-shadow: none; transform: none; font: inherit; }
 .btn-gold { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #fff; box-shadow: 0 10px 24px rgba(201, 141, 36, .32); }
 .btn-gold:hover { box-shadow: 0 14px 30px rgba(201, 141, 36, .40); }
 .btn-blue { background: var(--blue); color: #fff; }
