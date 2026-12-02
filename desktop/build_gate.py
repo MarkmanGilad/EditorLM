@@ -82,6 +82,16 @@ def configure_copilot_workbench(source):
     return replace_once(source, anchor, anchor + "if(await this.editorlmPromptForAccount())return;")
 
 
+def configure_codex_draft_paste(source):
+    # Use the same focused webview service as the pinned editor's native Paste.
+    # A normal editor paste command could write into a document after focus changes.
+    anchor = 'e8e(XW,s=>s.paste());'
+    return replace_once(source, anchor, anchor + 'Ke.registerCommand("_editorlm.pasteCodexDraft",e=>{'
+                        'const view=e.get(gh).activeWebview;'
+                        'if(!view?.isFocused||view.extension?.id.value!=="openai.chatgpt")return false;'
+                        'view.paste();return true});')
+
+
 def brand_workbench_titlebar(source):
     # Both native layouts create the title bar drag region after its left-hand controls.
     anchor = re.compile(r'this\.dragRegion=[\w$]+\(this\.rootContainer,[\w$]+\("div\.titlebar-drag-region"\)\)')
@@ -179,6 +189,7 @@ def build(destination, archive, config, native_test=False):
     source, matches = run_action.subn(lambda m: hook.replace("EDITORLM_NATIVE_IPC", m[1]) + m[0], source)
     if matches != 1:
         raise ValueError("Review native workbench saving before updating this build")
+    source = configure_codex_draft_paste(source)
     renderer.write_bytes(configure_copilot_workbench(brand_workbench_titlebar(source)).encode("utf-8"))
     css = renderer.with_suffix(".css")
     with css.open("ab") as stream:

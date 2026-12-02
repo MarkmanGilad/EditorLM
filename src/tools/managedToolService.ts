@@ -8,7 +8,7 @@ import { enqueueAutomaticSourceExtraction } from "../sources/automaticSourceExtr
 import { SourceProcessingQueue } from "../sources/sourceProcessingQueue.js";
 import { advanceAzureOcr, recoverAzureOcr, ocrRequestDirectory } from "../sources/azureOcrWork.js";
 import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
-import { registeredProcessingRequest, sourceOcrLanguages, type SourceProcessingRequest } from "../sources/sourceProcessingRequests.js";
+import { failedOcrJournalRename, failedOcrRoute, registeredProcessingRequest, sourceOcrLanguages, type SourceProcessingRequest } from "../sources/sourceProcessingRequests.js";
 import type { SourceOperation } from "../shared/sourceOperations.js";
 import { currentExtractionVersion, sourceCoverageComplete, currentXlsxInventoryBinding, coverageDomains, coverageAdapter } from "../shared/sourceCoverage.js";
 import { submitSourceCoverage } from "../sources/sourceCoverage.js";
@@ -211,7 +211,7 @@ export class ManagedToolService {
         item.format = record.format;
         const outdatedHtml = record.format === "html" && record.lastProcessed?.coverage
           && record.lastProcessed.coverage.adapter !== coverageAdapter("html");
-        item.coverage = { complete: sourceCoverageComplete(record, item.path), report: outdatedHtml ? { adapter: record.lastProcessed.coverage.adapter, invalidated: true, requiresReextraction: true, domainCount: record.lastProcessed.coverage.domains?.length ?? 0 } : record.lastProcessed?.coverage ?? null, requiredDomains: coverageDomains[record.format] ?? coverageDomains.opaque };
+        item.coverage = { complete: !textReadiness?.reviewState.scansWithoutText && sourceCoverageComplete(record, item.path), report: outdatedHtml ? { adapter: record.lastProcessed.coverage.adapter, invalidated: true, requiresReextraction: true, domainCount: record.lastProcessed.coverage.domains?.length ?? 0 } : record.lastProcessed?.coverage ?? null, requiredDomains: coverageDomains[record.format] ?? coverageDomains.opaque };
         item.locationMapSha256 = record.lastProcessed?.locationMapSha256 ?? null;
         if (record.supersededCorrection) item.supersededCorrection = record.supersededCorrection;
         item.version = evaluated.version ?? (selected ? undefined : record.sourceSha256 ? { ...sourceRevision(record as RegistryRecord & SourceLifecycle), sourceSha256: record.sourceSha256, canonicalTextSha256: record.lastProcessed?.canonicalTextSha256 ?? null } : undefined);
@@ -258,13 +258,34 @@ export class ManagedToolService {
           item.nextAction = complete ? "editorlm_embed_sources"
             : "Read enough current canonical text to record a source description, then report completion with editorlm_update_source_record.";
         }
+        const ocrRetry = failedOcrRoute(record);
+        if (item.version && !sourceVersionMismatch(record, item.version) && !record.extractionRequest && !record.activeOperations?.extraction) {
+          if (ocrRetry && job?.status === "failed" && item.errorCode !== "source_review_route_conflict") {
+            item.state = "failed";
+            item.nextAction = "editorlm_start_source_ocr";
+            item.nextActionArgs = { source: item.path, ...ocrRetry };
+          } else if (job?.status === "failed" && failedOcrJournalRename(record)) {
+            item.state = "failed";
+            item.nextAction = "Resume OCR with editorlm_start_source_ocr after checking the original page routing and languages. This OCR job stopped while saving a batch journal. Its submission is unconfirmed.";
+            delete item.nextActionArgs;
+          } else if (textReadiness?.reviewState.scansWithoutText && !job?.errorCode) {
+            item.state = "partial";
+            item.nextAction = "editorlm_start_source_ocr";
+            item.nextActionArgs = { source: item.path, mode: "ocr" };
+          }
+        }
         if (record.relocationRecovery) {
           item.state = "processing_recovery_needed";
           item.errorCode = "source_artifacts_need_recovery";
           item.error = "Source identity and existing artifacts are retained; restore only missing or invalid processing artifacts.";
-          item.nextAction = record.ocrPending || record.lastProcessed?.ocrManifestPath || record.lastProcessed?.ocrReviewStatus ? "editorlm_start_source_ocr" : "editorlm_extract_source";
+          item.nextAction = ocrRetry || record.ocrPending || record.lastProcessed?.ocrManifestPath || record.lastProcessed?.ocrReviewStatus ? "editorlm_start_source_ocr" : "editorlm_extract_source";
+          if (ocrRetry) item.nextActionArgs = { source: item.path, ...ocrRetry };
+          else delete item.nextActionArgs;
         }
-        if (item.errorCode === "source_review_route_conflict") {
+        if (item.errorCode === "azure_ocr_submission_unknown" || item.errorCode === "azure_ocr_result_expired") {
+          item.nextAction = "Contact support to reconcile the existing OCR job before retrying.";
+          delete item.nextActionArgs;
+        } else if (item.errorCode === "source_review_route_conflict") {
           const queue = await this.getSourceReviewQueue(item.path, "all", { limit: 1 }).catch(() => undefined);
           delete item.nextActionArgs;
           if (queue?.items.length) {

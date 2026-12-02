@@ -14,6 +14,7 @@ import { textLines } from "../shared/textLines.js";
 import { readManagedSourceIdentities, type SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
 import { applyManagedSourceDescription, type ManagedSourceIdentity } from "./regulationsDescription.js";
 import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
+import { failedOcrJournalRename, failedOcrRoute } from "./sourceProcessingRequests.js";
 import type { AutomaticWorkAdmission } from "../core/automaticWorkAdmission.js";
 
 import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
@@ -209,7 +210,7 @@ async function processBasicTextSourceAttempt(
       && existing.sourceSha256 === sourceSha256
       && existingProcessed.sourceSha256 === sourceSha256) {
       const policyChanged = identities.some(identity => applyManagedSourceDescription(existing, identity));
-      const recovering = existing.lastAttempt.outcome === "failed";
+      const recovering = existing.lastAttempt.outcome === "failed" && !failedOcrRoute(existing) && !failedOcrJournalRename(existing);
       if (policyChanged || recovering || existingProcessed.sourceModifiedAtMs !== sourceStats.mtimeMs || existingProcessed.sourceSizeBytes !== sourceStats.size) {
         existingProcessed.sourceModifiedAtMs = sourceStats.mtimeMs;
         existingProcessed.sourceSizeBytes = sourceStats.size;

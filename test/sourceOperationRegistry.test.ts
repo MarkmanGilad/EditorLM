@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { createSourceLifecycle, sourceRevision, advanceSourceVersion, publishCanonicalRevision, type SourceLifecycle } from "../src/shared/sourceState.js";
 import { emptySourceRegistry, readSourceRegistry, saveSourceRegistry, withRegistryLock, type RegistryRecord } from "../src/sources/sourceRegistry.js";
 import { acquireRegisteredSourceOperation, finishRegisteredSourceOperation, recoverInterruptedSourceOperations } from "../src/sources/sourceOperationRegistry.js";
+import { enqueueSourceProcessingRequest, failQueuedProcessingRequest, failedOcrJournalRename, failedOcrRoute } from "../src/sources/sourceProcessingRequests.js";
 const owner = { ownerId: "test-owner", ownerPid: process.pid };
 const asLifecycle = (record: RegistryRecord) => record as RegistryRecord & SourceLifecycle;
 async function fixture() {
@@ -23,6 +24,26 @@ async function fixture() {
   await saveSourceRegistry(root, registry, { reconcileProcessing: false });
   return { root, registry };
 }
+
+test("an OCR preparation failure retains only the current version's original routing", async () => {
+  const { root } = await fixture(), source = "sources/a.txt";
+  try {
+    const input = { mode: "agent_vision_pages" as const, pages: "3-5", languages: ["heb"] };
+    const request = await enqueueSourceProcessingRequest(root, source, input);
+    await failQueuedProcessingRequest(root, source, request, "Source remained locked.");
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    assert.deepEqual(failedOcrRoute(record), input);
+    assert.equal(record.extractionRequest, undefined);
+    advanceSourceVersion(asLifecycle(record), "b".repeat(64));
+    assert.equal(failedOcrRoute(record), undefined);
+    const state = record.versions[record.currentVersion].domains.extraction;
+    state.status = "failed";
+    state.note = "EPERM: operation not permitted, rename 'tmp' -> 'C:\\project\\.editorlm\\ocr-jobs\\12345678-1234-1234-1234-123456789abc\\batch-0000.job.json'";
+    assert.equal(failedOcrJournalRename(record), true);
+    state.note = "EPERM: operation not permitted, rename 'tmp' -> 'other.json'";
+    assert.equal(failedOcrJournalRename(record), false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 
 test("inventory queue work preserves published extraction on failure and never replaces an OCR request", async () => {
   const { enqueueSourceProcessingRequest } = await import("../src/sources/sourceProcessingRequests.js");

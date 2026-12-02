@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
+import type { SourceFeedback } from "../src/sources/sourceReadinessFeedback.js";
+
+function row(name: string): SourceFeedback {
+  return { path: `sources/${name}.pdf`, sourceId: name, versionId: "v1", extraction: "failed", embedding: "pending",
+    system: false, color: "red", textAvailable: false, embedded: false, visualReview: false, checksComplete: false,
+    automaticPending: false, ocrPages: null, visualItems: null, errors: [{ domain: "extraction", code: "source_rename_eperm" }] };
+}
+
+function harness(state = new Map<string, unknown>()) {
+  const file = resolve("out/src/ui/desktopSourceFailures.js");
+  const local = createRequire(file);
+  const warnings: { message: string; actions: string[]; respond: (choice?: string) => void }[] = [];
+  const commands: any[][] = [], details: any[][] = [], clipboard: string[] = [];
+  const context = { root: "/project", host: "claude-code", pasteAvailable: true };
+  let statusCommand!: () => Promise<void>;
+  const window = {
+    showWarningMessage: (message: string, ...actions: string[]) => new Promise<string | undefined>(respond => warnings.push({ message, actions, respond })),
+    showInformationMessage: async (...args: any[]) => { details.push(args); },
+    showQuickPick: async (items: any[]) => items.at(-1),
+  };
+  const vscode = { window, env: { clipboard: { writeText: async (text: string) => clipboard.push(text) } }, commands: {
+    registerCommand: (_id: string, handler: typeof statusCommand) => { statusCommand = handler; },
+    executeCommand: async (...args: any[]) => { commands.push(args); if (!context.pasteAvailable) throw Error("unavailable"); return true; },
+  } };
+  const exports: any = {};
+  runInNewContext(readFileSync(file, "utf8"), { exports, require: (id: string) => id === "vscode" ? vscode
+    : id.endsWith("/agentNavigation.js") ? { selectedProjectAgents: async () => [context.host], focusSelectedAgent: async () => true } : local(id) });
+  const controller = new exports.DesktopSourceFailures({ get: (k: string) => state.get(k),
+    update: async (k: string, v: unknown) => state.set(k, v) }, () => "he", () => context.root);
+  controller.register();
+  const item = { command: undefined as string | undefined, text: "", show() {} };
+  const update = (rows: SourceFeedback[], unavailable = false) => {
+    controller.update(context.root, new Map(rows.map(s => [s.path, s])), unavailable);
+    controller.render(item);
+  };
+  return { update, warnings, item, commands, details, clipboard, context, state, status: () => statusCommand() };
+}
+const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test("desktop failure survives dismissal, reload, unreadable status and a retry until recovery", async () => {
+  const first = harness(), source = row("scan");
+  first.update([source]); first.update([source]);
+  assert.equal(first.warnings.length, 1);
+  assert.match(first.warnings[0].message, /scan.pdf/);
+  assert.match(first.item.text, /מסמך אחד דורש טיפול/);
+  first.warnings[0].respond();
+  const h = harness(first.state);
+  h.update([source]); assert.equal(h.warnings.length, 0);
+  assert.equal(h.item.command, "editorlm.showSourceFailures");
+  const action = h.status();
+  h.warnings[0].respond("הצג פרטים"); await action;
+  assert.match(h.details[0][1].detail, /EPERM/);
+  h.update([], true); assert.ok(h.item.command);
+  h.update([{ ...source, extraction: "processing", errors: undefined }]); assert.ok(h.item.command);
+  h.update([{ ...source, extraction: "finished", errors: undefined }]); assert.equal(h.item.command, undefined);
+  h.update([source]); assert.equal(h.warnings.length, 2);
+  h.update([{ ...source, versionId: "v2", errors: undefined, extraction: "pending" }]);
+  h.warnings[1].respond("בקש מהסוכן לנסות שוב"); await settle();
+  assert.equal(h.commands.length, 0); assert.equal(h.item.command, undefined);
+});
+
+test("batch warning chooses one failed file and prepares only its failed stage in the selected assistant", async () => {
+  for (const host of ["claude-code", "github-copilot", "codex"]) {
+    const h = harness(); h.context.host = host;
+    const source = { ...row("selected"), extraction: "finished" as const, embedding: "failed" as const,
+      errors: [{ domain: "embedding", code: "embedding_unavailable" }] };
+    h.update([row("other"), source]); assert.equal(h.warnings.length, 1);
+    assert.match(h.warnings[0].message, /2 מסמכים/);
+    h.warnings[0].respond("הצג מסמכים"); await settle();
+    h.warnings[1].respond("בקש מהסוכן לנסות שוב"); await settle();
+    const [command, options] = h.commands[0];
+    if (host === "github-copilot") { assert.equal(command, "workbench.action.chat.open"); assert.equal(options.isPartialQuery, true); }
+    if (host === "claude-code") assert.equal(command, "claude-vscode.sidebar.open");
+    if (host === "codex") assert.equal(command, "_editorlm.pasteCodexDraft");
+    const prompt = options?.prompt ?? options?.query ?? h.clipboard[0];
+    assert.match(prompt, /sources\/selected.pdf/); assert.match(prompt, /אינדקס/); assert.doesNotMatch(prompt, /other.pdf/);
+    h.update([{ ...source, embedding: "finished", errors: undefined }]); assert.ok(h.item.command);
+    h.update([{ ...source, embedding: "finished", embedded: true, errors: undefined }]); assert.equal(h.item.command, undefined);
+  }
+});
+
+test("automatic retries are quiet and Codex has a paste fallback on older desktop bases", async () => {
+  const h = harness(), source = row("scan"); h.context.host = "codex"; h.context.pasteAvailable = false;
+  h.update([{ ...source, errors: [{ domain: "embedding", code: "embedding_unavailable", automaticRetry: true }] }]);
+  assert.equal(h.warnings.length, 0);
+  h.update([source]); h.warnings[0].respond("בקש מהסוכן לנסות שוב"); await settle();
+  assert.match(h.details[0][0], /להדביק/);
+  assert.ok(h.item.command);
+});
+
+test("recognition retry drafts preserve the source-specific mode, selected pages and languages", async () => {
+  const h = harness();
+  const route = { mode: "agent_vision_pages" as const, pages: "3-5", languages: ["heb"] };
+  h.update([{ ...row("mixed"), ocrRetry: route }]);
+  assert.match(h.warnings[0].message, /זיהוי הטקסט/);
+  h.warnings[0].respond("בקש מהסוכן לנסות שוב"); await settle();
+  const prompt = h.commands[0][1].prompt;
+  assert.match(prompt, /editorlm_start_source_ocr/);
+  assert.ok(prompt.includes(JSON.stringify({source: "sources/mixed.pdf", ...route})));
+  assert.match(prompt, /עמוד פיזי/);
+});

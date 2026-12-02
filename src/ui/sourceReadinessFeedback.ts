@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import type { DesktopSourceFailures } from "./desktopSourceFailures.js";
 import { readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 import { projectMigrationReady } from "../project/projectMigrationGate.js";
 import { EmbeddingIndexStore, type SourceIndexReadiness } from "../embedding/indexStore.js";
@@ -47,7 +48,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   summary: SourceFeedbackSummary | undefined;
 
   constructor(private readonly getRoot: () => vscode.Uri | undefined, private readonly locale: () => string,
-    private readonly onChanged: () => void) {}
+    private readonly onChanged: () => void, private readonly failures?: DesktopSourceFailures) {}
 
   register(): void {
     this.registration = vscode.window.registerFileDecorationProvider(this);
@@ -213,6 +214,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
           this.summary = { ...(this.summary ?? summarizeSourceFeedback([])), unavailable: true };
         }
         if (generation !== this.generation || this.disposed) break;
+        this.failures?.update(root.fsPath, this.sources, Boolean(this.summary?.unavailable));
         this.checkBatchFinished();
         this.renderStatus();
         this.publishVisibleChanges();
@@ -220,6 +222,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     } catch {
       if (!this.disposed && generation === this.generation) {
         this.summary = { ...(this.summary ?? summarizeSourceFeedback([])), unavailable: true };
+        if (this.root) this.failures?.update(this.root, this.sources, true);
         this.renderStatus(); this.publishVisibleChanges();
       }
     } finally {
@@ -289,6 +292,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   private renderStatus(): void {
     if (!this.status) return;
     if (!this.summary) { this.status.hide(); return; }
+    if (this.failures?.render(this.status)) return;
     const he = this.locale() === "he", s = this.summary;
     this.status.tooltip = sourceFeedbackSummaryText(s, he);
     // One indicator, counted like the panel card: sources available for semantic search. Zero counts are left out.
@@ -308,6 +312,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   }
 
   private reset(): void {
+    this.failures?.reset();
     this.paths.clear(); this.stats.clear(); this.sources.clear(); this.pendingStats.clear(); this.summary = undefined;
     this.index.clear(); this.indexDirty = true; this.indexStamp = undefined; this.metadataStamp = undefined;
     this.batch.clear(); this.batchFirstAt = 0; this.batchStarted = false; this.notice = undefined; this.rescan = true;

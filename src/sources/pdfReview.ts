@@ -4,8 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import * as path from "node:path";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
 import { validPageBounds } from "../shared/locationMap.js";
-import { validCoverage } from "../shared/sourceCoverage.js";
-import { projectPdfReview, validPdfPageInventory, validPdfAppearanceDecision, type PdfAppearanceDecision } from "../shared/pdfReview.js";
+import { canonicalPdfTextPages, projectPdfReview, validPdfPageInventory, validPdfAppearanceDecision, type PdfAppearanceDecision } from "../shared/pdfReview.js";
 import { samePublicationVersion, currentSourceVersion, fileSha256, readSourceRegistry, RegistryError, safeProjectFile, saveSourceRegistry, withRegistryLock, type SourceVersion } from "./sourceRegistry.js";
 
 const hash = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
@@ -28,26 +27,12 @@ export async function loadPdfReviewState(root: string, source: string) {
   if (!validPageBounds(map) || map.format !== "pdf" || map.sourcePath !== source || map.parsedTextPath !== p.parsedTextPath
     || map.sourceSha256 !== version.sourceSha256 || map.canonicalTextSha256 !== version.canonicalTextSha256
     || !validPdfPageInventory(map.pdfInventory, version.sourceSha256) || map.pdfInventory.pageCount !== map.pageCount) reject();
-  const lines = canonical.replace(/\n$/, "").split("\n"), canonicalPages = new Set<number>();
-  const coverage = p.coverage;
-  const currentCoverage = validCoverage(coverage, "pdf") && coverage.scope.kind === "whole"
-    && coverage.sourceSha256 === version.sourceSha256 && coverage.canonicalTextSha256 === version.canonicalTextSha256
-    && coverage.locationMapSha256 === p.locationMapSha256;
+  const lines = canonical.replace(/\n$/, "").split("\n");
   for (const entry of map.entries) {
     if (!Number.isSafeInteger(entry.parsedTextLineStart) || !Number.isSafeInteger(entry.parsedTextLineEnd)
       || entry.parsedTextLineStart < 1 || entry.parsedTextLineEnd < entry.parsedTextLineStart || entry.parsedTextLineEnd > lines.length) reject();
-    const match = /^page\[(\d+)\]$/.exec(entry.sourceLocation);
-    if (match && !["pdf-appearance-review", "visual-review", "alternative-result"].includes(entry.kind)) canonicalPages.add(Number(match[1]));
-    // A published, explicitly accepted text alternative can satisfy the text
-    // obligation. Chart descriptions and document-level results cannot. Active
-    // OCR obligations still override this set in projectPdfReview.
-    if (match && entry.kind === "alternative-result" && currentCoverage
-      && coverage.domains.some((domain: any) => domain.id === entry.provenance?.domain_id
-        && domain.domain === "text" && domain.status === "reviewed" && domain.presence === "present"
-        && domain.scanned) && p.coverageSubmissions?.[entry.provenance?.submissionId]) {
-      canonicalPages.add(Number(match[1]));
-    }
   }
+  const canonicalPages = canonicalPdfTextPages(map.entries, p, version);
   const decisions = map.pdfAppearanceReviews ?? {};
   const items = projectPdfReview(map.pdfInventory, canonicalPages, decisions);
   // A resolved visual decision must refer to the text actually published in

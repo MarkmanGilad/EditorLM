@@ -156,6 +156,10 @@ test("hover ends with actionable OCR and budget diagnostics, never raw private e
   assert.match(he, /פירוט השגיאה:[\s\S]*מכסת עמודים[\s\S]*יתרת הטוקנים/);
   assert.match(en, /Error details:[\s\S]*page allowance[\s\S]*token allowance/);
   assert.ok(he.endsWith("(allowance_exhausted)"));
+  publishDomainState(record as any, revision, "extraction", {status: "failed",
+    note: "EPERM: operation not permitted, rename 'private.tmp' -> 'private-folder/batch-0000.job.json'"});
+  const rename = sourceFeedbackTooltip(sourceFeedback("sources/test.txt", record, stats), true);
+  assert.match(rename, /שינוי שם.*EPERM/); assert.doesNotMatch(rename, /private/);
   assert.equal(sourceFeedback("sources/test.txt", record, {...stats,size:101}).errors, undefined);
   publishDomainState(record as any, revision, "extraction", { status: "finished", note: "" });
   publishDomainState(record as any, revision, "embedding", { status: "failed", note: "private token secret https://private.invalid/document" });

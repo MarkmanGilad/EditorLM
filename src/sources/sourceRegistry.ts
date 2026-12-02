@@ -4,6 +4,7 @@ import { markdownImageDomains } from "../shared/markdownImages.js";
 import { validatedAcquisition } from "./acquisition.js";
 import { existingProjectPath } from "../shared/projectPaths.js";
 import { validPageBounds } from "../shared/locationMap.js";
+import { nativePdfScansWithoutText, validPdfPageInventory } from "../shared/pdfReview.js";
 import { visualCoverageComplete } from "../shared/visualSourceContract.js";
 import { validateRetainedVisualEvidence, validateLinkedImageEvidence } from "./retainedVisualEvidence.js";
 import * as fs from "node:fs/promises";
@@ -332,6 +333,8 @@ export async function canonicalValid(root: string, source: string, record: Regis
       if (map.entries.some((e: any) => typeof e.sourceLocation !== "string" || !Number.isInteger(e.parsedTextLineStart)
         || !Number.isInteger(e.parsedTextLineEnd) || e.parsedTextLineStart < 1 || e.parsedTextLineEnd < e.parsedTextLineStart || e.parsedTextLineEnd > count)) return false;
       if (processed.locationMapSha256 && await fileSha256(await safeProjectFile(root, processed.locationMapPath)) !== processed.locationMapSha256) return false;
+      if (processed.kind === "pdf-extracted" && !record.ocrPending && validPdfPageInventory(map.pdfInventory, record.sourceSha256!)
+        && nativePdfScansWithoutText(map, processed)) return false;
       if (record.format === "docx" || processed.sourceContainer === "xlsx") for (const asset of map.visualAssets) for (const item of asset.occurrences) {
         const m = item.review?.mapping;
         await validateRetainedVisualEvidence(root, m, item, record.sourceSha256!);

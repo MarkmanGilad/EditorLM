@@ -5,8 +5,9 @@ import { sourceStateSnapshot, type DomainStatus, type SourceLifecycle } from "..
 import { visualCoverageComplete } from "../shared/visualSourceContract.js";
 import { isSupportedSourcePath } from "../shared/sourceFormats.js";
 import type { SourceIndexReadiness } from "../embedding/indexStore.js";
-import { readEmbeddingFailure } from "../embedding/embeddingFailure.js";
+import { embeddingMaintenanceEligible, readEmbeddingFailure } from "../embedding/embeddingFailure.js";
 import { isSystemSource } from "./regulationsDescription.js";
+import { failedOcrJournalRename, failedOcrRoute, type OcrRetryRoute } from "./sourceProcessingRequests.js";
 import type { RegistryRecord, SourceRegistry } from "./sourceRegistry.js";
 
 export type SourceFeedbackColor = "gray" | "blue" | "orange" | "green" | "red";
@@ -25,7 +26,11 @@ export interface SourceFeedback {
   visualItems: number | null;
   conversionQueued?: boolean;
   detail?: string;
-  errors?: { domain: string; code: string }[];
+  errors?: { domain: string; code: string; automaticRetry?: boolean }[];
+  sourceId?: string;
+  versionId?: string;
+  completion?: DomainStatus;
+  ocrRetry?: OcrRetryRoute | "settings_unknown";
 }
 export interface SourceFeedbackSummary {
   total: number;
@@ -110,11 +115,20 @@ export function sourceFeedback(source: string, record?: RegistryRecord, stats?: 
       "insufficient_tokens", "entitlement_required", "usage_consent_required", "authentication_required",
       "account_inactive", "account_unverified"].includes(diagnostic.code);
     if (value.status !== "failed" && !blocked) return [];
-    const raw = diagnostic?.code ?? (/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(value.note) ? value.note
+    // Node's rename error contains private paths. Project just the confirmed operation and errno.
+    const renameDenied = domain === "extraction" && /^EPERM: [^,\r\n]+, rename '/.test(value.note);
+    const raw = renameDenied ? "source_rename_eperm" : diagnostic?.code ?? (/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(value.note) ? value.note
       : domain === "extraction" && record.lastAttempt?.outcome === "failed" ? record.lastAttempt.errorCode : undefined);
-    return [{ domain, code: typeof raw === "string" && /^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(raw) ? raw : "unknown_error" }];
+    return [{ domain, code: typeof raw === "string" && /^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(raw) ? raw : "unknown_error",
+      ...(domain === "embedding" && value.status === "failed" && embeddingMaintenanceEligible(value) ? { automaticRetry: true } : {}) }];
   });
+  const ocrRetry = extraction === "failed" && record.lastAttempt?.errorCode !== "source_review_route_conflict"
+    ? failedOcrRoute(record) ?? (failedOcrJournalRename(record) ? "settings_unknown" : undefined) : undefined;
   return { ...base, system: isSystemSource(source, record), color, textAvailable, embedded, visualReview, checksComplete,
+    ...(!changed || !stats && !state.registrationPending && !unresolvedIdentity
+      ? { sourceId: state.sourceId, versionId: state.versionId } : {}),
+    ...(!changed ? { completion: state.domains.completion.status } : {}),
+    ...(ocrRetry ? { ocrRetry } : {}),
     automaticPending: Boolean(!failure && stats && ((changed || extraction === "pending" || extraction === "processing")
       && (isSupportedSourcePath(source) || record.extractionRequest || record.activeOperations?.extraction)
       || textAvailable && !embedded && ["pending", "processing"].includes(embedding))), extraction, embedding,
@@ -210,6 +224,7 @@ function sourceFailureMessage(code: string, he: boolean): string {
     embedding_unavailable: ["The embedding service is unavailable. Try again shortly; if it repeats, contact support.", "שירות ההטמעה אינו זמין. יש לנסות שוב בעוד זמן קצר; אם התקלה חוזרת, פנה לתמיכה."],
     account_service_unavailable: ["The account service is unavailable. Try again shortly.", "שירות החשבון אינו זמין כרגע. יש לנסות שוב בעוד זמן קצר."],
     source_file_access_failed: ["The source or processing files could not be accessed. Check file availability and permissions.", "לא ניתן לגשת לקובץ המקור או לתוצרי העיבוד. יש לבדוק זמינות והרשאות."],
+    source_rename_eperm: ["The operating system refused to rename a processing file (EPERM).", "מערכת ההפעלה דחתה שינוי שם של קובץ עיבוד (EPERM)."],
     registry_busy: ["The source registry is busy. Wait briefly and retry.", "רישום המקורות תפוס כעת. יש להמתין מעט ולנסות שוב."],
     unknown_error: ["A technical error occurred; its cause was not identified. Contact support. This does not establish a balance shortage.", "אירעה תקלה טכנית שסיבתה לא זוהתה. יש לפנות לתמיכה; אין בכך קביעה שחסרה יתרה."],
   };

@@ -1,4 +1,4 @@
-import { registeredProcessingRequest } from "./sourceProcessingRequests.js";
+import { registeredProcessingRequest, rememberFailedOcr } from "./sourceProcessingRequests.js";
 import { claimSourceOperation, releaseSourceOperation, operationMatchesCurrentRevision, type SourceOperation } from "../shared/sourceOperations.js";
 import { publishDomainState, sourceRevision, type SourceDomain, type SourceLifecycle, type SourceRevision } from "../shared/sourceState.js";
 import { fileSha256, readSourceRegistry, safeProjectFile, saveSourceRegistry, withRegistryLock, type RegistryRecord } from "./sourceRegistry.js";
@@ -88,6 +88,8 @@ export async function finishRegisteredSourceOperation(root: string, domain: Sour
         ? { status: "failed", note: failure.slice(0, 4000) }
         : { status: "pending", note: "The worker exited without a committed domain result; reconcile before retrying." });
     }
+    if (domain === "extraction" && publishedMatches && request?.operationId === expected.operationId
+      && current.versions[current.currentVersion]!.domains.extraction.status === "failed") rememberFailedOcr(record, request);
     await saveSourceRegistry(root, registry, { reconcileProcessing: false });
     return true;
   });
@@ -108,7 +110,10 @@ export async function recoverInterruptedSourceOperations(root: string): Promise<
       if (!releaseSourceOperation(current, domain as SourceDomain, operation)) continue;
       const request = registeredProcessingRequest(record);
       const terminal = ['finished', 'failed', 'not_required'].includes(current.versions[current.currentVersion]!.domains[domain as SourceDomain].status);
-      if (domain === 'extraction' && matches && terminal && request?.operationId === operation.operationId) delete record.extractionRequest;
+      if (domain === 'extraction' && matches && terminal && request?.operationId === operation.operationId) {
+        if (current.versions[current.currentVersion]!.domains.extraction.status === "failed") rememberFailedOcr(record, request);
+        delete record.extractionRequest;
+      }
       if (matches && current.versions[current.currentVersion]!.domains[domain as SourceDomain].status === "processing") {
         publishDomainState(current, sourceRevision(current), domain as SourceDomain, { status: "pending", note: "The previous worker exited; resume the uncommitted work." });
       }

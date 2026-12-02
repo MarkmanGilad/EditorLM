@@ -6,6 +6,25 @@ const os=require('node:os');
 const {createHash}=require('node:crypto');
 const {prepareAgents}=require('../access/prepare-agents.cjs');
 
+test('desktop retry paste can only target a focused Codex webview', () => {
+  const anchor = 'e8e(XW,s=>s.paste());';
+  const source = require('node:child_process').execFileSync(process.platform === 'win32' ? 'python' : 'python3',
+    ['-B', '-c', 'from build_gate import configure_codex_draft_paste as patch; import sys; print(patch(sys.argv[1]))', anchor],
+    { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  let handler;
+  require('node:vm').runInNewContext(source.slice(anchor.length), { gh: Symbol(), Ke: {
+    registerCommand(id, callback) { assert.equal(id, '_editorlm.pasteCodexDraft'); handler = callback; },
+  } });
+  let calls = 0;
+  const view = { extension: { id: { value: 'openai.chatgpt' } }, isFocused: true, paste() { calls++; } };
+  const run = activeWebview => handler({ get: () => ({ activeWebview }) });
+  assert.equal(run(undefined), false);
+  assert.equal(run({ ...view, isFocused: false }), false);
+  assert.equal(run({ ...view, extension: { id: { value: 'another.extension' } } }), false);
+  assert.equal(run(view), true);
+  assert.equal(calls, 1);
+});
+
 test('Copilot account prompt respects the chosen model, account, session and pending dialog', async () => {
   const source = await fs.readFile(path.join(__dirname, '../workbench-copilot-signin.js'), 'utf8');
   const prompt = require('node:vm').runInNewContext('(' + source + ')');

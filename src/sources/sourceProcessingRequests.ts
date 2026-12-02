@@ -49,6 +49,32 @@ export function registeredProcessingRequest(record: RegistryRecord): SourceProce
   return request;
 }
 
+export type OcrRetryRoute = Pick<SourceProcessingRequest, "mode" | "pages" | "languages">;
+
+/** The failed attempt is history, not queued work. Keep its original page routing and language choice. */
+export function rememberFailedOcr(record: RegistryRecord, request: SourceProcessingRequest): void {
+  if ((request.processor ?? "ocr") !== "ocr" || record.lastAttempt?.outcome !== "failed"
+    || request.sourceId !== record.sourceId || request.versionId !== record.currentVersion
+    || request.sourceSha256 !== record.versions?.[record.currentVersion]?.sourceSha256) return;
+  const { sourceId, versionId, sourceSha256, mode, languages, pages } = request;
+  record.lastAttempt.ocrRetry = { sourceId, versionId, sourceSha256, mode, languages, ...(pages ? { pages } : {}) };
+}
+
+export function failedOcrRoute(record: RegistryRecord): OcrRetryRoute | undefined {
+  const attempt = record.lastAttempt, route = attempt?.ocrRetry;
+  if (attempt?.outcome !== "failed" || !route || route.sourceId !== record.sourceId || route.versionId !== record.currentVersion
+    || route.sourceSha256 !== record.versions?.[record.currentVersion]?.sourceSha256) return undefined;
+  const { mode, languages, pages } = normalize({ processor: "ocr", mode: route.mode, languages: route.languages, pages: route.pages });
+  return { mode, languages, ...(pages ? { pages } : {}) };
+}
+
+/** An existing job-file diagnostic identifies OCR even when its original page routing was not recorded. */
+export function failedOcrJournalRename(record: RegistryRecord): boolean {
+  const domain = record.versions?.[record.currentVersion]?.domains?.extraction;
+  return domain?.status === "failed" && typeof domain.note === "string"
+    && /^(?:EPERM|EACCES|EBUSY): [^,\r\n]+, rename '[^\r\n]+' -> '[^\r\n]*[\\/]\.editorlm[\\/]ocr-jobs[\\/][0-9a-f-]{36}[\\/]batch-\d+\.job\.json'$/i.test(domain.note);
+}
+
 /** Keep a source's captured selection across retries and source updates. */
 export function sourceOcrLanguages(record: RegistryRecord | undefined, defaults: unknown): string[] {
   if (record?.ocrLanguageSelection !== undefined) return validateOcrLanguages(record.ocrLanguageSelection);
@@ -78,6 +104,10 @@ export async function enqueueSourceProcessingRequest(root: string, source: strin
     const revision = sourceRevision(record);
     if (await fileSha256(await safeProjectFile(root, source)) !== revision.sourceSha256) throw Object.assign(new Error("Source changed; wait for current registration before extraction."), { code: "source_registration_pending" });
     const previous = registeredProcessingRequest(record);
+    if (normalized.processor === "extract" && (failedOcrRoute(record) || failedOcrJournalRename(record))) {
+      throw Object.assign(new Error("The failed operation was OCR preparation. Check editorlm_get_source_processing_status and use its OCR or page-review action; basic extraction can omit scanned pages."),
+        { code: "source_ocr_retry_required", publicMessage: true });
+    }
     // Inventory maintenance must never replace an explicit extraction/OCR request.
     if (normalized.processor === "pdf_inventory" && previous) return structuredClone(previous);
     if (normalized.processor === "pdf_inventory" && record.format !== "pdf") throw new Error("PDF inventory requires a PDF source.");
@@ -105,6 +135,10 @@ export async function failQueuedProcessingRequest(root: string, source: string, 
     const request = registeredProcessingRequest(record);
     if (request?.id !== expected.id || record.sourceId !== expected.sourceId || record.currentVersion !== expected.versionId) return;
     delete record.extractionRequest;
+    if ((request.processor ?? "ocr") === "ocr") {
+      record.lastAttempt = { at: new Date().toISOString(), outcome: "failed", error: note.slice(0, 4000) };
+      rememberFailedOcr(record, request);
+    }
     if (request.processor !== "pdf_inventory") publishDomainState(record, sourceRevision(record), "extraction", { status: "failed", note: note.slice(0, 4000) });
     await saveSourceRegistry(root, registry, { reconcileProcessing: false });
   });

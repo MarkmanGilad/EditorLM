@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { initializeTestProject } from "./projectFixture.js";
 import { ManagedToolService, disposeSourceProcessingQueues } from "../src/tools/managedToolService.js";
-import { processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
+import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
 import { readSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { configureAzureOcr } from "../src/sources/azureOcrWork.js";
 import { waitForSourceProcessing } from "./sourceProcessingFixtures.js";
@@ -61,5 +61,98 @@ test("actual source worker prepares cloud payload, persists result before acknow
   } finally {
     disposeSourceProcessingQueues(); configureAzureOcr(undefined);
     await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("mixed PDF retry after denied OCR journal rename recognizes only the eleven scans", async t => {
+  const runtime = path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe");
+  if (process.platform !== "win32" || !await fs.access(runtime).then(() => true, () => false)) {
+    return t.skip("Installed document Python required");
+  }
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-ocr-retry-"));
+  const source = "sources/article.pdf";
+  const native = "sources/text-layer.pdf";
+  const fsModule: typeof fs = require("node:fs/promises");
+  const rename = fsModule.rename;
+  let denied = false;
+  t.mock.method(fsModule, "rename", async (from: string, to: string) => {
+    if (!denied && path.basename(to) === "batch-0000.job.json") {
+      denied = true;
+      throw Object.assign(Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), { code: "EPERM" });
+    }
+    return rename(from, to);
+  });
+  const submitted: number[] = [];
+  configureAzureOcr({
+    async submit(_id, _data, _sha, pages, media) {
+      assert.equal(media, "application/pdf");
+      submitted.push(pages);
+      const results = Array.from({length: pages}, (_, i) => ({
+        pageNumber: i + 1, width: 8, height: 10, unit: "inch", lines: [{
+          content: `Recognized body page ${i + 2}`, polygon: [1,1,7,1,7,1.2,1,1.2],
+        }], words: [],
+      }));
+      const raw = JSON.stringify({status: "succeeded", analyzeResult: {modelId: "prebuilt-read", apiVersion: "2024-11-30", pages: results}});
+      return { status: "succeeded", resultJson: raw, resultSha256: createHash("sha256").update(raw).digest("hex") };
+    },
+    async poll() { throw Error("Unexpected poll"); },
+    async acknowledge() { return { status: "acknowledged" }; },
+  });
+  try {
+    await initializeTestProject(root);
+    await promisify(execFile)(runtime, ["-B", "-c", `import sys
+from pathlib import Path
+from pypdf import PdfReader,PdfWriter
+sys.path.insert(0,'test')
+from pdf_targeted_review_test import fixture
+root=Path(sys.argv[1])
+cover=PdfReader(fixture(root,b'BT /F1 12 Tf 40 100 Td (Cover with enough native text to pass the selectable text check.) Tj ET'))
+scan=PdfReader(fixture(root,b'q 600 0 0 800 0 0 cm /I Do Q',crop=(0,0,600,800)))
+for filename,body in [('article.pdf',scan),('text-layer.pdf',cover)]:
+    writer=PdfWriter()
+    writer.add_page(cover.pages[0])
+    for _ in range(11): writer.add_page(body.pages[0])
+    writer.write(root/'sources'/filename)
+    writer.close()`, root]);
+    await processExistingBasicTextSources(root);
+    const service = new ManagedToolService(root, async () => {});
+    await service.extractSource(source);
+    await waitForSourceProcessing(root, source);
+    const partial = (await service.sourceProcessingStatus(source)).sources[0]!;
+    assert.equal(partial.canonicalText?.reviewState?.scansWithoutText, 11);
+    assert.equal(partial.state, "partial");
+    assert.equal((partial.coverage as { complete: boolean }).complete, false);
+    assert.equal(partial.nextAction, "editorlm_start_source_ocr");
+    await service.extractSource(native);
+    await waitForSourceProcessing(root, native);
+    assert.notEqual((await service.sourceProcessingStatus(native)).sources[0]?.nextAction, "editorlm_start_source_ocr");
+    await service.startSourceOcr(source, "ocr", undefined, ["eng"]);
+    const failed = await waitForSourceProcessing(root, source);
+    assert.ok(denied); assert.deepEqual(submitted, []);
+    assert.match(failed.lastAttempt.error, /EPERM/);
+    await processBasicTextSource(root, source);
+    const retry = (await service.sourceProcessingStatus(source)).sources[0]!;
+    assert.equal(retry.state, "failed"); assert.equal(retry.nextAction, "editorlm_start_source_ocr");
+    assert.deepEqual(retry.nextActionArgs, {source, mode: "ocr", languages: ["eng"]});
+    await assert.rejects(service.extractSource(source), {code: "source_ocr_retry_required"});
+    await service.startSourceOcr(source, "ocr", undefined, retry.nextActionArgs!.languages);
+    const finished = await waitForSourceProcessing(root, source);
+    assert.deepEqual(submitted, [11]);
+    assert.equal(finished.lastProcessed.ocrPageCount, 11, JSON.stringify(finished.lastAttempt));
+    const manifest = JSON.parse(await fs.readFile(path.join(root, finished.lastProcessed.ocrManifestPath), "utf8"));
+    assert.deepEqual(manifest.pages.map((p: {mode: string}) => p.mode), ["selectable", ...Array(11).fill("ocr")]);
+    const text = await fs.readFile(path.join(root, finished.lastProcessed.parsedTextPath), "utf8");
+    assert.match(text, /Cover with enough native text/);
+    const map = JSON.parse(await fs.readFile(path.join(root, finished.lastProcessed.locationMapPath), "utf8"));
+    const lines = text.split("\n");
+    for (let page = 2; page <= 12; page++) {
+      const entry = map.entries.find((e: {sourceLocation: string}) => e.sourceLocation === `page[${page}]`);
+      assert.ok(entry, `Missing canonical location for page ${page}`);
+      assert.ok(lines.slice(entry.parsedTextLineStart - 1, entry.parsedTextLineEnd).join("\n").includes(`Recognized body page ${page}`));
+    }
+    assert.equal(finished.lastAttempt.ocrRetry, undefined);
+  } finally {
+    disposeSourceProcessingQueues(); configureAzureOcr(undefined);
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });

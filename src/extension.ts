@@ -85,6 +85,7 @@ import {
 } from "./sources/sourceReconciliation.js";
 import { getEditorLmPanelHtml, getPanelLoadErrorHtml, getPanelLayoutKey, getPanelData, panelAmount, type PanelAction } from "./ui/panel.js";
 import { SourceReadinessFeedback } from "./ui/sourceReadinessFeedback.js";
+import { DesktopSourceFailures } from "./ui/desktopSourceFailures.js";
 import type { SourceFeedbackSummary } from "./sources/sourceReadinessFeedback.js";
 import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
@@ -196,7 +197,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // Only this workspace's explicit choice may survive reload, never a global
   // preference from an unrelated project. New windows begin in English.
   setInterfaceLocale(getWorkspaceRoot() ? context.workspaceState.get(interfaceLocaleKey) : "en");
-  const sourceFeedback = new SourceReadinessFeedback(getWorkspaceRoot, getInterfaceLocale, () => provider.refresh());
+  const desktopFailures = process.env.EDITORLM_DESKTOP_SESSION_FILE
+    ? new DesktopSourceFailures(context.workspaceState, getInterfaceLocale, () => getWorkspaceRoot()?.fsPath) : undefined;
+  const sourceFeedback = new SourceReadinessFeedback(getWorkspaceRoot, getInterfaceLocale, () => provider.refresh(), desktopFailures);
   const transfers: TransferRegistration = registerCloudProjectTransfer(context, accountService, {
     editorlmVersion: context.extension.packageJSON.version, refreshProjects: () => void vscode.commands.executeCommand("editorlm.project.refresh"),
   });
@@ -236,6 +239,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     new vscode.Disposable(() => clearTimeout(closeWelcomeTimer)),
   );
   context.subscriptions.push(transfers.onDidChangePending(() => provider.refresh()));
+  if (desktopFailures) context.subscriptions.push(desktopFailures.register());
   sourceFeedback.register();
   context.subscriptions.push(sourceFeedback);
   context.subscriptions.push(onInterfaceLocaleChanged(() => {

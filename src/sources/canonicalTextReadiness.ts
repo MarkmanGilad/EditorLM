@@ -1,4 +1,4 @@
-import { validPdfPageInventory } from "../shared/pdfReview.js";
+import { nativePdfScansWithoutText, validPdfPageInventory } from "../shared/pdfReview.js";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
 import { validateLinkedImageEvidence, validateRetainedVisualEvidence } from "./retainedVisualEvidence.js";
 import * as fs from "node:fs/promises";
@@ -38,6 +38,7 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
   let entries: Array<{sourceLocation: string; parsedTextLineStart: number; parsedTextLineEnd: number; [key: string]: any}> = [];
   let officeOccurrences: any[] | undefined;
   let pendingPdfImages: number | undefined;
+  let scansWithoutText = 0;
   let pdfInventoryComplete = false;
   if (processed?.locationMapPath) {
     const mapBytes = await fs.readFile(await safeProjectFile(root, processed.locationMapPath));
@@ -52,6 +53,7 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
       pdfInventoryComplete = map.pdfInventory.scanComplete;
       pendingPdfImages = map.pdfInventory.pages.filter((page: any) => page.appearanceRequired
         && (page.reviewNeedsRefresh || !["reviewed", "not_material"].includes(map.pdfAppearanceReviews?.[page.elementId]?.status))).length;
+      if (!record.ocrPending) scansWithoutText = nativePdfScansWithoutText(map, processed);
     }
     if (record.format === "docx" || processed.sourceContainer === "xlsx") officeOccurrences = map.visualAssets?.flatMap((asset: any) => asset.occurrences);
     if (entries.some(e => typeof e.sourceLocation !== "string" || !Number.isInteger(e.parsedTextLineStart)
@@ -85,6 +87,7 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
     verification: "not_assessed" as const,
     ocrReviewStatus: processed?.ocrReviewStatus ?? record.ocrPending?.reviewStatus ?? null,
     pendingOcrPages: processed?.ocrReviewPendingCount ?? 0,
+    ...(scansWithoutText ? { scansWithoutText } : {}),
     unresolvedOcrPages: processed?.ocrUnresolvedCount ?? 0,
     pendingVisualItems: record.format === "pdf" && !pdfInventoryComplete ? null : officeOccurrences ? unverifiedVisualItems.length : linkedImages ? pendingLinkedImages.length : pendingPdfImages
       ?? (processed?.visualCoverage ? (processed.visualCoverage.pendingCount ?? 0) + (processed.visualCoverage.unresolvedCount ?? 0) : null),

@@ -1,4 +1,32 @@
 import { createHash } from "node:crypto";
+import { validCoverage } from "./sourceCoverage.js";
+
+/** Page text includes accepted, bound transcription alternatives. Appearance descriptions have a separate role. */
+export function canonicalPdfTextPages(entries: ReadonlyArray<Record<string, any>>, processed: Record<string, any>,
+  version: { sourceSha256: string; canonicalTextSha256: string | null }): Set<number> {
+  const pages = new Set<number>(), coverage = processed.coverage;
+  const currentCoverage = validCoverage(coverage, "pdf") && coverage.scope.kind === "whole"
+    && coverage.sourceSha256 === version.sourceSha256 && coverage.canonicalTextSha256 === version.canonicalTextSha256
+    && coverage.locationMapSha256 === processed.locationMapSha256;
+  for (const entry of entries) {
+    const match = /^page\[(\d+)\]$/.exec(entry.sourceLocation);
+    if (!match || ["pdf-appearance-review", "visual-review"].includes(entry.kind)) continue;
+    if (entry.kind === "alternative-result" && !(currentCoverage && processed.coverageSubmissions?.[entry.provenance?.submissionId]
+      && coverage.domains.some((d: any) => d.id === entry.provenance?.domain_id && d.domain === "text"
+        && d.status === "reviewed" && d.presence === "present" && d.scanned))) continue;
+    pages.add(Number(match[1]));
+  }
+  return pages;
+}
+
+/** Called with the current, validated physical-page inventory. */
+export function nativePdfScansWithoutText(map: Record<string, any>, processed: Record<string, any>): number {
+  if (processed.kind !== "pdf-extracted" || processed.ocrManifestPath) return 0;
+  const pages = canonicalPdfTextPages(map.entries, processed, {
+    sourceSha256: map.sourceSha256, canonicalTextSha256: map.canonicalTextSha256,
+  });
+  return map.pdfInventory.pages.filter((page: any) => page.scanPage && !pages.has(page.pageNumber)).length;
+}
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const object = (value: any): value is Record<string, any> => Boolean(value && typeof value === "object" && !Array.isArray(value));
