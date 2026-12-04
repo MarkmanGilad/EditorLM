@@ -126,7 +126,7 @@ class WebTests(unittest.TestCase):
         self.assertIn('href="https://account.editorlm.com/download"', landing.text)
         self.assertNotIn("#download", landing.text)
         self.assertIn("Windows pilot download", landing.text)
-        self.assertIn("Mac download is not yet open", landing.text)
+        self.assertIn('href="https://account.editorlm.com/download?platform=macos">Mac pilot download</a>', landing.text)
         self.assertNotIn('href="https://account.editorlm.com/cloud"', landing.text)
         self.assertIn('type="button" disabled>EditorLM Cloud</button>', landing.text)
         self.assertIn('type="button" disabled>Cloud temporarily unavailable</button>', landing.text)
