@@ -1,4 +1,5 @@
 """Keep the desktop viewer adaptations scoped to the pinned packaged inputs."""
+# Upgrade inventory and acceptance checks: Docs/Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md
 from pathlib import Path
 
 
