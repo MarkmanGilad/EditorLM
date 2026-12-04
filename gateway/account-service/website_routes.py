@@ -19,7 +19,7 @@ from email_signin import SignInFault
 from trial_identity import TrialFault
 from desktop_routes import CONNECT_COOKIE, desktop_handoff_response
 from desktop_signin import DesktopFault
-from cloud_access import cloud_return_response
+from cloud_access import CLOUD_RETURN_COOKIE, cloud_return_response
 from cloud_onboarding import approve, consent_fields
 
 WEBSITE_COOKIE = "__Host-editorlm-signin"
@@ -200,7 +200,9 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     @app.get("/register")
     def start_page(request: Request):
         query = request.query_params
-        if set(query) - {"locale", "group"} or any(len(query.getlist(k)) != 1 for k in query):
+        if (set(query) - {"locale", "group", "destination"}
+                or any(len(query.getlist(k)) != 1 for k in query)
+                or query.get("destination") not in (None, "account")):
             raise SignInFault("sign_in_request_invalid")
         locale = query.get("locale", "en")
         try:
@@ -209,6 +211,9 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             return website_error(error.code, locale, 503)
         response = RedirectResponse("/auth/website", 303)
         response.set_cookie(WEBSITE_COOKIE, cookie, max_age=900, secure=True, httponly=True, samesite="lax", path="/")
+        if query.get("destination") == "account":
+            for name in (CLOUD_RETURN_COOKIE, CONNECT_COOKIE):
+                response.delete_cookie(name, path="/", secure=True, httponly=True, samesite="lax")
         return response
 
     @app.get("/auth/website")
@@ -402,10 +407,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False):
                 detail += '<p><a class="button" href="/auth/connect/view">' + ("המשך לחיבור האפליקציה" if he else "Continue connecting the app") + '</a></p>'
             else:
-                # Reuse the authenticated browser session. The cloud entry still
-                # checks access; registration does not bypass the active-account requirement.
-                target = "/cloud/workspaces" if cloud_enabled else "/account"
-                detail += '<p><a class="button" href="' + target + '">' + ("היכנס ל־EditorLM" if he else "Enter EditorLM") + '</a></p>'
+                detail += '<p><a class="button" href="/account">' + ("היכנס ל־EditorLM" if he else "Enter EditorLM") + '</a></p>'
             return page("החשבון מוכן" if he else "Your account is ready", message, locale=context.locale,
                         form=detail + '<p><a href="/account">' + ("פרטי החשבון" if he else "Account details") + '</a></p>')
         transfer = result["state"] == "trial_transfer_available"

@@ -200,7 +200,7 @@ class WebsiteTests(unittest.TestCase):
             self.assertEqual(len(self.trials.activations), 1)
             self.assertIn(approval_key, self.store.records)
             ready = client.get("/register/trial")
-            self.assertEqual(ready.headers["location"], "/cloud/workspaces")
+            self.assertEqual(ready.headers["location"], "/account")
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
@@ -225,6 +225,17 @@ class WebsiteTests(unittest.TestCase):
         self.assertEqual(self.client.get("/auth/website-complete", params={
             "state": self.provider.sent[-1][1], "code": "verified-website-code"}).status_code, 303)
         return self.client.post("/auth/website/finish", headers={"origin": self.origin}, data={"csrf": self.csrf})
+
+    def test_account_sign_in_clears_stale_app_and_cloud_connections(self):
+        from cloud_access import CLOUD_RETURN_COOKIE
+        from desktop_routes import CONNECT_COOKIE
+        for name in (CLOUD_RETURN_COOKIE, CONNECT_COOKIE):
+            self.client.cookies.set(name, "pending-connection", domain="account.example.invalid", path="/")
+        response = self.client.get("/sign-in", params={"destination": "account"})
+        self.assertEqual(response.headers["location"], "/auth/website")
+        for name in (CLOUD_RETURN_COOKIE, CONNECT_COOKIE):
+            self.assertTrue(any(header.startswith(name + "=") and "Max-Age=0" in header
+                                for header in response.headers.get_list("set-cookie")))
 
     def plan_form(self):
         from auth_provider import AuthSession
@@ -422,8 +433,7 @@ class WebsiteTests(unittest.TestCase):
         self.assertIn('class="button" href="/account">Enter EditorLM', ready.text)
         self.assertNotIn('href="/sign-in"', ready.text)
         self.assertEqual(self.client.cookies.get(SESSION_COOKIE), session_cookie)
-        # A newly registered account goes straight to the editor even when
-        # absent from historical pilot lists, without a second email sign-in.
+        # Website sign-in opens My Account even when cloud access is configured.
         from cloud_access import CloudConfiguration
         cloud = CloudConfiguration("https://cloud.example.invalid", USER, frozenset(),
                                    emails=frozenset({"pilot@example.invalid"}))
@@ -433,7 +443,7 @@ class WebsiteTests(unittest.TestCase):
             cloud_client.cookies.update(self.client.cookies)
             ready = cloud_client.get("/register/trial")
             self.assertEqual(ready.status_code, 303)
-            self.assertEqual(ready.headers['location'], '/cloud/workspaces')
+            self.assertEqual(ready.headers['location'], '/account')
             self.assertEqual(cloud_client.cookies.get(SESSION_COOKIE), session_cookie)
             entry = cloud_client.get("/cloud")
             self.assertEqual(entry.status_code, 200)

@@ -32,7 +32,6 @@ CLOUD_RETURN_COOKIE = "__Host-editorlm-cloud-return"
 def cloud_return_response(request, *, cloud_enabled=False):
     target = "/account"
     if cloud_enabled:
-        target = "/cloud/workspaces"
         identity = request.cookies.get(CLOUD_RETURN_COOKIE, "")
         if re.fullmatch(r"[A-Za-z0-9_-]{16,256}", identity):
             target = "/oauth/consent?authorization_id=" + identity

@@ -15,7 +15,7 @@ def register_landing_routes(app, account_origin):
     content = (folder / "index.html").read_text(encoding="utf-8").replace("{{logo}}", logo("/"))
 
     # The public site can use a separate domain; authentication stays on its canonical origin.
-    for route in ("/sign-in", "/account", "/cloud"):
+    for route in ("/sign-in?destination=account", "/account", "/cloud"):
         content = content.replace(f'href="{route}"', f'href="{html.escape(account_origin + route, quote=True)}"')
 
     @app.get("/", include_in_schema=False)

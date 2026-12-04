@@ -127,7 +127,7 @@ class CloudAccessTests(unittest.TestCase):
         self.context.email = 'new@example.invalid'
         for route in ['/cloud/workspaces', '/cloud/new', '/cloud/open', '/cloud/preferences']:
             self.assertEqual(self.client.get(route).status_code, 200)
-        self.assertEqual(cloud_return_response(SimpleNamespace(cookies={}), cloud_enabled=True).headers['location'], '/cloud/workspaces')
+        self.assertEqual(cloud_return_response(SimpleNamespace(cookies={}), cloud_enabled=True).headers['location'], '/account')
 
     def test_email_allowlist_configuration_is_bounded_and_not_a_domain_wildcard(self):
         environment = {'EDITORLM_CLOUD_ENABLED': 'true', 'EDITORLM_CLOUD_CODER_ORIGIN': CONFIG.origin,
@@ -311,7 +311,7 @@ class CloudAccessTests(unittest.TestCase):
         self.assertIn('Max-Age=0', response.headers['set-cookie'])
         self.assertEqual(cloud_return_response(request, cloud_enabled=False).headers['location'], '/account')
         request.cookies[CLOUD_RETURN_COOKIE] = 'https://evil.invalid'
-        self.assertEqual(cloud_return_response(request, cloud_enabled=True).headers['location'], '/cloud/workspaces')
+        self.assertEqual(cloud_return_response(request, cloud_enabled=True).headers['location'], '/account')
         self.signed_in = False
         self.assertEqual(self.client.get('/oauth/consent?authorization_id=bad').status_code, 503)
 
