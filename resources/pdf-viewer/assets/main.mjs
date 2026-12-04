@@ -25,6 +25,9 @@ function loadConfig() {
 }
 
 const config = loadConfig();
+// The desktop webview caches ordinary GETs by file size and modified time.
+// A sync client can preserve both when it replaces a PDF.
+if (!config.browserPrint) config.httpHeaders = { Range: "bytes=0-" };
 const vscode = acquireVsCodeApi();
 
 document.addEventListener("click", event => {
@@ -84,7 +87,7 @@ async function applyPage(page) {
   vscode.postMessage({ pdfPageApplied: page });
 }
 
-void (async () => {
+let pendingViewUpdate = (async () => {
   await window.PDFViewerApplication.initializedPromise;
   await window.PDFViewerApplication.open(config);
   await window.PDFViewerApplication.pdfViewer.pagesPromise;
@@ -97,9 +100,14 @@ void (async () => {
     );
   }
   vscode.postMessage({ pdfViewerReady: true });
-})();
+})().catch(console.error);
 
-window.addEventListener("message", async (event) => {
+window.addEventListener("message", event => {
+  if (!["goToPage", "reload"].includes(event.data?.action)) return;
+  pendingViewUpdate = pendingViewUpdate.then(() => updateView(event)).catch(console.error);
+});
+
+async function updateView(event) {
   await window.PDFViewerApplication.initializedPromise;
   const currentPageNumber =
     window.PDFViewerApplication.pdfViewer.currentPageNumber;
@@ -116,7 +124,7 @@ window.addEventListener("message", async (event) => {
       );
       break;
   }
-});
+}
 
 window.addEventListener("error", (error) => {
   console.error(error);

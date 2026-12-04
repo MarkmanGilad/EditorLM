@@ -22,7 +22,62 @@ def replace_one(data, old, new):
     return data.replace(old, new, 1)
 
 
+def adapt_preview_refresh(folder, name):
+    if name not in {"markdown-language-features", "office-open-xml-viewer", "rtf-markdown-editor", "email-reader"}:
+        return
+    entry = folder / "dist/extension.js"
+    data = entry.read_bytes()
+    helper = b'require("./editorlm-preview-refresh.cjs")'
+    if name == "office-open-xml-viewer":
+        data = replace_one(data, b'S.add(i),o.onDidDispose(()=>{S.delete(i)',
+                           b'const disk=' + helper + b'.watchLocalFile(t.uri,()=>fe(i));'
+                           b'S.add(i),o.onDidDispose(()=>{disk.dispose(),S.delete(i)')
+        # A full range reads the latest bytes and bypasses the webview's
+        # size/mtime-based response cache, even after a timestamp-preserving copy.
+        webview = folder / "dist/webview.js"
+        webview.write_bytes(replace_one(webview.read_bytes(), b'await fetch(t.url);if(!n.ok)',
+                                        b'await fetch(t.url,{headers:{Range:"bytes=0-"}});if(!n.ok)'))
+    elif name == "markdown-language-features":
+        marker = b'let l=this._register(Xe.workspace.createFileSystemWatcher(new Xe.RelativePattern(n,"*")))'
+        data = replace_one(data, marker, b'if(n.scheme==="file"){this._register(' + helper +
+                           b'.watchLocalFile(n,()=>this.refresh()))}else{' + marker)
+        data = replace_one(data, b'||this.refresh())}))}this._register(this.#o.webview',
+                           b'||this.refresh())}))}}this._register(this.#o.webview')
+        marker = b'async#C(t){if(clearTimeout(this.#r)'
+        data = replace_one(data, marker, b'#diskSnapshot;#readSequence=0;async#C(t){'
+                           b'const sequence=++this.#readSequence;if(clearTimeout(this.#r)')
+        marker = b'n=await Xe.workspace.openTextDocument(this.#i)}catch{this.#t||await this.#I();return}if(this.#t)return;'
+        data = replace_one(data, marker, b'n=await Xe.workspace.openTextDocument(this.#i);'
+                           b'if(this.#i.scheme==="file"){n=await ' + helper +
+                           b'.markdownSnapshot(Xe.workspace,n,this.#diskSnapshot);'
+                           b'if(sequence!==this.#readSequence||this.#t)return;this.#diskSnapshot=n}'
+                           b'}catch{if(sequence===this.#readSequence&&!this.#t)await this.#I();return}'
+                           b'if(this.#t||sequence!==this.#readSequence)return;')
+    elif name == "email-reader":
+        marker = b'this.states.set(key, state);'
+        data = replace_one(data, marker, marker + b'\n      const disk = ' + helper +
+                           b'.watchLocalFile(document2.uri, () => {\n'
+                           b'        if (state.loading) state.reloadPending = true;\n'
+                           b'        else void this.load(state, true);\n      });')
+        data = replace_one(data, b'if (this.states.get(key) === state)',
+                           b'disk.dispose();\n        state.closed = true;\n        if (this.states.get(key) === state)')
+        data = replace_one(data, b'void this.checkForChanges(state);',
+                           b'if (document2.uri.scheme !== "file") void this.checkForChanges(state);')
+        data = replace_one(data, b'state.loading = false;', b'state.loading = false;\n'
+                           b'        if (state.reloadPending && !state.closed) {\n'
+                           b'          state.reloadPending = false;\n          yield this.load(state, true);\n        }')
+    else:
+        # Keep the editor's existing disk-hash and unsaved-edit conflict checks.
+        marker = (b'this._watcher = vscode2.workspace.createFileSystemWatcher(this._uri.fsPath);\n'
+                  b'    this._watcher.onDidChange(() => {')
+        data = replace_one(data, marker, b'this._watcher = ' + helper + b'.watchLocalFile(this._uri, () => {')
+    source = Path(__file__).resolve().parents[1] / "resources/preview-refresh.cjs"
+    (entry.parent / "editorlm-preview-refresh.cjs").write_bytes(source.read_bytes())
+    entry.write_bytes(data)
+
+
 def adapt_desktop_links(folder, name):
+    adapt_preview_refresh(folder, name)
     if name == "markdown-language-features":
         file = folder / "dist/extension.js"
         data = file.read_bytes()

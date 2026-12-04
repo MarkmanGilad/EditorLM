@@ -21,20 +21,26 @@ interface PendingPageRequest {
 }
 
 class PdfDocument implements vscode.CustomDocument {
-  private readonly watcher: vscode.FileSystemWatcher;
+  private readonly watcher: vscode.Disposable;
   private readonly changeEmitter = new vscode.EventEmitter<vscode.Uri>();
   private readonly deleteEmitter = new vscode.EventEmitter<vscode.Uri>();
 
   readonly onDidChange = this.changeEmitter.event;
   readonly onDidDelete = this.deleteEmitter.event;
 
-  constructor(readonly uri: vscode.Uri) {
-    this.watcher = vscode.workspace.createFileSystemWatcher(
+  constructor(readonly uri: vscode.Uri, extensionPath: string) {
+    if (uri.scheme === "file" && vscode.env.uiKind === vscode.UIKind.Desktop) {
+      const { watchLocalFile } = require(path.join(extensionPath, "resources", "preview-refresh.cjs"));
+      this.watcher = watchLocalFile(uri, () => this.changeEmitter.fire(uri), () => this.deleteEmitter.fire(uri));
+      return;
+    }
+    const watcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(path.dirname(uri.fsPath), path.basename(uri.fsPath)),
     );
-    this.watcher.onDidChange((changed) => this.changeEmitter.fire(changed));
-    this.watcher.onDidCreate((changed) => this.changeEmitter.fire(changed));
-    this.watcher.onDidDelete((deleted) => this.deleteEmitter.fire(deleted));
+    this.watcher = watcher;
+    watcher.onDidChange((changed) => this.changeEmitter.fire(changed));
+    watcher.onDidCreate((changed) => this.changeEmitter.fire(changed));
+    watcher.onDidDelete((deleted) => this.deleteEmitter.fire(deleted));
   }
 
   dispose(): void {
@@ -127,7 +133,7 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
   }
 
   openCustomDocument(uri: vscode.Uri): PdfDocument {
-    return new PdfDocument(uri);
+    return new PdfDocument(uri, this.context.extensionPath);
   }
 
   resolveCustomEditor(document: PdfDocument, panel: vscode.WebviewPanel): void {
@@ -147,8 +153,9 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
     const view: { key: string; requestedPage?: number } = { key };
     this.openPanels.set(panel, view);
     panel.onDidDispose(() => this.openPanels.delete(panel));
-    document.onDidChange(() => panel.webview.postMessage({ action: "reload" }));
-    document.onDidDelete(() => panel.dispose());
+    const change = document.onDidChange(() => panel.webview.postMessage({ action: "reload" }));
+    const deletion = document.onDidDelete(() => panel.dispose());
+    panel.onDidDispose(() => { change.dispose(); deletion.dispose(); });
 
     const documentDirectory = vscode.Uri.file(path.dirname(document.uri.fsPath));
     const viewerRoot = vscode.Uri.joinPath(this.context.extensionUri, "resources", "pdf-viewer");
