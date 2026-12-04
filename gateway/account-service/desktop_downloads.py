@@ -57,7 +57,8 @@ def released_catalog():
     for platform, row in rows.items():
         if row.get("state") != "released":
             continue
-        if public_desktop() and platform == "macos":
+        if public_desktop() and platform == "macos" and (
+                row.get("signatureVerified") is not True or row.get("notarized") is not True):
             continue
         version = row["version"]
         if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
@@ -149,7 +150,7 @@ class DesktopDownloads:
                 details = "".join('<p>Windows ' + html.escape(row['version']) + ' · ' + str(row['bytes']) + ' bytes</p>'
                     + ('<p>This Windows installer is not publisher-signed. Windows may warn or block installation. Download only from the official website.</p>'
                        if row.get('signatureStatus') == 'unsigned' else '') for name, row in catalog.items() if name == 'windows')
-                mac = '<section><h2>Mac (Apple Silicon)</h2><button disabled>Coming soon — after signing and installation testing</button></section>' if public_desktop() else ''
+                mac = '<section><h2>Mac (Apple Silicon)</h2><button disabled>Coming soon — after signing and installation testing</button></section>' if public_desktop() and 'macos' not in catalog else ''
                 return HTMLResponse('<h1>EditorLM Desktop</h1>' + details + (links or '<p>An installer is being prepared.</p>') + mac, headers=HEADERS)
             row = catalog.get(platform)
             if not row:

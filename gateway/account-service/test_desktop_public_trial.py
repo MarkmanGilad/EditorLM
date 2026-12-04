@@ -128,6 +128,12 @@ class DesktopPublicTrialTests(unittest.TestCase):
                     with self.assertRaises(ValueError): released_catalog()
                     approval[key] = previous
 
+                save()
+                rows = json.loads(catalog.read_text())
+                rows['macos'].update(signatureVerified=True, notarized=True)
+                catalog.write_text(json.dumps(rows))
+                self.assertEqual(released_catalog()['macos']['signatureStatus'], 'verified')
+
     def test_200_credits_bound_a_shared_balance_and_do_not_promise_1000_pages(self):
         result = trial_costs(credits=200, ocr_pages=1000, embedding_tokens=1_083_821,
             embedding_rate_units=30_000_000, ocr_rate_units=300_000_000,

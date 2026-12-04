@@ -73,6 +73,21 @@ class DownloadTests(unittest.TestCase):
         self.assertAlmostEqual((datetime.fromisoformat(q["se"][0].replace("Z","+00:00"))-self.now).total_seconds(),720,delta=1)
         self.assertIn(USER,logs.output[0]); self.assertNotIn("sig=",logs.output[0]); self.assertNotIn("https:",logs.output[0])
 
+    def test_verified_mac_replaces_placeholder_for_authenticated_pilot_user(self):
+        self.billing["desktop_access"] = True
+        self.service.catalog = lambda: {"macos": {
+            "version": "2.7.19", "file": "EditorLM-Setup-2.7.19.pkg", "bytes": 123, "sha256": "b" * 64,
+        }}
+        with patch.dict(os.environ, {"EDITORLM_DESKTOP_PUBLIC_TRIAL": "true"}):
+            headers = {"authorization": "Bearer member", "user-agent": "Macintosh"}
+            page = self.client.get("/download", headers=headers)
+            self.assertIn('href="/download?platform=macos"', page.text)
+            self.assertNotIn("Coming soon", page.text)
+            response = self.client.get("/download?platform=macos", headers=headers)
+            self.assertEqual(response.status_code, 303)
+            self.assertEqual(urlsplit(response.headers["location"]).path,
+                             "/desktop-installers/2.7.19/macos/EditorLM-Setup-2.7.19.pkg")
+
     def test_platform_choice_invalid_redirect_and_limits(self):
         headers={"authorization":"Bearer member","user-agent":"Windows"}
         self.assertIn("/download?platform=windows",self.client.get("/download",headers=headers).text)
