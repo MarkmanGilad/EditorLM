@@ -208,8 +208,20 @@
         <span class="entry-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-6 0h12"/></svg></span>
         <h3>EditorLM Desktop</h3>
         <p>Keep your project files on your computer and work with Codex or Claude Code. Windows and Mac (Apple Silicon) downloads are open to pilot testers.</p>
-        <a class="btn btn-blue" href="https://account.editorlm.com/download">Windows pilot download</a>
-        <a class="btn btn-blue" href="https://account.editorlm.com/download?platform=macos">Mac pilot download</a>
+        <div class="platform-downloads">
+          <a class="btn platform-download platform-download-windows" aria-label="Download for Windows (x64)" href="https://account.editorlm.com/download?platform=windows">
+            <span class="platform-icon">
+              <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M0 0h7.5v7.5H0zm8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zm8.5 0H16V16H8.5z"/></svg>
+            </span>
+            <span><strong>Windows</strong><small>x64</small></span>
+          </a>
+          <a class="btn platform-download platform-download-mac" aria-label="Download for Mac (Apple Silicon)" href="https://account.editorlm.com/download?platform=macos">
+            <span class="platform-icon">
+              <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M11.318 1.134c.44-.532.735-1.286.655-2.034-.632.025-1.411.426-1.868.958-.405.461-.764 1.211-.667 1.928.709.055 1.438-.36 1.88-.852m1.712 7.223c-.017-1.77 1.447-2.63 1.513-2.67-.826-1.207-2.107-1.371-2.557-1.384-1.074-.113-2.117.645-2.665.645-.557 0-1.403-.633-2.31-.615-1.174.017-2.271.691-2.873 1.744-1.24 2.15-.315 5.31.873 7.047.595.851 1.29 1.802 2.2 1.768.892-.036 1.224-.567 2.301-.567 1.068 0 1.375.567 2.305.546.955-.015 1.556-.855 2.13-1.714.687-.975.962-1.937.973-1.986-.022-.007-1.852-.705-1.87-2.814" transform="translate(-1 1)"/></svg>
+            </span>
+            <span><strong>Mac</strong><small>Apple Silicon</small></span>
+          </a>
+        </div>
       </article>
     </div>
     <p class="note">In the cloud, your project files and search index stay in your personal cloud workspace on Azure. On desktop they stay on your computer, where you manage backups.</p>

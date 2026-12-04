@@ -133,6 +133,21 @@ p { margin: 0; }
 .cloud-card h3 { font-size: 22px; }
 .cloud-card p { color: var(--muted); margin: 4px 0 22px; }
 .cloud-card .btn { width: 100%; }
+.platform-downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr)); gap: 12px; }
+.platform-download {
+  justify-content: flex-start; gap: 10px; min-height: 64px; padding: 10px 12px; line-height: 1.25;
+  background: var(--platform-bg); border-color: var(--platform-line); color: var(--navy);
+}
+.platform-download:hover { border-color: var(--platform-accent); box-shadow: 0 5px 14px rgba(20, 38, 90, .10); }
+.platform-download-windows { --platform-bg: #f0f5ff; --platform-line: #ceddf9; --platform-accent: #2859c7; }
+.platform-download-mac { --platform-bg: #f5f6fa; --platform-line: #d9deea; --platform-accent: #263658; }
+.platform-icon {
+  display: grid; place-items: center; flex: none; width: 34px; height: 34px;
+  border-radius: 9px; background: var(--platform-accent); color: #fff;
+}
+.platform-icon svg { width: 17px; height: 17px; }
+.platform-download strong, .platform-download small { display: block; }
+.platform-download small { margin-top: 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .note { margin-top: 22px; font-size: 14px; color: var(--muted); max-width: 820px; }
 
 /* Product screenshot */
