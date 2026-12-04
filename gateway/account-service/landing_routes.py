@@ -32,17 +32,17 @@ def register_landing_routes(app, account_origin, *, credit_legal=None, downloads
         download_origin = account_origin
         content = content.replace('https://test-account.editorlm.com/cloud', html.escape(account_origin + '/cloud', quote=True))
         content = content.replace('Open New EditorLM', 'Open cloud workspace')
-        content = content.replace('Open the new cloud workspace.', 'Your workspace in the browser.')
-        content = content.replace('Try EditorLM on your computer. Pilot access required.', 'One month free with a shared embedding and OCR allowance. No payment required.')
+        content = content.replace('Open the new cloud workspace.', 'Cloud workspace access requires a separate invitation.')
+        offer = ('One account, one free month and shared credits for desktop, cloud computing, embedding and OCR. No payment required.'
+                 if unified_trial() else 'Verify your email to get 200 credits for one calendar month on desktop. No payment card required.')
+        content = content.replace('Try EditorLM on your computer. Pilot access required.', offer)
         content = content.replace('<a class="btn btn-ghost" href="{{desktop_download_url}}">Download Desktop</a>',
             '<a class="btn btn-ghost" href="' + html.escape(account_origin + '/register', quote=True) + '">Start free desktop trial</a>'
-            '<a href="{{desktop_download_url}}">Download for Windows</a><p>Mac (Apple Silicon): coming soon, after signing and installation testing.</p>')
+            '<a href="{{desktop_download_url}}">Downloads for Windows and Mac (Apple Silicon)</a>')
     content = content.replace("{{desktop_download_url}}", html.escape(download_origin + "/download", quote=True))
     if unified_trial():
         content = re.sub(r'<a[^>]+href="https://app\.editorlm\.com/cloud"[^>]*>.*?</a>', '', content)
         content = content.replace('Start free desktop trial', 'Start free trial')
-        content = content.replace('One month free with a shared embedding and OCR allowance. No payment required.',
-            'One account, one free month and shared credits for desktop, cloud computing, embedding and OCR. No payment required.')
 
     # The public site can use a separate domain; authentication stays on its canonical origin.
     for route in ("/sign-in", "/account", "/cloud"):

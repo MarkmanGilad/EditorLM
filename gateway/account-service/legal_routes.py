@@ -4,6 +4,8 @@ from pathlib import Path
 from fastapi.responses import Response
 
 LEGAL_FILES = {
+    "desktop-trial-terms-2026-12-04-v1": ("desktop-trial-terms-2026-12-04-v1.html", "text/html"),
+    "desktop-trial-privacy-2026-12-04-v1": ("desktop-trial-privacy-2026-12-04-v1.html", "text/html"),
     "cloud-trial-terms-2026-10-12-v1": ("cloud-trial-terms-2026-10-12-v1.html", "text/html"),
     "cloud-trial-privacy-2026-10-12-v1": ("cloud-trial-privacy-2026-10-12-v1.html", "text/html"),
     "trial-terms-2026-10-03-v1": ("trial-terms-2026-10-03-v1.html", "text/html"),
@@ -28,7 +30,8 @@ def register_legal_routes(app):
         entry = LEGAL_FILES.get(document)
         if entry is None:
             import os
-            if os.environ.get('EDITORLM_PUBLIC_TRIAL_SANDBOX') == 'true':
+            if (os.environ.get('EDITORLM_PUBLIC_TRIAL_SANDBOX') == 'true'
+                    or os.environ.get('EDITORLM_ARCHIVE_SANDBOX_TRIAL_NOTICES') == 'true'):
                 entry = SANDBOX_LEGAL_FILES.get(document)
         if entry is None:
             return Response(status_code=404)

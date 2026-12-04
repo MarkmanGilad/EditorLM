@@ -20,6 +20,21 @@ class LegalPublicationTests(unittest.TestCase):
     def tearDown(self):
         self.client.__exit__(None, None, None)
 
+    def test_desktop_consent_pages_are_public_and_link_to_each_other(self):
+        from legal_documents import desktop_document_ready
+        for kind, other in (('terms', 'privacy'), ('privacy', 'terms')):
+            version = 'desktop-trial-' + kind + '-2026-12-04-v1'
+            path = '/legal/' + version
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(desktop_document_ready(dict(version=version, url='https://account.editorlm.com' + path,
+                                                        balance_unit='microcredits'), kind))
+            self.assertIn('id="he"', response.text)
+            self.assertIn('id="en"', response.text)
+            self.assertIn('/legal/desktop-trial-' + other + '-2026-12-04-v1', response.text)
+            self.assertNotIn('candidate', response.text)
+        self.assertIn('200 credits', self.client.get('/legal/desktop-trial-terms-2026-12-04-v1').text)
+
     def test_credit_landing_links_match_configured_consent_and_never_fall_back_to_old_terms(self):
         origin = "https://test-account.editorlm.com"
         legal = {kind: {"version": f"cloud-trial-{kind}-2026-10-12-v1", "balance_unit": "microcredits",
