@@ -1,4 +1,21 @@
 """Keep the desktop viewer adaptations scoped to the pinned packaged inputs."""
+from pathlib import Path
+
+
+def adapt_word_story_spacing(folder):
+    predicate = Path(__file__).with_name("docx-story-spacing.js").read_bytes().strip()
+    # Cover the main-thread viewer and the renderer's separate worker bundle.
+    for relative, condition, arguments in (
+        ("dist/webview.js", b"if((b||k||P)&&CP(u.flowBounds,m.flowBounds))", b"(x,u,m)"),
+        ("dist/assets/render-worker-D21h5TGR.js", b"if((s||l||u)&&sN(n.flowBounds,i.flowBounds))", b"(a,n,i)"),
+    ):
+        file = folder / relative
+        data = file.read_bytes()
+        if data.count(condition) != 1:
+            raise ValueError(f"Review DOCX paragraph spacing for this renderer: {relative}")
+        file.write_bytes(data.replace(condition, condition[:-1] + b"&&!" + predicate + arguments + b")"))
+
+
 def replace_one(data, old, new):
     if data.count(old) != 1:
         raise ValueError("Review desktop viewer link integration for this upstream build")
@@ -34,6 +51,7 @@ def adapt_desktop_links(folder, name):
                                    b'protocols: ["editorlm", "vscode", "vscode-insiders", "file"]')
             file.write_bytes(data)
     elif name == "office-open-xml-viewer":
+        adapt_word_story_spacing(folder)
         file = folder / "dist/extension.js"
         data = replace_one(file.read_bytes(), b'o==="vscode-insiders"', b'o==="vscode-insiders"||o==="editorlm"')
         old = (b'if(/^vscode(?:-insiders)?:/i.test(o)){let a=new URL(o),p=a.searchParams.get("path"),'
