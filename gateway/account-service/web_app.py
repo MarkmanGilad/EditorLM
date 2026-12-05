@@ -70,7 +70,7 @@ class SafeRequests:
         # Keep authentication cookies and form origins on the account domain,
         # including visitors who type an account path on the public landing domain.
         host = dict(scope["headers"]).get(b"host", b"").split(b":", 1)[0].lower()
-        public_path = scope["path"] in {"/", "/download", "/assets/landing.css", "/assets/app-screenshot.webp", "/assets/app-screenshot-small.webp", "/healthz"} or scope["path"].startswith("/legal/")
+        public_path = scope["path"] in {"/", "/download", "/assets/account.css", "/assets/landing.css", "/assets/app-screenshot.webp", "/assets/app-screenshot-small.webp", "/healthz"} or scope["path"].startswith("/legal/")
         if host == b"editorlm.com" and urlsplit(self.origin).hostname != "editorlm.com" and not public_path:
             if scope["method"] not in {"GET", "HEAD"}:
                 return await JSONResponse({"error": "request_not_allowed"}, 403)(scope, receive, safe_send)
@@ -180,7 +180,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(SafeRequests, origin=web_origin)
     register_legal_routes(app)
-    register_landing_routes(app, web_origin)
+    register_landing_routes(app, web_origin, page)
     sessions = BrowserSessions(flow.store, flow.provider, clock=flow.clock)
     register_cloud_routes(app, sessions, flow.provider, gateway, web_origin, page, cloud_options)
     handoff = BrowserHandoff(flow.store, flow.provider, sessions, web_origin, clock=flow.clock)

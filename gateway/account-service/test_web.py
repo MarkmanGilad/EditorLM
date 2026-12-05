@@ -153,16 +153,22 @@ class WebTests(unittest.TestCase):
         self.assertNotIn("Access is currently limited to approved accounts.", landing.text)
         self.assertNotIn("See how it works", landing.text)
         self.assertNotIn("stays in your folder", landing.text)
-        for platform in DOWNLOAD_PLATFORMS:
-            download = self.client.get("/download", params={"platform": platform})
-            self.assertEqual((download.status_code, download.headers["location"]), (303, self.origin + "/cloud"))
-            self.assertEqual(download.headers["cache-control"], "no-store")
-        self.assertEqual(self.client.get("/download?platform=linux").status_code, 400)
-        for path in ("/download", "/download?platform=windows", "/download?platform=macos&next=https://attacker.invalid"):
-            response = self.client.get("https://editorlm.com" + path)
-            self.assertEqual((response.status_code, response.headers["location"]), (303, self.origin + "/cloud"))
-            self.assertEqual(response.headers["cache-control"], "no-store")
-            self.assertNotIn("set-cookie", response.headers)
+        downloads = "https://account.editorlm.com/download"
+        for origin in ("https://editorlm.com", self.origin):
+            for platform in DOWNLOAD_PLATFORMS:
+                destination = f"{downloads}?platform={platform}"
+                self.assertIn(f'href="{destination}"', landing.text)
+                response = self.client.get(origin + "/download", params={"platform": platform, "next": "https://example.invalid"})
+                self.assertEqual((response.status_code, response.headers["location"]), (303, destination))
+                self.assertEqual(response.headers["cache-control"], "no-store")
+                self.assertNotIn("set-cookie", response.headers)
+            chooser = self.client.get(origin + "/download")
+            self.assertEqual((chooser.status_code, chooser.headers["location"]), (303, downloads))
+        for query in ("platform=linux", "platform=", "platform=macos&platform=windows"):
+            invalid = self.client.get("https://editorlm.com/download?" + query)
+            self.assertEqual(invalid.status_code, 400)
+            self.assertIn(f'href="{downloads}">View available installers', invalid.text)
+        self.assertEqual(self.client.get("https://editorlm.com/assets/account.css").status_code, 200)
         self.assertEqual(self.client.get("/account").status_code, 401)
         self.start("he")
         self.client.get("/auth/complete", params={"state": self.state, "code": "test-provider-code"})

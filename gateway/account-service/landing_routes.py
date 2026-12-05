@@ -1,4 +1,4 @@
-"""Cloud-only public landing page; retired installer links use normal cloud admission."""
+"""Public landing page and compatibility redirects to the desktop download service."""
 import html
 from pathlib import Path
 
@@ -7,10 +7,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from brand import logo
 
+DESKTOP_DOWNLOAD_URL = "https://account.editorlm.com/download"
 DOWNLOAD_PLATFORMS = frozenset(("windows", "macos"))
 
 
-def register_landing_routes(app, account_origin):
+def register_landing_routes(app, account_origin, page):
     folder = Path(__file__).with_name("landing")
     content = (folder / "index.html").read_text(encoding="utf-8").replace("{{logo}}", logo("/"))
 
@@ -25,10 +26,14 @@ def register_landing_routes(app, account_origin):
         return HTMLResponse(content)
 
     @app.get("/download", include_in_schema=False)
-    def download(platform: str = "windows"):
-        if platform not in DOWNLOAD_PLATFORMS:
-            return Response("Unsupported download platform", status_code=400)
-        return RedirectResponse(account_origin + "/cloud", 303)
+    def download(request: Request):
+        platforms = request.query_params.getlist("platform")
+        if not platforms:
+            return RedirectResponse(DESKTOP_DOWNLOAD_URL, 303)
+        if len(platforms) != 1 or platforms[0] not in DOWNLOAD_PLATFORMS:
+            return page("Choose your installer", "This link does not specify a supported platform. Select Windows or Mac on the downloads page.",
+                        form=f'<a class="button" href="{DESKTOP_DOWNLOAD_URL}">View available installers</a>', status=400)
+        return RedirectResponse(f"{DESKTOP_DOWNLOAD_URL}?platform={platforms[0]}", 303)
 
     @app.get("/assets/landing.css", include_in_schema=False)
     def landing_stylesheet():
