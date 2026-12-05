@@ -743,6 +743,7 @@ Latest Paddle handoff verification (2026-10-10): [Billing 11 section 1.15](Billi
 - [בדיקת היתכנות לעריכה חיה ב־Mac (Office.js)](../desktop/spikes/office-js-mac/README_HE.md) — ערכת בדיקה פנימית; לא חלק מהמתקין
 - [מקורות התקנה ורישיונות לפיילוט השולחני](Implementation_Plans/Desktop_Distribution_Sources_and_Licenses_HE.md)
 - [מדריך שדרוג חבילות התצוגה למחשב](Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md) — ההתאמות המקומיות, מקורות הקוד ובדיקות החזרה בעת החלפת חבילת ספק או VSCodium.
+- [תוכנית מימוש לעדכוני רכיבים קלים במחשב](Implementation_Plans/Desktop_Component_Updates_Plan_HE.md) — הפרדת גרסת הבסיס מגרסת ההרחבה ופרסום עדכון רגיל כחבילת רכיבים של כ־40 MB במקום מתקין מלא; ממתינה לאישור בעלים.
 
 - [החלפת Tesseract ב־Azure OCR](Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md): תוכנית שהתבקשה ב־2026-10-09, ללא מימוש או הפעלה. הבעלים הכריע ש־Azure עדיף; אין שער השוואה נוסף מול Tesseract, והקבלה בודקת את תקינות השילוב במוצר. מחליפה את המנוע הפעיל ללא גיבוי מקומי, כוללת שחזור טבלאות, תור עמיד, בדיקות ותיקונים קיימים, פרטיות וחשבונאות, וקבלה בסביבת Azure החדשה. תוצאות הניסוי מצרפיות בלבד; חומר רפואי נשאר מחוץ למאגר.
 
