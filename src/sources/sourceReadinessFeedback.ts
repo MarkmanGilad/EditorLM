@@ -207,7 +207,7 @@ export function sourceFeedbackSummaryText(summary: SourceFeedbackSummary, he: bo
 function sourceFailureMessage(code: string, he: boolean): string {
   const messages: Record<string, [string, string]> = {
     azure_ocr_allowance_required: ["OCR is blocked by the account's page allowance or eligibility. Check the allowance with support, then retry processing.", "ה־OCR נחסם עקב מכסת עמודים או זכאות בחשבון. יש לבדוק ולהסדיר את המכסה מול התמיכה, ואז לנסות שוב."],
-    azure_ocr_consent_required: ["Approval to send OCR pages to Azure is required. Retry processing and approve the prompt.", "נדרש אישור לשליחת עמודים ל־Azure. יש לנסות שוב ולאשר בחלונית שתופיע."],
+    azure_ocr_consent_required: ["In My Account, open OCR processing approval and review the terms for sending scanned pages to Azure. After approval, ask the agent to retry.", "ב״חשבון שלי״ יש לפתוח את ״אישור עיבוד OCR״ ולעיין בתנאים לשליחת עמודים סרוקים ל־Azure. לאחר האישור אפשר לבקש מהסוכן לנסות שוב."],
     allowance_exhausted: ["The embedding token allowance is insufficient. Open My Account to check and increase the balance, then retry.", "יתרת הטוקנים להטמעה אינה מספיקה. פתח את החשבון שלי לבדיקת היתרה והגדלתה, ואז נסה שוב."],
     insufficient_tokens: ["The token balance is insufficient. Open My Account to add tokens, then retry.", "יתרת הטוקנים אינה מספיקה. פתח את החשבון שלי להוספת טוקנים, ואז נסה שוב."],
     insufficient_credits: ["The credit balance is insufficient. Open My Account to purchase credits, then retry.", "יתרת הקרדיטים אינה מספיקה. פתח את החשבון שלי לרכישת קרדיטים, ואז נסה שוב."],

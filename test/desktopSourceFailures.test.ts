@@ -43,6 +43,17 @@ function harness(state = new Map<string, unknown>()) {
 }
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 
+test("missing Azure OCR consent opens My Account and keeps the incident available for retry", async () => {
+  const h = harness();
+  h.update([{ ...row("scan"), errors: [{ domain: "extraction", code: "azure_ocr_consent_required" }] }]);
+  assert.match(h.warnings[0].message, /אישור עיבוד OCR/);
+  assert.equal(h.warnings[0].actions[0], "פתיחת החשבון שלי");
+  h.warnings[0].respond("פתיחת החשבון שלי");
+  await settle();
+  assert.deepEqual(h.commands, [["editorlm.myAccount"]]);
+  assert.ok(h.item.command);
+});
+
 test("desktop failure survives dismissal, reload, unreadable status and a retry until recovery", async () => {
   const first = harness(), source = row("scan");
   first.update([source]); first.update([source]);

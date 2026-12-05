@@ -119,12 +119,21 @@ export class DesktopSourceFailures {
       : this.t(`${stage} stopped for “${name}”.`, stopped);
     const retry = this.t("Ask the agent to retry", "בקש מהסוכן לנסות שוב");
     const details = this.t("Show details", "הצג פרטים");
-    const choice = await vscode.window.showWarningMessage(message, ...(selected.retrying ? [details] : [retry, details]));
+    const needsConsent = selected.source.errors?.some(error => error.domain === selected.domain && error.code === "azure_ocr_consent_required");
+    const openAccount = this.t("Open My Account", "פתיחת החשבון שלי");
+    const consentMessage = this.t(`To process “${name}”, open OCR processing approval in My Account. After approval, ask the agent to retry.`,
+      `לעיבוד „${name}”, פתחו את ״אישור עיבוד OCR״ בחשבון שלי. לאחר האישור בקשו מהסוכן לנסות שוב.`);
+    let choice = await vscode.window.showWarningMessage(needsConsent ? consentMessage : message,
+      ...(needsConsent ? [openAccount, retry, details] : selected.retrying ? [details] : [retry, details]));
     if (!this.current(selected)) return;
     if (choice === details) {
-      await vscode.window.showInformationMessage(selected.source.path, {
+      choice = await vscode.window.showInformationMessage(selected.source.path, {
         modal: true, detail: sourceFeedbackTooltip(selected.source, this.locale() === "he"),
-      });
+      }, ...(needsConsent ? [openAccount] : []));
+      if (!this.current(selected)) return;
+    }
+    if (needsConsent && choice === openAccount) {
+      await vscode.commands.executeCommand("editorlm.myAccount");
     } else if (choice === retry) {
       const file = JSON.stringify(selected.source.path);
       const version = selected.source.versionId;

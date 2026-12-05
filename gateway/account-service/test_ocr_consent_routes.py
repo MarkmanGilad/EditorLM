@@ -1,8 +1,10 @@
 from copy import deepcopy
+import json
+import os
 import re
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -53,6 +55,22 @@ class ConsentRoutesTests(unittest.TestCase):
 
     def post(self, fields):
         return self.client.post('/account/ocr-consent',data=fields,headers={'Origin':TARGET.web_origin})
+
+    def test_ocr_policy_documents_can_differ_from_desktop_signup(self):
+        versions = {kind: doc['version'] for kind, doc in self.legal.items()}
+        self.legal = {kind: dict(version=f'desktop-trial-{kind}-2026-12-04-v1', balance_unit='microcredits',
+                                 url=TARGET.web_origin+f'/legal/desktop-trial-{kind}-2026-12-04-v1') for kind in versions}
+        with patch.dict(os.environ, {'EDITORLM_OCR_LEGAL_VERSIONS': json.dumps(versions)}):
+            client = self.build(self.billing)
+            result = client.get('/account/ocr-consent')
+            self.assertEqual(result.status_code, 200)
+            self.assertIn('/legal/' + versions['terms'], result.text)
+            self.assertNotIn('desktop-trial-terms', result.text)
+            self.assertFalse(any(name.startswith('accept_') for name, _ in self.calls))
+            self.value['privacy_version'] = self.legal['privacy']['version']
+            blocked = client.get('/account/ocr-consent')
+            self.assertEqual(blocked.status_code, 503)
+            self.assertNotIn('<input type="checkbox"', blocked.text)
 
     def test_get_is_read_only_and_reviewed_explicit_post_saves_current_owner(self):
         fields=self.fields()

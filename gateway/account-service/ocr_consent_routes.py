@@ -1,6 +1,8 @@
 """Explicit current-account OCR agreement; no document upload or credit grant."""
 from copy import deepcopy
 import html
+import json
+import os
 import re
 from uuid import uuid4
 
@@ -60,6 +62,13 @@ def register_ocr_consent_routes(app, sessions, gateway, origin, page, billing, l
     if billing is None:
         return False
     try:
+        versions = os.environ.get('EDITORLM_OCR_LEGAL_VERSIONS')
+        if versions is not None:
+            pair = json.loads(versions)
+            if not isinstance(pair, dict) or set(pair) != {'terms', 'privacy'}:
+                raise ValueError('ocr_consent_configuration_invalid')
+            legal = {kind: dict(version=version, url=origin + '/legal/' + version, balance_unit='microcredits')
+                     for kind, version in pair.items()}
         service = OcrConsent(billing, origin, legal)
     except (ValueError, KeyError, AttributeError, TypeError):
         service = None  # A missing consent configuration must not break login.
