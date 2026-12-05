@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from fastapi import Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from account_gateway import AccountFault
 from auth_provider import AuthFault
 from browser_routes import SESSION_COOKIE, bearer
@@ -17,6 +17,7 @@ from browser_sessions import BrowserFault
 from desktop_lease import desktop_access_until, pilot_user
 from desktop_policy import public_desktop
 from secret_records import record_id
+from site_layout import page
 from datetime import datetime, timezone
 
 PLATFORMS = {"windows": ".exe", "macos": ".pkg"}
@@ -27,8 +28,31 @@ audit = logging.getLogger("editorlm.desktop.download")
 DOWNLOAD_RETURN_COOKIE = "__Host-editorlm-download"
 
 
-def sign_in_for_download(platform):
-    response = RedirectResponse("/sign-in", 303, headers=HEADERS)
+def download_page(title, message, form, status=200):
+    response = page(title, message, form=form, status=status)
+    response.headers.update(HEADERS)
+    return response
+
+
+def download_problem(code, status, platform=None):
+    retry = "/download?platform=" + platform if platform in PLATFORMS else "/download"
+    if code == "entitlement_required":
+        title, message = "Check your desktop access", "Open your account to see your current plan and available access options."
+        href, label = "/account", "View my account"
+    elif code == "download_rate_limited":
+        title, message = "Please wait before downloading again", "Several downloads were requested recently. Try again in 10 minutes."
+        href, label = retry, "Try download again"
+    elif code in {"invalid_download_request", "unsupported_platform", "installer_not_released"}:
+        title, message = "Choose an available installer", "This download link is unavailable. Open the downloads page to see the installers available for your computer."
+        href, label = "/download", "View available installers"
+    else:
+        title, message = "Download temporarily unavailable", "Please try again in a few minutes."
+        href, label = retry, "Try download again"
+    return download_page(title, message, f'<a class="button" href="{href}">{label}</a>', status)
+
+
+def continue_download_at(path, platform):
+    response = RedirectResponse(path, 303, headers=HEADERS)
     response.set_cookie(DOWNLOAD_RETURN_COOKIE, platform or "choose", max_age=900,
                         secure=True, httponly=True, samesite="lax", path="/")
     return response
@@ -125,33 +149,41 @@ class DesktopDownloads:
         self.storage, self.catalog = storage, catalog
 
     def download(self, request, platform, *, components=False):
-        error = lambda code, status: JSONResponse({"error": code}, status, headers=HEADERS)
+        native = bool(request.headers.get("authorization"))
+        def error(code, status):
+            if native or components:
+                return JSONResponse({"error": code}, status, headers=HEADERS)
+            return download_problem(code, status, platform)
         if set(request.query_params) - {"platform"} or len(request.query_params.getlist("platform")) > 1:
             return error("invalid_download_request", 400)
         if platform is not None and platform not in PLATFORMS:
             return error("unsupported_platform", 400)
-        native = bool(request.headers.get("authorization"))
         try:
             if native:
                 token = bearer(request)
             else:
                 token = self.sessions.read(request.cookies.get(SESSION_COOKIE, "")).access_token
             identity = self.provider.verified_user(token)
-            if not pilot_user(identity) or not desktop_access_until(self.gateway.billing(token), datetime.now(timezone.utc)):
+            billing = self.gateway.billing(token) if pilot_user(identity) else None
+            if not billing or not desktop_access_until(billing, datetime.now(timezone.utc)):
                 if native:
                     return error("entitlement_required", 403)
-                return HTMLResponse('<p>An active EditorLM desktop subscription is required.</p><a href="/account">Manage or renew subscription</a>', 403, headers=HEADERS)
+                if (public_desktop() and not components and billing
+                        and billing["overview"]["status"] == "invited" and not billing["plan_active"]):
+                    return continue_download_at("/register/trial", platform)
+                return error("entitlement_required", 403)
             catalog = component_catalog() if components else self.catalog()
             if platform is None:
                 agent = request.headers.get("user-agent", "").lower()
                 preferred = "macos" if "macintosh" in agent else "windows" if "windows" in agent else None
                 platforms = sorted(catalog, key=lambda name: name != preferred)
-                links = "".join(f'<p><a href="/download?platform={name}">Download for {("Windows" if name == "windows" else "Mac (Apple Silicon)")}</a></p>' for name in platforms)
+                links = "".join(f'<p><a class="button" href="/download?platform={name}">Download for {("Windows" if name == "windows" else "Mac (Apple Silicon)")}</a></p>' for name in platforms)
                 details = "".join('<p>Windows ' + html.escape(row['version']) + ' · ' + str(row['bytes']) + ' bytes</p>'
                     + ('<p>This Windows installer is not publisher-signed. Windows may warn or block installation. Download only from the official website.</p>'
                        if row.get('signatureStatus') == 'unsigned' else '') for name, row in catalog.items() if name == 'windows')
-                mac = '<section><h2>Mac (Apple Silicon)</h2><button disabled>Coming soon — after signing and installation testing</button></section>' if public_desktop() and 'macos' not in catalog else ''
-                return HTMLResponse('<h1>EditorLM Desktop</h1>' + details + (links or '<p>An installer is being prepared.</p>') + mac, headers=HEADERS)
+                mac = '<p>The Mac (Apple Silicon) installer is being prepared.</p>' if public_desktop() and 'macos' not in catalog else ''
+                message = "Choose your installer, then open the downloaded file." if links else "The installers are being prepared. Please check back later."
+                return download_page("Download EditorLM Desktop", message, links + details + mac)
             row = catalog.get(platform)
             if not row:
                 return error("installer_not_released", 404)
@@ -164,10 +196,10 @@ class DesktopDownloads:
             return RedirectResponse(url, 303, headers=HEADERS)
         except BrowserFault as exc:
             if exc.code in {"browser_sign_in_required", "browser_auth_required"}:
-                return error("sign_in_required", 401) if native else sign_in_for_download(platform)
+                return error("sign_in_required", 401) if native else continue_download_at("/sign-in", platform)
         except AuthFault as exc:
             if exc.code in {"authentication_rejected", "authentication_session_rejected"}:
-                return error("sign_in_required", 401) if native else sign_in_for_download(platform)
+                return error("sign_in_required", 401) if native else continue_download_at("/sign-in", platform)
         except (AccountFault, ValueError, OSError, KeyError):
             pass
         except Exception:

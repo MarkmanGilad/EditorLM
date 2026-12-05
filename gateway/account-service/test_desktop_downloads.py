@@ -9,9 +9,12 @@ from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from fastapi.responses import HTMLResponse
+from browser_routes import SESSION_COOKIE
 from browser_sessions import BrowserFault
 from desktop_downloads import DesktopDownloads, installer_store
 from landing_routes import register_landing_routes
+from website_routes import register_website_routes
 
 USER = "83b72552-0325-49ed-a02f-183265138f3c"
 
@@ -72,6 +75,55 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(q["rscd"],['attachment; filename="EditorLM-Setup-2.6.76.exe"'])
         self.assertAlmostEqual((datetime.fromisoformat(q["se"][0].replace("Z","+00:00"))-self.now).total_seconds(),720,delta=1)
         self.assertIn(USER,logs.output[0]); self.assertNotIn("sig=",logs.output[0]); self.assertNotIn("https:",logs.output[0])
+
+    def test_invited_browser_resumes_selected_installer_after_consent(self):
+        context = SimpleNamespace(locale="en", email="member@example.test", csrf="csrf")
+        offer = dict(state="trial_available", review_id="review", offers=[dict(selection="default",
+                     name="Desktop trial", credit_units="200000000", duration_unit="month",
+                     duration_count=1, capability_ids=[])], legal={k: {"url": "/" + k} for k in ("terms", "privacy")})
+        preview = Mock(return_value=(context, offer))
+        website = SimpleNamespace(trials=SimpleNamespace(ledger_unit="microcredits"), preview=preview)
+        self.billing.update(plan_active=False, desktop_access=False)
+        self.billing["overview"]["status"] = "invited"
+        with patch.dict(os.environ, {"EDITORLM_DESKTOP_PUBLIC_TRIAL": "true"}):
+            app = FastAPI()
+            register_landing_routes(app, "https://testserver", downloads=self.service)
+            register_website_routes(app, website, "https://testserver",
+                                    lambda title, message, **kw: HTMLResponse(title + message + kw["form"]))
+            with TestClient(app, base_url="https://testserver", client=("127.0.0.1", 12345), follow_redirects=False) as client:
+                client.cookies.set(SESSION_COOKIE, "cookie")
+                for platform, label in (("macos", "Mac (Apple Silicon)"), ("windows", "Windows")):
+                    with self.subTest(platform=platform):
+                        preview.return_value = (context, offer)
+                        path = "/download?platform=" + platform
+                        response = client.get(path)
+                        self.assertEqual((response.status_code, response.headers["location"]), (303, "/register/trial"))
+                        form = client.get(response.headers["location"]).text
+                        self.assertIn("Email verified", form)
+                        self.assertIn('name="consent" value="yes" required', form)
+                        self.assertIn('type="hidden" name="selection"', form)
+                        self.assertNotIn('type="radio"', form)
+                        self.assertLess(form.index('Activate the free trial'), form.index('How do the credits work?'))
+                        self.limit.allow.assert_not_called()
+                        preview.return_value = (context, dict(state="trial_activated", plan_name="Desktop trial",
+                                                              credit_units="200000000"))
+                        self.assertIn(f'href="{path}">Download EditorLM for {label}', client.get("/register/trial").text)
+                self.assertEqual(client.get(path, headers={"authorization": "Bearer member"}).status_code, 403)
+                self.billing["overview"]["status"] = "suspended"
+                blocked = client.get(path)
+                self.assertEqual(blocked.status_code, 403)
+                self.assertIn('href="/assets/account.css"', blocked.text)
+                self.assertIn('href="/account">View my account', blocked.text)
+
+    def test_invalid_download_guides_browser_and_preserves_api_error(self):
+        path = "/download?platform=unknown"
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('href="/assets/account.css"', response.text)
+        self.assertIn('href="/download">View available installers', response.text)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        native = self.client.get(path, headers={"authorization": "Bearer member"})
+        self.assertEqual(native.json(), {"error": "unsupported_platform"})
 
     def test_verified_mac_replaces_placeholder_for_authenticated_pilot_user(self):
         self.billing["desktop_access"] = True

@@ -275,6 +275,11 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>')
 
         form += privacy_footer + '<script src="/assets/email-code.js" defer></script>'
+        if desktop_registration and download_return(request):
+            return page("הורדת EditorLM" if he else "Download EditorLM",
+                        ("הזינו דוא״ל כדי להמשיך להורדה. בהרשמה ראשונה נבקש גם אישור לתנאי הניסיון החינמי."
+                         if he else "Enter your email to continue to the download. If this is your first visit, you’ll also be asked to accept the free trial terms."),
+                        locale=current["locale"], form=form)
         return page(title, "הזן את כתובת הדואר שלך. נשלח אליה קוד כניסה. אין לך חשבון? לאחר אימות הדוא״ל ניצור עבורך חשבון ללא עלות."
                     if he else "Enter your email address. We will send you a sign-in code. New here? After verifying your email, we will create an account for you at no cost.", locale=current["locale"], form=form)
 
@@ -404,6 +409,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
 
     def trial_view(request, context, result, *, plan_change=False):
         he = context.locale == "he"
+        download = download_return(request) if desktop_registration and not plan_change else None
         if result["state"] == "existing_account":
             if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False):
                 return RedirectResponse("/auth/connect/view", 303)
@@ -432,6 +438,14 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                     detail += '<p>' + ("סיום הניסיון (UTC): " if he else "Trial ends (UTC): ") + '<bdi>' + html.escape(result["ends_at"]) + '</bdi></p>'
             if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False):
                 detail += '<p><a class="button" href="/auth/connect/view">' + ("המשך לחיבור האפליקציה" if he else "Continue connecting the app") + '</a></p>'
+            elif success and (download or desktop_registration and not unified_trial() and not plan_change):
+                if not transferred:
+                    message = "הניסיון פעיל. אפשר להוריד את המתקין ולפתוח אותו במחשב." if he else "Your trial is active. Download the installer and open it on your computer."
+                platform = request.cookies.get(DOWNLOAD_RETURN_COOKIE) if download else None
+                label = ("הורדת EditorLM" if he else "Download EditorLM")
+                if platform in {"macos", "windows"}:
+                    label += (" ל־" if he else " for ") + ("Mac (Apple Silicon)" if platform == "macos" else "Windows")
+                detail += '<p><a class="button" href="' + (download or "/download") + '">' + label + '</a></p>'
             elif unified_trial() and success:
                 from cloud_availability import work_choices
                 detail += work_choices(gateway, context, cloud_enabled=cloud_enabled, configuration=workspace_configuration)
@@ -471,20 +485,31 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                          'ocr': ('OCR per thousand pages','OCR לאלף עמודים'), 'machine': ('Cloud computing per hour','מחשוב ענן לשעה')}[rate['kind']][1 if he else 0]
                 form += '<li>' + label + ': ' + html.escape(str(rate['credits'])) + (' קרדיטים' if he else ' credits') + '</li>'
             form += '</ul>'
+        simple_trial = desktop_registration and not unified_trial() and not transfer and not plan_change
+        usage_details = ""
+        if simple_trial:
+            usage_details = '<details><summary>' + ("איך משתמשים בקרדיטים?" if he else "How do the credits work?") + '</summary>' + form + '</details>'
+            form = ''
         form += '<form method="post" action="' + form_action + '">' + hidden(context.csrf) + '<input type="hidden" name="review_id" value="' + html.escape(result["review_id"], quote=True) + '">'
-        form += '<fieldset class="onboarding-plans"><legend>' + ("התוכנית שלך" if he else "Your plan") + '</legend><div class="plan-strip" tabindex="0" role="region" aria-label="' + ("תוכניות זמינות; אפשר לגלול הצידה" if he else "Available plans; scroll sideways") + '">'
+        single_offer = simple_trial and len(result["offers"]) == 1
+        form += '<fieldset class="onboarding-plans"><legend>' + ("התוכנית שלך" if he else "Your plan") + '</legend>'
+        form += '<div>' if single_offer else '<div class="plan-strip" tabindex="0" role="region" aria-label="' + ("תוכניות זמינות; אפשר לגלול הצידה" if he else "Available plans; scroll sideways") + '">'
         for offer in result["offers"]:
             name = html.escape(offer["name"])
             unit = ("ימים" if offer["duration_unit"] == "day" else "חודשים") if he else ("days" if offer["duration_unit"] == "day" else "months")
             if offer["duration_count"] == 1:
                 unit = ("יום" if offer["duration_unit"] == "day" else "חודש") if he else ("day" if offer["duration_unit"] == "day" else "month")
             checked = ' checked' if len(result["offers"]) == 1 else ''
-            form += f'<div class="plan-option"><label><input type="radio" name="selection" value="{offer["selection"]}" required{checked}> {name}'
+            selection = html.escape(offer["selection"], quote=True)
+            if single_offer:
+                form += f'<div class="plan-option"><p><input type="hidden" name="selection" value="{selection}"><strong>{name}</strong>'
+            else:
+                form += f'<div class="plan-option"><label><input type="radio" name="selection" value="{selection}" required{checked}> {name}'
             if not transfer:
                 amount = format_credit_units(credit_units(offer["credit_units"])) if credit_mode else f'{offer["tokens"]:,}'
                 balance_unit = ("קרדיטים" if he else "credits") if credit_mode else ("טוקנים" if he else "tokens")
                 form += ' — ' + amount + ' ' + balance_unit + f'; {offer["duration_count"]} {unit}'
-            form += '</label>'
+            form += '</p>' if single_offer else '</label>'
             if offer["capability_ids"]:
                 form += '<p>' + ("חבילות מקצועיות: " if he else "Professional packages: ") + html.escape(', '.join(offer["capability_ids"])) + '</p>'
             form += '</div>'
@@ -499,8 +524,14 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         if cloud_configuration is not None and not plan_change:
             form += consent_fields(he, starter=supports_starter(cloud_configuration))
         form += '<button type="submit">'  + (("אישור שינוי התוכנית" if he else "Approve plan change") if transfer else ("אישור והפעלת הסביבה" if he else "Accept and activate environment") if cloud_configuration is not None else ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial")) + ((" וחיבור EditorLM" if he else " and connect EditorLM") if connect_proof else "") + '</button></form>'
+        form += usage_details
         if transfer:
             form += '<p><a href="/account">' + ("שמירת התוכנית הנוכחית" if he else "Keep my current plan") + '</a></p>'
+        if (download or simple_trial) and not transfer:
+            return page("הפעלת הניסיון החינמי" if he else "Activate your free trial",
+                        context.email + (" — כתובת הדוא״ל אומתה. אשרו את התנאים להפעלת הניסיון. אין צורך בכרטיס אשראי."
+                                         if he else " — Email verified. Accept the terms to activate your trial. No payment card required."),
+                        locale=context.locale, form=form)
         return page(("שינוי תוכנית" if he else "Change plan") if plan_change else ("שינוי תוכנית הניסיון" if he else "Change trial plan") if transfer else ("הפעלת הסביבה" if he else "Activate your environment"), context.email, locale=context.locale, form=form)
 
     @app.get("/register/trial")

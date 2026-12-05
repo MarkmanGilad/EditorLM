@@ -40,7 +40,7 @@ from desktop_signin import DesktopSignIn
 from desktop_routes import register_desktop_routes
 from desktop_lease import register_desktop_lease
 from desktop_diagnostics import register_diagnostics
-from brand import logo
+from site_layout import page
 from cloud_access import register_cloud_routes
 from transfer_routes import register_transfer_routes
 
@@ -154,21 +154,6 @@ class RedeemSignIn(BaseModel):
     state: str = Field(pattern=r"^[a-f0-9]{64}$")
     code: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
     verifier: str = Field(pattern=r"^[A-Za-z0-9_-]{43,128}$")
-
-
-def page(title: str, message: str, *, locale="en", form: str = "", status=200, wide=False, nav: str = "", eyebrow: str = "") -> HTMLResponse:
-    """Render one account page. `nav` is trusted header markup from site_layout; `wide` renders a
-    dashboard canvas of cards instead of the single narrow card used by sign-in and status pages."""
-    language, direction = ("he", "rtl") if locale == "he" else ("en", "ltr")
-    head = (f'<p class="eyebrow">{html.escape(eyebrow)}</p>' if eyebrow else "") + f'<h1>{html.escape(title)}</h1>'
-    if message:
-        head += f'\n<p class="lead">{html.escape(message)}</p>'
-    content = f"""<!doctype html><html lang="{language}" dir="{direction}"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(title)} · EditorLM</title><link rel="stylesheet" href="/assets/account.css"></head>
-<body><header class="site-header">{logo("/")}{nav}</header>
-<main{' class="wide"' if wide else ''}><div class="page-head">{head}</div>{form}</main></body></html>"""
-    return HTMLResponse(content, status_code=status)
 
 
 def expired_page() -> HTMLResponse:

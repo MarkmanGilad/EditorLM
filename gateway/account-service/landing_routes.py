@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from brand import logo
 from legal_documents import credit_document_ready
 from desktop_policy import public_desktop, unified_trial
+from desktop_downloads import download_problem
 
 DOWNLOAD_PLATFORMS = frozenset(("windows", "macos"))
 
@@ -65,10 +66,9 @@ def register_landing_routes(app, account_origin, *, credit_legal=None, downloads
         if downloads:
             return downloads.download(request, platform)
         if platform is not None and platform not in DOWNLOAD_PLATFORMS:
-            return Response("Unsupported download platform", status_code=400)
+            return download_problem("unsupported_platform", 400)
         if public_desktop():
-            return HTMLResponse('<h1>EditorLM Desktop</h1><p>Windows download is being prepared.</p>'
-                '<p>Mac (Apple Silicon): coming soon, after signing and installation testing.</p>', status_code=503)
+            return download_problem("download_unavailable", 503, platform)
         return RedirectResponse(account_origin + "/cloud", 303)
 
     if downloads:
