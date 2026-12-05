@@ -1,5 +1,7 @@
 """Narrow native callback; only the initiating desktop can redeem its proof."""
 import html
+import hashlib
+import secrets
 from urllib.parse import urlencode, quote
 
 from fastapi import Request
@@ -8,6 +10,8 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from auth_provider import AuthFault
+from account_gateway import AccountFault
+from ocr_consent_routes import ocr_review_form
 from browser_routes import SESSION_COOKIE, form_fields
 from browser_sessions import BrowserFault
 from desktop_signin import DesktopFault
@@ -59,7 +63,7 @@ class DesktopRefresh(BaseModel):
     user_id: str = Field(pattern=r"^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$")
 
 
-def register_desktop_routes(app, desktop, origin, page, source):
+def register_desktop_routes(app, desktop, origin, page, source, *, ocr_consent=None):
     @app.post("/api/workspace/start")
     def workspace_start(body: WorkspaceStart, request: Request):
         return {"url": desktop.start(body.state, body.challenge, "", body.locale, source(request), workspace=True)}
@@ -149,8 +153,23 @@ def register_desktop_routes(app, desktop, origin, page, source):
         label = ("סביבת דפדפן: " if he else "Browser workspace: ") if current.get("workspace") else (
             "חלון EditorLM: " if he else "EditorLM window: ")
         form = '<p><bdi>' + html.escape(context.email) + '</bdi></p><p>' + label + html.escape(current["window"]) + '</p>'
-        form += '<form method="post" action="/auth/connect/confirm"><input type="hidden" name="csrf" value="' + html.escape(context.csrf, quote=True) + '"><button>' + (
-            "חיבור החשבון לאפליקציה" if he else "Connect this account to the app") + '</button></form>'
+        connect_label = "חיבור החשבון לאפליקציה" if he else "Connect this account to the app"
+        button_class = ""
+        if current.get("desktop_app") and ocr_consent:
+            try:
+                policy = ocr_consent.call(context.access_token)
+            except AccountFault:
+                policy = None
+            if policy is None or not policy["accepted"]:
+                if policy:
+                    proof = hashlib.sha256(request.cookies[CONNECT_COOKIE].encode()).hexdigest()
+                    form += ocr_review_form(ocr_consent, policy, context.csrf, he, connection=proof)
+                else:
+                    form += '<p role="status">' + ("אישור עיבוד OCR אינו זמין כרגע. אפשר להפעיל אותו בהמשך בחשבון שלי."
+                        if he else "OCR approval is temporarily unavailable. You can enable it later in My Account.") + '</p>'
+                connect_label = "המשך ללא הפעלת OCR" if he else "Continue without enabling OCR"
+                button_class = ' class="secondary"' if policy else ""
+        form += '<form method="post" action="/auth/connect/confirm"><input type="hidden" name="csrf" value="' + html.escape(context.csrf, quote=True) + '"><button' + button_class + '>' + connect_label + '</button></form>'
         form += '<p><a href="/sign-in?' + urlencode({"locale": current["locale"]}) + '">' + (
             "כניסה בחשבון אחר" if he else "Sign in with another account") + '</a></p>'
         return page("חיבור EditorLM" if he else "Connect EditorLM", "אשר שזה החשבון שברצונך לחבר לאפליקציה." if he else
@@ -158,9 +177,37 @@ def register_desktop_routes(app, desktop, origin, page, source):
 
     @app.post("/auth/connect/confirm")
     async def confirm(request: Request):
-        values = await form_fields(request, origin, {"csrf"})
-        url = await run_in_threadpool(desktop.confirm, request.cookies.get(CONNECT_COOKIE, ""),
-                                     request.cookies.get(SESSION_COOKIE, ""), values["csrf"])
+        review = {"consent", "connect", "action_id", "revision", "terms", "privacy"}
+        values = await form_fields(request, origin, {"csrf"}, optional=review)
+        cookie = request.cookies.get(CONNECT_COOKIE, "")
+        session_cookie = request.cookies.get(SESSION_COOKIE, "")
+        if review.intersection(values):
+            current = await run_in_threadpool(desktop.view, cookie)
+            context = await run_in_threadpool(desktop.sessions.read, session_cookie)
+            if (not review.issubset(values) or values["consent"] != "yes" or not current.get("desktop_app")
+                    or not ocr_consent or not desktop.sessions.csrf_matches(context, values["csrf"])
+                    or not secrets.compare_digest(hashlib.sha256(cookie.encode()).hexdigest().encode("ascii"), values["connect"].encode())):
+                raise BrowserFault("request_not_allowed")
+            preview = await run_in_threadpool(desktop.website.trials.preview, context.access_token)
+            if preview["state"] != "existing_account":
+                raise DesktopFault("desktop_trial_required")
+            he = current["locale"] == "he"
+            try:
+                policy = await run_in_threadpool(ocr_consent.call, context.access_token)
+                if not ocr_consent.matches_review(policy, values):
+                    return RedirectResponse("/auth/connect/view", 303)
+                if not policy["accepted"]:
+                    result = await run_in_threadpool(ocr_consent.call, context.access_token, values)
+                    if not result["accepted"]:
+                        raise AccountFault("ocr_consent_unavailable")
+            except ValueError:
+                raise BrowserFault("request_not_allowed") from None
+            except AccountFault:
+                return page("חיבור EditorLM" if he else "Connect EditorLM",
+                            "לא הצלחנו לוודא שהאישור נשמר. אפשר לבדוק שוב." if he else "We could not confirm that your approval was saved.",
+                            locale=current["locale"], status=503, form='<a class="button" href="/auth/connect/view">' +
+                            ("בדיקה חוזרת" if he else "Check again") + '</a>')
+        url = await run_in_threadpool(desktop.confirm, cookie, session_cookie, values["csrf"])
         response = desktop_handoff_response(url)
         response.delete_cookie(CONNECT_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response

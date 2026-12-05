@@ -3,7 +3,7 @@ import secrets
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlsplit, unquote
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
@@ -13,12 +13,20 @@ from browser_sessions import BrowserSessions
 from desktop_routes import CONNECT_COOKIE
 from desktop_signin import DesktopSignIn, DesktopFault
 from email_signin import EmailSignIn
+from ocr_consent_routes import OcrConsent
 from secret_records import record_id
 from test_auth import MemoryStore
 from test_browser import USER
 from test_website_signin import WebsiteProvider, Trials, LEGAL
 from website_signin import WebsiteSignIn
 from web_app import create_app
+
+
+def create_client(fixture):
+    fixture.app = create_app(EmailSignIn(fixture.store, fixture.provider, secrets.token_bytes(32), clock=lambda: fixture.now), fixture.origin,
+                         trials=fixture.trials, website_options={"site_key": "0xValidSiteKey", "legal": LEGAL})
+    fixture.client = TestClient(fixture.app, base_url=fixture.origin, follow_redirects=False, client=("203.0.113.7", 4000))
+    fixture.client.__enter__()
 
 
 class DesktopTests(unittest.TestCase):
@@ -31,10 +39,7 @@ class DesktopTests(unittest.TestCase):
         self.policy = {"web_trial_mode": True, "send_allowed": True, "create_user": True, "registration_open": True}
         self.patcher = patch.object(WebsiteSignIn, "policy", side_effect=lambda email=None: self.policy)
         self.patcher.start()
-        self.app = create_app(EmailSignIn(self.store, self.provider, secrets.token_bytes(32), clock=lambda: self.now), self.origin,
-                             trials=self.trials, website_options={"site_key": "0xValidSiteKey", "legal": LEGAL})
-        self.client = TestClient(self.app, base_url=self.origin, follow_redirects=False, client=("203.0.113.7", 4000))
-        self.client.__enter__()
+        create_client(self)
         self.state, self.verifier = secrets.token_hex(32), secrets.token_urlsafe(48)
 
     def tearDown(self):
@@ -51,8 +56,8 @@ class DesktopTests(unittest.TestCase):
         return self.client.post("/api/desktop/start", json={"state": self.state, "challenge": pkce_challenge(self.verifier),
             "callback_uri": "vscode://editorlm.editorlm/auth-callback?windowId=7", "locale": "he", **overrides})
 
-    def bind(self):
-        response = self.start()
+    def bind(self, **overrides):
+        response = self.start(**overrides)
         self.assertEqual(response.status_code, 200)
         self.link = response.json()["url"]
         self.assertNotIn(self.verifier, self.link)
@@ -153,8 +158,8 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.client.get("/register/trial").headers["location"], "/auth/connect/view")
         self.assertEqual(self.client.get("/auth/connect/view").status_code, 200)
 
-    def email_confirmation(self):
-        self.bind()
+    def email_confirmation(self, *, native=False):
+        self.bind(**({"callback_uri": "editorlm://account/sign-in"} if native else {}))
         self.client.get("/sign-in")
         page = self.client.get("/auth/website")
         csrf = re.search('name="csrf" value="([^"]+)"', page.text)[1]
@@ -165,8 +170,62 @@ class DesktopTests(unittest.TestCase):
         self.client.get("/auth/website-complete", params={"state": self.provider.sent[-1][1], "code": "verified-website-code"})
         page = self.client.get("/auth/website")
         self.assertIn("Confirm sign-in and connect EditorLM", page.text)
-        self.assertIn("VS Code window 7", page.text)
+        self.assertIn("EditorLM Desktop window" if native else "VS Code window 7", page.text)
         return {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "connect")}
+
+    def configure_setup_ocr(self):
+        service = Mock(spec=OcrConsent)
+        service.matches_review = OcrConsent.matches_review
+        service.legal = LEGAL
+        policy = dict(accepted=False, region="northeurope", policy_revision=1, terms_version="v1", privacy_version="v1")
+        receipts = []
+        def call(token, fields=None):
+            if fields is not None:
+                receipts.append((token, fields["action_id"]))
+                policy["accepted"] = True
+            return policy.copy()
+        service.call.side_effect = call
+        self.client.__exit__(None, None, None)
+        with patch("ocr_consent_routes.register_ocr_consent_routes", return_value=service):
+            create_client(self)
+        return policy, receipts
+
+    def test_native_setup_approves_ocr_once_before_handoff(self):
+        policy, receipts = self.configure_setup_ocr()
+        fields = self.email_confirmation(native=True)
+        headers = {"origin": self.origin}
+        response = self.client.post("/auth/website/finish", headers=headers, data=fields)
+        self.assertEqual(response.headers["location"], "/auth/connect/view")
+        def review():
+            page = self.client.get("/auth/connect/view")
+            self.assertIn("Microsoft Azure Document Intelligence", page.text)
+            self.assertIn("Approve OCR and connect", page.text)
+            return dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]+)">', page.text), consent="yes")
+        fields = review()
+        self.assertFalse(receipts)
+        for change in ({"connect": "wrong"}, {"csrf": "wrong"}, {"consent": "no"}):
+            self.assertEqual(self.client.post("/auth/connect/confirm", headers=headers, data=fields | change).status_code, 403)
+        policy["policy_revision"] = 2
+        self.assertEqual(self.client.post("/auth/connect/confirm", headers=headers, data=fields).headers["location"], "/auth/connect/view")
+        self.assertFalse(receipts)
+        fields = review()
+        response = self.client.post("/auth/connect/confirm", headers=headers, data=fields)
+        self.assertIn("editorlm%3A", response.headers["location"])
+        proof = parse_qs(urlsplit(unquote(urlsplit(response.headers["location"]).fragment)).query)
+        self.assertEqual(self.client.post("/api/desktop/redeem", json={"state": self.state, "code": proof["code"][0], "verifier": self.verifier}).status_code, 200)
+        self.state = secrets.token_hex(32)
+        self.assertNotIn("Approve OCR", self.bind(callback_uri="editorlm://account/sign-in").text)
+        self.assertEqual(len(receipts), 1)
+
+    def test_native_setup_can_connect_without_authorizing_ocr(self):
+        _, receipts = self.configure_setup_ocr()
+        self.signed_browser()
+        page = self.bind(callback_uri="editorlm://account/sign-in")
+        self.assertIn("Continue without enabling OCR", page.text)
+        csrf = re.search('name="csrf" value="([^"]+)"', page.text)[1]
+        response = self.client.post("/auth/connect/confirm", headers={"origin": self.origin}, data={"csrf": csrf})
+        self.assertIn("editorlm%3A", response.headers["location"])
+        self.assertFalse(receipts)
 
     def test_existing_account_combines_email_confirmation_and_app_connection(self):
         fields = self.email_confirmation()
@@ -188,8 +247,16 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.provider.issued, 0)
 
     def test_new_account_combines_trial_consent_and_connection_only_after_activation(self):
+        self.activate_with_connection(native=False)
+
+    def test_new_desktop_trial_offers_ocr_at_install_after_activation(self):
+        _, receipts = self.configure_setup_ocr()
+        self.activate_with_connection(native=True)
+        self.assertFalse(receipts)
+
+    def activate_with_connection(self, *, native):
         self.trials.existing = False
-        fields = self.email_confirmation()
+        fields = self.email_confirmation(native=native)
         response = self.client.post("/auth/website/finish", headers={"origin": self.origin}, data=fields)
         self.assertEqual(response.headers["location"], "/register/trial")
         page = self.client.get("/register/trial")
@@ -208,7 +275,11 @@ class DesktopTests(unittest.TestCase):
             return result
         with patch.object(self.trials, "activate", side_effect=activated):
             response = self.client.post("/register/trial", headers={"origin": self.origin}, data=fields)
-        self.assertTrue(response.headers["location"].startswith("/auth/connect/complete#vscode%3A"))
+        if native:
+            self.assertEqual(response.headers["location"], "/auth/connect/view")
+            self.assertIn("Approve OCR and connect", self.client.get("/auth/connect/view").text)
+        else:
+            self.assertTrue(response.headers["location"].startswith("/auth/connect/complete#vscode%3A"))
         self.assertEqual(len(self.trials.activations), 1)
         self.assertEqual(self.provider.issued, 0)
 

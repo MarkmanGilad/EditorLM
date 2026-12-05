@@ -282,7 +282,7 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
     transcription_consent = register_transcription_consent(app, sessions, gateway, web_origin, page)
     ocr_consent = register_ocr_consent_routes(app, sessions, gateway, web_origin, page, ocr_billing, (website_options or {}).get('legal', {}))
     register_account_routes(app, sessions, gateway, web_origin, page, plan_changes=trials is not None, purchases=purchases is not None, portal=paddle_portal is not None,
-        ocr_consent=ocr_consent, transcription_consent=transcription_consent, office_enabled=office.enabled if office else None, cloud_configuration=cloud_options,
+        ocr_consent=ocr_billing is not None, transcription_consent=transcription_consent, office_enabled=office.enabled if office else None, cloud_configuration=cloud_options,
         storage_status=cloud_options is not None and cloud_options.deployment is not None and cloud_options.deployment.name=='credits-new-azure')
     register_paddle_portal(app, sessions, paddle_portal, web_origin, page)
     register_admin_routes(app, sessions, gateway, web_origin, page,
@@ -357,11 +357,11 @@ def create_app(flow: EmailSignIn, web_origin: str, gateway=None, *, trials=None,
         website = WebsiteSignIn(flow.store, flow.provider, sessions, trials, flow.rate_key, clock=flow.clock, **options)
         desktop = DesktopSignIn(flow.store, flow.provider, sessions, website, web_origin, flow.rate_key, clock=flow.clock)
         register_website_routes(app, website, web_origin, page, trusted_proxies=trusted, client_ip_mode=client_ip_mode, desktop=desktop,
-                               cloud_enabled=cloud_options is not None, cloud_configuration=cloud_options, gateway=gateway)
+                               cloud_enabled=cloud_options is not None, cloud_configuration=cloud_options, gateway=gateway, ocr_consent=ocr_consent)
         register_desktop_lease(app, flow.provider, gateway)
         register_diagnostics(app, flow.store, lambda request: source_address(request, trusted, mode=client_ip_mode))
         register_desktop_routes(app, desktop, web_origin, page,
-                                lambda request: source_address(request, trusted, mode=client_ip_mode))
+                                lambda request: source_address(request, trusted, mode=client_ip_mode), ocr_consent=ocr_consent)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, error):

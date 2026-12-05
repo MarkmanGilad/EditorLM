@@ -16,6 +16,7 @@ from fastapi.responses import RedirectResponse, Response
 from browser_sessions import BrowserFault
 from browser_routes import SESSION_COOKIE, form_fields, set_session_cookie
 from auth_provider import AuthFault
+from account_gateway import AccountFault
 from email_signin import SignInFault
 from trial_identity import TrialFault
 from desktop_routes import CONNECT_COOKIE, desktop_handoff_response
@@ -68,7 +69,7 @@ def source_address(request, trusted_proxies=(), *, mode="proxy-chain"):
         raise SignInFault("sign_in_request_invalid") from None
 
 
-def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None, cloud_enabled=False, cloud_configuration=None, gateway=None):
+def register_website_routes(app, website, origin, page, *, trusted_proxies=(), client_ip_mode="proxy-chain", desktop=None, cloud_enabled=False, cloud_configuration=None, gateway=None, ocr_consent=None):
     credit_mode = getattr(website.trials, "ledger_unit", "tokens") == "microcredits"
     desktop_registration = credit_mode and public_desktop()
     workspace_configuration = cloud_configuration
@@ -107,6 +108,14 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
 
     def connected_response(request, session_cookie, csrf):
         try:
+            if ocr_consent and desktop.view(request.cookies[CONNECT_COOKIE]).get("desktop_app"):
+                context = website.sessions.read(session_cookie)
+                try:
+                    approved = ocr_consent.call(context.access_token)["accepted"]
+                except AccountFault:
+                    approved = False
+                if not approved:
+                    return RedirectResponse("/auth/connect/view", 303)
             target = desktop.confirm(request.cookies[CONNECT_COOKIE], session_cookie, csrf)
         except (DesktopFault, AuthFault, BrowserFault, TrialFault):
             target = "/register/trial"  # Keep successful browser sign-in or trial activation.

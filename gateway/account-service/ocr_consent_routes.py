@@ -57,10 +57,41 @@ class OcrConsent:
             raise AccountFault('ocr_consent_unavailable')
         return value
 
+    @staticmethod
+    def matches_review(policy, fields):
+        return (str(policy['policy_revision']), policy['terms_version'], policy['privacy_version']) == (
+            fields['revision'], fields['terms'], fields['privacy'])
+
+
+def ocr_review_form(service, value, csrf, he, *, action=None, connection=None):
+    def text(en, hebrew): return hebrew if he else en
+    def esc(value): return html.escape(str(value), quote=True)
+    content = '<p>' + text('To recognize text in scanned pages, EditorLM sends the selected page images to Microsoft Azure Document Intelligence for OCR.',
+        'כדי לזהות טקסט בעמודים סרוקים, EditorLM שולח את תמונות העמודים שנבחרו לעיבוד OCR ב־Microsoft Azure Document Intelligence.') + '</p>'
+    content += '<p>' + text('Processing region: ', 'אזור העיבוד: ') + esc(value['region']) + '</p>'
+    content += '<p>' + text('Original files remain in your workspace. OCR usage is charged at your account’s OCR rate. This approval does not itself upload a document or create a charge.',
+        'הקבצים המקוריים נשארים בסביבת העבודה שלך. השימוש ב־OCR מחויב לפי תעריף ה־OCR בחשבון. האישור עצמו אינו מעלה מסמך ואינו יוצר חיוב.') + '</p>'
+    content += '<p><a href="' + esc(service.legal['terms']['url']) + '">' + text('Terms', 'תנאי השימוש') + '</a> · <a href="' + esc(service.legal['privacy']['url']) + '">' + text('Privacy', 'מדיניות הפרטיות') + '</a></p>'
+    fields = dict(csrf=csrf, action_id=action or str(uuid4()), revision=value['policy_revision'],
+                  terms=value['terms_version'], privacy=value['privacy_version'])
+    if connection is not None:
+        fields['connect'] = connection
+    path = '/auth/connect/confirm' if connection is not None else '/account/ocr-consent'
+    content += f'<form method="post" action="{path}">'
+    content += ''.join(f'<input type="hidden" name="{key}" value="{esc(val)}">' for key, val in fields.items())
+    if connection is not None:
+        content += '<button name="consent" value="yes">' + text('Approve OCR and connect', 'אישור עיבוד OCR וחיבור החשבון') + '</button>'
+    else:
+        content += '<label><input type="checkbox" name="consent" value="yes" required> ' + text(
+            'I have read the terms and privacy policy and approve sending pages for OCR as described above.',
+            'קראתי את תנאי השימוש ואת מדיניות הפרטיות, ואני מאשר/ת לשלוח עמודים לעיבוד OCR כמתואר לעיל.') + '</label>'
+        content += '<button>' + text('Approve OCR', 'אישור עיבוד OCR') + '</button>'
+    return content + '</form>'
+
 
 def register_ocr_consent_routes(app, sessions, gateway, origin, page, billing, legal):
     if billing is None:
-        return False
+        return None
     try:
         versions = os.environ.get('EDITORLM_OCR_LEGAL_VERSIONS')
         if versions is not None:
@@ -76,7 +107,6 @@ def register_ocr_consent_routes(app, sessions, gateway, origin, page, billing, l
     def render(context, value=None, *, action=None, issue=None, status=200):
         he = context.locale == 'he'
         def text(en, hebrew): return hebrew if he else en
-        esc = lambda v: html.escape(str(v), quote=True)
         content = ''
         if issue:
             content += '<p role="alert">' + text('The agreement could not be confirmed. Review the current details before retrying.',
@@ -84,20 +114,7 @@ def register_ocr_consent_routes(app, sessions, gateway, origin, page, billing, l
         if value and value['accepted']:
             content += '<p role="status">' + text('OCR approval is recorded for your account.', 'האישור לעיבוד OCR רשום בחשבון שלך.') + '</p>'
         elif value:
-            content += '<p>' + text('To recognize text in scanned pages, EditorLM sends the selected page images to Microsoft Azure Document Intelligence for OCR.',
-                'כדי לזהות טקסט בעמודים סרוקים, EditorLM שולח את תמונות העמודים שנבחרו לעיבוד OCR ב־Microsoft Azure Document Intelligence.') + '</p>'
-            content += '<p>' + text('Processing region: ', 'אזור העיבוד: ') + esc(value['region']) + '</p>'
-            content += '<p>' + text('Original files remain in your workspace. OCR usage is charged at your account’s OCR rate. This approval does not itself upload a document or create a charge.',
-                'הקבצים המקוריים נשארים בסביבת העבודה שלך. השימוש ב־OCR מחויב לפי תעריף ה־OCR בחשבון. האישור עצמו אינו מעלה מסמך ואינו יוצר חיוב.') + '</p>'
-            content += '<p><a href="' + esc(service.legal['terms']['url']) + '">' + text('Terms', 'תנאי השימוש') + '</a> · <a href="' + esc(service.legal['privacy']['url']) + '">' + text('Privacy', 'מדיניות הפרטיות') + '</a></p>'
-            fields = dict(csrf=context.csrf, action_id=action or str(uuid4()), revision=value['policy_revision'],
-                          terms=value['terms_version'], privacy=value['privacy_version'])
-            content += '<form method="post" action="/account/ocr-consent">'
-            content += ''.join(f'<input type="hidden" name="{key}" value="{esc(val)}">' for key, val in fields.items())
-            content += '<label><input type="checkbox" name="consent" value="yes" required> ' + text(
-                'I have read the terms and privacy policy and approve sending pages for OCR as described above.',
-                'קראתי את תנאי השימוש ואת מדיניות הפרטיות, ואני מאשר/ת לשלוח עמודים לעיבוד OCR כמתואר לעיל.') + '</label>'
-            content += '<button>' + text('Approve OCR', 'אישור עיבוד OCR') + '</button></form>'
+            content += ocr_review_form(service, value, context.csrf, he, action=action)
         else:
             content += '<p>' + text('OCR approval is temporarily unavailable. No approval was recorded by this page.',
                 'מסך אישור ה־OCR אינו זמין כרגע. דף זה לא רשם הסכמה.') + '</p>'
@@ -126,7 +143,7 @@ def register_ocr_consent_routes(app, sessions, gateway, origin, page, billing, l
         current = None
         try:
             current = await run_in_threadpool(service.call, context.access_token)
-            if (str(current['policy_revision']), current['terms_version'], current['privacy_version']) != (fields['revision'], fields['terms'], fields['privacy']):
+            if not service.matches_review(current, fields):
                 return render(context, current, issue=True, status=409)
             result = await run_in_threadpool(service.call, context.access_token, fields)
             if not result['accepted']: return render(context, result, issue=True, status=409)
@@ -134,4 +151,4 @@ def register_ocr_consent_routes(app, sessions, gateway, origin, page, billing, l
         except AccountFault:
             # Preserve the action ID and reviewed policy on uncertain submission.
             return render(context, current, action=fields['action_id'], issue=True, status=503)
-    return True
+    return service
