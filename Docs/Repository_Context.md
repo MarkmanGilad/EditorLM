@@ -744,6 +744,8 @@ Latest Paddle handoff verification (2026-10-10): [Billing 11 section 1.15](Billi
 - [מקורות התקנה ורישיונות לפיילוט השולחני](Implementation_Plans/Desktop_Distribution_Sources_and_Licenses_HE.md)
 - [מדריך שדרוג חבילות התצוגה למחשב](Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md) — ההתאמות המקומיות, מקורות הקוד ובדיקות החזרה בעת החלפת חבילת ספק או VSCodium.
 - [תוכנית מימוש לעדכוני רכיבים קלים במחשב](Implementation_Plans/Desktop_Component_Updates_Plan_HE.md) — הפרדת גרסת הבסיס מגרסת ההרחבה ופרסום עדכון רגיל כחבילת רכיבים של כ־40 MB במקום מתקין מלא; בסיס ראשון 2.8.0, חבילה מצטברת ומצב הפעלה נפרד מהורדה; ממתינה לאישור מימוש.
+- [תוכנית מעקב אחר עדכוני רכיבים חיצוניים](Implementation_Plans/Dependency_Update_Watch_Plan_HE.md) — בדיקה יומית שפותחת משימה ושולחת מייל למנהל; העדכון עצמו מתבצע על ידי סוכן במחשב המנהל. טרם מומשה.
+- [מדריך לסוכן: עדכון רכיב חיצוני](Implementation_Plans/Dependency_Update_Agent_Runbook_HE.md) — שלבי הבדיקה, מרשם ההתאמות שלנו לעורך, ל־Copilot, למציגים, לסוכנים ולסביבת ההרצה, ופערים ידועים.
 
 - [החלפת Tesseract ב־Azure OCR](Implementation_Plans/Azure_OCR_Replacement_Plan_HE.md): תוכנית שהתבקשה ב־2026-10-09, ללא מימוש או הפעלה. הבעלים הכריע ש־Azure עדיף; אין שער השוואה נוסף מול Tesseract, והקבלה בודקת את תקינות השילוב במוצר. מחליפה את המנוע הפעיל ללא גיבוי מקומי, כוללת שחזור טבלאות, תור עמיד, בדיקות ותיקונים קיימים, פרטיות וחשבונאות, וקבלה בסביבת Azure החדשה. תוצאות הניסוי מצרפיות בלבד; חומר רפואי נשאר מחוץ למאגר.
 
