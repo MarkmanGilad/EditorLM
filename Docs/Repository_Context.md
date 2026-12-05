@@ -743,6 +743,7 @@ Latest Paddle handoff verification (2026-10-10): [Billing 11 section 1.15](Billi
 - [בדיקת היתכנות לעריכה חיה ב־Mac (Office.js)](../desktop/spikes/office-js-mac/README_HE.md) — ערכת בדיקה פנימית; לא חלק מהמתקין
 - [מקורות התקנה ורישיונות לפיילוט השולחני](Implementation_Plans/Desktop_Distribution_Sources_and_Licenses_HE.md)
 - [מדריך שדרוג חבילות התצוגה למחשב](Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md) — ההתאמות המקומיות, מקורות הקוד ובדיקות החזרה בעת החלפת חבילת ספק או VSCodium.
+- [ניהול עדכונים בכל מערכת EditorLM](Implementation_Plans/System_Update_Management_Plan_HE.md) — בחירת מסלול לפיתוח פנימי ולעדכון תלות באתר, בשירותים, בחיוב ובמחירונים, בחבילות, בענן ובמחשב. כולל חתימות, תאימות, קבלה ונסיגה.
 - [תוכנית מימוש לעדכוני רכיבים קלים במחשב](Implementation_Plans/Desktop_Component_Updates_Plan_HE.md) — הפרדת גרסת הבסיס מגרסת ההרחבה ופרסום עדכון רגיל כחבילת רכיבים של כ־40 MB במקום מתקין מלא; בסיס ראשון 2.8.0, חבילה מצטברת ומצב הפעלה נפרד מהורדה; ממתינה לאישור מימוש.
 - [תוכנית מעקב אחר עדכוני רכיבים חיצוניים](Implementation_Plans/Dependency_Update_Watch_Plan_HE.md) — מהדורת המחשב בלבד: בדיקה יומית מענף ברירת המחדל שפותחת משימה אחת לכל רכיב ושולחת מייל; סוכן במחשב המנהל מכין בקשת משיכה שנבדקת ב־Windows ובמק לפני מיזוג. טרם מומשה.
 - [מדריך לסוכן: עדכון רכיב חיצוני](Implementation_Plans/Dependency_Update_Agent_Runbook_HE.md) — שלבי הבדיקה, מרשם ההתאמות שלנו לעורך, ל־Copilot, למציגים, לסוכנים ולסביבת ההרצה, ופערים ידועים.
