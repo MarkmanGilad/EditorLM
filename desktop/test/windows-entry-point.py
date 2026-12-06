@@ -12,16 +12,18 @@ icon=payload/'resources/app/resources/win32';icon.mkdir(parents=True,exist_ok=Tr
 shutil.copyfile(root/'desktop/icons/editorlm.ico',icon/'code.ico')
 compiler=next(p for p in [Path(os.environ.get('LOCALAPPDATA',''))/'Programs/Inno Setup 6/ISCC.exe',Path(os.environ.get('ProgramFiles(x86)',''))/'Inno Setup 6/ISCC.exe'] if p.is_file())
 # The 9.9.x fixtures test upgrade mechanics on Windows Server CI. The
-# production installer retains its Windows 25H2 minimum and is checked on a
-# real supported clean VM separately. Only these disposable script copies differ.
-def fixture_script(source,name):
+# production installer accepts Windows 11 x64 from its original build 22000;
+# native application acceptance remains a separate check. Only these
+# disposable script copies differ.
+def fixture_script(source,name,minimum):
  text=source.read_text(encoding='utf-8')
- assert text.count('MinVersion=10.0.26200')==1
- copy=out/name;copy.write_text(text.replace('MinVersion=10.0.26200','MinVersion=10.0'),encoding='utf-8')
+ floor='MinVersion='+minimum
+ assert text.count(floor)==1
+ copy=out/name;copy.write_text(text.replace(floor,'MinVersion=10.0'),encoding='utf-8')
  return copy
 shutil.copyfile(root/'desktop/windows-entry-point.iss',out/'windows-entry-point.iss')
-old=fixture_script(root/'desktop/test/fixtures/versioned-installer.iss','versioned-fixture.iss')
-stable=fixture_script(root/'desktop/installer.iss','stable-fixture.iss')
+old=fixture_script(root/'desktop/test/fixtures/versioned-installer.iss','versioned-fixture.iss','10.0.26200')
+stable=fixture_script(root/'desktop/installer.iss','stable-fixture.iss','10.0.22000')
 for version,script in [('9.9.0',old),('9.9.1',stable),('9.9.2',stable)]:
  meta=payload/'resources/app/out/editorlm-access';meta.mkdir(parents=True,exist_ok=True);(meta/'product-version.json').write_text(json.dumps({'version':version}),encoding='utf-8')
  result=subprocess.run([str(compiler),'/DVersion='+version,'/DPayload='+str(payload),'/DOutput='+str(out),str(script)],capture_output=True,text=True)
