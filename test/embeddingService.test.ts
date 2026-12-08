@@ -8,7 +8,7 @@ import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
 import { saveSourceRegistry, readSourceRegistry, currentSourceVersion, updateSourceNavigation, fileSha256 } from "../src/sources/sourceRegistry.js";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, stat, writeFile, utimes } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, readdir, rename, rm, stat, writeFile, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test from "node:test";
@@ -2312,6 +2312,66 @@ test("publication retry reuses committed vectors after a local busy error", asyn
     assert.equal(bridge.calls.length, 1, "A local publication retry must not call or charge the provider again");
     assert.equal((await service.embeddingStatus()).indexedSources, 1);
   } finally { t.mock.restoreAll(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("maintenance repairs a failed publication from the complete current index without re-embedding", async t => {
+  const root = await createProject(), source = "sources/alpha.md", bridge = new FakeBridge();
+  const service = new EditorLmEmbeddingService(root, bridge);
+  const coordinator = new SourceEmbeddingMaintenance(root, async () => true,
+    (selected, enabled) => service.maintainSourceEmbedding(selected, enabled));
+  try {
+    await updateRegisteredSource(root, source, Array.from({ length: 12 }, (_, i) => `Passage ${i}: ${"alpha evidence ".repeat(45)}`).join("\n\n"));
+    await service.projectStatus();
+    await service.maintainSourceEmbedding("sources/beta.md");
+    const original = EmbeddingIndexStore.prototype.replaceSourceVectors;
+    t.mock.method(EmbeddingIndexStore.prototype, "replaceSourceVectors", function(this: EmbeddingIndexStore, ...args: Parameters<typeof original>) {
+      original.apply(this, args);
+      throw Object.assign(new Error("Publication interrupted after SQLite commit"), { code: "EPERM" });
+    });
+    await coordinator.wake();
+    const domain = async () => {
+      const record = (await readSourceRegistry(root)).sources[source]!;
+      return record.versions[record.currentVersion].domains.embedding;
+    };
+    const failed = await domain();
+    assert.equal(failed.status, "failed");
+    assert.equal(readEmbeddingFailure(failed.note)?.automaticRetry, false);
+    const calls = bridge.calls.length;
+    t.mock.method(bridge, "accountSnapshot", () => assert.fail("Recovery contacted the account service"));
+    t.mock.method(require("../src/embedding/chunker.js"), "chunkSource", () => assert.fail("Recovery re-chunked the source"));
+    const index = path.join(root, ".editorlm/index.sqlite");
+    const pristine = path.join(root, "saved-index.sqlite");
+    const db = new DatabaseSync(index);
+    let generation;
+    try {
+      db.prepare("VACUUM INTO ?").run(pristine);
+      assert.ok(Number(db.prepare("SELECT count(*) AS n FROM chunks WHERE source_path=?").get(source)!.n) > 1);
+      generation = db.prepare("SELECT value FROM metadata WHERE key='index_generation'").get()!.value;
+    } finally { db.close(); }
+    const lastChunk = "(SELECT chunk_id FROM chunks WHERE source_path=? ORDER BY ordinal DESC LIMIT 1)";
+    for (const mutation of [
+      "UPDATE sources SET source_fingerprint='stale' WHERE source_path=?",
+      "DELETE FROM metadata WHERE key=(SELECT 'chunk_count:' || source_id FROM sources WHERE source_path=?)",
+      "UPDATE sources SET source_revision_json=json_set(source_revision_json,'$.canonicalRevision',99) WHERE source_path=?",
+      "UPDATE sources SET embedding_scope_json='{\"kind\":\"source_locations\",\"versionId\":\"v1\",\"locations\":[\"document\"]}' WHERE source_path=?",
+      `DELETE FROM vectors WHERE chunk_id=${lastChunk}`,
+      `DELETE FROM chunks WHERE chunk_id=${lastChunk}`,
+      `UPDATE vectors SET model='other' WHERE chunk_id=${lastChunk}`,
+      `UPDATE vectors SET vector_blob=x'00' WHERE chunk_id=${lastChunk}`,
+    ]) {
+      const damaged = new DatabaseSync(index);
+      try { damaged.prepare(mutation).run(source); } finally { damaged.close(); }
+      await coordinator.wake();
+      assert.deepEqual(await domain(), failed, mutation);
+      await copyFile(pristine, index);
+    }
+    await coordinator.wake();
+    assert.equal((await domain()).status, "finished");
+    await coordinator.wake();
+    const after = new EmbeddingIndexStore(root, true);
+    try { assert.equal(String(after.indexGeneration()), generation); } finally { after.close(); }
+    assert.equal(bridge.calls.length, calls);
+  } finally { coordinator.dispose(); t.mock.restoreAll(); await rm(root, { recursive: true, force: true }); }
 });
 
 test("permanent provider rejection and unknown preparation failure keep safe actionable diagnostics without timed retries", async () => {

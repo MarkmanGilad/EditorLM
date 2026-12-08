@@ -1,10 +1,13 @@
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
 import { projectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
 import type { AutomaticWorkAdmission } from "../core/automaticWorkAdmission.js";
 import { loadSearchSources } from "./projectCorpus.js";
-import { readSourceRegistry } from "../sources/sourceRegistry.js";
-import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
-import { embeddingMaintenanceEligible } from "./embeddingFailure.js";
+import { readSourceRegistry, saveSourceRegistry, withRegistryLock } from "../sources/sourceRegistry.js";
+import { publishDomainState, sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
+import { embeddingMaintenanceEligible, readEmbeddingFailure } from "./embeddingFailure.js";
+import { EmbeddingIndexStore } from "./indexStore.js";
 import type { EmbeddingMaintenanceResult } from "./embeddingService.js";
 
 interface RetryClock {
@@ -19,6 +22,11 @@ const retryClock: RetryClock = {
     return () => clearTimeout(timer);
   },
 };
+
+function publicationFailed(record: SourceLifecycle): boolean {
+  const domain = record.versions[record.currentVersion]!.domains.embedding;
+  return !record.activeOperations?.embedding && domain.status === "failed" && readEmbeddingFailure(domain.note)?.stage === "publication";
+}
 
 /** Coalesces events; account rate limits pause all sources, transient failures only their source. */
 export class SourceEmbeddingMaintenance {
@@ -53,6 +61,28 @@ export class SourceEmbeddingMaintenance {
     this.transientRetries.clear();
   }
   private canRun = async () => !this.stopped && await projectMigrationReady(this.root) && await this.enabled();
+
+  private async reconcilePublication(source: string): Promise<boolean> {
+    return withRegistryLock(this.root, async () => {
+      const registry = await readSourceRegistry(this.root);
+      const record = registry.sources[source];
+      if (!record || !publicationFailed(record as SourceLifecycle) || recordMigrationHold(record) || registry.unresolvedIdentities[source]) return false;
+      const [canonical] = (await loadSearchSources(this.root, [source])).sources;
+      if (!canonical || !await this.canRun()) return false;
+      try { await fs.access(path.join(this.root, ".editorlm/index.sqlite")); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
+      const revision = sourceRevision(record as SourceLifecycle);
+      const store = new EmbeddingIndexStore(this.root, true);
+      try {
+        if (!store.hasCompletePublication(source, canonical.sourceFingerprint, revision)) return false;
+      } finally { store.close(); }
+      publishDomainState(record as SourceLifecycle, revision, "embedding", {
+        status: "finished", note: "Verified the complete saved search index for the current source revision.",
+      });
+      await saveSourceRegistry(this.root, registry, { reconcileProcessing: false });
+      return true;
+    });
+  }
 
   private deferRateLimitedSource(sourceId: string, retryAfterMs: number): void {
     this.attempted.delete(sourceId);
@@ -90,8 +120,7 @@ export class SourceEmbeddingMaintenance {
     this.queuedWakes++;
     const result = this.serial.then(async () => {
       this.waitingForFunding = !this.admission.canStart();
-      if (this.waitingForFunding) return;
-      if (this.clock.now() < this.retryNotBefore || !await this.canRun()) return;
+      if (!await this.canRun()) return;
       // Chunker changes alone do not invalidate paid vectors. Canonical publication
       // determines pending work; unchanged sources keep their indexed passages.
       const registry = await readSourceRegistry(this.root);
@@ -101,6 +130,24 @@ export class SourceEmbeddingMaintenance {
       let failure: unknown;
       for (const [source, record] of Object.entries(registry.sources)) {
         const lifecycle = record as SourceLifecycle, version = lifecycle.versions[lifecycle.currentVersion]!;
+        // Registry publication can fail after SQLite committed. Check independently
+        // of provider retry eligibility, funding and this session's attempted set.
+        if (publicationFailed(lifecycle)) {
+          const release = this.waitingForFunding ? this.admission.beginRecovery?.() : this.admission.begin();
+          if (!release) continue;
+          this.activeWorkers++;
+          try {
+            if (await this.reconcilePublication(source)) {
+              this.forgetTransientRetry(lifecycle.sourceId);
+              continue;
+            }
+          } catch (error) {
+            this.forgetTransientRetry(lifecycle.sourceId);
+            failure ??= error;
+            continue;
+          } finally { this.activeWorkers--; release(); }
+        }
+        if (this.waitingForFunding || this.clock.now() < this.retryNotBefore) continue;
         if (recordMigrationHold(record) || registry.unresolvedIdentities[source]
           || !embeddingMaintenanceEligible(version.domains.embedding, true) || !version.canonicalTextSha256
           || lifecycle.activeOperations?.embedding || !(await loadSearchSources(this.root, [source])).sources.length) {
@@ -140,7 +187,7 @@ export class SourceEmbeddingMaintenance {
         catch (error) { failure ??= error; }
         finally { this.activeWorkers--; release(); }
       }
-      this.scheduleTransientWake();
+      if (!this.waitingForFunding) this.scheduleTransientWake();
       if (failure) throw failure;
     });
     const settled = result.finally(() => { this.queuedWakes--; });

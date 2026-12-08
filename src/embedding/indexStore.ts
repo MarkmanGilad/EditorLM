@@ -207,6 +207,27 @@ export class EmbeddingIndexStore {
       .map((row) => ({ sourcePath: String(row.source_path), sourceFingerprint: String(row.source_fingerprint), sourceRevision: parseJson<SourceRevision>(row.source_revision_json) }));
   }
 
+  /** Validate the publication receipt and its rows in one SQLite snapshot.
+   * The count is written in the same transaction as the vectors. Never infer
+   * the expected count from the surviving rows or from today's chunker. */
+  hasCompletePublication(sourcePath: string, fingerprint: string, revision: SourceRevision): boolean {
+    const row = this.database.prepare(`SELECT s.source_revision_json, s.embedding_scope_json
+      FROM sources s JOIN metadata m ON m.key = 'chunk_count:' || s.source_id
+      JOIN chunks c ON c.source_id=s.source_id LEFT JOIN vectors v ON v.chunk_id=c.chunk_id
+      WHERE s.source_id=? AND s.source_path=? AND s.source_fingerprint=? AND s.model=?
+      GROUP BY s.source_id
+      HAVING m.value=CAST(COUNT(*) AS TEXT)
+        AND COUNT(DISTINCT c.ordinal)=COUNT(*) AND MIN(c.ordinal)=0 AND MAX(c.ordinal)=COUNT(*)-1
+        AND COUNT(CASE WHEN c.source_path=s.source_path AND c.source_fingerprint=s.source_fingerprint
+          AND v.model=s.model AND v.dimensions>0 AND length(v.vector_blob)=4*v.dimensions THEN 1 END)=COUNT(*)
+        AND MIN(v.dimensions)=MAX(v.dimensions)`)
+      .get(revision.sourceId, sourcePath, fingerprint, embeddingModel);
+    if (!row || (row.embedding_scope_json !== null && checkedEmbeddingScope(parseJson(row.embedding_scope_json)).kind !== "whole_source")) return false;
+    const saved = parseJson<SourceRevision>(row.source_revision_json);
+    return saved.sourceId === revision.sourceId && saved.versionId === revision.versionId
+      && saved.sourceSha256 === revision.sourceSha256 && saved.canonicalRevision === revision.canonicalRevision;
+  }
+
   /** Read-only display metadata; never load text/vector blobs or publish readiness. */
   sourceReadinessMetadata(): SourceIndexReadiness[] {
     const incomplete = this.incompleteSourceIds();
