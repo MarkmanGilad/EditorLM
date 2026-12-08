@@ -20,7 +20,19 @@ function install(){
         const dom=await view.window.webContents.executeJavaScript('({phase:document.body.dataset.phase,version:document.getElementById("version").textContent,percent:document.getElementById("progress").value,message:document.getElementById("message").textContent})');
         const isolated=view.window.webContents.session===session.fromPartition('editorlm-update');
         if(!isolated||dom.phase!=='downloading'||dom.version!=='9.9.9'||dom.percent!==50||!dom.message)throw Error('update_window_not_rendered');
-        fs.writeFileSync(resultFile,JSON.stringify({passed:true,platform:process.platform,isolatedSession:true,phase:dom.phase,percent:dom.percent,realEditorProtocolActive:true}));
+        const {componentRoot}=require('./updates.cjs');
+        const root=componentRoot(app.getPath('userData'),'native-test');
+        await fs.promises.mkdir(root,{recursive:true});
+        const sample=await fs.promises.mkdtemp(path.join(root,'icons-'));
+        try {
+          const theme=path.join(sample,'theme-seti');
+          await fs.promises.symlink(path.join(app.getAppPath(),'extensions','theme-seti'),theme,process.platform==='win32'?'junction':'dir');
+          const font=require('node:url').pathToFileURL(path.join(theme,'icons','seti.woff'));
+          const url='vscode-file://vscode-app'+font.pathname;
+          const loaded=await contents.executeJavaScript(`new FontFace('EditorLMSetiProbe','url('+JSON.stringify(${JSON.stringify(url)})+')').load().then(f=>f.status)`);
+          if(loaded!=='loaded')throw Error('component_icon_font_not_loaded');
+        } finally {await fs.promises.rm(sample,{recursive:true,force:true});}
+        fs.writeFileSync(resultFile,JSON.stringify({passed:true,componentIconFontLoaded:true,platform:process.platform,isolatedSession:true,phase:dom.phase,percent:dom.percent,realEditorProtocolActive:true}));
         console.log('EDITORLM_NATIVE_UPDATE_WINDOW_PASS');
       }catch{
         fs.writeFileSync(resultFile,JSON.stringify({passed:false,platform:process.platform}));

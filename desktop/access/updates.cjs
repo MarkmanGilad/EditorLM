@@ -103,9 +103,15 @@ async function prepareDownload(file, options, fetchPackage, markOrigin) {
   }
 }
 
+// The workbench serves extension resources (including icon fonts) from its default
+// profile's global storage. Keep component files inside that existing resource root.
+function componentRoot(userData, base) {
+  return path.join(userData, 'User', 'globalStorage', 'editorlm.editorlm', 'desktop-components', base);
+}
+
 async function prepareComponent({base, userData, platform, origin, access, manifest, signal = new AbortController().signal, report = () => {}}) {
   const {version, bytes, sha256} = manifest;
-  const file = path.join(userData, 'components', base, sha256 + '.gz');
+  const file = path.join(componentRoot(userData, base), sha256 + '.gz');
   await prepareDownload(file, {origin, access, route:'/download/components?platform=' + platform,
     blobPath:version + '/' + platform + '/EditorLM-Components-' + version + '.json.gz', bytes, sha256, signal, report}, download);
   return file;
@@ -167,7 +173,7 @@ async function installSnapshot(packageFile, folder, builtin, manifest) {
 }
 
 async function components({ base, userData, builtin, origin, access, envelope, keys, platform }) {
-  const root = path.join(userData, 'components', base), pointer = path.join(root, 'active.json');
+  const root = componentRoot(userData, base), pointer = path.join(root, 'active.json');
   await fs.mkdir(root, { recursive: true });
   const initial = { current: null, previous: null, pending: false, rejected: null };
   let state = await fs.readFile(pointer, 'utf8').then(JSON.parse).catch(() => initial);
@@ -208,4 +214,4 @@ async function components({ base, userData, builtin, origin, access, envelope, k
   } };
 }
 
-module.exports = { managed, validComponentPath, validateAgents, compare, validateEnvelope, download, prepareInstaller, prepareComponent, installSnapshot, components };
+module.exports = { managed, validComponentPath, validateAgents, compare, validateEnvelope, download, prepareInstaller, prepareComponent, componentRoot, installSnapshot, components };

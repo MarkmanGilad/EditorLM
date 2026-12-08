@@ -59,7 +59,7 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   for (mode of ['interrupt','corrupt']) assert.equal((await apply(second)).folder,chosen.folder);
   mode='ok';
   const manifest = validateEnvelope(second, keys, platform);
-  const pointer = path.join(context.userData, 'components', context.base, 'active.json');
+  const pointer = path.join(context.userData, 'User', 'globalStorage', 'editorlm.editorlm', 'desktop-components', context.base, 'active.json');
   const initialPointer = await fs.readFile(pointer, 'utf8');
   const cached = await prepareComponent({...context, manifest});
   assert.equal(await fs.readFile(pointer, 'utf8'), initialPointer, 'Manual download leaves running extensions active');
