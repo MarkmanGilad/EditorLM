@@ -17,9 +17,9 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   const {privateKey,publicKey} = generateKeyPairSync('ed25519');
   const keys = [{id:'test',publicKey:publicKey.export({format:'pem',type:'spki'})}];
   const platform = process.platform === 'darwin' ? 'macos' : 'windows';
-  const context = {base:'2.6.77',platform,userData:path.join(dir,'profile'),builtin,origin:'https://account.example',access:'test',keys};
+  const context = {base:'0.9.0',platform,userData:path.join(dir,'profile'),builtin,origin:'https://account.example',access:'test',keys};
   let release, version, mode = 'ok', grants = 0;
-  async function issue(v,minBase='2.6.77') {
+  async function issue(v,minBase='0.9.0') {
     version=v;
     await fs.writeFile(path.join(core,'feature.txt'),v);
     release = await build({platform,version,minBase,directories:[core],key:privateKey,keys});
@@ -41,6 +41,11 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
     return new Response(bytes,{headers:{'content-length':String(bytes.length)}});
   };
   const apply = envelope => components({...context,envelope});
+  for (const v of ['0.8.0','0.9.0']) {
+    const old = await issue(v, '0.8.0');
+    assert.equal((await apply(old)).folder, undefined);
+    assert.equal(grants, 0, 'A new full installer must not activate an older component release');
+  }
   const first = await issue('1.0.0');
   const chosen = await apply(first);
   assert.equal(await fs.readFile(path.join(chosen.folder,'editorlm.editorlm','package.json'),'utf8'), await fs.readFile(path.join(core,'package.json'),'utf8'));

@@ -183,7 +183,7 @@ async function components({ base, userData, builtin, origin, access, envelope, k
       if (!needsBase && m.sha256 === state.current?.hash && compare(m.version, state.current.version) > 0) {
         state = { ...state, current: { ...state.current, version: m.version } };
         await atomicJson(pointer, state);
-      } else if (!needsBase && m.sha256 !== state.rejected && compare(m.version, state.current?.version || '0.0.0') > 0) {
+      } else if (!needsBase && m.sha256 !== state.rejected && compare(m.version, state.current?.version || base) > 0) {
         const staging = await fs.mkdtemp(path.join(root, 'stage-'));
         const snapshot = path.join(root, m.sha256);
         try {
