@@ -15,7 +15,7 @@ jobs:
       matrix:
         os: [windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 16
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,7 +25,9 @@ jobs:
         with:
           node-version: '22'
       - run: node --test desktop/test/components.test.cjs desktop/test/diagnostics.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/lease-renewal.test.cjs
+      - run: node desktop/test/assert-update-window.cjs --reset
       - run: node desktop/test/native.mjs
+      - run: node desktop/test/assert-update-window.cjs
       - name: Office live editing engines (file route)
         run: |
           python -m pip install --disable-pip-version-check -r installer/python-requirements-runtime.txt

@@ -5,6 +5,8 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const resultFile=path.join(os.tmpdir(),'editorlm-native-update-window.json');
 function install(){
   if(process.env.GITHUB_ACTIONS!=='true')throw Error('Native update probe requires an isolated CI runner');
+  // The first workbench exercises the window before the lease renewal can relaunch the editor.
+  if(fs.existsSync(resultFile))return;
   let started=false;
   app.on('web-contents-created',(_event,contents)=>contents.on('did-finish-load',()=>{
     if(started||!contents.getURL().includes('/workbench.html'))return;

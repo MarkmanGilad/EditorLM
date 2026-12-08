@@ -275,12 +275,13 @@ try {
     const reopened = await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'same installation reopens after renewal');
     await wait(() => evaluate(reopened, 'document.body.innerText.includes("notes.txt")'), 'test editor restored after renewal');
     await debuggerCommand(reopened, 'Page.bringToFront');
+    await wait(() => evaluate(reopened, '(() => { const input = document.querySelector(".monaco-editor .native-edit-context, .monaco-editor textarea.inputarea"); if (!input) return false; input.focus(); return input === document.activeElement; })()'), 'restored editor focus before opening the command palette');
     const existingPages = new Set((await pages()).map(page => page.id));
     const modifiers = mac ? 12 : 10; // Meta/Control plus Shift.
     for (const type of ['keyDown', 'keyUp'])
       await debuggerCommand(reopened, 'Input.dispatchKeyEvent', {type, key:'P', code:'KeyP', windowsVirtualKeyCode:80, modifiers});
-    await wait(() => evaluate(reopened, '(() => { const input = document.querySelector(".quick-input-widget input"); if (!input) return false; input.focus(); return document.activeElement === input; })()'), 'command palette focus for auxiliary editor');
-    await debuggerCommand(reopened, 'Input.insertText', {text:'Copy Editor into New Window'});
+    await wait(() => evaluate(reopened, '(() => { const input = document.querySelector(".quick-input-widget input"); if (!input || !input.getBoundingClientRect().height) return false; input.focus(); input.select(); return document.activeElement === input; })()'), 'command palette focus for auxiliary editor');
+    await debuggerCommand(reopened, 'Input.insertText', {text:'>Copy Editor into New Window'});
     await wait(() => evaluate(reopened, 'document.querySelector(".quick-input-widget input")?.value.includes("Copy Editor into New Window")'), 'native copy-editor query');
     await wait(() => evaluate(reopened, '[...document.querySelectorAll(".quick-input-widget .monaco-list-row")].some(row => row.textContent?.includes("Copy Editor into New Window"))'), 'native copy-editor command');
     for (const type of ['keyDown', 'keyUp'])
