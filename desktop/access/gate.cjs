@@ -84,16 +84,31 @@ async function unlock() {
       extensionsRoot:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), accessState:admitted && !closing ? 'open':'locked', events}),
     send: report => post('/api/desktop/diagnostics', report)
   });
-  let offeredVersion;
+  let offeredVersion, stagedComponentHash;
+  function componentOffer() {
+    const envelope = session?.lease?.components?.[platform];
+    if (!envelope) return;
+    const keys = JSON.parse(fs.readFileSync(path.join(__dirname,'component-trust.json'),'utf8')).keys;
+    const manifest = updates.validateEnvelope(envelope, keys, platform);
+    if (manifest.sha256 !== componentState?.rejected && updates.compare(base, manifest.minBase) >= 0 &&
+        updates.compare(manifest.version, componentState?.version || base) > 0) return manifest;
+  }
   function currentUpdateStatus(busy = false) {
     const release = session?.lease?.releases?.[platform];
     const status = updateStatus({base, release, platform, busy});
+    if (componentState?.version && updates.compare(componentState.version, base) > 0) {
+      status.baseVersion = base;
+      status.currentVersion = componentState.version;
+    }
+    const component = componentOffer();
+    if (component && (!status.availableVersion || updates.compare(component.version, status.availableVersion) > 0))
+      return {...status, availableVersion:component.version, componentUpdate:true, componentReady:stagedComponentHash === component.sha256};
     if (!status.availableVersion) return status;
     const file = path.join(app.getPath('downloads'), 'EditorLM Updates', release.file);
     try {
       const saved = fs.lstatSync(file);
       if (saved.isFile() && saved.size === release.bytes)
-        return updateStatus({base, release, platform, busy, installerReady:true});
+        return {...status, installerReady:true};
     } catch { /* No saved installer. */ }
     return status;
   }
@@ -423,15 +438,16 @@ async function unlock() {
             return {state:'preparing',currentVersion:base,busy:false};
           }
           checkingUpdate=true;
-          const inspect=()=>checkForUpdate({base,platform,check:async()=>{await run(check);return accountOnline;},
-            release:()=>session?.lease?.releases?.[platform]});
+          const inspect=()=>checkForUpdate({base,check:async()=>{await run(check);return accountOnline;},
+            status:()=>currentUpdateStatus()});
           if (action === '/update') {
             try { return await inspect(); } finally { checkingUpdate=false; }
           }
           // Only the separate, explicit download action may open the progress view.
           const cached=session?.lease?.releases?.[platform];
-          const installerReady=expiry() > Date.now() && currentUpdateStatus().installerReady;
-          const progress=showUpdateProgress({version:cached?.version||base,bytes:cached?.bytes||0,unsigned:cached?.signatureStatus==='unsigned',phase:installerReady?'verifying':'checking'});
+          const initial=currentUpdateStatus();
+          const installerReady=expiry() > Date.now() && initial.installerReady;
+          const progress=showUpdateProgress({version:initial.availableVersion||base,bytes:initial.componentUpdate?0:cached?.bytes||0,unsigned:!initial.componentUpdate&&cached?.signatureStatus==='unsigned',phase:installerReady?'verifying':'checking'});
           void (async()=>{
             await progress.ready;
             if(progress.signal.aborted)return;
@@ -439,7 +455,18 @@ async function unlock() {
             else {
               const result=await inspect();
               if(progress.signal.aborted)return;
-              if(result.state==='available') await offerBase({download:true,progress});
+              if (result.state === 'available' && initial.availableVersion &&
+                  (initial.availableVersion !== result.availableVersion || !!initial.componentUpdate !== !!result.componentUpdate)) {
+                progress.update({phase:'offerChanged'});
+              } else if(result.state==='available' && result.componentUpdate) {
+                const manifest=componentOffer();
+                if (!manifest || manifest.version !== result.availableVersion) throw Error('Component offer changed');
+                progress.update({phase:'connecting',version:manifest.version,total:manifest.bytes,unsigned:false});
+                await updates.prepareComponent({base, userData:app.getPath('userData'), platform, origin:config.origin,
+                  access:session.accessToken, manifest, signal:progress.signal, report:progress.update});
+                stagedComponentHash=manifest.sha256;
+                progress.update({phase:'componentReady'});
+              } else if(result.state==='available') await offerBase({download:true,progress});
               else progress.update({phase:result.state==='current'?'current':'unavailable'});
             }
           })().catch(()=>{

@@ -282,10 +282,12 @@ function getDesktopUpdateHtml(status: DesktopUpdateStatus | undefined, he: boole
   const t = (en: string, hebrew: string) => he ? hebrew : en;
   const version = (value: string) => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
   const available = status.availableVersion;
+  const download = available && !status.componentReady;
   return `<section class="desktop-update${available ? " available" : ""}" aria-label="${t("EditorLM update", "עדכון EditorLM")}">
-    ${available ? `<p>${t("Update available", "זמין עדכון")} <strong>${version(available)}</strong></p>`
-      : status.currentVersion ? `<span>${t("Version", "גרסה")} ${version(status.currentVersion)} · </span>` : ""}
-    <button type="button" class="${available ? "update-download" : "update-check"}" data-command="${available ? "download-desktop-update" : "check-desktop-update"}"${available && status.installerReady ? ' data-installer-ready="true"' : ''}${status.busy ? ' disabled aria-busy="true"' : ""}>${status.busy ? t("Update in progress…", "העדכון בתהליך…") : available ? status.installerReady ? t("Open downloaded installer", "פתיחת המתקין שהורד") : t("Download update", "הורדת עדכון") : t("Check for update", "בדיקת עדכון")}</button>
+    ${status.baseVersion ? `<p>${t("Active version", "גרסה פעילה")} ${version(status.currentVersion!)} · ${t("Base", "בסיס")} ${version(status.baseVersion)}</p>` : ""}
+    ${status.componentReady ? `<p>${t("Downloaded", "הורד")} ${version(available!)} · ${t("Reopen EditorLM to apply", "יש לסגור ולפתוח מחדש את EditorLM להפעלת העדכון")}</p>` : available ? `<p>${status.componentUpdate ? t("Component update available", "עדכון רכיבים זמין") : t("Update available", "זמין עדכון")} <strong>${version(available)}</strong></p>`
+      : status.currentVersion && !status.baseVersion ? `<span>${t("Version", "גרסה")} ${version(status.currentVersion)} · </span>` : ""}
+    <button type="button" class="${download ? "update-download" : "update-check"}" data-command="${download ? "download-desktop-update" : "check-desktop-update"}"${available && status.installerReady ? ' data-installer-ready="true"' : ''}${status.busy ? ' disabled aria-busy="true"' : ""}>${status.busy ? t("Update in progress…", "העדכון בתהליך…") : download ? status.installerReady ? t("Open downloaded installer", "פתיחת המתקין שהורד") : t("Download update", "הורדת עדכון") : t("Check for update", "בדיקת עדכון")}</button>
   </section>`;
 }
 

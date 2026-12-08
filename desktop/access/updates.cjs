@@ -73,6 +73,10 @@ async function markInstallerOrigin(file) {
 }
 
 async function prepareInstaller(file, options, fetchPackage = download) {
+  return prepareDownload(file, options, fetchPackage, markInstallerOrigin);
+}
+
+async function prepareDownload(file, options, fetchPackage, markOrigin) {
   const {bytes, sha256, signal, report} = options;
   signal.throwIfAborted();
   const existing = await fs.lstat(file).catch(error => {
@@ -83,7 +87,7 @@ async function prepareInstaller(file, options, fetchPackage = download) {
     const hash = createHash('sha256');
     for await (const chunk of createReadStream(file, {signal})) hash.update(chunk);
     if (hash.digest('hex') === sha256) {
-      await markInstallerOrigin(file);
+      if (markOrigin) await markOrigin(file);
       return;
     }
   }
@@ -91,12 +95,20 @@ async function prepareInstaller(file, options, fetchPackage = download) {
   const partial = file + '.' + randomUUID() + '.part';
   try {
     await fetchPackage({...options, file:partial});
-    await markInstallerOrigin(partial);
+    if (markOrigin) await markOrigin(partial);
     signal.throwIfAborted();
     await fs.rename(partial, file);
   } finally {
     await fs.rm(partial, {force:true});
   }
+}
+
+async function prepareComponent({base, userData, platform, origin, access, manifest, signal = new AbortController().signal, report = () => {}}) {
+  const {version, bytes, sha256} = manifest;
+  const file = path.join(userData, 'components', base, sha256 + '.gz');
+  await prepareDownload(file, {origin, access, route:'/download/components?platform=' + platform,
+    blobPath:version + '/' + platform + '/EditorLM-Components-' + version + '.json.gz', bytes, sha256, signal, report}, download);
+  return file;
 }
 
 async function atomicJson(file, value) {
@@ -118,8 +130,11 @@ function validateAgents(rows) {
     throw Error('Invalid approved agent versions');
 }
 
-async function installSnapshot(packageFile, folder, builtin) {
-  const contents = JSON.parse(gunzipSync(await fs.readFile(packageFile), { maxOutputLength: 384 * 1024 ** 2 }));
+async function installSnapshot(packageFile, folder, builtin, manifest) {
+  const bytes = await fs.readFile(packageFile);
+  if (manifest && (bytes.length !== manifest.bytes || createHash('sha256').update(bytes).digest('hex') !== manifest.sha256))
+    throw Error('Component archive differs from its signed manifest');
+  const contents = JSON.parse(gunzipSync(bytes, { maxOutputLength: 384 * 1024 ** 2 }));
   if (contents.format !== 1 || !Array.isArray(contents.files) || contents.files.length > 25000) throw Error('Invalid component archive');
   const replaced = new Set(), seen = new Set();
   for (const row of contents.files) {
@@ -172,11 +187,9 @@ async function components({ base, userData, builtin, origin, access, envelope, k
         const staging = await fs.mkdtemp(path.join(root, 'stage-'));
         const snapshot = path.join(root, m.sha256);
         try {
-          const file = path.join(staging, 'package.gz'), folder = path.join(staging, 'extensions');
-          await download({ origin, access, route: '/download/components?platform=' + platform,
-            blobPath: m.version + '/' + platform + '/EditorLM-Components-' + m.version + '.json.gz',
-            bytes: m.bytes, sha256: m.sha256, file });
-          await fs.mkdir(folder); await installSnapshot(file, folder, builtin);
+          const folder = path.join(staging, 'extensions');
+          const file = await prepareComponent({base, userData, platform, origin, access, manifest:m});
+          await fs.mkdir(folder); await installSnapshot(file, folder, builtin, m);
           // The pointer is committed last. An orphaned directory from a prior
           // interruption has never been activated and can be replaced.
           if (state.previous?.hash !== m.sha256 && state.current?.hash !== m.sha256)
@@ -184,14 +197,15 @@ async function components({ base, userData, builtin, origin, access, envelope, k
           await fs.rename(folder, snapshot);
           state = { previous: state.current, current: { hash: m.sha256, version: m.version }, pending: true, rejected: null };
           await atomicJson(pointer, state);
+          await fs.rm(file, {force:true});
         } finally { await fs.rm(staging, { recursive: true, force: true }); }
       }
     } catch { /* A failed update leaves the last confirmed release available. */ }
   }
   const selected = state.current && hex.test(state.current.hash) ? path.join(root, state.current.hash) : undefined;
-  return { folder: selected, version: state.current?.version, needsBase, async confirm() {
+  return { folder: selected, version: state.current?.version, rejected: state.rejected, needsBase, async confirm() {
     if (selected && state.pending) await atomicJson(pointer, { ...state, pending: false });
   } };
 }
 
-module.exports = { managed, validComponentPath, validateAgents, compare, validateEnvelope, download, prepareInstaller, installSnapshot, components };
+module.exports = { managed, validComponentPath, validateAgents, compare, validateEnvelope, download, prepareInstaller, prepareComponent, installSnapshot, components };

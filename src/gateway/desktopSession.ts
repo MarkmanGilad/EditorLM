@@ -21,18 +21,20 @@ async function desktopRequest(action: string, timeout = 35000) {
   return result;
 }
 
-export interface DesktopUpdateStatus { currentVersion?: string; availableVersion?: string; installerReady?: boolean; busy: boolean }
+export interface DesktopUpdateStatus { currentVersion?: string; baseVersion?: string; availableVersion?: string; componentUpdate?: boolean; componentReady?: boolean; installerReady?: boolean; busy: boolean }
 
 export function parseDesktopUpdateStatus(value: unknown): DesktopUpdateStatus {
   const data = value as Record<string, unknown> | null;
   const version = (v: unknown): v is string => typeof v === "string" && /^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(v);
   if (!data || !version(data.currentVersion) || typeof data.busy !== "boolean") throw Error("editorlm_desktop_update_invalid");
-  const current = data.currentVersion.split(".").map(Number);
+  const baseVersion = version(data.baseVersion) ? data.baseVersion : undefined;
+  const component = data.componentUpdate === true;
+  const current = (component ? data.currentVersion : baseVersion ?? data.currentVersion).split(".").map(Number);
   const next = version(data.availableVersion) ? data.availableVersion.split(".").map(Number) : undefined;
   const difference = next && (next[0] - current[0] || next[1] - current[1] || next[2] - current[2]);
-  return {currentVersion: data.currentVersion, busy: data.busy,
+  return {currentVersion: data.currentVersion, busy: data.busy, ...(baseVersion ? {baseVersion} : {}),
     ...(difference && difference > 0 ? {availableVersion: data.availableVersion as string,
-      ...(data.installerReady === true ? {installerReady:true} : {})} : {})};
+      ...(component ? {componentUpdate:true, ...(data.componentReady === true ? {componentReady:true} : {})} : data.installerReady === true ? {installerReady:true} : {})} : {})};
 }
 
 export async function desktopUpdateStatus(): Promise<DesktopUpdateStatus | undefined> {

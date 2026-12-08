@@ -20,6 +20,19 @@ test("desktop update status rejects malformed metadata and strips credentials an
     assert.throws(() => parseDesktopUpdateStatus(value));
 });
 
+test("component status shows the active version, installer base and next-launch state", () => {
+  const metadata = {currentVersion:"2.7.23", baseVersion:"2.7.21", availableVersion:"2.7.24", busy:false, componentUpdate:true};
+  for (const ready of [false, true]) {
+    const desktopUpdate = parseDesktopUpdateCheck({...metadata, state:"available", componentReady:ready});
+    const html = getEditorLmPanelHtml({initialized:true, accountState:"active", interfaceLocale:"en", desktopUpdate});
+    assert.match(html, /Active version.*2\.7\.23.*Base.*2\.7\.21/);
+    if (ready) assert.match(html, /Reopen EditorLM to apply/);
+    else assert.match(html, /Component update available/);
+  }
+  // A full installer is compared to the base even if the active components are newer.
+  assert.equal(parseDesktopUpdateCheck({...metadata, state:"available", componentUpdate:false, availableVersion:"2.7.22"}).availableVersion, "2.7.22");
+});
+
 test("the panel shows desktop-only check/download controls, isolated version text and a disabled busy state", () => {
   for (const interfaceLocale of ["he", "en"]) {
     const state = {initialized:true, interfaceLocale, accountState:"active" as const};

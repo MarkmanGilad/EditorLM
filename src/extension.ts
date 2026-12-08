@@ -922,7 +922,9 @@ async function checkForDesktopUpdates(): Promise<void> {
   const he = getInterfaceLocale() === "he";
   const result = await vscode.window.withProgress({location:vscode.ProgressLocation.Window,
     title:he ? "בודקים עדכונים…" : "Checking for updates…"}, () => desktopCheckForUpdates().catch(() => undefined));
-  if (result?.state === "available") {
+  if (result?.componentReady) {
+    void vscode.window.showInformationMessage(he ? `עדכון ${result.availableVersion} מוכן. סגור את כל חלונות EditorLM ופתח מחדש להפעלתו.` : `Update ${result.availableVersion} is ready. Close all EditorLM windows and reopen to apply it.`);
+  } else if (result?.state === "available") {
     void vscode.window.showInformationMessage(he
       ? `גרסה ${result.availableVersion} זמינה. כפתור ״הורדת עדכון״ מופיע בפאנל EditorLM.`
       : `Version ${result.availableVersion} is available. Use Download update in the EditorLM panel.`);

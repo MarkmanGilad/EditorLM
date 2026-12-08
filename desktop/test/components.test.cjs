@@ -6,7 +6,7 @@ const os = require('node:os');
 const fs = require('node:fs/promises');
 const {generateKeyPairSync} = require('node:crypto');
 const {build} = require('../package_components.cjs');
-const {components, validateEnvelope} = require('../access/updates.cjs');
+const {components, validateEnvelope, prepareComponent} = require('../access/updates.cjs');
 
 test('signed snapshots apply on startup, reject incomplete downloads and roll back failed activation',async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-update-'));
@@ -53,7 +53,22 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   assert.equal((await apply(bad)).folder,chosen.folder);
   for (mode of ['interrupt','corrupt']) assert.equal((await apply(second)).folder,chosen.folder);
   mode='ok';
+  const manifest = validateEnvelope(second, keys, platform);
+  const pointer = path.join(context.userData, 'components', context.base, 'active.json');
+  const initialPointer = await fs.readFile(pointer, 'utf8');
+  const cached = await prepareComponent({...context, manifest});
+  assert.equal(await fs.readFile(pointer, 'utf8'), initialPointer, 'Manual download leaves running extensions active');
+  const good = await fs.readFile(cached);
+  const damaged = Buffer.from(good);
+  damaged[0] ^= 1;
+  await fs.writeFile(cached, damaged);
+  mode = 'interrupt';
+  assert.equal((await apply(second)).folder, chosen.folder, 'A damaged cached archive cannot be activated');
+  await fs.writeFile(cached, good);
+  const beforeRestart = grants;
   const pending = await apply(second);
+  assert.equal(grants, beforeRestart, 'Restart applies the verified download without fetching twice');
+  await assert.rejects(fs.stat(cached), {code:'ENOENT'});
   assert.notEqual(pending.folder,chosen.folder);
   // A window already using the original directory retains all of its files.
   assert.ok(await fs.stat(path.join(chosen.folder,'editorlm.editorlm','package.json')));
