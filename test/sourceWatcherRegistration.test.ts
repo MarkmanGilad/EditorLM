@@ -21,6 +21,28 @@ async function fixture(t: any) {
       processWatchedSourceChanges(root, new Map(changes), { missingSince, now, graceMs: 60_000 }) };
 }
 
+test("a directory replacing a registered file preserves its history and the identity of a file moved into it", async t => {
+  const f = await fixture(t);
+  const directory = "sources/Motion", oldPath = "sources/slides.txt", newPath = directory + "/slides.txt";
+  await f.write(directory, "");
+  await f.write(oldPath, "Slides with previously registered text.");
+  await f.batch(0, [[directory, "upsert"], [oldPath, "upsert"]]);
+  const before = (await readSourceRegistry(f.root)).sources;
+  await fs.unlink(path.join(f.root, directory));
+  await fs.mkdir(path.join(f.root, directory));
+  await fs.rename(path.join(f.root, oldPath), path.join(f.root, newPath));
+  await f.batch(1000, [[directory, "upsert"]]);
+  assert.equal(f.missingSince.get(directory), 1000);
+  await f.batch(61000);
+  const after = await readSourceRegistry(f.root);
+  assert.equal(after.sources[directory], undefined);
+  assert.equal(after.deletedSources[before[directory]!.sourceId]!.lastPath, directory);
+  assert.equal(after.sources[oldPath], undefined);
+  assert.equal(after.sources[newPath]!.sourceId, before[oldPath]!.sourceId);
+  assert.equal(after.sources[newPath]!.currentVersion, before[oldPath]!.currentVersion);
+  assert.deepEqual(after.unresolvedIdentities, {});
+});
+
 test("direct text samples outside the registry lock and retries a save during the quiet window", async t => {
   const f = await fixture(t), source = "sources/settling.txt";
   await f.write(source, "First bytes of an unfinished save.");

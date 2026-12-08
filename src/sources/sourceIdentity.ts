@@ -13,6 +13,19 @@ import { advanceSourceVersion, createSourceLifecycle, sourceRevision } from "../
  * order. Call before registering new paths. Does not process source contents. */
 export interface SourceAbsenceWindow { missingSince: Map<string, number>; now: number; graceMs: number }
 
+async function sourceFileStillPresent(root: string, source: string): Promise<boolean> {
+  try {
+    const stat = await fs.stat(await existingProjectPath(root, source));
+    if (stat.isDirectory()) return false;
+    if (!stat.isFile()) throw new RegistryError("Unexpected entry at a registered source path.");
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw error;
+  }
+}
+
 export async function reconcileSourceIdentities(root: string, observedPaths: readonly string[], absence?: SourceAbsenceWindow): Promise<void> {
   await assertProjectMigrationReady(root);
   const layout = await readProjectLayoutVersion(root);
@@ -51,8 +64,7 @@ export async function reconcileSourceIdentities(root: string, observedPaths: rea
     for (const [source, record] of missing) {
       // Recheck absence under the commit lock; a returned path belongs to the
       // next snapshot and must not be tombstoned using an obsolete inventory.
-      try { await safeProjectFile(root, source); throw new Error("Source inventory changed during identity reconciliation; retry the current inventory."); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      if (await sourceFileStillPresent(root, source)) throw new Error("Source inventory changed during identity reconciliation; retry the current inventory.");
       if (absence) {
         if (!absence.missingSince.has(source)) absence.missingSince.set(source, absence.now);
         if (absence.now - absence.missingSince.get(source)! < absence.graceMs) continue;
@@ -156,10 +168,8 @@ export async function resolveSourceIdentity(root: string, source: string, input:
       if (!selected || !inquiry.candidates.some(candidate => candidate.sourceId === decision.selectedSourceId)) throw new RegistryError("The selected identity is not an available candidate in this inquiry.");
       // A temporarily absent candidate is still active until the watcher grace
       // expires. Never move its identity if the original path has returned.
-      if (registry.sources[selected.lastPath]?.sourceId === decision.selectedSourceId) {
-        try { await safeProjectFile(root, selected.lastPath); throw new RegistryError("Candidate source returned; reconcile current source identities before deciding."); }
-        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-      }
+      if (registry.sources[selected.lastPath]?.sourceId === decision.selectedSourceId && await sourceFileStillPresent(root, selected.lastPath))
+        throw new RegistryError("Candidate source returned; reconcile current source identities before deciding.");
       record = structuredClone(selected.record);
       if (record.sourceSha256 === hash && record.format === getSourceFormat(source)) {
         await relocateSourceArtifacts(root, selected.lastPath, source, record);
