@@ -1,5 +1,6 @@
 name: Private desktop pilot
 on:
+  workflow_dispatch:
   push:
     branches: [desktop]
     paths: ['desktop/**', 'gateway/account-service/**', '.github/workflows/desktop-pilot.yml', 'resources/project-shell/tools/office*', 'test/office_live_test.py']
