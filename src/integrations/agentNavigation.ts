@@ -16,6 +16,7 @@ export async function selectedProjectAgents(): Promise<AgentHost[]> {
   const project = projectPath();
   if (!project) return [];
   const state = await readProjectCapabilitiesOptional(project);
+  if (process.env.EDITORLM_DESKTOP_SESSION_FILE && (!state?.enabled["editorlm.core"] || state.pendingReload)) return [];
   return projectPath() === project ? state?.hosts ?? [] : [];
 }
 

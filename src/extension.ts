@@ -89,6 +89,7 @@ import { DesktopSourceFailures } from "./ui/desktopSourceFailures.js";
 import type { SourceFeedbackSummary } from "./sources/sourceReadinessFeedback.js";
 import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
+import { initializationWaitHtml } from "./ui/initializationWait.js";
 import { gettingStartedHtml } from "./ui/gettingStarted.js";
 import { registerAgentNavigation, selectedProjectAgents, focusSelectedAgent } from "./integrations/agentNavigation.js";
 import { accountPageHtml } from "./ui/accountPage.js";
@@ -104,7 +105,7 @@ import { configureAzureOcr } from "./sources/azureOcrWork.js";
 import { localEmbeddingBridge, startEditorLmBridge } from "./integrations/editorLmBridge.js";
 import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
 import { waitForInstallerTrust } from "./ui/installerTrust.js";
-import { openCapabilitySetup, savedUserSetup, openFolderWithSavedSetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup, hasIncompleteCapabilitySetup, consumeExistingProjectHandoff } from "./integrations/capabilityIntegration.js";
+import { openCapabilitySetup, autoInitializeDesktopProject, savedUserSetup, openFolderWithSavedSetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup, hasIncompleteCapabilitySetup, consumeExistingProjectHandoff } from "./integrations/capabilityIntegration.js";
 import { readPartialSetup } from "./capabilities/partialSetup.js";
 import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js";
 import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
@@ -121,6 +122,7 @@ import { startApprovedCloudStarter } from "./integrations/capabilityIntegration.
 
 let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let activeGettingStartedPanel: vscode.WebviewPanel | undefined;
+let pendingInitializationPanel: vscode.WebviewPanel | undefined;
 let welcomeRenderRevision = 0;
 const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, string>();
 
@@ -206,7 +208,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider), getInterfaceLocale, context, () => sourceFeedback.summary, () => transfers.pendingCount());
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_OWNER) {
     provider.desktopStartup = new DesktopStartup(context, accountService, process.env.EDITORLM_DESKTOP_OWNER,
-      async () => (await bridgePromise).registryPath, () => provider.refresh());
+      async () => (await bridgePromise).registryPath, () => {
+        provider.refresh();
+        if (provider.desktopStartup?.stage === "ready") pendingInitializationPanel?.dispose();
+        if (provider.desktopStartup?.stage === "failed") void openWelcome(accountService, provider);
+      });
     if (!process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE && await provider.desktopStartup.selectFolder()) return;
     context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => {
       void desktopSession("workspace-preparing").then(() => provider.prepareAgents());
@@ -688,7 +694,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
     }),
     vscode.commands.registerCommand("editorlm.newProject", async () => {
-      try { await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder, undefined, true); }
+      try {
+        if (process.env.EDITORLM_DESKTOP_SESSION_FILE) {
+          await savedUserSetup(context, accountService);
+          await openEditorLmProjectFolder(async () => {});
+        } else await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder, undefined, true);
+      }
       catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
     }),
     vscode.commands.registerCommand("editorlm.manageCapabilities", async (reusePanel?: vscode.WebviewPanel) => {
@@ -862,14 +873,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return "blocked";
     }
     const registry = (await bridgePromise).registryPath;
+    const automatic = await autoInitializeDesktopProject(context, accountService, getWorkspaceRoot()!.fsPath, registry)
+      .catch(error => { console.error("EditorLM automatic project setup:", error); return "needs_settings" as const; });
+    if (automatic === "completed") {
+      pendingInitializationPanel?.dispose();
+      provider.refresh();
+      return "opened";
+    }
+    if (automatic === "needs_settings") {
+      const waitingPanel = pendingInitializationPanel;
+      await openCapabilitySetup(context, accountService, registry, openEditorLmProjectFolder, waitingPanel);
+      if (pendingInitializationPanel === waitingPanel) pendingInitializationPanel = undefined;
+      return "opened";
+    }
     if (!await hasPendingCapabilitySetup(context, accountService) && !await hasIncompleteCapabilitySetup(context, accountService, registry)) return "none";
-    await openCapabilitySetup(context, accountService, registry, openEditorLmProjectFolder);
+    const waitingPanel = pendingInitializationPanel;
+    await openCapabilitySetup(context, accountService, registry, openEditorLmProjectFolder, waitingPanel);
+    if (pendingInitializationPanel === waitingPanel) pendingInitializationPanel = undefined;
     return "opened";
   };
   const setupResume = createSetupResume({
     attempt: resumePendingSetup,
     subscribe: signal => [vscode.workspace.onDidGrantWorkspaceTrust(signal), accountService.onDidChangeAccount(signal)],
-    onError: error => void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())),
+    onError: error => {
+      pendingInitializationPanel?.dispose();
+      void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale()));
+      void openWelcome(accountService, provider).catch(() => {});
+    },
   });
   context.subscriptions.push(new vscode.Disposable(() => setupResume.dispose()));
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE) void provider.prepareAgents();
@@ -877,9 +907,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     void (async () => {
       // Installer Trust owns the foreground until native approval; startup setup must wait.
       await installerActivationPromise;
+      const openingRoot = getWorkspaceRoot();
+      if (process.env.EDITORLM_DESKTOP_SESSION_FILE && openingRoot && !(await getInitializationSnapshot(openingRoot)).initialized) {
+        showInitializationWait();
+      }
       const root = getWorkspaceRoot();
       if (provider.desktopStartup && await provider.desktopStartup.ownsCurrent()) {
-        if (provider.desktopStartup.stage !== "ready") await openWelcome(accountService, provider);
+        if (provider.desktopStartup.stage === "ready") pendingInitializationPanel?.dispose();
+        else if (provider.desktopStartup.stage !== "preparing") await openWelcome(accountService, provider);
         return;
       }
       returningCloudProject = Boolean(root && serviceDeployment().name === "credits-new-azure"
@@ -903,7 +938,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       if (await setupResume.start() === "opened") return;
       await openWelcomeIfNeeded(accountService, provider);
-    })().catch(error => void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())));
+    })().catch(error => {
+      pendingInitializationPanel?.dispose();
+      void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale()));
+    });
   }, welcomeStartupDelayMs);
   context.subscriptions.push(new vscode.Disposable(() => clearTimeout(welcomeTimer)));
   context.subscriptions.push(new vscode.Disposable(() => {
@@ -1134,7 +1172,20 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
   const usageConsentAccepted = await hasUsageConsent();
   if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState, usageConsentAccepted })) {
     await openWelcome(accountService, provider);
-  }
+  } else pendingInitializationPanel?.dispose();
+}
+
+function showInitializationWait(): void {
+  if (pendingInitializationPanel || activeWelcomePanel || revealCapabilitySetup()) return;
+  const locale = getInterfaceLocale();
+  const panel = vscode.window.createWebviewPanel("editorlm.initializing",
+    locale === "he" ? "EditorLM · מכינים את הפרויקט" : "EditorLM · Preparing project",
+    vscode.ViewColumn.Active, { enableScripts: false });
+  pendingInitializationPanel = panel;
+  panel.webview.html = initializationWaitHtml(locale);
+  panel.onDidDispose(() => {
+    if (pendingInitializationPanel === panel) pendingInitializationPanel = undefined;
+  });
 }
 
 async function focusEntryNavigation(): Promise<void> {
@@ -1147,6 +1198,7 @@ async function focusEntryNavigation(): Promise<void> {
 }
 
 async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
+  pendingInitializationPanel?.dispose();
   await focusEntryNavigation();
   if (revealCapabilitySetup()) return;
   if (activeWelcomePanel) {
@@ -1813,7 +1865,10 @@ async function getInitializationSnapshot(root = getWorkspaceRoot()): Promise<{ i
   if (!root) {
     return { initialized: false };
   }
-  return { initialized: await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md")) };
+  if (!await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md"))) return { initialized: false };
+  if (!process.env.EDITORLM_DESKTOP_SESSION_FILE) return { initialized: true };
+  const state = await readProjectCapabilitiesOptional(root.fsPath).catch(() => undefined);
+  return { initialized: Boolean(state?.enabled["editorlm.core"] && !state.pendingReload) };
 }
 
 async function pathExists(target: string): Promise<boolean> {

@@ -667,6 +667,8 @@ test("desktop project settings show installed assistants, open each one and link
     // The real desktop path: an existing project, agents not marked preinstalled (that flag belongs to the cloud).
     for (const locale of ["en", "he"]) {
       const html = capabilitySetupHtml(providers, "", locale, { maintenance: true }, "win32");
+      assert.match(html, locale === "he" ? /החל הגדרות/ : /Apply settings/);
+      assert.match(html, locale === "he" ? /גרסה 1\.4\.0/ : /Version 1\.4\.0/);
       assert.match(html, locale === "he" ? /<h2>הסוכנים<\/h2>/ : /<h2>Assistants<\/h2>/);
       assert.match(html, locale === "he" ? /מותקן\. ההתחברות לחשבון/ : /Installed\. Sign in to your/);
       assert.match(html, /data-focus-host="codex"/);

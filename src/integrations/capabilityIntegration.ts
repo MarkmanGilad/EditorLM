@@ -35,6 +35,7 @@ import { projectLanguage, setupOcrLanguages, validateOcrLanguages } from "../cor
 import { readProjectSettings } from "../core/projectSettings.js";
 import { readProjectCapabilities, writeProjectCapabilities, type AgentHost } from "../capabilities/projectState.js";
 import { readUserSetup, saveUserSetup, approveUserSetup, canReuseUserSetupApproval, userSetupKey, type UserSetup } from "../capabilities/userSetup.js";
+import { matchesDisplayedReleases } from "../capabilities/directSetupApproval.js";
 import { createHash, randomUUID } from "node:crypto";
 import { CapabilityContractError, compareVersions, type CapabilityRelease } from "../capabilities/contracts.js";
 import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText } from "../ui/capabilityMessages.js";
@@ -98,7 +99,7 @@ async function capabilityGateway(context: vscode.ExtensionContext, account: Edit
 }
 
 export async function savedUserSetup(context: vscode.ExtensionContext, account: EditorLmAccountService): Promise<UserSetup | undefined> {
-  if (!cloudDocumentsRoot(process.platform, true, homedir())) return undefined;
+  if (!cloudDocumentsRoot(process.platform, true, homedir()) && !process.env.EDITORLM_DESKTOP_SESSION_FILE) return undefined;
   if (await account.state() !== "active") return undefined;
   const subject = accessTokenSubject(await account.getActiveAccessToken());
   const saved = readUserSetup(context.globalState.get(userSetupKey(subject)), subject);
@@ -117,6 +118,76 @@ export async function savedUserSetup(context: vscode.ExtensionContext, account: 
     }
   } catch { /* An invalid project does not establish personal defaults. */ }
   return undefined;
+}
+
+export async function saveDesktopLocalePreference(context: vscode.ExtensionContext, account: EditorLmAccountService,
+  locale: "en" | "he"): Promise<void> {
+  if (!process.env.EDITORLM_DESKTOP_SESSION_FILE) return;
+  const saved = await savedUserSetup(context, account);
+  if (!saved || saved.locale === locale) return;
+  const choice = { ...saved, locale };
+  if (saved.approval) await approveUserSetup(context.globalState, choice, saved.approval.releases);
+  else await saveUserSetup(context.globalState, choice);
+}
+
+/** An empty desktop folder uses the account's choices, or the English base. */
+export async function autoInitializeDesktopProject(context: vscode.ExtensionContext, account: EditorLmAccountService,
+  project: string, registry: string): Promise<"not_new" | "completed" | "needs_settings"> {
+  if (!process.env.EDITORLM_DESKTOP_SESSION_FILE || !vscode.workspace.isTrusted || vscode.workspace.workspaceFolders?.length !== 1
+    || vscode.workspace.workspaceFolders[0].uri.scheme !== "file"
+    || vscode.workspace.workspaceFolders[0].uri.fsPath !== project || activeCapabilityPanel) return "not_new";
+  await prepareSetupFolder(project, [], homedir(), true);
+  if (await hasExistingEditorLmProject(project)) return "not_new";
+  if ((await fs.readdir(project)).length) return "needs_settings";
+  if (context.workspaceState.get("editorlm.capabilityOperation")) return "needs_settings";
+  if (await account.state() !== "active" || !await hasUsageConsent()) return "needs_settings";
+  const subject = accessTokenSubject(await account.getActiveAccessToken());
+  const saved = await savedUserSetup(context, account);
+  const hosts: AgentHost[] = saved?.hosts ?? [...desktopStarterHosts()];
+  const baseIds = ["editorlm.core", ...hosts.map(host => agentHosts[host].providerId)];
+  const ids = saved?.ids ?? baseIds;
+  const locale: "en" | "he" = saved?.locale ?? "en";
+  const chosen = { accountSubject: subject, locale, ids, hosts,
+    conversation: saved?.conversation ?? "English", artifact: saved?.artifact ?? "English" };
+  if ((saved && saved.accountSubject !== subject) || (await missingHostConsent(hosts)).length) return "needs_settings";
+  const permitted = async () => vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length === 1
+    && vscode.workspace.workspaceFolders[0].uri.fsPath === project
+    && accessTokenSubject(await account.getActiveAccessToken()) === subject && await hasUsageConsent();
+  const service = await capabilityService(context, account, project, registry);
+  const optionalIds = ids.filter(id => !baseIds.includes(id));
+  const optionalCatalog = optionalIds.length ? await (await capabilityGateway(context, account, subject)).catalog() : [];
+  const ocrLanguages = setupOcrLanguages(undefined, optionalCatalog.filter(release => optionalIds.includes(release.id))
+    .flatMap(release => release.components.filter(component => component.type === "ocr-language")
+      .map(component => component.config!.language!)));
+  let approved = false;
+  const operation = await service.installSetup(ids, { hosts, settings: { conversation: projectLanguage(chosen.conversation), artifact: projectLanguage(chosen.artifact),
+    ocrLanguages } }, randomUUID(), false, async plan => {
+    if (!await permitted()) return false;
+    const baseOnly = ids.length === baseIds.length && ids.every(id => baseIds.includes(id))
+      && plan.totalBytes === 0 && plan.releases.length === baseIds.length
+      && plan.releases.every(release => baseIds.includes(release.id) && !release.assets.length
+        && release.components.every(component => component.type === "provider"
+          ? hosts.some(host => release.id === agentHosts[host].providerId && component.config?.host === host)
+          : ["managed-skills", "project-assets"].includes(component.type)));
+    approved = baseOnly || Boolean(saved && canReuseUserSetupApproval(saved, chosen, plan.releases));
+    return approved;
+  });
+  await context.workspaceState.update("editorlm.capabilityOperation", operation.operationId);
+  try { await service.verifySetupWhenSettled(operation.operationId); }
+  catch (error) {
+    if (approved) console.error("EditorLM automatic project setup:", error);
+    return "needs_settings";
+  }
+  const pending = readPendingCapabilitySetup(context.globalState.get(pendingSetupKey), subject);
+  if (pending?.targetProject && pendingSetupMatchesProject(pending, project)) await context.globalState.update(pendingSetupKey, undefined);
+  setInterfaceLocale(chosen.locale);
+  await revealEditorLmSidebar();
+  try {
+    await showInstalledAgents(hosts, context);
+    await vscode.commands.executeCommand("workbench.view.explorer");
+    await vscode.commands.executeCommand("workbench.files.action.focusFilesExplorer");
+  } catch { /* A panel layout failure does not change the completed setup. */ }
+  return "completed";
 }
 
 export async function openFolderWithSavedSetup(context: vscode.ExtensionContext, account: EditorLmAccountService,
@@ -409,6 +480,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   if (activeCapabilityPanel && activeCapabilityMode !== mode) activeCapabilityPanel.dispose();
   if (revealCapabilitySetup()) { reusePanel?.dispose(); return; }
   const panel = reusePanel ?? vscode.window.createWebviewPanel("editorlm.capabilities", "EditorLM · Setup", vscode.ViewColumn.Active, { enableScripts: true });
+  panel.webview.options = { ...panel.webview.options, enableScripts: true };
   panel.title = "EditorLM · Setup";
   activeCapabilityPanel = panel;
   activeCapabilityMode = mode;
@@ -606,12 +678,18 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       service.setSetupConfirmation(async (plan, setup) => {
         if (disposed) return false;
         const missing = await missingHostConsent(hosts);
-        const managed = Boolean(cloudDocumentsRoot(process.platform, true, homedir()));
+        const managed = Boolean(cloudDocumentsRoot(process.platform, true, homedir()) || process.env.EDITORLM_DESKTOP_SESSION_FILE);
         const chosen = { accountSubject: approvedSubject, locale, ids: [...new Set(["editorlm.core", ...selection.ids])], hosts,
           conversation: selection.conversation, artifact: selection.artifact };
         const saved = readUserSetup(context.globalState.get(userSetupKey(approvedSubject)), approvedSubject);
         const reuse = managed && firstRun && !settingsRevision && missing.length === 0 && canReuseUserSetupApproval(saved, chosen, plan.releases);
-        const accepted = reuse || await new Promise<boolean>(resolve => {
+        let directMaintenance = false;
+        if (process.env.EDITORLM_DESKTOP_SESSION_FILE && settingsRevision && selection.approved === true
+          && !resumeId && !savedDraft && missing.length === 0) {
+          try { directMaintenance = matchesDisplayedReleases(displayedReleases(selection.ids), plan.releases); }
+          catch { /* An unavailable or changed release requires review. */ }
+        }
+        const accepted = reuse || directMaintenance || await new Promise<boolean>(resolve => {
           confirmation?.resolve(false);
           confirmation = { id: randomUUID(), resolve };
           void panel.webview.postMessage({ confirmationId: confirmation.id, ...setupConfirmationText(plan, project, missing, locale, setup, catalog) });
@@ -723,6 +801,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       if (message.action === "locale") {
         if (confirmation || busy || reviewToken && !reviewAttempted) return;
         locale = message.locale === "he" ? "he" : "en";
+        await saveDesktopLocalePreference(context, account, locale);
         setInterfaceLocale(locale);
         await refresh(locale, false);
         return;
@@ -914,7 +993,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       }
       if (message.action !== "install") return;
       reviewAttempted = true;
-      await beginSetup(message);
+      await beginSetup({ ...message, approved: Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE && settingsRevision) });
     } catch (error) { status(capabilityMessage(error, locale)); }
   });
   await refresh();
