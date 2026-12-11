@@ -252,7 +252,7 @@ jobs:
           TRIAL_PLATFORM: ${{ matrix.platform }}
         run: |
           python - <<'PY'
-          import hashlib,json,os,pathlib,subprocess
+          import hashlib,json,os,pathlib,subprocess,sys
           root=pathlib.Path(os.environ['RUNNER_TEMP'])/'installer'
           receipt=json.loads((root/'candidate-receipt.json').read_text(encoding='utf-8'))
           version=receipt['version'];platform=os.environ['TRIAL_PLATFORM'];commit=os.environ['GITHUB_SHA']
@@ -262,7 +262,8 @@ jobs:
           for item in sorted(root.iterdir()):
             if not item.is_file():continue
             name=f'{prefix}/{item.name}'
-            base=['az','storage','blob','--account-name',account,'--container-name',container,
+            cli='az.cmd' if sys.platform=='win32' else 'az'
+            base=[cli,'storage','blob','--account-name',account,'--container-name',container,
               '--name',name,'--auth-mode','login','--only-show-errors','--output','none']
             subprocess.run(base[:3]+['upload']+base[3:]+['--file',str(item),'--overwrite','false'],check=True)
             readback=pathlib.Path(os.environ['RUNNER_TEMP'])/'candidate-readback'/item.name
