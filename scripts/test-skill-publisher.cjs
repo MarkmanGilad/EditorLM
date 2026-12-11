@@ -1,3 +1,4 @@
+if (require.main === module) require('./test-report.cjs').superviseEntry('test-skill-publisher');
 // Exercises the actual Windows publisher against disposable LOCAL bare remotes.
 // No production repo, credentials, network, Docker, release or cloud deployment.
 const assert = require('node:assert/strict');

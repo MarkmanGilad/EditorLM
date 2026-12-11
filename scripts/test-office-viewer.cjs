@@ -1,3 +1,4 @@
+if (require.main === module) require('./test-report.cjs').superviseEntry('test-office-viewer');
 // Browser acceptance of the built renderer (or a supplied VSIX) with a synthetic DOCX. No Office
 // installation, project source, external website or active profile is used.
 const fs = require('node:fs');

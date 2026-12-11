@@ -1,11 +1,23 @@
+param([string]$InstallerDirectory = $PSScriptRoot)
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$results = if (Test-Path -LiteralPath C:\PilotResults) { 'C:\PilotResults' } else { Join-Path $env:LOCALAPPDATA 'EditorLM-Pilot-Test' }
+$legacyResults = if (Test-Path -LiteralPath C:\PilotResults) { 'C:\PilotResults' } else { Join-Path $env:LOCALAPPDATA 'EditorLM-Pilot-Test' }
+$repo = Split-Path -Parent (Split-Path -Parent $here)
+$root = if (Test-Path -LiteralPath (Join-Path $repo 'scripts\test-report.cjs')) { Join-Path $repo 'test-reports' } else { Join-Path $legacyResults 'test-reports' }
+$results = if ($env:EDITORLM_TEST_REPORT) { Join-Path $env:EDITORLM_TEST_REPORT 'installer' } else { Join-Path $root ([DateTime]::UtcNow.ToString('yyyy-MM-dd/HHmmss') + '-installed-windows-' + [Guid]::NewGuid().ToString('N')) }
+Write-Host "Installation report: $results"
 [void][IO.Directory]::CreateDirectory($results)
 $output = Join-Path $results 'result.json'
 $log = Join-Path $results 'setup.log'
+$parent = (Get-Item -LiteralPath $env:TEMP).FullName
+$runName = 'elm-install-' + [guid]::NewGuid().ToString('N')
+$scratch = (New-Item -Path (Join-Path $parent $runName) -ItemType Directory).FullName
+$oldEnv = @($env:TMP, $env:TEMP, $env:TMPDIR)
+$env:TEMP = $env:TMP = $env:TMPDIR = $scratch
+$appProcess = $null
+$failed = $false
 try {
-  $installer = @(Get-ChildItem -LiteralPath $here -Filter 'EditorLM-Setup-*.exe')
+  $installer = @(Get-ChildItem -LiteralPath $InstallerDirectory -Filter 'EditorLM-Setup-*.exe')
   if ($installer.Count -ne 1) { throw 'Expected one pilot installer' }
   $version = $installer[0].BaseName -replace '^EditorLM-Setup-',''
   $target = Join-Path $env:LOCALAPPDATA 'Programs\EditorLM Desktop'
@@ -34,7 +46,7 @@ try {
   if (!$entry.Contains("$target\EditorLM.exe")) { throw 'Wrong editor registration' }
   $project = Join-Path $env:TEMP 'clean-editorlm-project'
   New-Item -ItemType Directory -Path $project | Out-Null
-  Start-Process "$target\EditorLM.exe" -ArgumentList @('--remote-debugging-port=19247', '--disable-extensions', $project)
+  $appProcess = Start-Process "$target\EditorLM.exe" -PassThru -ArgumentList @('--remote-debugging-port=19247', '--disable-extensions', ('"' + $project + '"'))
   $locked = $false
   for ($i=0; $i -lt 50; $i++) {
     Start-Sleep -Seconds 1
@@ -46,5 +58,21 @@ try {
   @{success=$true; version=$version; checksum=(Get-FileHash $installer[0].FullName).Hash; locked=$locked; os=[Environment]::OSVersion.Version.ToString()} | ConvertTo-Json | Set-Content $output
 } catch {
   @{success=$false; reason=$_.Exception.Message} | ConvertTo-Json | Set-Content $output
-  exit 1
+  $failed = $true
+} finally {
+  $env:TMP, $env:TEMP, $env:TMPDIR = $oldEnv
+  if ($appProcess -and !$appProcess.HasExited) { & taskkill.exe /PID $appProcess.Id /T /F | Out-Null }
+  if (!(Test-Path -LiteralPath $output -PathType Leaf)) { throw "Missing installation report. Retained: $scratch" }
+  if (!$env:EDITORLM_TEST_REPORT) {
+    # The VM collector also reads result.json directly from its shared folder.
+    try {
+      [void][IO.Directory]::CreateDirectory($legacyResults)
+      Copy-Item -LiteralPath $output -Destination (Join-Path $legacyResults 'result.json')
+      if (Test-Path -LiteralPath $log) { Copy-Item -LiteralPath $log -Destination (Join-Path $legacyResults 'setup.log') }
+    } catch { throw "Could not export installation evidence. Retained: $scratch. $_" }
+  }
+  $owned = Get-Item -LiteralPath $scratch
+  if ($owned.Parent.FullName -ne $parent -or $owned.Name -ne $runName -or ($owned.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Unexpected test directory: $scratch" }
+  Remove-Item -LiteralPath $owned.FullName -Recurse -Force -ErrorAction Stop
 }
+if ($failed) { exit 1 }

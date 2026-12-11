@@ -1,3 +1,4 @@
+if (require.main === module) require('./test-report.cjs').superviseEntry('test-administrator-schema');
 // Forward function update rehearsed on an actual restored, disposable local DB.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

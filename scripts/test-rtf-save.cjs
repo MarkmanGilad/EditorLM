@@ -1,3 +1,4 @@
+if (require.main === module) require('./test-report.cjs').superviseEntry('test-rtf-save');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');

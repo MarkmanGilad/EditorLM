@@ -338,28 +338,13 @@ jobs:
           if ($expected.bytes -ne $installer[0].Length -or $expected.sha256 -ne (Get-FileHash -LiteralPath $installer[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()) {
             throw 'Windows candidate does not match its paired build receipt'
           }
-          $testDir = Join-Path $env:RUNNER_TEMP 'clean-windows-candidate'
-          New-Item -ItemType Directory -Path $testDir | Out-Null
-          Copy-Item -LiteralPath $installer[0].FullName -Destination $testDir
-          Copy-Item -LiteralPath 'desktop/test/installed-windows.ps1' -Destination $testDir
-          Copy-Item -LiteralPath 'desktop/test/document-runtime.py' -Destination $testDir
-          & (Join-Path $testDir 'installed-windows.ps1')
+          node scripts/test-report.cjs installed-windows pwsh -NoProfile -File desktop/test/installed-windows.ps1 -InstallerDirectory candidate
           if ($LASTEXITCODE) { throw 'Clean Windows installation failed' }
-      - name: Collect clean-install evidence
-        if: always()
-        shell: pwsh
-        run: |
-          $source = Join-Path $env:LOCALAPPDATA 'EditorLM-Pilot-Test'
-          if (Test-Path -LiteralPath $source) {
-            $destination = Join-Path $env:RUNNER_TEMP 'clean-windows-result'
-            New-Item -ItemType Directory -Path $destination | Out-Null
-            Copy-Item -Path (Join-Path $source '*') -Destination $destination
-          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: clean-windows-candidate-verification
-          path: ${{ runner.temp }}/clean-windows-result/*
+          path: test-reports/**/*
           retention-days: 7
           if-no-files-found: warn
   public-clean-windows-candidate:

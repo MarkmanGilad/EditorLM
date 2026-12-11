@@ -1,6 +1,7 @@
 # Installed dependencies and package-manager state
 node_modules/
 .test-runtime/
+/test-reports/
 .test-supabase/
 .test-postgres/
 .pnpm-store/

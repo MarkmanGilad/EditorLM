@@ -1,3 +1,4 @@
+if (require.main === module) require('./test-report.cjs').superviseEntry('test-accounts-db');
 // Real, Docker-free PostgreSQL acceptance tests. Creates/drops only its own random
 // database on 127.0.0.1. Never accepts a remote host, URL, password or existing DB.
 const assert = require('node:assert/strict');

@@ -1,3 +1,4 @@
+if (require.main === module) require('./test-report.cjs').superviseEntry('test-trial-recovery');
 // Restore populated synthetic trial records, not just an empty billing schema.
 // Invoked only by the localhost runner while its trial fixtures are still active.
 const assert = require('node:assert/strict');

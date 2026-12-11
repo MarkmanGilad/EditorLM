@@ -1,3 +1,4 @@
+if (require.main === module) require('./test-report.cjs').superviseEntry('run-tests');
 // Approved plan 17 upgrade coverage runs alongside current tests; unrelated legacy migration suites remain excluded.
 const { readdirSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');

@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import testReport from '../../scripts/test-report.cjs';
+testReport.superviseEntry('native');
+
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use an isolated GitHub runner');
 const agentMode = process.argv.includes('--agents');
 const mac = process.platform === 'darwin';

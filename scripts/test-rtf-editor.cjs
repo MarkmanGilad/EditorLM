@@ -1,3 +1,4 @@
+if (require.main === module) require('./test-report.cjs').superviseEntry('test-rtf-editor');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');

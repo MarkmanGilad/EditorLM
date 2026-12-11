@@ -1,3 +1,4 @@
+if (require.main === module) require('./test-report.cjs').superviseEntry('test-billing-schema');
 // An actual dump/restore rehearsal, restricted by the parent runner to random
 // localhost databases. All account rows are synthetic, never an operator backup.
 const assert = require('node:assert/strict');

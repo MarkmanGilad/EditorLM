@@ -8,6 +8,10 @@ import sys
 import time
 from urllib.request import urlopen
 
+if not os.environ.get("EDITORLM_TEST_REPORT"):
+    supervisor = Path(__file__).resolve().parents[2] / "scripts/test-report.cjs"
+    sys.exit(subprocess.call(["node", str(supervisor), "installed-macos", sys.executable, *sys.argv]))
+
 packages = list(Path(sys.argv[1]).glob("EditorLM-Setup-*.pkg"))
 if len(packages) != 1 or os.geteuid() == 0:
     raise RuntimeError("Expected one installer and a non-root test account")
