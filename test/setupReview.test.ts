@@ -37,7 +37,7 @@ test("native folder opening restores unapproved choices for review only in a new
   }
 });
 
-async function harness(options: { previous?: boolean; expired?: boolean; firstRun?: boolean; missing?: boolean; preProject?: boolean; existingTarget?: boolean; newProject?: boolean } = {}) {
+async function harness(options: { previous?: boolean; expired?: boolean; firstRun?: boolean; missing?: boolean; preProject?: boolean; existingTarget?: boolean; newProject?: boolean; desktop?: boolean; changedPlan?: boolean; missingHostConsent?: boolean } = {}) {
   const file = resolve("out/src/integrations/capabilityIntegration.js");
   const require = createRequire(file);
   const source = await readFile(file, "utf8");
@@ -51,8 +51,11 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
   let created = 0, resumed = 0, accepted = 0;
   const operation = { operationId: "existing", state: "awaiting_confirmation", requested: [{ id: "provider.codex" }], setup: { hosts: ["codex"], settings: { conversation: "Hebrew", artifact: "French" } } };
   if (options.previous) workspaceState.set("editorlm.capabilityOperation", "existing");
-  const catalog = options.missing ? [] : [{ id: "provider.codex", category: "provider", components: [] }];
-  const scheduleConfirmation = () => { void confirm({}, operation.setup).then((yes: boolean) => { if (yes) accepted++; }); return operation; };
+  const catalog = options.missing ? [] : [...(options.desktop ? [{ id: "editorlm.core", version: "2.3.5", category: "core", components: [] }] : []),
+    { id: "provider.codex", version: "1.4.0", category: "provider", components: [] }];
+  const plan = options.desktop ? { releases: [{ id: "editorlm.core", version: options.changedPlan ? "2.3.6" : "2.3.5" },
+    { id: "provider.codex", version: "1.4.0" }] } : {};
+  const scheduleConfirmation = () => { void confirm(plan, operation.setup).then((yes: boolean) => { if (yes) accepted++; }); return operation; };
   const service = { setSetupConfirmation: (fn: any) => { confirm = fn; },
     installSetup: async () => { created++; return scheduleConfirmation(); },
     dispatch: async (request: any) => { if (request.action === "resume") { resumed++; return scheduleConfirmation(); } return operation; } };
@@ -60,12 +63,14 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
   const vscode = { env: { uiKind: 1 }, UIKind: { Web: 2 }, ViewColumn: { Active: 1 }, workspace: { isTrusted: true, workspaceFolders: options.preProject ? [] : [{ uri: { scheme: "file", fsPath: project } }] },
     window: { createWebviewPanel: () => ({ title: "", webview: { html: "", postMessage: async (message: any) => { messages.push(message); }, onDidReceiveMessage: (fn: any) => { receive = fn; } }, onDidDispose() {} }) } };
   const pureModules = ["core/agentHosts", "core/languages", "capabilities/setupDraft", "capabilities/userSetup", "capabilities/contracts", "gateway/accountIdentity"];
-  const env: Record<string, any> = { vscode, Buffer, process, console, Error, Set, activeCapabilityPanel: undefined, pendingSetupKey: "editorlm.pendingCapabilitySetup", existingProjectHandoffKey: "editorlm.existingProjectHandoff", capabilityGateway: async () => ({ catalog: async () => catalog }), capabilityService: async () => service,
+  const env: Record<string, any> = { vscode, Buffer, process: options.desktop ? { ...process, env: { ...process.env, EDITORLM_DESKTOP_SESSION_FILE: "test-session" } } : process, console, Error, Set, activeCapabilityPanel: undefined, pendingSetupKey: "editorlm.pendingCapabilitySetup", existingProjectHandoffKey: "editorlm.existingProjectHandoff", capabilityGateway: async () => ({ catalog: async () => catalog }), capabilityService: async () => service,
     savedUserSetup: async () => options.newProject ? {locale: "he", ids: ["provider.codex"], conversation: "Hebrew", artifact: "French"} : undefined, revealCapabilitySetup: () => false, setInterval: () => 1, clearInterval() {}, activeSetupStates: [],
     node_crypto_1: require("node:crypto"), node_os_1: require("node:os"), partialSetup_js_1: { readPartialSetup: async () => undefined }, projectMigrationGate_js_1: { assertProjectMigrationReady: async () => {} },
     interfaceLocale_js_1: { getInterfaceLocale: () => "he", setInterfaceLocale() {} },
-    usageConsent_js_1: { hasUsageConsent: async () => true, missingHostConsent: async () => [], acceptHostConsent: async () => {} },
-    setupDefaults_js_1: { loadCapabilitySetupModel: async () => ({ defaults: { ids: [], firstRun: options.firstRun !== false, maintenance: options.firstRun === false, revision: "current" }, catalog }) },
+    usageConsent_js_1: { hasUsageConsent: async () => true, missingHostConsent: async () => options.missingHostConsent ? ["codex"] : [], acceptHostConsent: async () => {} },
+    setupDefaults_js_1: { loadCapabilitySetupModel: async () => ({ defaults: { ids: [], firstRun: options.firstRun !== false, maintenance: options.firstRun === false, revision: "current" }, catalog }), readCapabilitySetupDefaults: async () => ({ revision: "current" }) },
+    directSetupApproval_js_1: { matchesDisplayedReleases: (shown: any[], actual: any[]) => shown.length === actual.length && shown.every(item => actual.some(other => item.id === other.id && item.version === other.version)) },
+    resolver_js_1: { resolveCapabilityReleases: (requested: any[]) => requested },
     capabilitySetup_js_1: { capabilitySetupHtml: (_catalog: any, error: any, _locale: any, input: any) => { defaults = input; return error; } },
     capabilityMessages_js_1: { capabilityMessage: (error: any) => error.code || error.message, setupConfirmationText: () => ({ summary: "resolved" }) },
     setupFolder_js_1: { cloudProjectRoot: () => resolve(".test-runtime"), cloudDocumentsRoot: () => undefined, hasExistingEditorLmProject: async () => Boolean(options.existingTarget) },
@@ -75,7 +80,7 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
   for (const name of pureModules) env[name.split("/").at(-1) + "_js_1"] = require("../" + name + ".js");
   env.agentHosts_js_2 = env.agentHosts_js_1;
   const open = runInNewContext(source.slice(source.indexOf("async function openCapabilitySetup(")) + ";openCapabilitySetup", env);
-  await open({ globalState: state(globalState), workspaceState: state(workspaceState) }, { state: async () => "active", getActiveAccessToken: async () => "x." + Buffer.from(JSON.stringify({ sub: subject })).toString("base64url") + ".x" }, "registry", async (beforeOpen: (project: string) => Promise<void>) => { await beforeOpen(project); return true; }, undefined, options.newProject);
+  await open({ globalState: state(globalState), workspaceState: state(workspaceState), extension: { packageJSON: { version: "2.7.19" } } }, { state: async () => "active", getActiveAccessToken: async () => "x." + Buffer.from(JSON.stringify({ sub: subject })).toString("base64url") + ".x" }, "registry", async (beforeOpen: (project: string) => Promise<void>) => { await beforeOpen(project); return true; }, undefined, options.newProject);
   const flush = () => new Promise(resolve => setImmediate(resolve));
   return { defaults: () => defaults, receive: async (message: any) => { await receive(message); await flush(); }, messages, globalState,
     stats: () => ({ created, resumed, accepted }), accountChange: () => { subject = "account-2"; } };
@@ -91,6 +96,21 @@ test("New Project from an initialized workspace shows the shared form with saved
   assert.deepEqual(Array.from(h.defaults().ids), ["provider.codex"]);
   await h.receive({action: "ready"});
   assert.deepEqual(h.stats(), {created: 0, resumed: 0, accepted: 0});
+});
+
+test("desktop Apply settings executes without a second summary approval for the displayed releases", async () => {
+  const selection = { action: "install", ids: ["provider.codex"], hosts: ["provider.codex"],
+    conversation: "Hebrew", artifact: "French", revision: "current" };
+  const direct = await harness({ firstRun: false, desktop: true });
+  await direct.receive(selection);
+  assert.equal(direct.stats().accepted, 1);
+  assert.equal(direct.messages.some(message => message.confirmationId), false);
+  for (const caseOptions of [{ changedPlan: true }, { missingHostConsent: true }]) {
+    const review = await harness({ firstRun: false, desktop: true, ...caseOptions });
+    await review.receive(selection);
+    assert.equal(review.stats().accepted, 0);
+    assert.equal(review.messages.some(message => message.confirmationId), true);
+  }
 });
 
 test("automatic review creates one operation, retains draft until approval and rejects old confirmation messages", async () => {
@@ -184,11 +204,11 @@ test("existing-folder startup suppresses setup; an upgrade keeps only its existi
     let notices = 0, setup = 0, consumed = 0;
     let startup!: Promise<void>;
     runInNewContext(source.slice(start, end), {
-      installerActivationPromise: Promise.resolve(), context: {}, accountService: {}, provider: { refresh() {} },
+      installerActivationPromise: Promise.resolve(), context: {}, accountService: {}, provider: { refresh() {} }, pendingInitializationPanel: undefined,
       returningCloudProject: false, getWorkspaceRoot: () => ({fsPath:"/srv/editorlm/user/Documents/Last project"}),
       path: require("node:path"), pathExists: async () => true,
       serviceDeployment_js_1: {serviceDeployment: () => ({name:newCloud ? "credits-new-azure" : "legacy"})},
-      setupFolder_js_1: { cloudProjectRoot: () => resolve(".test-runtime"), cloudDocumentsRoot: () => undefined }, process: { platform: "win32" }, node_os_1: { homedir: () => "/desktop-user" },
+      setupFolder_js_1: { cloudProjectRoot: () => resolve(".test-runtime"), cloudDocumentsRoot: () => undefined }, process: { platform: "win32", env: {} }, node_os_1: { homedir: () => "/desktop-user" },
       capabilityIntegration_js_1: { consumeExistingProjectHandoff: async () => { consumed++; return true; } },
       showProjectUpgradeIfNeeded: async () => { assert.equal(consumed, 1, "Clear choices before the upgrade gate"); return upgrade; },
       setupResume: { start: async () => { setup++; return "none"; } }, openWelcomeIfNeeded: async () => { setup++; },

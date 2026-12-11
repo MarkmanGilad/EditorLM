@@ -65,7 +65,8 @@ test("delayed registration startup cannot cover a pending installer Trust instru
   let approve = () => {}, opened = 0;
   const pending = new Promise<void>(resolve => { approve = resolve; });
   runInNewContext(source.slice(start, end), {
-    installerActivationPromise: pending, context: {},
+    installerActivationPromise: pending, context: {}, pendingInitializationPanel: undefined,
+    process: { env: {} },
     capabilityIntegration_js_1: { consumeExistingProjectHandoff: async () => false },
     setTimeout: (fn: () => void) => { fn(); return 0; },
     welcome_js_1: { welcomeStartupDelayMs: 0 },
@@ -96,11 +97,11 @@ test("a pending project explains Trust once and resumes only after the native gr
     getWorkspaceRoot: () => ({ fsPath: "test-project" }),
     projectMigrationGate_js_1: { projectMigrationReady: async () => true },
     accountService: { state: async () => "active" }, usageConsent_js_1: { hasUsageConsent: async () => true },
-    capabilityIntegration_js_1: { hasPendingCapabilitySetup: async () => true, openCapabilitySetup: async () => { opened++; } },
+    capabilityIntegration_js_1: { autoInitializeDesktopProject: async () => "not_new", hasPendingCapabilitySetup: async () => true, openCapabilitySetup: async () => { opened++; } },
     interfaceLocale_js_1: { getInterfaceLocale: () => "he" },
     vscode: { workspace, window: { showInformationMessage: async (_message: string, action: string) => { notices++; return action; } },
       commands: { executeCommand: async (command: string) => { commands.push(command); } } },
-    context: {}, bridgePromise: Promise.resolve({ registryPath: "registry" }), openEditorLmProjectFolder() {},
+    context: {}, bridgePromise: Promise.resolve({ registryPath: "registry" }), openEditorLmProjectFolder() {}, pendingInitializationPanel: undefined,
   });
   assert.equal(await attempt(), "blocked");
   assert.equal(await attempt(), "blocked");
