@@ -12,6 +12,10 @@ on:
         description: Build matched private installers after both native access gates
         type: boolean
         default: false
+      public_pilot_candidate:
+        description: Protected owner-approved pilot build from the public source repository
+        type: boolean
+        default: false
       upgrade_from:
         description: Previous private release to install before the macOS upgrade check
         type: string
@@ -31,13 +35,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   transcription-tools:
-    if: github.event.repository.private && inputs.verify_windows_run_id == '' && (inputs.prepare_transcription_tools || inputs.package_candidate)
+    if: (github.event.repository.private || (github.event_name == 'workflow_dispatch' && inputs.public_pilot_candidate && inputs.package_candidate && github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == 1335407330 && github.ref == 'refs/heads/desktop' && github.actor == 'MarkmanGilad')) && inputs.verify_windows_run_id == '' && (inputs.prepare_transcription_tools || inputs.package_candidate)
     uses: ./.github/workflows/ffmpeg-lgpl.yml
     with:
       version: '7.1.5'
       sha256: de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f
   native-access:
-    if: github.event.repository.private && inputs.verify_windows_run_id == ''
+    if: (github.event.repository.private || (github.event_name == 'workflow_dispatch' && inputs.public_pilot_candidate && inputs.package_candidate && github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == 1335407330 && github.ref == 'refs/heads/desktop' && github.actor == 'MarkmanGilad')) && inputs.verify_windows_run_id == ''
     strategy:
       fail-fast: false
       matrix:
@@ -65,7 +69,7 @@ jobs:
           node desktop/test/assert-update-window.cjs
   native-agent-preparation:
     needs: native-access
-    if: github.event.repository.private && inputs.verify_windows_run_id == ''
+    if: (github.event.repository.private || (github.event_name == 'workflow_dispatch' && inputs.public_pilot_candidate && inputs.package_candidate && github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == 1335407330 && github.ref == 'refs/heads/desktop' && github.actor == 'MarkmanGilad')) && inputs.verify_windows_run_id == ''
     strategy:
       fail-fast: false
       matrix:
@@ -82,7 +86,7 @@ jobs:
           node-version: '24'
       - run: npm ci
       - run: node node_modules/typescript/bin/tsc -p .
-      - run: node --test out/test/desktopPanelUpdate.test.js out/test/panelInteraction.test.js out/test/panelLiveData.test.js out/test/coreSkillPortability.test.js out/test/capabilitySetupInteraction.test.js
+      - run: node --test out/test/desktopPanelUpdate.test.js out/test/panelInteraction.test.js out/test/panelLiveData.test.js out/test/coreSkillPortability.test.js out/test/capabilitySetupInteraction.test.js out/test/autoProjectSetup.test.js out/test/directSetupApproval.test.js out/test/initializationWait.test.js
       - name: Desktop local registration and preserved Linux admission
         run: node --test out/test/desktopWorkAdmission.test.js out/test/cloudStorage.test.js out/test/automaticWorkAdmission.test.js out/test/sourceRegistrationFunding.test.js out/test/cloudIdleNative.test.js
       - run: |
@@ -90,7 +94,7 @@ jobs:
           node desktop/test/native.mjs --agents
           node desktop/test/assert-update-window.cjs
   windows-entry-point:
-    if: github.event.repository.private && inputs.verify_windows_run_id == ''
+    if: (github.event.repository.private || (github.event_name == 'workflow_dispatch' && inputs.public_pilot_candidate && inputs.package_candidate && github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == 1335407330 && github.ref == 'refs/heads/desktop' && github.actor == 'MarkmanGilad')) && inputs.verify_windows_run_id == ''
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
@@ -117,7 +121,7 @@ jobs:
           if-no-files-found: warn
   shared-extension:
     needs: [native-access, native-agent-preparation, windows-entry-point]
-    if: github.event_name == 'workflow_dispatch' && inputs.package_candidate && github.event.repository.private
+    if: github.event_name == 'workflow_dispatch' && inputs.package_candidate && (github.event.repository.private || (inputs.public_pilot_candidate && github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == 1335407330 && github.ref == 'refs/heads/desktop' && github.actor == 'MarkmanGilad'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -149,8 +153,17 @@ jobs:
           path: release/candidates/*
           retention-days: 7
           if-no-files-found: error
+  public-pilot-approval:
+    needs: [transcription-tools, native-access, native-agent-preparation, windows-entry-point, shared-extension]
+    if: github.event_name == 'workflow_dispatch' && inputs.package_candidate && inputs.public_pilot_candidate && !github.event.repository.private && github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == 1335407330 && github.ref == 'refs/heads/desktop' && github.actor == 'MarkmanGilad'
+    runs-on: ubuntu-24.04
+    environment: desktop-public-build
+    steps:
+      - name: Record reviewed source
+        run: echo "Approved candidate commit ${{ github.sha }}"
   private-installer:
-    needs: [shared-extension, transcription-tools]
+    needs: [shared-extension, transcription-tools, public-pilot-approval]
+    if: always() && needs.shared-extension.result == 'success' && needs.transcription-tools.result == 'success' && (github.event.repository.private || (needs.public-pilot-approval.result == 'success' && inputs.public_pilot_candidate && github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == 1335407330 && github.ref == 'refs/heads/desktop' && github.actor == 'MarkmanGilad'))
     permissions:
       contents: read
       actions: read
@@ -233,15 +246,53 @@ jobs:
       - name: Native Mac installation and bundled document tools
         if: runner.os == 'macOS'
         run: python desktop/test/installed-macos.py "${{ runner.temp }}/installer"
+      - name: Stage public-repository pilot candidate in private Azure storage
+        if: ${{ !github.event.repository.private }}
+        env:
+          TRIAL_PLATFORM: ${{ matrix.platform }}
+        run: |
+          python - <<'PY'
+          import hashlib,json,os,pathlib,subprocess
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'installer'
+          receipt=json.loads((root/'candidate-receipt.json').read_text(encoding='utf-8'))
+          version=receipt['version'];platform=os.environ['TRIAL_PLATFORM'];commit=os.environ['GITHUB_SHA']
+          assert receipt['platform']==platform and receipt['sourceCommit']==commit
+          prefix=f'{version}/{platform}/{commit}'
+          account='editorlmpilotfilesilc';container='desktop-internal-builds'
+          for item in sorted(root.iterdir()):
+            if not item.is_file():continue
+            name=f'{prefix}/{item.name}'
+            base=['az','storage','blob','--account-name',account,'--container-name',container,
+              '--name',name,'--auth-mode','login','--only-show-errors','--output','none']
+            subprocess.run(base[:3]+['upload']+base[3:]+['--file',str(item),'--overwrite','false'],check=True)
+            readback=pathlib.Path(os.environ['RUNNER_TEMP'])/'candidate-readback'/item.name
+            readback.parent.mkdir(exist_ok=True)
+            subprocess.run(base[:3]+['download']+base[3:]+['--file',str(readback)],check=True)
+            with item.open('rb') as stream:expected=hashlib.file_digest(stream,'sha256').digest()
+            with readback.open('rb') as stream:actual=hashlib.file_digest(stream,'sha256').digest()
+            assert actual==expected,f'Private candidate readback mismatch: {item.name}'
+            readback.unlink()
+          (root/'private-storage-receipt.json').write_text(json.dumps({
+            'version':version,'platform':platform,'sourceCommit':commit,'container':container,
+            'prefix':prefix,'artifacts':receipt['artifacts']},indent=2),encoding='utf-8')
+          PY
       - uses: actions/upload-artifact@v4
+        if: github.event.repository.private
         with:
           name: private-${{ matrix.platform }}-candidate
           path: ${{ runner.temp }}/installer/*
           retention-days: 7
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ !github.event.repository.private }}
+        with:
+          name: pilot-${{ matrix.platform }}-candidate-receipt
+          path: ${{ runner.temp }}/installer/private-storage-receipt.json
+          retention-days: 7
+          if-no-files-found: error
   macos-upgrade:
     needs: private-installer
-    if: inputs.upgrade_from != ''
+    if: github.event.repository.private && inputs.upgrade_from != ''
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -307,6 +358,64 @@ jobs:
         if: always()
         with:
           name: clean-windows-candidate-verification
+          path: ${{ runner.temp }}/clean-windows-result/*
+          retention-days: 7
+          if-no-files-found: warn
+  public-clean-windows-candidate:
+    needs: private-installer
+    if: github.event_name == 'workflow_dispatch' && inputs.package_candidate && inputs.public_pilot_candidate && !github.event.repository.private && github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == 1335407330 && github.ref == 'refs/heads/desktop' && github.actor == 'MarkmanGilad'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pilot-windows-candidate-receipt
+          path: candidate
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.PILOT_BUILD_CLIENT_ID }}
+          tenant-id: ${{ vars.PILOT_BUILD_TENANT_ID }}
+          subscription-id: ${{ vars.PILOT_BUILD_SUBSCRIPTION_ID }}
+      - name: Verify private candidate and install in a clean profile
+        shell: pwsh
+        run: |
+          $receipt = Get-Content -LiteralPath 'candidate/private-storage-receipt.json' -Raw | ConvertFrom-Json
+          $version = node -p "require('./package.json').version"
+          if ($receipt.version -ne $version -or $receipt.platform -ne 'windows' -or $receipt.sourceCommit -ne $env:GITHUB_SHA) { throw 'Wrong candidate receipt' }
+          $installerName = "EditorLM-Setup-$version.exe"
+          $expected = $receipt.artifacts.PSObject.Properties[$installerName].Value
+          if (!$expected -or $receipt.container -ne 'desktop-internal-builds' -or $receipt.prefix -ne "$version/windows/$env:GITHUB_SHA") { throw 'Invalid private candidate reference' }
+          $testDir = Join-Path $env:RUNNER_TEMP 'clean-windows-candidate'
+          New-Item -ItemType Directory -Path $testDir | Out-Null
+          $installer = Join-Path $testDir $installerName
+          az storage blob download --account-name editorlmpilotfilesilc --container-name desktop-internal-builds --name "$($receipt.prefix)/$installerName" --file $installer --auth-mode login --only-show-errors --output none
+          if ($LASTEXITCODE -or (Get-Item -LiteralPath $installer).Length -ne $expected.bytes -or (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected.sha256) { throw 'Private Windows candidate readback mismatch' }
+          Copy-Item -LiteralPath 'desktop/test/installed-windows.ps1' -Destination $testDir
+          Copy-Item -LiteralPath 'desktop/test/document-runtime.py' -Destination $testDir
+          & (Join-Path $testDir 'installed-windows.ps1')
+          if ($LASTEXITCODE) { throw 'Clean Windows installation failed' }
+      - name: Collect clean-install evidence
+        if: always()
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:LOCALAPPDATA 'EditorLM-Pilot-Test'
+          if (Test-Path -LiteralPath $source) {
+            $destination = Join-Path $env:RUNNER_TEMP 'clean-windows-result'
+            New-Item -ItemType Directory -Path $destination | Out-Null
+            Copy-Item -Path (Join-Path $source '*') -Destination $destination
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-pilot-clean-windows-verification
           path: ${{ runner.temp }}/clean-windows-result/*
           retention-days: 7
           if-no-files-found: warn
