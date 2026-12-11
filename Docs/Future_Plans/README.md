@@ -6,13 +6,14 @@ Path-preservation exception: disposable workspace compute was explicitly approve
 
 | Proposal | Open decision |
 | --- | --- |
+| [Product help and agent issue reporting](Agent_Product_Help_Plan_HE.md) | Proposed guide audit, full guide and chapter reads, hosted semantic help, and user-approved incident reports delivered to the administrator. |
 | [Office web: OneDrive first, CSPP second](Office_Web_Personal_Connection_Plan_HE.md) | Canonical-path exception: Phase A implementation is approved and underway on `codex/office-web-wopi`; old Azure first for all active users, independent of new billing, then the new environment. Local tests only; live setup/acceptance pending. CSPP remains conditional. |
 | [Detected text defects and visual review](Detected_Text_Defects_Visual_Review_Plan_HE.md) | Principle/order agreed; proposed corrective tool/publication changes are not yet approved for implementation. |
 | [Tabular and numeric source behavior](Tabular_Numeric_Source_Behavior_HE.md) | Behavior proposal; no implementation decision. |
 | [SharePoint integration](SharePoint_Integration_Initial_Ideas_HE.md) | Initial ideas and organizational questions only. |
 | [Disposable workspace compute and retained document disk](Disposable_Workspace_Compute_Plan_HE.md) | Development approved for the new Azure environment, including automatic archive, self-update and project copying. Local integration and private test infrastructure are in progress. Live acceptance remains open; no customer migration. Original path retained for the owner's direct reference. |
 | [Transparent version history](Work_Version_History_Plan_HE.md) | Reviewed 2026-11-27. Proposes per-device history of saved `work/` files outside the project folder, conflict-aware restore through the agent or Explorer, and separate validation for open Office documents. Pending owner approval. |
-| [Agent issue reporting](Agent_Issue_Reporting_Plan_HE.md) | Proposed reporting and aggregate download counts; not approved. |
+| [Agent issue reporting specification](Agent_Issue_Reporting_Plan_HE.md) | Reporting is incorporated into the product help plan. Aggregate download counts remain a separate proposal. |
 | [Open technical decisions](Open_Technical_Decisions.md) | Optional retrieval/evaluation, update UI, user-level skills, upstream-viewer choices and OCR path design. |
 | [Remaining skill proposals](Remaining_Skill_Proposals_HE.md) | Optional questions to reassess against current guidance, not the retired skill inventory. |
 | `AI_Tools_Data_Security_Plan.docx` | Retained external proposal in its original format; no implementation status inferred. |

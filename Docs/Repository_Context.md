@@ -518,6 +518,8 @@ Current delivery policy. The Azure edition serves customers. The owner approved 
 
 Navigation index for repository documentation. The [Project Book](Project_Book/00_README.md) and its [Hebrew edition](Project_Book_Hebrew/00_README.md) describe current behavior. Code is the final authority. Cloud is the only supported edition; deployment evidence and the development log are in chapter 11. Source package version, deployed cloud payload and published desktop installers must not be conflated.
 
+Repository front page (2026-12-11): the root [README](../README.md) presents EditorLM Desktop as the main edition, with the free-trial and Windows/Mac download links from the public website, the website illustrations and logo (generated as SVG under `media/readme/`), the project layout, privacy rules, repository map and development commands. The cloud edition appears as a short note.
+
 ## Documentation lifecycle
 
 Billing infrastructure (2026-10-10): the [Azure record](Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) records the approved separate account/billing Azure host, verified closed independent network and newly approved/created healthy Supabase project `yjpsfrrhmjhaxqwjakgr`. Existing Render/Supabase services remain unchanged. Billing schema/software, callback routing, secrets and Paddle sandbox setup remain pending a reviewed handoff; payments are not activated.
@@ -919,12 +921,14 @@ Retained-disk billing checkpoint (2026-10-09): after completed shared-lifecycle 
 
 ### Future_Plans
 
+- [תוכנית הדרכה, אבחון ודיווח תקלות למנהל המערכת](Future_Plans/Agent_Product_Help_Plan_HE.md) — עדכון המדריכים, קריאה מלאה, חיפוש וקטורי ושילוב מסלול הדיווח המאושר בידי המשתמש. הצעה לאישור.
+
 
 
 - [שמירת גרסאות ושחזור מסמכי עבודה](Future_Plans/Work_Version_History_Plan_HE.md) — הצעה לפיילוט המקומי. כוללת היסטוריה נפרדת בכל מחשב, שחזור כעותק והגנה על שינויים פתוחים.
 - [Office בדפדפן — OneDrive ובהמשך CSPP](Future_Plans/Office_Web_Personal_Connection_Plan_HE.md): מימוש OneDrive אושר ונמצא בענף `codex/office-web-wopi`; ההפעלה מיועדת תחילה לכל משתמש פעיל ב־Azure הישן, ללא המתנה ל־billing, ובהמשך לסביבה החדשה. הרישום, המאגר והקוד נפרסו במערכת הישנה; ניסוי קצר הופעל בחשבון הבדיקה של הבעלים לפני בדיקת שלושת העורכים ופתיחה לכולם. CSPP הוא שלב שני מותנה. נשמר הנתיב הקנוני לבקשת הבעלים, ללא תוכנית נפרדת לקודקס.
 
-- [תוכנית דיווח תקלות וספירת הורדות](Future_Plans/Agent_Issue_Reporting_Plan_HE.md)
+- [המפרט המקורי לדיווח תקלות וספירת הורדות](Future_Plans/Agent_Issue_Reporting_Plan_HE.md) — מסלול הדיווח משולב בתוכנית ההדרכה. ספירת הורדות היא הצעה נפרדת.
 - [תוכנית קצרה — OCR ממוקד, בדיקה ויזואלית ושמירת התיקונים](Future_Plans/Detected_Text_Defects_Visual_Review_Plan_HE.md)
 - [מכונה חד־פעמית ודיסק מסמכים קבוע — שילוב בסביבת Azure החדשה](Future_Plans/Disposable_Workspace_Compute_Plan_HE.md): תוכנית מעודכנת 2026-10-09 הכוללת שחזור וארכוב אוטומטי, עדכון עצמאי והעברת עותקי פרויקטים. ניסוי שחזור סינתטי עבר; התחברות ושיחת Codex אמיתית אומתו לפני החלפה, אך הבדיקה המלאה לאחר החלפה עדיין פתוחה. תוקנו חישובי החיסכון והמכסה: גם מכונות deallocated נספרות. מתועדים מצב המימוש המקומי, פערי ההפעלה בענן, בידוד הסביבה החדשה ושערי הקבלה לפני מעבר משתמשים. הפיתוח בסביבה החדשה אושר; הנתיב המקורי נשמר לפי ההפניה של הבעלים. סטטוס הפריסה והקבלה העדכני ברישום Azure הנפרד.
 - [Open Technical Decisions](Future_Plans/Open_Technical_Decisions.md)
