@@ -951,12 +951,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE) {
     context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopDiagnostics", () => desktopSession("diagnostics")));
-    context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopUpdate", () => checkForDesktopUpdates().finally(() => provider.refresh())));
+    context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopUpdate", () => provider.checkDesktopUpdates()));
     await desktopSession("ready");
   }
 }
 
-async function checkForDesktopUpdates(): Promise<void> {
+async function checkForDesktopUpdates() {
   const he = getInterfaceLocale() === "he";
   const result = await vscode.window.withProgress({location:vscode.ProgressLocation.Window,
     title:he ? "בודקים עדכונים…" : "Checking for updates…"}, () => desktopCheckForUpdates().catch(() => undefined));
@@ -973,6 +973,7 @@ async function checkForDesktopUpdates(): Promise<void> {
   } else {
     void vscode.window.showWarningMessage(he ? "לא ניתן לבדוק עדכונים כעת. נסה שוב." : "Updates could not be checked. Try again.");
   }
+  return result;
 }
 
 async function handlePendingInstallerActivation(
@@ -1350,6 +1351,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private lastPanelLayout: string | undefined;
   private panelDocument = 0;
   private pendingPanelData: ReturnType<typeof getPanelData> | undefined;
+  private checkingDesktopUpdate = false;
+  private confirmedDesktopVersion?: string;
   private desktopUpdateState: Awaited<ReturnType<typeof desktopUpdateStatus>>;
   private accountPage: vscode.WebviewPanel | undefined;
   desktopStartup?: DesktopStartup;
@@ -1573,13 +1576,13 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       if (message.command === "check-desktop-update" || message.command === "download-desktop-update") {
         if (!desktopSessionFile()) return;
         try {
-          if (message.command === "check-desktop-update") await checkForDesktopUpdates();
+          if (message.command === "check-desktop-update") await this.checkDesktopUpdates();
           else await desktopSession("download-update");
         } catch {
           void vscode.window.showWarningMessage(this.interfaceLocale() === "he"
             ? "לא ניתן לפתוח את בדיקת העדכון. נסה שוב לאחר פתיחה מחדש של EditorLM."
             : "The update check could not open. Try again after reopening EditorLM.");
-        } finally { this.refresh(); }
+        } finally { if (message.command === "download-desktop-update") this.refresh(); }
         return;
       }
       if (message.command === "guide-codex" || message.command === "guide-claude" || message.command === "guide-copilot") {
@@ -1638,6 +1641,20 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       view.onDidDispose(() => clearInterval(updateTimer));
     }
     this.refresh();
+  }
+
+  async checkDesktopUpdates(): Promise<void> {
+    if (this.checkingDesktopUpdate) return;
+    this.checkingDesktopUpdate = true;
+    this.confirmedDesktopVersion = undefined;
+    try {
+      this.refresh();
+      const result = await checkForDesktopUpdates();
+      if (result?.state === "current") this.confirmedDesktopVersion = result.currentVersion;
+    } finally {
+      this.checkingDesktopUpdate = false;
+      this.refresh();
+    }
   }
 
   private startPanelWatchdog(view: vscode.WebviewView): void {
@@ -1708,6 +1725,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.panelLoadTimer = undefined;
     const state: Parameters<typeof getEditorLmPanelHtml>[0] = {
       desktopUpdate,
+      checkingDesktopUpdate: this.checkingDesktopUpdate,
+      confirmedDesktopVersion: this.confirmedDesktopVersion,
       desktopInstallation: this.desktopInstallation,
       initialized: snapshot.initialized,
       usageConsentAccepted,

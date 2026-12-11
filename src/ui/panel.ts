@@ -14,6 +14,8 @@ export type PanelAction = "check-desktop-update" | "download-desktop-update" | "
 
 export interface EditorLmPanelState {
   desktopUpdate?: DesktopUpdateStatus;
+  checkingDesktopUpdate?: boolean;
+  confirmedDesktopVersion?: string;
   desktopInstallation?: AgentInstallation[];
   migration?: { state: string; reasons: string[]; running?: boolean; operationId?: string };
   initialized: boolean;
@@ -215,7 +217,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
   <main>
     <header class="panel-head"><p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError, he)}</header>
-    ${getDesktopUpdateHtml(state.desktopUpdate, he)}
+    ${getDesktopUpdateHtml(state, he)}
     ${state.migration ? `<div class="notice"><strong>${state.migration.running ? t("Upgrading…", "משדרג…") : state.migration.state === "upgrade_available" ? t("Project upgrade required", "הפרויקט דורש שדרוג") : t("Project recovery required", "נדרשת בדיקה לפני המשך העבודה")}</strong><p>${state.migration.state === "upgrade_available" ? t("This project was created with an earlier version of EditorLM. Upgrade it to continue. A backup of changed and removed files will be saved first.", "הפרויקט נוצר בגרסה קודמת של EditorLM. יש לשדרג אותו כדי להמשיך. לפני השינוי יישמר גיבוי של הקבצים שיוחלפו או יימחקו.") : t("This project needs recovery or a compatibility check before work can continue. Keep its files intact.", "נדרש שחזור או בירור תאימות לפני המשך העבודה. יש לשמור את קובצי הפרויקט כפי שהם.")}</p><details><summary>${t("Technical details", "פרטים טכניים")}</summary><p dir="ltr">${escapeHtml(state.migration.reasons.join(" "))}</p></details>${!state.migration.running && state.migration.state === "upgrade_available" ? `<button data-command="upgrade-project">${t("Upgrade Project", "שדרוג הפרויקט")}</button>` : !state.migration.running && state.migration.operationId ? `<button data-command="recover-project-upgrade">${t("Restore before upgrade", "שחזור למצב שלפני השדרוג")}</button>` : ""}</div>` : action}
     ${state.migration && (!usageConsentAccepted || ["signed-out", "unconfigured"].includes(accountState)) ? action : ""}
     ${state.initialized && usageConsentAccepted && !state.migration ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}<small>${t("The agent knows your sources and suggests the next step.", "הסוכן מכיר את המקורות ומציע את הצעד הבא.")}</small></div>` : ""}
@@ -248,11 +250,9 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     ${getSignInFormScript(state.interfaceLocale)}
     document.querySelectorAll('button[data-command]').forEach((button) => {
       button.addEventListener('click', () => {
-        if (button.dataset.command === 'check-desktop-update' || button.dataset.command === 'download-desktop-update') {
+        if (button.dataset.command === 'download-desktop-update') {
           button.disabled = true;
-          button.textContent = button.dataset.command === "download-desktop-update"
-            ? button.dataset.installerReady === 'true' ? ${JSON.stringify(t("Checking saved installer…", "בודקים את המתקין השמור…"))} : ${JSON.stringify(t("Opening download…", "פותחים הורדה…"))}
-            : ${JSON.stringify(t("Checking for updates…", "בודקים עדכונים…"))};
+          button.textContent = button.dataset.installerReady === 'true' ? ${JSON.stringify(t("Checking saved installer…", "בודקים את המתקין השמור…"))} : ${JSON.stringify(t("Opening download…", "פותחים הורדה…"))};
         }
         vscode.postMessage({ command: button.dataset.command, language: button.dataset.language });
       });
@@ -277,7 +277,8 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
 </html>`;
 }
 
-function getDesktopUpdateHtml(status: DesktopUpdateStatus | undefined, he: boolean): string {
+function getDesktopUpdateHtml(state: EditorLmPanelState, he: boolean): string {
+  const {desktopUpdate: status, checkingDesktopUpdate, confirmedDesktopVersion} = state;
   if (!status) return "";
   const t = (en: string, hebrew: string) => he ? hebrew : en;
   const version = (value: string) => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
@@ -287,7 +288,9 @@ function getDesktopUpdateHtml(status: DesktopUpdateStatus | undefined, he: boole
     ${status.baseVersion ? `<p>${t("Active version", "גרסה פעילה")} ${version(status.currentVersion!)} · ${t("Base", "בסיס")} ${version(status.baseVersion)}</p>` : ""}
     ${status.componentReady ? `<p>${t("Downloaded", "הורד")} ${version(available!)} · ${t("Reopen EditorLM to apply", "יש לסגור ולפתוח מחדש את EditorLM להפעלת העדכון")}</p>` : available ? `<p>${status.componentUpdate ? t("Component update available", "עדכון רכיבים זמין") : t("Update available", "זמין עדכון")} <strong>${version(available)}</strong></p>`
       : status.currentVersion && !status.baseVersion ? `<span>${t("Version", "גרסה")} ${version(status.currentVersion)} · </span>` : ""}
-    <button type="button" class="${download ? "update-download" : "update-check"}" data-command="${download ? "download-desktop-update" : "check-desktop-update"}"${available && status.installerReady ? ' data-installer-ready="true"' : ''}${status.busy ? ' disabled aria-busy="true"' : ""}>${status.busy ? t("Update in progress…", "העדכון בתהליך…") : download ? status.installerReady ? t("Open downloaded installer", "פתיחת המתקין שהורד") : t("Download update", "הורדת עדכון") : t("Check for update", "בדיקת עדכון")}</button>
+    <button type="button" class="${download ? "update-download" : "update-check"}" data-command="${download ? "download-desktop-update" : "check-desktop-update"}"${available && status.installerReady ? ' data-installer-ready="true"' : ''}${status.busy || checkingDesktopUpdate ? ' disabled aria-busy="true"' : ""}>${checkingDesktopUpdate ? t("Checking for updates…", "בודקים עדכונים…") : status.busy ? t("Update in progress…", "העדכון בתהליך…") : download ? status.installerReady ? t("Open downloaded installer", "פתיחת המתקין שהורד") : t("Download update", "הורדת עדכון") : t("Check for update", "בדיקת עדכון")}</button>
+    ${!checkingDesktopUpdate && !status.busy && !available && confirmedDesktopVersion && confirmedDesktopVersion === status.currentVersion
+      ? `<p role="status">${t("The editor is up to date.", "העורך מעודכן.")}</p>` : ""}
   </section>`;
 }
 

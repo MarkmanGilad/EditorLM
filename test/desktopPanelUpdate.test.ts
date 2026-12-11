@@ -40,8 +40,18 @@ test("the panel shows desktop-only check/download controls, isolated version tex
     assert.doesNotMatch(cloud, /class="desktop-update/);
     const idle = {...state, desktopUpdate:{currentVersion:"2.7.8", busy:false}};
     assert.match(getEditorLmPanelHtml(idle), /data-command="check-desktop-update"/);
+    const confirmed = {...idle, confirmedDesktopVersion:"2.7.8"};
+    const confirmation = interfaceLocale === "he" ? /העורך מעודכן/ : /The editor is up to date/;
+    assert.match(getEditorLmPanelHtml(confirmed), confirmation);
+    assert.doesNotMatch(getEditorLmPanelHtml(idle), confirmation);
+    assert.notEqual(getPanelLayoutKey(idle, 0), getPanelLayoutKey(confirmed, 0));
+    const checking = getEditorLmPanelHtml({...confirmed, checkingDesktopUpdate:true});
+    assert.match(checking, /data-command="check-desktop-update" disabled aria-busy="true"/);
+    assert.doesNotMatch(checking, confirmation);
+    assert.doesNotMatch(getEditorLmPanelHtml({...confirmed, confirmedDesktopVersion:"2.7.7"}), confirmation);
     const available = {...idle, desktopUpdate:{...idle.desktopUpdate, availableVersion:"2.7.9"}};
-    const html = getEditorLmPanelHtml(available);
+    const html = getEditorLmPanelHtml({...available, confirmedDesktopVersion:"2.7.8"});
+    assert.doesNotMatch(html, confirmation);
     assert.match(html, /<bdi dir="ltr">2\.7\.9<\/bdi>/);
     assert.match(html, /data-command="download-desktop-update"/);
     assert.match(html, interfaceLocale === "he" ? /הורדת עדכון/ : /Download update/);
@@ -77,13 +87,14 @@ test("panel host routes fixed updater actions and stops metadata polling when di
   const start = source.indexOf("resolveWebviewView(view)"), end = source.indexOf("\n}\n", start);
   let receive!: (message: unknown) => Promise<void>, poll!: () => Promise<void>, refreshed = 0, cleared = 0;
   let metadata: unknown;
+  let result: unknown = {state:"current", currentVersion:"2.7.8"};
   const actions: string[] = [], disposals: Array<() => void> = [];
   const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
     setTimeout: () => ({unref() {}}), clearTimeout() {},
     setInterval: (handler: () => Promise<void>) => { poll = handler; return {unref() {}}; }, clearInterval: () => { cleared++; },
     desktopSession_js_1: {desktopSessionFile: () => "fixture", desktopUpdateStatus: async () => metadata,
       desktopSession: async (action: string) => {actions.push(action);}},
-    checkForDesktopUpdates: async () => {actions.push("update");},
+    checkForDesktopUpdates: async () => {actions.push("update"); return result;},
   });
   Object.assign(provider, {refresh() {refreshed++;}});
   const view = {visible:true, show() {}, onDidDispose: (callback: () => void) => disposals.push(callback),
@@ -92,6 +103,12 @@ test("panel host routes fixed updater actions and stops metadata polling when di
   await receive({command:"download-desktop-update", url:"https://hostile.invalid", version:"99.0.0"});
   await receive({command:"check-desktop-update"});
   assert.deepEqual(actions, ["download-update", "update"]);
+  assert.equal(provider.confirmedDesktopVersion, "2.7.8");
+  assert.equal(provider.checkingDesktopUpdate, false);
+  result = {state:"unavailable"};
+  await receive({command:"check-desktop-update"});
+  assert.equal(provider.confirmedDesktopVersion, undefined);
+  assert.equal(provider.checkingDesktopUpdate, false);
   const before = refreshed; await poll(); assert.equal(refreshed, before, "Unchanged metadata must not read project state again");
   metadata = {currentVersion:"2.7.8", busy:true}; await poll(); assert.equal(refreshed, before + 1);
   view.visible = false; await poll(); assert.equal(refreshed, before + 1);
