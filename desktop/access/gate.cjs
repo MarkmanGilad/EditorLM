@@ -577,33 +577,55 @@ async function unlock() {
   async function start() {
     if (!safeStorage.isEncryptionAvailable()) { status('האחסון המאובטח של המחשב אינו זמין. נסה שוב או שלח דוח תקלה.', 'loginFailed'); return; }
     status('דף הכניסה לחשבון EditorLM ייפתח בדפדפן שלך.', 'openingBrowser');
+    const previous = challenge;
     try {
-      if (!challenge || Date.now() >= challenge.deadline) {
-        challenge = undefined;
+      // Consent consumes the browser link even if the OS never delivers the return.
+      // Reuse only a link the browser failed to open.
+      if (!previous || previous.opened || Date.now() >= previous.deadline) {
         const state = randomBytes(32).toString('hex'), verifier = randomBytes(48).toString('base64url');
         const result = await post('/api/desktop/start', { state, challenge: createHash('sha256').update(verifier).digest('base64url'),
           callback_uri: callback, locale: 'he' });
+        if (challenge !== previous) return; // A valid return arrived while retrying.
         const url = new URL(result.url);
         if (url.origin !== config.origin || url.pathname !== '/auth/connect' || url.searchParams.get('state') !== state) throw Error('Wrong login return');
         challenge = { state, verifier, url: url.href, deadline: Date.now() + 900000 };
       }
     } catch {
-      status('לא הצלחנו להגיע לדף הכניסה. בדוק את החיבור לאינטרנט ונסה שוב.', 'loginFailed');
+      if (challenge === previous) status('לא הצלחנו להגיע לדף הכניסה. בדוק את החיבור לאינטרנט ונסה שוב.', 'loginFailed');
       return;
     }
     status('השלם את הכניסה בדפדפן. אם תתבקש, אשר את פתיחת EditorLM. נחזור לעורך אוטומטית.', 'browser');
-    try { await shell.openExternal(challenge.url); }
-    catch { status('הדפדפן לא נפתח. ודא שמוגדר דפדפן ברירת מחדל במחשב ונסה שוב.', 'loginFailed'); }
+    const attempt = challenge;
+    attempt.opened = true;
+    const failed = () => {
+      if (challenge !== attempt) return;
+      attempt.opened = false;
+      status('הדפדפן לא נפתח. ודא שמוגדר דפדפן ברירת מחדל במחשב ונסה שוב.', 'loginFailed');
+    };
+    // A protocol callback must be able to complete even while the OS is launching the browser.
+    try { void Promise.resolve(shell.openExternal(attempt.url)).catch(failed); }
+    catch { failed(); }
   }
   function receive(value) {
     const proof = callbackPattern.exec(value);
-    if (!proof || !challenge || challenge.state !== proof[1] || Date.now() >= challenge.deadline) return;
-    const { state, verifier } = challenge;
+    if (!proof || !challenge || challenge.state !== proof[1]) return;
+    const { state, verifier, deadline } = challenge;
+    const expired = 'קישור הכניסה פג. אפשר לפתוח דף כניסה חדש ולהמשיך.';
+    if (Date.now() >= deadline) {
+      if (!pending) { challenge = undefined; status(expired, 'loginFailed'); }
+      return;
+    }
     challenge = undefined;
     const finish = async () => {
       status('לאחר האימות, סביבת העבודה תיפתח במחשב הזה.', 'checking');
-      const user = await post('/api/desktop/redeem', { state, verifier, code: proof[2] });
-      if (!user.userId || !user.accessToken || !user.refreshToken || !(user.expiresIn > 0)) throw Error('Invalid session');
+      let user;
+      try {
+        user = await post('/api/desktop/redeem', { state, verifier, code: proof[2] });
+        if (!user.userId || !user.accessToken || !user.refreshToken || !(user.expiresIn > 0)) throw Error('Invalid session');
+      } catch (err) {
+        status(err.status === 410 ? expired : 'החיבור לחשבון נקטע. בדוק את החיבור לאינטרנט ונסה להיכנס שוב.', 'loginFailed');
+        return;
+      }
       session = { starterConsentVersion: 2, userId: user.userId, accessToken: user.accessToken, refreshToken: user.refreshToken, tokenEnd: Date.now() + user.expiresIn * 1000 };
       persist(); await check();
     };

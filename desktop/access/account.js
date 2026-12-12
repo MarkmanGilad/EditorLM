@@ -10,6 +10,7 @@ const stepOf = { initial: 1, openingBrowser: 1, loginFailed: 1, browser: 1, sign
 // The brand column says whether to wait or act, phase by phase.
 const taglines = { 1: 'כתיבה מבוססת מקורות, עם הסוכן שלך, על המחשב שלך.', 2: 'העבודה שלך נשמרת תמיד במחשב שלך.', 3: 'אפשר להמתין. אין צורך ללחוץ על דבר.' };
 const phaseTaglines = {
+  browser: 'אם הדפדפן לא נפתח או שהכניסה נקטעה, אפשר לפתוח את דף הכניסה שוב.',
   prepareFailed: 'הרכיבים שכבר הותקנו נשמרו. לחיצה על ״נסה שוב״ משלימה רק את החסר.',
   workspaceFailed: 'אפשר להמשיך להמתין, או ללחוץ כדי לפתוח מחדש ולנסות שוב.',
   starterConsent: 'נדרש אישור אחד כדי להכין את הפרויקט.',
@@ -60,7 +61,7 @@ function render(message, phase = 'initial', tasks) {
   const login = document.getElementById('login');
   login.className = phase === 'browser' ? 'secondary' : 'primary';
   document.getElementById('login-label').textContent = phase === 'starterConsent' ? 'אישור והמשך'
-    : phase === 'browser' ? 'הדפדפן לא נפתח? פתח שוב'
+    : phase === 'browser' ? 'פתיחת דף הכניסה מחדש'
     : phase === 'loginFailed' ? 'ניסיון כניסה נוסף' : 'כניסה דרך הדפדפן';
   login.hidden = locked || ['openingBrowser','preparing','prepareFailed','workspaceFailed','checking','subscription','saving','saveFailed'].includes(phase);
   document.getElementById('save').hidden = !locked || phase === 'saving';
