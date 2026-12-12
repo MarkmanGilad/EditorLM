@@ -14,6 +14,40 @@ import TableRow from '@tiptap/extension-table-row';
 import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
 import { Node, Extension } from '@tiptap/core';
+import { Plugin } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import type { Node as DocumentNode } from '@tiptap/pm/model';
+import { tableDirection } from '../src/utils/documentDirection';
+
+// A resizable table has its own NodeView. Decorate its wrapper so column
+// geometry updates without changing document content, selection or history.
+function directionalTables(doc: DocumentNode) {
+  const marks: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'table') return !node.isTextblock;
+    const heading = node.firstChild?.firstChild?.type.name === 'tableHeader'
+      ? node.firstChild.textContent : '';
+    marks.push(Decoration.node(pos, pos + node.nodeSize, {
+      dir: tableDirection(heading, node.textContent),
+    }));
+    return false;
+  });
+  return DecorationSet.create(doc, marks);
+}
+
+const TableDirection = Extension.create({
+  name: 'editorlmTableDirection',
+  addProseMirrorPlugins() {
+    const plugin: Plugin<DecorationSet> = new Plugin<DecorationSet>({
+      state: {
+        init: (_, state) => directionalTables(state.doc),
+        apply: (tr, previous) => tr.docChanged ? directionalTables(tr.doc) : previous,
+      },
+      props: { decorations: state => plugin.getState(state) },
+    });
+    return [plugin];
+  },
+});
 
 const PreservedComment = Node.create({
   name: 'preservedComment', group: 'inline', inline: true, atom: true, selectable: false,
@@ -526,7 +560,7 @@ function initializeEditor() {
       TextAlign.configure({
         types: ['heading', 'paragraph'],
         alignments: ['left', 'center', 'right', 'justify'],
-        defaultAlignment: WebviewRTLService.getDefaultAlignment(editorConfig.rtl),
+        defaultAlignment: null, // Per-block direction supplies alignment until the user overrides it.
       }),
       Underline,
       Link.configure({
@@ -590,6 +624,7 @@ function initializeEditor() {
       Table.configure({
         resizable: true,
       }),
+      TableDirection,
       TableRow,
       TableHeader,
       TableCell,
@@ -1888,7 +1923,7 @@ function handleMessageFromExtension(message: MessageToWebview) {
     }
     case 'setContent':
       documentRevision = message.revision ?? 0;
-      if (editor && message.html) {
+      if (editor && typeof message.html === 'string') {
         // Set loading flag to prevent counting as user changes
         isLoadingContent = true;
         pendingUserSave = false;
@@ -1935,8 +1970,9 @@ function handleMessageFromExtension(message: MessageToWebview) {
       break;
 
     case 'externalUpdate':
+      if (message.revision !== undefined && message.revision <= documentRevision) break;
       documentRevision = message.revision ?? documentRevision + 1;
-      if (editor && message.html) {
+      if (editor && typeof message.html === 'string') {
         // Set loading flag to prevent counting as user changes
         isLoadingContent = true;
         pendingUserSave = false;

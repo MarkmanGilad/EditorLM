@@ -443,12 +443,7 @@ html[dir="rtl"] .ProseMirror ol {
 .ProseMirror table td {
   border: 1px solid #cccccc;
   padding: 8px;
-  text-align: left;
-}
-
-html[dir="rtl"] .ProseMirror table th,
-html[dir="rtl"] .ProseMirror table td {
-  text-align: right;
+  text-align: start;
 }
 
 .ProseMirror table th {

@@ -489,7 +489,9 @@ function convertTablesToMarkdown(html: string): string {
       
       while ((cellMatch = cellRegex.exec(rowContent)) !== null) {
         let cellText = cellMatch[1]
-          .replace(/<[^>]*>/g, '') // Remove any HTML tags
+          .replace(/<br\s*\/?>|<\/p>\s*<p\b[^>]*>/gi, ' ')
+          .replace(/<[^>]*>/g, '')
+          .replace(/\|/g, '\\|') // A literal pipe inside a cell is not another column.
           .trim();
         cells.push(cellText);
       }

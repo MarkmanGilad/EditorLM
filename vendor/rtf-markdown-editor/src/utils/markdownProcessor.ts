@@ -2,6 +2,7 @@ import MarkdownIt from 'markdown-it';
 import { MermaidBlock } from '../types';
 import { RTLService } from '../services/RTLService';
 import { isSupportedLink } from './linkPolicy';
+import { tableDirection, writingDirection } from './documentDirection';
 
 const md = new MarkdownIt({
   html: true,
@@ -9,6 +10,29 @@ const md = new MarkdownIt({
   linkify: true,
 });
 md.validateLink = isSupportedLink;
+
+// Use visible labels, not link destinations, to choose each block's direction.
+// The rendering attribute never changes the Markdown cell order.
+for (const rule of ['table_open','heading_open','paragraph_open','td_open','th_open']) {
+  md.renderer.rules[rule] = (tokens, index, options, _env, renderer) => {
+    const text = (i: number) => (tokens[i]?.children || []).filter(part =>
+      part.type === 'text' || part.type === 'code_inline').map(part => part.content).join(' ');
+    if (rule === 'table_open') {
+      let head = '', body = '', inHeader = true;
+      for (let i = index + 1; i < tokens.length && tokens[i].type !== 'table_close'; i++) {
+        if (tokens[i].type === 'thead_close') inHeader = false;
+        if (tokens[i].type === 'inline') {
+          if (inHeader) head += text(i); else body += text(i);
+        }
+      }
+      tokens[index].attrSet('dir', tableDirection(head, body));
+    } else {
+      const dir = writingDirection(text(index + 1));
+      if (dir) tokens[index].attrSet('dir', dir);
+    }
+    return renderer.renderToken(tokens, index, options);
+  };
+}
 
 // Earlier imports wrote raw attachment names containing spaces. Only repair
 // that specific inline form. Code fences, links and ordinary prose stay intact.

@@ -1,0 +1,159 @@
+// Load the exact packaged providers with a small VS Code panel double. The
+// documents, filesystem events, watcher adapters and viewer scripts are real.
+'use strict';
+const {execFileSync} = require('node:child_process');
+const Module = require('node:module');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const {pathToFileURL} = require('node:url');
+const {setTimeout:delay} = require('node:timers/promises');
+const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
+const [extensions, runtime] = process.argv.slice(2).map(file => path.resolve(file));
+const fileDigest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const providers = new Map(), warnings = [], cleanup = [];
+class Disposable {
+  constructor(fn) { this.dispose = fn || (() => {}); }
+}
+class EventEmitter {
+  listeners = new Set();
+  event = fn => {this.listeners.add(fn); return new Disposable(() => this.listeners.delete(fn));};
+  fire(value) {for (const fn of this.listeners) fn(value);}
+  dispose() {this.listeners.clear();}
+}
+class Uri {
+  constructor(file) {this.fsPath=file; this.scheme='file'; this.fragment='';}
+  static file(file) {return new Uri(file);}
+  static joinPath(uri,...parts) {return new Uri(path.join(uri.fsPath,...parts));}
+  toString() {return pathToFileURL(this.fsPath).href;}
+}
+const idle = () => new Disposable();
+const vscode = {
+  Disposable, EventEmitter, Uri,
+  window: {
+    registerCustomEditorProvider(id, provider) {providers.set(id,provider); return idle();},
+    createTreeView:idle, showWarningMessage:msg=>warnings.push(msg),showErrorMessage:msg=>warnings.push(msg),
+  },
+  commands:{registerCommand:idle},
+  workspace: {
+    isTrusted:true,workspaceFolders:[],getWorkspaceFolder:()=>undefined,
+    createFileSystemWatcher:()=>({dispose(){},onDidChange:idle,onDidCreate:idle,onDidDelete:idle}),
+    onDidGrantWorkspaceTrust:idle,onDidChangeConfiguration:idle,onDidChangeWorkspaceFolders:idle,
+    getConfiguration:()=>({get:(name,fallback)=>name === 'enabled'?'never':fallback}),
+  },
+};
+function activate(directory) {
+  const folder=path.join(extensions,directory);
+  const context={extensionPath:folder,extensionUri:Uri.file(folder),subscriptions:[]};
+  const entry = path.join(folder,'dist','extension.js');
+  const load=Module._load;
+  try {
+    Module._load=function(name,...args) {return name==='vscode'?vscode:load.call(this,name,...args);};
+    require(entry).activate(context);
+  } finally { Module._load=load; }
+  cleanup.push(()=>context.subscriptions.forEach(item=>item?.dispose?.()));
+}
+async function open(file,kind) {
+  const row=[...providers].find(([id])=>id.toLowerCase().includes(kind==='md'?'rtf-markdown':kind));
+  assert.ok(row,'Missing '+kind+' provider '+[...providers.keys()].join(','));
+  const provider=row[1];
+  const document=await provider.openCustomDocument(Uri.file(file),{},{});
+  const events=[], disposed=new EventEmitter();
+  let html='',receive;
+  const webview={
+    get html() {return html;},
+    set html(value) {
+      html=value;
+      if(kind!=='md') events.push({hash:fileDigest(file),html:value});
+    },
+    cspSource:'https://viewer.test',asWebviewUri:uri=>uri,
+    onDidReceiveMessage(fn) {receive=fn;return idle();},
+    postMessage(message) {if (message.type==='externalUpdate') events.push(message);return Promise.resolve(true);},
+  };
+  await provider.resolveCustomEditor(document,{webview,active:true,onDidDispose:disposed.event},{});
+  cleanup.push(()=>{ disposed.fire(); document.dispose(); });
+  assert.ok(receive && html);
+  if(kind!=='md') assert.equal(events.length,1);
+  events.length=0;
+  return {file,events,document,kind};
+}
+
+function examples(folder) {
+  const win = process.platform === 'win32';
+  const python = path.join(runtime,win?'python/python.exe':'python/bin/python3');
+  const pandoc = path.join(runtime,win?'pandoc/pandoc.exe':'pandoc/pandoc');
+  execFileSync(python,['-I','-c',[
+    'from pathlib import Path','import sys,subprocess','from docx import Document','from openpyxl import Workbook',
+    'for name in ["start","final"]:',
+    '    doc=Document(); doc.add_paragraph(name); doc.save(name+".docx")',
+    '    book=Workbook(); book.active["A1"]=name; book.save(name+".xlsx"); book.close()',
+    '    subprocess.run([sys.argv[1],"-f","markdown","-o",name+".pptx"],input=("# "+name).encode(),check=True)',
+  ].join('\n'),pandoc],{cwd:folder,timeout:45000});
+}
+async function verify(folder) {
+  activate('editorlm.office-open-xml-viewer');
+  activate('editorlm.rtf-markdown-editor');
+  const office=path.join(extensions,'editorlm.office-open-xml-viewer','dist','webview.js');
+  assert.ok(fs.readFileSync(office,'utf8').includes('Range:"bytes=0-"'));
+  const actual=[];
+  examples(folder);
+  const stamp=new Date('2024-01-01T00:00:00Z');
+  for (const kind of ['docx','xlsx','pptx','md']) {
+    const file=path.join(folder,'[פרק 1] 50%.'+kind);
+    if(kind==='md') fs.writeFileSync(file,'\ufeff# First');
+    else fs.copyFileSync(path.join(folder,'start.'+kind),file);
+    fs.utimesSync(file,stamp,stamp);
+    actual.push(await open(file,kind));
+  }
+  // On Windows a previously opened viewer can receive directory events for
+  // files created just before a second preview registered its own listener.
+  await delay(2450);
+  for (const {kind,events} of actual) assert.equal(events.length,0,kind+' refreshed its opening bytes twice');
+  const md=actual.at(-1);
+  const officeDocs=actual.slice(0,-1);
+  for (const {file,kind} of officeDocs) {
+    const bytes=fs.readFileSync(path.join(folder,'final.'+kind));
+    fs.writeFileSync(file,bytes.subarray(0,-22));
+  }
+  await delay(2700);
+  for (const {events} of officeDocs) assert.equal(events.length,0,'an incomplete Office file must not replace the preview');
+  for(let pass=0;pass<6;pass++) {
+    for(const {file,kind} of actual) {
+      if(kind==='md') fs.writeFileSync(file,'# editing '+pass);
+      else fs.copyFileSync(path.join(folder,(pass%2?'start.':'final.')+kind),file);
+    }
+    await delay(420);
+  }
+  for(const {file,kind,events} of actual) {
+    assert.equal(events.length,0,kind+' refreshed while writing');
+    const staging=file+'.tmp';
+    if(kind==='md') fs.writeFileSync(staging,'\ufeff# הגרסה הסופית');
+    else fs.copyFileSync(path.join(folder,'final.'+kind),staging);
+    fs.utimesSync(staging,stamp,stamp);
+    fs.renameSync(staging,file);
+  }
+  for(let i=0;i<90 && actual.some(item=>!item.events.length);i++) await delay(100);
+  for(const {file,kind,events} of actual) {
+    assert.equal(events.length,1,kind+' did not deliver exactly one final refresh');
+    if(kind==='md') assert.match(events[0].html,/הגרסה הסופית/);
+    else {
+      assert.equal(events[0].hash,fileDigest(path.join(folder,'final.'+kind)));
+      assert.ok(events[0].html.includes('window.__OOXML_SELECTION_SESSION__ = 2'));
+    }
+    fs.writeFileSync(file,fs.readFileSync(file));
+  }
+  md.document.updateContent('<p>טיוטה שלא נשמרה</p>',{});
+  fs.writeFileSync(md.file,'שינוי מתחרה');
+  for(let i=0;i<60 && !warnings.length;i++) await delay(100);
+  await delay(950);
+  assert.match(md.document.getContent(),/טיוטה שלא נשמרה/);
+  assert.ok(warnings.some(item=>item.includes('unsaved edits')),'missing conflict notice');
+  for(const row of actual) assert.equal(row.events.length,1,row.kind+' issued duplicate refreshes');
+  console.log('Packaged Markdown, Word, Excel and PowerPoint each delivered one final refresh, no partial or duplicate refresh. Editing conflict preserved.');
+}
+const folder=fs.mkdtempSync(path.join(os.tmpdir(),'elm-preview-'));
+verify(folder).catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
+  for(const dispose of cleanup.reverse()) dispose();
+  await fs.promises.rm(folder,{recursive:true,force:true,maxRetries:6,retryDelay:200});
+});

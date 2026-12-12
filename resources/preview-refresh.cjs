@@ -1,28 +1,172 @@
 const fs = require('node:fs');
+const path = require('node:path');
+const {createHash} = require('node:crypto');
 
-// Follow the path across atomic replacements, including in synced folders.
-// Node shares the stat watcher between listeners on the same local file.
-function watchLocalFile(uri, onChange, onDelete) {
-  if (uri.scheme !== 'file') return { dispose() {} };
-  let deleteTimer;
-  let disposed = false;
-  const changed = (now, previous) => {
-    clearTimeout(deleteTimer);
-    if (onDelete && now.nlink === 0n && previous.isFile()) {
-      // A save may briefly remove the old file before moving the new one in.
-      deleteTimer = setTimeout(() => fs.stat(uri.fsPath, error => {
-        if (!disposed && error?.code === 'ENOENT') onDelete();
-      }), 1800);
+const quietMs = 1400;
+const directories = new Map();
+const sameFile = (a, b) => !!a && !!b && a.ino === b.ino && a.size === b.size &&
+  a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs && a.dev === b.dev;
+const nameKey = name => process.platform === 'win32' || process.platform === 'darwin'
+  ? name.normalize('NFC').toLowerCase() : name;
+
+// A directory event can see a timestamp-preserving rewrite that stat polling
+// missed. Watch the parent, not the inode that an atomic save replaces.
+function observeDirectory(file, notify) {
+  const dir = path.dirname(file);
+  let entry = directories.get(dir);
+  if (!entry) {
+    const listeners = new Map();
+    try {
+      const watcher = fs.watch(dir, {persistent:false}, (_event, name) => {
+        if (name) for (const callback of listeners.get(nameKey(name)) || []) callback();
+      });
+      entry = {watcher, listeners};
+      directories.set(dir, entry);
+      watcher.on('error', () => {
+        if (directories.get(dir) === entry) directories.delete(dir);
+        watcher.close(); // The independent stat watcher is still active.
+      });
+    } catch { return () => {}; } // Synced/network volumes may not support events.
+  }
+  const key = nameKey(path.basename(file));
+  if (!entry.listeners.has(key)) entry.listeners.set(key, new Set());
+  const callbacks = entry.listeners.get(key);
+  callbacks.add(notify);
+  return () => {
+    callbacks.delete(notify);
+    if (!callbacks.size) entry.listeners.delete(key);
+    if (!entry.listeners.size && directories.get(dir) === entry) {
+      directories.delete(dir);
+      entry.watcher.close();
     }
-    if (now.isFile() && (now.mtimeNs !== previous.mtimeNs || now.ctimeNs !== previous.ctimeNs ||
-        now.ino !== previous.ino || now.size !== previous.size)) onChange();
   };
-  fs.watchFile(uri.fsPath, { bigint: true, persistent: false, interval: 800 }, changed);
-  return { dispose() {
-    disposed = true;
-    clearTimeout(deleteTimer);
-    fs.unwatchFile(uri.fsPath, changed);
-  } };
+}
+
+// An OOXML writer may pause after writing document parts and before closing
+// the ZIP. Avoid replacing the current view with an incomplete archive.
+async function closedOfficePackage(handle, size) {
+  if (size < 22) return false;
+  const tail = Buffer.alloc(Math.min(size, 65535 + 22));
+  if ((await handle.read(tail, 0, tail.length, size - tail.length)).bytesRead !== tail.length) return false;
+  for (let i = tail.length - 22; i >= 0; i--) {
+    if (tail[i] !== 0x50 || tail.readUInt32LE(i) !== 0x06054b50 || i + 22 + tail.readUInt16LE(i + 20) !== tail.length) continue;
+    const length = tail.readUInt32LE(i + 12), start = tail.readUInt32LE(i + 16);
+    if (start === 0xffffffff || length === 0xffffffff) return true; // ZIP64
+    if (length < 46 || start + length > size - tail.length + i) return false;
+    const head = Buffer.alloc(4);
+    return (await handle.read(head, 0, 4, start)).bytesRead === 4 && head.readUInt32LE() === 0x02014b50;
+  }
+  return false;
+}
+
+async function fingerprint(file, info, office, current) {
+  const handle = await fs.promises.open(file, 'r');
+  try {
+    if (!sameFile(info, await handle.stat({bigint:true}))) return;
+    if (office && !await closedOfficePackage(handle, Number(info.size))) return;
+    const hash = createHash('sha256');
+    const chunk = Buffer.allocUnsafe(Math.min(256 * 1024, Number(info.size)));
+    let position = 0;
+    while (position < Number(info.size)) {
+      if (!current()) return;
+      const {bytesRead} = await handle.read(chunk, 0, chunk.length, position);
+      if (!bytesRead) return;
+      hash.update(chunk.subarray(0, bytesRead));
+      position += bytesRead;
+    }
+    if (current() && sameFile(info, await fs.promises.stat(file, {bigint:true}))) return hash.digest('hex');
+  } finally { await handle.close(); }
+}
+
+// Only publish the trailing, stable revision. No content reads on idle polls.
+// request() also coalesces VS Code's text-model notifications with disk events.
+function watchLocalFile(uri, onChange, onDelete, onUnavailable, editorDigest) {
+  if (uri.scheme !== 'file') return { dispose() {}, request() {} };
+  const file = uri.fsPath;
+  const office = /\.(?:doc[xm]|xls[xm]|ppt[xm])$/i.test(file);
+  let disposed = false, timer, sequence = 0, lastDigest = editorDigest?.(), modelChanged = false, retries = 0;
+  let observedEditor = lastDigest;
+  let removed = false, unavailable = false, reading = 0;
+  async function inspect(info, current) {
+    reading++;
+    try { return await fingerprint(file, info, office, current); }
+    finally { reading--; }
+  }
+  const arm = (id, ms) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void settle(id), ms);
+    timer.unref?.();
+  };
+  function schedule() {
+    if (disposed) return;
+    retries = 0;
+    arm(++sequence, quietMs);
+  }
+  async function settle(id) {
+    const current = () => !disposed && id === sequence;
+    if (!current()) return;
+    try {
+      const info = await fs.promises.stat(file, {bigint:true});
+      if (!current() || !info.isFile()) return;
+      // Give a truncate/replace save an extra interval before accepting an empty file.
+      if (info.size === 0n && retries === 0) { retries++; return arm(id, quietMs); }
+      const digest = await inspect(info, current);
+      if (!current()) return;
+      if (digest) {
+        // A save followed by a revert can restore the original bytes within
+        // one quiet interval. Compare with the editor's last save as well.
+        if (editorDigest && observedEditor !== editorDigest()) lastDigest = observedEditor = editorDigest();
+        const changed = digest !== lastDigest || modelChanged || removed;
+        if (changed) onChange();
+        lastDigest = digest;
+        if (editorDigest) observedEditor = editorDigest();
+        removed = unavailable = modelChanged = false;
+        return;
+      }
+    } catch (error) {
+      if (!current()) return;
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+        if (!retries++) return arm(id, 1100);
+        if (!removed) { removed = true; onDelete?.(); }
+        return;
+      }
+    }
+    // A sharing violation can disappear without another filesystem event.
+    // Keep the old view while the file is locked or its ZIP is incomplete.
+    if (current()) {
+      if (++retries >= 6 && !unavailable) { unavailable = true; onUnavailable?.(); }
+      arm(id, Math.min(10000, 500 * 2 ** Math.min(retries, 5)));
+    }
+  }
+  // Some Windows providers emit a directory event on read access. Do not
+  // cancel our own verification. Its final path stat catches concurrent writes.
+  const directoryDispose = observeDirectory(file, () => { if (!reading) schedule(); });
+  const changed = (now, previous) => {
+    if (!sameFile(now, previous) || now.nlink !== previous.nlink) schedule();
+  };
+  fs.watchFile(file, {bigint:true, persistent:false, interval:650}, changed);
+  // A shared directory may still deliver a queued create event. Let previews
+  // that read on open seed their first stable digest despite the notification.
+  // An editor has already read the bytes, so use that exact revision instead.
+  if (!editorDigest) fs.promises.stat(file, {bigint:true}).then(async info => {
+    const initial = () => !disposed && !lastDigest;
+    if (!initial() || !info.isFile() || info.size > 8n * 1024n * 1024n) return;
+    const digest = await inspect(info, initial);
+    if (initial()) {
+      if (digest) lastDigest = digest;
+      else if (!sequence) schedule();
+    }
+  }).catch(() => { if (!sequence) schedule(); });
+  return {
+    request() { modelChanged = true; schedule(); },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      clearTimeout(timer);
+      directoryDispose();
+      fs.unwatchFile(file, changed);
+    }
+  };
 }
 
 // The preview renderer uses uri, version, lineCount and getText(). A reopened
@@ -45,4 +189,5 @@ async function markdownSnapshot(workspace, document, previous) {
   };
 }
 
-module.exports = { watchLocalFile, markdownSnapshot };
+const watchTextEditor = (uri, digest, onChange) => watchLocalFile(uri, onChange, undefined, undefined, digest);
+module.exports = { watchLocalFile, watchTextEditor, markdownSnapshot };

@@ -22,7 +22,7 @@ PYTHON = {
 VIEWERS = {
     "office-viewer/editorlm-office-0.86.5.vsix": "c6a5e3fc47044a7af8ef368e7151877a86aab1cee77d6ecf80ba5881f5b640a5",
     "email-reader/editorlm-email-0.2.7.vsix": "22a1b69cac0a38c6198e449c6aec3baae341a8fecab91547c37735dca6eb76c5",
-    "rtf-editor/editorlm-rtf-3.3.9.vsix": "77462d4253c120fc12e615e26ac51ed6d60f36b031f21306d48806aded2bd4cf",
+    "rtf-editor/editorlm-rtf-3.3.11.vsix": "6302e365518752c9406423bb50023e18ed7f6e62056332421531ea73049e5827",
 }
 
 
@@ -197,6 +197,9 @@ def package(args):
     # Exercise the retained copy used by both agents, with only the packaged extension and Node.
     extension = app / "extensions/editorlm"
     node = app / "editorlm-runtime/node" / ("node" if mac else "node.exe")
+    subprocess.run([node, ROOT/"scripts/test-report.cjs", "packaged-document-preview", node,
+                    ROOT/"desktop/test/packaged-preview.cjs", app/"extensions", app/"editorlm-runtime"],
+                   cwd=ROOT, check=True, timeout=150)
     with tempfile.TemporaryDirectory(prefix="elm-mcp-check-") as scratch:
         install = """const [extensionPath, fsPath, version] = process.argv.slice(1);
 const {installMcpRuntime} = require(require('node:path').join(extensionPath, 'out/src/integrations/mcpRuntime.js'));

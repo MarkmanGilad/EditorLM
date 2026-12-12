@@ -107,6 +107,41 @@ dependency('esbuild').buildSync({ absWorkingDir: root, tsconfigRaw: {}, entryPoi
     }
   }
   console.log('RTF lists: eight fixtures preserve structure through three disk save/reload cycles.');
+  const encoded = path.join(localDir, 'דוח.md');
+  const utf8Bom = Buffer.from([0xef,0xbb,0xbf]);
+  const withBom = value => Buffer.concat([utf8Bom,Buffer.from(value)]);
+  fs.writeFileSync(encoded, withBom('# First\n'));
+  vscode.workspace.getConfiguration = () => ({get: (_key, fallback) => fallback});
+  const bom = await provider.openCustomDocument({fsPath:encoded,fragment:'',toString:()=>encoded}, {}, {});
+  fs.writeFileSync(encoded, withBom('# עדכון בעברית\n'));
+  changed();
+  assert.equal(bom.getContent(), '# עדכון בעברית\n', 'A BOM is not an unsaved edit');
+  bom.updateContent('<p>עריכה שלי</p>', {});
+  bom.save();
+  assert.ok(fs.readFileSync(encoded).subarray(0,3).equals(utf8Bom));
+  fs.writeFileSync(encoded, '# Second');
+  changed();
+  assert.equal(bom.getContent(), '# Second');
+  fs.writeFileSync(encoded, '# כותרת מעודכנת');
+  changed();
+  assert.equal(bom.getContent(), '# כותרת מעודכנת');
+  bom.updateContent('<p>Aa</p>', {});
+  bom.updateContent('<p>BB</p>', {});
+  assert.equal(bom.getContent().trim(),'BB','A colliding text hash must never suppress an edit');
+  fs.writeFileSync(encoded, 'שינוי חיצוני');
+  changed();
+  assert.equal(bom.getContent().trim(), 'BB');
+  assert.throws(() => bom.save(), /changed externally/);
+  assert.equal(fs.readFileSync(encoded,'utf8'), 'שינוי חיצוני');
+  console.log('RTF external changes: BOM preservation, Hebrew following ASCII, unsaved edits and conflicting disk versions passed.');
+  const shell = '<!-- editorlm-hebrew-html-start -->\n<style>html {direction:rtl;}</style>\n<!-- editorlm-hebrew-html-end -->\n\n<div dir="rtl" lang="he">\n\n';
+  const end = '\n\n</div>\n';
+  fs.writeFileSync(encoded,shell+'כותרת'+end);
+  bom.reload();
+  bom.updateContent('<p>תוכן חדש</p>', {});
+  bom.save();
+  assert.equal(fs.readFileSync(encoded,'utf8'),shell+'תוכן חדש'+end);
+  console.log('RTF keeps the Hebrew print wrapper and its marked stylesheet intact on save.');
   // New panels wait for contentReady; existing panels navigate immediately.
   const sent = [];
   const uri = {fragment:'editorlm-a', with:()=>({toString:()=> 'file:///anchor.md'})};

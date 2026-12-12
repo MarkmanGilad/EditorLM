@@ -213,8 +213,11 @@ table thead {
 table th, table td {
   border: 1px solid #d0d7de;
   padding: 12px;
-  text-align: left;
+  text-align: start;
 }
+
+.editor-content [dir="rtl"] { direction: rtl; unicode-bidi: isolate; text-align: right; }
+.editor-content [dir="ltr"] { direction: ltr; unicode-bidi: isolate; text-align: left; }
 
 table th {
   font-weight: 600;

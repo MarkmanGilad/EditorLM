@@ -5,13 +5,16 @@ import * as chardet from 'chardet';
 import * as iconv from 'iconv-lite';
 import { MessageFromWebview, MessageToWebview, EditorConfig, MarkdownMetadata } from '../types';
 import { markdownToHtml, detectRTLCharacters, extractMermaidBlocks } from '../utils/markdownProcessor';
-import { htmlToMarkdown, hashContent } from '../utils/htmlProcessor';
+import { htmlToMarkdown } from '../utils/htmlProcessor';
+import { isUtf8 } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { RTLService } from '../services/RTLService';
 import { exportToHTML, ExportOptions } from '../utils/htmlExporter';
 import { exportToDOCX } from '../utils/docxExporter';
 import { exportToPDF } from '../utils/pdfExporter';
 import { openDocumentLink } from '../utils/openLink';
 import { localImageName, markdownImageName } from '../utils/imagePaths';
+import { splitHebrewPreview } from '../utils/documentDirection';
 import { execFile } from 'child_process';
 
 async function openExport(uri: vscode.Uri): Promise<void> {
@@ -115,7 +118,7 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
     webviewPanel.onDidDispose(() => { this.panelMap.delete(document.uri.toString()); this.readyPanels.delete(document.uri.toString()); });
 
     webviewDocument.onDidChange((e: WebviewDocumentChangeEvent) => {
-      let { html, mermaidSources } = markdownToHtml(e.content);
+      let { html, mermaidSources } = markdownToHtml(splitHebrewPreview(e.content).body);
       html = this.convertImagePathsToWebviewUris(html, document.uri, webviewPanel.webview);
       webviewPanel.webview.postMessage({
         type: 'externalUpdate',
@@ -284,10 +287,12 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
 
   private sendInitialContent(document: WebviewDocument, panel: vscode.WebviewPanel) {
     const content = document.getContent();
-    let { html, mermaidSources } = markdownToHtml(content);
+    const preview = splitHebrewPreview(content);
+    let { html, mermaidSources } = markdownToHtml(preview.body);
     
     // Use RTLService to create config
-    const config = RTLService.createConfig(content, true);
+    const config = RTLService.createConfig(preview.body, true);
+    if (preview.prefix) config.rtl = true;
     
     // Add RFC 7763 metadata to config
     const metadata = document.getMetadata();
@@ -691,10 +696,17 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
   }
 }
 
+function diskDigest(bytes: Buffer): string { return createHash('sha256').update(bytes).digest('hex'); }
+function startsWithBom(bytes: Buffer): boolean {
+  return bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])) ||
+    (bytes.length >= 2 && [0xfeff, 0xfffe].includes(bytes.readUInt16LE()));
+}
+
 class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument {
   private _uri: vscode.Uri;
   private _documentData: string;
-  private _contentHash: string;
+  private _savedText: string;
+  private _hasBom: boolean;
   private _changeEmitter: vscode.EventEmitter<WebviewDocumentChangeEvent>;
   private _context: vscode.ExtensionContext;
   private _mermaidSources: Record<string, string> = {};
@@ -722,8 +734,9 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
     
     // Decode with detected charset
     this._documentData = iconv.decode(buffer, detectedCharset);
-    this._contentHash = hashContent(this._documentData);
-    this._diskHash = hashContent(buffer.toString("base64"));
+    this._savedText = this._documentData;
+    this._diskHash = diskDigest(buffer);
+    this._hasBom = startsWithBom(buffer);
     
     // Initialize RFC 7763 metadata
     this._metadata = {
@@ -749,6 +762,10 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
     if (!autoDetect) {
       return config.get<string>('defaultCharset', 'UTF-8');
     }
+
+    // A short English heading is also valid UTF-8. An ASCII-only guess
+    // would corrupt Hebrew added in the next edit or external save.
+    if (!buffer.includes(0) && isUtf8(buffer)) return 'UTF-8';
 
     // Use chardet for detection
     const detected = chardet.detect(buffer);
@@ -805,11 +822,13 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
     if (revision !== this.revision) throw new Error('The file changed externally. Wait for the refreshed document before editing.');
   }
 
-  reload() {
-    const buffer = fs.readFileSync(this._uri.fsPath);
-    this._documentData = iconv.decode(buffer, this._metadata.charset);
-    this._contentHash = hashContent(this._documentData);
-    this._diskHash = hashContent(buffer.toString('base64'));
+  reload(buffer = fs.readFileSync(this._uri.fsPath)) {
+    const charset = this.detectCharset(buffer);
+    const text = iconv.decode(buffer, charset);
+    this._metadata.charset = charset;
+    this._documentData = this._savedText = text;
+    this._diskHash = diskDigest(buffer);
+    this._hasBom = startsWithBom(buffer);
     this.revision++;
     this._changeEmitter.fire({ content: this._documentData, mermaidSources: this._mermaidSources });
   }
@@ -817,26 +836,8 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
   updateContent(html: string, mermaidSources: Record<string, string>) {
     this._mermaidSources = mermaidSources;
     
-    // DEBUG: Log the HTML we're about to convert
-    console.log('[updateContent] Received HTML length:', html.length);
-    console.log('[updateContent] First 300 chars of HTML:', html.substring(0, 300));
-    const codeBlockMatch = html.match(/<pre[^>]*><code[^>]*>([\s\S]*?)<\/code><\/pre>/);
-    if (codeBlockMatch) {
-      console.log('[updateContent] Found code block, length:', codeBlockMatch[0].length);
-      console.log('[updateContent] Code block HTML:', codeBlockMatch[0].substring(0, 200));
-    }
-    
-    const markdown = htmlToMarkdown(html, mermaidSources, this._uri.fsPath);
-    console.log('[DEBUG] updateContent - markdown preview:', markdown.substring(0, 500));
-    const newHash = hashContent(markdown);
-
-    if (newHash !== this._contentHash) {
-      console.log('[DEBUG] Hash changed, updating content');
-      this._documentData = markdown;
-      this._contentHash = newHash;
-    } else {
-      console.log('[DEBUG] Hash unchanged, skipping update');
-    }
+    const {prefix, suffix} = splitHebrewPreview(this._documentData);
+    this._documentData = prefix + htmlToMarkdown(html, mermaidSources, this._uri.fsPath) + suffix;
   }
 
   updateMermaidBlock(mermaidId: string, source: string) {
@@ -845,17 +846,23 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
 
   save() {
     try {
-      // Encode with the document's charset (RFC 7763 Section 2)
-      const buffer = iconv.encode(this._documentData, this._metadata.charset);
-      // Unchanged explicit saves must not touch file contents or timestamps.
-      if (fs.existsSync(this._uri.fsPath) && fs.readFileSync(this._uri.fsPath).equals(buffer)) return;
       const disk = fs.readFileSync(this._uri.fsPath);
-      if (hashContent(disk.toString('base64')) !== this._diskHash) {
-        throw new Error('The file changed externally. Your edits remain unsaved; use Revert to load the disk version or Save As to preserve your edits separately.');
+      if (this._documentData === this._savedText) {
+        if (diskDigest(disk) !== this._diskHash) this.reload(disk);
+        return;
       }
-      fs.writeFileSync(this._uri.fsPath, buffer);
-      this._diskHash = hashContent(buffer.toString("base64"));
-      this._contentHash = hashContent(this._documentData);
+      const buffer = iconv.encode(this._documentData, this._metadata.charset, { addBOM: this._hasBom });
+      if (iconv.decode(buffer, this._metadata.charset) !== this._documentData) {
+        throw new Error('This file encoding cannot preserve the edited text. Use Save As to save a UTF-8 copy.');
+      }
+      if (!disk.equals(buffer)) {
+        if (diskDigest(disk) !== this._diskHash) {
+          throw new Error('The file changed externally. Your edits remain unsaved. Use Revert to load the disk version or Save As to preserve your edits separately.');
+        }
+        fs.writeFileSync(this._uri.fsPath, buffer);
+      }
+      this._diskHash = diskDigest(buffer);
+      this._savedText = this._documentData;
     } catch (error) {
       vscode.window.showErrorMessage(`Failed to save file: ${error}`);
       throw error;
@@ -868,13 +875,12 @@ class WebviewDocument extends vscode.Disposable implements vscode.CustomDocument
     this._watcher.onDidChange(() => {
       try {
         const buffer = fs.readFileSync(this._uri.fsPath);
-        if (hashContent(buffer.toString('base64')) === this._diskHash) return;
-        const diskBefore = iconv.encode(this._documentData, this._metadata.charset);
-        if (hashContent(diskBefore.toString('base64')) !== this._diskHash) {
+        if (diskDigest(buffer) === this._diskHash) return;
+        if (this._documentData !== this._savedText) {
           void vscode.window.showErrorMessage('The file changed externally while you have unsaved edits. Use Save As to preserve your edits, or Revert to load the disk version.');
           return;
         }
-        this.reload();
+        this.reload(buffer);
       } catch (error) { void vscode.window.showErrorMessage(`Unable to reload changed file: ${error}`); }
 
     });

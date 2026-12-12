@@ -141,6 +141,12 @@ async function hostTests() {
     await page.waitForFunction(()=>window.sent.some(m=>m.type==='requestSaveNow' && m.html?.includes('button')));
     await page.screenshot({path:path.join(output,'link-fix.png'),fullPage:true});
     const direction = await require('./test-rtf-direction.cjs')(page, output);
+    await page.evaluate(() => window.postMessage({type:'externalUpdate',revision:100,html:'',mermaidSources:{}},'*'));
+    await page.waitForFunction(() => document.querySelector('.ProseMirror').textContent === '');
+    await page.evaluate(() => window.postMessage({type:'externalUpdate',revision:99,html:'<p>stale</p>',mermaidSources:{}},'*'));
+    await new Promise(resolve => setTimeout(resolve,150));
+    assert.equal(await page.$eval('.ProseMirror', node => node.textContent), '', 'A late revision must not bring back cleared text.');
+    console.log('RTF empty external update and stale revision suppression passed.');
     const listFixture = '7. ראשון\n8. שני\n   - תבליט\n     1. פנימי\n     2. נוסף\n9. שלישי\n';
     await page.evaluate(html=>window.postMessage({type:'externalUpdate',html,mermaidSources:{}},'*'),markdownToHtml(listFixture).html);
     await page.waitForFunction(()=>document.querySelector('.ProseMirror ol[start="7"]'));
@@ -161,6 +167,44 @@ async function hostTests() {
       await new Promise(r=>setTimeout(r,150));
       assert.deepEqual(await listShape(),expectedLists,'list structure after browser save/reload '+cycle);
     }
+    const variants = [
+      ['ID | שם | סכום', 'A-1 | א\\|ב | 120', ['ID','שם','סכום'], ['A-1','א|ב','120'], true],
+      ['Name | Type | Count', 'A | B | 3', ['Name','Type','Count'], ['A','B','3'], false],
+    ];
+    for (const [heading, row, titles, values, rtl] of variants) {
+      let source = 'MRI מוצג בתחילת משפט בעברית.\n\n| '+heading+' |\n| --- | --- | --- |\n| '+row+' |\n';
+      for (let cycle=0; cycle<3; cycle++) {
+        const html = markdownToHtml(source).html;
+        assert.ok(html.includes('<table dir="' + (rtl ? 'rtl' : 'ltr') + '">'),html);
+        await page.evaluate(({html,dir})=>{
+          document.documentElement.dir = dir;
+          window.postMessage({type:'externalUpdate',html,mermaidSources:{}},'*');
+        }, {html,dir:cycle === 1 ? 'rtl':'ltr'});
+        await new Promise(resolve => setTimeout(resolve,220));
+        const actual = await page.$eval('.ProseMirror',root=>{
+          const table = root.querySelector('table');
+          const rows = Array.from(table.rows,row=>Array.from(row.cells,cell=>({
+            value:cell.textContent.trim(),x:Math.round(cell.getBoundingClientRect().x)
+          })));
+          const mixed = getComputedStyle(root.querySelector('p'));
+          return {rows,dir:getComputedStyle(table).direction,mixed:mixed.direction,align:mixed.textAlign};
+        });
+        assert.equal(actual.dir,rtl?'rtl':'ltr');
+        assert.equal(actual.mixed,'rtl');assert.equal(actual.align,'right');
+        assert.deepEqual(actual.rows[0].map(c=>c.value),titles);
+        assert.deepEqual(actual.rows[1].map(c=>c.value),values);
+        assert.equal(actual.rows[0][0].x>actual.rows[0][2].x,rtl);
+        assert.deepEqual(actual.rows[0].map(c=>c.x),actual.rows[1].map(c=>c.x));
+        if (cycle===1) await page.screenshot({path:path.join(output,rtl?'hebrew-table.png':'english-table.png')});
+        await page.click('.ProseMirror p');await page.keyboard.press('End');await page.keyboard.type('!');
+        await page.evaluate(()=>{window.sent=[];});
+        await page.click('#save-document-btn');
+        await page.waitForFunction(()=>window.sent.some(m=>m.type==='requestSaveNow' && m.html));
+        const savedHtml=await page.evaluate(()=>window.sent.filter(m=>m.type==='requestSaveNow').at(-1).html);
+        source=htmlToMarkdown(savedHtml,{});
+      }
+    }
+    console.log('Mixed Hebrew and English tables: column positions, cell association, escaped pipe and mixed heading passed through three save cycles.');
     const documents=[];
     for(const name of (work ? fs.readdirSync(work).filter(n=>n.endsWith('.md')) : [])) {
       let source=fs.readFileSync(path.join(work,name),'utf8');

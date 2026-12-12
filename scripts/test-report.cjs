@@ -82,7 +82,9 @@ async function run(label, executable, args) {
     finished = true;
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
-    if (finished) fs.rmSync(scratch, { recursive: true, maxRetries: 6, retryDelay: 250 });
+    // A headless browser can release its profile handles after the process
+    // exits on Windows. Retry individual entries, including hidden files.
+    if (finished) await fs.promises.rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
     else console.error('Could not finish saving the report. Retained:', scratch);
   }
   return code;

@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
-const { watchLocalFile, markdownSnapshot } = require('../../resources/preview-refresh.cjs');
+const { watchLocalFile, watchTextEditor, markdownSnapshot } = require('../../resources/preview-refresh.cjs');
 
 test('open previews follow in-place writes and replacements on the same path', async t => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'editorlm-refresh-'));
@@ -42,6 +42,73 @@ test('open previews follow in-place writes and replacements on the same path', a
   await fs.writeFile(file, 'closed');
   await delay(1000);
   assert.equal(revision, final);
+});
+
+test('Markdown coalesces model and disk bursts, ignores unchanged bytes and follows a same-size edit', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'editorlm-trailing-preview-'));
+  const file = path.join(root, 'טיוטה 1.md');
+  const stamp = new Date('2025-01-01T00:00:00Z');
+  const write = async text => { await fs.writeFile(file,text); await fs.utimes(file,stamp,stamp); };
+  await write('first');
+  const viewed = [], other = [];
+  const observe = list => watchLocalFile({scheme:'file', fsPath:file}, () => list.push(require('node:fs').readFileSync(file,'utf8')));
+  const preview = observe(viewed), second = observe(other);
+  t.after(async () => {
+    preview.dispose();
+    second.dispose();
+    await fs.rm(root, {recursive:true,force:true,maxRetries:5});
+  });
+  await delay(850);
+  for (const text of ['begin','middle','third','fourth','final']) {
+    await write(text);
+    preview.request();
+    await delay(390);
+    assert.deepEqual(viewed, []);
+  }
+  for (let i=0; i<80 && (!viewed.length || !other.length); i++) await delay(100);
+  assert.deepEqual(viewed,['final']);
+  assert.deepEqual(other,['final']);
+  second.dispose();
+  await write('final');
+  await delay(2700);
+  assert.deepEqual(viewed,['final']);
+  await write('again');
+  for (let i=0; i<80 && viewed.length===1; i++) await delay(100);
+  assert.deepEqual(viewed,['final','again']);
+  assert.deepEqual(other,['final']);
+  await write('after');
+  preview.request();
+  preview.dispose();
+  await delay(2200);
+  assert.deepEqual(viewed,['final','again']);
+});
+
+test('queued creates do not reload a second preview or hide a write immediately after open', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'editorlm-open-preview-'));
+  const disk = require('node:fs');
+  const watches = [], calls = [];
+  t.after(async () => {
+    watches.forEach(w => w.dispose());
+    await fs.rm(root, {recursive:true,force:true,maxRetries:5});
+  });
+  const hash = bytes => require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  let saved = hash('first');
+  for (const name of ['one.md', 'two.md', 'three.md']) {
+    const file = path.join(root, name);
+    disk.writeFileSync(file, 'first');
+    const changed = () => calls.push([name,disk.readFileSync(file,'utf8')]);
+    const uri = {scheme:'file',fsPath:file};
+    watches.push(name === 'three.md' ? watchTextEditor(uri, () => saved, changed) : watchLocalFile(uri, changed));
+    if (name === 'three.md') disk.writeFileSync(file, 'later');
+  }
+  await delay(3100);
+  assert.deepEqual(calls, [['three.md','later']]);
+  const file = path.join(root, 'three.md');
+  disk.writeFileSync(file, 'local edit');
+  saved = hash('local edit');
+  disk.writeFileSync(file, 'later');
+  await delay(3100);
+  assert.deepEqual(calls, [['three.md','later'],['three.md','later']]);
 });
 
 test('Markdown renders current disk text even with a stale model and preserves unsaved edits', async () => {

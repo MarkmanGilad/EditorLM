@@ -31,7 +31,9 @@ def adapt_preview_refresh(folder, name):
     helper = b'require("./editorlm-preview-refresh.cjs")'
     if name == "office-open-xml-viewer":
         data = replace_one(data, b'S.add(i),o.onDidDispose(()=>{S.delete(i)',
-                           b'const disk=' + helper + b'.watchLocalFile(t.uri,()=>fe(i));'
+                           b'const disk=' + helper + b'.watchLocalFile(t.uri,()=>fe(i),undefined,()=>'
+                           b'require("vscode").window.showWarningMessage("The Office preview still shows the previous save. '
+                           b'The new file is incomplete or busy. EditorLM will keep checking."));'
                            b'S.add(i),o.onDidDispose(()=>{disk.dispose(),S.delete(i)')
         # A full range reads the latest bytes and bypasses the webview's
         # size/mtime-based response cache, even after a timestamp-preserving copy.
@@ -39,13 +41,19 @@ def adapt_preview_refresh(folder, name):
         webview.write_bytes(replace_one(webview.read_bytes(), b'await fetch(t.url);if(!n.ok)',
                                         b'await fetch(t.url,{headers:{Range:"bytes=0-"}});if(!n.ok)'))
     elif name == "markdown-language-features":
+        # A native model event can arrive before the final disk write. Route
+        # both notifications to the same trailing refresh for local previews.
+        data = replace_one(data, b'this.isPreviewOf(l.document.uri)&&this.refresh()',
+                           b'this.isPreviewOf(l.document.uri)&&(this.#diskWatcher?this.#diskWatcher.request():this.refresh())')
+        data = replace_one(data, b'this.isPreviewOf(l.uri)&&this.refresh()',
+                           b'!this.#diskWatcher&&this.isPreviewOf(l.uri)&&this.refresh()')
         marker = b'let l=this._register(Xe.workspace.createFileSystemWatcher(new Xe.RelativePattern(n,"*")))'
-        data = replace_one(data, marker, b'if(n.scheme==="file"){this._register(' + helper +
-                           b'.watchLocalFile(n,()=>this.refresh()))}else{' + marker)
+        data = replace_one(data, marker, b'if(n.scheme==="file"){this.#diskWatcher=this._register(' + helper +
+                           b'.watchLocalFile(n,()=>this.refresh(),()=>this.refresh()))}else{' + marker)
         data = replace_one(data, b'||this.refresh())}))}this._register(this.#o.webview',
                            b'||this.refresh())}))}}this._register(this.#o.webview')
         marker = b'async#C(t){if(clearTimeout(this.#r)'
-        data = replace_one(data, marker, b'#diskSnapshot;#readSequence=0;async#C(t){'
+        data = replace_one(data, marker, b'#diskWatcher;#diskSnapshot;#readSequence=0;async#C(t){'
                            b'const sequence=++this.#readSequence;if(clearTimeout(this.#r)')
         marker = b'n=await Xe.workspace.openTextDocument(this.#i)}catch{this.#t||await this.#I();return}if(this.#t)return;'
         data = replace_one(data, marker, b'n=await Xe.workspace.openTextDocument(this.#i);'
@@ -71,7 +79,8 @@ def adapt_preview_refresh(folder, name):
         # Keep the editor's existing disk-hash and unsaved-edit conflict checks.
         marker = (b'this._watcher = vscode2.workspace.createFileSystemWatcher(this._uri.fsPath);\n'
                   b'    this._watcher.onDidChange(() => {')
-        data = replace_one(data, marker, b'this._watcher = ' + helper + b'.watchLocalFile(this._uri, () => {')
+        data = replace_one(data, marker, b'this._watcher = ' + helper +
+                           b'.watchTextEditor(this._uri, () => this._diskHash, () => {')
     source = Path(__file__).resolve().parents[1] / "resources/preview-refresh.cjs"
     (entry.parent / "editorlm-preview-refresh.cjs").write_bytes(source.read_bytes())
     entry.write_bytes(data)
@@ -94,7 +103,7 @@ def adapt_desktop_links(folder, name):
                            str(len(marker)).encode() + b')));if(Xe.workspace')
         file.write_bytes(data)
     elif name == "rtf-markdown-editor":
-        # 3.3.9 contains the reviewed allowlist and desktop routes in the maintained
+        # 3.3.11 contains the reviewed allowlist and desktop routes in the maintained
         # sources. Check both halves instead of patching minifier variable names.
         for entry in ("dist/extension.js", "media/editor.bundle.js"):
             data = (folder / entry).read_bytes()
