@@ -42,10 +42,17 @@ function finishBrowser() {
     $ErrorActionPreference='Stop'
     foreach ($item in (ConvertFrom-Json -InputObject $env:ELM_TEST_BROWSER_PIDS)) {
       $p=Get-Process -Id $item.pid -ErrorAction SilentlyContinue
-      if ($p -and $p.ProcessName -eq $item.name -and $p.StartTime.ToUniversalTime().Ticks.ToString() -eq $item.start) {
-        try { $p.Kill(); [void]$p.WaitForExit(5000) } catch { if (!$p.HasExited) { throw } }
-      }
+      if (!$p) { continue }
+      try {
+        if ($p.ProcessName -ne $item.name -or $p.StartTime.ToUniversalTime().Ticks.ToString() -ne $item.start) { continue }
+        $p.Kill()
+        if (!$p.WaitForExit(5000)) { throw 'The disposable sign-in browser did not stop.' }
+      } catch { if (!$p.HasExited) { throw } }
+      finally { $p.Dispose() }
     }
+    # A browser child may have already exited. Do not inherit the status of
+    # the last unsuccessful Get-Process query as the script's exit code.
+    exit 0
   `;
   execFileSync('pwsh.exe',['-NoProfile','-NonInteractive','-Command',script],{
     env:{...process.env,ELM_TEST_BROWSER_PIDS:JSON.stringify(created)},windowsHide:true,timeout:30000});
