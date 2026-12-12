@@ -7,8 +7,8 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 
 import type { ProjectLayoutVersion } from "../core/projectLayout.js";
-import { atomicWrite } from "../shared/atomicWrite.js";
-import { readProjectCapabilities, writeProjectCapabilities, capabilityMapSection, medicalCapabilityId, type AgentHost } from "../capabilities/projectState.js";
+import { atomicReplace } from "../shared/atomicReplace.js";
+import { readProjectCapabilities, capabilityMapSection, medicalCapabilityId, type AgentHost } from "../capabilities/projectState.js";
 import { syncUserSkillEnvelopes } from "./userSkills.js";
 import { validateCoreSkillDeclaration } from "./coreSkillDeclaration.js";
 
@@ -73,7 +73,6 @@ export async function refreshManagedProjectAssets(
 ): Promise<void> {
   const agentsTarget = path.join(projectRoot, "AGENTS.md");
   const capabilities = await readProjectCapabilities(projectRoot);
-  await writeProjectCapabilities(projectRoot, capabilities);
   if (options.archiveLegacyRouter) await archiveLegacyRouterOnce(projectRoot, agentsTarget);
 
   await fs.mkdir(path.join(projectRoot, ".editorlm"), { recursive: true });
@@ -90,20 +89,23 @@ export async function refreshManagedProjectAssets(
     }
     await syncRouter(projectRoot, host, router, !selected);
   }
-  await copyRenderedAsset(path.join(assetRoot, "PROJECT_MAP.md"), path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"), layoutVersion, projectRoot);
   await refreshManagedProjectMap(projectRoot, layoutVersion);
   await fs.rm(path.join(projectRoot, ".editorlm", "tools", "README.md"), { force: true });
 }
 
 export async function refreshManagedProjectMap(projectRoot: string, layoutVersion: ProjectLayoutVersion): Promise<void> {
-  await copyRenderedAsset(
-    path.join(assetRoot, "PROJECT_MAP.md"),
-    path.join(projectRoot, ".editorlm", "PROJECT_MAP.md"),
-    layoutVersion,
-    projectRoot,
-  );
+  // Publish a complete map once. Readers must never see a missing or doubled
+  // capabilities section, even when two windows open the project together.
   const target = path.join(projectRoot, ".editorlm", "PROJECT_MAP.md");
-  await fs.appendFile(target, capabilityMapSection(await readProjectCapabilities(projectRoot)), "utf8");
+  const [template, settings, capabilities] = await Promise.all([
+    fs.readFile(path.join(assetRoot, "PROJECT_MAP.md"), "utf8"),
+    readProjectSettings(projectRoot), readProjectCapabilities(projectRoot),
+  ]);
+  const content = renderManagedAsset(template, layoutVersion, settings?.artifact) + capabilityMapSection(capabilities);
+  if (await readTextIfPresent(target) !== content) {
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await atomicReplace(target, content);
+  }
   await refreshWorkDocumentRegister(projectRoot, layoutVersion);
 }
 
@@ -131,7 +133,7 @@ export async function refreshManagedTools(projectRoot: string): Promise<void> {
     }
   }
   await Promise.all(managedToolAssets.map((fileName) =>
-    fs.copyFile(path.join(assetRoot, "tools", fileName), path.join(targetDirectory, fileName)),
+    copyManagedAssetIfChanged(path.join(assetRoot, "tools", fileName), path.join(targetDirectory, fileName)),
   ));
 }
 
@@ -178,9 +180,11 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
     }
   }
 
+  const unchanged = new Set<string>();
   for (const item of next) {
     const current = await readTextIfPresent(item.absolutePath);
-    if (current === undefined || current === item.content) continue;
+    if (current === item.content) { unchanged.add(item.path); continue; }
+    if (current === undefined) continue;
     const owned = previous?.skills.find((skill) => skill.path === item.path);
     if (!owned || sha256(current) !== owned.sha256) {
       throw new Error(`EditorLM skill-envelope collision at ${item.path}; preserve or move the existing user-owned skill before retrying.`);
@@ -188,8 +192,9 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
   }
 
   for (const item of next) {
+    if (unchanged.has(item.path)) continue;
     await fs.mkdir(path.dirname(item.absolutePath), { recursive: true });
-    await atomicWrite(item.absolutePath, item.content);
+    await atomicReplace(item.absolutePath, item.content);
   }
 
   const nextPaths = new Set(next.map((item) => item.path));
@@ -218,7 +223,8 @@ async function replaceManagedSkillsWithEnvelopes(projectRoot: string, layoutVers
     skills: next.map(({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion }) => ({ name, path: relativePath, sha256: digest, host, packageId, releaseVersion })),
   };
   await fs.mkdir(path.dirname(manifestPath), { recursive: true });
-  await atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const serialized = `${JSON.stringify(manifest, null, 2)}\n`;
+  if (await readTextIfPresent(manifestPath) !== serialized) await atomicReplace(manifestPath, serialized);
   await fs.rm(path.join(projectRoot, ".editorlm", "skills", "defaults"), { recursive: true, force: true });
 }
 
@@ -232,8 +238,9 @@ async function syncRouter(projectRoot: string, host: AgentHost, content?: string
       if (noticeOnly) return; // Foreign/user-edited routers are preserved; the notice is best effort.
       throw new Error(`${kind}_router_collision`);
     }
-    await atomicWrite(target, content);
-    await atomicWrite(receipt, sha256(content));
+    if (current !== content) await atomicReplace(target, content);
+    const digest = sha256(content);
+    if (owned !== digest) await atomicReplace(receipt, digest);
     return;
   }
   if (owned === undefined) return;
@@ -273,11 +280,18 @@ function sha256(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
-async function copyRenderedAsset(source: string, target: string, layoutVersion: ProjectLayoutVersion, projectRoot: string): Promise<void> {
-  const artifact = (await readProjectSettings(projectRoot))?.artifact ?? "English";
-  const rendered = renderManagedAsset(await fs.readFile(source, "utf8"), layoutVersion, artifact);
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  await fs.writeFile(target, rendered, "utf8");
+/** Compare actual bytes, not timestamps. A synchronized folder can preserve
+ * the timestamp of a different revision or hold a current file open for read. */
+export async function copyManagedAssetIfChanged(source: string, target: string): Promise<void> {
+  const content = await fs.readFile(source);
+  try {
+    const info = await fs.lstat(target);
+    if (!info.isFile()) throw new Error("managed_asset_not_file");
+    if (info.size === content.length && content.equals(await fs.readFile(target))) return;
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
+  }
+  await atomicReplace(target, content);
 }
 
 export function renderManagedAsset(content: string, layoutVersion: ProjectLayoutVersion, artifact: ProjectLanguage = "English"): string {

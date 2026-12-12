@@ -8,10 +8,11 @@ import { defaultProjectFolders } from "../core/projectWorkflow.js";
 import { readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 import { readProjectSettings, writeProjectSettings } from "../core/projectSettings.js";
 import { projectLanguage, type ProjectLanguage } from "../core/languages.js";
-import { refreshManagedProjectAssets, refreshManagedProjectMap, refreshManagedTools } from "./projectAssets.js";
+import { copyManagedAssetIfChanged, refreshManagedProjectAssets, refreshManagedProjectMap, refreshManagedTools } from "./projectAssets.js";
 import { applyEditorLmReadOnlyProtection, applyProjectFileVisibility } from "./projectFileVisibility.js";
 import { readProjectCapabilitiesOptional } from "../capabilities/projectState.js";
 import { ensureProjectIdentity } from "../usage/projectIdentity.js";
+import { atomicReplace } from "../shared/atomicReplace.js";
 
 export interface ProjectLanguages {
   conversation: string;
@@ -218,7 +219,7 @@ async function refreshManagedDocxTemplates(rootPath: string): Promise<void> {
   const targetDirectory = join(rootPath, ".editorlm", "templates", "defaults");
   await mkdir(targetDirectory, { recursive: true });
   await Promise.all(managedDocxTemplates.map((fileName) =>
-    copyFile(
+    copyManagedAssetIfChanged(
       join(__dirname, "..", "..", "..", "resources", "templates", "defaults", fileName),
       join(targetDirectory, fileName),
     ),
@@ -237,6 +238,7 @@ async function refreshManagedImpairmentSchedule(rootPath: string): Promise<void>
 }
 
 async function writeIfMissing(path: string, content: string): Promise<void> {
+  if (await pathExists(path)) return;
   await mkdir(dirname(path), { recursive: true });
   try {
     await writeFile(path, content, { encoding: "utf8", flag: "wx" });
@@ -332,15 +334,18 @@ async function writeWorkspaceSettings(rootPath: string, visibility: "clean" | "p
     "*.pptx": "ooxmlViewer.pptxEditor",
     ...migratedAssociations,
   };
-  await mkdir(dirname(settingsPath), { recursive: true });
-  await writeFile(settingsPath, `${JSON.stringify({
+  const updated = {
     ...settings,
     "files.exclude": filesExclude,
     "files.readonlyInclude": filesReadOnlyInclude,
     "workbench.editorAssociations": editorAssociations,
     "ooxmlViewer.useGoogleFonts": settings["ooxmlViewer.useGoogleFonts"] ?? false,
     "ooxmlViewer.mcpServer.enabled": settings["ooxmlViewer.mcpServer.enabled"] ?? "never",
-  }, null, 2)}\n`, "utf8");
+  };
+  // Preserve a user's formatting and avoid a configuration change on every open.
+  if (existed && JSON.stringify(settings) === JSON.stringify(updated)) return;
+  await mkdir(dirname(settingsPath), { recursive: true });
+  await atomicReplace(settingsPath, `${JSON.stringify(updated, null, 2)}\n`);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

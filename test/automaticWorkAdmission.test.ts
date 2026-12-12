@@ -225,7 +225,13 @@ test("denial after registry acquisition releases its claim and retains exactly t
       assert.deepEqual(after.sources[source]!.extractionRequest, before.sources[source]!.extractionRequest);
       assert.equal(after.sources[source]!.activeOperations?.extraction, undefined);
     }
-    allowed = true; await queue.wake(); await until(() => active === 0);
+    allowed = true; await queue.wake();
+    // Releasing the last worker schedules a final scan that may still own the registry lock.
+    await until(() => active === 0 && !queue.hasPendingWork);
     assert.equal(calls, 2); assert.deepEqual(errors, []);
-  } finally { queue.dispose(); await until(() => active === 0); await fs.rm(root, { recursive: true, force: true }); }
+  } finally {
+    queue.dispose();
+    await until(() => active === 0 && !queue.hasPendingWork);
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+  }
 });

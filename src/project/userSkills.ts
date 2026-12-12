@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 
 import type { AgentHost } from "../capabilities/projectState.js";
-import { atomicWrite } from "../shared/atomicWrite.js";
+import { atomicReplace } from "../shared/atomicReplace.js";
 
 export const userSkillRootRelative = "user Skills";
 
@@ -141,9 +141,11 @@ async function syncUserSkillEnvelopesNow(projectRoot: string, hosts: readonly Ag
   }
 
   const conflicts = new Set<string>();
+  const unchanged = new Set<string>();
   for (const item of next) {
     const current = await readOptional(item.absolutePath);
-    if (current === undefined || current === item.content) continue;
+    if (current === item.content) { unchanged.add(item.path); continue; }
+    if (current === undefined) continue;
     const owned = previous.stubs.find(record => record.path === item.path);
     if (!owned || sha256(current) !== owned.sha256) {
       conflicts.add(item.path);
@@ -153,8 +155,9 @@ async function syncUserSkillEnvelopesNow(projectRoot: string, hosts: readonly Ag
 
   const applied = next.filter(item => !conflicts.has(item.path));
   for (const item of applied) {
+    if (unchanged.has(item.path)) continue;
     await fs.mkdir(path.dirname(item.absolutePath), { recursive: true });
-    await atomicWrite(item.absolutePath, item.content);
+    await atomicReplace(item.absolutePath, item.content);
   }
 
   const nextPaths = new Set(applied.map(item => item.path));
@@ -175,6 +178,7 @@ async function syncUserSkillEnvelopesNow(projectRoot: string, hosts: readonly Ag
     ...retained,
   ] };
   await fs.mkdir(path.dirname(manifestPath), { recursive: true });
-  await atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const serialized = `${JSON.stringify(manifest, null, 2)}\n`;
+  if (await readOptional(manifestPath) !== serialized) await atomicReplace(manifestPath, serialized);
   return { synchronized: applied.length, ignored };
 }

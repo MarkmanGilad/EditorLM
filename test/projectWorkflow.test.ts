@@ -5,7 +5,7 @@ import { capabilityMapSection, readProjectCapabilities, writeProjectCapabilities
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { access, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -563,6 +563,52 @@ test("project setup preserves existing gitignore rules and excludes EditorLM loc
     assert.equal(ignore.match(/^\.editorlm\/$/gm)?.length, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("concurrent desktop opens leave current managed assets alone and repair only missing or changed files", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-reopen-"));
+  try {
+    await initializeProject(root, { conversation: "Hebrew", artifact: "Hebrew" });
+    const capabilities = await readProjectCapabilities(root);
+    await writeProjectCapabilities(root, { ...capabilities, hosts: ["codex", "claude-code", "github-copilot"] });
+    const skill = "user Skills/local-note/SKILL.md";
+    await mkdir(join(root, "user Skills/local-note"), { recursive: true });
+    await writeFile(join(root, skill), "---\nname: local-note\ndescription: Local notes.\n---\nKeep this text.\n");
+    await refreshManagedProjectShell(root);
+    const map = ".editorlm/PROJECT_MAP.md", tool = ".editorlm/tools/office_images.py";
+    const template = ".editorlm/templates/defaults/Hebrew-Template.dotx";
+    const workspace = ".vscode/settings.json";
+    const customized = JSON.parse(await readFile(join(root, workspace), "utf8"));
+    customized["editor.fontSize"] = 18;
+    await writeFile(join(root, workspace), JSON.stringify(customized, null, "\t") + "\r\n");
+    const tracked = [map, tool, template, skill, workspace, ".editorlm/tools/email_source.py", ".editorlm/state/capabilities.json",
+      ".editorlm/state/managed-skill-stubs.json", ".editorlm/state/user-skill-stubs.json", "AGENTS.md", "CLAUDE.md",
+      ".agents/skills/editorlm-source-processing/SKILL.md", ".agents/skills/local-note/SKILL.md"];
+    const original = new Map(await Promise.all(tracked.map(async name => [name, await readFile(join(root, name))] as const)));
+    const stamp = new Date("2024-01-01T00:00:00Z");
+    for (const name of tracked) await utimes(join(root, name), stamp, stamp);
+    const open = async () => {
+      await refreshManagedProjectShell(root);
+      await upgradeProjectEditorAssociations(root);
+    };
+    const reopen = () => Promise.all([open(), open()]);
+    await reopen();
+    for (const name of tracked) assert.equal((await stat(join(root, name))).mtimeMs, stamp.getTime(), name);
+
+    const changed = Buffer.from(original.get(tool)!);
+    changed[0] = changed[0]! ^ 1;
+    await writeFile(join(root, tool), changed);
+    await utimes(join(root, tool), stamp, stamp);
+    await rm(join(root, template));
+    await writeFile(join(root, map), "Incomplete map");
+    await reopen();
+    for (const name of tracked) {
+      assert.deepEqual(await readFile(join(root, name)), original.get(name), name);
+      if (![map, tool, template].includes(name)) assert.equal((await stat(join(root, name))).mtimeMs, stamp.getTime(), name);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
   }
 });
 
