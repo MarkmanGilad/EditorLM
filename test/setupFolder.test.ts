@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import test from "node:test";
@@ -68,7 +68,9 @@ test("folder handoff recognizes EditorLM data without parsing or modifying it", 
 
 
 test("cloud project selection stays inside Documents, including resolved ancestors", async () => {
-  const root = await mkdtemp(join(tmpdir(), "editorlm-cloud-folders-"));
+  // The configured Documents boundary is canonical. Runner TEMP itself may
+  // be an alias (e.g. /var on macOS). Exercise links below the boundary.
+  const root = await mkdtemp(join(await realpath(tmpdir()), "editorlm-cloud-folders-"));
   try {
     const home = join(root, "home"), documents = join(home, "Documents"), project = join(documents, "Project"), outside = join(home, "Other");
     await mkdir(project, { recursive: true });
