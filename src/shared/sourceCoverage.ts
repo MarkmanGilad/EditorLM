@@ -3,6 +3,7 @@ export const coverageDomains: Record<string, string[]> = {
   text: ["text"], code: ["text"], "structured-text": ["text"], markdown: ["text", "linked-content"],
   csv: ["cells"], excel: ["cells", "objects", "presentation", "external-content", "structure"],
   html: ["text", "objects", "presentation", "external-content"], rtf: ["text", "objects", "presentation"],
+  email: ["text", "attachments", "objects"],
   pdf: ["text", "appearance", "attachments"], image: ["appearance"],
   docx: ["text", "structure", "objects", "presentation"], pptx: ["text", "visuals"],
   notebook: ["text", "visuals"], media: ["speech"], opaque: ["structure", "content"],
@@ -55,7 +56,7 @@ export function sourceCoverageComplete(record: Record<string, any>, source = "")
     if (!inventory || inventory.version !== 1 || inventory.sourceSha256 !== record.sourceSha256 || !Array.isArray(inventory.domains)
       || inventory.domains.some((image: any) => !c?.domains?.some((d: any) => d.id === image.id && d.domain === "linked-content" && d.presence === "present"))) return false;
   }
-  if (["markdown", "html", "rtf"].includes(record.format) && c?.domains?.some((d: any) => (d.visualKind === "linked-image" || ["img", "image", "input"].includes(d.objectType))
+  if (["markdown", "html", "rtf", "email"].includes(record.format) && c?.domains?.some((d: any) => (d.visualKind === "linked-image" || ["img", "image", "input"].includes(d.objectType))
     && ["reviewed", "not_material"].includes(d.status) && !p.derivatives?.some((e: any) => e.sourceSha256 === record.sourceSha256 && e.imageDomainIds?.includes(d.id)))) return false;
   if (!currentExtractionVersion(record) || !currentXlsxInventoryBinding(record, source)) return false;
   if (record.format === "docx") {

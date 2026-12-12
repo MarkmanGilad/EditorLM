@@ -7,7 +7,7 @@ import { validateLinkedImageEvidence } from "./retainedVisualEvidence.js";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 export async function getLinkedImageReview(root: string, source: string, filter: { itemType: string; status: string; view: string; cursor?: unknown; limit: number }) {
   const record = (await readSourceRegistry(root)).sources[source];
-  if (!record || !["markdown", "html", "rtf"].includes(record.format)) throw new RegistryError("Register this Markdown, HTML or RTF source first.");
+  if (!record || !["markdown", "html", "rtf", "email"].includes(record.format)) throw new RegistryError("Register this Markdown, HTML, RTF or EML source first.");
   const version = await currentSourceVersion(root, source, record), p = record.lastProcessed;
   if (version.sourceSha256 !== record.sourceSha256 || version.canonicalTextSha256 !== p?.canonicalTextSha256) throw new RegistryError("Source changed; refresh processing before reviewing images.");
   let detected: any[];
@@ -15,6 +15,15 @@ export async function getLinkedImageReview(root: string, source: string, filter:
     const inventory = p.markdownImageInventory;
     if (inventory?.version !== 1 || inventory.sourceSha256 !== version.sourceSha256 || !Array.isArray(inventory.domains)) throw new RegistryError("Process this Markdown source with the current image inventory before review.");
     detected = inventory.domains;
+  } else if (record.format === "email") {
+    if (!p.locationMapPath) throw new RegistryError("Extract the email before reviewing images.");
+    const file = await safeProjectFile(root, p.locationMapPath);
+    if (await fileSha256(file) !== p.locationMapSha256) throw new RegistryError("Email map changed. Re-extract before review.");
+    const map = JSON.parse(await fs.readFile(file, "utf8"));
+    if (!validPageBounds(map) || map.sourcePath !== source || map.sourceSha256 !== version.sourceSha256
+      || map.canonicalTextSha256 !== version.canonicalTextSha256 || map.emailInventory?.version !== 1 || !Array.isArray(map.emailInventory.images))
+      throw new RegistryError("Current email image inventory is unavailable.");
+    detected = map.emailInventory.images;
   } else if (record.format === "rtf") {
     if (!p.locationMapPath || p.processorVersion !== 4) throw new RegistryError("Extract this RTF source with the current image inventory before review.");
     const file = await safeProjectFile(root, p.locationMapPath);

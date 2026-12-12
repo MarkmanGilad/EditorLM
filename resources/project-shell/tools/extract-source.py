@@ -21,7 +21,7 @@ verify_managed_runtime()
 
 
 SUPPORTED = {
-    ".html": "html", ".htm": "html", ".rtf": "rtf", ".csv": "csv", ".xlsx": "excel", ".xls": "excel",
+    ".html": "html", ".htm": "html", ".eml": "email", ".rtf": "rtf", ".csv": "csv", ".xlsx": "excel", ".xls": "excel",
     ".pdf": "pdf", ".docx": "docx", ".pptx": "pptx", ".ipynb": "notebook",
 }
 
@@ -605,6 +605,9 @@ def main():
                 if format_name == "html":
                     from html_source import extract_html
                     text, entries, metadata = extract_html(original)
+                elif format_name == "email":
+                    from email_source import extract_email
+                    text, entries, metadata = extract_email(original, append_block)
                 else:
                     text, entries = (extract_pdf(original, metadata, previous_pdf_inventory) if format_name == "pdf" else
                                      extract_docx(original, metadata, asset_files) if format_name == "docx" else

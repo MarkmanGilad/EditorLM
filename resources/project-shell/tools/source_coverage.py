@@ -9,6 +9,7 @@ DOMAINS = {
     'text': ['text'], 'code': ['text'], 'structured-text': ['text'], 'markdown': ['text', 'linked-content'],
     'csv': ['cells'], 'excel': ['cells', 'objects', 'presentation', 'external-content', 'structure'],
     'html': ['text', 'objects', 'presentation', 'external-content'], 'rtf': ['text', 'objects', 'presentation'],
+    'email': ['text', 'attachments', 'objects'],
     'pdf': ['text', 'appearance', 'attachments'], 'image': ['appearance'],
     'docx': ['text', 'structure', 'objects', 'presentation'], 'pptx': ['text', 'visuals'],
     'notebook': ['text', 'visuals'], 'media': ['speech'], 'opaque': ['structure', 'content'],
@@ -75,7 +76,7 @@ def source_coverage_complete(record, source=''):
                                and d.get('presence') == 'present' for d in domains) for image in inventory['domains'])):
             return False
     c = p.get('coverage')
-    if record.get('format') in ('markdown', 'html', 'rtf') and any(
+    if record.get('format') in ('markdown', 'html', 'rtf', 'email') and any(
             (d.get('visualKind') == 'linked-image' or d.get('objectType') in ('img', 'image', 'input'))
             and d.get('status') in ('reviewed', 'not_material')
             and not any(e.get('sourceSha256') == record.get('sourceSha256') and d.get('id') in e.get('imageDomainIds', [])
@@ -123,6 +124,26 @@ def extraction_coverage(original, record, location_map):
     }
     if fmt in text_basis:
         resolved('text', text_basis[fmt])
+    if fmt == 'email':
+        mail = location_map.get('emailInventory') or {}
+        if mail.get('version') == 1:
+            if mail.get('warnings'):
+                rows[0].update(capabilities=['extract'], note='MIME text is incomplete or uncertain. Check emailInventory.warnings and the original message.')
+            else:
+                resolved('text', 'Message headers and selected body text retained with MIME locations. Alternate renderings are not independent messages.')
+            for domain, label in [('attachments', 'Attached files and nested messages'), ('objects', 'Inline images, HTML formatting and external content')]:
+                items = mail.get(domain, [])
+                if items:
+                    next(d for d in rows if d['id'] == domain).update(scanned=True, presence='present', capabilities=['detect'],
+                        inventoryLocation='emailInventory.' + domain, occurrenceCount=len(items),
+                        note=label + ' require separate inspection. No attached files or remote resources were opened.')
+                elif mail.get('scanComplete'):
+                    resolved(domain, 'The MIME scan found no ' + label.lower() + '.', 'absent')
+            for i, item in enumerate(mail.get('attachments', []), 1):
+                rows.append(dict(id=f'email:attachment:{i}', domain='attachments', status='pending', presence='present',
+                                 scanned=True, capabilities=['detect'], sourceLocation=item['sourceLocation'],
+                                 note='The attachment label is available. Its content has not been processed.'))
+            rows.extend(mail.get('images', []))
     text_limits = {
         'docx': 'Only body paragraphs and table-cell text are extracted. VML/DrawingML text boxes, headers, footers, notes and other text-bearing parts are not fully covered; inspect the original and publish missing text before resolving this domain.',
         'rtf': 'RTF body, notes, headers, footers and field results have logical locations. Unsupported destinations and font-specific encodings still require inspection; publish missing text before resolving this domain.',

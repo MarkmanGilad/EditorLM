@@ -607,7 +607,7 @@ export class ManagedToolService {
         ? this.withOcrReview(sourcePath, async (_root, state) => project(state))
         : this.withSourceReviewLock(sourcePath, () => project());
     }
-    if (["markdown", "html", "rtf"].includes(getSourceFormat(sourcePath))) return getLinkedImageReview(this.projectRoot, sourcePath,
+    if (["markdown", "html", "rtf", "email"].includes(getSourceFormat(sourcePath))) return getLinkedImageReview(this.projectRoot, sourcePath,
       { itemType: itemType as string, view: view as string, status: status as string, cursor: options.cursor, limit: Number(limit) });
     const visual = ["pptx", "notebook", "docx"].includes(getSourceFormat(sourcePath)) || sourcePath.toLowerCase().endsWith('.xlsx');
     if (itemType === "visual" && !visual || itemType === "page" && visual) {
@@ -723,7 +723,7 @@ export class ManagedToolService {
     const { source: selected, item_type = "page", ...fields } = reviewSubmissionArguments({ ...request, source: this.evidenceSource(source) });
     if (item_type === "proposal") return submitOptionalReview(this.projectRoot, selected as string, fields);
     if (item_type === "visual") {
-      if (["markdown", "html", "rtf"].includes(getSourceFormat(selected as string))) throw new ManagedToolError("coverage_review_required", "For linked-image occurrences, publish the located visual result with editorlm_submit_source_coverage and preserve all other coverage items.");
+      if (["markdown", "html", "rtf", "email"].includes(getSourceFormat(selected as string))) throw new ManagedToolError("coverage_review_required", "For linked-image occurrences, publish the located visual result with editorlm_submit_source_coverage and preserve all other coverage items.");
       if (getSourceFormat(selected as string) === "pdf") {
         const batch = fields.items !== undefined;
         const allowed = ["version", "location_map_sha256", ...(batch ? ["items"] : ["element_id", "status", "note", "reviewed_text", "text_origin", "mapping"])];

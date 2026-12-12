@@ -20,6 +20,7 @@ import type { ProjectLanguage } from "../core/languages.js";
 const assetRoot = path.join(__dirname, "..", "..", "..", "resources", "project-shell");
 const managedToolAssets = [
   "html_source.py",
+  "email_source.py",
   "pdf_source.py",
   "pdf_reader.py",
   "pdf_inventory.py",

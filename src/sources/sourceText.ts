@@ -93,6 +93,7 @@ function sourceWideQualification(record: any): string | undefined {
 function lineNeedsQualification(entry: MappingEntry | undefined): boolean {
   if (!entry || !entry.kind) return Boolean(entry);
   if (entry.kind === "alternative-result" && entry.textOrigin === "agent_alternative") return false;
+  if (entry.textOrigin === "mime_decoded" && ["email-header", "email-body", "email-attachment-label"].includes(entry.kind)) return false;
   if (entry.visualReviewStatus === "deferred") return false;
   if (entry.kind === "visual-review") return entry.verification !== "agent_reviewed";
   if (["pdf-appearance-review", "embedded_image"].includes(entry.kind)) return false;

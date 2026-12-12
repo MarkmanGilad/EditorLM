@@ -289,7 +289,7 @@ def pending_completion_note(root, source, record):
         elif record.get('format') == 'docx' or processed.get('sourceContainer') == 'xlsx':
             visual = sum(1 for asset in mapping.get('visualAssets', []) for item in asset['occurrences']
                          if (item.get('review') or {}).get('status') not in ('reviewed', 'not_material'))
-        elif record.get('format') in ('markdown', 'html', 'rtf'):
+        elif record.get('format') in ('markdown', 'html', 'rtf', 'email'):
             images = (processed.get('markdownImageInventory') or {}).get('domains', []) if record.get('format') == 'markdown' else [
                 d for d in domains if d.get('visualKind') == 'linked-image' or d.get('objectType') in ('img', 'image', 'input')]
             visual = sum(1 for image in images if next((d.get('status') for d in domains if d.get('id') == image['id']), None) not in ('reviewed', 'not_material'))

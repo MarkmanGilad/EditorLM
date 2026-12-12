@@ -35,7 +35,9 @@ with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
     expected = json.loads((pathlib.Path(__file__).resolve().parent.parent / "package.json").read_text(encoding="utf-8"))
     if manifest["version"] != expected["version"]:
         raise SystemExit("VSIX version does not match the current source manifest.")
-    for name in ("AGENTS.md", "tools/office-live.py", "tools/office_images.py", "tools/office_slide_layout.py", "tools/office-live-com.ps1", "tools/office_pptx_xlsx_ooxml.py"):
+    for name in ("AGENTS.md", "tools/office-live.py", "tools/office_images.py", "tools/office_slide_layout.py",
+                 "tools/office-live-com.ps1", "tools/office_pptx_xlsx_ooxml.py", "tools/email_source.py",
+                 "tools/html_source.py", "tools/extract-source.py", "tools/source_coverage.py", "tools/registry_state.py"):
         relative = pathlib.Path("resources/project-shell") / name
         def lines(file):
             return file.read_bytes().replace(b"\r\n", b"\n")

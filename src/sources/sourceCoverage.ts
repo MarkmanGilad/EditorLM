@@ -60,6 +60,9 @@ export async function submitSourceCoverage(root: string, source: string, request
       const inventory = markdownImageDomains(await fs.readFile(await safeProjectFile(root, source), "utf8"), actual.sourceSha256);
       imageDomains = inventory.domains;
       p.markdownImageInventory = { version: 1, sourceSha256: actual.sourceSha256, ...inventory };
+    } else if (record.format === "email") {
+      if (map.emailInventory?.version !== 1 || !Array.isArray(map.emailInventory.images)) reject("Re-extract this email before publishing coverage.");
+      imageDomains = map.emailInventory.images;
     } else if (record.format === "rtf") {
       if (map.rtfInventory?.version !== 4 || !Array.isArray(map.rtfInventory.images)) reject("Re-extract RTF with the current image inventory before publishing coverage.");
       imageDomains = map.rtfInventory.images;

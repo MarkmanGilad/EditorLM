@@ -51,6 +51,7 @@ const execFileAsync = promisify(execFile);
 
 const managedPythonAssets = [
   "html_source.py",
+  "email_source.py",
   "pdf_source.py",
   "pdf_reader.py",
   "pdf_inventory.py",

@@ -62,7 +62,7 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
   }
   if (!processed?.locationMapPath && !isDirectTextSourcePath(source)) throw new SourceTextError("Converted source has no canonical location map.");
   const linkedImages: any[] | undefined = record.format === "markdown" && processed.markdownImageInventory?.sourceSha256 === version.sourceSha256
-    ? processed.markdownImageInventory.domains : ["html", "rtf"].includes(record.format) ? processed.coverage?.domains?.filter((d: any) => d.visualKind === "linked-image" || ["img", "image", "input"].includes(d.objectType)) : undefined;
+    ? processed.markdownImageInventory.domains : ["html", "rtf", "email"].includes(record.format) ? processed.coverage?.domains?.filter((d: any) => d.visualKind === "linked-image" || ["img", "image", "input"].includes(d.objectType)) : undefined;
   const pendingLinkedImages: string[] = [];
   if (linkedImages) for (const item of linkedImages) {
     const decision = processed.coverage?.domains?.find((d: any) => d.id === item.id);

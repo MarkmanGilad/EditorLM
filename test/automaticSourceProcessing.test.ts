@@ -292,6 +292,66 @@ with (root/'selectable.pdf').open('wb') as output: writer.write(output)`;
   } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test("automatic EML indexing preserves source and separates MIME alternatives, attachments and required image checks", async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
+    t.skip("Installed managed Python runtime is required."); return;
+  }
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-eml-"));
+  const encode = (s: string) => Buffer.from(s).toString("base64");
+  try {
+    await fs.mkdir(path.join(root, "sources"));
+    await fs.cp(path.resolve("resources/project-shell/tools"), path.join(root, ".editorlm/tools"), { recursive: true });
+    await writeProjectSettings(root, { conversation: "Hebrew", artifact: "Hebrew", layoutVersion: 2 });
+    const source = "sources/הודעה.EML", htmlSource = "sources/page.eml", broken = "sources/broken.eml";
+    const original = [
+      "Subject: =?utf-8?B?" + encode("בדיקת קבלה") + "?=", "From: Sender <sender@example.invalid>", "MIME-Version: 1.0",
+      "Received: Private transport value", 'Content-Type: multipart/mixed; boundary="pack"', "",
+      "--pack", 'Content-Type: multipart/alternative; boundary="body"', "",
+      "--body", "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64", "", encode("תוכן מקורי 123"),
+      "--body", "Content-Type: text/html", "", '<p>SECOND_RENDERING</p><img src="https://example.invalid/remote.png">',
+      "--body--", "--pack", "Content-Type: text/plain", 'Content-Disposition: attachment; filename="../../hidden.txt"',
+      "", "ATTACHMENT_BODY", "--pack", "Content-Type: message/rfc822", "", "Subject: FORWARDED", "", "NESTED_MESSAGE",
+      "--pack--", "",
+    ].join("\r\n");
+    await fs.writeFile(path.join(root, source), original);
+    await fs.writeFile(path.join(root, htmlSource), ["Subject: HTML", "Content-Type: text/html; charset=utf-8", "",
+      "<p>מכתב מקורי</p><script>NO_SCRIPT</script>"].join("\r\n"));
+    await fs.writeFile(path.join(root, broken), "Subject: damaged\r\nContent-Type: text/plain; charset=invalid-encoding\r\n\r\ntext");
+    await processExistingBasicTextSources(root);
+    const service = new ManagedToolService(root, async () => { throw Error("No viewer required"); });
+    await service.resumeSourceProcessing();
+    const records = await Promise.all([source, htmlSource, broken].map(s => waitForSourceProcessing(root, s)));
+    const [mail, html, damaged] = records.map(record => {
+      assert.equal(record.format, "email");
+      assert.equal(record.versions[record.currentVersion].domains.extraction.status, "finished");
+      return record.lastProcessed;
+    });
+    const text = await fs.readFile(path.join(root, mail.parsedTextPath), "utf8");
+    assert.match(text, /בדיקת קבלה/);
+    assert.match(text, /תוכן מקורי 123/);
+    assert.match(text, /hidden\.txt/);
+    assert.doesNotMatch(text, /Private transport|SECOND_RENDERING|ATTACHMENT_BODY|FORWARDED|NESTED_MESSAGE/);
+    const body = await fs.readFile(path.join(root, html.parsedTextPath), "utf8");
+    assert.match(body, /מכתב מקורי/); assert.doesNotMatch(body, /NO_SCRIPT/);
+    const { readSourceText } = await import("../src/sources/sourceText.js");
+    const read = await readSourceText(root, source, {max_lines: 80});
+    assert.ok(read.lines.find(line => line.text.includes("תוכן מקורי"))?.locations.length);
+    assert.equal(damaged.coverage.domains.find((d: any) => d.id === "text").status, "pending");
+    const domains = mail.coverage.domains;
+    assert.equal(domains.find((d: any) => d.id === "attachments").occurrenceCount, 2);
+    assert.equal(domains.filter((d: any) => d.id.startsWith("email:attachment:") && d.status === "pending").length, 2);
+    const queue = await service.getSourceReviewQueue(source, "all", { item_type: "visual" });
+    assert.equal(queue.items.length, 1);
+    assert.equal(queue.items[0].completionRequired, true);
+    await assert.rejects(service.submitSourceCoverage(source, { submission_id: "check-eml", version: queue.version,
+      location_map_sha256: mail.locationMapSha256, scope: {kind:"whole", context:"Test", description:"Test"},
+      tool: {name:"Test", version:"1"}, domains: domains.slice(0, -1), results: [] }), /every detected image/);
+    assert.equal(await fs.readFile(path.join(root, source), "utf8"), original);
+    assert.deepEqual((await fs.readdir(path.join(root, "sources"))).sort(), [source, htmlSource, broken].map(s => path.basename(s)).sort());
+    await assert.rejects(fs.access(path.join(root, "hidden.txt")), { code: "ENOENT" });
+  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); }
+});
+
 test("historical desktop Tesseract OCR acceptance", { skip: "Desktop Tesseract is retired; cloud queue acceptance is in ocrCreditWorker.test.ts." }, async t => {
   const tesseract = path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/ocr/tesseract-5.5.3/tesseract.exe");
   if (!runtime || !await fs.access(runtime).then(() => true, () => false) || !await fs.access(tesseract).then(() => true, () => false)) {

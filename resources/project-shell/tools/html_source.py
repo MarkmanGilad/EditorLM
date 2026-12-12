@@ -16,7 +16,11 @@ def normalize_html_text(value, preserve=False):
 
 
 def extract_html(path):
-    soup = BeautifulSoup(path.read_bytes(), 'html.parser')
+    return extract_html_content(path.read_bytes())
+
+
+def extract_html_content(content):
+    soup = BeautifulSoup(content, 'html.parser')
     paths = {id(soup): 'document'}
     counters = {}
     for node in soup.descendants:

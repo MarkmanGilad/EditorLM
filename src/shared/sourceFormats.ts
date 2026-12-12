@@ -6,6 +6,7 @@ export type SourceFormat =
   | "code"
   | "structured-text"
   | "html"
+  | "email"
   | "rtf"
   | "csv"
   | "excel"
@@ -36,7 +37,7 @@ const structuredTextExtensions = new Set([
   ".tex", ".bib",
 ]);
 const specialFormatExtensions = new Set([
-  ".html", ".htm", ".rtf", ".csv", ".xls", ".xlsx", ".pdf", ".msg", ".doc", ".docx", ".pptx", ".ipynb",
+  ".html", ".htm", ".rtf", ".csv", ".xls", ".xlsx", ".pdf", ".eml", ".msg", ".doc", ".docx", ".pptx", ".ipynb",
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff",
 ]);
 
@@ -79,6 +80,7 @@ export function getSourceFormat(relativePath: string): SourceFormat {
   switch (extension) {
     case ".html":
     case ".htm": return "html";
+    case ".eml": return "email";
     case ".rtf": return "rtf";
     case ".csv": return "csv";
     case ".xls":

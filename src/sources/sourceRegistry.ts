@@ -326,7 +326,7 @@ export async function canonicalValid(root: string, source: string, record: Regis
     if (!canonical || (!isDirectTextSourcePath(source) && !processed.locationMapPath)) return false;
     const text = await fs.readFile(await safeProjectFile(root, canonical), "utf8");
     if (!text.trim()) return false;
-    if (["markdown", "html", "rtf"].includes(record.format)) for (const item of processed.coverage.domains) {
+    if (["markdown", "html", "rtf", "email"].includes(record.format)) for (const item of processed.coverage.domains) {
       if (item.visualKind === "linked-image" || ["img", "image", "input"].includes(item.objectType)) await validateLinkedImageEvidence(root, record, item.id);
     }
     if (processed.locationMapPath) {
