@@ -12,6 +12,10 @@ const nameKey = name => process.platform === 'win32' || process.platform === 'da
 // A directory event can see a timestamp-preserving rewrite that stat polling
 // missed. Watch the parent, not the inode that an atomic save replaces.
 function observeDirectory(file, notify) {
+  // On Windows a short directory alias can abort the entire host in
+  // libuv's fs-event callback (libuv#5010), before JS can catch anything.
+  // The existing file stat watcher also follows replacements and change time.
+  if (process.platform === 'win32') return () => {};
   const dir = path.dirname(file);
   let entry = directories.get(dir);
   if (!entry) {
@@ -86,6 +90,7 @@ function watchLocalFile(uri, onChange, onDelete, onUnavailable, editorDigest) {
   const office = /\.(?:doc[xm]|xls[xm]|ppt[xm])$/i.test(file);
   let disposed = false, timer, sequence = 0, lastDigest = editorDigest?.(), modelChanged = false, retries = 0;
   let observedEditor = lastDigest;
+  let pendingInfo;
   let removed = false, unavailable = false, reading = 0;
   async function inspect(info, current) {
     reading++;
@@ -97,9 +102,10 @@ function watchLocalFile(uri, onChange, onDelete, onUnavailable, editorDigest) {
     timer = setTimeout(() => void settle(id), ms);
     timer.unref?.();
   };
-  function schedule() {
+  function schedule(info) {
     if (disposed) return;
     retries = 0;
+    pendingInfo = info;
     arm(++sequence, quietMs);
   }
   async function settle(id) {
@@ -108,6 +114,11 @@ function watchLocalFile(uri, onChange, onDelete, onUnavailable, editorDigest) {
     try {
       const info = await fs.promises.stat(file, {bigint:true});
       if (!current() || !info.isFile()) return;
+      // A retry for an incomplete ZIP or a locked file can land between the
+      // writer's next save and the next stat notification. The new revision
+      // must have its own quiet interval before it can replace the old view.
+      if (pendingInfo ? !sameFile(info, pendingInfo) : retries > 0) return schedule(info);
+      pendingInfo = info;
       // Give a truncate/replace save an extra interval before accepting an empty file.
       if (info.size === 0n && retries === 0) { retries++; return arm(id, quietMs); }
       const digest = await inspect(info, current);
@@ -126,6 +137,7 @@ function watchLocalFile(uri, onChange, onDelete, onUnavailable, editorDigest) {
     } catch (error) {
       if (!current()) return;
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+        pendingInfo = undefined;
         if (!retries++) return arm(id, 1100);
         if (!removed) { removed = true; onDelete?.(); }
         return;
@@ -142,7 +154,7 @@ function watchLocalFile(uri, onChange, onDelete, onUnavailable, editorDigest) {
   // cancel our own verification. Its final path stat catches concurrent writes.
   const directoryDispose = observeDirectory(file, () => { if (!reading) schedule(); });
   const changed = (now, previous) => {
-    if (!sameFile(now, previous) || now.nlink !== previous.nlink) schedule();
+    if (!sameFile(now, previous) || now.nlink !== previous.nlink) schedule(now);
   };
   fs.watchFile(file, {bigint:true, persistent:false, interval:650}, changed);
   // A shared directory may still deliver a queued create event. Let previews

@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
-import { watch } from "node:fs";
+import { unwatchFile, watch, watchFile } from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { readProjectIdentity } from "../usage/projectIdentity.js";
@@ -60,11 +60,19 @@ export function desktopEvidence(context: vscode.ExtensionContext, open: (query: 
     await context.globalState.update(key(folderId), root);
     const inbox = path.join(directory, folderId);
     await fs.mkdir(inbox, { recursive: true });
-    const watcher = watch(inbox, (_event, name) => {
-      if (name && /^[a-f0-9-]{36}$/.test(name)) void drain(inbox).catch(error => vscode.window.showErrorMessage(String(error)));
-    });
-    watcher.on("error", error => { void vscode.window.showErrorMessage(error.message); });
-    context.subscriptions.push({ dispose: () => watcher.close() });
+    const changed = () => { void drain(inbox).catch(error => vscode.window.showErrorMessage(String(error))); };
+    if (process.platform === "win32") {
+      // fs.watch on an 8.3 directory alias can terminate the extension host
+      // in libuv before the error reaches JavaScript (libuv#5010).
+      watchFile(inbox, { persistent: false, interval: 650 }, changed);
+      context.subscriptions.push({ dispose: () => unwatchFile(inbox, changed) });
+    } else {
+      const watcher = watch(inbox, (_event, name) => {
+        if (name && /^[a-f0-9-]{36}$/.test(name)) changed();
+      });
+      watcher.on("error", error => { void vscode.window.showErrorMessage(error.message); });
+      context.subscriptions.push({ dispose: () => watcher.close() });
+    }
     await drain(inbox);
   }
   async function drain(inbox: string) {

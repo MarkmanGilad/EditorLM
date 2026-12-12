@@ -6,6 +6,41 @@ const { test } = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
 const { watchLocalFile, watchTextEditor, markdownSnapshot } = require('../../resources/preview-refresh.cjs');
 
+test('Windows previews avoid native short-path events and restart the quiet period after an incomplete save', async () => {
+  const file = path.win32.join('C:\\Users', 'RUNNER~1', 'שלב 1.md');
+  const uri = {scheme:'file',fsPath:file};
+  let nativeCalls=0, reads=0, now, notify, timer;
+  const disk = {
+    watch() { nativeCalls++; throw Error('unsafe directory watch'); },
+    watchFile(name, _options, callback) { assert.equal(name,file); notify=callback; },
+    unwatchFile(name,callback) { assert.equal(name,file); assert.equal(notify,callback); notify=undefined; },
+    promises:{
+      stat:async () => now,
+      open:async () => { reads++; throw Error('read before the new revision settled'); },
+    },
+  };
+  const stub = {exports:{}};
+  const source = await fs.readFile(require.resolve('../../resources/preview-refresh.cjs'),'utf8');
+  require('node:vm').runInNewContext(source, {
+    process:{platform:'win32'}, module:stub, Buffer,
+    require:name => name === 'node:fs' ? disk : name === 'node:path' ? path.win32 : require(name),
+    setTimeout: (fn,ms) => (timer={fn,ms}), clearTimeout: () => { timer=undefined; },
+  });
+  const watcher = stub.exports.watchTextEditor(uri, () => 'saved', () => assert.fail('premature refresh'));
+  const tick = async () => { timer.fn(); await new Promise(resolve => setImmediate(resolve)); };
+  assert.equal(nativeCalls,0);
+  now = {isFile:() => true, size:0n, mtimeNs:1n};
+  notify(now, {size:4n, mtimeNs:0n});
+  await tick(); // A writer has only truncated the file.
+  now = {...now, size:20n, mtimeNs:2n};
+  await tick(); // The retry precedes the next stat notification.
+  assert.equal(reads,0);
+  assert.equal(timer.ms,1400);
+  watcher.dispose();
+  assert.equal(notify,undefined);
+  assert.equal(timer,undefined);
+});
+
 test('open previews follow in-place writes and replacements on the same path', async t => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'editorlm-refresh-'));
   t.after(() => fs.rm(folder, { recursive: true, force: true }));

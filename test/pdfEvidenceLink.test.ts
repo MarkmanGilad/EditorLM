@@ -249,4 +249,8 @@ test("native citation handoff reaches the cited project on startup and rejects a
   await target.resume();
   await target.dispatch(query);
   assert.deepEqual(openedPages, Array(2).fill(path.join(cited.root, cited.source) + "#7"));
+  // Deliver to an already running editor, after the startup drain has finished.
+  await origin.dispatch(query);
+  for (let i = 0; i < 60 && openedPages.length < 3; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(openedPages, Array(3).fill(path.join(cited.root, cited.source) + "#7"));
 });
