@@ -214,7 +214,12 @@ class SkillStoreTests(unittest.TestCase):
         self.assertIn("Whenever an EditorLM request returns a connection rejection", router)
         body = router.split("<!-- /editorlm-agent-connection -->\n\n", 1)[1]
         expected_router = (self.proposal / "bootstrap/AGENTS.md").read_text(encoding="utf-8").replace("in Claude Code, use the available names and tool search when definitions are deferred.", "in Claude Code and other hosts, use the available names and native tool search when definitions are deferred.")
-        self.assertEqual(body, expected_router)
+        advice, separator, office = body.partition("\n## Office documents\n")
+        self.assertEqual(advice, expected_router)
+        self.assertTrue(separator)
+        for text in ("under `work/`", "editorlm_word_edit", "editorlm_excel_edit", "editorlm_pptx_edit",
+                     "repeat `expected_text` exactly", "tracked changes by default", "only on request"):
+            self.assertIn(text, office)
         for name, record in self.store.manifest["skills"].items():
             relative = f"{record['directory']}/SKILL.md"
             expected = (self.proposal / "bootstrap/skills" / relative).read_text(encoding="utf-8")

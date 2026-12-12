@@ -65,7 +65,8 @@ async function fixture(action: (root: string) => Promise<void>): Promise<void> {
     await fs.copyFile("gateway/supabase/credit-trial-retention.sql", join(root, "gateway/supabase/credit-trial-retention.sql"));
     await fs.copyFile("gateway/supabase/credit-trial-notifications.sql", join(root, "gateway/supabase/credit-trial-notifications.sql"));
     await fs.copyFile("gateway/supabase/credit-trial-removal.sql", join(root, "gateway/supabase/credit-trial-removal.sql"));
-    for (const name of ['catalog-sync', 'checkout-control', 'managed-usage', 'cost-catalog', 'resource-costs', 'project-transfers']) {
+    for (const name of ['catalog-sync', 'checkout-control', 'managed-usage', 'cost-catalog', 'resource-costs', 'project-transfers',
+      'desktop-trials', 'cloud-availability', 'transcription-access']) {
       const file = `gateway/supabase/credit-${name}.sql`;
       await fs.copyFile(file, join(root, file));
     }
@@ -146,7 +147,7 @@ test("fresh credit installation is explicit, fingerprinted and cannot validate a
     const folder = join(root, "credit-handoff"), options = { ledgerUnit: "microcredits" };
     const manifest = await writeBaseline(folder, root, options);
     assert.equal(manifest.kind, "editorlm-fresh-credit-accounts");
-    assert.equal(manifest.modules.length, 74);
+    assert.equal(manifest.modules.length, 78);
     assert.deepEqual(await checkBaseline(folder, root, options), manifest);
     await assert.rejects(checkBaseline(folder, root), /baseline_artifact_stale_or_modified/);
     await assert.rejects(prepareBaseline(root, { ledgerUnit: "credits" }), /baseline_ledger_unit_invalid/);
@@ -192,6 +193,19 @@ test("additional package versions require explicit deployment inventory review",
     await fs.mkdir(join(root, "gateway/skill-service/capability-releases/editorlm.core/1.4.1"));
     await assert.rejects(prepareBaseline(root), /baseline_release_inventory_changed/);
   });
+});
+
+test("the historical seed accepts only the exact ordered baseline and cannot publish an archived release", async () => {
+  const { historicalAccountSeed, preparePublication } = require("../../scripts/prepare-capability-publication.cjs");
+  const trust = JSON.parse(await fs.readFile("resources/capability-trust.json", "utf8"));
+  const keys = new Map(trust.keys.map((key: {id:string;publicKey:string}) => [key.id,key.publicKey]));
+  const inputs = await Promise.all(RELEASES.map(async (id:string) => {
+    const assetDirectory = join("gateway/skill-service/capability-releases", id,"1.4.0");
+    return {assetDirectory, envelope:JSON.parse(await fs.readFile(join(assetDirectory,"envelope.json"),"utf8"))};
+  }));
+  await assert.rejects(preparePublication(inputs, keys), /publication_shared_core_required/);
+  await assert.rejects(historicalAccountSeed(inputs.slice(1), keys), /baseline_release_inventory_changed/);
+  await assert.rejects(historicalAccountSeed([...inputs].reverse(), keys), /baseline_release_inventory_changed/);
 });
 
 test("reviewed newer packages are verified without changing the historical reset inventory", async () => {

@@ -4,6 +4,7 @@ const path = require("node:path");
 const { verifyCapabilityRelease } = require("../out/src/capabilities/signatures.js");
 const { verifyReleaseFiles } = require("../out/src/capabilities/state.js");
 const { compareVersions, isSharedCoreRelease, lastPlatformCoreVersion } = require("../out/src/capabilities/contracts.js");
+const { createHash } = require("node:crypto");
 const quote = value => "'" + value.replace(/'/g, "''") + "'";
 
 async function preparePublication(inputs, keys) {
@@ -22,6 +23,26 @@ async function preparePublication(inputs, keys) {
     await verifyReleaseFiles(assetDirectory, release);
     rows.push({ release, envelope });
   }
+  return renderSql(rows);
+}
+
+// Only the historical empty-database fixture needs to reproduce the original
+// five signed 1.4.0 envelopes. The live publication entry point above never
+// accepts these platform-specific releases. No other inventory can enter here.
+async function historicalAccountSeed(inputs, keys) {
+  const hash = createHash("sha256").update(JSON.stringify(inputs.map(input => input.envelope))).digest("hex");
+  if (hash !== "4f851acb90d142b3f90f967a0cce62665daf4257b0ac8184aed5f6fce3a1113e")
+    throw Error("baseline_release_inventory_changed");
+  const rows = [];
+  for (const {envelope, assetDirectory} of inputs) {
+    const release = verifyCapabilityRelease(envelope, keys);
+    await verifyReleaseFiles(assetDirectory, release);
+    rows.push({release, envelope});
+  }
+  return renderSql(rows);
+}
+
+function renderSql(rows) {
   const sql = ["begin;"];
   for (const { release, envelope } of rows) {
     sql.push(`insert into public.capability_catalog (capability_id, category) values (${quote(release.id)}, ${quote(release.category)}) on conflict (capability_id) do nothing;`);
@@ -32,7 +53,7 @@ async function preparePublication(inputs, keys) {
   sql.push("commit;", "");
   return sql.join("\n");
 }
-module.exports = { preparePublication };
+module.exports = { preparePublication, historicalAccountSeed };
 if (require.main === module) {
   (async () => {
     const [inputPath, trustPath, outputPath] = process.argv.slice(2);

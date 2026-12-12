@@ -193,8 +193,11 @@ for raw in source.splitlines():
 rendered = template.replace("$title$", title).replace("$body$", "\\n".join(blocks))
 open(output, "w", encoding="utf-8").write(rendered)
 `, "utf8");
-  await writeFile(launcher, `@echo off\r\npython "%~dp0fake-pandoc.py" %*\r\n`, "utf8");
-  if (process.platform === "win32") return launcher;
+  if (process.platform === "win32") {
+    const python = (await execFileAsync("python", ["-c","import sys; print(sys.executable)"])).stdout.trim();
+    await writeFile(launcher, `@echo off\r\n"${python}" "%~dp0fake-pandoc.py" %*\r\n`, "utf8");
+    return launcher;
+  }
   await chmod(script, 0o755);
   return script;
 }
@@ -2137,7 +2140,7 @@ test("the canonical Windows installer verifies activation and keeps Workspace Tr
   assert.match(extension, /"EditorLM", "WELCOME\.md"/);
   assert.match(microsoftWelcome, /tab\.label === "Welcome"/);
   assert.match(extension, /writeInstallerActivationReceipt\(installerActivation\)/);
-  assert.deepEqual(manifest.activationEvents, ["onStartupFinished", "onCommand:editorlm.openPreviewPdfPage", "onUri"]);
+  assert.deepEqual(manifest.activationEvents, ["workspaceContains:.editorlm/PROJECT_MAP.md", "onStartupFinished", "onCommand:editorlm.openPreviewPdfPage", "onUri"]);
   assert.equal(manifest.capabilities.untrustedWorkspaces.supported, true);
   assert.equal(manifest.scripts["package:installer"], "node scripts/desktop-release-retired.cjs");
   assert.equal(manifest.scripts["package:installer:single-window"], undefined);
@@ -2494,7 +2497,7 @@ test("startup upgrades ignore folders that are not initialized EditorLM projects
   const extensionSource = await readFile("src/extension.ts", "utf8");
   const startup = extensionSource.slice(extensionSource.indexOf("const existingRoot"), extensionSource.indexOf("const sourceWatcher"));
   assert.match(startup, /pathExists\(path\.join\(existingRoot\.fsPath, "\.editorlm", "PROJECT_MAP\.md"\)\)/);
-  assert.match(startup, /if \(!initialized\) return/);
+  assert.match(startup, /if \(!initialized \|\| existingRoot\.fsPath !== getUsageWorkspaceRoot\(\) \|\| sourceReconciliation\.disposed\) return/);
   assert.ok(startup.indexOf("if (!initialized) return") < startup.indexOf("upgradeProjectEditorAssociations"));
 });
 

@@ -3,7 +3,8 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { preparePublication } = require('./prepare-capability-publication.cjs');
+const { historicalAccountSeed } = require('./prepare-capability-publication.cjs');
+const { verifyReleaseFiles } = require('../out/src/capabilities/state.js');
 const { billingPayload, UPDATE_ID } = require('./prepare-billing-schema.cjs');
 const { verifyCapabilityRelease } = require('../out/src/capabilities/signatures.js');
 
@@ -130,11 +131,11 @@ async function prepareBaseline(root = path.resolve(__dirname, '..'), { ledgerUni
     releases.push({ id, version: VERSION, payloadSha256: envelope.sha256,
       envelopeSha256: sha256(JSON.stringify(envelope)), assetCount: release.assets.length });
   }
-  // Validate retained newer releases without adding them to the historical reset.
-  await preparePublication(reviewedInputs, keys);
-  // Reuse publication's signature and every-asset integrity checks. Strip only
-  // its known outer transaction; the baseline owns the single atomic commit.
-  const publication = await preparePublication(inputs, keys);
+  // Retained historical inventory must remain verifiable offline, including
+  // releases which cannot be published under today's shared-core policy.
+  for (const {envelope,assetDirectory} of reviewedInputs)
+    await verifyReleaseFiles(assetDirectory, verifyCapabilityRelease(envelope, keys));
+  const publication = await historicalAccountSeed(inputs, keys);
   if (!publication.startsWith('begin;\n') || !publication.endsWith('commit;\n')) throw Error('baseline_publication_format_changed');
   const publicationBody = publication.slice('begin;\n'.length, -'commit;\n'.length);
   const source = { schemaVersion: 1, kind: ledgerUnit === 'microcredits' ? 'editorlm-fresh-credit-accounts' : 'editorlm-fresh-accounts-beta',

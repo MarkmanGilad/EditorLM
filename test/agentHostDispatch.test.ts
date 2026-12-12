@@ -21,7 +21,7 @@ test("installation and disable dispatch invoke only the selected native adapter"
     projectMigrationGate_js_1: { assertProjectMigrationReady: async () => {} },
     agentHosts_js_1: registry,
     agentHosts_js_2: registry,
-    process: { platform: "win32" },
+    process: { platform: "win32", env:{} },
     copilotMcpProvider_js_1: { applyCopilotMcpRegistration: async () => { calls.push("install:github-copilot"); }, disableCopilotMcp: async () => { calls.push("disable:github-copilot"); } },
     context: { globalStorageUri: { fsPath: "fixture" }, globalState: { get: () => undefined, update: async () => undefined } }, project: "fixture", registry: "fixture",
     registrationInventory_js_1: { removeTrackedRegistration: async (host: string) => { calls.push(`disable:${host}`); } },
