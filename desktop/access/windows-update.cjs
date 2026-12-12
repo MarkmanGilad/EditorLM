@@ -10,13 +10,21 @@ const launch = [
   "$ErrorActionPreference = 'Stop'",
   '$file = $env:EDITORLM_APPROVED_INSTALLER',
   '$expected = $env:EDITORLM_APPROVED_DIGEST',
-  'Remove-Item Env:EDITORLM_APPROVED_INSTALLER, Env:EDITORLM_APPROVED_DIGEST',
-  "if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) { throw 'Installer changed after confirmation' }",
-  '$info = New-Object System.Diagnostics.ProcessStartInfo',
+  '$env:EDITORLM_APPROVED_INSTALLER = $null',
+  '$env:EDITORLM_APPROVED_DIGEST = $null',
+  // Windows PowerShell can inherit an incompatible module path from pwsh.
+  // Use only .NET, keeping the same file read-locked through shell launch.
+  '$stream = [System.IO.File]::OpenRead($file)',
+  'try {',
+  '$sha = [System.Security.Cryptography.SHA256]::Create()',
+  "try { $actual = [System.BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') } finally { $sha.Dispose() }",
+  "if ($actual -ne $expected) { throw 'Installer changed after confirmation' }",
+  '$info = [System.Diagnostics.ProcessStartInfo]::new()',
   '$info.FileName = $file',
   "$info.Arguments = '/SILENT /NORESTART /SP- /EDITORLMUPDATE=1'",
   '$info.UseShellExecute = $true',
   "if (-not [System.Diagnostics.Process]::Start($info)) { throw 'Installer did not start' }",
+  '} finally { $stream.Dispose() }',
 ].join('\n');
 
 async function openWindowsUpdate(file, sha256, execute = promisify(execFile)) {

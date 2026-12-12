@@ -62,7 +62,9 @@ test('a confirmed Windows update uses the shell, visible progress and no forced 
     assert.equal(opts.env.EDITORLM_APPROVED_DIGEST, sha);
     const code = args.at(-1);
     assert.ok(!code.includes(file));
-    assert.match(code,/Get-FileHash -LiteralPath/);
+    assert.match(code,/SHA256\]::Create\(\)/);
+    assert.match(code,/ComputeHash\(\$stream\)/);
+    assert.doesNotMatch(code,/Get-FileHash|New-Object/);
     assert.match(code,/UseShellExecute = \$true/);
     assert.match(code,/\/SILENT \/NORESTART \/SP- \/EDITORLMUPDATE=1/);
     assert.doesNotMatch(code,/VERYSILENT|SUPPRESSMSGBOXES|FORCECLOSEAPPLICATIONS/);
@@ -72,6 +74,20 @@ test('a confirmed Windows update uses the shell, visible progress and no forced 
   await assert.rejects(openWindowsUpdate('other.exe',sha,execute));
   assert.equal(launched,1);
 });
+test('Windows hash check works without modules and stops a changed installer before launch',
+  {skip:process.platform!=='win32'}, async()=>{
+    const {openWindowsUpdate}=require('../access/windows-update.cjs');
+    const fs=require('node:fs/promises'), path=require('node:path');
+    const dir=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'editorlm-verify-'));
+    try {
+      const file=path.join(dir,'EditorLM-Setup-9.9.2.exe');
+      await fs.writeFile(file,'fixture only, no executable content');
+      const run=require('node:util').promisify(require('node:child_process').execFile);
+      await assert.rejects(openWindowsUpdate(file,'0'.repeat(64),(exe,args,opts)=>
+        run(exe,args,{...opts,env:{...opts.env,PSModulePath:dir}})),
+        err=>/Installer changed after confirmation/.test(err.stderr));
+    } finally {await fs.rm(dir,{recursive:true,force:true});}
+  });
 test('manual checking refreshes metadata without opening a window, offering or downloading',async()=>{
   let fresh=0,current;
   const opts={base:'2.7.10',platform:'windows',check:async()=>{fresh++;current={version:'2.7.11',file:'EditorLM-Setup-2.7.11.exe',path:'/download?platform=windows',sha256:'a'.repeat(64),bytes:100};return true;},
