@@ -1928,6 +1928,7 @@ test("opening an initialized project queues its existing directly readable sourc
 test("EditorLM contributes its setup and registration-status view in its own Activity Bar container", async () => {
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
     author?: string;
+    vsce: { readmePath: string };
     activationEvents: string[];
     scripts: Record<string, string>;
     extensionDependencies: string[];
@@ -1993,6 +1994,13 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   const readme = await readFile("README.md", "utf8");
   assert.match(readme, /source-grounded writing/i);
   assert.match(readme, /Author:\*\* Gilad Markman/);
+  assert.match(vscodeIgnore, /^README\.md$/m);
+  assert.match(vscodeIgnore, /^media\/readme\/\*\*$/m);
+  assert.equal(manifest.vsce.readmePath, "resources/guide/extension.md");
+  const overview = await readFile(manifest.vsce.readmePath, "utf8");
+  assert.match(overview, /Getting started with EditorLM/);
+  assert.match(overview, /מתחילים לעבוד עם EditorLM/);
+  assert.doesNotMatch(overview, /\.svg\b|<svg\b/i);
 });
 
 test("the canonical Windows installer opens one setup window and installs the adjacent VSIX", async () => {

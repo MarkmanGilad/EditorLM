@@ -11,6 +11,9 @@
   },
   "author": "Gilad Markman",
   "private": true,
+  "vsce": {
+    "readmePath": "resources/guide/extension.md"
+  },
   "engines": {
     "vscode": "^1.101.0"
   },
@@ -1041,7 +1044,7 @@
     "prepare:accounts-reset": "npm run compile && node scripts/prepare-accounts-beta-reset.cjs",
     "build:embedding-edge": "node scripts/build-embedding-edge.cjs",
     "check:embedding-edge": "node scripts/build-embedding-edge.cjs --check",
-    "package:vsix": "npm test && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"New-Item -ItemType Directory -Force -Path release/candidates | Out-Null\" && npx.cmd --yes --package=@vscode/vsce vsce package --allow-missing-repository --no-dependencies --out release\\candidates\\editorlm-%npm_package_version%.vsix && python scripts/verify-vsix.py release/candidates/editorlm-%npm_package_version%.vsix",
+    "package:vsix": "npm test && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"New-Item -ItemType Directory -Force -Path release/candidates | Out-Null\" && npx.cmd --yes --package=@vscode/vsce@4.1.1 vsce package --allow-missing-repository --no-dependencies --out release\\candidates\\editorlm-%npm_package_version%.vsix && python scripts/verify-vsix.py release/candidates/editorlm-%npm_package_version%.vsix",
     "package:installer": "node scripts/desktop-release-retired.cjs",
     "package:macos": "node scripts/desktop-release-retired.cjs",
     "package:release": "node scripts/desktop-release-retired.cjs",

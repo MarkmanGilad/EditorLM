@@ -1,5 +1,7 @@
 # EditorLM Repository Context
 
+The [in-app extension overview](../resources/guide/extension.md) supplies the short English and Hebrew getting-started text in the VSIX. The [illustrated repository overview](../README.md) remains on GitHub.
+
 ## Release branches
 
 | Branch | Deployment |

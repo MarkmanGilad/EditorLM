@@ -90,8 +90,9 @@ def add_extensions(app, assets, config, vsix=None, vsix_sha256=None):
         extension.mkdir()
         for folder in ("out/src", "media", "resources"):
             shutil.copytree(ROOT/folder, extension/folder, ignore=shutil.ignore_patterns("Law", "rtf-editor", "*.map", "__pycache__", "medical-*") if folder == "resources" else shutil.ignore_patterns("*.map"))
-        for filename in ("package.json", "README.md"):
-            shutil.copyfile(ROOT/filename, extension/filename)
+        shutil.copyfile(ROOT/"package.json", extension/"package.json")
+        guide = json.loads((ROOT/"package.json").read_text(encoding="utf-8"))["vsce"]["readmePath"]
+        shutil.copyfile(ROOT/guide, extension/"readme.md")
     service = json.loads((config/"service-public.json").read_text(encoding="utf-8-sig"))
     assert service["accountDeployment"]["origin"] in {"https://test-account.editorlm.com", "https://editorlm.com"}
     write_json(extension/"desktop-service.json", service)
