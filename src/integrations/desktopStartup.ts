@@ -19,7 +19,8 @@ export class DesktopStartup {
   private active?: Promise<void>;
   private firstChatFolder?: string;
   constructor(private context: vscode.ExtensionContext, private account: EditorLmAccountService,
-    private owner: string, private registry: () => Promise<string>, private update: () => void) {}
+    private owner: string, private registry: () => Promise<string>, private update: () => void,
+    private ownsSetupTab: () => boolean = () => false) {}
   private get key() { return "editorlm.desktop.folders." + this.owner; }
   private saved() { return this.context.globalState.get<DesktopFolders>(this.key) ?? {}; }
   private setStage(stage: DesktopStartStage) {
@@ -95,12 +96,13 @@ export class DesktopStartup {
     } else {
       await vscode.commands.executeCommand(agentHosts[defaultAgentHost].panelCommand);
     }
+    // Capture the owned waiting/consent tab before the ready callback disposes
+    // it. Slow first runs show that tab while the native providers load.
+    const showHelp = firstChat && preferred && !process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE &&
+      !vscode.window.activeTextEditor && (!vscode.window.tabGroups.activeTabGroup.activeTab || this.ownsSetupTab()) &&
+      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath === uri.fsPath;
     this.setStage("ready");
-    // Only the first successful starter needs orientation. Leave the native
-    // chat focused and never insert a guide in front of a document.
-    if (firstChat && preferred && !process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE &&
-        !vscode.window.activeTextEditor && !vscode.window.tabGroups.activeTabGroup.activeTab &&
-        vscode.workspace.workspaceFolders?.[0]?.uri.fsPath === uri.fsPath) {
+    if (showHelp) {
       void Promise.resolve(vscode.commands.executeCommand("editorlm.gettingStarted", "first-desktop-chat"))
         .catch(() => { /* Help remains available from the EditorLM panel. */ });
     }

@@ -66,7 +66,7 @@ test("only selected assistants have instructions, reloading restores the selecti
 });
 
 async function starter(options: {trusted?: boolean; installed?: boolean; own?: boolean; shell?: boolean;
-  evidence?: boolean; document?: boolean; customEditor?: boolean; missingHost?: boolean; failFocusOnce?: boolean} = {}) {
+  evidence?: boolean; document?: boolean; customEditor?: boolean; waitingTab?: boolean; missingHost?: boolean; failFocusOnce?: boolean} = {}) {
   const source = await readFile("out/src/integrations/desktopStartup.js", "utf8");
   const events: string[] = [];
   let complete = Boolean(options.installed);
@@ -76,7 +76,7 @@ async function starter(options: {trusted?: boolean; installed?: boolean; own?: b
   const modules: Record<string, unknown> = {
     vscode:{
       workspace:{isTrusted:options.trusted!==false,workspaceFolders:[{uri:{scheme:"file",fsPath:"test-project"}}]},
-      window:{activeTextEditor:options.document,tabGroups:{activeTabGroup:{activeTab:options.customEditor}}},
+      window:{activeTextEditor:options.document,tabGroups:{activeTabGroup:{activeTab:options.customEditor || options.waitingTab}}},
       commands:{executeCommand:async (command:string,reason?:string)=>events.push([command,reason].join("/"))},
     },
     "../gateway/desktopSession.js":{desktopSession:async (stage:string)=>events.push(stage)},
@@ -92,7 +92,10 @@ async function starter(options: {trusted?: boolean; installed?: boolean; own?: b
   const output: any = {};
   runInNewContext(source, {exports:output,require:(id:string)=>modules[id]??require(id),console:{error:()=>{}},
     process:{env:{EDITORLM_DESKTOP_STARTER_OWNER:"user", EDITORLM_DESKTOP_OPENING_EVIDENCE:options.evidence?"1":undefined}}});
-  const startup=new output.DesktopStartup(context,{},"user",async()=>"registry",()=>{});
+  let waiting = Boolean(options.waitingTab);
+  const startup=new output.DesktopStartup(context,{},"user",async()=>"registry",()=>{
+    if (complete && waiting) { waiting=false; events.push("close-wait"); }
+  },()=>waiting);
   await Promise.all([startup.finish(),startup.finish()]);
   return {startup, events, complete:()=>complete};
 }
@@ -103,7 +106,10 @@ test("first-chat help waits for all selected assistants, preserves focus and nev
   await start.startup.finish();
   assert.deepEqual(start.events,["workspace-preparing","install","tabs","codex","workspace-ready",guide]);
   assert.ok(start.complete());
-  for (const options of [{installed:true},{own:false},{evidence:true},{document:true},{customEditor:true}]) {
+  const slow = await starter({waitingTab:true});
+  assert.deepEqual(slow.events.slice(-4),["codex","close-wait","workspace-ready",guide]);
+  for (const options of [{installed:true},{own:false},{evidence:true},{document:true},{customEditor:true},
+    {waitingTab:true,evidence:true},{waitingTab:true,document:true},{waitingTab:true,installed:true}]) {
     const attempt=await starter(options);
     assert.equal(attempt.startup.stage,"ready");
     assert.ok(!attempt.events.includes(guide));

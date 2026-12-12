@@ -234,7 +234,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           if (pendingInitializationPanel) void finishStarterView().catch(() => {});
         }
         if (provider.desktopStartup?.stage === "failed") void openWelcome(accountService, provider);
-      });
+      }, () => [pendingInitializationPanel, activeWelcomePanel].some(panel =>
+        panel?.active || (panel?.visible && panel.viewColumn === vscode.window.tabGroups.activeTabGroup.viewColumn)));
     if (!process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE && await provider.desktopStartup.selectFolder()) return;
     context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => {
       void desktopSession("workspace-preparing").then(() => provider.prepareAgents());

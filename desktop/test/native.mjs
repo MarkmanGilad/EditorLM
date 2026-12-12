@@ -217,15 +217,18 @@ try {
     const phase = await evaluate(account, 'document.body.dataset.phase');
     throw Error('Sign-in did not start from account screen: ' + phase, {cause:error});
   }
+  // An actual user cannot approve the link until the default browser has
+  // reached it. The start request alone can precede the client challenge.
+  await wait(() => returned, 'default browser reached the isolated sign-in page');
   if (firstWindowsSetup) console.log('First Windows setup opened browser authentication without a second click. Waiting for user approval.');
   // Exercise the OS URL association independently of any approval prompt in the default browser.
   const uri = 'editorlm://account/sign-in?state=' + start.state + '&code=' + code;
   if (mac) execFileSync('open', [uri], {timeout:30000});
   else execFileSync('rundll32.exe', ['url.dll,FileProtocolHandler', uri]);
-  await wait(() => redeemed && requested, 'OS callback and initial entitlement check');
+  await wait(() => redeemed, 'OS callback and proof redemption');
+  await wait(() => requested, 'entitlement check after credential storage');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
   await wait(() => evaluate(account, 'document.getElementById("message").textContent.includes("אין מנוי פעיל")'), 'denial displayed before renewal');
-  if (hostedWindows) await wait(() => returned, 'browser reached the isolated test sign-in page');
   signInBrowsers=newBrowsers();
   allowed = true;
   await retryAccount(account);
