@@ -48,6 +48,8 @@ for args in ([runtime/"python/bin/python3","-I","-c","import pypdf,pypdfium2,ope
              [runtime/"office/LibreOffice.app/Contents/MacOS/soffice","--version"]):
     subprocess.run(args,check=True,timeout=60)
 subprocess.run([runtime/"python/bin/python3","-I",Path(__file__).with_name("document-runtime.py"),runtime],check=True,timeout=180)
+subprocess.run([runtime/"python/bin/python3","-IB",Path(__file__).resolve().parents[2]/"test/office_images_test.py",
+                "--installed-tools",manifest.parent/"resources/project-shell/tools"],check=True,timeout=120)
 with subprocess.Popen([app/"Contents/MacOS"/info["CFBundleExecutable"],
                        "--remote-debugging-port=19248", "--disable-extensions"]) as process:
     try:

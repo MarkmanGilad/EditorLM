@@ -72,5 +72,9 @@ def build_copilot(destination, target):
         source = repo / "extensions/copilot"
         npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
         for args in (["ci", "--ignore-scripts", "--no-audit", "--no-fund"], ["run", "postinstall"], ["run", "build"]):
+            print(f"Preparing Copilot {VERSION} for {target}: npm {' '.join(args)}", flush=True)
             subprocess.run([npm, *args], cwd=source, check=True)
+        print(f"Checking and copying Copilot {VERSION} with the {target} SDK", flush=True)
         stage(source, destination, target)
+        print("Cleaning the temporary Copilot build tree", flush=True)
+    print("Bundled Copilot is ready", flush=True)

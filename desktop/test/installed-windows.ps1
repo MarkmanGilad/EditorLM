@@ -41,6 +41,10 @@ try {
   if ($LASTEXITCODE) { throw 'Bundled Python failed' }
   & "$runtime\python\python.exe" -I (Join-Path $here 'document-runtime.py') $runtime
   if ($LASTEXITCODE) { throw 'Document conversion check failed' }
+  $pictureTest = Join-Path $here 'office_images_test.py'
+  if (!(Test-Path -LiteralPath $pictureTest -PathType Leaf)) { $pictureTest = Join-Path $repo 'test\office_images_test.py' }
+  & "$runtime\python\python.exe" -IB $pictureTest --installed-tools (Join-Path $product 'extensions\editorlm\resources\project-shell\tools')
+  if ($LASTEXITCODE) { throw 'Installed Office picture and layout checks failed' }
   & "$runtime\node\node.exe" -e "require('node:sqlite')"
   if ($LASTEXITCODE) { throw 'Bundled Node failed' }
   & "$runtime\pandoc\pandoc.exe" --version

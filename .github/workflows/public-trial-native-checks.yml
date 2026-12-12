@@ -116,7 +116,10 @@ jobs:
           if ($LASTEXITCODE) { throw 'Inno Setup installation failed' }
       - name: Real Windows pinned shortcut and repeated-upgrade regression
         shell: pwsh
-        run: python desktop/test/windows-entry-point.py --output "${{ runner.temp }}/entry-point-check"
+        run: |
+          powershell.exe -NoProfile -NonInteractive -File desktop/test/slide-layout.ps1
+          if ($LASTEXITCODE) { throw 'Live PowerPoint layout adapter failed' }
+          python desktop/test/windows-entry-point.py --output "${{ runner.temp }}/entry-point-check"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -142,6 +145,10 @@ jobs:
       - run: npm ci
       - run: node node_modules/typescript/bin/tsc -p .
       - run: node scripts/verify-capability-publication.cjs
+      - name: In-place picture changes in Word, Excel and PowerPoint
+        run: |
+          python -m pip install --disable-pip-version-check -r installer/python-requirements-runtime.txt
+          python -B test/office_images_test.py
       - name: Verify shared core catalog and resolver compatibility
         run: |
           python -m pip install -r gateway/skill-service/requirements.txt
@@ -400,6 +407,7 @@ jobs:
           if ($LASTEXITCODE -or (Get-Item -LiteralPath $installer).Length -ne $expected.bytes -or (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected.sha256) { throw 'Private Windows candidate readback mismatch' }
           Copy-Item -LiteralPath 'desktop/test/installed-windows.ps1' -Destination $testDir
           Copy-Item -LiteralPath 'desktop/test/document-runtime.py' -Destination $testDir
+          Copy-Item -LiteralPath 'test/office_images_test.py' -Destination $testDir
           & (Join-Path $testDir 'installed-windows.ps1')
           if ($LASTEXITCODE) { throw 'Clean Windows installation failed' }
       - name: Collect clean-install evidence

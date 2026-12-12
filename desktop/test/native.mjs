@@ -15,6 +15,42 @@ testReport.superviseEntry('native');
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use an isolated GitHub runner');
 const agentMode = process.argv.includes('--agents');
 const mac = process.platform === 'darwin';
+// Shell.openExternal starts the default browser in the runner's test TEMP.
+// Edge can keep a file there locked even after closing the editor. Restrict
+// teardown to processes created during this sign-in on a hosted disposable VM.
+const hostedWindows = process.platform === 'win32' && process.env.RUNNER_ENVIRONMENT === 'github-hosted';
+const browserProcesses = () => {
+  if (!hostedWindows) return [];
+  const script = `
+    $items = @(Get-Process -Name msedge,chrome,firefox -ErrorAction SilentlyContinue | ForEach-Object {
+      try { [pscustomobject]@{ pid=$_.Id; start=$_.StartTime.ToUniversalTime().Ticks.ToString(); name=$_.ProcessName } } catch {}
+    })
+    ConvertTo-Json -InputObject $items -Compress
+  `;
+  return JSON.parse(execFileSync('pwsh.exe',['-NoProfile','-NonInteractive','-Command',script],
+    {encoding:'utf8',windowsHide:true,timeout:15000}));
+};
+let priorBrowsers, signInBrowsers;
+function newBrowsers() {
+  return browserProcesses().filter(current => !priorBrowsers.some(p => p.pid === current.pid && p.start === current.start));
+}
+function finishBrowser() {
+  if (!hostedWindows || !priorBrowsers || !start) return;
+  const created = signInBrowsers ?? newBrowsers();
+  if (!created.length) return;
+  const script = `
+    $ErrorActionPreference='Stop'
+    foreach ($item in (ConvertFrom-Json -InputObject $env:ELM_TEST_BROWSER_PIDS)) {
+      $p=Get-Process -Id $item.pid -ErrorAction SilentlyContinue
+      if ($p -and $p.ProcessName -eq $item.name -and $p.StartTime.ToUniversalTime().Ticks.ToString() -eq $item.start) {
+        try { $p.Kill(); [void]$p.WaitForExit(5000) } catch { if (!$p.HasExited) { throw } }
+      }
+    }
+  `;
+  execFileSync('pwsh.exe',['-NoProfile','-NonInteractive','-Command',script],{
+    env:{...process.env,ELM_TEST_BROWSER_PIDS:JSON.stringify(created)},windowsHide:true,timeout:30000});
+  console.log('Released the disposable browser used for sign-in.');
+}
 const temp = mkdtempSync(path.join(realpathSync(os.tmpdir()), 'elm-'));
 const appDir = path.join(temp, 'build');
 const bundle = path.join(os.homedir(), 'Applications', 'EditorLM.app');
@@ -147,6 +183,7 @@ try {
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
   await wait(() => evaluate(account, 'document.readyState === "complete" && typeof document.getElementById("login")?.onclick === "function"'), 'account sign-in action ready');
+  priorBrowsers=browserProcesses();
   await evaluate(account, 'document.getElementById("login").click()');
   try { await wait(() => start, 'PKCE login request'); }
   catch (error) {
@@ -160,6 +197,8 @@ try {
   await wait(() => redeemed && requested, 'OS callback and initial entitlement check');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
   await wait(() => evaluate(account, 'document.getElementById("message").textContent.includes("אין מנוי פעיל")'), 'denial displayed before renewal');
+  if (hostedWindows) await wait(() => returned, 'browser reached the isolated test sign-in page');
+  signInBrowsers=newBrowsers();
   allowed = true;
   await retryAccount(account);
   let observedPreparation = false;
@@ -341,4 +380,5 @@ try {
 } finally {
   if (editor) editor.kill();
   service.closeAllConnections(); service.close();
+  finishBrowser();
 }
