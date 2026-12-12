@@ -5,7 +5,7 @@ description: Download approved documents from the internet as local EditorLM sou
 
 # Internet source acquisition
 
-Purpose: bring approved internet documents into EditorLM as local sources with traceable origin and acquired version. The result is complete source files, recorded acquisition metadata and a handoff to source processing. Use the agent's existing browsing, download and Git tools; this skill supplies EditorLM's storage and registration rules. It adds no downloader and does not make every downloaded format processable.
+Use existing browsing, download and Git tools. Preserve the acquired version and its origin. Download support does not imply conversion support.
 
 ## Approved file acquisition
 
@@ -19,4 +19,4 @@ Purpose: bring approved internet documents into EditorLM as local sources with t
 ## Registration and processing handoff
 
 - After registration, record the source URL and acquired file's SHA-256 through `editorlm_update_source_record.fields.acquisition`, adding pinned repository details for GitHub files, according to the tool contract. Never store credentials or secret access tokens, invent metadata, or edit the registry directly.
-- Continue processing and embedding within existing approvals using the available skills and tools. Acquisition alone does not authorize additional processing or establish evidence readiness. If the format or required tools are unsupported, state what was acquired and what remains unprocessed; continue work that is possible without claiming completion.
+- Registration starts automatic processing for supported sources. Follow Workflow steps 2–4. Acquisition alone does not authorize agent review or prove readiness. Report unsupported formats or tools and continue work that remains possible.

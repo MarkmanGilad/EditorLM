@@ -7,29 +7,21 @@ description: Write, revise, expand, or restructure a source-grounded document. U
 
 ## Working document
 
-Write the document as Markdown at `work/<document-id>.md` with a descriptive name; never `DRAFT.md`. When revising, keep the existing name. An optional plan (the configured `Plan` path pattern), any requested verification report and every export share the same `<document-id>`. Write what the user requested. The current request prevails over any existing plan; do not create or update a plan merely to draft or revise the document. If a material writing decision is unclear, ask one focused question instead of deciding for the user.
+Use a descriptive `work/<document-id>.md`, never `DRAFT.md`. Keep an existing name. Use the same ID for the configured `Plan`, verification report and exports. Read any relevant plan as context. The current request takes precedence, even when a plan is unapproved. Ask one focused question only for a material unresolved decision.
 
 ## Offer planning before writing
 
-- New document without a planning decision: offer planning and wait. Only "write now" or "without a plan" skips it.
-- Give any readiness warning in the same message.
-- Create a plan only on request or acceptance. Without a written plan, clarify material unresolved writing decisions in conversation.
-
-- If planning is requested or accepted, load `editorlm-plan`, create the plan, and ask for review. If the user explicitly waives review, continue requested writing.
-- If planning is declined, or the user asks to write now or without a plan, continue the requested document directly. Do not load Plan or create a plan file, substitute outline, or hidden working plan. Do not ask again after a decision to skip planning.
-- If a relevant plan already exists, read it as context. Follow the current request; an unapproved plan does not block direct writing or authorize plan changes. Revise a plan only when requested or approved. Ask a focused question only for a material unresolved writing decision.
+- For a new document or medical argument with no planning decision, offer a written plan once and wait. Include any readiness warning in that message.
+- On a request or acceptance, load `editorlm-plan`. Continue requested writing after plan review or explicit waiver.
+- If the user declines, says "write now" or asks to skip planning, proceed directly. Do not ask again or create a substitute outline or hidden plan. Drafting and revision alone never authorize a plan change.
 
 ## Find supporting material
 
 - Before writing or revising, check `editorlm_project_status` or `editorlm_get_source_processing_status` for relevant sources, including a plan’s per-section sources. Apply Workflow step 4 and its Complete approved source processing rule.
-- Read a starter or example from `sources/` only when the user chose it; preserve the requested structure and style, and never copy its content or cite it as evidence.
-- Load `editorlm-corpus`. Use the registered sources and descriptions in `.editorlm/knowledge/corpus/CORPUS_MAP.md` to locate relevant canonical passages through the managed source tools.
-- Read what the requested part needs, not every source.
-- Existing `work/` documents (plan, the evidence-gap document, medical documents such as the medical classification document and the integrated medical summary, research answers, any other) organize evidence already found and point to its sources; cite the original passage, not the work document.
-- Read canonical text in bounded ranges suited to the evidence needed for the requested part.
-- `semantic_search_sources` may be used on the indexed scope; finding nothing does not prove that evidence is absent.
-- Exact quotations require checked wording and source locations; search results alone do not support claims.
-- Distinguish interpretation from fact. Qualify claims affected by a gap or uncertainty; a gap unrelated to the requested part needs no warning.
+- Use a starter or example only when selected. Copy a starter into `work/` before editing. Reuse only authorized content. Preserve examples as style or structure references.
+- Load `editorlm-corpus`. Use descriptions in `.editorlm/knowledge/corpus/CORPUS_MAP.md` and relevant work documents (plans, gap findings, medical classification or summaries) to locate original passages. Cite the source, never the work document.
+- Read bounded ranges of relevant canonical text with managed tools. Use `semantic_search_sources` for navigation within indexed coverage. An empty search cannot establish absence.
+- Check quotations and locations against the source. Distinguish facts from interpretation. Qualify only claims affected by uncertainty or missing evidence.
 
 ## Clickable citations
 
@@ -37,14 +29,10 @@ Place a clickable original-source reference beside each source-based passage; on
 
 ## Language and format
 
-For Hebrew or mixed-direction Markdown, load `shared.hebrew` before writing.
+For Hebrew or mixed-direction Markdown, load `shared.hebrew` before writing and apply Workflow's Hebrew Markdown checks.
 
-Markdown is the working format. When another format is requested, finish the Markdown first and hand over to `editorlm-finalize` in the same task with the same document ID. Exception: an existing DOCX, PPTX, PDF or HTML document is edited through Finalize's route for its format, not converted to Markdown and back.
+For a new non-Markdown deliverable, finish the Markdown, then use `editorlm-finalize` in the same task with the same ID. Edit existing Word, Excel or PowerPoint files through the project's Office tools. For existing PDF or HTML, follow Finalize. Never round-trip an existing deliverable through Markdown.
 
-## Corrections to an existing document
+## Revisions and handoff
 
-For many corrections to an existing user-facing working or deliverable document, start at the beginning: present one concrete correction, wait for approval, apply it, then present the next. If the user asks to apply all corrections together, initially or later, complete the remaining corrections without further approvals. Do not ask again for a specific correction already approved. This rule does not apply to plans or internal records.
-
-## Handoff
-
-Open the document with `editorlm_open_project_file`, report the file name and the `work/` folder, and state only checks you actually performed. Ask the user to review the result. When creating a new document, do not stop midway for section review unless requested; revisions follow the correction rule above. For a complete draft, recommend Document Review.
+Follow Workflow's Revisions rule. Finish a new draft without pausing for section review unless requested. Open the result with `editorlm_open_project_file` unless declined. Report the file name and folder, the checks performed and any limitations. Ask the user to review it. Recommend Document Review for a complete draft.

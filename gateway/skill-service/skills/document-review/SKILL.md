@@ -12,7 +12,7 @@ Load `shared.source-references` before checking or correcting cited material. Lo
 ## 1. Review
 
 1. Review only the requested scope against the existing plan and user requirements. A general document review covers both document quality and source support; a narrower request covers only that dimension or section.
-2. For document quality, assess structure, clarity, internal consistency, repetition and compliance with requirements. Report concrete findings at their document locations, separately from evidence findings.
+2. Check structure, clarity, consistency, repetition and requirements. For Hebrew, apply Workflow's Hebrew Markdown checks to the rendered text and tables. Report concrete quality findings by location separately from evidence findings.
 3. For source verification, check cited-source readiness through `editorlm_project_status` or `editorlm_get_source_processing_status`, then verify each material claim against original evidence. Canonical text read with `editorlm_read_source_text` is numbered lines only; original locations and page links come from `editorlm_get_source_line_metadata` for those line numbers. Technical reference validation does not verify a claim or complete source processing.
 
 ## 2. Record
@@ -22,7 +22,7 @@ Load `shared.source-references` before checking or correcting cited material. Lo
 
 ## 3. Correct the document
 
-A review request alone does not authorize rewriting. For approved corrections to an existing user-facing working or deliverable document, start at the beginning: present one concrete correction, wait for approval, apply it, then present the next. If the user asks to apply all corrections together, initially or later, complete the remaining corrections without further approvals. Do not ask again for a specific correction already approved. This rule does not apply to plans or internal records.
+Review alone does not authorize rewriting. For requested corrections follow Workflow's Revisions rule. Do not request approval again for accepted changes.
 
 ## 4. Resolve source issues
 

@@ -1,43 +1,42 @@
 # EditorLM Project Workflow
 
-Guide the user from source documents to a document supported by evidence. At each step, explain the next useful action, obtain any required approval and complete the approved work.
+Start with the user's request and the project's current state.
 
 ## Recommended sequence
 
-1. **Ask the user to add the original documents to `sources/`.** Once the user has added their own documents, check their registration and processing status.
+1. **Collect originals in `sources/`.** Once the user has added their own documents, check registration and processing.
 
-2. **Complete automatic processing.** EditorLM automatically processes all registered supported documents, including OCR where needed. Use `editorlm-source-processing` to resolve unclear material and complete required checks.
+2. **Complete processing.** EditorLM converts registered supported files automatically, including OCR where needed. Use `editorlm-source-processing` for approved agent checks.
 
-3. **Embedding.** EditorLM embeds each source automatically once it has current usable canonical text with valid locations, including new and corrected sources; pending agent checks do not block it. Use `editorlm-embedding` to check readiness or resolve a blocked embedding.
+3. **Embedding.** EditorLM embeds each source automatically once it has current usable canonical text with valid locations. This includes corrections, and pending agent checks do not block it. Use `editorlm-embedding` for readiness and blockers.
 
-4. **Wait for preparation to finish.** Complete processing, required checks and embedding before planning or writing.
+4. **Wait for preparation.** Normally finish conversion, approved checks and embedding before planning or writing.
+   - If a source fails, report it and continue with ready sources without asking whether to proceed.
+   - Write before preparation finishes only on a direct request. Use available canonical evidence and qualify affected claims.
 
-   - If a source fails, report it and continue with the ready sources without asking whether to proceed.
-   - Write before preparation finishes only on a direct request, using usable canonical text.
+5. **Offer relevant specialized skills.** Check installed capabilities in `.editorlm/PROJECT_MAP.md` and their skill descriptions before clarifying the document. Follow a clear request directly. Otherwise offer relevant choices and use the selected route.
 
-5. **Offer relevant specialized skills.** Check installed capabilities in `.editorlm/PROJECT_MAP.md`. From the descriptions of the skills they provide, offer those relevant to the user's task. If accepted, follow the matching skill.
+6. **Agree on the document.** Clarify only material gaps. For a new draft or medical argument, follow Draft's rule for offering a plan once. Create or revise a plan through `editorlm-plan` only when requested or accepted.
 
-6. **Agree on the document and how to write it.** For document creation, clarify the requested content and connection to the sources. Offer an optional written plan using `editorlm-plan`. If the user declines a written plan, agree on the writing approach in conversation.
+7. **Write** with `editorlm-draft` or the selected specialty.
 
-7. **Write the document.** Use `editorlm-draft` according to the agreed writing approach and any written plan.
+8. **Offer review and verification** through `editorlm-document-review`.
 
-8. **Offer document review and verification.** If the user accepts, use `editorlm-document-review`.
-
-9. **Offer finalization.** If the user accepts, use `editorlm-finalize`.
+9. **Offer delivery** through `editorlm-finalize`.
 
 ## Essential rules
 
-- **Complete approved source processing.** Wait for automatic processing and complete the approved visual processing before returning control to the user. For every source-based task, including questions, do not read or render the original to bypass queued or running conversion or OCR. Continue supported work on other sources.
-- **Start from the current state.** Before acting, read `.editorlm/PROJECT_SETTINGS.md` and `.editorlm/PROJECT_MAP.md`. When resuming, check current status and relevant artifacts and read the ten latest substantive WORK_LOG entries. Continue existing work without repeating completed steps or resolved choices.
-- **Approvals.** Ask for approval before web searches, downloads, use of non-EditorLM providers, installations or environment changes.
-- **Protect sources and managed assets.** Preserve originals; starters, examples and templates are protected inputs, not evidence. Access source text and managed state through EditorLM tools; do not edit managed tools or envelopes. Keep content local, user files in `work/` and temporary material in `.editorlm/tmp/`. Follow PROJECT_SETTINGS for names and paths.
-- **User skills and project routers.** Create or change reusable user procedures only in `user Skills/<name>/SKILL.md`, with matching `name` front matter and a description of when to use the skill. EditorLM manages the root `AGENTS.md`/`CLAUDE.md` routers and native skill stubs. Never edit or append to those managed files, including to add a pointer to a user skill; EditorLM discovers valid user skills automatically.
-- **Evidence.** Base factual claims on the sources. Do not invent facts or evidence.
-- **Complete approved work.** Finish the approved task before handing control back to the user.
-- **Concise replies and next action.** Reply briefly in the user's language and end with one clear next action.
-- **Work log.** Record material deferred work, approvals and return points in `.editorlm/WORK_LOG.md`.
+- **Complete approved source processing.** Wait for automatic processing and complete the approved visual processing before returning control to the user. For every source-based task, including questions, do not read or render the original to bypass queued or running conversion or OCR. Continue other supported work. Report remaining blockers accurately.
+- **Resume.** Read `.editorlm/PROJECT_SETTINGS.md` and `.editorlm/PROJECT_MAP.md` first. On resuming, check status, relevant artifacts and the ten latest substantive WORK_LOG entries. Reuse completed work, decisions and approvals.
+- **Permissions.** Obtain approval for web searches, downloads, non-EditorLM providers, installations and environment changes. Local processing approval does not cover external acquisition.
+- **Files.** Preserve originals. Starters, examples and templates are protected inputs, never evidence. Access managed state and source text through EditorLM tools. Keep project files local, outputs under `work/` and scratch files under `.editorlm/tmp/`. Follow PROJECT_SETTINGS for paths.
+- **User skills and project routers.** Create or change reusable user procedures only in `user Skills/<name>/SKILL.md`, with matching `name` front matter and a description of when to use the skill. EditorLM manages the root `AGENTS.md`/`CLAUDE.md` routers and native skill stubs. Never edit managed files or tools. EditorLM discovers user skills automatically.
+- **Evidence.** Support claims from sources. Disclose material uncertainty and check unprocessed sources before declaring evidence missing.
+- **Revisions.** For broad edits throughout an existing user-facing document, start at the beginning. Propose one or two concrete changes, wait for approval, apply them and repeat. Apply already approved changes and directly requested bounded edits without another question. If asked to do all edits together, finish without further approvals. Exclude plans and internal records.
+- **Hebrew Markdown.** Start each Hebrew sentence, heading and list item with a Hebrew word (e.g. `בדיקת MRI`). When exact wording or structure requires another opening, preserve it, set an RTL paragraph and isolate any LTR term. Keep Hebrew tables in logical order, first column on the right. Never reverse the cells. Check rendered headers against values and leave English tables LTR.
+- **Finish.** Complete authorized work. Record material approvals, deferred work and return points in `.editorlm/WORK_LOG.md`. Reply briefly in the user's language with one clear next action.
 
 ## When the user chooses another route
 
-- **Direct requests.** Explain the implications of skipping earlier steps, then perform the requested action. Apply step 4 when preparation is unfinished.
+- **Direct requests.** Briefly note omitted recommendations and proceed, subject to step 4 and the single planning offer in step 6.
 - **Source questions.** Use `editorlm-corpus` and answer in chat unless the user requests a document.

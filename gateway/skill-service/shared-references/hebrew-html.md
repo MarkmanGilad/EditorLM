@@ -1,9 +1,8 @@
-# Hebrew HTML and print direction
+# Hebrew Markdown, HTML and print
 
-- Start a Hebrew sentence with a natural Hebrew word when possible (e.g. `בדיקת MRI`). If a Latin term must come first, set the paragraph to `dir="rtl"` and isolate the term with `<bdi dir="ltr">MRI</bdi>`. Preserve quotations and approved wording. Check the opening and punctuation in the rendered output.
-- Set each RTL table to `dir="rtl"` and write headers and cells in logical order. In the preview, verify that the first header is on the right and each value sits under its header. Set Hebrew cell paragraphs RTL and isolate English terms and numeric ranges as LTR.
-
-In an English document, apply these rules only to Hebrew passages and RTL tables. For Hebrew documents, use this block for Markdown preview and direct printing. Wrap the content in the shown `div` and close it with `</div>`:
+- Apply Workflow's Hebrew Markdown rule to sentences, headings and list items. Write `בדיקת MRI הדגימה…` instead of leading with `MRI`. Preserve approved wording, quotes, identifiers and required headings. For an unavoidable Latin opening, set the block RTL and isolate the Latin term. In HTML use `<p dir="rtl"><bdi dir="ltr">MRI</bdi> …</p>`. In plain Markdown use a supported RTL paragraph style or RLM (U+200F) before the LTR isolate (U+2066…U+2069), outside quoted text, code and links. Check punctuation in the preview.
+- Write Markdown headers and every row in the same logical order. Use meaningful Hebrew column names in Hebrew tables. Set HTML tables to `dir="rtl"`. Verify the first header appears on the right and each value under its own heading. Isolate numeric ranges and Latin terms as LTR. Preserve English table direction. If alignment fails, correct the direction or style, never reorder the data.
+- In an English document, scope styling to Hebrew blocks and tables. For a Hebrew Markdown document, use this single preview and print wrapper. Leave blank lines between the wrapper and Markdown content. Close it with `</div>`.
 
 ```html
 <!-- editorlm-hebrew-html-start -->

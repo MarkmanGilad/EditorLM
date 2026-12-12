@@ -9,15 +9,11 @@ description: Organize a selected medical source scope by user-chosen topics into
 
 Offer medical-file organization only when `medical.il-disability` is listed under Installed project capabilities in `.editorlm/PROJECT_MAP.md`, following Workflow step 5.
 
-1. the configured `Medical evidence` path — the **classification document**: every clinical document in the selected scope sorted under the user's chosen topics, with clickable contents and a separate chronological summary of each document.
-2. the configured `Medical summary` path — the **integrated summary document**, created when the user selects it through §7.
-
-- Ask the user how to divide the material unless already specified: medical topics, impairments, a specified set of regulations or another grouping.
-- Build classification entries from the approved source scope.
+- Use the configured `Medical evidence` path for classification within the approved source scope.
+- Create or update the integrated `Medical summary` only on explicit selection (§7). A classification or argument request alone never authorizes it.
+- If grouping is unspecified, ask about medical topics, impairments, a particular set of regulations or another grouping.
 
 ## 2. Classification document structure
-
-The document contains these parts, in this order:
 
 1. **Title** — identifies the medical evidence and how it is grouped.
 2. **Approved scope** — a level-2 section with this exact heading. It lists the approved source paths, one per line with nothing else on the line, and the per-source progress markers, in the form the `editorlm_check_references` tool description specifies. Read that contract before creating the document.
@@ -69,8 +65,7 @@ A document that belongs to several topics is listed under each of them, each ent
 
 ## 6. Rules
 
-- Approval to classify covers the classification document and its individual document summaries for the selected sources. An integrated medical summary and an argument follow their own selected scope; reuse approval when the user's request already includes those outputs.
-- Classification does not gate source completion or embedding.
+- Approval covers the selected sources and outputs, including individual document entries for classification. Reuse existing approvals. Classification does not gate source completion or embedding.
 - Load `shared.source-references` before writing cited entries.
 - Record full coverage only after processing is complete and every non-duplicate clinical document has an entry. When source text changes, check affected entries before updating coverage.
 - If `search_impairment_schedule` is unavailable, only provision matching pauses.
@@ -78,6 +73,6 @@ A document that belongs to several topics is listed under each of them, each ent
 
 ## 7. Summary document
 
-- When the user selects an integrated medical summary, create or update the configured `Medical summary` path within that scope. Reuse a matching existing approval. An explicit request may use evidence already checked while other classification work remains incomplete.
+- For an authorized integrated summary, use checked evidence within scope. A direct request may proceed during incomplete classification.
 - Before creating or updating it, load `medical.topic-summary`; it holds the summary document's structure and rules. When the request or plan includes statutory assessment, also load the declared `medical.regulation-matching` reference before provision matching or dependency checks.
 - After completing the selected output, continue already requested work or offer the next useful action through Workflow steps 5–6.

@@ -5,11 +5,11 @@ description: Write a concise medical-committee or insurance argument from the us
 
 # Medical Committee Argument
 
-Use the user's request and relevant current source evidence to develop the argument. Load `editorlm-draft`; apply Find supporting material for evidence without starting another writing route. If a current medical summary or classification exists, use its relevant structure, findings, provision matches and links under Draft’s Find supporting material section. Preserve uncertainty, chronology and any currency warning; undated findings do not establish persistence. Flag known changes affecting the conclusions. Load `shared.source-references` before creating or changing citations, checking original passages or looking up an original link.
+Load `editorlm-draft`. Apply its planning, file, revision and language rules to this argument. Use Find supporting material without starting a separate draft. Reuse relevant current medical summaries or classification, including provision matches and links. Preserve uncertainty, chronology and currency warnings. Undated findings do not establish persistence. Flag changes affecting conclusions. Load `shared.source-references` before checking originals or creating or changing citations or links.
 
-Apply Draft's planning rule. For an authorized plan, use the request and located evidence, including relevant current medical artifacts when available; make the structure, committee, requested outcome and relevant period clear.
+For an authorized plan, identify the structure, committee, requested outcome and relevant period using the request and located evidence.
 
-Write `work/<document-id>.md` under Draft's file and revision rules. Keep it short; the user's instructions override these writing defaults.
+Write a concise `work/<document-id>.md`. The user's instructions override writing defaults.
 
 ## Regulation matching
 

@@ -38,4 +38,3 @@ Apply the core's materiality rules and gap-document format.
 ## Related guidance
 
 - Provision lookup: `search_impairment_schedule`; if a current medical summary contains verified matches, reuse them. Verify each new candidate against the full section and original wording.
-- Required documents by impairment — future reference (to be added).

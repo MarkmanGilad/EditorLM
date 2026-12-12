@@ -1,0 +1,70 @@
+{
+  "workflow/WORKFLOW.md": {
+    "before": "8c86e0ab5703e21dd02764c2290ec8f92105316e60432e417d6c3c545690da3a",
+    "after": "4a1e910fa3d9968d0677beea3ea4a2fb2a133de245832eeedde295ac088bfe1c"
+  },
+  "skills/corpus/SKILL.md": {
+    "before": "5ffb529b30b436d5d9583377f9809fb99600bfa0dc08a0b4e65ecbeed084201f",
+    "after": "0b92cfb88b7371578a7c043b02c096d5071f262c3708442fda7cd8ac0e5c8c69"
+  },
+  "skills/document-review/SKILL.md": {
+    "before": "7ca7f8d826445a2e6793600ecb7df57b6d3365411617e7b208488b4643c73b8e",
+    "after": "a4ddbee3d428bb206a86cda0a9f9e16b65fab23f09af89151000c289d1bbac14"
+  },
+  "skills/draft/SKILL.md": {
+    "before": "9fdbe2e227a5dc40268e654090332739f0994e96f861fb6eddc01a29a2d5d125",
+    "after": "fed806c8ddf553c7bd9a4bb9a7c64f84c03e31a6c44187fdaef47d7b5a470df1"
+  },
+  "skills/embedding/SKILL.md": {
+    "before": "ad6518243547205e32f67e3adf7d9bb982810412439889b777bd8ec097344622",
+    "after": "0e58a74c40cea72719200d5f1287bec2f8dafe6cd38638b17d7f630456e45193"
+  },
+  "skills/evidence-assessment/SKILL.md": {
+    "before": "c4bfa96e4a4a2656317698d392b3d3af4c6cbaa2702cd94efa06a47342d28fac",
+    "after": "c670bd6d68fd73967e4c8f6b2b5bcd61b61e40251155215cbc1268e48583f3fe"
+  },
+  "skills/evidence-packet/SKILL.md": {
+    "before": "cca843340358e61333d95a7f2dbfd74c2db530f27a80aa2ce35927189b901c81",
+    "after": "271f2f39725156c46f9e652eb7417c61695a98fcf999c9f2ffd2788ba34ab38b"
+  },
+  "skills/finalize/SKILL.md": {
+    "before": "1caefc783d93890d422ed2076ae6b8f9287b348e4e518fa932cd7d342f766a2b",
+    "after": "dabca57b93a25373edb73e56505bade7a53fd723853aa3d0d297b415897bfe7f"
+  },
+  "skills/medical-committee-argument/SKILL.md": {
+    "before": "15d60f42ded9ff6a3ad3818aa880f4bd51688231d79a7e6fb0f609f98a508875",
+    "after": "38a7d2cddbb1017cc156c19e983d8b20165d82acd5f6ff537ff5440c87f47b95"
+  },
+  "skills/medical-evidence-classification/SKILL.md": {
+    "before": "2ee147d537210a3f0a53d46d5420930743e879eb17c8e813eefabc4a5cd5a9a1",
+    "after": "e1465d9a53ec964c6975750214c9718daa5ea898d0d87c174a83314948cb5214"
+  },
+  "skills/plan/SKILL.md": {
+    "before": "376836ef53d2fa57735b426d03d06549565ed7cd9f3a9d8d5dc3f42f01fc8a19",
+    "after": "ed0b8e5520e61974d480dd564a110a08c5a1ec92c99acdee896f85b5470f40d2"
+  },
+  "skills/source-acquisition/SKILL.md": {
+    "before": "43db09bf68116c764edb6be269cc1203811828457f198aea159374e640541ae5",
+    "after": "1ac0eb3ee6b18fe6ab657fef0def14365a1cb50a536a9b5edc081669bafd7d4d"
+  },
+  "skills/source-processing/SKILL.md": {
+    "before": "30eb97a05a15c7e8bc62933470387234862b10c34b2eceacc1adf9ce4bed4d04",
+    "after": "a2b5a6a35fe5cf38fec0b35f73fdd18cb70fd6d848bd1b1f544632f539a67726"
+  },
+  "shared-references/resolve-unclear-sources.md": {
+    "before": "b8d9522a2324076ce2e588a908b1086c8ebe9d0dc37b0aa0ef75475e645e16c5",
+    "after": "4f0e67a9f3f32cf5031844b3a361ef6f8718303994a1dec435e091a287d94f48"
+  },
+  "skills/evidence-assessment/references/medical-evidence-gaps.md": {
+    "before": "4aafef5c5712c1a7d1d9d6a0bdd4e0126f95c70f526b96f5e527e492a28df4a3",
+    "after": "ff18982a79d637544d5381ca459b71a1bf9f85fda438046b2b72810e0c272687"
+  },
+  "skills/finalize/references/docx-templates.md": {
+    "before": "90d7e2806d3c70d239cf352c2736f5b5fe9374e7b08f26eb8c0160e2d4e2ea86",
+    "after": "972e2c67c730e58672e27309baa7cd35b749f82059f22544415420a419622db5"
+  },
+  "shared-references/hebrew-html.md": {
+    "before": "bb44343c967ad23f9a0e52c5e17714f765820e785b48783c796deaaf3eb4fe20",
+    "after": "da2c43db441b4b185c1ae6256bd2eff0dea041a40c9cac802f2b2389b79f2a4b"
+  }
+}

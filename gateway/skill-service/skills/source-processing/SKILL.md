@@ -5,22 +5,20 @@ description: Complete approved items left by EditorLM's automatic source convers
 
 # Source Processing
 
-EditorLM automatically converts every supported registered source. This skill completes the items left after that conversion, within the approved scope. It never edits `CORPUS_MAP.md`. The processing and review tools publish their own source-record state; use `editorlm_update_source_record` only for a distinct agent-owned record publication and follow its MCP schema. Every saved registry change refreshes the map automatically. Corpus is the agent-facing authority for corpus state and navigation.
+Use `editorlm-corpus` for saved state. Processing and review tools publish their own results. Use `editorlm_update_source_record` only for distinct agent-owned fields under its MCP schema. Never edit `CORPUS_MAP.md`.
 
 ## Approval
 
-- Automatic conversion does not give the agent permission to review a source, use agent vision, or acquire external material. Those actions require the user's approval of the processing scope.
-- Before Source Processing, the user approves the specific source files to process.
-- Before starting work, record the user's approved domains and source scope through `editorlm_update_source_record`. A source-completion request selects completion. Reuse an existing matching approval; do not ask again for approval already given.
-- User approval to process a source covers every missing item and required review. Do not sample pages, ask again for each item, or add other source files.
+- A direct request to process one named existing source approves completion for that file only. Otherwise obtain approval for the specific files and actions. Automatic conversion alone grants no agent review or vision permission. External acquisition needs separate authorization.
+- Reuse matching approvals. Record approved domains and source scope through `editorlm_update_source_record` before acting. Completion covers every missing item and required review in scope. Never sample, add files or ask again for individual items.
 
 ## Actions
 
-1. Call `editorlm_get_source_processing_status` to get the list of sources that need completion.
-2. For each source, call `editorlm_get_source_processing_status` with its exact path to get its details, then call `editorlm_get_source_review_queue` to get its list of missing items.
-3. If a source has no conversion result or reports a recoverable conversion failure, use its returned EditorLM recovery action. Do not resubmit a source that is queued or processing. For every source format, read the available canonical text before opening or rendering the original. If conversion or OCR is queued or running, wait for that source and continue other ready sources in parallel. Use originals only for required verification or information absent or unclear in the canonical text; if conversion fails or produces no usable text, follow its recovery action. Do not repeat a completed review of unchanged content unless the user asks.
-4. Try to complete every missing item by visually checking its relevant source page, image, or document element. Use `editorlm_correct_source_text` for a text correction, `editorlm_submit_source_page_review` for a page or visual item, `editorlm_complete_source_review` to complete OCR page review, and `editorlm_submit_source_coverage` for coverage. Follow the applicable MCP description and returned queue item. Do not use Python or custom code when an EditorLM tool exists for the action. Otherwise, use a suitable local tool or local code only within the approved scope, without changing the original, and record the result through EditorLM.
-5. If you cannot resolve an item, load `source.resolve-unclear`, finish every other available item for that source, then make one focused request to the user for the missing completion or a clearer original. Continue other ready sources while waiting.
+1. Check `editorlm_get_source_processing_status` for outstanding sources, then with each approved exact path for details. Read `editorlm_get_source_review_queue` for that source.
+2. Do not resubmit a source that is queued or processing. Follow Workflow's Complete approved source processing rule for conversion and OCR. For missing, failed or unusable results use the returned recovery action.
+3. Read available canonical text before viewing originals. Inspect originals for required checks or unclear or missing information. Review every OCR-queued physical page and each independent mandatory visual item. Preserve selectable text, original locations and uncertainty. Reuse completed reviews of unchanged material unless asked to repeat them.
+4. Follow each queue item and MCP contract. Use `editorlm_correct_source_text` for corrections, `editorlm_submit_source_page_review` for pages or visual items, `editorlm_complete_source_review` for OCR page completion and `editorlm_submit_source_coverage` for coverage. Use the applicable EditorLM tool. Only if none exists, use suitable local tools or code within scope, preserve originals and record results through EditorLM.
+5. For unresolved items load `source.resolve-unclear`. Finish the other available items for that source before requesting specific missing information or a clearer original. Continue ready sources while waiting.
 
 ## Special cases
 
@@ -31,10 +29,8 @@ EditorLM automatically converts every supported registered source. This skill co
 - **Notebook:** never execute its cells.
 - **PPTX:** take text and table values from canonical extraction; use rendering only for visual relationships, because its fidelity is limited.
 - **Ambiguous legacy CSV encoding:** request an approved UTF-8 copy; do not guess an encoding or modify the original.
-- **An item that remains unclear after visual checking:** load `source.resolve-unclear`.
 
 ## Continue
 
-- Continue Source Processing until no approved source needs completion.
-- For each source in the approved completion scope, read enough current canonical text to create or validate a two- or three-sentence corpus description, including a source with no visual-review items. Reuse a current accurate description or publish it through `editorlm_update_source_record` before reporting aggregate source completion. Preserve material limits and outstanding obligations.
-- Embedding and refresh run automatically for all usable canonical sources, independently of agent checks. Use `editorlm-embedding` for readiness or blockers. Continue the selected action under Workflow step 4; report failed sources and continue supported work without another choice question. If no output is selected, use Workflow steps 5–6.
+- Finish every possible item in scope. Keep blockers open. For each source, even without visual items, read enough current canonical text to validate or publish a two- or three-sentence corpus description through `editorlm_update_source_record` before reporting aggregate completion. Reuse accurate descriptions and retain material limitations.
+- Embedding and refresh run automatically for all usable canonical sources. Use `editorlm-embedding` for blockers. Continue the selected action under Workflow step 4 or follow steps 5–6 if none is selected.

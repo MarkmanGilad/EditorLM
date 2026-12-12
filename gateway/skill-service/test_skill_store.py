@@ -143,13 +143,26 @@ class SkillStoreTests(unittest.TestCase):
                     "- **User skills and project routers.** Create or change reusable user procedures only in `user Skills/<name>/SKILL.md`, with matching `name` front matter and a description of when to use the skill. EditorLM manages the root `AGENTS.md`/`CLAUDE.md` routers and native skill stubs. Never edit or append to those managed files, including to add a pointer to a user skill; EditorLM discovers valid user skills automatically.\n"
                     + before)
             return body
+        desktop = json.loads((ROOT.parents[1] / "test/fixtures/desktopGuidance.json").read_text(encoding="utf-8"))
+
+        def check(relative):
+            historical = expected(relative)
+            current = (ROOT / relative).read_text(encoding="utf-8")
+            change = desktop.pop(relative, None)
+            if change:
+                self.assertEqual(hashlib.sha256(historical.encode()).hexdigest(), change["before"], relative)
+                self.assertEqual(hashlib.sha256(current.encode()).hexdigest(), change["after"], relative)
+            else:
+                self.assertEqual(current, historical, relative)
+            return current
+
         for name, record in self.store.manifest["skills"].items():
             relative = f"skills/{record['directory']}/SKILL.md"
-            self.assertEqual((ROOT / relative).read_text(encoding="utf-8"), expected(relative), name)
-            self.assertEqual(self.store.load(name).body.replace("\r\n", "\n"), expected(relative))
+            self.assertEqual(self.store.load(name).body.replace("\r\n", "\n"), check(relative))
         for reference in self.store.manifest["references"].values():
-            self.assertEqual((ROOT / reference["file"]).read_text(encoding="utf-8"), expected(reference["file"]))
-        self.assertEqual((ROOT / "workflow/WORKFLOW.md").read_text(encoding="utf-8"), expected("workflow/WORKFLOW.md"))
+            check(reference["file"])
+        check("workflow/WORKFLOW.md")
+        self.assertEqual(desktop, {})
 
     def test_catalog_exactly_covers_production_cores_and_references(self):
         cores = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")}

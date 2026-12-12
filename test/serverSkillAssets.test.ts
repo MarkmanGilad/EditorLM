@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { access, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -12,6 +13,19 @@ function addUserSkillGuidance(body: string): string {
   const anchor = "- **Evidence.** Base factual claims on the sources. Do not invent facts or evidence.";
   assert.equal(body.split(anchor).length, 2);
   return body.replace(anchor, "- **User skills and project routers.** Create or change reusable user procedures only in `user Skills/<name>/SKILL.md`, with matching `name` front matter and a description of when to use the skill. EditorLM manages the root `AGENTS.md`/`CLAUDE.md` routers and native skill stubs. Never edit or append to those managed files, including to add a pointer to a user skill; EditorLM discovers valid user skills automatically.\n" + anchor);
+}
+
+// Keep the complete historical reconstruction. Pin both sides of the
+// consolidation without maintaining copies of the new bodies in fixtures.
+async function checkDesktopGuidance(relative: string, previous: string, actual: string) {
+  const changes = JSON.parse(await readFile("test/fixtures/desktopGuidance.json", "utf8"));
+  const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+  if (Object.hasOwn(changes, relative)) {
+    assert.equal(hash(previous), changes[relative].before, `original ${relative}`);
+    assert.equal(hash(actual), changes[relative].after, `current ${relative}`);
+  } else {
+    assert.equal(actual, previous, relative);
+  }
 }
 
 test("approved production cores and references have one canonical file and no automatic append catalog", async () => {
@@ -140,15 +154,17 @@ test("approved production cores and references have one canonical file and no au
     }
     return body;
   };
-  assert.equal((await readFile("gateway/skill-service/workflow/WORKFLOW.md", "utf8")).replace(/\r\n/g, "\n"), await expectedBody("workflow/WORKFLOW.md"));
+  const verify = async (relative: string) => checkDesktopGuidance(relative, await expectedBody(relative),
+    (await readFile(join("gateway/skill-service", relative), "utf8")).replace(/\r\n/g, "\n"));
+  await verify("workflow/WORKFLOW.md");
   for (const entry of Object.values(manifest.skills) as any[]) {
     const relative = `skills/${entry.directory}/SKILL.md`;
-    assert.equal((await readFile(join("gateway/skill-service", relative), "utf8")).replace(/\r\n/g, "\n"), await expectedBody(relative));
+    await verify(relative);
     assert.ok(entry.references);
     assert.equal(entry.includedReferences, undefined);
   }
   for (const entry of Object.values(manifest.references) as any[]) {
-    assert.equal((await readFile(join("gateway/skill-service", entry.file), "utf8")).replace(/\r\n/g, "\n"), await expectedBody(entry.file));
+    await verify(entry.file);
   }
 });
 
@@ -159,9 +175,10 @@ test("Workflow 15 preserves the approved routing and every skill's cumulative wo
   const proposal = (await readFile("Docs/Archive/Corrections/WORKFLOW_Proposed.md", "utf8")).replace(/\r\n/g, "\n");
   assert.equal(proposal.split(processingChange.before).length - 1, 1);
   const amendedProposal = addUserSkillGuidance(proposal);
-  assert.equal(workflow, amendedProposal.replace(processingChange.before, processingChange.after));
+  const original = amendedProposal.replace(processingChange.before, processingChange.after);
+  await checkDesktopGuidance("workflow/WORKFLOW.md", original, workflow);
   const userSkillWords = amendedProposal.split(/\s+/).length - proposal.split(/\s+/).length;
-  assert.equal((workflow.match(/\S+/g) ?? []).length,
+  assert.equal((original.match(/\S+/g) ?? []).length,
     533 + userSkillWords + processingChange.after.split(/\s+/).length - processingChange.before.split(/\s+/).length);
   assert.match(workflow, /Once the user has added their own documents/);
   const steps = workflow.split("## Essential rules")[0]!;
@@ -199,6 +216,44 @@ test("Workflow 15 preserves the approved routing and every skill's cumulative wo
     assert.ok((body.match(/\S+/g) ?? []).length <= baseline + 25 + approvedDelta, skill);
     assert.doesNotMatch(body, /Workflow's ordered choices|Workflow's evidence-use rule|workflow's shared scope rule|Workflow's Writing readiness rule/);
   }
+});
+
+test("desktop guidance preserves approval boundaries, shared revisions and logical Hebrew columns", async () => {
+  const read = (relative: string) => readFile(join("gateway/skill-service", relative), "utf8");
+  const core = (id: string) => read(`skills/${id}/SKILL.md`);
+  const catalog = JSON.parse(await read("manifest.json"));
+  const workflow = await read("workflow/WORKFLOW.md");
+  const skillFiles = (Object.values(catalog.skills) as {directory:string}[]).map(row => `skills/${row.directory}/SKILL.md`);
+  const references = (Object.values(catalog.references) as {file:string}[]).map(row => row.file);
+  const files = new Set([...skillFiles, ...references, "workflow/WORKFLOW.md"]);
+  const changes = JSON.parse(await readFile("test/fixtures/desktopGuidance.json", "utf8"));
+  assert.ok(Object.keys(changes).every(file => files.has(file)));
+  const cores = await Promise.all(skillFiles.map(read));
+  assert.ok(cores.join("\n").trim().split(/\s+/).length <= 5000);
+  assert.match(workflow, /Follow a clear request directly/);
+  assert.match(workflow, /one or two concrete changes[\s\S]*all edits together, finish without further approvals/);
+  assert.match(workflow, /Start each Hebrew sentence[\s\S]*Hebrew word[\s\S]*RTL paragraph[\s\S]*first column on the right[\s\S]*Never reverse the cells/);
+  for (const name of ["draft", "document-review"]) {
+    const body = await core(name);
+    assert.match(body, /Workflow's Revisions rule/);
+    assert.doesNotMatch(body, /present one concrete correction/);
+  }
+  assert.match(await core("draft"), /offer a written plan once and wait[\s\S]*write now[\s\S]*Do not ask again/);
+  assert.match(await core("draft"), /Copy a starter into `work\/` before editing/);
+  assert.match(await core("medical-evidence-classification"), /argument request alone never authorizes it/);
+  const processing = await core("source-processing");
+  assert.match(processing, /one named existing source[\s\S]*that file only[\s\S]*External acquisition needs separate authorization/);
+  assert.match(processing, /every OCR-queued physical page[\s\S]*independent mandatory visual item/);
+  assert.equal(processing.split("source.resolve-unclear").length, 2);
+  assert.match(await core("embedding"), /Installation consent covers EditorLM embedding and semantic queries/);
+  for (const file of files) {
+    assert.doesNotMatch(await read(file), /Apply embedding only to an already selected|support a selected embedding scope/, file);
+  }
+  const hebrew = await read("shared-references/hebrew-html.md");
+  assert.match(hebrew, /בדיקת MRI[\s\S]*<bdi dir="ltr">MRI<\/bdi>[\s\S]*U\+2066/);
+  assert.match(hebrew, /logical order[\s\S]*first header appears on the right[\s\S]*Preserve English table direction/);
+  assert.match(await read("skills/finalize/references/docx-templates.md"), /w:bidiVisual[\s\S]*logical order/);
+  assert.match(await read("skills/finalize/references/pdf-layout.md"), /Do not reverse the columns a second time/);
 });
 
 test("Python managed service validates skill and impairment-schedule stores", async () => {

@@ -5,21 +5,13 @@ description: Identify material evidence gaps. Use when the user requests a separ
 
 # Evidence Assessment
 
-## Purpose
+## Separate assessment
 
-Identify material evidence gaps relevant to the current task:
+Create a detailed assessment only on request. Use existing findings and proposed examinations for navigation. Check unresolved content and missing, outdated or insufficient evidence against the sources.
 
-1. Source content left unresolved during processing.
-2. Referenced originals missing from the corpus.
-
-If relevant gap findings or proposed examinations are recorded in an existing document, use them for navigation and verify them against the sources. This skill provides a separate detailed assessment when requested.
-
-## Expected document
-
-- Create the configured `Evidence gaps` path only when material gaps are found.
-- If a gap document already exists, update it instead of creating another file. Open created or updated documents with `editorlm_open_project_file` unless declined.
-- Remove verified resolved gaps. Record closure in chat or `WORK_LOG.md`, never in this document.
-- Keep only open gaps; if none remain, report this in chat without creating a document or adding a no-gaps entry.
+- Use the configured `Evidence gaps` path for open material gaps. Update the same file if it exists. Remove only confirmed resolutions, preserving unrelated user text. Record closures in chat or `WORK_LOG.md`.
+- If no gaps remain, say so in chat. Do not create a file, delete an existing file or add a no-gaps entry.
+- Open new or updated files with `editorlm_open_project_file` unless declined and report the name and folder.
 
 For each gap, include:
 

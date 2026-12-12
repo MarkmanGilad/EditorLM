@@ -5,22 +5,19 @@ description: Create a PDF containing another document's appendices, grouped by t
 
 # Evidence Packet
 
-## 1. Purpose and output
+## 1. Contents
 
-- Create one PDF containing all appendices referenced by another document, grouped by topic.
-- Topics follow the parent document's own division (its sections, chapters or impairments, where each appendix is cited). When the parent document has no such division, propose a grouping in the Markdown contents for the user's approval, or a single topic if none is useful.
-- Order documents chronologically from earliest to latest within each topic, unless requested otherwise.
-- Include clickable main contents listing every document under its topic, and a separator with local contents for each topic.
-- Include copies of the referenced originals; repeat a document under each relevant topic unless requested otherwise.
-- Keep the approved Markdown contents as the editable working file.
+Create one PDF with copies of the appendices referenced by the parent document. Keep the approved Markdown contents editable.
+
+- Use the parent's sections, chapters or impairments as topics. If absent, propose topics in the Markdown contents or a single topic when no grouping helps.
+- Unless requested otherwise, include each document under every relevant topic, earliest first.
+- Provide clickable main contents listing each topic's documents and a separator with local contents for each topic.
 
 ## 2. Contents row
 
-- Give each distinct document or visit its own row, even when documents share a page; do not merge documents by month or other grouping.
-- A compiled medical file contains separate documents. A single clinical record spanning several pages remains one document and one row.
-- Identify duplicate scans or photographs of the same document across pages and sources and include only one copy of it; a document repeated under several topics is not a duplicate.
-- Keep distinct repeat visits and updated reports as separate documents. If duplicate identity is uncertain, flag it before omitting a copy.
-- Choose clear wording and layout; keep title and finding distinct without prescribing separate columns or seeking layout approval.
+- Give each distinct document or visit its own row, even on a shared page or in a compiled file. A multi-page record remains one row. Preserve repeat visits and updated reports.
+- Include duplicate scans or photographs only once per topic. Flag uncertain identity before omitting a copy.
+- Keep title and finding distinct. Choose a clear layout without requiring separate columns or layout approval.
 
 | Content | Meaning |
 | --- | --- |
@@ -36,7 +33,7 @@ description: Create a PDF containing another document's appendices, grouped by t
 2. Present the Markdown contents and wait for approval before building the PDF. A request to create the PDF is not contents approval; only an explicit waiver skips this review.
 3. Build the approved PDF under `work/` using the managed tool. Changes to the selected evidence require renewed approval.
 4. Verify that included documents and link targets match the parent document's references; report mismatches. Inspect the contents/separator pages visually, or report that visual review remains pending.
-5. Open the PDF unless declined, report its name and folder and any verification gaps, and ask the user to review it before sharing.
+5. Open the PDF unless declined. Report verification gaps and ask for review before sharing.
 
 ## 4. Tools
 
