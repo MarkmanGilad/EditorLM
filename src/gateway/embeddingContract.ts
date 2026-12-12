@@ -6,9 +6,7 @@ export type { EmbeddingRequest } from "./embeddingInput.js";
 
 // VSIX excludes node_modules; the standalone MCP runtime installs this same
 // bundled dependency under its own node_modules instead.
-const bundledTokenizer = resolve(__dirname, "../../../resources/runtime-dependencies/tiktoken/tiktoken.cjs");
-const { get_encoding } = require(existsSync(bundledTokenizer) ? bundledTokenizer : "@dqbd/tiktoken") as typeof import("@dqbd/tiktoken");
-let encoder: ReturnType<typeof get_encoding> | undefined;
+let encoder: ReturnType<typeof import("@dqbd/tiktoken").get_encoding> | undefined;
 
 export class EditorLmEmbeddingGatewayError extends Error {
   constructor(readonly code: "invalid_request" | "account_inactive" | "allowance_exhausted" | "upstream_failure", message: string) {
@@ -18,7 +16,11 @@ export class EditorLmEmbeddingGatewayError extends Error {
 }
 
 export function countEmbeddingInputTokens(chunks: readonly string[]): number {
-  encoder ??= get_encoding("cl100k_base");
+  if (!encoder) {
+    const bundled = resolve(__dirname, "../../../resources/runtime-dependencies/tiktoken/tiktoken.cjs");
+    const tokenizer = require(existsSync(bundled) ? bundled : "@dqbd/tiktoken") as typeof import("@dqbd/tiktoken");
+    encoder = tokenizer.get_encoding("cl100k_base");
+  }
   // Special-token spellings in documents are ordinary text, not control tokens.
   // No byte estimate, percentage margin or per-chunk padding.
   return chunks.reduce((sum, chunk) => sum + encoder!.encode_ordinary(normalizeEmbeddingText(chunk)).length, 0);

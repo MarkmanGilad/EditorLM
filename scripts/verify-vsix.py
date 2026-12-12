@@ -52,7 +52,10 @@ Module._load = function (id, ...rest) {
 };
 const extension = require(path.join(root, 'out/src/extension.js'));
 assert.equal(typeof extension.activate, 'function');
+assert.equal(Object.keys(require.cache).some(name => name.endsWith('tiktoken.cjs')), false);
 const { countEmbeddingInputTokens } = require(path.join(root, 'out/src/gateway/embeddingContract.js'));
 assert.ok(countEmbeddingInputTokens(['שלום עולם disability regulations']) > 0);
+const { estimateResponseTokens } = require(path.join(root, 'out/src/shared/responseBudget.js'));
+assert.ok(estimateResponseTokens('12345678901234567890') > 5);
 console.log('VSIX isolated extension-module load and tokenizer/WASM execution passed.');
 ''', str(root)], check=True, cwd=directory)

@@ -3,6 +3,22 @@ import * as path from "node:path";
 
 export interface SetupFolderChoice { path?: string; parent?: string; name?: string }
 
+/** A settings record alone cannot certify a usable desktop project. */
+export async function hasDesktopProjectShell(root: string): Promise<boolean> {
+  const entries = [["sources", true], ["work", true], ["AGENTS.md", false],
+    [".editorlm/PROJECT_MAP.md", false], [".editorlm/PROJECT_SETTINGS.md", false]] as const;
+  const checks = await Promise.all(entries.map(async ([name, directory]) => {
+    try {
+      const stat = await fs.lstat(path.join(root, name));
+      return directory ? stat.isDirectory() : stat.isFile() && stat.size > 0;
+    } catch (error) {
+      if (["ENOENT","ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
+      throw error;
+    }
+  }));
+  return checks.every(Boolean);
+}
+
 /** Existing EditorLM data belongs to the selected project, not to onboarding. */
 export async function hasExistingEditorLmProject(root: string): Promise<boolean> {
   for (const marker of ["PROJECT_MAP.md", "PROJECT_SETTINGS.md", "state/capabilities.json", "state/source-registry.json"]) {

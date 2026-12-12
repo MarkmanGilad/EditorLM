@@ -1,5 +1,5 @@
 import * as fs from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { addEditorLmMcpSection, removeEditorLmMcpSection, isLegacyEditorLmMcpSection } from "./codexMcpConfig.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
@@ -39,6 +39,17 @@ function withoutMedicalPermission(content: string): string {
 /** A shared registration is owned by leases, never by whichever project opens last. */
 export async function updateOwnedCodexRegistration(configPath: string, owner: string,
   registration?: { command: string; serverPath: string; registryPath: string; medical: boolean; legacyRegistryPaths?: readonly string[] }): Promise<boolean> {
+  return writeOwnedRegistration(configPath, owner, registration);
+}
+
+/** Retarget only an intact, already leased registration. No new tools or owner
+ * can be granted by desktop startup, and user-authored settings stay intact. */
+export async function refreshOwnedCodexRuntime(configPath: string, command: string, serverPath: string, registryPath: string): Promise<boolean> {
+  return writeOwnedRegistration(configPath, undefined, {command, serverPath, registryPath, medical:false});
+}
+
+async function writeOwnedRegistration(configPath: string, owner: string | undefined,
+  registration?: { command: string; serverPath: string; registryPath: string; medical: boolean; legacyRegistryPaths?: readonly string[] }): Promise<boolean> {
   await fs.mkdir(dirname(configPath), { recursive: true });
   if ((await fs.lstat(dirname(configPath))).isSymbolicLink()) throw new Error("codex_mcp_unsafe_path");
   const lockPath = `${configPath}.editorlm.lock`;
@@ -57,11 +68,26 @@ export async function updateOwnedCodexRegistration(configPath: string, owner: st
       await atomicReplace(receiptPath, JSON.stringify(receipt));
     }
     const existing = ownedCodexSection(current);
-    const key = hash(owner);
+    const key = owner === undefined ? undefined : hash(owner);
+    let retargeted: string | undefined;
+    if (key === undefined) {
+      if (!registration || !receipt.ownedHash || !Object.keys(receipt.owners).length || hash(existing) !== receipt.ownedHash) return false;
+      const args = /^args = (\[.*\])$/m.exec(existing)?.[1];
+      const previous = args && JSON.parse(args)?.[0];
+      if (typeof previous !== "string" || previous === registration.serverPath) return false;
+      const parent = dirname(dirname(dirname(registration.serverPath)));
+      const parts = relative(parent, previous).split(sep);
+      if (parts.length !== 3 || !/^\d+\.\d+\.\d+$/.test(parts[0]) || parts[1] !== "mcp" || parts[2] !== "server.js") return false;
+      const medical = Object.values(receipt.owners).some(entry => entry.medical);
+      if (existing !== addEditorLmMcpSection("", registration.command, previous, registration.registryPath, medical).trim()) return false;
+      const oldLine = "args = " + args;
+      if (current.indexOf(oldLine) !== current.lastIndexOf(oldLine)) return false;
+      retargeted = current.replace(oldLine, () => "args = " + JSON.stringify([registration.serverPath, "--bridge-registry", registration.registryPath]));
+    }
     // A failed registration leaves an inventory intent, not a lease. Rolling it
     // back must retire that intent without touching anyone else's configuration.
-    if (!registration && !receipt.owners[key]) return false;
-    if (!encoded && registration && !/\[[^\]\n]*["']editorlm["']/.test(current)
+    if (!registration && (key === undefined || !receipt.owners[key])) return false;
+    if (key !== undefined && !encoded && registration && !/\[[^\]\n]*["']editorlm["']/.test(current)
       && [registration.registryPath, ...(registration.legacyRegistryPaths ?? [])]
         .some(legacyRegistry => isLegacyEditorLmMcpSection(existing, legacyRegistry))) {
       // Preserve the original bytes before first adoption. A deterministic,
@@ -83,17 +109,20 @@ export async function updateOwnedCodexRegistration(configPath: string, owner: st
     }
     if (receipt.ownedHash ? hash(existing) !== receipt.ownedHash : Boolean(existing) || /\[[^\]\n]*["']editorlm["']/.test(current)) throw new Error("codex_mcp_ownership_conflict");
     const owners = { ...receipt.owners };
-    if (registration) owners[key] = { medical: registration.medical };
-    else delete owners[key];
+    if (key !== undefined) {
+      if (registration) owners[key] = { medical: registration.medical };
+      else delete owners[key];
+    }
     // A disabling project cannot select another project's executable or rewrite
     // its live configuration. Retain the existing shared entry while leased.
-    const proposed = registration ? addEditorLmMcpSection(current, registration.command, registration.serverPath, registration.registryPath, Object.values(owners).some(lease => lease.medical))
-      : Object.keys(owners).length ? Object.values(owners).some(lease => lease.medical) ? current : withoutMedicalPermission(current) : removeEditorLmMcpSection(current);
+    const proposed = retargeted ?? (registration ? addEditorLmMcpSection(current, registration.command, registration.serverPath, registration.registryPath, Object.values(owners).some(lease => lease.medical))
+      : Object.keys(owners).length ? Object.values(owners).some(lease => lease.medical) ? current : withoutMedicalPermission(current) : removeEditorLmMcpSection(current));
     const nextSection = ownedCodexSection(proposed);
     // Rebuilding the section can move it past unrelated Codex settings or normalize
     // line endings. Neither changes the connection; preserve the original file.
     const next = nextSection === existing ? current : proposed;
     const state: State = { schemaVersion: 1, owners, ...(nextSection ? { ownedHash: hash(nextSection) } : {}) };
+    if (next === current && encoded && JSON.stringify(receipt) === JSON.stringify(state)) return false;
     await atomicReplace(receiptPath, JSON.stringify({ ...receipt, pending: { before: hash(current), after: hash(next), next: state } }));
     if (await read(configPath) !== current) throw new Error("codex_mcp_concurrent_edit");
     if (next !== current) await atomicReplace(configPath, next);

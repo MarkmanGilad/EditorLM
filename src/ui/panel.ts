@@ -10,7 +10,7 @@ import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
-export type PanelAction = "check-desktop-update" | "download-desktop-update" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
+export type PanelAction = "show-desktop-update" | "check-desktop-update" | "download-desktop-update" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
 
 export interface EditorLmPanelState {
   desktopUpdate?: DesktopUpdateStatus;
@@ -52,6 +52,7 @@ export function getPanelLoadErrorHtml(locale: string): string {
 export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision: number): string {
   const display = state.accountDisplay, snapshot = display?.snapshot;
   return JSON.stringify({ ...state, signInForm: undefined, signInFormRevision,
+    desktopUpdate: state.desktopUpdate && {...state.desktopUpdate, percent:undefined},
     sourceInventory: Boolean(state.sourceInventory), basicProcessing: undefined, sourceFeedback: Boolean(state.sourceFeedback),
     accountDisplay: display && { state: display.state, stale: display.stale, snapshot: Boolean(snapshot),
       balanceUnit: snapshot?.balanceUnit, planName: snapshot?.planName, planStatus: snapshot?.planStatus, planEndsAt: snapshot?.planEndsAt,
@@ -109,6 +110,7 @@ function sourceTexts(state: EditorLmPanelState, he: boolean): { headline: string
 export function getPanelData(state: EditorLmPanelState) {
   const he = state.interfaceLocale === "he", display = state.accountDisplay, snapshot = display?.snapshot;
   const texts: Record<string, string> = {};
+  if (state.desktopUpdate?.phase) texts.updateProgress = updateProgressText(state.desktopUpdate, he);
   if (snapshot) {
     const updated = new Date(snapshot.fetchedAt).toLocaleString(he ? "he-IL" : "en-US");
     texts.available = panelAmount(snapshot, "available");
@@ -222,7 +224,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     ${state.migration && (!usageConsentAccepted || ["signed-out", "unconfigured"].includes(accountState)) ? action : ""}
     ${state.initialized && usageConsentAccepted && !state.migration ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}<small>${t("The agent knows your sources and suggests the next step.", "הסוכן מכיר את המקורות ומציע את הצעד הבא.")}</small></div>` : ""}
     ${state.pendingTransfers && !["signed-out", "unconfigured"].includes(accountState) ? `<div class="notice"><strong>${state.pendingTransfers === 1 ? t("A project transfer is waiting for you", "משלוח פרויקט ממתין לקבלה") : t(`${state.pendingTransfers} project transfers are waiting for you`, `${state.pendingTransfers} משלוחי פרויקט ממתינים לקבלה`)}</strong><button data-command="receive-transfers">${t("Receive project", "קבלת הפרויקט")}</button></div>` : ""}
-    ${state.desktopInstallation ? (state.initialized ? `<div class="agent-buttons">${state.desktopInstallation.filter(agent => agent.phase === "ready").map(agent => `<button type="button" data-command="guide-${agent.name === "Copilot" ? "copilot" : agent.name === "Codex" ? "codex" : "claude"}" dir="ltr">${escapeHtml(agent.name)}</button>`).join("")}</div>` : "") : `<div class="agent-buttons"><button type="button" data-command="guide-codex" dir="ltr">Codex</button><button type="button" data-command="guide-claude" dir="ltr">Claude Code</button><button type="button" data-command="guide-copilot" dir="ltr">GitHub Copilot</button></div>`}
+    ${state.desktopInstallation ? (state.initialized ? `<div class="agent-buttons">${state.desktopInstallation.filter(agent => agent.phase === "ready").map(agent => `<button type="button" data-command="${agent.name === "Copilot" ? "guide-copilot" : agent.name === "Codex" ? "guide-codex" : "guide-claude"}" dir="ltr">${escapeHtml(agent.name)}</button>`).join("")}</div>` : "") : `<div class="agent-buttons"><button type="button" data-command="guide-codex" dir="ltr">Codex</button><button type="button" data-command="guide-claude" dir="ltr">Claude Code</button><button type="button" data-command="guide-copilot" dir="ltr">GitHub Copilot</button></div>`}
     ${state.desktopInstallation?.some(agent => agent.phase !== "ready") ? `<button data-command="open-welcome">${t("Assistant installation", "התקנת הסוכנים")}</button>` : ""}
     ${state.sourceRegistrationUnavailable ? `<div class="warning" role="alert">${t("Source registration status could not be read. Ask the agent to check this project's registry; do not delete or reset it.", "לא ניתן לקרוא את מצב רישום המקורות. בקש מהסוכן לבדוק את מאגר הרישום של הפרויקט; אין למחוק או לאפס אותו.")}</div>` : ""}
     ${state.initialized && (state.sourceInventory || state.sourceFeedback) ? getSourcesCardHtml(state, he) : ""}
@@ -250,7 +252,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     ${getSignInFormScript(state.interfaceLocale)}
     document.querySelectorAll('button[data-command]').forEach((button) => {
       button.addEventListener('click', () => {
-        if (button.dataset.command === 'download-desktop-update') {
+        if (button.dataset.command === 'download-desktop-update' && button.dataset.reveal !== 'true') {
           button.disabled = true;
           button.textContent = button.dataset.installerReady === 'true' ? ${JSON.stringify(t("Checking saved installer…", "בודקים את המתקין השמור…"))} : ${JSON.stringify(t("Opening download…", "פותחים הורדה…"))};
         }
@@ -277,6 +279,20 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
 </html>`;
 }
 
+export function updateProgressText(status: DesktopUpdateStatus, he: boolean): string {
+  switch (status.phase) {
+    case "checking": return he ? "בודקים עדכונים…" : "Checking for updates…";
+    case "connecting": return he ? "מתחברים להורדה…" : "Connecting to download…";
+    case "retrying": return he ? "החיבור נקטע. מנסים שוב…" : "Connection interrupted. Retrying…";
+    case "downloading": return (he ? "מורידים עדכון" : "Downloading update") +
+      (status.percent === undefined ? "…" : " · " + status.percent + "%");
+    case "verifying": return he ? "מאמתים את ההורדה…" : "Verifying download…";
+    case "verified": return he ? "הקובץ מוכן. בחרו מתי להתקין." : "Download ready. Choose when to install.";
+    case "opening": return he ? "פותחים את המתקין…" : "Opening installer…";
+    default: return he ? "בדקו את חלון העדכון" : "Check the update window";
+  }
+}
+
 function getDesktopUpdateHtml(state: EditorLmPanelState, he: boolean): string {
   const {desktopUpdate: status, checkingDesktopUpdate, confirmedDesktopVersion} = state;
   if (!status) return "";
@@ -284,11 +300,21 @@ function getDesktopUpdateHtml(state: EditorLmPanelState, he: boolean): string {
   const version = (value: string) => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
   const available = status.availableVersion;
   const download = available && !status.componentReady;
+  const reveal = status.busy && status.phase;
+  const disabled = status.busy && !reveal || checkingDesktopUpdate;
+  const label = checkingDesktopUpdate ? t("Checking for updates…", "בודקים עדכונים…")
+    : reveal ? t("Show update window", "הצגת חלון העדכון")
+    : status.busy ? updateProgressText(status, he)
+    : !download ? t("Check for update", "בדיקת עדכון")
+    : status.installerReady ? t("Open downloaded installer", "פתיחת המתקין שהורד")
+    : t("Download update", "הורדת עדכון") + (status.sizeMB ? " · " + status.sizeMB + " MB" : "");
   return `<section class="desktop-update${available ? " available" : ""}" aria-label="${t("EditorLM update", "עדכון EditorLM")}">
     ${status.baseVersion ? `<p>${t("Active version", "גרסה פעילה")} ${version(status.currentVersion!)} · ${t("Base", "בסיס")} ${version(status.baseVersion)}</p>` : ""}
     ${status.componentReady ? `<p>${t("Downloaded", "הורד")} ${version(available!)} · ${t("Reopen EditorLM to apply", "יש לסגור ולפתוח מחדש את EditorLM להפעלת העדכון")}</p>` : available ? `<p>${status.componentUpdate ? t("Component update available", "עדכון רכיבים זמין") : t("Update available", "זמין עדכון")} <strong>${version(available)}</strong></p>`
       : status.currentVersion && !status.baseVersion ? `<span>${t("Version", "גרסה")} ${version(status.currentVersion)} · </span>` : ""}
-    <button type="button" class="${download ? "update-download" : "update-check"}" data-command="${download ? "download-desktop-update" : "check-desktop-update"}"${available && status.installerReady ? ' data-installer-ready="true"' : ''}${status.busy || checkingDesktopUpdate ? ' disabled aria-busy="true"' : ""}>${checkingDesktopUpdate ? t("Checking for updates…", "בודקים עדכונים…") : status.busy ? t("Update in progress…", "העדכון בתהליך…") : download ? status.installerReady ? t("Open downloaded installer", "פתיחת המתקין שהורד") : t("Download update", "הורדת עדכון") : t("Check for update", "בדיקת עדכון")}</button>
+    ${status.unsigned ? `<p>${t("Unsigned Windows installer. Windows may show a warning or block it.", "המתקין אינו חתום. Windows עשוי להציג אזהרה או לחסום אותו.")}</p>` : ""}
+    ${reveal ? `<p role="status" data-panel-text="updateProgress">${updateProgressText(status, he)}</p>` : ""}
+    <button type="button" class="${download ? "update-download" : "update-check"}" data-command="${reveal ? "show-desktop-update" : download ? "download-desktop-update" : "check-desktop-update"}"${reveal ? ' data-reveal="true"' : available && status.installerReady ? ' data-installer-ready="true"' : ''}${disabled ? ' disabled aria-busy="true"' : ""}>${label}</button>
     ${!checkingDesktopUpdate && !status.busy && !available && confirmedDesktopVersion && confirmedDesktopVersion === status.currentVersion
       ? `<p role="status">${t("The editor is up to date.", "העורך מעודכן.")}</p>` : ""}
   </section>`;

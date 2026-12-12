@@ -43,6 +43,20 @@ function harness(state = new Map<string, unknown>()) {
 }
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 
+test("desktop issues open the preview only on request and never pass source paths to the broker", async () => {
+  const h = harness();
+  h.update([row("private-person")]);
+  assert.ok(h.warnings[0].actions.includes("דיווח על תקלה"));
+  assert.equal(h.commands.length, 0);
+  h.warnings[0].respond("דיווח על תקלה");
+  await settle();
+  assert.deepEqual(h.commands, [["editorlm.desktopDiagnostics"]]);
+  h.update([row("private-person"),row("unrelated-a"),row("unrelated-b")]);
+  h.warnings[1].respond("דיווח על תקלה");
+  await settle();
+  assert.deepEqual(h.commands[1], ["editorlm.desktopDiagnostics"]);
+});
+
 test("missing Azure OCR consent opens My Account and keeps the incident available for retry", async () => {
   const h = harness();
   h.update([{ ...row("scan"), errors: [{ domain: "extraction", code: "azure_ocr_consent_required" }] }]);

@@ -126,6 +126,45 @@ test("check results are metadata only and distinct from unavailable or busy stat
   assert.equal(parseDesktopUpdateCheck({...status,state:"unavailable"}).state,"unavailable");
 });
 
+test("a focused startup offers the verified update without opening a panel or downloading on dismissal", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async function offerDesktopUpdate("), end = source.indexOf("\n}",start)+2;
+  assert.ok(start >= 0 && end > start);
+  const actions:string[] = [], prompts:string[][] = [];
+  let status:Record<string,unknown> = {availableVersion:"2.7.27",sizeMB:920,unsigned:true};
+  let selected = 2;
+  const offer = runInNewContext(`(${source.slice(start,end)})`, {
+    interfaceLocale_js_1:{getInterfaceLocale:()=>"he"},
+    desktopSession_js_1:{
+      desktopUpdateStatus:async (action:string) => {assert.equal(action,"update-offer");return status;},
+      desktopSession:async (action:string) => actions.push(action)
+    },
+    vscode:{window:{showInformationMessage:async (...items:string[]) => {prompts.push(items); return items[selected];}}}
+  });
+  await offer();
+  assert.equal(actions.length,0);
+  assert.match(prompts[0]![0]!,/2\.7\.27.*920 MB.*אינו חתום/);
+  assert.equal(prompts[0]![2],"מאוחר יותר");
+  selected=1;
+  status={availableVersion:"2.7.27",installerReady:true};
+  await offer();
+  assert.equal(prompts[1]![1],"פתיחת המתקין שהורד");
+  assert.deepEqual(actions,["download-update"]);
+  for (status of [{},{availableVersion:"2.7.27",componentReady:true},{availableVersion:"2.7.27",busy:true}]) await offer();
+  assert.equal(prompts.length,2);
+});
+
+test("ongoing transfers show progress, reconnect and reveal actions with validated numbers only", () => {
+  const status = {currentVersion:"2.7.26",availableVersion:"2.7.27",busy:true,phase:"downloading"};
+  const panel = (metadata:unknown) => getEditorLmPanelHtml({initialized:true,interfaceLocale:"en",desktopUpdate:parseDesktopUpdateStatus(metadata)});
+  assert.match(panel({...status,percent:43}), /Downloading update · 43%/);
+  assert.match(panel({...status,percent:43}), /data-command="show-desktop-update"/);
+  assert.doesNotMatch(panel({...status,percent:103}), /103%/);
+  assert.doesNotMatch(panel({...status,phase:"file name or error message"}), /file name or error message/);
+  assert.match(panel({...status,phase:"retrying"}),/Retrying/);
+  assert.match(panel({...status,phase:"verifying"}),/Verifying download/);
+});
+
 test("checking reports a result without offering installation or calling download", async () => {
   const source = await readFile("out/src/extension.js", "utf8");
   const start = source.indexOf("async function checkForDesktopUpdates()"), end = source.indexOf("\n}\n",start)+2;

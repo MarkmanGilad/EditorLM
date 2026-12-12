@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { updateOwnedCodexRegistration, refreshOwnedCodexRuntime } from "../src/integrations/codexMcpOwnership.js";
+
+test("desktop upgrades retarget an existing owned server before Codex starts, preserving owners, permissions and user data", async t => {
+  const root = await mkdtemp(join(tmpdir(), "elm-startup-"));
+  t.after(() => rm(root, {recursive:true,force:true}));
+  const config = join(root, "config.toml"), command = join(root, "node"), registryPath = join(root, "mcp-bridges");
+  const server = (v:string) => join(root,"mcp-runtimes",v,"mcp","server.js");
+  const refresh = () => refreshOwnedCodexRuntime(config,command,server("2.7.26"),registryPath);
+  await writeFile(config, '# Personal settings\r\n[projects]\r\n');
+  assert.equal(await refresh(), false);
+  const first = {command, registryPath, serverPath:server("2.7.24"), medical:true};
+  await updateOwnedCodexRegistration(config, "a", first);
+  await updateOwnedCodexRegistration(config, "b", {...first, medical:false});
+  const before = (await readFile(config, "utf8")).replaceAll("\n","\r\n") + "\r\n[custom]\r\nenabled = true\r\n";
+  await writeFile(config, before);
+  const receipt = () => readFile(config + ".editorlm-receipt.json","utf8").then(s=>JSON.parse(s));
+  const original = await receipt();
+  assert.equal(await refreshOwnedCodexRuntime(config,command,server("2.7.26"),registryPath + "other"), false);
+  assert.equal(await refreshOwnedCodexRuntime(config,command,join(root,"other","2.7.26","mcp","server.js"),registryPath), false);
+  assert.equal(await refresh(), true);
+  const after = await readFile(config,"utf8");
+  assert.equal(after, before.replace("2.7.24","2.7.26"));
+  assert.deepEqual((await receipt()).owners, original.owners);
+  assert.match(after,/search_impairment_schedule/);
+  assert.equal(await refresh(), false);
+  assert.equal(await updateOwnedCodexRegistration(config,"a",{...first,serverPath:server("2.7.26")}), false);
+  await writeFile(config,after.replace("startup_timeout_sec = 30","startup_timeout_sec = 60"));
+  assert.equal(await refreshOwnedCodexRuntime(config,command,server("2.7.27"),registryPath), false);
+  assert.match(await readFile(config,"utf8"),/startup_timeout_sec = 60/);
+});

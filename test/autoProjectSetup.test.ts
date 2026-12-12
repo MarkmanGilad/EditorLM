@@ -14,7 +14,7 @@ const basePlan = { totalBytes: 0, releases: [
 ] };
 
 async function run(options: { saved?: Record<string, unknown>; approved?: boolean; files?: string[]; missingConsent?: boolean;
-  plan?: typeof basePlan; priorOperation?: boolean } = {}) {
+  plan?: typeof basePlan; priorOperation?: boolean; incompleteShell?: boolean } = {}) {
   const source = await readFile(resolve("out/src/integrations/capabilityIntegration.js"), "utf8");
   const start = source.indexOf("async function autoInitializeDesktopProject("), end = source.indexOf("async function openFolderWithSavedSetup(", start);
   assert.ok(start >= 0 && end > start);
@@ -33,11 +33,12 @@ async function run(options: { saved?: Record<string, unknown>; approved?: boolea
   const vscode = { workspace: { isTrusted: true, workspaceFolders: [{ uri: { scheme: "file", fsPath: project } }] },
     commands: { executeCommand: async (command: string) => { actions.push(command); } } };
   const runAutomatic = runInNewContext(source.slice(start, end) + ";autoInitializeDesktopProject", {
-    fs: { readdir: async () => options.files ?? [] }, vscode, process: { platform: "win32", env: { EDITORLM_DESKTOP_SESSION_FILE: "desktop-session" } }, console,
+    fs: { readdir: async () => (options.files ?? []).map(name => ({name,isFile:()=>true})) }, vscode, process: { platform: "win32", env: { EDITORLM_DESKTOP_SESSION_FILE: "desktop-session" } }, console,
     activeCapabilityPanel: undefined, pendingSetupKey: "pending", node_os_1: { homedir: () => "/srv/editorlm/user" },
     node_crypto_1: { randomUUID: () => "unique-operation" },
     setupFolder_js_1: { prepareSetupFolder: async () => project,
-      hasExistingEditorLmProject: async () => false },
+      hasExistingEditorLmProject: async () => false, hasDesktopProjectShell: async () => !options.incompleteShell },
+    desktopSession_js_1: { noteDesktopIssue: (code:string) => actions.push(code) },
     accountIdentity_js_1: { accessTokenSubject: () => "owner" },
     agentHosts_js_1: { desktopStarterHosts: () => ["codex", "claude-code"] },
     agentHosts_js_2: { agentHosts: providerIds },
@@ -56,6 +57,12 @@ async function run(options: { saved?: Record<string, unknown>; approved?: boolea
     { state: async () => "active", getActiveAccessToken: async () => "owner-token" }, project, "registry");
   return { result, requested, selection, actions, accepted, values };
 }
+
+test("a completed operation with missing project folders never closes the setup surface as ready", async () => {
+  const runResult = await run({incompleteShell:true});
+  assert.equal(runResult.result,"needs_settings");
+  assert.deepEqual(runResult.actions, ["project_setup_failed"]);
+});
 
 test("an empty new desktop project initializes in English without opening Settings", async () => {
   const result = await run();
@@ -89,6 +96,7 @@ test("saved languages and approved packages apply automatically; changed approva
 });
 
 test("a populated folder or missing host consent never starts automatic setup", async () => {
+  assert.equal((await run({files:["desktop.ini","Thumbs.db",".DS_Store"]})).result,"completed");
   assert.equal((await run({ files: ["notes.txt"] })).result, "needs_settings");
   const blocked = await run({ missingConsent: true });
   assert.equal(blocked.result, "needs_settings");
@@ -109,7 +117,7 @@ test("New Project routes desktop to the native folder picker and retains cloud s
   const start = source.indexOf('registerCommand("editorlm.newProject"'), end = source.indexOf('registerCommand("editorlm.manageCapabilities"', start);
   assert.ok(start >= 0 && end > start);
   const command = source.slice(start, end);
-  assert.match(command, /EDITORLM_DESKTOP_SESSION_FILE[\s\S]*savedUserSetup[\s\S]*openEditorLmProjectFolder/);
+  assert.match(command, /EDITORLM_DESKTOP_SESSION_FILE[\s\S]*openFolderWithSavedSetup[\s\S]*openEditorLmProjectFolder/);
   assert.match(command, /else\s+await [\s\S]*openCapabilitySetup/);
 });
 
@@ -125,6 +133,7 @@ test("project readiness stays closed until the core capability finishes", async 
   ] as const) {
     const snapshot = runInNewContext(source.slice(start, end) + ";getInitializationSnapshot", {
       getWorkspaceRoot: () => ({ fsPath: project }), path: { join: posix.join }, pathExists: async () => true,
+      setupFolder_js_1: { hasDesktopProjectShell: async () => true },
       projectState_js_1: { readProjectCapabilitiesOptional: async () => state },
       process: { env: { EDITORLM_DESKTOP_SESSION_FILE: "desktop-session" } },
     });

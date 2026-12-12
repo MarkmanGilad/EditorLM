@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
-import { agentHosts } from "../core/agentHosts.js";
+import { agentHosts, claudeAgentHost, copilotAgentHost } from "../core/agentHosts.js";
+import { noteDesktopIssue, type DesktopIssue } from "../gateway/desktopSession.js";
 import { focusSelectedAgent, selectedProjectAgents } from "../integrations/agentNavigation.js";
 import { sourceFeedbackTooltip, type SourceFeedback } from "../sources/sourceReadinessFeedback.js";
 
@@ -7,6 +8,22 @@ const command = "editorlm.showSourceFailures";
 const storageKey = "editorlm.desktopSourceFailures";
 type SavedFailure = { id: string; version: string; domain: string; code?: string };
 type Incident = { source: SourceFeedback; domain: string; retrying: boolean };
+
+export function sourceIssue(source: SourceFeedback, domain: string): DesktopIssue {
+  const code = source.errors?.find(error => error.domain === domain && !error.automaticRetry)?.code;
+  if (code === "registry_busy" || code === "source_registry_rejected") return "source_registry_failed";
+  if (["source_file_unstable", "source_file_access_failed", "source_rename_eperm"].includes(code ?? "")) return "source_locked";
+  if (domain === "embedding") return "source_index_failed";
+  if (domain === "completion") return "source_review_failed";
+  if (code === "azure_ocr_consent_required") return "source_ocr_consent";
+  if (code === "azure_ocr_allowance_required") return "source_ocr_allowance";
+  if (source.ocrRetry || code?.startsWith("azure_ocr_")) return "source_ocr_failed";
+  if (/\.pdf$/i.test(source.path)) return "source_pdf_failed";
+  if (/\.(?:docx?|xlsx?|pptx?|odt|rtf|csv)$/i.test(source.path)) return "source_office_failed";
+  if (/\.(?:msg|eml)$/i.test(source.path)) return "source_email_failed";
+  if (/\.(?:md|txt|html?)$/i.test(source.path)) return "source_text_failed";
+  return "source_other_failed";
+}
 
 export class DesktopSourceFailures {
   private incidents = new Map<string, Incident>();
@@ -65,7 +82,10 @@ export class DesktopSourceFailures {
       this.saved = saved;
       void this.state.update(storageKey, saved).then(undefined, () => {});
     }
-    if (fresh.length) void this.show(fresh);
+    if (fresh.length) {
+      for (const code of new Set(fresh.map(i => sourceIssue(i.source, i.domain)))) void noteDesktopIssue(code);
+      void this.show(fresh);
+    }
   }
 
   private t(en: string, he: string): string { return this.locale() === "he" ? he : en; }
@@ -96,9 +116,20 @@ export class DesktopSourceFailures {
     }
     let selected = items[0];
     if (!selected) return;
+    const report = this.t("Report issue", "דיווח על תקלה");
+    const reportIssues = async (affected: Incident[]) => {
+      const codes = new Set(affected.filter(i => this.current(i)).map(i => sourceIssue(i.source, i.domain)));
+      if (!codes.size) return;
+      for (const code of codes) await noteDesktopIssue(code);
+      await vscode.commands.executeCommand("editorlm.desktopDiagnostics");
+    };
     if (items.length > 1) {
       const view = this.t("Show documents", "הצג מסמכים");
-      if (!fromStatusBar && await vscode.window.showWarningMessage(`EditorLM · ${this.countText(items.length)}`, view) !== view) return;
+      if (!fromStatusBar) {
+        const answer = await vscode.window.showWarningMessage(`EditorLM · ${this.countText(items.length)}`, view, report);
+        if (answer === report) return reportIssues(items);
+        if (answer !== view) return;
+      }
       const choices = items.filter(i => this.current(i)).map(incident => ({ label: incident.source.path, incident }));
       if (!choices.length) return;
       const picked = await vscode.window.showQuickPick(choices, { title: this.t("Select a document", "בחר מסמך") });
@@ -124,14 +155,15 @@ export class DesktopSourceFailures {
     const consentMessage = this.t(`To process “${name}”, open OCR processing approval in My Account. After approval, ask the agent to retry.`,
       `לעיבוד „${name}”, פתחו את ״אישור עיבוד OCR״ בחשבון שלי. לאחר האישור בקשו מהסוכן לנסות שוב.`);
     let choice = await vscode.window.showWarningMessage(needsConsent ? consentMessage : message,
-      ...(needsConsent ? [openAccount, retry, details] : selected.retrying ? [details] : [retry, details]));
+      ...(needsConsent ? [openAccount, retry, details] : selected.retrying ? [details] : [retry, details]), report);
     if (!this.current(selected)) return;
     if (choice === details) {
       choice = await vscode.window.showInformationMessage(selected.source.path, {
         modal: true, detail: sourceFeedbackTooltip(selected.source, this.locale() === "he"),
-      }, ...(needsConsent ? [openAccount] : []));
+      }, ...(needsConsent ? [openAccount] : []), report);
       if (!this.current(selected)) return;
     }
+    if (choice === report) return reportIssues([selected]);
     if (needsConsent && choice === openAccount) {
       await vscode.commands.executeCommand("editorlm.myAccount");
     } else if (choice === retry) {
@@ -161,9 +193,9 @@ export class DesktopSourceFailures {
       hosts.map(host => ({ label: agentHosts[host].label, host })), { title: this.t("Choose an assistant", "בחר סוכן") }))?.host;
     if (!host || !this.current(incident)) return;
     if (hosts.length > 1 && (!(await selectedProjectAgents()).includes(host) || !this.current(incident))) return;
-    if (host === "github-copilot") {
+    if (host === copilotAgentHost) {
       await vscode.commands.executeCommand(agentHosts[host].panelCommand, { query: prompt, isPartialQuery: true });
-    } else if (host === "claude-code") {
+    } else if (host === claudeAgentHost) {
       await vscode.commands.executeCommand(agentHosts[host].panelCommand, { prompt });
     } else if (await focusSelectedAgent(host) && this.current(incident)) {
       await vscode.env.clipboard.writeText(prompt);

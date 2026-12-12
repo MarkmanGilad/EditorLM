@@ -30,7 +30,8 @@ export async function applyInstallationMcpRegistration(context: vscode.Extension
   if (!(await readProjectCapabilities(selectedProject())).enabled[agentHosts.codex.providerId]) return { applied: false, changed: false };
   // Reconcile on every activation so upgrades can replace an older bridge path.
   const changed = await registerEditorLmMcp(context, registryPath);
-  await installationStep("codex.state", async () => context.globalState.update(installationRegistrationAppliedKey, true));
+  if (context.globalState.get(installationRegistrationAppliedKey) !== true)
+    await installationStep("codex.state", async () => context.globalState.update(installationRegistrationAppliedKey, true));
   return { applied: true, changed };
 }
 

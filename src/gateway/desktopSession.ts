@@ -21,7 +21,13 @@ async function desktopRequest(action: string, timeout = 35000) {
   return result;
 }
 
-export interface DesktopUpdateStatus { currentVersion?: string; baseVersion?: string; availableVersion?: string; componentUpdate?: boolean; componentReady?: boolean; installerReady?: boolean; busy: boolean }
+const updatePhases = ["checking","connecting","downloading","verifying","verified","opening","retrying"] as const;
+export interface DesktopUpdateStatus {
+  currentVersion?: string; baseVersion?: string; availableVersion?: string;
+  componentUpdate?: boolean; componentReady?: boolean; installerReady?: boolean; busy: boolean;
+  inlineOffer?: boolean; unsigned?: boolean; sizeMB?: number;
+  phase?: typeof updatePhases[number]; percent?: number;
+}
 
 export function parseDesktopUpdateStatus(value: unknown): DesktopUpdateStatus {
   const data = value as Record<string, unknown> | null;
@@ -32,15 +38,21 @@ export function parseDesktopUpdateStatus(value: unknown): DesktopUpdateStatus {
   const current = (component ? data.currentVersion : baseVersion ?? data.currentVersion).split(".").map(Number);
   const next = version(data.availableVersion) ? data.availableVersion.split(".").map(Number) : undefined;
   const difference = next && (next[0] - current[0] || next[1] - current[1] || next[2] - current[2]);
+  const phase = data.busy && updatePhases.find(item => item === data.phase);
+  const percent = data.percent;
+  const sizeMB = data.sizeMB;
   return {currentVersion: data.currentVersion, busy: data.busy, ...(baseVersion ? {baseVersion} : {}),
+    ...(phase && {phase, ...(phase === "downloading" && typeof percent === "number" && Number.isInteger(percent) && percent >= 0 && percent <= 100 && {percent})}),
     ...(difference && difference > 0 ? {availableVersion: data.availableVersion as string,
+      ...(!component && data.inlineOffer === true && {inlineOffer:true, unsigned:data.unsigned === true,
+        ...(typeof sizeMB === "number" && Number.isInteger(sizeMB) && sizeMB > 0 && sizeMB <= 4096 && {sizeMB})}),
       ...(component ? {componentUpdate:true, ...(data.componentReady === true ? {componentReady:true} : {})} : data.installerReady === true ? {installerReady:true} : {})} : {})};
 }
 
-export async function desktopUpdateStatus(): Promise<DesktopUpdateStatus | undefined> {
+export async function desktopUpdateStatus(request: "update-status" | "update-offer" = "update-status"): Promise<DesktopUpdateStatus | undefined> {
   if (!desktopSessionFile()) return undefined;
   try {
-    const response = await desktopRequest("update-status", 1500);
+    const response = await desktopRequest(request, 1500);
     return response ? parseDesktopUpdateStatus(await response.json()) : {busy:false};
   } catch { return {busy:false}; } // Older hosts still support the manual update command.
 }
@@ -62,7 +74,15 @@ export async function desktopCheckForUpdates(): Promise<DesktopUpdateCheck | und
   return result ? parseDesktopUpdateCheck(await result.json()) : undefined;
 }
 
-export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "download-update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-trust" | "workspace-consent" | "workspace-agent-recovery") {
+export type DesktopIssue = "source_locked" | "source_registry_failed" | "source_ocr_consent" | "source_ocr_allowance" | "source_ocr_failed" | "source_index_failed" | "source_review_failed" | "source_pdf_failed" | "source_office_failed" | "source_email_failed" | "source_text_failed" | "source_other_failed" | "project_setup_failed";
+
+/** No project data crosses the local broker. A support upload is always a
+ * separate, previewed action. Older hosts retain their normal report button. */
+export async function noteDesktopIssue(issue: DesktopIssue): Promise<void> {
+  if (desktopSessionFile()) await desktopRequest("issue-" + issue, 1500).catch(() => undefined);
+}
+
+export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "download-update" | "show-update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-trust" | "workspace-consent" | "workspace-agent-recovery") {
   const result = await desktopRequest(action);
   if (!result) return undefined;
   if (action !== "session" && action !== "refresh") return undefined;

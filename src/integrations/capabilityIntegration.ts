@@ -1,6 +1,7 @@
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
 import { inspectSetupLocation, setupLocationBranches, createSetupLocation, deleteSetupLocation } from "../project/setupFolderTree.js";
-import { hasExistingEditorLmProject, cloudDocumentsRoot, cloudProjectRoot, prepareSetupFolder, type SetupFolderChoice } from "../project/setupFolder.js";
+import { hasDesktopProjectShell, hasExistingEditorLmProject, cloudDocumentsRoot, cloudProjectRoot, prepareSetupFolder, type SetupFolderChoice } from "../project/setupFolder.js";
+import { noteDesktopIssue } from "../gateway/desktopSession.js";
 import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
@@ -137,8 +138,11 @@ export async function autoInitializeDesktopProject(context: vscode.ExtensionCont
     || vscode.workspace.workspaceFolders[0].uri.scheme !== "file"
     || vscode.workspace.workspaceFolders[0].uri.fsPath !== project || activeCapabilityPanel) return "not_new";
   await prepareSetupFolder(project, [], homedir(), true);
-  if (await hasExistingEditorLmProject(project)) return "not_new";
-  if ((await fs.readdir(project)).length) return "needs_settings";
+  if (await hasExistingEditorLmProject(project)) return await hasDesktopProjectShell(project) ? "not_new" : "needs_settings";
+  // Native folder pickers can put metadata in a brand new folder. Treat
+  // only ordinary OS metadata files as empty, never links or directories.
+  const entries = await fs.readdir(project, {withFileTypes:true});
+  if (entries.some(entry => !entry.isFile() || !/^(?:\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(entry.name))) return "needs_settings";
   if (context.workspaceState.get("editorlm.capabilityOperation")) return "needs_settings";
   if (await account.state() !== "active" || !await hasUsageConsent()) return "needs_settings";
   const subject = accessTokenSubject(await account.getActiveAccessToken());
@@ -162,7 +166,9 @@ export async function autoInitializeDesktopProject(context: vscode.ExtensionCont
   let approved = false;
   const operation = await service.installSetup(ids, { hosts, settings: { conversation: projectLanguage(chosen.conversation), artifact: projectLanguage(chosen.artifact),
     ocrLanguages } }, randomUUID(), false, async plan => {
-    if (!await permitted()) return false;
+    if (!await permitted() || await hasExistingEditorLmProject(project)) return false;
+    const latest = await fs.readdir(project, {withFileTypes:true});
+    if (latest.some(entry => !entry.isFile() || !/^(?:\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(entry.name))) return false;
     const baseOnly = ids.length === baseIds.length && ids.every(id => baseIds.includes(id))
       && plan.totalBytes === 0 && plan.releases.length === baseIds.length
       && plan.releases.every(release => baseIds.includes(release.id) && !release.assets.length
@@ -173,9 +179,15 @@ export async function autoInitializeDesktopProject(context: vscode.ExtensionCont
     return approved;
   });
   await context.workspaceState.update("editorlm.capabilityOperation", operation.operationId);
-  try { await service.verifySetupWhenSettled(operation.operationId); }
+  try {
+    await service.verifySetupWhenSettled(operation.operationId);
+    if (!await hasDesktopProjectShell(project)) throw Error("desktop_starter_incomplete");
+  }
   catch (error) {
-    if (approved) console.error("EditorLM automatic project setup:", error);
+    if (approved) {
+      void noteDesktopIssue("project_setup_failed");
+      console.error("EditorLM automatic project setup:", error);
+    }
     return "needs_settings";
   }
   const pending = readPendingCapabilitySetup(context.globalState.get(pendingSetupKey), subject);

@@ -1,7 +1,7 @@
 import { DesktopStartup } from "./integrations/desktopStartup.js";
 import { desktopEvidence } from "./integrations/desktopEvidence.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
-import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckForUpdates } from "./gateway/desktopSession.js";
+import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckForUpdates, noteDesktopIssue } from "./gateway/desktopSession.js";
 import { desktopAgentExtension, desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { requiredDesktopAgentsReady } from "./ui/agentInstallation.js";
 import { MediaRangePlayer, transcriptRangeLinks, watchTranscriptEdits } from "./integrations/mediaRangePlayer.js";
@@ -49,7 +49,7 @@ import { readSourceRegistry } from "./sources/sourceRegistry.js";
 
 import { getEditorLmOpenFolderCommand } from "./core/editorLmProfile.js";
 import { getInterfaceLocale, setInterfaceLocale, onInterfaceLocaleChanged, interfaceLocaleKey } from "./ui/interfaceLocale.js";
-import { prepareSetupFolder, cloudDocumentsRoot, cloudProjectRoot, type SetupFolderChoice } from "./project/setupFolder.js";
+import { prepareSetupFolder, hasDesktopProjectShell, cloudDocumentsRoot, cloudProjectRoot, type SetupFolderChoice } from "./project/setupFolder.js";
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
 import { isReservedSourceMaterialPath, readProjectLayoutVersion } from "./core/projectLayout.js";
 import { acceptHostConsent, acceptUsageConsent, editorLmApplicationDataRoot, hasUsageConsent } from "./core/usageConsent.js";
@@ -80,10 +80,11 @@ import {
 import {
   disposeSourceReconciliation,
   reportSourceReconciliationError,
+  retryLockedSources,
   scheduleSourceReconciliation,
   type SourceReconciliationState,
 } from "./sources/sourceReconciliation.js";
-import { getEditorLmPanelHtml, getPanelLoadErrorHtml, getPanelLayoutKey, getPanelData, panelAmount, type PanelAction } from "./ui/panel.js";
+import { getEditorLmPanelHtml, getPanelLoadErrorHtml, getPanelLayoutKey, getPanelData, panelAmount, updateProgressText, type PanelAction } from "./ui/panel.js";
 import { SourceReadinessFeedback } from "./ui/sourceReadinessFeedback.js";
 import { DesktopSourceFailures } from "./ui/desktopSourceFailures.js";
 import type { SourceFeedbackSummary } from "./sources/sourceReadinessFeedback.js";
@@ -206,11 +207,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     editorlmVersion: context.extension.packageJSON.version, refreshProjects: () => void vscode.commands.executeCommand("editorlm.project.refresh"),
   });
   const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider), getInterfaceLocale, context, () => sourceFeedback.summary, () => transfers.pendingCount());
+  const finishStarterView = async () => {
+    const waitingPanel = pendingInitializationPanel;
+    if (!waitingPanel || !await provider.desktopStartup?.ownsCurrent()) return;
+    const {initialized} = await getInitializationSnapshot();
+    if (pendingInitializationPanel !== waitingPanel) return;
+    waitingPanel.dispose();
+    if (!initialized) {
+      void noteDesktopIssue("project_setup_failed");
+      await openWelcome(accountService, provider);
+    }
+  };
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_OWNER) {
+    let updateOffered = false;
+    const whenFocused = () => {
+      if (updateOffered || provider.desktopStartup?.stage !== "ready" || !vscode.window.state.focused) return;
+      updateOffered = true;
+      void offerDesktopUpdate().catch(() => {});
+    };
+    context.subscriptions.push(vscode.window.onDidChangeWindowState(whenFocused));
     provider.desktopStartup = new DesktopStartup(context, accountService, process.env.EDITORLM_DESKTOP_OWNER,
       async () => (await bridgePromise).registryPath, () => {
         provider.refresh();
-        if (provider.desktopStartup?.stage === "ready") pendingInitializationPanel?.dispose();
+        if (provider.desktopStartup?.stage === "ready") {
+          whenFocused();
+          if (pendingInitializationPanel) void finishStarterView().catch(() => {});
+        }
         if (provider.desktopStartup?.stage === "failed") void openWelcome(accountService, provider);
       });
     if (!process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE && await provider.desktopStartup.selectFolder()) return;
@@ -398,7 +420,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   };
   const publicationMonitor = new SourcePublicationMonitor(getUsageWorkspaceRoot, async root => {
-    await wakeEmbeddingMaintenance(root);
+    await sourceReconciliation.onReconciled?.(root);
     sourceFeedback.refresh();
     provider.refresh();
   }, reportSourceReconciliationError);
@@ -413,33 +435,40 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }), new vscode.Disposable(() => {
     disposeEmbeddingMaintenance();
   }));
+  const continuations = new Map<string, {pending:boolean; run:Promise<void>}>();
   const sourceReconciliation: SourceReconciliationState = {
     onReconciled: async root => {
-      sourceContinuations++;
-      try {
-        if (!await projectMigrationReady(root)) return;
-        await resumeAutomaticSourceWork(root, {
-          trustedRoot: getUsageWorkspaceRoot,
-          initialized: async selected => Boolean(await readProjectCapabilitiesOptional(selected)),
-          resume: async selected => {
-            await new ManagedToolService(selected, openManagedSourcePage).resumeSourceProcessing();
-            wakeEmbeddingMaintenance(selected);
-          },
-        });
-      } finally { sourceContinuations--; }
+      const current = continuations.get(root);
+      if (current) { current.pending = true; return current.run; }
+      const task = {pending:false, run:Promise.resolve()};
+      continuations.set(root, task);
+      task.run = Promise.resolve().then(async () => {
+        do {
+          task.pending = false;
+          if (sourceReconciliation.disposed || getUsageWorkspaceRoot() !== root || !await projectMigrationReady(root)) return;
+          await resumeAutomaticSourceWork(root, {
+            trustedRoot: getUsageWorkspaceRoot,
+            initialized: async selected => Boolean(await readProjectCapabilitiesOptional(selected)),
+            resume: async selected => {
+              await new ManagedToolService(selected, openManagedSourcePage).resumeSourceProcessing();
+              wakeEmbeddingMaintenance(selected);
+            },
+          });
+        } while (task.pending);
+      }).finally(() => continuations.delete(root));
+      return task.run;
     },
     registrationOptions: { capabilityCacheRoot: path.join(editorLmApplicationDataRoot(), "EditorLM", "capabilities"), extensionRoot: context.extensionPath },
     run: Promise.resolve(),
     pending: new Map(),
   };
-  let sourceContinuations = 0;
   registerCloudIdleSession(context, async () => {
     if (!vscode.workspace.isTrusted || (vscode.workspace.workspaceFolders?.length ?? 0) > 1) return "unknown";
     for (const coordinator of retiringEmbeddingMaintenance) if (!coordinator.hasPendingWork) retiringEmbeddingMaintenance.delete(coordinator);
-    const localPending = () => sourceContinuations > 0 || sourceProcessingHasPendingWork()
+    const localPending = () => continuations.size > 0 || sourceProcessingHasPendingWork()
       || retiringEmbeddingMaintenance.size > 0
       || [...embeddingMaintenance.values()].some(value => value.hasPendingWork)
-      || !!sourceReconciliation.timer || !!sourceReconciliation.absenceTimer || !!sourceReconciliation.queuedRuns
+      || !!sourceReconciliation.timer || !!sourceReconciliation.retryTimer || !!sourceReconciliation.absenceTimer || !!sourceReconciliation.queuedRuns
       || sourceReconciliation.pending.size > 0 || !!userSkillTimer || userSkillRuns > 0;
     if (localPending()) return "busy";
     const root = getWorkspaceRoot()?.fsPath;
@@ -621,29 +650,40 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     try { await restoreMigration(root.fsPath); provider.refresh(); }
     catch (error) { void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
   }));
-  const existingRoot = getWorkspaceRoot();
-  if (existingRoot) {
-    sourceReconciliation.run = pathExists(path.join(existingRoot.fsPath, ".editorlm", "PROJECT_MAP.md"))
+  const reconcileOpenedProject = () => {
+    const existingRoot = getWorkspaceRoot();
+    if (!existingRoot || existingRoot.fsPath !== getUsageWorkspaceRoot()) return;
+    sourceReconciliation.run = sourceReconciliation.run.then(() => pathExists(path.join(existingRoot.fsPath, ".editorlm", "PROJECT_MAP.md")))
       .then(async (initialized) => {
-        if (!initialized) return;
+        if (!initialized || existingRoot.fsPath !== getUsageWorkspaceRoot() || sourceReconciliation.disposed) return;
         if (!await projectMigrationReady(existingRoot.fsPath)) return;
         await migrateProjectMapName(existingRoot.fsPath);
         await refreshManagedProjectShell(existingRoot.fsPath);
         await upgradeProjectEditorAssociations(existingRoot.fsPath);
         await ensureCleanProjectFileVisibility(existingRoot);
-        await processExistingBasicTextSources(existingRoot.fsPath, sourceReconciliation.registrationOptions);
+        const files = await processExistingBasicTextSources(existingRoot.fsPath, sourceReconciliation.registrationOptions);
+        retryLockedSources(existingRoot, files, provider, sourceReconciliation);
         await registerMedicalSource(existingRoot.fsPath, sourceReconciliation.registrationOptions!);
         if (!sourceReconciliation.disposed) await sourceReconciliation.onReconciled?.(existingRoot.fsPath);
       })
       .then(() => provider.refresh())
       .catch((error) => reportSourceReconciliationError(error));
-  }
+  };
+  reconcileOpenedProject();
+  context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(reconcileOpenedProject));
   const sourceWatcher = vscode.workspace.createFileSystemWatcher("**/*");
+  let panelRefreshTimer: NodeJS.Timeout | undefined;
+  const refreshAfterChange = (uri: vscode.Uri) => {
+    const file = vscode.workspace.asRelativePath(uri, false).replaceAll("\\", "/");
+    if (file.startsWith(".editorlm/") && !/^(?:\.editorlm\/(?:PROJECT_MAP\.md|PROJECT_SETTINGS\.md|state\/(?:capabilities|source-registry)\.json))$/.test(file)) return;
+    if (panelRefreshTimer) return;
+    panelRefreshTimer = setTimeout(() => { panelRefreshTimer = undefined; provider.refresh(); }, 500);
+  };
   let workTimer: NodeJS.Timeout | undefined;
   let workRefresh = Promise.resolve();
   function scheduleWorkRegister(uri: vscode.Uri): void {
     const root = getWorkspaceRoot();
-    if (!root || !/^(work|draft)(\/|$)/.test(vscode.workspace.asRelativePath(uri, false).replaceAll("\\", "/"))) return;
+    if (!root || root.fsPath !== getUsageWorkspaceRoot() || !/^(work|draft)(\/|$)/.test(vscode.workspace.asRelativePath(uri, false).replaceAll("\\", "/"))) return;
     clearTimeout(workTimer);
     workTimer = setTimeout(() => {
       workRefresh = workRefresh.then(async () => {
@@ -654,13 +694,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }, 250);
   }
   context.subscriptions.push(
-    new vscode.Disposable(() => clearTimeout(workTimer)),
+    new vscode.Disposable(() => { clearTimeout(workTimer); clearTimeout(panelRefreshTimer); }),
     sourceWatcher,
     sourceWatcher.onDidCreate((uri) => {
       scheduleWorkRegister(uri);
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       sourceFeedback.changed(uri, "create");
-      provider.refresh();
+      refreshAfterChange(uri);
       scheduleUserSkillSynchronization(uri);
       wakePublishedSourceWork(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
@@ -668,7 +708,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     sourceWatcher.onDidChange((uri) => {
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       sourceFeedback.changed(uri, "change");
-      provider.refresh();
+      refreshAfterChange(uri);
       scheduleUserSkillSynchronization(uri);
       wakePublishedSourceWork(uri);
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
@@ -677,7 +717,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       scheduleWorkRegister(uri);
       if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
       sourceFeedback.changed(uri, "delete");
-      provider.refresh();
+      refreshAfterChange(uri);
       scheduleUserSkillSynchronization(uri);
       wakePublishedSourceWork(uri);
       scheduleSourceReconciliation(uri, "remove", provider, sourceReconciliation);
@@ -696,8 +736,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("editorlm.newProject", async () => {
       try {
         if (process.env.EDITORLM_DESKTOP_SESSION_FILE) {
-          await savedUserSetup(context, accountService);
-          await openEditorLmProjectFolder(async () => {});
+          await openFolderWithSavedSetup(context, accountService, beforeOpen => openEditorLmProjectFolder(beforeOpen));
         } else await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder, undefined, true);
       }
       catch (error) { void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale())); }
@@ -861,7 +900,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await startApprovedCloudStarter(context, accountService, project, (await bridgePromise).registryPath);
       return "none";
     }
-    if (await accountService.state() !== "active" || !await hasUsageConsent()) return "blocked";
+    const accountState = await accountService.state().catch(error => {
+      if (provider.desktopStartup) return "unavailable" as const;
+      throw error;
+    });
+    if (accountState === "unavailable" && provider.desktopStartup) return "retry";
+    if (accountState !== "active" || !await hasUsageConsent()) return "blocked";
     if (!vscode.workspace.isTrusted) {
       if (!setupTrustNoticeShown && await hasPendingCapabilitySetup(context, accountService)) {
         setupTrustNoticeShown = true;
@@ -874,7 +918,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
     const registry = (await bridgePromise).registryPath;
     const automatic = await autoInitializeDesktopProject(context, accountService, getWorkspaceRoot()!.fsPath, registry)
-      .catch(error => { console.error("EditorLM automatic project setup:", error); return "needs_settings" as const; });
+      .catch(error => {
+        void noteDesktopIssue("project_setup_failed");
+        console.error("EditorLM automatic project setup:", error);
+        return "needs_settings" as const;
+      });
     if (automatic === "completed") {
       pendingInitializationPanel?.dispose();
       provider.refresh();
@@ -895,14 +943,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const setupResume = createSetupResume({
     attempt: resumePendingSetup,
     subscribe: signal => [vscode.workspace.onDidGrantWorkspaceTrust(signal), accountService.onDidChangeAccount(signal)],
+    onRetryExhausted: () => {
+      void noteDesktopIssue("project_setup_failed");
+      pendingInitializationPanel?.dispose();
+      void openWelcome(accountService, provider).catch(() => {});
+    },
     onError: error => {
+      void noteDesktopIssue("project_setup_failed");
       pendingInitializationPanel?.dispose();
       void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale()));
       void openWelcome(accountService, provider).catch(() => {});
     },
   });
   context.subscriptions.push(new vscode.Disposable(() => setupResume.dispose()));
-  if (process.env.EDITORLM_DESKTOP_SESSION_FILE) void provider.prepareAgents();
+  const initialAgents = process.env.EDITORLM_DESKTOP_SESSION_FILE ? provider.prepareAgents() : undefined;
+  void initialAgents?.catch(() => { void desktopSession("workspace-failed").catch(() => {}); });
   const welcomeTimer = setTimeout(() => {
     void (async () => {
       // Installer Trust owns the foreground until native approval; startup setup must wait.
@@ -913,11 +968,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       const root = getWorkspaceRoot();
       if (provider.desktopStartup && await provider.desktopStartup.ownsCurrent()) {
-        if (provider.desktopStartup.stage === "ready") pendingInitializationPanel?.dispose();
+        if (provider.desktopStartup.stage === "ready") await finishStarterView();
         else if (provider.desktopStartup.stage !== "preparing") await openWelcome(accountService, provider);
         return;
       }
-      returningCloudProject = Boolean(root && serviceDeployment().name === "credits-new-azure"
+      returningCloudProject = Boolean(!provider.desktopStartup && root && serviceDeployment().name === "credits-new-azure"
         && await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md")));
       if (returningCloudProject) {
         await consumeExistingProjectHandoff(context, accountService);
@@ -927,7 +982,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       const existingProjectHandoff = await consumeExistingProjectHandoff(context, accountService);
       if (await showProjectUpgradeIfNeeded(provider)) return;
-      if (existingProjectHandoff) {
+      if (existingProjectHandoff && (!provider.desktopStartup || (await getInitializationSnapshot(root)).initialized)) {
         await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
         await vscode.commands.executeCommand("editorlm.home.focus");
         provider.refresh();
@@ -936,7 +991,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           : "This is an existing project. Its settings have been preserved.");
         return;
       }
-      if (await setupResume.start() === "opened") return;
+      const setupResult = await setupResume.start();
+      if (setupResult === "opened" || setupResult === "retry") return;
       await openWelcomeIfNeeded(accountService, provider);
     })().catch(error => {
       pendingInitializationPanel?.dispose();
@@ -953,6 +1009,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopDiagnostics", () => desktopSession("diagnostics")));
     context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopUpdate", () => provider.checkDesktopUpdates()));
     await desktopSession("ready");
+  }
+}
+
+// Only newer hosts delegate the offer to the workbench. The panel remains
+// usable if the notification is dismissed or another app has focus.
+async function offerDesktopUpdate(): Promise<void> {
+  const status = await desktopUpdateStatus("update-offer");
+  if (!status?.availableVersion || status.busy || status.componentReady) return;
+  const he = getInterfaceLocale() === "he";
+  const action = status.installerReady ? (he ? "פתיחת המתקין שהורד" : "Open downloaded installer")
+    : (he ? "הורדת עדכון" : "Download update");
+  const size = status.sizeMB ? " (" + status.sizeMB + " MB)" : "";
+  const warning = status.unsigned ? (he ? " המתקין אינו חתום. Windows עשוי להציג אזהרה או לחסום אותו." : " Unsigned installer. Windows may show a warning or block it.") : "";
+  const title = he ? `זמין עדכון ל־EditorLM ${status.availableVersion}` : `EditorLM ${status.availableVersion} is available`;
+  if (await vscode.window.showInformationMessage(title + size + "." + warning, action, he ? "מאוחר יותר" : "Later") === action) {
+    try { await desktopSession("download-update"); }
+    catch {
+      void vscode.window.showWarningMessage(he ? "לא ניתן לפתוח את העדכון. אפשר לנסות שוב בפאנל EditorLM."
+        : "Could not open the update. Try again from the EditorLM panel.");
+    }
   }
 }
 
@@ -1385,10 +1461,14 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       await this.requestDesktopTrust();
       return;
     }
+    // Do not hold an existing project behind a slow optional Copilot activation.
+    // DesktopStartup still owns trust, first-project setup and the selected panel.
+    let opening: Promise<void> | undefined;
     await prepareDesktopAgents(rows => {
       void activeWelcomePanel?.webview.postMessage({type: "agent-installation", rows});
+      if (requiredDesktopAgentsReady(rows)) opening ??= this.desktopStartup?.finish();
     });
-    if (requiredDesktopAgentsReady(this.desktopInstallation)) await this.desktopStartup?.finish();
+    if (requiredDesktopAgentsReady(this.desktopInstallation)) await (opening ?? this.desktopStartup?.finish());
     const failed = this.desktopInstallation?.find(row => row.phase === "failed");
     if (this.desktopStartup && failed && !["ready", "consent", "trust"].includes(this.desktopStartup.stage)) {
       // An older desktop base has only the generic recovery screen.
@@ -1573,11 +1653,11 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
           void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
         return;
       }
-      if (message.command === "check-desktop-update" || message.command === "download-desktop-update") {
+      if (message.command === "check-desktop-update" || message.command === "download-desktop-update" || message.command === "show-desktop-update") {
         if (!desktopSessionFile()) return;
         try {
           if (message.command === "check-desktop-update") await this.checkDesktopUpdates();
-          else await desktopSession("download-update");
+          else await desktopSession(message.command === "show-desktop-update" ? "show-update" : "download-update");
         } catch {
           void vscode.window.showWarningMessage(this.interfaceLocale() === "he"
             ? "לא ניתן לפתוח את בדיקת העדכון. נסה שוב לאחר פתיחה מחדש של EditorLM."
@@ -1632,11 +1712,25 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     });
     view.onDidChangeVisibility(() => { if (view.visible) this.refresh(); });
     if (desktopSessionFile()) {
+      let polling = false, idleTicks = 0;
       const updateTimer = setInterval(async () => {
-        if (!view.visible || this.view !== view) return;
-        const status = await desktopUpdateStatus();
-        if (this.view === view && JSON.stringify(status) !== JSON.stringify(this.desktopUpdateState)) this.refresh();
-      }, 15_000);
+        if (polling || !view.visible || this.view !== view) return;
+        if (!this.desktopUpdateState?.busy && idleTicks-- > 0) return;
+        polling = true;
+        try {
+          const status = await desktopUpdateStatus();
+          if (this.view !== view || !view.visible) return;
+          if (status && !status.busy) idleTicks = 4;
+          if (JSON.stringify(status) === JSON.stringify(this.desktopUpdateState)) return;
+          if (status?.phase === "downloading" && this.desktopUpdateState?.phase === "downloading"
+            && status.availableVersion === this.desktopUpdateState.availableVersion) {
+            this.desktopUpdateState = status;
+            const updateProgress = updateProgressText(status, this.interfaceLocale() === "he");
+            if (this.pendingPanelData) this.pendingPanelData.texts.updateProgress = updateProgress;
+            void view.webview.postMessage({type:"panel-data", documentId:this.panelDocument, texts:{updateProgress}});
+          } else this.refresh();
+        } finally { polling = false; }
+      }, 1_000);
       updateTimer.unref?.();
       view.onDidDispose(() => clearInterval(updateTimer));
     }
@@ -1696,10 +1790,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 
   private async renderState(view: vscode.WebviewView, revision: number): Promise<void> {
-    const desktopUpdate = await desktopUpdateStatus();
-    const snapshot = await getInitializationSnapshot();
-    const usageConsentAccepted = await hasUsageConsent();
-    const accountDisplay = await this.accountService.getDisplayState();
+    const [desktopUpdate, snapshot, usageConsentAccepted, accountDisplay] = await Promise.all([
+      desktopUpdateStatus(), getInitializationSnapshot(), hasUsageConsent(), this.accountService.getDisplayState(),
+    ]);
+    if (revision !== this.renderRevision || this.view !== view) return;
     const accountState = accountDisplay.state;
     const root = getWorkspaceRoot();
     let sourceInventory: SourceInventory | undefined;
@@ -1884,10 +1978,11 @@ async function getInitializationSnapshot(root = getWorkspaceRoot()): Promise<{ i
   if (!root) {
     return { initialized: false };
   }
-  if (!await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md"))) return { initialized: false };
-  if (!process.env.EDITORLM_DESKTOP_SESSION_FILE) return { initialized: true };
-  const state = await readProjectCapabilitiesOptional(root.fsPath).catch(() => undefined);
-  return { initialized: Boolean(state?.enabled["editorlm.core"] && !state.pendingReload) };
+  if (!process.env.EDITORLM_DESKTOP_SESSION_FILE)
+    return { initialized: await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md")) };
+  const [shell, state] = await Promise.all([hasDesktopProjectShell(root.fsPath).catch(() => false),
+    readProjectCapabilitiesOptional(root.fsPath).catch(() => undefined)]);
+  return { initialized: Boolean(shell && state?.enabled["editorlm.core"] && !state.pendingReload) };
 }
 
 async function pathExists(target: string): Promise<boolean> {

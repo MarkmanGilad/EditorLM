@@ -1,10 +1,11 @@
 import * as vscode from "vscode";
 import { desktopSession } from "../gateway/desktopSession.js";
 import { chooseDesktopFolder, ownsDesktopStarter, type DesktopFolders } from "../project/desktopFolders.js";
+import { hasDesktopProjectShell } from "../project/setupFolder.js";
 import { join } from "node:path";
 import { stat } from "node:fs/promises";
 import { acceptUsageConsent, hasUsageConsent, missingHostConsent } from "../core/usageConsent.js";
-import { agentHosts, desktopStarterHosts, defaultAgentHost } from "../core/agentHosts.js";
+import { agentHosts, desktopStarterHosts, defaultAgentHost, copilotAgentHost } from "../core/agentHosts.js";
 import type { EditorLmAccountService } from "../gateway/accountService.js";
 import { installDesktopStarter } from "./capabilityIntegration.js";
 import { openAgentPanels } from "./agentPanels.js";
@@ -69,15 +70,14 @@ export class DesktopStartup {
       }
       this.setStage("preparing");
       await installDesktopStarter(this.context, this.account, uri.fsPath, await this.registry(), this.owner, () => this.ownsCurrent());
-      if (!await exists(join(uri.fsPath, ".editorlm", "PROJECT_MAP.md"))) throw Error("desktop_starter_incomplete");
+      if (!await hasDesktopProjectShell(uri.fsPath)) throw Error("desktop_starter_incomplete");
       await this.context.globalState.update(this.key, {...this.saved(), starterComplete: true, last: uri.fsPath});
-    }
-    if (await exists(join(uri.fsPath, ".editorlm", "PROJECT_MAP.md"))) {
+    } else if (saved.last !== uri.fsPath && await exists(join(uri.fsPath, ".editorlm", "PROJECT_MAP.md"))) {
       await this.context.globalState.update(this.key, {...this.saved(), last: uri.fsPath});
     }
     const hosts = await selectedProjectAgents();
     if (own && !saved.starterComplete && !desktopStarterHosts().every(host => hosts.includes(host))) throw Error("desktop_starter_hosts_missing");
-    if (own && !saved.starterComplete && hosts.includes("github-copilot")) {
+    if (own && !saved.starterComplete && hosts.includes(copilotAgentHost)) {
       await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args));
     }
     const preferred = hosts.includes(defaultAgentHost) ? defaultAgentHost : hosts[0];

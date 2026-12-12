@@ -58,6 +58,7 @@ export class EditorLmAccountService {
   private lastSnapshot?: EditorLmAllowanceSnapshot;
   private snapshotOwner?: string;
   private statusRequestSequence = 0;
+  private desktopStatusRead?: { owner:string; request:Promise<EditorLmAllowanceSnapshot> };
   private appliedStatusSequence = 0;
   private readonly accountListeners = new Set<() => void>();
   private readonly statusRefreshListeners = new Set<() => void>();
@@ -115,14 +116,14 @@ export class EditorLmAccountService {
       if (session.expiresAt <= Date.now()) {
         session = await this.refreshSession(session);
       }
-      const status = await this.accountStatus(session.accessToken);
+      const status = await this.readStatusForDisplay(session.accessToken);
       this.lastStatusError = undefined;
       return status.accountStatus;
     } catch (error) {
       if (isUnauthorizedStatusError(error)) {
         try {
           session = await this.refreshSession(session);
-          const status = await this.accountStatus(session.accessToken);
+          const status = await this.readStatusForDisplay(session.accessToken);
           this.lastStatusError = undefined;
           return status.accountStatus;
         } catch (refreshError) {
@@ -491,6 +492,19 @@ export class EditorLmAccountService {
         await new Promise(resolve => setTimeout(resolve, 100));
       }
     }
+  }
+
+  // A newly opened window requests the same status for the panel, setup and
+  // consent. Share only overlapping reads by that exact desktop session. The
+  // allowance check before billable work still requests a fresh snapshot.
+  private readStatusForDisplay(owner: string): Promise<EditorLmAllowanceSnapshot> {
+    if (!desktopSessionFile()) return this.accountStatus(owner);
+    if (this.desktopStatusRead?.owner === owner) return this.desktopStatusRead.request;
+    const request = this.accountStatus(owner).finally(() => {
+      if (this.desktopStatusRead?.request === request) this.desktopStatusRead = undefined;
+    });
+    this.desktopStatusRead = {owner, request};
+    return request;
   }
 
   private async accountStatus(accessToken: string): Promise<EditorLmAllowanceSnapshot> {

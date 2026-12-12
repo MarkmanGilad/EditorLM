@@ -110,6 +110,24 @@ test("saved setup resumes on a readiness event, including one that arrives durin
   assert.equal(errors.length, 1);
 });
 
+test("temporary account unavailability resumes without reopening the folder and never installs twice", async () => {
+  let n = 0, installed = 0;
+  const resume = createSetupResume({
+    attempt: async () => { if (++n < 3) return "retry"; installed++; return "opened"; },
+    subscribe: () => [], onError: error => assert.fail(String(error)), retryDelays:[1,1],
+  });
+  assert.equal(await resume.start(), "retry");
+  for (let i=0; !installed && i<50; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(installed,1);
+  assert.equal(await resume.start(), "none");
+  let exhausted = 0;
+  const offline = createSetupResume({attempt: async () => "retry", subscribe: () => [], onError: () => {},
+    retryDelays:[], onRetryExhausted: () => { exhausted++; }});
+  assert.equal(await offline.start(), "blocked");
+  offline.dispose();
+  assert.equal(exhausted,1);
+});
+
 test("background partial setup verifies and hands off ready assistants while Copilot waits", async () => {
   let checked = false;
   const attention: unknown[] = [];

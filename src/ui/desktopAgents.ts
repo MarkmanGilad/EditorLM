@@ -22,11 +22,14 @@ export function prepareDesktopAgents(report: Report = () => {}): Promise<void> {
 }
 
 async function activateProviders(report: Report): Promise<void> {
+  current = providers.map(({name}) => ({name, phase:"queued"}));
   try {
     const catalog = JSON.parse(await readFile(process.env.EDITORLM_AGENT_CATALOG!, "utf8")) as {id:string; version:string}[];
     const settings = vscode.workspace.getConfiguration("extensions");
     if (settings.get("autoUpdate") !== false) await settings.update("autoUpdate", false, vscode.ConfigurationTarget.Global);
-    for (const provider of providers) {
+    // Providers have independent activation events. Start all of them before
+    // waiting for the slowest one, preserving the catalog order in the UI.
+    await Promise.all(providers.map(async provider => {
       const extension = vscode.extensions.getExtension(provider.id);
       const version = provider.id === "github.copilot-chat" ? process.env.EDITORLM_DESKTOP_COPILOT_VERSION : catalog.find(row => row.id === provider.id)?.version;
       let active = false;
@@ -41,7 +44,7 @@ async function activateProviders(report: Report): Promise<void> {
       current = current.map(row => row.name !== provider.name ? row : active
         ? {name: provider.name, phase:"ready"} : {name:provider.name, phase:"failed", reason:"registration"});
       report(current);
-    }
+    }));
   } catch {
     current = providers.map(({name}) => ({name, phase:"failed", reason:"setup"}));
     report(current);

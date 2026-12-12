@@ -3,7 +3,7 @@
   "displayName": "EditorLM",
   "icon": "media/editorlm.png",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.7.25",
+  "version": "2.7.27",
   "publisher": "editorlm",
   "repository": {
     "type": "git",
@@ -19,6 +19,7 @@
   ],
   "main": "./out/src/extension.js",
   "activationEvents": [
+    "workspaceContains:.editorlm/PROJECT_MAP.md",
     "onStartupFinished",
     "onCommand:editorlm.openPreviewPdfPage",
     "onUri"

@@ -45,6 +45,8 @@ export function hostExtensionIdsForPlatform(host: AgentHost, platform: string,
 }
 /** Existing Codex registrations deliberately omit --agent-host. */
 export const defaultAgentHost: AgentHost = "codex";
+export const codexAgentHost: AgentHost = "codex";
+export const claudeAgentHost: AgentHost = "claude-code";
 /** Preinstalled assistants covered by version 1 of the website starter consent. */
 export const cloudStarterHosts: readonly AgentHost[] = ["codex", "claude-code"];
 /** The desktop base advertises its bundled Copilot version to independently updated components. */

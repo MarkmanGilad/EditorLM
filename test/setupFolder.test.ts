@@ -3,7 +3,23 @@ import { mkdtemp, mkdir, readdir, rm, symlink, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import test from "node:test";
-import { prepareSetupFolder, hasExistingEditorLmProject, cloudProjectRoot } from "../src/project/setupFolder.js";
+import { prepareSetupFolder, hasDesktopProjectShell, hasExistingEditorLmProject, cloudProjectRoot } from "../src/project/setupFolder.js";
+
+test("desktop startup requires both working folders and nonempty settings and guidance", async t => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-shell-test-"));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  await mkdir(join(root, ".editorlm"));
+  for (const name of [".editorlm/PROJECT_MAP.md",".editorlm/PROJECT_SETTINGS.md","AGENTS.md"]) await writeFile(join(root,name),"test");
+  assert.equal(await hasDesktopProjectShell(root),false);
+  await mkdir(join(root,"sources"));
+  await writeFile(join(root,"work"), "user file");
+  assert.equal(await hasDesktopProjectShell(root),false);
+  await rm(join(root,"work"));
+  await mkdir(join(root,"work"));
+  assert.equal(await hasDesktopProjectShell(root),true);
+  await writeFile(join(root,".editorlm/PROJECT_SETTINGS.md"), "");
+  assert.equal(await hasDesktopProjectShell(root),false);
+});
 
 test("explicit project folder creation accepts only empty local, non-protected locations", async () => {
   const root = await mkdtemp(join(tmpdir(), "editorlm-folder-test-"));

@@ -31,6 +31,38 @@ test("a globally disabled bundled Copilot can complete desktop readiness without
   assert.deepEqual(failures,[]);
 });
 
+test("required providers become available together while optional Copilot is still starting", async () => {
+  const loaded: {exports: Record<string, unknown>} = {exports: {}};
+  let resolveOptional!: () => void;
+  const optional = new Promise<void>(resolve => { resolveOptional = resolve; });
+  let started = 0;
+  const active = new Map(["openai.chatgpt","anthropic.claude-code","github.copilot-chat"].map(id => [id, {
+    packageJSON:{version:"1.2.3"}, isActive:false, async activate() {
+      started++;
+      if (id === "github.copilot-chat") await optional;
+      this.isActive = true;
+    }
+  }]));
+  runInNewContext(await readFile("out/src/ui/desktopAgents.js", "utf8"), {module:loaded, exports:loaded.exports,
+    process:{env:{EDITORLM_DESKTOP_SESSION_FILE:"session.json", EDITORLM_AGENT_CATALOG:"catalog.json",
+      EDITORLM_DESKTOP_COPILOT_VERSION:"1.2.3"}},
+    require:(id: string) => id === "node:fs/promises" ? {readFile:async () => JSON.stringify(
+      [...active.keys()].map(id => ({id,version:"1.2.3"})))}
+      : id === "vscode" ? {workspace:{getConfiguration:() => ({get:() => false})},
+        extensions:{getExtension:(name:string) => active.get(name)}} : undefined});
+  const prepare = loaded.exports.prepareDesktopAgents as (report:(rows:AgentInstallation[])=>void) => Promise<void>;
+  const snapshots: AgentInstallation[][] = [];
+  const pending = prepare(rows => snapshots.push(rows));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  try {
+    assert.equal(started,3);
+    assert.ok(requiredDesktopAgentsReady(snapshots.at(-1)));
+    assert.equal(snapshots.at(-1)?.at(-1)?.phase,"queued");
+  } finally { resolveOptional(); }
+  await pending;
+  assert.equal(snapshots.at(-1)?.at(-1)?.phase,"ready");
+});
+
 test("a failed optional Copilot does not block a workspace with both required agents ready", () => {
   const core: AgentInstallation[] = [{name:"Codex",phase:"ready"},{name:"Claude Code",phase:"ready"}];
   assert.equal(requiredDesktopAgentsReady([...core,{name:"Copilot",phase:"failed",reason:"registration"}]),true);
