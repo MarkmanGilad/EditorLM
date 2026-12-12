@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
 
 from account_deployment import AccountDeployment
+from desktop_downloads import trial_download_action
 from email_signin import EmailSignIn
 from test_auth import MemoryStore
 from test_credit_trial import CreditTrials, credit_offer
@@ -30,6 +31,28 @@ def hidden(page):
 
 
 class DesktopSignupDownloadTests(unittest.TestCase):
+    def test_browser_hint_is_optional_and_requires_an_available_installer(self):
+        request = SimpleNamespace(headers={}, cookies={})
+        catalog = {"windows": {"signatureStatus": "unsigned"}, "macos": {"signatureStatus": "verified"}}
+        with patch("desktop_downloads.released_catalog", return_value=catalog):
+            for agent in ("", "Linux", "iPad Macintosh", "Macintosh Mobile", "Windows Phone Android", "Macintosh Windows"):
+                request.headers["user-agent"] = agent
+                html = trial_download_action(request, None, False)
+                self.assertIn('href="/download"', html)
+                self.assertNotIn("?platform=", html)
+            request.headers["user-agent"] = "Windows NT 10.0"
+            html = trial_download_action(request, None, False)
+            self.assertIn('href="/download?platform=windows"', html)
+            self.assertIn('href="/download"', html)
+            self.assertLess(html.index("not publisher-signed"), html.index('class="button"'))
+            request.headers["user-agent"] = "Macintosh"
+            self.assertNotIn("not publisher-signed", trial_download_action(request, None, False))
+            del catalog["macos"]
+            self.assertNotIn("?platform=", trial_download_action(request, None, False))
+        with patch("desktop_downloads.released_catalog", side_effect=ValueError("unavailable")):
+            with self.assertLogs("editorlm.desktop.download", level="WARNING"):
+                self.assertNotIn("?platform=", trial_download_action(request, None, False))
+
     def test_signup_acceptance_and_one_download(self):
         for platform in ('macos', 'windows'):
             for entry in ('/register?lang=he', '/download?platform=' + platform):
@@ -85,6 +108,10 @@ class DesktopSignupDownloadTests(unittest.TestCase):
                 response = client.get(response.headers['location'])
             self.fail('Sign-in redirect loop')
 
+        # Explicit selection wins even on a different computer. After a
+        # generic signup, the available installer is one click away.
+        use_windows = (platform == "windows") == entry.startswith("/register")
+        client.headers["user-agent"] = "Windows NT 10.0" if use_windows else "Macintosh"
         form = follow(client.get(entry))
         csrf = hidden(form)['csrf']
         sent = post('/auth/website/send', csrf=csrf, email='owner@example.invalid', group='',
@@ -110,11 +137,12 @@ class DesktopSignupDownloadTests(unittest.TestCase):
         self.assertIn('200 credits granted', success.text)
         self.assertEqual(post('/register/trial', consent='yes', **data).status_code, 303)
         self.assertEqual(len(trials.activations), 1)
-        if entry.startswith('/register'):
-            self.assertIn('href="/download"', success.text)
-            success = client.get('/download')
         url = '/download?platform=' + platform
-        self.assertIn('href="' + url + '"', success.text)
+        self.assertIn('class="button" href="' + url + '"', success.text)
+        self.assertIn('href="/download"', success.text)
+        self.assertNotIn("T12:00:00+00:00", success.text)
+        self.assertIn('href="' + url + '"', client.get('/download').text)
+        storage.installer_sas.assert_not_called()
         download = client.get(url)
         self.assertEqual(download.status_code, 303)
         self.assertEqual(download.headers['location'], storage.installer_sas.return_value)

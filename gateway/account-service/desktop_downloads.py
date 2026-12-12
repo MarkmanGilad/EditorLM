@@ -67,6 +67,48 @@ def download_return(request):
     return None
 
 
+def preferred_platform(request):
+    """Order buttons only. The download request still checks access and the release."""
+    agent = request.headers.get("user-agent", "").lower()
+    if any(marker in agent for marker in ("mobile", "iphone", "ipad", "ipod", "android")):
+        return None
+    if "windows" in agent and "macintosh" not in agent:
+        return "windows"
+    if "macintosh" in agent and "windows" not in agent:
+        return "macos"
+    return None
+
+
+def windows_notice(row):
+    if not row or row.get("signatureStatus") != "unsigned":
+        return ""
+    return ("<p>This Windows installer is not publisher-signed. Windows may warn or block installation. "
+            "Download only from the official website.</p>")
+
+
+def trial_download_action(request, download, he):
+    # Honor a prior choice. Only suggest a default if the visitor started
+    # at registration and the app for this platform is actually available.
+    platform = request.cookies.get(DOWNLOAD_RETURN_COOKIE) if download else preferred_platform(request)
+    row = None
+    if platform in PLATFORMS:
+        try:
+            row = released_catalog().get(platform)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            # A catalog problem must not hide a successfully activated account.
+            audit.warning("Could not read desktop catalog for trial confirmation")
+    if not download and not row:
+        platform = None
+    label = "הורדת EditorLM" if he else "Download EditorLM"
+    if platform not in PLATFORMS:
+        return '<p><a class="button" href="/download">' + label + '</a></p>'
+    label += (" ל־" if he else " for ") + ("Mac (Apple Silicon)" if platform == "macos" else "Windows")
+    other = "הורדה למחשב אחר" if he else "Download for another computer"
+    notice = windows_notice(row) if platform == "windows" else ""
+    return (notice + '<p><a class="button" href="/download?platform=' + platform + '">' + label + '</a></p>'
+            '<p><a href="/download">' + other + '</a></p>')
+
+
 def released_catalog():
     file = os.environ.get("EDITORLM_DESKTOP_RELEASE_CATALOG")
     if not file:
@@ -174,13 +216,11 @@ class DesktopDownloads:
                 return error("entitlement_required", 403)
             catalog = component_catalog() if components else self.catalog()
             if platform is None:
-                agent = request.headers.get("user-agent", "").lower()
-                preferred = "macos" if "macintosh" in agent else "windows" if "windows" in agent else None
+                preferred = preferred_platform(request)
                 platforms = sorted(catalog, key=lambda name: name != preferred)
                 links = "".join(f'<p><a class="button" href="/download?platform={name}">Download for {("Windows" if name == "windows" else "Mac (Apple Silicon)")}</a></p>' for name in platforms)
-                details = "".join('<p>Windows ' + html.escape(row['version']) + ' · ' + str(row['bytes']) + ' bytes</p>'
-                    + ('<p>This Windows installer is not publisher-signed. Windows may warn or block installation. Download only from the official website.</p>'
-                       if row.get('signatureStatus') == 'unsigned' else '') for name, row in catalog.items() if name == 'windows')
+                details = "".join('<p>Windows ' + html.escape(row['version']) + ' · ' + f"{row['bytes']/1_000_000:,.1f} MB</p>"
+                    + windows_notice(row) for name, row in catalog.items() if name == 'windows')
                 mac = '<p>The Mac (Apple Silicon) installer is being prepared.</p>' if public_desktop() and 'macos' not in catalog else ''
                 message = "Choose your installer, then open the downloaded file." if links else "The installers are being prepared. Please check back later."
                 return download_page("Download EditorLM Desktop", message, links + details + mac)

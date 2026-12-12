@@ -6,6 +6,7 @@ import secrets
 import html
 import ipaddress
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Request
@@ -21,7 +22,7 @@ from email_signin import SignInFault
 from trial_identity import TrialFault
 from desktop_routes import CONNECT_COOKIE, desktop_handoff_response
 from desktop_signin import DesktopFault
-from desktop_downloads import DOWNLOAD_RETURN_COOKIE, download_return
+from desktop_downloads import DOWNLOAD_RETURN_COOKIE, download_return, trial_download_action
 from cloud_access import CLOUD_RETURN_COOKIE, cloud_return_response
 from cloud_onboarding import approve, consent_fields, supports_starter
 from credit_values import credit_units, format_credit_units
@@ -444,17 +445,21 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                     unit = ("קרדיטים הוענקו." if he else "credits granted.") if credit_mode else ("טוקנים הוענקו." if he else "tokens granted.")
                     detail = '<p>' + html.escape(result["plan_name"]) + ' — ' + amount + ' ' + unit + '</p>'
                 if result.get("ends_at"):
-                    detail += '<p>' + ("סיום הניסיון (UTC): " if he else "Trial ends (UTC): ") + '<bdi>' + html.escape(result["ends_at"]) + '</bdi></p>'
+                    end = result["ends_at"]
+                    if desktop_registration and not unified_trial():
+                        try:
+                            instant = datetime.fromisoformat(end.replace("Z", "+00:00"))
+                            if instant.tzinfo is not None:
+                                end = instant.astimezone(timezone.utc).strftime("%d %b %Y, %H:%M")
+                        except ValueError:
+                            pass
+                    detail += '<p>' + ("סיום הניסיון (UTC): " if he else "Trial ends (UTC): ") + '<bdi>' + html.escape(end) + '</bdi></p>'
             if request.cookies.get(CONNECT_COOKIE) and not getattr(request.state, "discard_connection", False):
                 detail += '<p><a class="button" href="/auth/connect/view">' + ("המשך לחיבור האפליקציה" if he else "Continue connecting the app") + '</a></p>'
             elif success and (download or desktop_registration and not unified_trial() and not plan_change):
                 if not transferred:
                     message = "הניסיון פעיל. אפשר להוריד את המתקין ולפתוח אותו במחשב." if he else "Your trial is active. Download the installer and open it on your computer."
-                platform = request.cookies.get(DOWNLOAD_RETURN_COOKIE) if download else None
-                label = ("הורדת EditorLM" if he else "Download EditorLM")
-                if platform in {"macos", "windows"}:
-                    label += (" ל־" if he else " for ") + ("Mac (Apple Silicon)" if platform == "macos" else "Windows")
-                detail += '<p><a class="button" href="' + (download or "/download") + '">' + label + '</a></p>'
+                detail += trial_download_action(request, download, he)
             elif unified_trial() and success:
                 from cloud_availability import work_choices
                 detail += work_choices(gateway, context, cloud_enabled=cloud_enabled, configuration=workspace_configuration)
