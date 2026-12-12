@@ -31,6 +31,7 @@ function publicationFailed(record: SourceLifecycle): boolean {
 /** Coalesces events; account rate limits pause all sources, transient failures only their source. */
 export class SourceEmbeddingMaintenance {
   private serial: Promise<void> = Promise.resolve();
+  private nextWake?: Promise<void>;
   private stopped = false;
   private accountEpoch = 0;
   private readonly attempted = new Map<string, string>();
@@ -117,8 +118,10 @@ export class SourceEmbeddingMaintenance {
 
   wake(accountChanged = false): Promise<void> {
     if (accountChanged) this.accountEpoch++;
+    if (this.nextWake) return this.nextWake;
     this.queuedWakes++;
     const result = this.serial.then(async () => {
+      this.nextWake = undefined;
       this.waitingForFunding = !this.admission.canStart();
       if (!await this.canRun()) return;
       // Chunker changes alone do not invalidate paid vectors. Canonical publication
@@ -184,13 +187,20 @@ export class SourceEmbeddingMaintenance {
           if (result.status === "skipped") this.attempted.delete(lifecycle.sourceId);
           if (result.status === "finished") this.rateLimitDelayMs = 65_000;
         }
-        catch (error) { failure ??= error; }
+        catch (error) {
+          // An unknown provider failure can include a completed billable
+          // request. Only release the local attempt for a file/registry lock.
+          if (["EBUSY","EPERM","EACCES","EAGAIN","registry_busy"].includes((error as NodeJS.ErrnoException)?.code ?? ""))
+            this.attempted.delete(lifecycle.sourceId);
+          failure ??= error;
+        }
         finally { this.activeWorkers--; release(); }
       }
       if (!this.waitingForFunding) this.scheduleTransientWake();
       if (failure) throw failure;
     });
     const settled = result.finally(() => { this.queuedWakes--; });
+    this.nextWake = settled;
     this.serial = settled.catch(() => undefined);
     return settled;
   }

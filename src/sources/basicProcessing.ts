@@ -45,6 +45,7 @@ export interface BasicProcessingResult {
   outcome: BasicProcessingOutcome;
   relativePath: string;
   refreshError?: string;
+  temporaryAccessFailure?: true;
 }
 
 export interface BasicProcessingSummary {
@@ -117,9 +118,10 @@ async function processBasicTextSourceWithIdentities(
   projectRoot: string,
   relativePath: string,
   identities: readonly ManagedSourceIdentity[],
+  verifyContent = false,
 ): Promise<BasicProcessingResult> {
   for (let attempt = 1; ; attempt++) {
-    try { return await processBasicTextSourceAttempt(projectRoot, relativePath, identities, attempt); }
+    try { return await processBasicTextSourceAttempt(projectRoot, relativePath, identities, attempt, verifyContent); }
     catch (error) {
       const temporaryPublicationFailure = error instanceof RegistrationPublicationError && error.retryable
         && ["EPERM", "EACCES", "EBUSY"].includes((error.original as NodeJS.ErrnoException)?.code ?? "");
@@ -135,9 +137,11 @@ async function processBasicTextSourceAttempt(
   relativePath: string,
   identities: readonly ManagedSourceIdentity[],
   stabilityAttempt: number,
+  verifyContent: boolean,
 ): Promise<BasicProcessingResult> {
   await assertProjectMigrationReady(projectRoot);
-  if (recordMigrationHold((await readSourceRegistry(projectRoot)).sources[relativePath])) return { outcome: "not-applicable", relativePath };
+  const snapshot = await readSourceRegistry(projectRoot);
+  if (recordMigrationHold(snapshot.sources[relativePath])) return { outcome: "not-applicable", relativePath };
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
   const canonicalPath = canonicalEvidenceSourcePath(relativePath, layoutVersion);
   if (!canonicalPath || !isRegisterableSourcePath(canonicalPath)) {
@@ -154,9 +158,9 @@ async function processBasicTextSourceAttempt(
     try {
       const target = await existingProjectPath(projectRoot, relativePath);
       const stats = await fs.stat(target);
-      const record = (await readSourceRegistry(projectRoot)).sources[relativePath];
+      const record = snapshot.sources[relativePath];
       const baseline = record?.lastProcessed;
-      if (!(record && record.lastAttempt?.outcome !== "failed" && record.sourceSha256 && baseline
+      if (verifyContent || !(record && record.lastAttempt?.outcome !== "failed" && record.sourceSha256 && baseline
         && baseline.sourceSha256 === record.sourceSha256 && baseline.sourceSizeBytes === stats.size
         && Math.abs(baseline.sourceModifiedAtMs - stats.mtimeMs) < 1)) {
         stableSourceSha256 = await fileSha256(target);
@@ -191,17 +195,20 @@ async function processBasicTextSourceAttempt(
     // Routine registration is metadata-only once a matching baseline exists.
     // Full checks at use/update boundaries can invalidate that baseline even
     // when a source was changed without changing its size or modification time.
-    if (existing && existing.lastAttempt.outcome !== "failed" && existing.sourceSha256 && existingProcessed
+    if (!verifyContent && existing && existing.lastAttempt.outcome !== "failed" && existing.sourceSha256 && existingProcessed
       && existingProcessed.sourceSha256 === existing.sourceSha256
       && existingProcessed.sourceSizeBytes === sourceStats.size
       && Math.abs(existingProcessed.sourceModifiedAtMs - sourceStats.mtimeMs) < 1) {
-      if (identities.some(identity => applyManagedSourceDescription(existing, identity))) await persistRegistration(() => saveSourceRegistry(projectRoot, registry));
+      if (identities.some(identity => applyManagedSourceDescription(existing, identity))) await persistRegistration(() => saveSourceRegistry(projectRoot, registry, {changedSource:relativePath}));
       return { outcome: "processed", relativePath };
     }
     if (stabilityError) throw stabilityError;
     const sourceSha256 = unchangedSample && sameSourceFileStats(unchangedSample.stats, sourceStats)
       ? unchangedSample.hash : await fileSha256(sourcePath);
     observedSourceSha256 = sourceSha256;
+    if (!sameSourceFileStats(sourceStats, await fs.stat(sourcePath))) {
+      throw new SourceFileUnstableError("The source changed while registering its contents.");
+    }
 
     // A corpus reconciliation scans every supported source. Leave an unchanged,
     // successfully registered record intact so extracted-text links survive and
@@ -220,7 +227,7 @@ async function processBasicTextSourceAttempt(
             publishDomainState(existing as any, sourceRevision(existing as any), "extraction", { status: "pending", note: "Source access recovered; reconcile the existing canonical publication." });
           }
         }
-        const refreshError = await persistRegistration(() => saveSourceRegistry(projectRoot, registry));
+        const refreshError = await persistRegistration(() => saveSourceRegistry(projectRoot, registry, {changedSource:relativePath}));
         return { outcome: "processed", relativePath, ...(refreshError ? { refreshError } : {}) };
       }
       return { outcome: "processed", relativePath };
@@ -290,14 +297,17 @@ async function processBasicTextSourceAttempt(
     return { outcome: "processed", relativePath, ...(refreshError ? { refreshError } : {}) };
   } catch (error) {
     if (error instanceof RegistrationPublicationError) throw error;
-    if (error instanceof SourceFileUnstableError && stabilityAttempt < maximumSourceStabilityAttempts) throw error;
+    const temporary = error instanceof SourceFileUnstableError
+      || ["EBUSY","EACCES","EPERM","EAGAIN","ENOENT"].includes((error as NodeJS.ErrnoException)?.code ?? "");
+    if (temporary && stabilityAttempt < maximumSourceStabilityAttempts)
+      throw new SourceFileUnstableError("Waiting for the document to finish saving or become readable.");
     const existing = registry.sources[relativePath];
     if (!existing && !observedSourceSha256) {
       // No observed bytes means no content version can truthfully be allocated.
       // Preserve a registration error in the journal, not a fabricated source.
       await fs.mkdir(stateDirectory, { recursive: true });
       await fs.appendFile(logPath, `${JSON.stringify({ at: now, relativePath, outcome: "failed", error: String(error) })}\n`, "utf8");
-      return { outcome: "failed", relativePath };
+      return { outcome: "failed", relativePath, ...(temporary && {temporaryAccessFailure:true}) };
     }
     registry.sources[relativePath] = {
       ...existing,
@@ -310,6 +320,7 @@ async function processBasicTextSourceAttempt(
       lastAttempt: {
         at: now,
         outcome: "failed",
+        ...(temporary && {errorCode:"source_file_unstable"}),
         error: error instanceof Error ? error.message : String(error),
       },
     };
@@ -322,7 +333,7 @@ async function processBasicTextSourceAttempt(
       outcome: "failed",
       error: registry.sources[relativePath].lastAttempt.error,
     });
-    return { outcome: "failed", relativePath, ...(refreshError ? { refreshError } : {}) };
+    return { outcome: "failed", relativePath, ...(temporary && {temporaryAccessFailure:true}), ...(refreshError ? { refreshError } : {}) };
   }
   });
 }
@@ -354,22 +365,25 @@ export async function processWatchedSourceChanges(
 ): Promise<BasicProcessingResult[]> {
   return admittedRegistration(admission, () => [deferRegistration(projectRoot, "sources")], async () => {
   const registry = await readSourceRegistry(projectRoot);
-  const paths = [...changes.keys()];
+  const paths = [...new Set([...changes.keys()].map(source => source.normalize("NFC")))];
   let structural = paths.length === 0 && absence.missingSince.size > 0
-    || paths.some(source => changes.get(source) === "remove" || !registry.sources[source]);
+    || [...changes.values()].includes("remove") || paths.some(source => !registry.sources[source]);
   if (!structural) for (const source of paths) {
     try { if (!(await fs.stat(await existingProjectPath(projectRoot, source))).isFile()) structural = true; }
     catch (error) { if (isNotFound(error)) structural = true; else throw error; }
   }
   if (!structural) {
     for (const source of paths) absence.missingSince.delete(source);
-    return processBasicSourcePaths(projectRoot, paths, options, admission);
+    return processBasicSourcePaths(projectRoot, paths, options, admission, true);
   }
   const layout = await readProjectLayoutVersion(projectRoot);
   const observed = await collectSupportedSourcePaths(path.join(projectRoot, "sources"), "sources", layout);
   await reconcileSourceIdentities(projectRoot, observed, absence);
-  const targets = observed.filter(source => !registry.sources[source] || paths.some(hint => source === hint || source.startsWith(hint + "/")));
-  return processBasicSourcePaths(projectRoot, targets, options, admission);
+  const targets = observed.filter(source => {
+    const name = source.normalize("NFC");
+    return !registry.sources[name] || paths.some(hint => name === hint || name.startsWith(hint + "/"));
+  });
+  return processBasicSourcePaths(projectRoot, targets, options, admission, true);
   });
 }
 
@@ -449,15 +463,33 @@ async function processBasicSourcePaths(
   relativePaths: readonly string[],
   options?: SourceRegistrationOptions,
   admission: AutomaticWorkAdmission = automaticCloudWork,
+  // A watcher notification can mean an atomic replacement with preserved
+  // size and mtime. Only an unannounced startup scan may trust metadata.
+  verifyContent = false,
 ): Promise<BasicProcessingResult[]> {
   const results: BasicProcessingResult[] = [];
   const identities = relativePaths.length ? await readManagedSourceIdentities(projectRoot, options) : [];
+  // An untouched reopening needs one registry snapshot and file metadata.
+  // Only mutations re-enter the writer lock and reread the authoritative row.
+  const snapshot = !verifyContent && relativePaths.length > 1 ? await readSourceRegistry(projectRoot) : undefined;
+  if (snapshot) await assertProjectMigrationReady(projectRoot);
   for (const relativePath of relativePaths) {
     if (!admission.canStart()) {
       results.push(deferRegistration(projectRoot, relativePath));
       continue;
     }
-    results.push(await processBasicTextSourceWithIdentities(projectRoot, relativePath, identities));
+    const record = snapshot?.sources[relativePath];
+    const baseline = record?.lastProcessed;
+    if (record?.sourceSha256 && baseline && baseline.sourceSha256 === record.sourceSha256
+      && record.lastAttempt?.outcome !== "failed" && !snapshot?.unresolvedIdentities[relativePath]
+      && !recordMigrationHold(record) && !identities.some(identity => identity.sha256 === record.sourceSha256)) {
+      const stats = await existingProjectPath(projectRoot, relativePath).then(file => fs.stat(file)).catch(() => undefined);
+      if (stats?.isFile() && baseline.sourceSizeBytes === stats.size && Math.abs(baseline.sourceModifiedAtMs - stats.mtimeMs) < 1) {
+        results.push({outcome:"processed", relativePath});
+        continue;
+      }
+    }
+    results.push(await processBasicTextSourceWithIdentities(projectRoot, relativePath, identities, verifyContent));
   }
   return results;
 }
@@ -566,7 +598,8 @@ async function writeProcessingState(
 ): Promise<string | undefined> {
   registry.updatedAt = new Date().toISOString();
   await fs.mkdir(path.dirname(registryPath), { recursive: true });
-  const refreshError = await persistRegistration(() => saveSourceRegistry(path.resolve(path.dirname(registryPath), "../.."), registry));
+  const refreshError = await persistRegistration(() => saveSourceRegistry(path.resolve(path.dirname(registryPath), "../.."), registry,
+    { changedSource: String(logEntry.relativePath) }));
   // Journal failure after commit is an I/O failure, never a source failure.
   await persistRegistration(() => fs.appendFile(logPath, `${JSON.stringify(logEntry)}\n`, "utf8"), false);
   return refreshError;

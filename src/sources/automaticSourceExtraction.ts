@@ -3,8 +3,18 @@ import { isEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectL
 import { readProjectSettings } from "../core/projectSettings.js";
 import { getSourceFormat, isDirectTextSourcePath, isMediaSourcePath, isSupportedSourcePath } from "../shared/sourceFormats.js";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
-import { readSourceRegistry } from "./sourceRegistry.js";
-import { enqueueSourceProcessingRequest, registeredProcessingRequest, sourceOcrLanguages } from "./sourceProcessingRequests.js";
+import { fileSha256, readSourceRegistry, safeProjectFile, saveSourceRegistry, withRegistryLock, type RegistryRecord } from "./sourceRegistry.js";
+import { registeredProcessingRequest, setProcessingRequest, sourceOcrLanguages } from "./sourceProcessingRequests.js";
+
+function needsExtraction(record: RegistryRecord & SourceLifecycle): boolean {
+  if (recordMigrationHold(record)) return false;
+  const current = sourceRevision(record);
+  const previous = registeredProcessingRequest(record);
+  if (previous?.versionId === current.versionId && previous.sourceId === current.sourceId) return false;
+  if (record.versions[current.versionId]!.domains.extraction.status !== "pending") return false;
+  const processed = record.lastProcessed;
+  return !(processed?.sourceSha256 === current.sourceSha256 && processed.canonicalTextSha256 && !record.relocationRecovery?.canonical);
+}
 
 /** Registration runs first. This only records local extraction needs; review
  * and paid embedding remain with their existing owners. */
@@ -14,28 +24,46 @@ export async function enqueueAutomaticSourceExtraction(root: string): Promise<nu
   const registry = await readSourceRegistry(root);
   const defaults = (await readProjectSettings(root))?.ocrLanguages ?? ["eng", "heb"];
   let queued = 0;
+  // Scan outside the writer lock. Dispatch rechecks the actual bytes after
+  // the quiet period and again at acquisition. Commit a bounded batch at a
+  // time, never replacing a concurrent explicit page selection or result.
+  const batch = new Map<string, ReturnType<typeof sourceRevision>>();
+  const flush = async () => {
+    if (!batch.size) return;
+    await withRegistryLock(root, async () => {
+      const latest = await readSourceRegistry(root);
+      let added = 0;
+      for (const [source, expected] of batch) {
+        const record = latest.sources[source] as RegistryRecord & SourceLifecycle;
+        if (!record || latest.unresolvedIdentities[source] || !needsExtraction(record)) continue;
+        const current = sourceRevision(record);
+        if (expected.sourceId !== current.sourceId || expected.versionId !== current.versionId
+          || expected.sourceSha256 !== current.sourceSha256 || expected.canonicalRevision !== current.canonicalRevision) continue;
+        const format = getSourceFormat(source);
+        const processor = source.toLowerCase().endsWith(".msg") ? "convert_msg" : source.toLowerCase().endsWith(".doc")
+          ? "convert_doc" : format === "pdf" || format === "image" ? "ocr" : "extract";
+        setProcessingRequest(record, { processor, mode: "ocr", languages: sourceOcrLanguages(record, defaults) });
+        added++;
+      }
+      if (added) await saveSourceRegistry(root, latest, { reconcileProcessing: false });
+      queued += added;
+    });
+    batch.clear();
+  };
   for (const [source, record] of Object.entries(registry.sources)) {
-    if (recordMigrationHold(record)) continue;
     if (!isEvidenceSourcePath(source, layout) || !isSupportedSourcePath(source) || isDirectTextSourcePath(source) || isMediaSourcePath(source)
       || registry.unresolvedIdentities[source]) continue;
+    if (!needsExtraction(record as RegistryRecord & SourceLifecycle)) continue;
     const current = sourceRevision(record as SourceLifecycle);
-    const previous = registeredProcessingRequest(record);
-    if (previous?.versionId === current.versionId && previous.sourceId === current.sourceId) continue;
-    const domain = (record as SourceLifecycle).versions[current.versionId]!.domains.extraction;
-    if (domain.status !== "pending") continue;
-    const processed = record.lastProcessed;
-    if (processed?.sourceSha256 === current.sourceSha256 && processed.canonicalTextSha256
-      && !record.relocationRecovery?.canonical) continue;
-    const languages = sourceOcrLanguages(record, defaults);
-    const format = getSourceFormat(source);
     try {
-      await enqueueSourceProcessingRequest(root, source, { processor: source.toLowerCase().endsWith(".msg") ? "convert_msg" : source.toLowerCase().endsWith(".doc") ? "convert_doc" : format === "pdf" || format === "image" ? "ocr" : "extract", mode: "ocr", languages });
-      queued++;
+      if (await fileSha256(await safeProjectFile(root, source)) === current.sourceSha256) batch.set(source, current);
     } catch (error) {
-      if (!["ENOENT", "EACCES", "EPERM", "EBUSY", "source_registration_pending"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      if (!["ENOENT", "EACCES", "EPERM", "EBUSY", "ENOTDIR", "EISDIR", "source_registry_rejected"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
       // One changing source must not delay unrelated registered work.
     }
+    if (batch.size >= 32) await flush();
   }
+  await flush();
   return queued;
 }
 

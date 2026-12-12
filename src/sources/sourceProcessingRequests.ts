@@ -113,16 +113,25 @@ export async function enqueueSourceProcessingRequest(root: string, source: strin
     if (normalized.processor === "pdf_inventory" && record.format !== "pdf") throw new Error("PDF inventory requires a PDF source.");
     if (previous && previous.sourceId === revision.sourceId && previous.versionId === revision.versionId && previous.sourceSha256 === revision.sourceSha256
       && JSON.stringify(normalize(previous)) === JSON.stringify(normalized)) return structuredClone(previous);
-    const { canonicalRevision: _, ...binding } = revision;
-    const request: SourceProcessingRequest = { ...binding, ...normalized, id: randomUUID(), requestedAt: new Date().toISOString() };
-    if (normalized.processor === "ocr" && normalized.mode !== "agent_vision") {
-      record.ocrLanguageSelection = [...normalized.languages];
-    }
-    record.extractionRequest = request;
-    if (!record.activeOperations?.extraction && normalized.processor !== "pdf_inventory") publishDomainState(record, revision, "extraction", { status: "pending", note: "Extraction is queued for local processing." });
+    const request = setProcessingRequest(record, normalized);
     await saveSourceRegistry(root, registry, { reconcileProcessing: false });
     return structuredClone(request);
   });
+}
+
+/** Called only after choosing the current record under the registry lock. */
+export function setProcessingRequest(record: RegistryRecord & SourceLifecycle, input: SourceProcessingRequestInput): SourceProcessingRequest {
+  const normalized = normalize(input);
+  const revision = sourceRevision(record);
+  const { canonicalRevision: _, ...binding } = revision;
+  const request: SourceProcessingRequest = { ...binding, ...normalized, id: randomUUID(), requestedAt: new Date().toISOString() };
+  if (normalized.processor === "ocr" && normalized.mode !== "agent_vision") {
+    record.ocrLanguageSelection = [...normalized.languages];
+  }
+  record.extractionRequest = request;
+  if (!record.activeOperations?.extraction && normalized.processor !== "pdf_inventory")
+    publishDomainState(record, revision, "extraction", { status: "pending", note: "Extraction is queued for local processing." });
+  return request;
 }
 
 /** A bounded preparation failure cannot delete a replacement request or alter
@@ -135,11 +144,11 @@ export async function failQueuedProcessingRequest(root: string, source: string, 
     const request = registeredProcessingRequest(record);
     if (request?.id !== expected.id || record.sourceId !== expected.sourceId || record.currentVersion !== expected.versionId) return;
     delete record.extractionRequest;
-    if ((request.processor ?? "ocr") === "ocr") {
-      record.lastAttempt = { at: new Date().toISOString(), outcome: "failed", error: note.slice(0, 4000) };
+    if (request.processor !== "pdf_inventory") {
+      record.lastAttempt = { at: new Date().toISOString(), outcome: "failed", error: note.slice(0, 4000), errorCode: "source_file_unstable" };
       rememberFailedOcr(record, request);
+      publishDomainState(record, sourceRevision(record), "extraction", { status: "failed", note: note.slice(0, 4000) });
     }
-    if (request.processor !== "pdf_inventory") publishDomainState(record, sourceRevision(record), "extraction", { status: "failed", note: note.slice(0, 4000) });
     await saveSourceRegistry(root, registry, { reconcileProcessing: false });
   });
 }

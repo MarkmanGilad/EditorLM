@@ -405,6 +405,34 @@ test("automatic discovery selects converters and per-page OCR while excluding pr
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test("an explicit OCR selection made during automatic hashing wins over the pending automatic batch", async t => {
+  const { enqueueAutomaticSourceExtraction } = await import("../src/sources/automaticSourceExtraction.js");
+  const { enqueueSourceProcessingRequest } = await import("../src/sources/sourceProcessingRequests.js");
+  const {root,registry} = await fixture();
+  t.after(() => fs.rm(root,{recursive:true,force:true}));
+  const source = "sources/scanned.pdf";
+  const hash = createHash("sha256").update("fixture").digest("hex");
+  await fs.writeFile(path.join(root,source),"fixture");
+  registry.sources[source] = {...createSourceLifecycle(hash),sourceSha256:hash,format:"pdf"};
+  await saveSourceRegistry(root,registry,{reconcileProcessing:false});
+  const io = require("../src/sources/sourceRegistry.js") as typeof import("../src/sources/sourceRegistry.js");
+  const digest = io.fileSha256;
+  let selected = false;
+  t.mock.method(io,"fileSha256",async (file:string) => {
+    const actual = await digest(file);
+    if (!selected && file === path.join(root,source)) {
+      selected = true;
+      await enqueueSourceProcessingRequest(root,source,{processor:"ocr",mode:"agent_vision_pages",pages:"2,5",languages:["heb"]});
+    }
+    return actual;
+  });
+  assert.equal(await enqueueAutomaticSourceExtraction(root),0);
+  assert.ok(selected);
+  const request = (await readSourceRegistry(root)).sources[source]!.extractionRequest;
+  assert.equal(request.pages,"2,5");
+  assert.deepEqual(request.languages,["heb"]);
+});
+
 test("deletion during an owned run fences Python publication and late close releases the tombstone slot", async () => {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");

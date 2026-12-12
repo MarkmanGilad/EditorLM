@@ -27,6 +27,13 @@ test("actual source worker prepares cloud payload, persists result before acknow
   }] } });
   const hash = createHash("sha256").update(raw).digest("hex");
   let sends = 0, acknowledgements = 0;
+  const nativeFs = require("node:fs/promises") as typeof fs;
+  const rename = nativeFs.rename;
+  const transient = new Set(["batch-0000.job.json", "batch-0000.result.json"]);
+  t.mock.method(nativeFs, "rename", async (from: string, to: string) => {
+    if (transient.delete(path.basename(to))) throw Object.assign(Error("file is temporarily locked"), {code:"EPERM"});
+    return rename(from,to);
+  });
   configureAzureOcr({
     async submit(id, data, sha, pages, media) {
       sends++;
@@ -54,6 +61,7 @@ test("actual source worker prepares cloud payload, persists result before acknow
     assert.equal(finished.versions[finished.currentVersion].domains.extraction.status, "finished", JSON.stringify(finished.lastAttempt));
     assert.match(await fs.readFile(path.join(root, finished.lastProcessed.parsedTextPath), "utf8"), /Synthetic cloud OCR 123456/);
     assert.deepEqual(await fs.readFile(path.join(root, source)), original);
+    assert.equal(transient.size, 0, "Both the job and result must survive a transient Windows lock");
     assert.deepEqual([sends, acknowledgements], [1,1]);
     await service.resumeSourceProcessing();
     assert.deepEqual([sends, acknowledgements], [1,1]);
@@ -74,10 +82,10 @@ test("mixed PDF retry after denied OCR journal rename recognizes only the eleven
   const native = "sources/text-layer.pdf";
   const fsModule: typeof fs = require("node:fs/promises");
   const rename = fsModule.rename;
-  let denied = false;
+  let locked = true, denied = 0;
   t.mock.method(fsModule, "rename", async (from: string, to: string) => {
-    if (!denied && path.basename(to) === "batch-0000.job.json") {
-      denied = true;
+    if (locked && path.basename(to) === "batch-0000.job.json") {
+      denied++;
       throw Object.assign(Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), { code: "EPERM" });
     }
     return rename(from, to);
@@ -128,7 +136,8 @@ for filename,body in [('article.pdf',scan),('text-layer.pdf',cover)]:
     assert.notEqual((await service.sourceProcessingStatus(native)).sources[0]?.nextAction, "editorlm_start_source_ocr");
     await service.startSourceOcr(source, "ocr", undefined, ["eng"]);
     const failed = await waitForSourceProcessing(root, source);
-    assert.ok(denied); assert.deepEqual(submitted, []);
+    locked = false;
+    assert.ok(denied > 1 && denied <= 21); assert.deepEqual(submitted, []);
     assert.match(failed.lastAttempt.error, /EPERM/);
     await processBasicTextSource(root, source);
     const retry = (await service.sourceProcessingStatus(source)).sources[0]!;

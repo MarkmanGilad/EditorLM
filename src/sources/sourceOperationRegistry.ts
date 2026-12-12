@@ -1,10 +1,17 @@
 import { registeredProcessingRequest, rememberFailedOcr } from "./sourceProcessingRequests.js";
 import { claimSourceOperation, releaseSourceOperation, operationMatchesCurrentRevision, type SourceOperation } from "../shared/sourceOperations.js";
 import { publishDomainState, sourceRevision, type SourceDomain, type SourceLifecycle, type SourceRevision } from "../shared/sourceState.js";
-import { fileSha256, readSourceRegistry, safeProjectFile, saveSourceRegistry, withRegistryLock, type RegistryRecord } from "./sourceRegistry.js";
+import { fileSha256, readSourceRegistry, safeProjectFile, saveSourceRegistry, withRegistryLock, type RegistryRecord, type SourceRegistry } from "./sourceRegistry.js";
 
 export const maximumHeavySourceOperations = 3;
 const lifecycle = (record: RegistryRecord) => record as RegistryRecord & SourceLifecycle;
+
+/** A deleted source may still have a running converter. The scheduler uses a
+ * snapshot as a hint; acquisition always checks the live limit under lock. */
+export function availableExtractionSlots(registry: SourceRegistry): number {
+  const records = [...Object.values(registry.sources), ...Object.values(registry.deletedSources).map(item => item.record)];
+  return Math.max(0, maximumHeavySourceOperations - records.filter(item => lifecycle(item).activeOperations?.extraction).length);
+}
 
 /** The owner is the process that holds the work, not a window title. Unknown
  * liveness (permissions, unsupported PID checks) must retain ownership. */
@@ -19,12 +26,10 @@ export async function acquireRegisteredSourceOperation(root: string, source: str
     const registry = await readSourceRegistry(root);
     const record = registry.sources[source];
     if (!record || registry.unresolvedIdentities[source]) throw new Error("Source identity must be resolved before processing.");
-    if (await fileSha256(await safeProjectFile(root, source)) !== expected.sourceSha256) throw new Error("Source changed before operation acquisition.");
     const request = registeredProcessingRequest(record);
     if (requestId !== undefined && (domain !== 'extraction' || request?.id !== requestId || request.versionId !== expected.versionId || request.sourceId !== expected.sourceId || request.sourceSha256 !== expected.sourceSha256)) return undefined;
-    // Include deleted records: a running process still consumes local resources.
-    const records = [...Object.values(registry.sources), ...Object.values(registry.deletedSources).map(item => item.record)];
-    if (domain === "extraction" && records.filter(item => lifecycle(item).activeOperations?.extraction).length >= maximumHeavySourceOperations) return undefined;
+    if (domain === "extraction" && !availableExtractionSlots(registry)) return undefined;
+    if (await fileSha256(await safeProjectFile(root, source)) !== expected.sourceSha256) throw new Error("Source changed before operation acquisition.");
     const operation = claimSourceOperation(lifecycle(record), expected, domain, owner);
     if (!operation) return undefined;
     if (requestId !== undefined) request!.operationId = operation.operationId;

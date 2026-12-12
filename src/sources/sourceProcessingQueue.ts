@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
 import type { SourceOperation } from "../shared/sourceOperations.js";
 import { readSourceRegistry } from "./sourceRegistry.js";
-import { acquireRegisteredSourceOperation, finishRegisteredSourceOperation, recoverInterruptedSourceOperations } from "./sourceOperationRegistry.js";
+import { acquireRegisteredSourceOperation, availableExtractionSlots, finishRegisteredSourceOperation, recoverInterruptedSourceOperations } from "./sourceOperationRegistry.js";
 import { failQueuedProcessingRequest, enqueueSourceProcessingRequest, registeredProcessingRequest, type SourceProcessingRequest, type SourceProcessingRequestInput } from "./sourceProcessingRequests.js";
 
 type SourceWorkMode = "funded" | "recovery";
@@ -18,6 +18,7 @@ export type SourceWorker = (source: string, request: SourceProcessingRequest, op
 export class SourceProcessingQueue {
   private readonly owner = { ownerId: randomUUID(), ownerPid: process.pid };
   private serial: Promise<unknown> = Promise.resolve();
+  private nextPump?: Promise<Set<string>>;
   private timer?: ReturnType<typeof setTimeout>;
   private stopped = false;
   private queuedPumps = 0;
@@ -54,8 +55,14 @@ export class SourceProcessingQueue {
     // pending after the current registry has already been reconciled.
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    // One trailing scan observes all changes made while a scan is in progress.
+    if (this.nextPump) return this.nextPump;
     this.queuedPumps++;
-    const work = this.serial.then(() => this.pump()).finally(() => { this.queuedPumps--; });
+    const work = this.serial.then(() => {
+      this.nextPump = undefined;
+      return this.pump();
+    }).finally(() => { this.queuedPumps--; });
+    this.nextPump = work;
     this.serial = work.catch(() => undefined);
     return work;
   }
@@ -95,11 +102,14 @@ export class SourceProcessingQueue {
       return request ? [{ source, record, request }] : [];
     }).sort((a, b) => a.request.requestedAt.localeCompare(b.request.requestedAt) || a.request.id.localeCompare(b.request.id));
     const currentRequests = new Set(candidates.map(candidate => candidate.request.id));
-    for (const id of this.deferredUntil.keys()) if (!currentRequests.has(id)) this.deferredUntil.delete(id);
+    for (const cache of [this.deferredUntil, this.stabilityAttempts, this.errors])
+      for (const id of cache.keys()) if (!currentRequests.has(id)) cache.delete(id);
+    let slots = availableExtractionSlots(registry);
     let waiting = false;
     this.waitingForFunding = false;
     for (const { source, record, request } of candidates) {
       if (this.stopped) break;
+      if (!slots) { waiting = true; break; }
       const revision = sourceRevision(record as SourceLifecycle);
       if (request.sourceId !== revision.sourceId || request.versionId !== revision.versionId || request.sourceSha256 !== revision.sourceSha256) continue;
       try {
@@ -117,7 +127,7 @@ export class SourceProcessingQueue {
         const operation = await acquireRegisteredSourceOperation(this.root, source, revision, "extraction", this.owner, request.id);
         if (!operation) { waiting = true; continue; }
         if (this.stopped) {
-          await finishRegisteredSourceOperation(this.root, "extraction", operation, undefined, true);
+          await this.finish(operation, undefined, true);
           break;
         }
         // Recheck after async identity/ownership reads. Once admitted, this
@@ -132,17 +142,18 @@ export class SourceProcessingQueue {
             release = this.admission.beginRecovery?.();
           }
         } catch (error) {
-          await finishRegisteredSourceOperation(this.root, "extraction", operation, undefined, true);
+          await this.finish(operation, undefined, true);
           throw error;
         }
         if (!release) {
-          await finishRegisteredSourceOperation(this.root, "extraction", operation, undefined, true);
+          await this.finish(operation, undefined, true);
           this.waitingForFunding = true; waiting = true; continue;
         }
         this.errors.delete(request.id);
         this.stabilityAttempts.delete(request.id);
         this.deferredUntil.delete(request.id);
         started.add(request.id);
+        slots--;
         void this.execute(source, request, operation, release, mode);
       } catch (error) {
         if (error instanceof SourceFileUnstableError) {
@@ -159,6 +170,20 @@ export class SourceProcessingQueue {
     }
     if (waiting) this.schedule();
     return started;
+  }
+
+  private async finish(operation: SourceOperation, failure: string | undefined, deferred: boolean, failureCode?: string): Promise<void> {
+    // Retry only the idempotent, operation-fenced final write. Rerunning the
+    // worker here could repeat OCR calls that were already paid for.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await finishRegisteredSourceOperation(this.root, "extraction", operation, failure, deferred, failureCode);
+        return;
+      } catch (error) {
+        if (attempt >= 3 || !["registry_busy","EBUSY","EPERM","EACCES"].includes((error as NodeJS.ErrnoException)?.code ?? "")) throw error;
+        await new Promise(resolve => setTimeout(resolve, 150 * 2 ** attempt));
+      }
+    }
   }
 
   private async execute(source: string, request: SourceProcessingRequest, operation: SourceOperation, release: () => void, mode: SourceWorkMode): Promise<void> {
@@ -183,9 +208,9 @@ export class SourceProcessingQueue {
       }
     }
     try {
-      await finishRegisteredSourceOperation(this.root, "extraction", operation, controller.signal.aborted ? undefined : failure, controller.signal.aborted || deferred, failureCode);
-      if (!this.stopped) await this.wake();
+      await this.finish(operation, controller.signal.aborted ? undefined : failure, controller.signal.aborted || deferred, failureCode);
     } catch (error) { this.report(error); }
     finally { this.workers.delete(controller); release(); }
+    if (!this.stopped) void this.wake().catch(this.report);
   }
 }

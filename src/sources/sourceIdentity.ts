@@ -7,6 +7,7 @@ import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/p
 import { existingProjectPath } from "../shared/projectPaths.js";
 import { fileSha256, readSourceRegistry, safeProjectFile, saveSourceRegistry, withRegistryLock, RegistryError, type RegistryRecord, type SourceRegistry } from "./sourceRegistry.js";
 import { relocateRegisteredIndexSources } from "../embedding/indexIdentity.js";
+import { SourceFileUnstableError } from "./sourceFileStability.js";
 import { advanceSourceVersion, createSourceLifecycle, sourceRevision } from "../shared/sourceState.js";
 
 /** Reconcile a complete, settled inventory of evidence paths, not watcher event
@@ -46,6 +47,10 @@ export async function reconcileSourceIdentities(root: string, observedPaths: rea
     const matches = new Map<string, typeof candidates>();
     const hashes = new Map<string, string>();
     if (candidates.length) for (const source of newcomers) {
+      // A file of a different type cannot be a rename candidate. It may
+      // still be locked by the program which is copying it into the project.
+      if (!candidates.some(item => item.source === source || item.record.format === getSourceFormat(source))
+        && !registry.unresolvedIdentities[source]) continue;
       const hash = await fileSha256(await safeProjectFile(root, source));
       hashes.set(source, hash);
       const exact = candidates.filter(item => item.record.sourceSha256 === hash && item.record.format === getSourceFormat(source));
@@ -64,7 +69,7 @@ export async function reconcileSourceIdentities(root: string, observedPaths: rea
     for (const [source, record] of missing) {
       // Recheck absence under the commit lock; a returned path belongs to the
       // next snapshot and must not be tombstoned using an obsolete inventory.
-      if (await sourceFileStillPresent(root, source)) throw new Error("Source inventory changed during identity reconciliation; retry the current inventory.");
+      if (await sourceFileStillPresent(root, source)) throw new SourceFileUnstableError("Source inventory changed during identity reconciliation; retry the current inventory.");
       if (absence) {
         if (!absence.missingSince.has(source)) absence.missingSince.set(source, absence.now);
         if (absence.now - absence.missingSince.get(source)! < absence.graceMs) continue;
@@ -76,7 +81,7 @@ export async function reconcileSourceIdentities(root: string, observedPaths: rea
     }
     for (const [source, list] of matches) {
       const hash = hashes.get(source)!;
-      if (await fileSha256(await safeProjectFile(root, source)) !== hash) throw new Error("Source changed during identity reconciliation; retry registration.");
+      if (await fileSha256(await safeProjectFile(root, source)) !== hash) throw new SourceFileUnstableError("Source changed during identity reconciliation; retry registration.");
       const exact = list.every(item => item.record.sourceSha256 === hash && item.record.format === getSourceFormat(source));
       if (exact && list.length === 1 && counts.get(list[0]!.record.sourceId) === 1) {
         const candidate = list[0]!;
@@ -110,7 +115,7 @@ export async function reconcileSourceIdentities(root: string, observedPaths: rea
     }
     if (changed) {
       for (const [source, expected] of hashes) {
-        if (await fileSha256(await safeProjectFile(root, source)) !== expected) throw new Error("Source changed before identity publication; retry registration.");
+        if (await fileSha256(await safeProjectFile(root, source)) !== expected) throw new SourceFileUnstableError("Source changed before identity publication; retry registration.");
       }
       await saveSourceRegistry(root, registry);
     }

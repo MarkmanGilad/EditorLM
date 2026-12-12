@@ -5,6 +5,7 @@ import { safeProjectFile } from "./sourceRegistry.js";
 import { OcrGatewayError, azureOcrLocales, type OcrGateway } from "../gateway/ocrGatewayClient.js";
 import type { SourceProcessingRequest } from "./sourceProcessingRequests.js";
 import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
+import { atomicReplace } from "../shared/atomicReplace.js";
 
 let gateway: OcrGateway | undefined;
 export function configureAzureOcr(value: OcrGateway | undefined): void { gateway = value; }
@@ -17,19 +18,13 @@ type Journal = { id: string; phase: "submitting" | "running" | "saved" | "acknow
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
 async function atomicWrite(target: string, content: string): Promise<void> {
-  const temporary = `${target}.${randomUUID()}.tmp`;
-  const file = await fs.open(temporary, "wx", 0o600);
-  try { await file.writeFile(content, "utf8"); await file.sync(); }
-  finally { await file.close(); }
-  try {
-    await fs.rename(temporary, target);
-    // Cloud workspaces use Linux persistent disks. Persist the directory entry
-    // before acknowledging delivery; do not fall back to a non-atomic copy.
-    if (process.platform !== "win32") {
-      const directory = await fs.open(path.dirname(target), "r");
-      try { await directory.sync(); } finally { await directory.close(); }
-    }
-  } finally { await fs.unlink(temporary).catch(() => {}); }
+  // A temporary Windows sharing violation must retry only the same rename,
+  // never the recognition request. Keep the directory sync on POSIX.
+  await atomicReplace(target, content);
+  if (process.platform !== "win32") {
+    const directory = await fs.open(path.dirname(target), "r");
+    try { await directory.sync(); } finally { await directory.close(); }
+  }
 }
 
 function validatePages(pages: unknown, count: number): void {

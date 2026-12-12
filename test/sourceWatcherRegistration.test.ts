@@ -205,6 +205,54 @@ test("ambiguous temporary absences remain available to explicit identity resolut
   assert.ok(registry.sources["sources/two.txt"]);
 });
 
+test("watcher detects equal-sized atomic replacements with preserved timestamps", async t => {
+  const f = await fixture(t);
+  for (const source of ["sources/note.txt", "sources/table.csv", "sources/סריקה.pdf"]) {
+    const target = path.join(f.root, source);
+    const stamp = new Date(1700000000000);
+    await f.write(source, "before");
+    await fs.utimes(target, stamp, stamp);
+    await f.batch(100, [[source, "upsert"]]);
+    const initial = (await readSourceRegistry(f.root)).sources[source]!;
+    await fs.writeFile(target + ".part", "after!");
+    await fs.utimes(target + ".part", stamp, stamp);
+    await fs.rename(target + ".part", target);
+    await f.batch(200, [[source, "upsert"]]);
+    const current = (await readSourceRegistry(f.root)).sources[source]!;
+    assert.equal(current.currentVersion, "v2");
+    assert.equal(current.sourceId, initial.sourceId);
+    assert.equal(current.sourceSha256, createHash("sha256").update("after!").digest("hex"));
+    assert.equal(current.versions.v2.domains.extraction.status, source.endsWith(".txt") ? "finished" : "pending");
+  }
+});
+
+test("a locked new file cannot block other imports, invent an identity or lose the later retry", async t => {
+  const f = await fixture(t), locked = "sources/אבחון.pdf", normal = "sources/table.csv";
+  await f.write(locked, "locally locked pdf");
+  await f.write(normal, "column\ncontent");
+  const registry = require("../src/sources/sourceRegistry.js") as typeof import("../src/sources/sourceRegistry.js");
+  const original = registry.fileSha256;
+  let attempts = 0;
+  const mock = t.mock.method(registry, "fileSha256", async (file:string) => {
+    if (file === path.join(f.root, locked)) {
+      attempts++;
+      throw Object.assign(Error("Locked by sync client"), {code:"EBUSY"});
+    }
+    return original(file);
+  });
+  const files = await f.batch(1, [[locked,"upsert"], [normal,"upsert"]]);
+  mock.mock.restore();
+  assert.equal(attempts, maximumSourceStabilityAttempts);
+  assert.equal(files.find(r => r.relativePath === locked)?.temporaryAccessFailure, true);
+  const first = await readSourceRegistry(f.root);
+  assert.equal(first.sources[locked], undefined);
+  assert.ok(first.sources[normal]?.sourceSha256);
+  assert.equal((await f.batch(2,[[locked,"upsert"]]))[0]?.outcome, "processed");
+  const next = await readSourceRegistry(f.root);
+  assert.equal(next.sources[locked]!.currentVersion, "v1");
+  assert.deepEqual(first.sources[normal], next.sources[normal]);
+});
+
 test("routine registration preserves OCR review outcomes at both metadata fast paths", async t => {
   const f = await fixture(t), source = "sources/scan.pdf";
   await f.write(source, "Controlled metadata-only PDF registration."); await processBasicTextSource(f.root, source);

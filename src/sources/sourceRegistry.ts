@@ -275,9 +275,12 @@ export async function refreshCorpus(root: string, registry?: SourceRegistry): Pr
   catch (error) { return { ...result, refreshError: `Corpus refresh failed; last valid map retained: ${String(error)}` }; }
 }
 
-export async function saveSourceRegistry(root: string, registry: SourceRegistry, options: { reconcileProcessing?: boolean } = {}): Promise<string | undefined> {
+export async function saveSourceRegistry(root: string, registry: SourceRegistry, options: { reconcileProcessing?: boolean; changedSource?: string } = {}): Promise<string | undefined> {
   parseSourceRegistry(JSON.stringify(registry));
   for (const [source, record] of options.reconcileProcessing === false ? [] : Object.entries(registry.sources)) {
+    // Single-file registration has not changed any other publication. Avoid
+    // re-reading every PDF's text, locations and reviews for each file added.
+    if (options.changedSource !== undefined && source !== options.changedSource) continue;
     if (record.observedSourceSha256 && record.observedSourceSha256 !== record.sourceSha256) {
       if (await fileSha256(await safeProjectFile(root, source)) !== record.observedSourceSha256) throw new RegistryError("Source changed during readiness refresh.");
       record.sourceSha256 = record.observedSourceSha256;

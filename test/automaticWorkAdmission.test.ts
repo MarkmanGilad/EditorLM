@@ -199,7 +199,10 @@ test("queued conversion pauses without discarding requests, while an admitted wo
     const remaining = Object.entries(paused.sources).filter(([, record]) => record.extractionRequest);
     assert.equal(remaining.length, 1); assert.equal(queue.hasPendingWork, false);
     assert.deepEqual(remaining[0]![1].extractionRequest, before.sources[remaining[0]![0]]!.extractionRequest);
-    state = "grace"; await queue.wake(); await until(() => active === 0);
+    state = "grace"; await queue.wake();
+    // A completed worker releases its funding lease before the trailing
+    // registry scan. A leaked paused timer would still outlive this deadline.
+    await until(() => active === 0 && !queue.hasPendingWork);
     assert.equal(calls.length, 2); assert.equal(new Set(calls).size, 2);
     assert.equal(queue.hasPendingWork, false, "A funded wake supersedes the old paused retry timer");
     assert.equal(Object.values((await readSourceRegistry(root)).sources).some(record => record.extractionRequest), false);
