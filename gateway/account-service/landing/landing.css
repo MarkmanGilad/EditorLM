@@ -167,7 +167,7 @@ p { margin: 0; }
 .footer .logo-mark { width: 30px; height: 30px; }
 .footer .wordmark { font-size: 19px; }
 .footer p { color: var(--muted); font-size: 14px; }
-.footer nav { display: flex; gap: 22px; margin-inline-start: auto; }
+.footer nav { display: flex; flex-wrap: wrap; gap: 12px 22px; margin-inline-start: auto; }
 .footer nav a { color: var(--muted); font-size: 14px; text-decoration: none; }
 .footer nav a:hover { color: var(--navy); text-decoration: underline; }
 

@@ -134,6 +134,13 @@ class WebTests(unittest.TestCase):
         self.assertIn("personal cloud workspace on Azure", landing.text)
         self.assertIn('href="https://app.editorlm.com/sign-in?destination=account"', landing.text)
         self.assertIn('href="https://app.editorlm.com/account"', landing.text)
+        self.assertIn('href="https://account.editorlm.com/account">Sign in</a>', landing.text)
+        self.assertIn('href="https://account.editorlm.com/account">My desktop account</a>', landing.text)
+        self.assertIn('href="https://account.editorlm.com/register">Start free desktop trial</a>', landing.text)
+        self.assertIn('href="https://app.editorlm.com/account">Original cloud account</a>', landing.text)
+        for kind in ("terms", "privacy"):
+            self.assertIn(f'href="https://account.editorlm.com/legal/desktop-trial-{kind}-2026-12-04-v1"', landing.text)
+            self.assertNotIn(f'href="/legal/trial-{kind}-2026-10-03-v1"', landing.text)
         public_site = self.client.get("https://editorlm.com/")
         self.assertEqual(public_site.status_code, 200)
         self.assertIn('href="https://app.editorlm.com/sign-in?destination=account"', public_site.text)
