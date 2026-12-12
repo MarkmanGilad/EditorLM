@@ -21,6 +21,7 @@ from site_layout import page
 from datetime import datetime, timezone
 
 PLATFORMS = {"windows": ".exe", "macos": ".pkg"}
+CATALOG_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 audit = logging.getLogger("editorlm.desktop.download")
 
@@ -93,23 +94,33 @@ def trial_download_action(request, download, he):
     row = None
     if platform in PLATFORMS:
         try:
-            row = released_catalog().get(platform)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            row = available_installers().get(platform)
+        except CATALOG_ERRORS:
             # A catalog problem must not hide a successfully activated account.
             audit.warning("Could not read desktop catalog for trial confirmation")
-    if not download and not row:
-        platform = None
     label = "הורדת EditorLM" if he else "Download EditorLM"
     if platform not in PLATFORMS:
         return '<p><a class="button" href="/download">' + label + '</a></p>'
-    label += (" ל־" if he else " for ") + ("Mac (Apple Silicon)" if platform == "macos" else "Windows")
+    name = "Mac (Apple Silicon)" if platform == "macos" else "Windows"
+    if not row:
+        # Even an explicit choice can become unavailable during verification.
+        message = (f"המתקין ל־{name} אינו זמין כרגע. אפשר לנסות שוב מאוחר יותר." if he else
+                   f"The installer for {name} is temporarily unavailable. Please try again later.")
+        label = "הצגת המתקינים הזמינים" if he else "View available installers"
+        return f'<p>{message}</p><p><a class="button" href="/download">{label}</a></p>'
+    label += (" ל־" if he else " for ") + name
     other = "הורדה למחשב אחר" if he else "Download for another computer"
     notice = windows_notice(row) if platform == "windows" else ""
     return (notice + '<p><a class="button" href="/download?platform=' + platform + '">' + label + '</a></p>'
             '<p><a href="/download">' + other + '</a></p>')
 
 
-def released_catalog():
+def available_installers():
+    """Users see only independently verified rows. Operators check the entire catalog."""
+    return released_catalog(available_only=True)
+
+
+def released_catalog(*, available_only=False):
     file = os.environ.get("EDITORLM_DESKTOP_RELEASE_CATALOG")
     if not file:
         return {}
@@ -131,9 +142,21 @@ def released_catalog():
                 or row["file"] != f"EditorLM-Setup-{version}{PLATFORMS[platform]}"
                 or type(row["bytes"]) is not int or not 0 < row["bytes"] <= 4 * 1024**3
                 or not re.fullmatch(r"[a-f0-9]{64}", row["sha256"])
-                or not (row.get("signatureVerified") is True or unsigned_windows_approved(platform, row))
                 or platform == "macos" and row.get("notarized") is not True):
             raise ValueError("invalid release receipt")
+        if row.get("signatureVerified") is not True:
+            try:
+                approved = unsigned_windows_approved(platform, row)
+            except CATALOG_ERRORS:
+                if not available_only or platform != "windows":
+                    raise
+                approved = False
+            if not approved:
+                if available_only and platform == "windows":
+                    # Never offer or link to this EXE. A lapsed or unreadable
+                    # approval must not disable the separately signed Mac build.
+                    continue
+                raise ValueError("invalid release receipt")
         result[platform] = {key: row[key] for key in ("version", "file", "bytes", "sha256")}
         result[platform]["path"] = "/download?platform=" + platform
         result[platform]["signatureStatus"] = "verified" if row.get("signatureVerified") is True else "unsigned"
@@ -186,7 +209,7 @@ def installer_store(account):
 
 
 class DesktopDownloads:
-    def __init__(self, sessions, provider, gateway, records, storage, catalog=released_catalog):
+    def __init__(self, sessions, provider, gateway, records, storage, catalog=available_installers):
         self.sessions, self.provider, self.gateway, self.records = sessions, provider, gateway, records
         self.storage, self.catalog = storage, catalog
 
@@ -223,7 +246,8 @@ class DesktopDownloads:
                     + windows_notice(row) for name, row in catalog.items() if name == 'windows')
                 mac = '<p>The Mac (Apple Silicon) installer is being prepared.</p>' if public_desktop() and 'macos' not in catalog else ''
                 message = "Choose your installer, then open the downloaded file." if links else "The installers are being prepared. Please check back later."
-                return download_page("Download EditorLM Desktop", message, links + details + mac)
+                windows = '<p>The Windows installer is temporarily unavailable. Please try again later.</p>' if public_desktop() and 'windows' not in catalog and links else ''
+                return download_page("Download EditorLM Desktop", message, windows + links + details + mac)
             row = catalog.get(platform)
             if not row:
                 return error("installer_not_released", 404)

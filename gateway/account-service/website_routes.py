@@ -458,7 +458,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
                 detail += '<p><a class="button" href="/auth/connect/view">' + ("המשך לחיבור האפליקציה" if he else "Continue connecting the app") + '</a></p>'
             elif success and (download or desktop_registration and not unified_trial() and not plan_change):
                 if not transferred:
-                    message = "הניסיון פעיל. אפשר להוריד את המתקין ולפתוח אותו במחשב." if he else "Your trial is active. Download the installer and open it on your computer."
+                    message = "הניסיון פעיל. אחרי ההורדה יש לפתוח את המתקין במחשב." if he else "Your trial is active. After downloading, open the installer on your computer."
                 detail += trial_download_action(request, download, he)
             elif unified_trial() and success:
                 from cloud_availability import work_choices

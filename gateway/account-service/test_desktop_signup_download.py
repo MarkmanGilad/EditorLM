@@ -15,7 +15,7 @@ from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
 
 from account_deployment import AccountDeployment
-from desktop_downloads import trial_download_action
+from desktop_downloads import DOWNLOAD_RETURN_COOKIE, trial_download_action
 from email_signin import EmailSignIn
 from test_auth import MemoryStore
 from test_credit_trial import CreditTrials, credit_offer
@@ -52,6 +52,16 @@ class DesktopSignupDownloadTests(unittest.TestCase):
         with patch("desktop_downloads.released_catalog", side_effect=ValueError("unavailable")):
             with self.assertLogs("editorlm.desktop.download", level="WARNING"):
                 self.assertNotIn("?platform=", trial_download_action(request, None, False))
+
+    def test_no_dead_or_substitute_link_when_the_selected_installer_was_withdrawn(self):
+        request = SimpleNamespace(headers={"user-agent": "Macintosh"}, cookies={DOWNLOAD_RETURN_COOKIE: "windows"})
+        with patch("desktop_downloads.available_installers", return_value={"macos": {"signatureStatus":"verified"}}):
+            html = trial_download_action(request, "/download?platform=windows", False)
+            self.assertIn("Windows is temporarily unavailable", html)
+            self.assertIn('href="/download"', html)
+            self.assertNotIn("?platform=", html)
+            self.assertNotIn("not publisher-signed", html)
+            self.assertIn('href="/download?platform=macos"', trial_download_action(request, None, False))
 
     def test_signup_acceptance_and_one_download(self):
         for platform in ('macos', 'windows'):

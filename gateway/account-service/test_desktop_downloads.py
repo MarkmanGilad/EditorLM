@@ -1,7 +1,10 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+import json
 import logging
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -12,7 +15,7 @@ from fastapi.testclient import TestClient
 from fastapi.responses import HTMLResponse
 from browser_routes import SESSION_COOKIE
 from browser_sessions import BrowserFault
-from desktop_downloads import DesktopDownloads, installer_store
+from desktop_downloads import DesktopDownloads, available_installers, installer_store, released_catalog
 from landing_routes import register_landing_routes
 from website_routes import register_website_routes
 
@@ -107,13 +110,59 @@ class DownloadTests(unittest.TestCase):
                         self.limit.allow.assert_not_called()
                         preview.return_value = (context, dict(state="trial_activated", plan_name="Desktop trial",
                                                               credit_units="200000000"))
-                        self.assertIn(f'href="{path}">Download EditorLM for {label}', client.get("/register/trial").text)
+                        with patch("desktop_downloads.available_installers", return_value={platform: {"signatureStatus": "verified"}}):
+                            self.assertIn(f'href="{path}">Download EditorLM for {label}', client.get("/register/trial").text)
                 self.assertEqual(client.get(path, headers={"authorization": "Bearer member"}).status_code, 403)
                 self.billing["overview"]["status"] = "suspended"
                 blocked = client.get(path)
                 self.assertEqual(blocked.status_code, 403)
                 self.assertIn('href="/assets/account.css"', blocked.text)
                 self.assertIn('href="/account">View my account', blocked.text)
+
+    def test_expired_or_missing_windows_approval_keeps_signed_mac_available_only(self):
+        self.billing["desktop_access"] = True
+        self.service.catalog = available_installers
+        windows = dict(state="released", version="1.2.3", file="EditorLM-Setup-1.2.3.exe",
+                       bytes=123, sha256="a"*64, signatureVerified=False, signatureStatus="unsigned")
+        mac = dict(windows, file="EditorLM-Setup-1.2.3.pkg", signatureVerified=True,
+                   signatureStatus="verified", notarized=True)
+        approval = {k: windows[k] for k in ("version", "file", "bytes", "sha256")}
+        approval.update(platform="windows", approvedBy="fixture", pairedInstallersVerified=True,
+                        cleanWindowsVerified=True, bothPlatformsAccessVerified=True,
+                        approvedAt=(self.now - timedelta(days=2)).isoformat(),
+                        expiresAt=(self.now - timedelta(days=1)).isoformat())
+        with TemporaryDirectory() as folder:
+            catalog, receipt = Path(folder)/"test.json", Path(folder)/"receipt.json"
+            catalog.write_text(json.dumps({"windows":windows, "macos":mac}))
+            config = {"EDITORLM_DESKTOP_PUBLIC_TRIAL":"true", "EDITORLM_DESKTOP_RELEASE_CATALOG":str(catalog),
+                      "EDITORLM_DESKTOP_UNSIGNED_WINDOWS_APPROVAL":str(receipt)}
+            with patch.dict(os.environ, config, clear=True):
+                headers = {"authorization":"Bearer member","user-agent":"Windows NT 10.0"}
+                for state, content in (("missing", None), ("expired", json.dumps(approval)), ("unreadable","{")):
+                    with self.subTest(state=state):
+                        if content is not None:
+                            receipt.write_text(content)
+                        with self.assertRaises((ValueError,OSError)):
+                            released_catalog()
+                        self.assertEqual(set(available_installers()), {"macos"})
+                        chooser = self.client.get("/download", headers=headers)
+                        self.assertIn('href="/download?platform=macos"', chooser.text)
+                        self.assertNotIn('href="/download?platform=windows"', chooser.text)
+                        self.assertIn("Windows installer is temporarily unavailable", chooser.text)
+                        blocked = self.client.get("/download?platform=windows", headers=headers)
+                        self.assertEqual((blocked.status_code, blocked.json()["error"]), (404, "installer_not_released"))
+                        self.assertNotIn("location", blocked.headers)
+                self.limit.allow.assert_not_called()
+                allowed = self.client.get("/download?platform=macos", headers=headers)
+                self.assertEqual(allowed.status_code, 303)
+                self.assertTrue(urlsplit(allowed.headers["location"]).path.endswith("/macos/EditorLM-Setup-1.2.3.pkg"))
+                approval["expiresAt"] = (self.now + timedelta(hours=1)).isoformat()
+                receipt.write_text(json.dumps(approval))
+                self.assertEqual(available_installers(), released_catalog())
+                self.assertEqual(available_installers()["windows"]["signatureStatus"], "unsigned")
+                approval["sha256"] = "b"*64
+                receipt.write_text(json.dumps(approval))
+                self.assertEqual(set(available_installers()), {"macos"})
 
     def test_invalid_download_guides_browser_and_preserves_api_error(self):
         path = "/download?platform=unknown"
