@@ -15,6 +15,7 @@ from openpyxl.chart import BarChart, Reference
 from openpyxl.drawing.image import Image as SheetImage
 from PIL import Image
 from pptx import Presentation
+from pptx.enum.text import MSO_AUTO_SIZE
 from pptx.util import Pt
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1] / "resources/project-shell/tools"
@@ -203,6 +204,9 @@ class PictureTest(unittest.TestCase):
         self.assertEqual(after["shapes"][4]["style"]["align"], "right")
         actual = Presentation(self.deck).slides[0]
         self.assertEqual(actual.shapes[3].left, Pt(45))
+        self.assertEqual((actual.shapes[3].width, actual.shapes[3].height), (Pt(550), Pt(60)))
+        self.assertEqual(actual.shapes[3].text_frame.auto_size, MSO_AUTO_SIZE.NONE)
+        self.assertEqual(actual.shapes[4].text_frame.auto_size, MSO_AUTO_SIZE.NONE)
         self.assertEqual(str(actual.background.fill.fore_color.rgb), "F2F3F5")
         self.assertEqual(actual.shapes[4].text, "כותרת עם MRI")
         self.assertEqual(actual.shapes[1].click_action.hyperlink.address, "https://example.invalid/keep")
@@ -213,6 +217,22 @@ class PictureTest(unittest.TestCase):
         with self.assertRaisesRegex(OfficeEditError, "changed"):
             self.edit(self.deck, *ops, expected_version=read["version"])
         self.assertEqual(self.deck.read_bytes(), before)
+
+    def test_move_preserves_autofit_and_resize_preserves_shrink_text(self):
+        doc = Presentation(self.deck)
+        doc.slides[1].shapes[0].text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+        doc.save(self.deck)
+        read = self.call(self.deck, "read")
+        first, second = read["slides"]
+        self.edit(self.deck,
+                  dict(type="format_shape", slide=first["slide"], shape=first["shapes"][0]["shape"], top=42),
+                  dict(type="format_shape", slide=second["slide"], shape=second["shapes"][0]["shape"], height=75),
+                  expected_version=read["version"])
+        actual = Presentation(self.deck)
+        self.assertEqual(actual.slides[0].shapes[0].top, Pt(42))
+        self.assertEqual(actual.slides[0].shapes[0].text_frame.auto_size, MSO_AUTO_SIZE.SHAPE_TO_FIT_TEXT)
+        self.assertEqual(actual.slides[1].shapes[0].height, Pt(75))
+        self.assertEqual(actual.slides[1].shapes[0].text_frame.auto_size, MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE)
 
     def test_invalid_geometry_and_unapproved_wording_change_abort_whole_batch(self):
         read = self.call(self.deck, "read")

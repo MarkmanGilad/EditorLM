@@ -229,6 +229,10 @@ def apply_layout(document, operation):
             if not shape.has_text_frame:
                 refuse("The selected shape has no text frame.")
             document.expect(shape.text_frame.text, operation, "shape")
+        # Prevent PowerPoint from fitting the frame back to its text on open.
+        if ("width" in operation or "height" in operation) and shape.has_text_frame:
+            if shape.text_frame.auto_size == MSO_AUTO_SIZE.SHAPE_TO_FIT_TEXT:
+                shape.text_frame.auto_size = MSO_AUTO_SIZE.NONE
         for attr in GEOMETRY:
             if attr in operation:
                 setattr(shape, attr, Pt(operation[attr]))

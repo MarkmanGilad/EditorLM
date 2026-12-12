@@ -546,6 +546,10 @@ function Set-PptLayout($Presentation,$Operation) {
   if ($Operation.type -eq 'format_shape') {
     $shape=Pptx-Shape $slide $Operation.shape
     if ($null -ne $Operation.width -or $null -ne $Operation.height) {
+      # Otherwise PowerPoint can shrink the box again when the font or wrap changes.
+      if ($shape.HasTextFrame -eq -1 -and $shape.TextFrame.AutoSize -eq 1) {
+        $shape.TextFrame.AutoSize=0
+      }
       $locked=$shape.LockAspectRatio
       try {
         if ($locked -eq -1) { $shape.LockAspectRatio=0 }
