@@ -264,6 +264,18 @@ class CodeSignInTests(unittest.TestCase):
         self.assertNotIn("Already registered? Log in", page.text)
         self.assertEqual(self.provider.sent, [])
 
+    def test_desktop_registration_language_links_open_the_same_form(self):
+        for param in ("lang", "locale"):
+            self.assertEqual(self.client.get("/register?" + param + "=he").status_code, 303)
+            # Public account pages are English-only, even for Hebrew desktop links.
+            page = self.client.get("/auth/website")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("Log in or sign up to EditorLM", page.text)
+            self.assertIn('name="email"', page.text)
+        for query in ("lang=he&locale=en", "lang=he&lang=he", "lang=he&ref=unexpected"):
+            self.assertEqual(self.client.get("/register?" + query).status_code, 400)
+        self.assertEqual(self.provider.sent, [])
+
     def test_entered_email_replaces_a_different_valid_remembered_account(self):
         from test_browser import OTHER
         sessions = BrowserSessions(self.store, self.provider, clock=lambda: self.now)

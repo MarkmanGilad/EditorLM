@@ -226,9 +226,9 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
     @app.get("/register")
     def start_page(request: Request):
         query = request.query_params
-        if set(query) - {"locale", "group"} or any(len(query.getlist(k)) != 1 for k in query):
+        if set(query) - {"locale", "group", "lang"} or ("locale" in query and "lang" in query) or any(len(query.getlist(k)) != 1 for k in query):
             raise SignInFault("sign_in_request_invalid")
-        locale = query.get("locale", "en")
+        locale = query.get("locale", query.get("lang", "en"))
         try:
             cookie = website.open(locale, query.get("group"), registration=True)
         except SignInFault as error:

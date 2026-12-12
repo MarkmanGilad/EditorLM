@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from desktop_diagnostics import register_diagnostics
+from desktop_diagnostics import register_diagnostics, report_counts
 
 
 class DesktopDiagnosticsTests(unittest.TestCase):
@@ -33,6 +33,39 @@ class DesktopDiagnosticsTests(unittest.TestCase):
 
     def post(self):
         return self.client.post("/api/desktop/diagnostics",json=self.report)
+
+    def test_operator_counts_reports_once_per_issue_without_identifiers_or_untrusted_strings(self):
+        directory = Path(self.tmp.name)
+        self.report["events"] += [{"code":"startup","time":0},{"code":"account_unavailable","time":1}]
+        receipt = self.post().json()["supportNumber"]
+        old = directory / "ELM-ABCD-EFGH.json"
+        old.write_text(json.dumps(self.report))
+        os.utime(old, (1, 1))
+        (directory / "ELM-ABCD-ABCD.json").write_text('{"unexpected":"sensitive data"}')
+        self.report["base"] = "0.0.0"
+        self.assertEqual(self.post().status_code, 201)
+        result = report_counts(directory, days=7)
+        self.assertEqual(result, {"days":7,"received":1,"versions":{"windows/2.6.78":1},
+                                  "reports_by_issue":{"account_unavailable":1},"unreadable":1})
+        self.assertNotIn(receipt, json.dumps(result))
+        with self.assertRaises(ValueError):
+            report_counts(directory, days=91)
+
+    def test_public_desktop_reports_use_only_fixed_issue_categories(self):
+        with patch.dict(os.environ, {"EDITORLM_DESKTOP_PILOT_EMAILS":"", "EDITORLM_DESKTOP_PUBLIC_TRIAL":"true"}):
+            for code in ("workspace_ready", "project_setup_failed", "source_locked", "source_pdf_failed",
+                         "source_office_failed", "source_email_failed", "source_text_failed", "source_other_failed",
+                         "source_ocr_failed", "source_ocr_consent", "source_ocr_allowance", "source_index_failed",
+                         "source_review_failed", "source_registry_failed"):
+                with self.subTest(code=code):
+                    self.report["events"][0]["code"] = code
+                    response = self.post()
+                    self.assertEqual(response.status_code, 201)
+                    stored = Path(self.tmp.name) / (response.json()["supportNumber"] + ".json")
+                    self.assertEqual(json.loads(stored.read_text()), self.report)
+            for code in ("source_fred.pdf", "source_other_failed\nprivate", "user@example.invalid", "workspace"):
+                self.report["events"][0]["code"] = code
+                self.assertEqual(self.post().status_code, 400)
 
     def test_locked_pilot_receives_number_after_storage(self):
         result = self.post()

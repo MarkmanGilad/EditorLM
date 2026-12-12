@@ -5,6 +5,8 @@ import os
 import re
 import secrets
 import tempfile
+import time
+from collections import Counter
 from pathlib import Path
 
 from fastapi import Request
@@ -13,7 +15,11 @@ from secret_records import record_id
 from desktop_policy import diagnostics_enabled
 
 EVENTS = {"startup", "account_unavailable", "sign_in_required", "subscription_required",
-          "workbench_ready", "update_failed", "agent_install_failed"}
+          "workbench_ready", "workspace_ready", "update_failed", "agent_install_failed",
+          "source_locked", "source_registry_failed", "source_ocr_consent", "source_ocr_allowance",
+          "source_ocr_failed", "source_index_failed", "source_review_failed", "source_pdf_failed",
+          "source_office_failed", "source_email_failed", "source_text_failed", "source_other_failed",
+          "project_setup_failed"}
 VERSIONS = re.compile(r"[0-9]{1,8}(?:\.[0-9]{1,8}){1,3}")
 FIELDS = {"schema","time","platform","arch","osVersion","base","components","agents","tools","access","events"}
 HEADERS = {"Cache-Control":"no-store"}
@@ -97,3 +103,46 @@ def register_diagnostics(app, store, client_address):
         except OSError:
             return error("support_unavailable",503)
         return JSONResponse({"supportNumber":number},201,headers=HEADERS)
+
+
+def report_counts(directory, *, days=30, now=None):
+    """Count reports, never infer users. Use server receipt time and fixed fields only."""
+    if not 1 <= days <= 90:
+        raise ValueError("Expected between 1 and 90 days")
+    if not directory.is_dir():
+        raise FileNotFoundError("Desktop diagnostics storage is unavailable")
+    cutoff = (time.time() if now is None else now) - days * 86400
+    versions, issues = Counter(), Counter()
+    skipped = 0
+    for entry in directory.iterdir():
+        if not re.fullmatch(r"ELM-[A-Z2-7]{4}-[A-Z2-7]{4}\.json", entry.name):
+            continue
+        try:
+            info = entry.lstat()
+            if info.st_mtime < cutoff:
+                continue
+            if entry.is_symlink() or not entry.is_file() or info.st_size > 4096:
+                raise ValueError()
+            report = json.loads(entry.read_bytes())
+            if not valid_report(report):
+                raise ValueError()
+        except (ValueError, UnicodeError, OSError, RecursionError):
+            skipped += 1
+            continue
+        if report["base"] == "0.0.0":
+            continue  # Synthetic health checks.
+        versions[report["platform"] + "/" + report["components"]] += 1
+        issues.update({event["code"] for event in report["events"]}
+                      - {"startup", "workbench_ready", "workspace_ready"})
+    return {"days": days, "received": sum(versions.values()), "versions": dict(versions),
+            "reports_by_issue": dict(issues), "unreadable": skipped}
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Summarize approved EditorLM Desktop support reports")
+    parser.add_argument("--days", type=int, default=30)
+    parser.add_argument("--directory", type=Path,
+                        default=Path(os.environ.get("EDITORLM_DESKTOP_DIAGNOSTIC_DIRECTORY") or "/var/lib/editorlm-desktop-diagnostics"))
+    options = parser.parse_args()
+    print(json.dumps(report_counts(options.directory, days=options.days), sort_keys=True))
