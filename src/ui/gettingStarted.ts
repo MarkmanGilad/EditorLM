@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
+import { desktopHelpHtml } from "./desktopHelp.js";
 import { editorGuideHtml, editorGuideStyles } from "./editorGuide.js";
 import { agentHosts, type AgentHost } from "../core/agentHosts.js";
 import { userGuideScript, userGuideStyles, userGuideTopicsHtml, type GuideImageSource } from "./userGuide.js";
 
 /** Help: getting started plus short illustrated topics. The agent, not this page, decides what to do next. */
 export function gettingStartedHtml(locale: string, hosts: readonly AgentHost[] = [], images?: GuideImageSource): string {
+  if (process.env.EDITORLM_DESKTOP_SESSION_FILE) return desktopHelpHtml(locale, hosts, images);
   const he = locale === "he", t = (en: string, hebrew: string) => he ? hebrew : en;
   const nonce = randomBytes(16).toString("base64");
   const guide = userGuideTopicsHtml(he, images);

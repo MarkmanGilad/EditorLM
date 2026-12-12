@@ -51,6 +51,10 @@ async function post(route, body, token) {
 
 async function unlock() {
   clearIncompleteGitConfig();
+  // Only an interactive first installation asks us to open the sign-in page.
+  // This hint grants no account, OCR, browser or workspace authorization.
+  const startFromSetup = process.platform === 'win32' && process.env.EDITORLM_SETUP_SIGN_IN === '1';
+  delete process.env.EDITORLM_SETUP_SIGN_IN;
   if (process.platform === 'win32') {
     // The bundled VS Code extension runs its own unpackaged Codex executable.
     // Launching the editor from the Codex desktop app can pass that app's MSIX
@@ -571,19 +575,25 @@ async function unlock() {
     return pending;
   }
   async function start() {
-    if (!safeStorage.isEncryptionAvailable()) { status('אחסון החשבון המאובטח של מערכת ההפעלה אינו זמין.', 'failed'); return; }
-    if (challenge && Date.now() < challenge.deadline) {
-      await shell.openExternal(challenge.url);
+    if (!safeStorage.isEncryptionAvailable()) { status('האחסון המאובטח של המחשב אינו זמין. נסה שוב או שלח דוח תקלה.', 'loginFailed'); return; }
+    status('דף הכניסה לחשבון EditorLM ייפתח בדפדפן שלך.', 'openingBrowser');
+    try {
+      if (!challenge || Date.now() >= challenge.deadline) {
+        challenge = undefined;
+        const state = randomBytes(32).toString('hex'), verifier = randomBytes(48).toString('base64url');
+        const result = await post('/api/desktop/start', { state, challenge: createHash('sha256').update(verifier).digest('base64url'),
+          callback_uri: callback, locale: 'he' });
+        const url = new URL(result.url);
+        if (url.origin !== config.origin || url.pathname !== '/auth/connect' || url.searchParams.get('state') !== state) throw Error('Wrong login return');
+        challenge = { state, verifier, url: url.href, deadline: Date.now() + 900000 };
+      }
+    } catch {
+      status('לא הצלחנו להגיע לדף הכניסה. בדוק את החיבור לאינטרנט ונסה שוב.', 'loginFailed');
       return;
     }
-    const state = randomBytes(32).toString('hex'), verifier = randomBytes(48).toString('base64url');
-    const result = await post('/api/desktop/start', { state, challenge: createHash('sha256').update(verifier).digest('base64url'),
-      callback_uri: callback, locale: 'he' });
-    const url = new URL(result.url);
-    if (url.origin !== config.origin || url.pathname !== '/auth/connect' || url.searchParams.get('state') !== state) throw Error('Wrong login return');
-    challenge = { state, verifier, url: url.href, deadline: Date.now() + 900000 };
-    status('בסיום הכניסה יש לאשר בדפדפן את פתיחת EditorLM. חלון זה יתעדכן אוטומטית.', 'browser');
-    await shell.openExternal(url.href);
+    status('השלם את הכניסה בדפדפן. אם תתבקש, אשר את פתיחת EditorLM. נחזור לעורך אוטומטית.', 'browser');
+    try { await shell.openExternal(challenge.url); }
+    catch { status('הדפדפן לא נפתח. ודא שמוגדר דפדפן ברירת מחדל במחשב ונסה שוב.', 'loginFailed'); }
   }
   function receive(value) {
     const proof = callbackPattern.exec(value);
@@ -616,12 +626,14 @@ async function unlock() {
     }
     if (action === 'login') { if (closing) void saveAndRestart(); else run(start); }
     if (action === 'retry' && phase === 'workspaceFailed' && preparingWorkspace && !closing) { app.relaunch(); app.quit(); return; }
-    if (action === 'retry') run(check);
+    if (action === 'retry') run(session || closing ? check : start);
     if (action === 'account') run(() => shell.openExternal(config.origin + '/account'));
   });
-  status(session ? 'בודקים את החשבון ומכינים את סביבת העבודה…' : message, session ? 'checking' : 'initial');
+  const openSignIn = startFromSetup && !session && !fs.existsSync(file) && !process.argv.some(evidenceUrl);
+  if (openSignIn) status('דף הכניסה לחשבון EditorLM ייפתח בדפדפן שלך.', 'openingBrowser');
+  else status(session ? 'בודקים את החשבון ומכינים את סביבת העבודה…' : message, session ? 'checking' : 'initial');
   show(); // Paint before account/network checks or first-run preparation.
-  await run(check);
+  await run(openSignIn ? start : check);
   return ready;
 }
 module.exports = { unlock };

@@ -52,7 +52,7 @@ button:focus-visible { outline: 3px solid #4786e8; outline-offset: 3px; }
 .setup-consent { margin: 0 0 4px; max-width: none; font-size: 11.5px; line-height: 1.45; color: var(--fine); }
 body:not([data-phase="initial"]):not([data-phase="starterConsent"]):not([data-phase="signIn"]) .setup-consent { display: none; }
 
-body[data-phase="browser"] h1::before, body[data-phase="checking"] h1::before {
+body[data-phase="openingBrowser"] h1::before, body[data-phase="browser"] h1::before, body[data-phase="checking"] h1::before {
   content: ""; display: inline-block; width: .55em; height: .55em; margin-inline-end: .45em; vertical-align: .04em;
   border: 2px solid #bad0f8; border-top-color: var(--accent); border-radius: 50%; animation: turn 1.2s linear infinite;
 }

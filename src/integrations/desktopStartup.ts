@@ -17,6 +17,7 @@ const exists = (file: string) => stat(file).then(s => s.isFile(), () => false);
 export class DesktopStartup {
   stage: DesktopStartStage = "preparing";
   private active?: Promise<void>;
+  private firstChatFolder?: string;
   constructor(private context: vscode.ExtensionContext, private account: EditorLmAccountService,
     private owner: string, private registry: () => Promise<string>, private update: () => void) {}
   private get key() { return "editorlm.desktop.folders." + this.owner; }
@@ -62,7 +63,8 @@ export class DesktopStartup {
     if (!vscode.workspace.isTrusted) { this.setStage("trust"); return; }
     const saved = this.saved();
     const own = await this.ownsCurrent();
-    if (own && !saved.starterComplete) {
+    const newStarter = own && !saved.starterComplete;
+    if (newStarter) {
       const approved = process.env.EDITORLM_DESKTOP_STARTER_OWNER === this.owner;
       if (approved && !await hasUsageConsent()) await acceptUsageConsent();
       if (!await hasUsageConsent() || (!approved && (await missingHostConsent([...desktopStarterHosts()])).length)) {
@@ -71,13 +73,20 @@ export class DesktopStartup {
       this.setStage("preparing");
       await installDesktopStarter(this.context, this.account, uri.fsPath, await this.registry(), this.owner, () => this.ownsCurrent());
       if (!await hasDesktopProjectShell(uri.fsPath)) throw Error("desktop_starter_incomplete");
-      await this.context.globalState.update(this.key, {...this.saved(), starterComplete: true, last: uri.fsPath});
     } else if (saved.last !== uri.fsPath && await exists(join(uri.fsPath, ".editorlm", "PROJECT_MAP.md"))) {
       await this.context.globalState.update(this.key, {...this.saved(), last: uri.fsPath});
     }
     const hosts = await selectedProjectAgents();
-    if (own && !saved.starterComplete && !desktopStarterHosts().every(host => hosts.includes(host))) throw Error("desktop_starter_hosts_missing");
-    if (own && !saved.starterComplete && hosts.includes(copilotAgentHost)) {
+    if (newStarter) {
+      if (!desktopStarterHosts().every(host => hosts.includes(host))) throw Error("desktop_starter_hosts_missing");
+      if (!await this.ownsCurrent() || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath !== uri.fsPath)
+        throw Error("desktop_starter_changed");
+      // Retrying a temporarily unavailable chat must not reinstall a verified project.
+      await this.context.globalState.update(this.key, {...this.saved(), starterComplete: true, last: uri.fsPath});
+      this.firstChatFolder = uri.fsPath;
+    }
+    const firstChat = own && this.firstChatFolder === uri.fsPath;
+    if (firstChat && hosts.includes(copilotAgentHost)) {
       await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args));
     }
     const preferred = hosts.includes(defaultAgentHost) ? defaultAgentHost : hosts[0];
@@ -87,5 +96,13 @@ export class DesktopStartup {
       await vscode.commands.executeCommand(agentHosts[defaultAgentHost].panelCommand);
     }
     this.setStage("ready");
+    // Only the first successful starter needs orientation. Leave the native
+    // chat focused and never insert a guide in front of a document.
+    if (firstChat && preferred && !process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE &&
+        !vscode.window.activeTextEditor && !vscode.window.tabGroups.activeTabGroup.activeTab &&
+        vscode.workspace.workspaceFolders?.[0]?.uri.fsPath === uri.fsPath) {
+      void Promise.resolve(vscode.commands.executeCommand("editorlm.gettingStarted", "first-desktop-chat"))
+        .catch(() => { /* Help remains available from the EditorLM panel. */ });
+    }
   }
 }

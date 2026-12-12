@@ -37,12 +37,17 @@ with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
         raise SystemExit("VSIX version does not match the current source manifest.")
     for name in ("AGENTS.md", "tools/office-live.py", "tools/office_images.py", "tools/office_slide_layout.py",
                  "tools/office-live-com.ps1", "tools/office_pptx_xlsx_ooxml.py", "tools/email_source.py",
-                 "tools/html_source.py", "tools/extract-source.py", "tools/source_coverage.py", "tools/registry_state.py"):
+                 "tools/html_source.py", "tools/extract-source.py", "tools/source_coverage.py", "tools/registry_state.py",
+                 "tools/project_layout.py", "tools/render-source-page.py", "tools/docx_page_view.py"):
         relative = pathlib.Path("resources/project-shell") / name
         def lines(file):
             return file.read_bytes().replace(b"\r\n", b"\n")
         if lines(root / relative) != lines(pathlib.Path(__file__).resolve().parent.parent / relative):
             raise SystemExit("VSIX contains an outdated project file: " + name)
+    guide = pathlib.Path("resources/guide")
+    for image in (pathlib.Path(__file__).resolve().parent.parent / guide).glob("*.png"):
+        if (root / guide / image.name).read_bytes() != image.read_bytes():
+            raise SystemExit("VSIX contains an outdated guide image: " + image.name)
     if "editorlm.office-open-xml-viewer" not in manifest["extensionDependencies"] or "silurus.office-open-xml-viewer" in manifest["extensionDependencies"]:
         raise SystemExit("VSIX must depend on the maintained EditorLM Office viewer.")
     subprocess.run([
@@ -60,6 +65,17 @@ Module._load = function (id, ...rest) {
 };
 const extension = require(path.join(root, 'out/src/extension.js'));
 assert.equal(typeof extension.activate, 'function');
+const { agentHostIds } = require(path.join(root, 'out/src/core/agentHosts.js'));
+const { desktopHelpHtml } = require(path.join(root, 'out/src/ui/desktopHelp.js'));
+for (const locale of ['en', 'he']) {
+  const help = desktopHelpHtml(locale, agentHostIds, {base:'guide',csp:'file:'});
+  assert.ok(help.includes('data-command="help-language"'));
+  assert.ok(help.includes('data-directory hidden'));
+  for (const host of agentHostIds) assert.ok(help.includes('data-instructions="' + host + '"'));
+  const images = [...help.matchAll(/<img src="guide\/([\w-]+\.png)"/g)];
+  assert.ok(images.length > 0);
+  for (const [, image] of images) assert.ok(require('fs').existsSync(path.join(root, 'resources/guide', image)));
+}
 assert.equal(Object.keys(require.cache).some(name => name.endsWith('tiktoken.cjs')), false);
 const { countEmbeddingInputTokens } = require(path.join(root, 'out/src/gateway/embeddingContract.js'));
 assert.ok(countEmbeddingInputTokens(['שלום עולם disability regulations']) > 0);

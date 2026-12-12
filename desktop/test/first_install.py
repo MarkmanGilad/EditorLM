@@ -1,0 +1,118 @@
+"""Exercise only the Inno Ready page and launch handoff with an isolated stub.
+
+Excludes registry, shortcuts, uninstaller and any real application path. The
+Advance button belongs only to the synthetic test copy of the installer.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+
+
+def once(text, old, new):
+    if text.count(old) != 1:
+        raise ValueError("Unexpected Inno template: " + old[:45])
+    return text.replace(old, new)
+
+
+def verify(out, compiler):
+    if (out / "EditorLM.cs").read_text(encoding="utf8").find("class TestApp{") == -1:
+        raise RuntimeError("A disposable launcher stub is required")
+    proof = []
+    with tempfile.TemporaryDirectory(prefix="entry-") as scratch:
+        root = Path(scratch).resolve()
+        app = root / "app"
+        payload = out / "payload"
+        test_id = str(uuid.uuid4()).upper()
+        production_id = "B0FB4598-7FB1-4884-9D7B-BA05A9DDACC7"
+        setup = (out / "stable-fixture.iss").read_text(encoding="utf8")
+        script = (out / "windows-entry-point.iss").read_text(encoding="utf8")
+        setup = setup[:setup.index("[Icons]")] + setup[setup.index("[Run]"):]
+        setup = once(setup, production_id, test_id)
+        setup = once(setup, r"DefaultDirName={localappdata}\Programs\EditorLM Desktop",
+                     "DefaultDirName=" + str(app) + "\nUsePreviousAppDir=no\nUninstallable=no\nCreateUninstallRegKey=no")
+        setup = once(setup, "CloseApplications=yes", "CloseApplications=no")
+        setup = once(setup, "ChangesAssociations=yes", "ChangesAssociations=no")
+        setup = once(setup, "SetupLogging=yes", "SetupLogging=no")
+        script = script[:script.index("procedure CurStepChanged")]
+        script = once(script, production_id, test_id)
+        script = once(script, r"{userappdata}\EditorLM\desktop-account.bin", r"{app}\desktop-account.bin")
+        script = once(script, "    WizardForm.BringToFront;", r"""
+    WizardForm.Left := -20000;
+    Log('QA_LANG=' + ActiveLanguage);
+    Log('QA_CAPTION=' + StringChangeTest(WizardForm.ReadyLabel.Caption));
+    Log('QA_REM=' + IntToStr(WizardForm.ReadyLabel.Parent.ClientHeight - WizardForm.ReadyLabel.Top - WizardForm.ReadyLabel.Height));
+    Log('QA_PROGRESS=' + FmtMessage(CustomMessage('InstallProgress'), ['50']));
+    PostMessage(WizardForm.NextButton.Handle, $00F5, 0, 0);""")
+        script = once(script, "procedure CurPageChanged", r"""
+function StringChangeTest(Value: String): String;
+begin
+  Result := Value;
+  StringChangeEx(Result, #13#10, '|', True);
+end;
+
+procedure CurPageChanged""")
+        for token in ("[Registry]", "[Icons]", "{userprograms}", "{userdesktop}", "{userappdata}",
+                      "{localappdata}", "RefreshOwnedShortcuts(ExpandConstant", production_id):
+            if token in setup or token in script:
+                raise ValueError("Unisolated setup copy: " + token)
+        (root / "windows-entry-point.iss").write_text(script, encoding="utf8")
+        (root / "first.iss").write_text(setup, encoding="utf8")
+        shutil.copyfile(out / "installer-he.isl", root / "installer-he.isl")
+        result = subprocess.run([str(compiler), "/DVersion=9.9.3", "/DPayload=" + str(payload),
+                                 "/DOutput=" + str(root), str(root / "first.iss")],
+                                capture_output=True, text=True, timeout=60)
+        if result.returncode:
+            raise RuntimeError(result.stdout[-640:] + result.stderr)
+        exe = root / "EditorLM-Setup-9.9.3.exe"
+        receipt = app / "launch-receipt.txt"
+        for i, (language, new) in enumerate([("en", True), ("he", False), ("he", True), ("en", False)]):
+            if new and app.exists():
+                if app.resolve().parent != root or app.name != "app":
+                    raise ValueError("Unexpected test path")
+                shutil.rmtree(app)
+            receipt.unlink(missing_ok=True)
+            logfile = root / ("run-" + str(i) + ".log")
+            startup = subprocess.STARTUPINFO()
+            startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startup.wShowWindow = subprocess.SW_HIDE
+            try:
+                with subprocess.Popen([str(exe), "/LANG=" + language, "/LOG=" + str(logfile), "/NORESTART"],
+                                      cwd=root, startupinfo=startup) as result:
+                    try:
+                        result.wait(timeout=32)
+                    except subprocess.TimeoutExpired:
+                        # The Inno loader has its own child. Scope cleanup to this fixture's tree.
+                        if result.poll() is None:
+                            subprocess.run(["taskkill.exe", "/PID", str(result.pid), "/T", "/F"], check=False)
+                        raise
+            finally:
+                if logfile.is_file():
+                    shutil.copyfile(logfile, out / ("setup-ready-" + str(i) + ".log"))
+            raw = logfile.read_bytes()
+            text = raw.decode("utf-16" if raw.startswith(b"\xff\xfe") else "utf-8-sig", errors="replace")
+            fields = dict(re.findall(r"QA_(\w+)=([^\r\n]*)", text))
+            if result.returncode or not fields:
+                raise AssertionError("No Ready screen confirmation: " + str(result.returncode) + " " + text[-550:])
+            if fields["LANG"] != language or "%n" in fields["CAPTION"] or text.count("QA_LANG=") != 1:
+                raise AssertionError(fields)
+            if fields["PROGRESS"].count("%") != 1 or "50%" not in fields["PROGRESS"] or int(fields["REM"]) < 0:
+                raise AssertionError(fields)
+            if new != ("Azure" in fields["CAPTION"]) or new and "||" not in fields["CAPTION"]:
+                raise AssertionError(fields)
+            for _ in range(150):
+                if receipt.is_file() and receipt.stat().st_size:
+                    break
+                time.sleep(.05)
+            lines = receipt.read_text(encoding="utf-8-sig").splitlines()
+            if Path(lines[0]).resolve() != app / "EditorLM.exe" or lines[2] != str(int(new)):
+                raise AssertionError("Wrong first sign-in hint for " + str((language, new, lines[2:])))
+            proof.append(dict(language=language, fresh=new, clicks=text.count("QA_LANG="),
+                              margin=int(fields["REM"]), progress=fields["PROGRESS"], browserHint=lines[2]))
+        (out / "first-install.json").write_text(json.dumps(proof, ensure_ascii=False), encoding="utf8")
+        print("Real Ready pages and launch hints verified in English and Hebrew.", flush=True)

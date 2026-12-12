@@ -1,10 +1,11 @@
 const titles = {
+  openingBrowser: 'פותחים את הדפדפן', loginFailed: 'הכניסה לא הושלמה',
   preparing: 'מכינים את העורך', workspaceFailed: 'הכנת הפרויקט ממתינה', prepareFailed: 'ההתקנה נעצרה', initial: 'ברוכים הבאים', browser: 'ממתינים לכניסה בדפדפן', checking: 'מאמתים את המנוי',
   subscription: 'המנוי אינו פעיל', signIn: 'נדרשת כניסה מחדש', unavailable: 'החיבור לחשבון לא הושלם', starterConsent: 'אישור חד־פעמי',
   saving: 'שומרים את העבודה', saveFailed: 'השמירה ממתינה', failed: 'הפעולה לא הושלמה'
 };
 // Which of the three opening steps each phase belongs to.
-const stepOf = { initial: 1, browser: 1, signIn: 1, checking: 2, subscription: 2, unavailable: 2, failed: 2,
+const stepOf = { initial: 1, openingBrowser: 1, loginFailed: 1, browser: 1, signIn: 1, checking: 2, subscription: 2, unavailable: 2, failed: 2,
   starterConsent: 3, preparing: 3, prepareFailed: 3, workspaceFailed: 3 };
 // The brand column says whether to wait or act, phase by phase.
 const taglines = { 1: 'כתיבה מבוססת מקורות, עם הסוכן שלך, על המחשב שלך.', 2: 'העבודה שלך נשמרת תמיד במחשב שלך.', 3: 'אפשר להמתין. אין צורך ללחוץ על דבר.' };
@@ -56,10 +57,15 @@ function render(message, phase = 'initial', tasks) {
   retry.textContent = phase === 'workspaceFailed' ? 'פתיחה מחדש וניסיון נוסף' : phase === 'prepareFailed' ? 'נסה שוב' : 'בדיקה חוזרת';
   retry.className = ['prepareFailed','workspaceFailed','unavailable','failed','saveFailed'].includes(phase) ? 'primary' : 'secondary';
   retry.hidden = !['subscription','unavailable','failed','prepareFailed','workspaceFailed','saveFailed'].includes(phase);
-  document.getElementById('login-label').textContent = phase === 'starterConsent' ? 'אישור והמשך' : phase === 'browser' ? 'פתיחה חוזרת של הדפדפן' : 'כניסה דרך הדפדפן';
-  document.getElementById('login').hidden = locked || ['preparing','prepareFailed','workspaceFailed','checking','subscription','saving','saveFailed'].includes(phase);
+  const login = document.getElementById('login');
+  login.className = phase === 'browser' ? 'secondary' : 'primary';
+  document.getElementById('login-label').textContent = phase === 'starterConsent' ? 'אישור והמשך'
+    : phase === 'browser' ? 'הדפדפן לא נפתח? פתח שוב'
+    : phase === 'loginFailed' ? 'ניסיון כניסה נוסף' : 'כניסה דרך הדפדפן';
+  login.hidden = locked || ['openingBrowser','preparing','prepareFailed','workspaceFailed','checking','subscription','saving','saveFailed'].includes(phase);
   document.getElementById('save').hidden = !locked || phase === 'saving';
   const account = document.getElementById('account');
+  account.hidden = ['openingBrowser','browser','loginFailed'].includes(phase);
   if (phase === 'subscription') {
     document.querySelector('.actions').prepend(account);
     account.className = 'primary';

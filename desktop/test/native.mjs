@@ -179,14 +179,17 @@ try {
   }
   const args = ['--remote-debugging-port=19243', ...(agentMode ? ['--extensionDevelopmentPath=' + probe] :
     ['--disable-extensions', project, path.join(project, 'notes.txt')])];
-  const launch = () => {
+  const firstWindowsSetup = agentMode && !mac;
+  const launch = (fromSetup = false) => {
     if (mac) execFileSync('open', ['-a', bundle, '--args', ...args], {timeout:30000});
     else editor = spawn(exe, args, {
       stdio: ['ignore', 'inherit', 'inherit'],
-      env: {...process.env, CODEX_WINDOWS_REGISTERED_CORE:'1', CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY:'OpenAI.Codex_2p2nqsd0c76g0'}
+      env: {...process.env, EDITORLM_SETUP_SIGN_IN:fromSetup?'1':'0',
+        CODEX_WINDOWS_REGISTERED_CORE:'1', CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY:'OpenAI.Codex_2p2nqsd0c76g0'}
     });
   };
-  launch();
+  priorBrowsers=browserProcesses();
+  launch(firstWindowsSetup);
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
   await wait(() => evaluate(account, 'document.readyState === "complete" && typeof document.getElementById("login")?.onclick === "function"'), 'account sign-in action ready');
@@ -208,13 +211,13 @@ try {
     } finally { render(message, phase); }
   })()`);
   assert.equal(actionsVisible, true, 'retry and support must be visible without scrolling');
-  priorBrowsers=browserProcesses();
-  await evaluate(account, 'document.getElementById("login").click()');
+  if (!firstWindowsSetup) await evaluate(account, 'document.getElementById("login").click()');
   try { await wait(() => start, 'PKCE login request'); }
   catch (error) {
     const phase = await evaluate(account, 'document.body.dataset.phase');
     throw Error('Sign-in did not start from account screen: ' + phase, {cause:error});
   }
+  if (firstWindowsSetup) console.log('First Windows setup opened browser authentication without a second click. Waiting for user approval.');
   // Exercise the OS URL association independently of any approval prompt in the default browser.
   const uri = 'editorlm://account/sign-in?state=' + start.state + '&code=' + code;
   if (mac) execFileSync('open', [uri], {timeout:30000});

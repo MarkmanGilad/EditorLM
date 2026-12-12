@@ -39,12 +39,12 @@ begin
       Process := Processes.ItemIndex(I);
       if not VarIsNull(Process.ExecutablePath) then
         if IsOwnedEditor(Process.ExecutablePath) then begin
-          Result := 'EditorLM is still open. Save your work and choose File > Exit in EditorLM. Then click Retry in this dialog.';
+          Result := CustomMessage('CloseEditor');
           Exit;
         end;
     end;
   except
-    Result := 'EditorLM could not check whether the editor is closed. Close EditorLM and retry Setup.';
+    Result := CustomMessage('CheckFailed');
   end;
 end;
 
@@ -58,11 +58,37 @@ begin
   Result := (not WizardSilent) or InAppUpdate;
 end;
 
+var OpenSignIn: Boolean;
+
+function SetProcessHint(Name, Value: String): Boolean;
+  external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
+function IsFirstSetup: Boolean;
+begin
+  // Read {app} on the Ready page, after the destination has been set.
+  Result := not WizardSilent and
+    not FileExists(ExpandConstant('{app}\EditorLM.exe')) and
+    not FileExists(ExpandConstant('{userappdata}\EditorLM\desktop-account.bin')) and
+    not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B0FB4598-7FB1-4884-9D7B-BA05A9DDACC7}_is1');
+end;
+
+procedure PrepareEditorLaunch;
+begin
+  { An ephemeral hint to open the browser, never proof of consent or access.
+    A failure to pass the hint leaves the normal sign-in button available. }
+  if OpenSignIn then SetProcessHint('EDITORLM_SETUP_SIGN_IN', '1')
+  else SetProcessHint('EDITORLM_SETUP_SIGN_IN', '0');
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  { Legacy shells and standalone downloads still need one visible confirmation. }
-  if (CurPageID = wpReady) and not WizardSilent then
+  if (CurPageID = wpReady) and not WizardSilent then begin
+    OpenSignIn := IsFirstSetup;
+    if OpenSignIn then WizardForm.ReadyLabel.Caption := CustomMessage('FirstSetup')
+    else WizardForm.ReadyLabel.Caption := CustomMessage('UpgradeSetup');
+    WizardForm.AdjustLabelHeight(WizardForm.ReadyLabel);
     WizardForm.BringToFront;
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -73,7 +99,7 @@ begin
     editor release its files before asking the user to retry. Never force it. }
   if LaunchAfterInstall then
     for Attempt := 1 to 20 do begin
-      if Pos('EditorLM is still open.', Result) <> 1 then Break;
+      if Result <> CustomMessage('CloseEditor') then Break;
       Sleep(300);
       Result := CheckEditorClosed;
     end;
@@ -81,7 +107,7 @@ begin
     Log('EditorLM setup paused: ' + Result);
     if not LaunchAfterInstall then Exit;
     if MsgBox(Result, mbInformation, MB_RETRYCANCEL) <> IDRETRY then begin
-      Result := 'Setup stopped because EditorLM is still open. Click Cancel below to close Setup. After exiting EditorLM, open the saved installer from Downloads\EditorLM Updates.';
+      Result := CustomMessage('SetupPaused');
       Exit;
     end;
     Result := CheckEditorClosed;

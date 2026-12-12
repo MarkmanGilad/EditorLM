@@ -750,30 +750,39 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
     vscode.commands.registerCommand("editorlm.openWelcome", () => openWelcome(accountService, provider)),
-    vscode.commands.registerCommand("editorlm.gettingStarted", async () => {
-      if (activeGettingStartedPanel) { activeGettingStartedPanel.reveal(); return; }
+    vscode.commands.registerCommand("editorlm.gettingStarted", async (opening?: unknown) => {
+      const firstChat = opening === "first-desktop-chat";
+      if (activeGettingStartedPanel) { if (!firstChat) activeGettingStartedPanel.reveal(); return; }
       const locale = getInterfaceLocale();
       const guideImages = vscode.Uri.joinPath(context.extensionUri, "resources", "guide");
       const guide = vscode.window.createWebviewPanel("editorlm.gettingStarted",
         locale === "he" ? "EditorLM · עזרה" : "EditorLM · Help",
-        vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [guideImages] });
+        firstChat ? {viewColumn: vscode.ViewColumn.Active, preserveFocus: true} : vscode.ViewColumn.Active,
+        { enableScripts: true, localResourceRoots: [guideImages] });
       activeGettingStartedPanel = guide;
       let disposed = false, renderVersion = 0;
+      let helpLanguage: "he" | "en" | undefined;
       const render = async () => {
         const version = ++renderVersion;
         const hosts = await selectedProjectAgents().catch(() => []);
-        if (!disposed && version === renderVersion) guide.webview.html = gettingStartedHtml(getInterfaceLocale(), hosts,
+        if (disposed || version !== renderVersion) return;
+        const language = helpLanguage ?? getInterfaceLocale();
+        guide.title = language === "he" ? "EditorLM · עזרה" : "EditorLM · Help";
+        guide.webview.html = gettingStartedHtml(language, hosts,
           { base: guide.webview.asWebviewUri(guideImages).toString(), csp: guide.webview.cspSource });
       };
       const languageChanges = onInterfaceLocaleChanged(() => {
-        const currentLocale = getInterfaceLocale();
-        guide.title = currentLocale === "he" ? "EditorLM · עזרה" : "EditorLM · Help";
+        helpLanguage = undefined;
         void render();
       });
       const selectionWatcher = vscode.workspace.createFileSystemWatcher("**/.editorlm/state/capabilities.json");
       const selectionListeners = [selectionWatcher.onDidChange(() => void render()), selectionWatcher.onDidCreate(() => void render()), selectionWatcher.onDidDelete(() => void render())];
       guide.webview.onDidReceiveMessage(async message => {
         if (message?.command === "close") guide.dispose();
+        else if (message?.command === "help-language") {
+          helpLanguage = (helpLanguage ?? getInterfaceLocale()) === "he" ? "en" : "he";
+          await render();
+        }
         else if (message?.command === "openExplorer") await vscode.commands.executeCommand("workbench.view.explorer");
         else if (message?.command === "open-setup") await provider.startSetup();
         else if (message?.command === "focus-agent") await vscode.commands.executeCommand("editorlm.focusAgent", message?.host);

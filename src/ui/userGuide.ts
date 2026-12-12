@@ -11,7 +11,7 @@ const guideTopics = (platform: NodeJS.Platform): GuideTopic[] => [
   { id: "workspace", title: ["Your workspace", "סביבת העבודה"], summary: ["The folders, the document, your assistant and the EditorLM panel.", "התיקיות, המסמך, הסוכן והפאנל של EditorLM."], steps: [
     { image: "workspace", title: ["Four areas in one window", "ארבעה אזורים בחלון אחד"],
       text: ["Everything happens in one window. Your files stay in the project folder on this computer.", "הכול קורה בחלון אחד. הקבצים נשמרים בתיקיית הפרויקט במחשב הזה."],
-      marks: [["Explorer: the sources and work folders", "סייר הקבצים: התיקיות sources ו־work"], ["The open document", "המסמך הפתוח"], ["Your assistant: Codex or Claude Code", "הסוכן: Codex או Claude Code"], ["The EditorLM icon opens the panel", "הסמל של EditorLM פותח את הפאנל"]] },
+      marks: [["Explorer: the sources and work folders", "סייר הקבצים: התיקיות sources ו־work"], ["The open document", "המסמך הפתוח"], ["Your assistant’s chat", "חלון השיחה של הסוכן"], ["The EditorLM icon opens the panel", "הסמל של EditorLM פותח את הפאנל"]] },
     { image: "panel", title: ["The EditorLM panel", "הפאנל של EditorLM"],
       text: ["The panel shows what matters now. The assistant decides and explains the next step.", "הפאנל מציג את מה שחשוב עכשיו. הסוכן מחליט על הצעד הבא ומסביר אותו."],
       marks: [["Ask the assistant how to continue", "שאל את הסוכן כיצד להמשיך"], ["Sources available for search", "מקורות זמינים לחיפוש"], ["Your account and balance", "החשבון והיתרה"], ["Settings, account and Help", "הגדרות, חשבון ועזרה"]] },
@@ -21,15 +21,15 @@ const guideTopics = (platform: NodeJS.Platform): GuideTopic[] => [
       text: ["Drag files from your computer into sources, or copy them there with your file manager. Results you write go to work.", "גוררים קבצים מהמחשב אל sources, או מעתיקים אותם לשם בסייר הקבצים של המחשב. התוצרים נשמרים ב־work."],
       marks: [["sources: your original documents", "sources: המסמכים המקוריים"], ["work: plans, drafts and finished documents", "work: תוכניות, טיוטות ומסמכים מוכנים"], ["Status bar: sources available for search", "שורת המצב: מקורות זמינים לחיפוש"]] },
     { image: "panel", title: ["Processing is automatic", "העיבוד אוטומטי"],
-      text: ["EditorLM converts each file to text, reads scans with OCR and prepares semantic search. When the text is ready but search is still being prepared, the panel says so.", "EditorLM ממיר כל קובץ לטקסט, קורא סריקות ב־OCR ומכין חיפוש סמנטי. כשהטקסט זמין והחיפוש עדיין בהכנה, הפאנל אומר זאת."],
+      text: ["EditorLM prepares supported files for search. Scanned pages need approval for text recognition. You can follow progress in the EditorLM panel.", "המערכת מכינה קבצים נתמכים לחיפוש. עמודים סרוקים דורשים אישור לזיהוי טקסט. אפשר לעקוב אחר ההתקדמות בחלונית EditorLM."],
       marks: [["", ""], ["How many sources are ready, and what is still in progress", "כמה מקורות מוכנים, ומה עדיין בעבודה"]] },
   ] },
-  { id: "agent", title: ["Working with your assistant", "עבודה עם הסוכן"], summary: ["Ask how to continue; the assistant reports what it created.", "שואלים איך להמשיך; הסוכן מדווח מה יצר."], steps: [
+  { id: "agent", title: ["Working with your assistant", "עבודה עם הסוכן"], summary: ["Ask what to do next and where your files are saved.", "שואלים איך להמשיך ואיפה נשמרו הקבצים."], steps: [
     { image: "agent", title: ["Ask how to continue", "שואלים כיצד להמשיך"],
       text: ["Write in your own words. The assistant reads your sources and tells you the file name and folder of everything it creates.", "כותבים במילים שלכם. הסוכן קורא את המקורות ומציין את שם הקובץ והתיקייה של כל מה שהוא יוצר."],
-      marks: [["Write here", "כותבים כאן"], ["The reply names the file and its folder", "התשובה מציינת את הקובץ ואת התיקייה"], ["Switch between Codex and Claude Code", "מעבר בין Codex ל־Claude Code"]] },
+      marks: [["Write here", "כותבים כאן"], ["The reply names the file and its folder", "התשובה מציינת את הקובץ ואת התיקייה"], ["Switch between assistant tabs", "מעבר בין לשוניות הסוכנים"]] },
     { title: ["You stay in control", "ההחלטה נשארת אצלכם"],
-      text: ["The assistant asks before searching the web, downloading files or any other outside action. Sign in to the assistant in its own panel; its usage is billed by its provider.", "הסוכן מבקש אישור לפני חיפוש ברשת, הורדת קבצים או כל פעולה חיצונית אחרת. ההתחברות לסוכן נעשית בפאנל שלו, והשימוש בו מחויב אצל הספק."] },
+      text: ["Sign in to the assistant in its chat. Its provider manages access and usage. Review requests for access before you approve them.", "מתחברים לסוכן בחלון השיחה שלו. הספק מנהל את החשבון והחיוב. כשמופיעה בקשת הרשאה, בודקים אותה לפני האישור."] },
   ] },
   { id: "word", title: ["Working with Word", "עבודה עם Word"], summary: ["Edit a DOCX in work and review tracked changes in Word.", "עורכים מסמך DOCX בתיקיית work וסוקרים את השינויים ב־Word."], steps: [
     platform === "win32" ? { image: "office-menu", title: ["Open the document in Word", "פותחים את המסמך ב־Word"],
@@ -62,7 +62,7 @@ const escape = (value: string) => value.replace(/[&<>"]/g, char => ({ "&": "&amp
 
 /** Topic tiles plus one hidden panel per topic, each a short sequence of steps.
  *  Marker positions are returned as CSS because the webview policy blocks inline styles. */
-export function userGuideTopicsHtml(he: boolean, images?: GuideImageSource, platform = process.platform): { tiles: string; panels: string; css: string } {
+export function userGuideTopicsHtml(he: boolean, images?: GuideImageSource, platform = process.platform, topicActions: Readonly<Record<string, string>> = {}): { tiles: string; panels: string; css: string } {
   const topics = guideTopics(platform);
   const t = (pair: [string, string]) => he ? pair[1] : pair[0];
   const rules: string[] = [];
@@ -80,7 +80,7 @@ export function userGuideTopicsHtml(he: boolean, images?: GuideImageSource, plat
       }).join("")}</figure>` : "";
       return `<article class="step" data-step="${index}"${index ? " hidden" : ""}><div class="step-text"><p class="counter">${he ? `שלב ${index + 1} מתוך ${topic.steps.length}` : `Step ${index + 1} of ${topic.steps.length}`}</p><h3>${t(step.title)}</h3><p>${t(step.text)}</p>
         ${marks.length ? `<ol class="marks">${marks.map(mark => `<li><span class="pin">${label(mark.i)}</span>${escape(mark.text)}</li>`).join("")}</ol>` : ""}
-        <div class="step-nav"><button type="button" data-guide="next"${index === topic.steps.length - 1 ? " hidden" : ""}>${he ? "הבא" : "Next"}</button><button type="button" class="secondary" data-guide="previous"${index === 0 ? " hidden" : ""}>${he ? "הקודם" : "Previous"}</button><button type="button" class="secondary" data-guide="topics">${he ? "כל הנושאים" : "All topics"}</button></div></div>${figure}</article>`;
+        ${index === 0 ? topicActions[topic.id] ?? "" : ""}<div class="step-nav"><button type="button" data-guide="next"${index === topic.steps.length - 1 ? " hidden" : ""}>${he ? "הבא" : "Next"}</button><button type="button" class="secondary" data-guide="previous"${index === 0 ? " hidden" : ""}>${he ? "הקודם" : "Previous"}</button><button type="button" class="secondary" data-guide="topics">${he ? "כל הנושאים" : "All topics"}</button></div></div>${figure}</article>`;
     }).join("")}
   </section>`).join("");
   return { tiles, panels, css: rules.join("") };
@@ -111,10 +111,34 @@ export const userGuideStyles = `
 /** Runs in the Help webview: shows one topic and moves between its steps. */
 export const userGuideScript = `
   const tiles=[...document.querySelectorAll('[data-topic]')],panels=[...document.querySelectorAll('[data-panel]')];
-  function showTopic(id){for(const panel of panels)panel.hidden=panel.dataset.panel!==id;for(const tile of tiles)tile.setAttribute('aria-pressed',String(tile.dataset.topic===id));
-    const panel=panels.find(item=>item.dataset.panel===id);if(panel){const steps=[...panel.querySelectorAll('.step')];steps.forEach((step,i)=>step.hidden=i!==0);panel.scrollIntoView({block:'start'});}}
+  const directory=document.querySelector('[data-directory]');
+  function showTopic(id,stepIndex=0,moveFocus=true){
+    const panel=panels.find(item=>item.dataset.panel===id);
+    const atIndex=directory && id==='topics';
+    if(!atIndex&&!panel)return;
+    if(directory)directory.hidden=!atIndex;
+    for(const item of panels)item.hidden=item!==panel;
+    for(const tile of tiles)tile.setAttribute('aria-pressed',String(tile.dataset.topic===id));
+    const steps=panel?[...panel.querySelectorAll('.step')]:[];
+    if(!steps[stepIndex])stepIndex=0;
+    steps.forEach((step,i)=>step.hidden=i!==stepIndex);
+    if(directory)api.setState({...api.getState(),topic:id,step:stepIndex});
+    if(!moveFocus)return;
+    const visible=atIndex?directory:(steps[stepIndex]||panel);
+    const target=atIndex?tiles[0]:visible.querySelector('h2,h3');
+    if(target){if(!atIndex)target.tabIndex=-1;target.focus({preventScroll:true});}
+    if(directory)window.scrollTo(0,0);else visible.scrollIntoView({block:'start'});
+  }
+  if(directory)showTopic(api.getState()?.topic||'start',api.getState()?.step||0,false);
   for(const tile of tiles)tile.addEventListener('click',()=>showTopic(tile.dataset.topic));
-  for(const button of document.querySelectorAll('[data-guide]'))button.addEventListener('click',()=>{const step=button.closest('.step'),panel=button.closest('[data-panel]');
-    if(button.dataset.guide==='topics'){showTopic('start');document.querySelector('.help-head').scrollIntoView({block:'start'});return;}
+  for(const jump of document.querySelectorAll('[data-jump]'))jump.addEventListener('click',()=>showTopic(jump.dataset.jump));
+  for(const button of document.querySelectorAll('[data-guide]'))button.addEventListener('click',()=>{
+    if(button.dataset.guide==='topics'){
+      if(directory)showTopic('topics');
+      else{showTopic('start');document.querySelector('.help-head').scrollIntoView({block:'start'});}
+      return;
+    }
+    const step=button.closest('.step'),panel=button.closest('[data-panel]');
     const steps=[...panel.querySelectorAll('.step')],index=steps.indexOf(step)+(button.dataset.guide==='next'?1:-1);
-    if(steps[index]){steps.forEach((item,i)=>item.hidden=i!==index);steps[index].scrollIntoView({block:'nearest'});}});`;
+    if(steps[index])showTopic(panel.dataset.panel,index);
+  });`;

@@ -59,7 +59,7 @@ jobs:
         with:
           node-version: '24'
       - name: Check desktop viewer layout and external file refresh
-        run: node --test desktop/test/docx-story-spacing.test.cjs desktop/test/preview-refresh.test.cjs
+        run: node --test desktop/test/docx-story-spacing.test.cjs desktop/test/preview-refresh.test.cjs desktop/test/first-signin.test.cjs
       - name: Lease, save-before-lock and diagnostics checks
         run: node --test desktop/test/components.test.cjs desktop/test/diagnostics.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/lease-renewal.test.cjs desktop/test/prepare-agents.test.cjs desktop/test/update-progress.test.cjs desktop/test/manual-update.test.cjs desktop/test/update-status.test.cjs desktop/test/inherited-git-config.test.cjs desktop/test/titlebar-window.test.cjs
       - name: Native entitlement locking and browser callback
@@ -90,7 +90,7 @@ jobs:
       - run: npm ci
       - run: node node_modules/typescript/bin/tsc -p .
       - run: node --test out/test/desktopPanelUpdate.test.js out/test/panelInteraction.test.js out/test/panelLiveData.test.js out/test/coreSkillPortability.test.js out/test/capabilitySetupInteraction.test.js out/test/autoProjectSetup.test.js out/test/directSetupApproval.test.js out/test/initializationWait.test.js
-      - run: node --test desktop/test/workspace-startup.test.cjs out/test/desktopAgentInstallation.test.js out/test/desktopMcpStartup.test.js out/test/desktopSourceFailures.test.js out/test/setupFolder.test.js
+      - run: node --test desktop/test/workspace-startup.test.cjs out/test/desktopHelp.test.js out/test/gettingStarted.test.js out/test/desktopAgentInstallation.test.js out/test/desktopMcpStartup.test.js out/test/desktopSourceFailures.test.js out/test/setupFolder.test.js
       - name: Desktop local registration and preserved Linux admission
         run: node --test out/test/desktopWorkAdmission.test.js out/test/cloudStorage.test.js out/test/automaticWorkAdmission.test.js out/test/sourceRegistrationFunding.test.js out/test/cloudIdleNative.test.js
       - run: node desktop/test/native.mjs --agents
@@ -126,6 +126,7 @@ jobs:
           name: windows-entry-point-verification
           path: |
             ${{ runner.temp }}/entry-point-check/verification.json
+            ${{ runner.temp }}/entry-point-check/first-install.json
             ${{ runner.temp }}/entry-point-check/setup-*.log
           retention-days: 7
           if-no-files-found: warn

@@ -16,7 +16,8 @@ test('starter waits for trust and project initialization before releasing the ed
   const filename = require.resolve('../../out/src/integrations/desktopStartup.js');
   const localRequire = createRequire(filename);
   const overrides = {
-    vscode:{workspace,window:{},Uri:{file:fsPath=>({scheme:'file',fsPath})},commands:{executeCommand:async(command,uri)=>{
+    vscode:{workspace,window:{tabGroups:{activeTabGroup:{}}},Uri:{file:fsPath=>({scheme:'file',fsPath})},commands:{executeCommand:async(command,uri)=>{
+      if(command==='editorlm.gettingStarted'){events.push(uri);return;}
       assert.equal(command,'vscode.openFolder'); workspace.workspaceFolders=[{uri}];
     }}},
     '../gateway/desktopSession.js':{desktopSession:async stage=>events.push(stage)},
@@ -36,8 +37,8 @@ test('starter waits for trust and project initialization before releasing the ed
   const first=create(); assert.ok(await first.selectFolder());
   const original=workspace.workspaceFolders[0].uri.fsPath;
   await first.finish(); assert.deepEqual(events,['workspace-trust']);
-  workspace.isTrusted=true; await first.finish();
-  assert.deepEqual(events,['workspace-trust','workspace-preparing','install','panel','workspace-ready']);
+  workspace.isTrusted=true; await Promise.all([first.finish(),first.finish()]);
+  assert.deepEqual(events,['workspace-trust','workspace-preparing','install','panel','workspace-ready','first-desktop-chat']);
   events.length=0; workspace.workspaceFolders=[]; const second=create();
   assert.ok(await second.selectFolder()); assert.equal(workspace.workspaceFolders[0].uri.fsPath,original);
   await second.finish(); assert.deepEqual(events,['panel','workspace-ready']);

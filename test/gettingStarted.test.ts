@@ -63,7 +63,7 @@ test("guide command reuses an open tab and can reopen after disposal", async () 
   const start = source.indexOf('vscode.commands.registerCommand("editorlm.gettingStarted",');
   const end = source.indexOf('vscode.commands.registerCommand("editorlm.signOut",', start);
   assert.ok(start >= 0 && end > start);
-  let open!: () => Promise<void>;
+  let open!: (reason?: string) => Promise<void>;
   let reveals = 0;
   const panels: any[] = [];
   interfaceLocale.setInterfaceLocale("en");
@@ -71,15 +71,21 @@ test("guide command reuses an open tab and can reopen after disposal", async () 
     gettingStarted_js_1: { gettingStartedHtml }, agentNavigation_js_1: { selectedProjectAgents: async () => ["codex"] },
     vscode: { ViewColumn: { Active: 1 }, Uri: { joinPath: (...parts: string[]) => parts.join("/") }, commands: { registerCommand: (_: string, cb: () => Promise<void>) => { open = cb; } },
       workspace: { createFileSystemWatcher: () => ({ onDidChange: () => ({ dispose() {} }), onDidCreate: () => ({ dispose() {} }), onDidDelete: () => ({ dispose() {} }), dispose() {} }) },
-      window: { createWebviewPanel: () => {
+      window: { createWebviewPanel: (_view: string, _title: string, position: unknown) => {
         const panel = { webview: { html: "", cspSource: "vscode-resource:", asWebviewUri: (uri: string) => "vscode-resource:" + uri, onDidReceiveMessage: (cb: any) => { panel.message = cb; } }, message: (_: any) => {},
           reveal: () => { reveals++; }, onDidDispose: (cb: any) => { panel.dispose = cb; }, dispose: () => {} };
-        panels.push(panel); return panel;
+        panels.push(Object.assign(panel, {position})); return panel;
       } } } };
   runInNewContext(source.slice(start, end).trim().replace(/,$/, ";"), globals);
-  await open(); await open();
+  await open("first-desktop-chat"); await open("first-desktop-chat");
+  assert.equal(panels[0].position.preserveFocus, true);
+  assert.equal(reveals, 0);
+  await open();
   assert.equal(panels.length, 1);
   assert.equal(reveals, 1);
+  await panels[0].message({command:"help-language"});
+  assert.match(panels[0].webview.html, /lang="he" dir="rtl"/);
+  assert.equal(interfaceLocale.getInterfaceLocale(), "en", "Changing the guide language leaves project and interface intact");
   interfaceLocale.setInterfaceLocale("he");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(panels[0].webview.html, /lang="he" dir="rtl"/);
@@ -96,6 +102,7 @@ test("guide command reuses an open tab and can reopen after disposal", async () 
   assert.equal(panels[0].webview.html, closedHtml, "Closed guide detaches language listener");
   await open();
   assert.equal(panels.length, 2);
+  assert.equal(panels[1].position, 1);
   assert.match(panels[1].webview.html, /lang="he"/);
   panels[1].dispose();
   interfaceLocale.setInterfaceLocale("en");

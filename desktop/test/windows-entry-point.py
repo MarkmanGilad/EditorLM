@@ -5,7 +5,7 @@ parser=argparse.ArgumentParser();parser.add_argument('--output',required=True,ty
 out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
 csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 source=out/'EditorLM.cs'
-source.write_text('using System;using System.IO;using System.Reflection;using System.Threading;class TestApp{[STAThread]static void Main(string[] args){if(args.Length>0&&args[0]=="--hold"){Thread.Sleep(120000);return;}File.WriteAllLines(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"launch-receipt.txt"),new[]{Assembly.GetExecutingAssembly().Location,String.Join("|",args)});}}',encoding='utf-8')
+source.write_text('using System;using System.IO;using System.Reflection;using System.Threading;class TestApp{[STAThread]static void Main(string[] args){if(args.Length>0&&args[0]=="--hold"){Thread.Sleep(120000);return;}File.WriteAllLines(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"launch-receipt.txt"),new[]{Assembly.GetExecutingAssembly().Location,String.Join("|",args),Environment.GetEnvironmentVariable("EDITORLM_SETUP_SIGN_IN")??""});}}',encoding='utf-8')
 payload=out/'payload';payload.mkdir(exist_ok=True)
 subprocess.run([str(csc),'/nologo','/target:winexe','/out:'+str(payload/'EditorLM.exe'),str(source)],check=True)
 icon=payload/'resources/app/resources/win32';icon.mkdir(parents=True,exist_ok=True)
@@ -22,6 +22,7 @@ def fixture_script(source,name,minimum):
  copy=out/name;copy.write_text(text.replace(floor,'MinVersion=10.0'),encoding='utf-8')
  return copy
 shutil.copyfile(root/'desktop/windows-entry-point.iss',out/'windows-entry-point.iss')
+shutil.copyfile(root/'desktop/installer-he.isl',out/'installer-he.isl')
 old=fixture_script(root/'desktop/test/fixtures/versioned-installer.iss','versioned-fixture.iss','10.0.26200')
 stable=fixture_script(root/'desktop/installer.iss','stable-fixture.iss','10.0.22000')
 for version,script in [('9.9.0',old),('9.9.1',stable),('9.9.2',stable)]:
@@ -33,4 +34,6 @@ for version,script in [('9.9.0',old),('9.9.1',stable),('9.9.2',stable)]:
 
 if not args.build_only:
  if os.environ.get('GITHUB_ACTIONS')!='true' and not Path('C:/EditorLM-2711-UpgradeCheck/.isolated-test').exists():raise RuntimeError('Disposable runner required')
+ import runpy
+ runpy.run_path(str(root/'desktop/test/first_install.py'))['verify'](out,compiler)
  subprocess.run([shutil.which('pwsh') or 'powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(root/'desktop/test/windows-entry-point.ps1'),'-Fixtures',str(out)],check=True,timeout=120)

@@ -58,6 +58,7 @@ while(!(Test-Path -LiteralPath $receipt) -and (Get-Date) -lt $deadline){Start-Sl
 if(!(Test-Path -LiteralPath $receipt)){throw 'Confirmed update did not finish and reopen automatically'}
 $reopened=Get-Content -LiteralPath $receipt
 if($reopened[0] -ne $stable){throw 'Updater did not reopen the stable entry point'}
+if($reopened[2] -ne '0'){throw 'An in-app upgrade must not trigger first sign-in'}
 Write-Output 'Confirmed in-app update finished and reopened the editor without another confirmation.'
 if((Get-FileHash -LiteralPath $pin).Hash -ne $stablePinHash){throw 'Stable pin was rewritten on ordinary upgrade'}
 if((Get-Content -LiteralPath (Join-Path $target 'resources\app\out\editorlm-access\product-version.json') -Raw | ConvertFrom-Json).version -ne '9.9.2'){throw 'Active version did not advance'}
