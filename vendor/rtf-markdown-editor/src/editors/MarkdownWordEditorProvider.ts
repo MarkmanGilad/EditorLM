@@ -11,6 +11,21 @@ import { exportToHTML, ExportOptions } from '../utils/htmlExporter';
 import { exportToDOCX } from '../utils/docxExporter';
 import { exportToPDF } from '../utils/pdfExporter';
 import { openDocumentLink } from '../utils/openLink';
+import { localImageName, markdownImageName } from '../utils/imagePaths';
+import { execFile } from 'child_process';
+
+async function openExport(uri: vscode.Uri): Promise<void> {
+  // The Windows file-URL handler can interpret UTF-8 bytes as the system code page.
+  if (process.platform === 'win32' && uri.scheme === 'file' && /[^\x00-\x7F]/.test(uri.fsPath)) {
+    const explorer = path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe');
+    execFile(explorer, [uri.fsPath], { windowsHide: true }, error => {
+      // Explorer may return 1 after handing the file to an existing window.
+      if (error && error.code !== 1) void vscode.env.openExternal(uri);
+    });
+    return;
+  }
+  await vscode.env.openExternal(uri);
+}
 
 export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
   private readonly context: vscode.ExtensionContext;
@@ -89,8 +104,8 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
     
     webviewPanel.webview.options = {
       enableScripts: true,
-      enableCommandUris: true,
-      enableForms: true,
+      enableCommandUris: false,
+      enableForms: false,
       localResourceRoots,
     };
 
@@ -238,7 +253,7 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
           
           panel.webview.postMessage({
             type: 'imageSaved',
-            imagePath: savedPath,
+            imagePath: markdownImageName(savedPath),
             imageUrl: webviewUri.toString(),
             imageWidth: dimensions.width,
             imageHeight: dimensions.height,
@@ -374,70 +389,29 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
   }
 
   private saveImageToAttachments(documentUri: vscode.Uri, base64Data: string, fileName: string): string {
-    console.log('[Image Save] Starting saveImageToAttachments');
-    console.log('[Image Save] fileName:', fileName);
-    console.log('[Image Save] base64Data length:', base64Data.length);
-    console.log('[Image Save] base64Data preview:', base64Data.substring(0, 100));
-    
-    // Get the document filename without extension
-    const docBaseName = path.basename(documentUri.fsPath, path.extname(documentUri.fsPath));
-    const docDir = path.dirname(documentUri.fsPath);
-    
-    console.log('[Image Save] docBaseName:', docBaseName);
-    console.log('[Image Save] docDir:', docDir);
-    
-    // Create .attachments/.[mdfilename] folder structure
-    const attachmentsDir = path.join(docDir, '.attachments');
-    const docAttachmentsDir = path.join(attachmentsDir, `.${docBaseName}`);
-    
-    console.log('[Image Save] attachmentsDir:', attachmentsDir);
-    console.log('[Image Save] docAttachmentsDir:', docAttachmentsDir);
-    
-    if (!fs.existsSync(attachmentsDir)) {
-      fs.mkdirSync(attachmentsDir);
-      console.log('[Image Save] Created attachmentsDir');
+    if (!fileName || /[\\/:\0]/.test(fileName) || /^\.{1,2}$/.test(fileName)) {
+      throw new Error('Invalid image name. Choose a local image file.');
     }
-    if (!fs.existsSync(docAttachmentsDir)) {
-      fs.mkdirSync(docAttachmentsDir);
-      console.log('[Image Save] Created docAttachmentsDir');
-    }
-    
-    // Generate unique filename if needed
-    let finalFileName = fileName;
-    let counter = 1;
-    let filePath = path.join(docAttachmentsDir, finalFileName);
-    while (fs.existsSync(filePath)) {
-      const ext = path.extname(fileName);
-      const base = path.basename(fileName, ext);
-      finalFileName = `${base}_${counter}${ext}`;
-      filePath = path.join(docAttachmentsDir, finalFileName);
-      counter++;
-    }
-    
-    console.log('[Image Save] Final filePath:', filePath);
-    
-    // Remove data URL prefix and save
-    const base64Match = base64Data.match(/^data:image\/[^;]+;base64,(.+)$/);
-    console.log('[Image Save] base64Match:', base64Match ? 'matched' : 'NO MATCH');
-    
-    if (base64Match) {
+    const data = /^data:image\/[^;]+;base64,([A-Za-z0-9+/]+={0,2})$/.exec(base64Data);
+    if (!data) throw new Error('Unable to read this image. Try inserting the image file again.');
+    const buffer = Buffer.from(data[1], 'base64');
+    if (!buffer.length) throw new Error('The image is empty.');
+    const docName = path.parse(documentUri.fsPath).name;
+    if (!docName || /^\.+$/.test(docName)) throw new Error('Save the document with a file name first.');
+    const directory = path.join(path.dirname(documentUri.fsPath), '.attachments', '.' + docName);
+    fs.mkdirSync(directory, { recursive: true });
+    const { name, ext } = path.parse(fileName);
+    for (let counter = 0; ; counter++) {
+      const leaf = counter ? name + '_' + counter + ext : fileName;
       try {
-        const buffer = Buffer.from(base64Match[1], 'base64');
-        console.log('[Image Save] Buffer size:', buffer.length);
-        fs.writeFileSync(filePath, buffer);
-        console.log('[Image Save] File written successfully');
-        console.log('[Image Save] File exists after write:', fs.existsSync(filePath));
+        fs.writeFileSync(path.join(directory, leaf), buffer, { flag: 'wx' });
+        return '.attachments/.' + docName + '/' + leaf;
       } catch (error) {
-        console.error('[Image Save] Error writing file:', error);
+        // Another paste may create the same name. All other errors must reach
+        // the editor before it inserts an image that was never saved.
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }
-    } else {
-      console.error('[Image Save] Failed to match base64 pattern in data');
     }
-    
-    // Return relative path from markdown file
-    const relativePath = `.attachments/.${docBaseName}/${finalFileName}`;
-    console.log('[Image Save] Returning relative path:', relativePath);
-    return relativePath;
   }
 
   private async handleExportHTML(
@@ -475,7 +449,7 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
         // Write the HTML file
         fs.writeFileSync(uri.fsPath, html, 'utf8');
         vscode.window.showInformationMessage(`HTML exported to ${path.basename(uri.fsPath)}`);
-        await vscode.env.openExternal(uri);
+        await openExport(uri);
       }
     } catch (error) {
       vscode.window.showErrorMessage(`Failed to export HTML: ${error}`);
@@ -514,7 +488,7 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
       if (uri) {
         fs.writeFileSync(uri.fsPath, docx);
         vscode.window.showInformationMessage(`Word document exported to ${path.basename(uri.fsPath)}`);
-        await vscode.env.openExternal(uri);
+        await openExport(uri);
       }
     } catch (error) {
       vscode.window.showErrorMessage(`Failed to export Word document: ${error}`);
@@ -553,7 +527,7 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
       if (uri) {
         fs.writeFileSync(uri.fsPath, pdfBuffer);
         vscode.window.showInformationMessage(`PDF exported to ${path.basename(uri.fsPath)}`);
-        await vscode.env.openExternal(uri);
+        await openExport(uri);
       }
     } catch (error) {
       const msg = String(error);
@@ -638,21 +612,10 @@ export class MarkdownWordEditorProvider implements vscode.CustomEditorProvider {
   private convertImagePathsToWebviewUris(html: string, documentUri: vscode.Uri, webview: vscode.Webview): string {
     // Replace img src attributes with webview URIs
     return html.replace(/<img([^>]*?)src="([^"]+)"([^>]*?)>/g, (match, pre, src, post) => {
-      // Skip data URLs
-      if (src.startsWith('data:')) {
-        return match;
-      }
-
-      // Resolve relative paths
-      let imagePath: vscode.Uri;
-      if (src.startsWith('/')) {
-        // Absolute path
-        imagePath = vscode.Uri.from({ scheme: 'file', path: src });
-      } else {
-        // Relative path - resolve from document directory
-        const documentDir = path.dirname(documentUri.fsPath);
-        imagePath = vscode.Uri.file(path.join(documentDir, src));
-      }
+      const directory = path.dirname(documentUri.fsPath);
+      const local = localImageName(src, directory);
+      if (!local) return match;
+      const imagePath = vscode.Uri.file(path.resolve(directory, local));
 
       // Convert to webview URI
       const webviewUri = webview.asWebviewUri(imagePath);

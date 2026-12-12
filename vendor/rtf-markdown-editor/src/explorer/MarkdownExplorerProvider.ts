@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { documentFiles } from '../utils/documentFiles';
 
 /**
  * Tree node used by `MarkdownExplorerProvider`. Either a folder containing
@@ -147,7 +148,7 @@ async function scanMarkdownFiles(): Promise<vscode.Uri[]> {
   if (!folders || folders.length === 0) return [];
   // Include every doc type we know how to surface: Markdown for editing, and
   // PDF/DOCX/HTML for one-click conversion to Markdown.
-  const include = '**/*.{md,markdown,pdf,docx,html,htm}';
+  const include = documentFiles;
   const exclude = '**/{node_modules,.git,dist,out,.vscode-test}/**';
   return vscode.workspace.findFiles(include, exclude);
 }

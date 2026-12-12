@@ -216,6 +216,13 @@ jobs:
           with archive.open('rb') as stream:assert hashlib.file_digest(stream,'sha256').hexdigest()==os.environ['INPUT_SHA']
           with zipfile.ZipFile(archive) as z:z.extractall(folder/'trial-inputs')
           PY
+          # Keep the platform archives immutable. Both builds use the same
+          # separately reviewed Markdown editor, verified again by package_pilot.
+          rtf_name=$(python -c "import json; print('editorlm-rtf-'+json.load(open('vendor/rtf-markdown-editor/package.json',encoding='utf8'))['version']+'.vsix')")
+          rtf_sha=$(python -c "import sys; sys.path.insert(0,'desktop'); from package_pilot import VIEWERS; print(VIEWERS['rtf-editor/'+sys.argv[1]])" "$rtf_name")
+          az storage blob download --account-name editorlmpilotfilesilc --container-name desktop-build-inputs \
+            --name "rtf-editor/$rtf_sha.vsix" --file "$RUNNER_TEMP/trial-inputs/assets/rtf-editor/$rtf_name" \
+            --auth-mode login --only-show-errors --output none
       - name: Install the existing Windows packaging tool
         if: runner.os == 'Windows'
         shell: pwsh

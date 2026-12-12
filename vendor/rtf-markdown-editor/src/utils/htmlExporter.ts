@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { markdownToHtml } from './markdownProcessor';
+import { localImageName } from './imagePaths';
 import { RTLService } from '../services/RTLService';
 
 /**
@@ -12,7 +13,6 @@ function getBundledMermaidScript(): string {
     // __dirname is dist/ after bundling, so go up one level to reach media/
     const possiblePaths = [
       path.join(__dirname, '..', 'media', 'mermaid.min.js'),
-      path.join(process.cwd(), 'media', 'mermaid.min.js'),
     ];
     
     for (const mermaidPath of possiblePaths) {
@@ -490,8 +490,9 @@ export async function exportToHTML(
   if (standalone) {
     const dir = isRTL ? ' dir="rtl"' : '';
     const css = includeStyles ? `<style>\n${EDITOR_CSS}\n${KATEX_CSS}\n</style>` : '';
-    // Only include bundled mermaid.js when diagrams are NOT pre-rendered as images
-    const mermaidScript = hasMermaidImages ? '' : getBundledMermaidScript();
+    // Plain documents need no diagram runtime in the offline file.
+    const mermaidScript = !hasMermaidImages && Object.keys(mermaidSources).length
+      ? getBundledMermaidScript() : '';
     const kaTeXScript = getKaTeXScript();
     const scripts = mermaidScript ? `${mermaidScript}\n${kaTeXScript}` : kaTeXScript;
     const sourceComment = includeSourceMarkdown ? `\n<!-- Source Markdown:\n${escapeHtmlComment(markdown)}\n-->` : '';
@@ -580,7 +581,9 @@ async function embedImages(html: string, basePath: string): Promise<string> {
       continue;
     }
     try {
-      const absPath = path.isAbsolute(src) ? src : path.join(basePath, src);
+      const local = localImageName(src, basePath);
+      if (!local || !/\.(?:bmp|png|jpe?g|gif|svg|webp|avif|tiff?|ico)$/i.test(local)) continue;
+      const absPath = path.resolve(basePath, local);
       const buffer = fs.readFileSync(absPath);
       const ext = path.extname(absPath).slice(1).toLowerCase();
       const mime =

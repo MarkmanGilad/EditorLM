@@ -22,7 +22,7 @@ PYTHON = {
 VIEWERS = {
     "office-viewer/editorlm-office-0.86.5.vsix": "c6a5e3fc47044a7af8ef368e7151877a86aab1cee77d6ecf80ba5881f5b640a5",
     "email-reader/editorlm-email-0.2.7.vsix": "22a1b69cac0a38c6198e449c6aec3baae341a8fecab91547c37735dca6eb76c5",
-    "rtf-editor/editorlm-rtf-3.3.8.vsix": "eed7b2b7ad547bb92bba4453ac3e432717df09905ff6ce82b3b356b95abcfa8d",
+    "rtf-editor/editorlm-rtf-3.3.9.vsix": "77462d4253c120fc12e615e26ac51ed6d60f36b031f21306d48806aded2bd4cf",
 }
 
 

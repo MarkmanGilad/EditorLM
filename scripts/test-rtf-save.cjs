@@ -14,9 +14,33 @@ dependency('esbuild').buildSync({ absWorkingDir: root, tsconfigRaw: {}, entryPoi
     save: () => { assert.ok(saving, 'writes must run inside VS Code save lifecycle'); if (fail) throw Error('disk write failed'); writes++; written = content; } };
   const vscode = { window: {showErrorMessage: async () => {}}, commands: {executeCommand: async () => {}}, Disposable: class {}, EventEmitter: class { event = () => {}; fire() { dirty = true; } },
     workspace: { save: async uri => { assert.equal(uri, document.uri); saves++; saving = true; try { await provider.saveCustomDocument(document, {}); dirty = false; return uri; } finally { saving = false; } } } };
+  vscode.Uri = {file: file => ({fsPath:file})};
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(output, 'utf8'), { module, exports: module.exports, require: name => name === 'vscode' ? vscode : require(name), console, Buffer, process, __dirname: path.dirname(output), setTimeout, clearTimeout, setInterval, clearInterval });
   const provider = new module.exports.MarkdownWordEditorProvider({});
+  const localDir = path.dirname(output);
+  const hebrew = {fsPath: path.join(localDir, 'דו״ח (דוגמה) 50%.MD')};
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  const saved = provider.saveImageToAttachments(hebrew, png, 'תרשים (1).PNG');
+  const second = provider.saveImageToAttachments(hebrew, png, 'תרשים (1).PNG');
+  assert.notEqual(saved, second);
+  assert.equal(fs.readFileSync(path.join(localDir, saved)).toString('base64'), png.split(',')[1]);
+  assert.throws(() => provider.saveImageToAttachments(hebrew, png, '../other.png'), /Invalid image/);
+  assert.throws(() => provider.saveImageToAttachments(hebrew, 'invalid', 'x.png'), /read this image/);
+  const blocked = {fsPath:path.join(localDir, 'blocked.md')};
+  fs.writeFileSync(path.join(localDir, '.attachments', '.blocked'), 'retain me');
+  let inserted = false;
+  await assert.rejects(provider.handleWebviewMessage({type:'saveImageFile', imageData:png, fileName:'chart.png'},
+    {uri:blocked}, {webview:{postMessage:()=>{ inserted = true; }}}), /EEXIST|ENOTDIR/);
+  assert.equal(inserted, false);
+  assert.equal(fs.readFileSync(path.join(localDir, '.attachments', '.blocked'), 'utf8'), 'retain me');
+  const mapped = provider.convertImagePathsToWebviewUris('<img src="' + encodeURI(saved) + '">', hebrew, {
+    asWebviewUri(uri) {assert.equal(uri.fsPath, path.resolve(localDir, saved)); return 'local:found';}
+  });
+  assert.equal(mapped, '<img src="local:found">');
+  const remote = '<img src="https://example.test/photo.png">';
+  assert.equal(provider.convertImagePathsToWebviewUris(remote, hebrew, {}), remote);
+  console.log('RTF pasted images: Hebrew paths, duplicate names, failed saves and URI resolution passed.');
   await provider.handleWebviewMessage({ type: 'contentEdited', html: '<p>edited</p>' }, document, {});
   assert.equal(dirty, true); assert.equal(writes, 0);
   await provider.handleWebviewMessage({ type: 'requestSaveNow' }, document, {});

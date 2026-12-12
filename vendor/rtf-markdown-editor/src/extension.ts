@@ -10,6 +10,7 @@ import { htmlToMarkdown } from './utils/htmlToMarkdown';
 import { extractMermaidBlocks } from './utils/markdownProcessor';
 import { renderMermaidToPng } from './utils/mermaidRenderer';
 import { MarkdownExplorerProvider } from './explorer/MarkdownExplorerProvider';
+import { documentFiles } from './utils/documentFiles';
 
 export function activate(context: vscode.ExtensionContext) {
   const provider = new MarkdownWordEditorProvider(context);
@@ -45,12 +46,11 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('editorlm-rtf-markdown-editor.refreshFiles', () => explorerProvider.refresh()),
   );
-  const mdWatcher = vscode.workspace.createFileSystemWatcher('**/*.{md,markdown,pdf,docx,html,htm}');
+  const mdWatcher = vscode.workspace.createFileSystemWatcher(documentFiles);
   context.subscriptions.push(
     mdWatcher,
     mdWatcher.onDidCreate(() => explorerProvider.refresh()),
     mdWatcher.onDidDelete(() => explorerProvider.refresh()),
-    mdWatcher.onDidChange(() => explorerProvider.refresh()),
   );
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => explorerProvider.refresh()),
@@ -76,7 +76,7 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('editorlm-rtf-markdown-editor.exportHTML', async () => {
       const editor = vscode.window.activeTextEditor;
-      if (!editor || !editor.document.fileName.endsWith('.md')) {
+      if (!editor || !/\.(md|markdown)$/i.test(editor.document.fileName)) {
         vscode.window.showErrorMessage('Please open a markdown file first');
         return;
       }

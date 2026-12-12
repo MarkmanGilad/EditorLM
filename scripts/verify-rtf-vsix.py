@@ -17,9 +17,21 @@ with tempfile.TemporaryDirectory(prefix="editorlm-rtf-verify-") as directory:
         editor = manifest["contributes"]["customEditors"][0]
         assert editor["viewType"] == "editorlm-rtf-markdown-editor.editor"
         assert editor["priority"] == "default"
+        assert "onStartupFinished" not in manifest["activationEvents"]
+        assert "onCustomEditor:" + editor["viewType"] in manifest["activationEvents"]
+        assert "onView:editorlmRtfMarkdownEditor.files" in manifest["activationEvents"]
+        for member in ("extension/dist/extension.js", "extension/media/editor.bundle.js"):
+            data = archive.read(member)
+            assert not any(marker in data for marker in (b"First 500 chars", b"markdown preview:", b"[SaveContent]"))
         assert all(c["command"].startswith("editorlm-rtf-markdown-editor.") for c in manifest["contributes"]["commands"])
         assert any(n.lower() == "extension/license.txt" for n in names)
         archive.extractall(directory)
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'desktop'))
+    from evidence_viewers import adapt_desktop_links
+    extension = pathlib.Path(directory) / "extension"
+    adapt_desktop_links(extension, manifest["name"])
+    assert b'editorlm-preview-refresh.cjs' in (extension / "dist/extension.js").read_bytes()
+    assert (extension / "dist/editorlm-preview-refresh.cjs").is_file()
     subprocess.run(["node", "-e", r"""
 const assert = require('node:assert/strict');
 const Module = require('node:module');

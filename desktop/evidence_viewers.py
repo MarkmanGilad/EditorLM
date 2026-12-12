@@ -94,18 +94,22 @@ def adapt_desktop_links(folder, name):
                            str(len(marker)).encode() + b')));if(Xe.workspace')
         file.write_bytes(data)
     elif name == "rtf-markdown-editor":
-        for entry, variable in (("dist/extension.js", b"scheme"), ("media/editor.bundle.js", b"scheme2")):
-            file = folder / entry
-            check = variable + b' === "vscode-insiders"'
-            data = replace_one(file.read_bytes(), check, check + b' || ' + variable + b' === "editorlm"')
-            data = replace_one(data, b'target.pathname === "/open-pdf"',
-                               b'["/open-pdf", "/open-media"].includes(target.pathname)')
+        # 3.3.9 contains the reviewed allowlist and desktop routes in the maintained
+        # sources. Check both halves instead of patching minifier variable names.
+        for entry in ("dist/extension.js", "media/editor.bundle.js"):
+            data = (folder / entry).read_bytes()
+            requirements = [
+                b'target.hostname === "editorlm.editorlm"',
+                b'["/open-pdf", "/open-media"].includes(target.pathname)',
+                b'=== "editorlm"',
+            ]
             if entry.startswith("dist/"):
-                data = replace_one(data, b'/^vscode(?:-insiders)?:/i.test(raw)', b'/^(?:editorlm|vscode(?:-insiders)?):/i.test(raw)')
+                requirements += [b'/^(?:editorlm|vscode(?:-insiders)?):/i.test(raw)',
+                                 b'"editorlm.openPdfEvidenceLink"', b'"editorlm_attachment"']
             else:
-                data = replace_one(data, b'protocols: ["vscode", "vscode-insiders", "file"]',
-                                   b'protocols: ["editorlm", "vscode", "vscode-insiders", "file"]')
-            file.write_bytes(data)
+                requirements.append(b'protocols: ["editorlm", "vscode", "vscode-insiders", "file"]')
+            if any(needle not in data for needle in requirements):
+                raise ValueError(f"Review Markdown desktop link integration in {entry}")
     elif name == "office-open-xml-viewer":
         adapt_word_story_spacing(folder)
         file = folder / "dist/extension.js"

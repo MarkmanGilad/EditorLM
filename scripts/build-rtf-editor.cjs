@@ -14,8 +14,10 @@ for (const name of ['media']) {
   if (fs.existsSync(path.join(source, name))) fs.cpSync(path.join(source, name), path.join(stage, name), { recursive: true, filter: p => !/\.(ts|map)$/.test(p) });
 }
 for (const name of ['package.json', 'LICENSE']) fs.copyFileSync(path.join(source, name), path.join(stage, name));
-fs.writeFileSync(path.join(stage, 'README.md'), '# EditorLM RTF Markdown Editor\n\nMaintained MIT-licensed distribution of NextGenPowerToys RTF Markdown Editor 3.3.1. Includes Hebrew editing, table-link preservation and EditorLM PDF navigation fixes. Upstream: https://github.com/NextGenPowerToys/rtf-markdown-editor\n');
-const common = { absWorkingDir: source, tsconfigRaw: {}, nodePaths: [modules], bundle: true };
+fs.writeFileSync(path.join(stage, 'README.md'), '# EditorLM RTF Markdown Editor\n\nMaintained MIT-licensed distribution of NextGenPowerToys RTF Markdown Editor 3.3.1 with selected 3.3.2 fixes for local images, file matching and Windows exports. Includes Hebrew editing, table-link preservation and EditorLM PDF and media navigation. Upstream: https://github.com/NextGenPowerToys/rtf-markdown-editor\n');
+// Upstream debug output can contain full document and image contents.
+const common = { absWorkingDir: source, tsconfigRaw: {}, nodePaths: [modules], bundle: true,
+  drop: ['console'] };
 esbuild.buildSync({ ...common, entryPoints: ['src/extension.ts'], outfile: path.join(stage, 'dist/extension.js'), external: ['vscode', 'pdfjs-dist', 'tesseract.js', 'canvas'], format: 'cjs', platform: 'node' });
 esbuild.buildSync({ ...common, entryPoints: ['media/editor.ts'], outfile: path.join(stage, 'media/editor.bundle.js'), format: 'iife', platform: 'browser' });
 fs.writeFileSync(path.join(stage, '.vscodeignore'), '**/*.map\n');

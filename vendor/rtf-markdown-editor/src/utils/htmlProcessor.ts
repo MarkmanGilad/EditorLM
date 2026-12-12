@@ -2,6 +2,7 @@ import { MermaidBlock } from '../types';
 import * as path from 'path';
 import * as he from 'he';
 import { fileURLToPath } from 'url';
+import { localImageName, markdownImageName } from './imagePaths';
 const TurndownService = require('turndown');
 
 /**
@@ -218,9 +219,10 @@ export function htmlToMarkdown(html: string, mermaidSources: Record<string, stri
       else if (classes.includes('image-align-right')) alignment = 'right';
     }
     
-    let relativeSrc = convertToRelativePath(src, documentPath);
-    // Normalize path separators to forward slashes for markdown portability
-    relativeSrc = relativeSrc.replace(/\\/g, '/');
+    const converted = convertToRelativePath(src, documentPath);
+    const local = converted !== src ? converted :
+      localImageName(src, documentPath ? path.dirname(documentPath) : undefined);
+    const relativeSrc = local ? markdownImageName(local) : src;
     
     console.log('[htmlToMarkdown] Relative src:', relativeSrc, 'alignment:', alignment);
     

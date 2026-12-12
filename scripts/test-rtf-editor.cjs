@@ -4,7 +4,7 @@ const path = require('path');
 const http = require('http');
 const assert = require('assert/strict');
 const vm = require('vm');
-const root = path.resolve(process.argv[2] || '.');
+const root = path.resolve(process.argv[2] || 'vendor/rtf-markdown-editor');
 const dependencyRoot = process.env.EDITORLM_RTF_NODE_MODULES ? path.dirname(process.env.EDITORLM_RTF_NODE_MODULES) : root;
 const sourceRequire = require('module').createRequire(path.join(dependencyRoot, 'package.json'));
 const esbuild = sourceRequire('esbuild');
@@ -189,6 +189,11 @@ async function hostTests() {
     result.listSaveReloadCycles = 3;
     assert.deepEqual(browserErrors, [], 'Editor browser errors');
     fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(result,null,2));
+    if (process.env.EDITORLM_TEST_REPORT && !work) {
+      for (const file of fs.readdirSync(output).filter(file => /\.(json|png)$/.test(file))) {
+        fs.copyFileSync(path.join(output, file), path.join(process.env.EDITORLM_TEST_REPORT, file));
+      }
+    }
     console.log('RTL_RESULTS '+JSON.stringify({direction, output}));
     console.log('LINK_FIX_RESULTS '+JSON.stringify(result));
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}

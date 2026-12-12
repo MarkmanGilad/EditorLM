@@ -10,6 +10,26 @@ const md = new MarkdownIt({
 });
 md.validateLink = isSupportedLink;
 
+// Earlier imports wrote raw attachment names containing spaces. Only repair
+// that specific inline form. Code fences, links and ordinary prose stay intact.
+md.inline.ruler.before('image', 'editorlm_attachment', (state, silent) => {
+  if (state.src[state.pos] !== '!') return false;
+  const match = /^!\[([^\]\n]*)\]\((\.attachments\/[^<>"\n]*?\.(?:png|jpe?g|gif|svg|webp|avif|bmp|tiff?))\)/i
+    .exec(state.src.slice(state.pos, state.posMax));
+  if (!match || !match[2].includes(' ')) return false;
+  const url = state.md.normalizeLink(match[2]);
+  if (!state.md.validateLink(url)) return false;
+  if (!silent) {
+    const token = state.push('image', 'img', 0);
+    token.attrs = [['src', url], ['alt', '']];
+    token.content = match[1];
+    token.children = [];
+    state.md.inline.parse(match[1], state.md, state.env, token.children);
+  }
+  state.pos += match[0].length;
+  return true;
+});
+
 // Configure markdown-it to not escape HTML
 function preserveComments(html: string): string {
   return html.replace(/<!--[\s\S]*?-->/g, comment =>

@@ -2,7 +2,7 @@
   "name": "rtf-markdown-editor",
   "displayName": "EditorLM RTF Markdown Editor",
   "description": "WYSIWYG Markdown editor for EditorLM with Hebrew support, formatting toolbar and local source links.",
-  "version": "3.3.8",
+  "version": "3.3.9",
   "publisher": "editorlm",
   "icon": "media/icons/RTFMD.png",
   "keywords": [
@@ -22,7 +22,9 @@
     "Formatters"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "onCustomEditor:editorlm-rtf-markdown-editor.editor",
+    "onView:editorlmRtfMarkdownEditor.files",
+    "onCommand:editorlm-rtf-markdown-editor.openAnchor"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -56,10 +58,10 @@
         "displayName": "RTF Markdown Editor",
         "selector": [
           {
-            "filenamePattern": "*.md"
+            "filenamePattern": "*.[mM][dD]"
           },
           {
-            "filenamePattern": "*.markdown"
+            "filenamePattern": "*.[mM][aA][rR][kK][dD][oO][wW][nN]"
           }
         ],
         "priority": "default"
@@ -69,54 +71,54 @@
       "explorer/context": [
         {
           "command": "editorlm-rtf-markdown-editor.openEditor",
-          "when": "resourceExtname == .md || resourceExtname == .markdown",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i",
           "group": "1_modification"
         },
         {
           "command": "editorlm-rtf-markdown-editor.exportDOCX",
-          "when": "resourceExtname == .md || resourceExtname == .markdown",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i",
           "group": "1_modification"
         },
         {
           "command": "editorlm-rtf-markdown-editor.exportHTMLSelfContained",
-          "when": "resourceExtname == .md || resourceExtname == .markdown",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i",
           "group": "1_modification"
         },
         {
           "command": "editorlm-rtf-markdown-editor.exportPDF",
-          "when": "resourceExtname == .md || resourceExtname == .markdown",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i",
           "group": "1_modification"
         },
         {
           "command": "editorlm-rtf-markdown-editor.importDOCX",
-          "when": "resourceExtname == .docx",
+          "when": "resourceExtname =~ /^\\.docx$/i",
           "group": "1_modification"
         },
         {
           "command": "editorlm-rtf-markdown-editor.importHTML",
-          "when": "resourceExtname == .html || resourceExtname == .htm",
+          "when": "resourceExtname =~ /^\\.html?$/i",
           "group": "1_modification"
         }
       ],
       "editor/title": [
         {
           "command": "editorlm-rtf-markdown-editor.openEditor",
-          "when": "(resourceExtname == .md || resourceExtname == .markdown) && activeCustomEditorId != 'editorlm-rtf-markdown-editor.editor'",
+          "when": "(resourceExtname =~ /^\\.(md|markdown)$/i) && activeCustomEditorId != 'editorlm-rtf-markdown-editor.editor'",
           "group": "navigation@1"
         },
         {
           "command": "editorlm-rtf-markdown-editor.exportHTMLSelfContained",
-          "when": "resourceExtname == .md || resourceExtname == .markdown",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i",
           "group": "navigation@2"
         },
         {
           "command": "editorlm-rtf-markdown-editor.exportDOCX",
-          "when": "resourceExtname == .md || resourceExtname == .markdown",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i",
           "group": "navigation@3"
         },
         {
           "command": "editorlm-rtf-markdown-editor.exportPDF",
-          "when": "resourceExtname == .md || resourceExtname == .markdown",
+          "when": "resourceExtname =~ /^\\.(md|markdown)$/i",
           "group": "navigation@4"
         }
       ],
