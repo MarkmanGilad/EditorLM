@@ -95,8 +95,26 @@ body[data-phase="preparing"] #message::before {
     --line: #2c3a55; --chip: #18243b; --ok: #4cc38a; --warn-bg: #3a2e12; --warn: #f3cf7a; }
   .secondary { border-color: var(--line); }
 }
-@media (max-width: 520px) { .frame { grid-template-columns: 1fr; } .brand { display: none; } }
+@media (max-width: 605px) { .frame { grid-template-columns: 1fr; } .brand { display: none; } .tasks { max-width: none; } }
 @media (max-height: 380px) { main { padding-top: 14px; } .steps { margin-bottom: 10px; } .actions { margin-top: 12px; } }
+/* Leave room for retry and support even when both providers need attention. */
+body[data-phase="prepareFailed"] .tasks li[data-state="wait"] { display: none; }
+body[data-phase="prepareFailed"] .tasks { gap: 5px; margin-top: 10px; }
+body[data-phase="prepareFailed"] .tasks li { padding-block: 6px; }
+body[data-phase="prepareFailed"] .actions { margin-block: 12px; }
+body[data-phase="prepareFailed"] #message { margin-top: 9px; padding-block: 7px; }
+@media (max-height: 439px) {
+  body:is([data-phase="preparing"], [data-phase="prepareFailed"]) main { padding-top: 12px; }
+  body:is([data-phase="preparing"], [data-phase="prepareFailed"]) .steps { margin-bottom: 8px; }
+  body:is([data-phase="preparing"], [data-phase="prepareFailed"]) .tasks { gap: 4px; margin-top: 7px; }
+  body:is([data-phase="preparing"], [data-phase="prepareFailed"]) .tasks li { padding-block: 4px; }
+  body:is([data-phase="preparing"], [data-phase="prepareFailed"]) footer { padding-block: 6px; }
+  body[data-phase="prepareFailed"] .actions { margin-block: 8px; }
+}
+@media (max-height: 360px) {
+  body[data-phase="prepareFailed"] .steps { display: none; }
+  body[data-phase="prepareFailed"] #message { margin-top: 5px; padding-block: 4px; }
+}
 .tasks li[data-state="failed"] { border-color: #e8b4b2; }
 .tasks li[data-state="failed"] .st { background: #c2413d; border-color: #c2413d; }
 .tasks li[data-state="failed"] .st::after { content: "!"; }

@@ -183,6 +183,24 @@ try {
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
   await wait(() => evaluate(account, 'document.readyState === "complete" && typeof document.getElementById("login")?.onclick === "function"'), 'account sign-in action ready');
+  // Exercise the actual renderer before login on this disposable profile.
+  // A five-row failure previously pushed Retry and Report below the fold.
+  const actionsVisible = await evaluate(account, `(() => {
+    const phase = document.body.dataset.phase || 'initial';
+    const message = document.getElementById('message').textContent;
+    try {
+      render('הכנת הסוכנים לא הושלמה. בדוק את החיבור ונסה שוב. הרכיבים שהותקנו בהצלחה נשמרו.', 'prepareFailed', [
+        {name:'קריאת מסמכים וזיהוי טקסט', state:'done'}, {name:'Codex', state:'done'},
+        {name:'Claude Code', state:'failed'}, {name:'Copilot', state:'done'},
+        {name:'פתיחת העורך וחלון השיחה', state:'wait', detail:'בסיום ההכנה'}
+      ]);
+      return ['retry','diagnostics'].every(id => {
+        const r = document.getElementById(id).getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+      });
+    } finally { render(message, phase); }
+  })()`);
+  assert.equal(actionsVisible, true, 'retry and support must be visible without scrolling');
   priorBrowsers=browserProcesses();
   await evaluate(account, 'document.getElementById("login").click()');
   try { await wait(() => start, 'PKCE login request'); }

@@ -479,7 +479,7 @@ test("English diagnostics identify each agent and never infer its account login 
   page.receive({ state: "completed", hosts: [{ host: "codex", ready: true, pending: false }] });
   assert.equal((page.elements.get("host-status")!.children[0] as any).textContent, "Codex — Local tools and MCP configuration verified");
   assert.equal(page.elements.get("connection-help")!.hidden, false);
-  assert.match(page.html, /פתח את הפאנל של הסוכן שבחרת/);
+  assert.match(page.html, /פתח את חלון השיחה של הסוכן שבחרת/);
   assert.match(page.html, /EditorLM אינו בודק את חשבון הסוכן/);
   assert.match(page.html, /אין צורך להתחבר שוב/);
 });
@@ -670,7 +670,7 @@ test("desktop project settings show installed assistants, open each one and link
       assert.match(html, locale === "he" ? /החל הגדרות/ : /Apply settings/);
       assert.match(html, locale === "he" ? /גרסה 1\.4\.0/ : /Version 1\.4\.0/);
       assert.match(html, locale === "he" ? /<h2>הסוכנים<\/h2>/ : /<h2>Assistants<\/h2>/);
-      assert.match(html, locale === "he" ? /מותקן\. ההתחברות לחשבון/ : /Installed\. Sign in to your/);
+      assert.match(html, locale === "he" ? /מותקן\. ההתחברות לחשבון [^<]+ בחלון השיחה/ : /Installed\. Sign in to your/);
       assert.match(html, /data-focus-host="codex"/);
       assert.match(html, /data-focus-host="claude-code"/);
       assert.match(html, /id="office-settings-button"/);
