@@ -31,7 +31,7 @@ Place a clickable original-source reference beside each source-based passage; on
 
 For Hebrew or mixed-direction Markdown, load `shared.hebrew` before writing and apply Workflow's Hebrew Markdown checks.
 
-For a new non-Markdown deliverable, finish the Markdown, then use `editorlm-finalize` in the same task with the same ID. Edit existing Word, Excel or PowerPoint files through the project's Office tools. For existing PDF or HTML, follow Finalize. Never round-trip an existing deliverable through Markdown.
+For a new non-Markdown deliverable, finish the Markdown, then use `editorlm-finalize` in the same task with the same ID. Follow the project router for in-place edits of existing Office files. For existing PDF or HTML, follow Finalize. Never round-trip an existing deliverable through Markdown.
 
 ## Revisions and handoff
 

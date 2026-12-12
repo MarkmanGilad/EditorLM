@@ -7,7 +7,7 @@ description: Produce or update a validated DOCX, PPTX, PDF, or HTML deliverable 
 
 ## Route by output
 
-If the format is unspecified, offer Word (DOCX), PDF, PowerPoint (PPTX) or HTML. Check feasibility for other formats. Edit existing Office work through the project's Office tools. For creation or validation, load the applicable references with `get_skill_reference` before use.
+If the format is unspecified, offer Word (DOCX), PDF, PowerPoint (PPTX) or HTML. Check feasibility for other formats. Follow the project router for in-place edits of existing Office files. For creation or validation, load the applicable references with `get_skill_reference` before use.
 
 - DOCX creation, template selection or validation: `finalize.docx-templates`, including its Hebrew/mixed-direction section when applicable.
 - HTML/PDF creation or validation: load `finalize.pdf-layout`; it defines the styled HTML/browser-print route and structural validation. Also load `shared.hebrew` for Hebrew or mixed-direction content.

@@ -1,7 +1,7 @@
 {
   "workflow/WORKFLOW.md": {
     "before": "8c86e0ab5703e21dd02764c2290ec8f92105316e60432e417d6c3c545690da3a",
-    "after": "e27fdf2a4117585a95711532b70edcee8700461a199edb1068d1f47a1f17ab28"
+    "after": "b021d794a4148bd562011c7c22f861f1f4337a0033f615c0e97a3ddfa92ae436"
   },
   "skills/corpus/SKILL.md": {
     "before": "5ffb529b30b436d5d9583377f9809fb99600bfa0dc08a0b4e65ecbeed084201f",
@@ -13,7 +13,7 @@
   },
   "skills/draft/SKILL.md": {
     "before": "9fdbe2e227a5dc40268e654090332739f0994e96f861fb6eddc01a29a2d5d125",
-    "after": "fed806c8ddf553c7bd9a4bb9a7c64f84c03e31a6c44187fdaef47d7b5a470df1"
+    "after": "ec9367bda6147ec3bcb74b754cbb526ada69f1d3cffde410961469cce8699154"
   },
   "skills/embedding/SKILL.md": {
     "before": "ad6518243547205e32f67e3adf7d9bb982810412439889b777bd8ec097344622",
@@ -29,7 +29,7 @@
   },
   "skills/finalize/SKILL.md": {
     "before": "1caefc783d93890d422ed2076ae6b8f9287b348e4e518fa932cd7d342f766a2b",
-    "after": "dabca57b93a25373edb73e56505bade7a53fd723853aa3d0d297b415897bfe7f"
+    "after": "0876bd17376d3f7b6a48b461fdc4995fdb1dffba38bfe784a376d980c6587771"
   },
   "skills/medical-committee-argument/SKILL.md": {
     "before": "15d60f42ded9ff6a3ad3818aa880f4bd51688231d79a7e6fb0f609f98a508875",
@@ -61,7 +61,7 @@
   },
   "skills/finalize/references/docx-templates.md": {
     "before": "90d7e2806d3c70d239cf352c2736f5b5fe9374e7b08f26eb8c0160e2d4e2ea86",
-    "after": "972e2c67c730e58672e27309baa7cd35b749f82059f22544415420a419622db5"
+    "after": "1b7d3780c872074304619832d503a99cfd95bb27ea197ac51789da1158f42501"
   },
   "shared-references/hebrew-html.md": {
     "before": "bb44343c967ad23f9a0e52c5e17714f765820e785b48783c796deaaf3eb4fe20",
