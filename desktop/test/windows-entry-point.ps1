@@ -45,7 +45,20 @@ foreach($shortcut in @($pin,$desktopPin)){
   if($link.TargetPath -ne $stable -or $link.Arguments -ne '"C:\Project With Spaces" --reuse-window' -or $link.Description -ne 'Preserve custom description' -or $link.WindowStyle -ne 7 -or $link.WorkingDirectory -ne $target -or $link.IconLocation -ne "$stable,0"){throw 'Owned shortcut target or preserved fields mismatch'}
 }
 $stablePinHash=(Get-FileHash -LiteralPath $pin).Hash
-if((Install-Fixture '9.9.2') -ne 0){throw 'Second stable-path upgrade failed'}
+# Use the actual confirmed-update path. No key or click is sent to the installer.
+$receipt=Join-Path $target 'launch-receipt.txt'
+if(Test-Path -LiteralPath $receipt){throw 'An unattended fixture launched the editor'}
+$setup=Join-Path $Fixtures 'EditorLM-Setup-9.9.2.exe'
+$hash=(Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant()
+$launcher=Join-Path $PSScriptRoot '..\access\windows-update.cjs'
+& node -e 'require(process.argv[1]).openWindowsUpdate(process.argv[2],process.argv[3]).catch(e=>{console.error(e);process.exitCode=1})' $launcher $setup $hash
+if($LASTEXITCODE -ne 0){throw 'Confirmed updater launch failed'}
+$deadline=(Get-Date).AddSeconds(45)
+while(!(Test-Path -LiteralPath $receipt) -and (Get-Date) -lt $deadline){Start-Sleep -Milliseconds 200}
+if(!(Test-Path -LiteralPath $receipt)){throw 'Confirmed update did not finish and reopen automatically'}
+$reopened=Get-Content -LiteralPath $receipt
+if($reopened[0] -ne $stable){throw 'Updater did not reopen the stable entry point'}
+Write-Output 'Confirmed in-app update finished and reopened the editor without another confirmation.'
 if((Get-FileHash -LiteralPath $pin).Hash -ne $stablePinHash){throw 'Stable pin was rewritten on ordinary upgrade'}
 if((Get-Content -LiteralPath (Join-Path $target 'resources\app\out\editorlm-access\product-version.json') -Raw | ConvertFrom-Json).version -ne '9.9.2'){throw 'Active version did not advance'}
 $null=$shell.Run('"'+$pin+'"',0,$true)

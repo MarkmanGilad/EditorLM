@@ -4,7 +4,42 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
 const {createHash}=require('node:crypto');
-const {prepareAgents}=require('../access/prepare-agents.cjs');
+const {prepareAgents,downloadAgent}=require('../access/prepare-agents.cjs');
+
+test('agent download resumes only the exact remaining bytes, accepts a fresh 200 and verifies the combined digest', async t => {
+  const folder=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-provider-retry-'));
+  t.after(()=>fs.rm(folder,{recursive:true,force:true}));
+  const original = Buffer.from('abcdefgh');
+  const id='openai.chatgpt';
+  const agent={id,version:'1.2.3',windows:createHash('sha256').update(original).digest('hex')};
+  const requests=new Map();
+  // Parallel transfers must retain independent files and digests.
+  t.mock.method(global,'fetch',async (url,{headers})=>{
+    const mode=url.split('/')[6];
+    const visits=(requests.get(mode)||0)+1;
+    requests.set(mode,visits);
+    if (visits===1) {
+      assert.equal(headers.Range,undefined);
+      return new Response(original.subarray(0,3),{headers:{'Content-Length':'8'}});
+    }
+    assert.equal(headers.Range,'bytes=3-');
+    if (mode==='full') return new Response(original,{headers:{'Content-Length':'8'}});
+    return new Response(mode==='corrupt'?'12345':'defgh',{status:206,headers:{
+      'Content-Length':'5','Content-Range':mode==='wrong'?'bytes 2-6/8':'bytes 3-7/8'}});
+  });
+  const run=async (target,error)=>{
+    const file=path.join(folder,target+'.vsix'),events=[];
+    const result = downloadAgent({id,agent,target,file,platform:'windows',report:(_,step,n)=>events.push([step,n])});
+    if (error) await assert.rejects(result,error);
+    else {
+      await result;
+      assert.deepEqual(await fs.readFile(file),original);
+    }
+    assert.equal(requests.get(target),2);
+    assert.deepEqual(events.filter(e=>e[0]==='retrying'),[['retrying',3]]);
+  };
+  await Promise.all([run('resume'),run('full'),run('wrong',/agent_size/),run('corrupt',/agent_checksum/)]);
+});
 
 test('desktop retry paste can only target a focused Codex webview', () => {
   const anchor = 'e8e(XW,s=>s.paste());';
@@ -106,12 +141,14 @@ test('a failed provider blocks completion, retry keeps the completed provider an
   let fail=true,requests=[],interrupted=false;
   t.mock.method(global,'fetch',async url=>{
     const id=ids.find(id=>url.includes('/'+id+'-'));requests.push(id);
-    if(!interrupted) {interrupted=true;throw Error('Synthetic connection reset');}
+    if(id===ids[0] && !interrupted) {interrupted=true;throw Error('Synthetic connection reset');}
     return new Response(fail && id===ids[1]?Buffer.from('corrupt'):bytes);
   });
   await assert.rejects(prepareAgents(opts),/agent_checksum/);
+  assert.equal(requests.filter(id=>id===ids[0]).length,2);
+  assert.equal(requests.filter(id=>id===ids[1]).length,1);
   fail=false; await prepareAgents(opts); await prepareAgents(opts);
-  assert.deepEqual(requests,[ids[0],ids[0],ids[1],ids[1]]);
+  assert.deepEqual(requests.slice(3),[ids[1]]);
 });
 
 

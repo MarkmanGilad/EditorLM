@@ -63,6 +63,50 @@ test('download reports bytes and verifies integrity before reporting success; co
 });
 
 
+test('a dropped connection resumes from verified bounds only, with a fresh grant and no credentials at storage',async t=>{
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-retry-update-'));
+  t.after(() => fs.rm(dir,{recursive:true,force:true}));
+  const payload = Buffer.from('one-two-three'), part = payload.subarray(0,4);
+  const opts = {origin:'https://account.example',access:'private',route:'/download?platform=windows',
+    blobPath:'2.7.7/windows/EditorLM-Setup-2.7.7.exe',bytes:payload.length,
+    sha256:createHash('sha256').update(payload).digest('hex')};
+  const base = 'https://editorlmpilotfilesilc.blob.core.windows.net/desktop-installers/' + opts.blobPath + '?sp=r&sr=b&spr=https';
+  let grants = 0, shifted = false;
+  t.mock.method(global,'fetch',async (url, options) => {
+    if (String(url).startsWith(opts.origin)) {
+      assert.equal(options.headers.Authorization,'Bearer private');
+      return new Response(null,{status:303,headers:{location:base + '&v=' + ++grants}});
+    }
+    assert.equal(String(url),base + '&v=' + grants);
+    if (options.headers) {
+      assert.deepEqual(options.headers,{Range:'bytes=4-'});
+      return new Response(payload.subarray(4),{status:206,headers:{
+        'content-length':'9','content-range':shifted?'bytes 3-11/13':'bytes 4-12/13'}});
+    }
+    let sent = false;
+    return new Response(new ReadableStream({pull(controller){
+      if (sent) return controller.error(Object.assign(Error('network lost'),{cause:{code:'UND_ERR_SOCKET'}}));
+      controller.enqueue(part);
+      sent = true;
+    }}),{headers:{'content-length':'13'}});
+  });
+  const events = [], file = path.join(dir,'good.exe');
+  await prepareInstaller(file,{...opts,signal:new AbortController().signal,report:x=>events.push(x)});
+  assert.equal(grants,2);
+  assert.deepEqual(events.find(x=>x.phase==='retrying'),{phase:'retrying',bytes:4,total:13});
+  assert.equal(events.at(-1).phase,'verified');
+  assert.deepEqual(await fs.readFile(file),payload);
+  shifted = true;
+  await assert.rejects(prepareInstaller(path.join(dir,'shifted.exe'),{...opts,
+    signal:new AbortController().signal,report:()=>{}}),/size mismatch/);
+  assert.equal(grants,4);
+  const cancel = new AbortController();
+  await assert.rejects(prepareInstaller(path.join(dir,'cancel.exe'),{...opts,
+    signal:cancel.signal,report:x=>{if(x.phase==='retrying')cancel.abort();}}),{name:'AbortError'});
+  assert.equal(grants,5);
+  assert.deepEqual(await fs.readdir(dir),['good.exe']);
+});
+
 test('progress window is immediate, replays current state on load and accepts cancellation only from its own frame',async()=>{
   const {EventEmitter}=require('node:events');
   const {runInNewContext}=require('node:vm');

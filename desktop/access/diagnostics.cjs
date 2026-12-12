@@ -5,6 +5,32 @@ const os = require('node:os');
 
 const version = value => typeof value === 'string' && /^\d{1,8}(?:\.\d{1,8}){1,3}$/.test(value) ? value : 'unknown';
 const agentIds = {codex:'openai.chatgpt', claude:'anthropic.claude-code'};
+const issues = Object.freeze({
+  source_locked:'קובץ נעול או בשמירה', source_registry_failed:'תקלה ברישום מסמכים',
+  source_ocr_consent:'חסר אישור OCR', source_ocr_allowance:'מגבלת עמודים לזיהוי טקסט',
+  source_ocr_failed:'תקלה בזיהוי טקסט', source_index_failed:'תקלה בהכנה לחיפוש',
+  source_review_failed:'תקלה בבדיקת מקור', source_pdf_failed:'תקלה בעיבוד PDF',
+  source_office_failed:'תקלה בעיבוד מסמך Office', source_email_failed:'תקלה בעיבוד דואר',
+  source_text_failed:'תקלה בעיבוד טקסט', source_other_failed:'תקלה בעיבוד מסמך',
+  project_setup_failed:'תקלה בהכנת הפרויקט',
+});
+function issueCode(route) {
+  if (typeof route !== 'string' || !route.startsWith('/issue-')) return;
+  const code = route.slice(7);
+  if (Object.hasOwn(issues, code)) return code;
+}
+const labels = {...issues, account_unavailable:'שירות החשבון לא זמין', sign_in_required:'נדרשת כניסה',
+  subscription_required:'נדרש מנוי', update_failed:'עדכון נכשל', agent_install_failed:'הכנת סוכן נכשלה'};
+
+function summary(report) {
+  const recent = [...new Set(report.events.map(event=>labels[event.code]).filter(Boolean))].slice(-4);
+  return [
+    recent.length ? recent.join(' · ') : 'בדיקת התקנה והפעלה',
+    'EditorLM ' + report.components + ' · ' + (report.platform === 'windows' ? 'Windows' : 'macOS'),
+    'הדוח כולל גרסאות, זמני אירועים, מצב הכניסה, זמינות הכלים וסוגי תקלות.',
+    'לא נשלחים מסמכים, שמות קבצים, נתיבים, כתובת דוא״ל או תוכן שיחות. אחרי השליחה יופיע מספר פנייה.',
+  ].join('\n\n');
+}
 
 async function collect({base, componentVersion, appRoot, extensionsRoot, accessState, events}) {
   let installed = [];
@@ -44,8 +70,10 @@ function diagnosticAction({collectReport,dialog,send}) {
         const result = await dialog.showSaveDialog({defaultPath:'EditorLM-diagnostics.json',filters:[{name:'JSON',extensions:['json']}]});
         if (result.filePath && !result.canceled) await fs.writeFile(result.filePath,json+'\n',{mode:0o600});
       };
-      const answer = await dialog.showMessageBox({type:'question',message:'שליחת דוח אבחון לתמיכת EditorLM',
-        detail:json,buttons:['שלח לתמיכה','שמור במחשב','ביטול'],defaultId:2,cancelId:2});
+      const options = {type:'question',message:'לשלוח דוח תקלה לתמיכת EditorLM?',
+        detail:summary(report),buttons:['שלח לתמיכה','שמור במחשב','ביטול','הצג את הדוח המלא'],defaultId:2,cancelId:2};
+      let answer = await dialog.showMessageBox(options);
+      if (answer.response === 3) answer = await dialog.showMessageBox({...options,detail:json,buttons:options.buttons.slice(0,3)});
       if (answer.response === 1) return await save();
       if (answer.response !== 0) return;
       let receipt;
@@ -64,4 +92,4 @@ function diagnosticAction({collectReport,dialog,send}) {
     } finally { busy = false; }
   };
 }
-module.exports = {collect,diagnosticAction};
+module.exports = {collect,diagnosticAction,issueCode,summary};

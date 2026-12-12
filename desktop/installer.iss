@@ -10,6 +10,7 @@ MinVersion=10.0.22000
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableWelcomePage=yes
+DisableReadyPage=no
 DisableFinishedPage=yes
 OutputDir={#Output}
 OutputBaseFilename=EditorLM-Setup-{#Version}
@@ -35,7 +36,7 @@ Root: HKCU; Subkey: "Software\Classes\editorlm\Application"; ValueType: string; 
 Root: HKCU; Subkey: "Software\Classes\editorlm\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\EditorLM.exe"" --open-url -- ""%1"""
 
 [Run]
-Filename: "{app}\EditorLM.exe"; Flags: nowait skipifsilent
+Filename: "{app}\EditorLM.exe"; Flags: nowait; Check: LaunchAfterInstall
 
 [Code]
 #include "windows-entry-point.iss"

@@ -6,10 +6,11 @@ const path = require('node:path');
 const { leaseExpiry, renewalDelay } = require('./lease.cjs');
 const config = require('./deployment.json');
 const updates = require('./updates.cjs');
-const {showUpdateProgress} = require('./update-progress.cjs');
+const {showUpdateProgress, downloadProgress, revealDownload} = require('./update-progress.cjs');
 const {checkForUpdate} = require('./manual-update.cjs');
 const {updateStatus} = require('./update-status.cjs');
 const {prepareAgents} = require('./prepare-agents.cjs');
+const {openWindowsUpdate} = require('./windows-update.cjs');
 const {clearIncompleteGitConfig} = require('./inherited-git-config.cjs');
 
 /** One line saying what happens now. Percent only while the download size is known. */
@@ -24,7 +25,7 @@ function preparationStep(product, step, bytes, total) {
   if (step === 'retrying') return `הורדת ${name} נקטעה. מנסים שוב אוטומטית.`;
   if (step === 'installing') return `מתקין את ${name}`;
   if (step === 'connecting') return `מתחבר לחנות ההרחבות כדי להוריד את ${name}`;
-  return `${name} מוכן`;
+  return `הסוכן ${name} מוכן`;
 }
 const diagnostics = require('./diagnostics.cjs');
 const { startBroker } = require('./session-broker.cjs');
@@ -84,7 +85,8 @@ async function unlock() {
       extensionsRoot:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), accessState:admitted && !closing ? 'open':'locked', events}),
     send: report => post('/api/desktop/diagnostics', report)
   });
-  let offeredVersion, stagedComponentHash;
+  let stagedComponentHash;
+  let notifiedVersion;
   function componentOffer() {
     const envelope = session?.lease?.components?.[platform];
     if (!envelope) return;
@@ -113,22 +115,18 @@ async function unlock() {
     return status;
   }
   async function offerBase({download = false, progress:openedProgress} = {}) {
-    if (preparingWorkspace || !workbenchReady || proposing || closing || !base) { openedProgress?.close(); return; }
+    if (!download || preparingWorkspace || !workbenchReady || proposing || closing || !base) { openedProgress?.close(); return; }
     const release = session?.lease?.releases?.[platform];
     if (!updateStatus({base, release, platform}).availableVersion) { openedProgress?.close(); return; }
     const filename = 'EditorLM-Setup-' + release.version + (platform === 'windows' ? '.exe' : '.pkg');
     if (release.file !== filename || release.path !== '/download?platform=' + platform || !/^[a-f0-9]{64}$/.test(release.sha256)
-      || !Number.isSafeInteger(release.bytes) || release.bytes <= 0 || release.bytes > 4 * 1024 ** 3) return;
+      || !Number.isSafeInteger(release.bytes) || release.bytes <= 0 || release.bytes > 4 * 1024 ** 3) {
+      openedProgress?.close(); return;
+    }
     proposing = true;
     const file = path.join(app.getPath('downloads'), 'EditorLM Updates', filename);
     let verified = false, progress=openedProgress;
     try {
-      if (!download && (offeredVersion === release.version || fs.existsSync(file))) return;
-      offeredVersion = release.version;
-      const choice = download ? {response:0} : await dialog.showMessageBox({ type:'info', buttons:['הורד עדכון', 'מאוחר יותר'], cancelId:1,
-        message: 'זמינה גרסת EditorLM ' + release.version, detail: Math.ceil(release.bytes / 1048576) + ' MB'
-          + (release.signatureStatus === 'unsigned' ? '\nמתקין Windows זה אינו חתום בחתימת מפרסם. Windows עשוי להזהיר או לחסום את ההתקנה.' : '') });
-      if (choice.response !== 0) return;
       if (!progress) progress = showUpdateProgress({version:release.version, bytes:release.bytes, unsigned:release.signatureStatus === 'unsigned'});
       await progress.ready;
       progress.signal.throwIfAborted();
@@ -139,10 +137,14 @@ async function unlock() {
       verified = true;
       progress.signal.throwIfAborted();
       const windows = platform === 'windows';
+      progress.window?.show?.();
+      progress.window?.focus?.();
+      progress.window?.flashFrame?.(true);
       const confirmed = await dialog.showMessageBox(progress.window, { type:'question',
         buttons:[windows ? 'שמירה, יציאה והתקנה' : 'פתיחת המתקין','מאוחר יותר','הצגה בתיקייה'], cancelId:1,
         message:'מתקין העדכון מוכן. להתקין עכשיו?', detail:file + (windows
-          ? '\nEditorLM ישמור את העבודה וייצא עם פתיחת המתקין. אם המתקין עדיין מזהה חלון פתוח, סגור את EditorLM דרך File > Exit ולחץ Retry בחלון המתקין.' : '') });
+          ? '\nהעבודה תישמר והעורך ייסגר. ההתקנה תתחיל ותציג את ההתקדמות. העורך ייפתח שוב בסיום.' : '') });
+      if (!progress.window?.isDestroyed?.()) progress.window?.flashFrame?.(false);
       if (confirmed.response === 2) shell.showItemInFolder(file);
       if (confirmed.response === 0) {
         progress.signal.throwIfAborted();
@@ -155,8 +157,8 @@ async function unlock() {
           progress.signal.throwIfAborted();
         }
         progress.update({phase:'opening'});
-        const failure = await shell.openPath(file);
-        if (failure) throw Error('Unable to open installer');
+        if (windows) await openWindowsUpdate(file, release.sha256);
+        else if (await shell.openPath(file)) throw Error('Unable to open installer');
         if (windows) {
           progress.close();
           progress = undefined;
@@ -172,7 +174,7 @@ async function unlock() {
         progress?.update({phase:'failed'});
         if (verified) {
           const answer = await dialog.showMessageBox({type:'warning', buttons:['הצגה בתיקייה','סגירה'], cancelId:1,
-            message:'פתיחת המתקין לא הושלמה. הקובץ המאומת נשמר.', detail:file});
+            message:'פתיחת המתקין לא הושלמה. העורך נשאר פתוח. אפשר לנסות שוב דרך עדכון התוכנה.', detail:file});
           if (answer.response === 0) shell.showItemInFolder(file);
         } else await dialog.showMessageBox({ type:'warning', message:'הורדת העדכון או אימות הקובץ נכשלו. אפשר לנסות שוב דרך העורך.' });
       }
@@ -348,10 +350,12 @@ async function unlock() {
       if (base) {
         const root = app.getPath('userData'), ownerFile = path.join(root, 'components-owner.json');
         // Keep later file-open processes from changing the active snapshot while its owner is running.
-        let owner = false;
+        let owner = false, peer = false;
         try {
           const {pid} = JSON.parse(fs.readFileSync(ownerFile, 'utf8'));
-          try { process.kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') fs.unlinkSync(ownerFile); }
+          if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid) {
+            try { process.kill(pid, 0); peer = true; } catch (error) { if (error.code === 'ESRCH') fs.unlinkSync(ownerFile); }
+          }
         } catch {}
         try { fs.writeFileSync(ownerFile, JSON.stringify({pid:process.pid}), {flag:'wx',mode:0o600}); owner = true; } catch {}
         if (owner) {
@@ -359,12 +363,12 @@ async function unlock() {
           componentState = await updates.components({base, userData:root, builtin:path.join(app.getAppPath(),'extensions'),
             origin:config.origin, access:session.accessToken, envelope:session.lease.components?.[platform],
             keys:JSON.parse(fs.readFileSync(path.join(__dirname,'component-trust.json'),'utf8')).keys, platform});
-          if (componentState.folder) {
-            const separator = process.argv.indexOf('--');
-            process.argv.splice(separator < 0 ? process.argv.length : separator, 0, '--builtin-extensions-dir', componentState.folder);
-            const catalog = path.join(componentState.folder, '.agent-versions.json');
-            if (fs.existsSync(catalog)) process.env.EDITORLM_AGENT_CATALOG = catalog;
-          }
+        } else if (peer) {
+          componentState = await updates.components({base, userData:root, readOnly:true});
+        }
+        if ((owner || peer) && componentState?.folder) {
+          const separator = process.argv.indexOf('--');
+          process.argv.splice(separator < 0 ? process.argv.length : separator, 0, '--builtin-extensions-dir', componentState.folder);
         }
       }
       if (base || (config.origin.startsWith('http://127.0.0.1:') && process.argv.some(arg => arg.startsWith('--extensionDevelopmentPath=')))) {
@@ -389,6 +393,7 @@ async function unlock() {
               const mb = size => Math.max(1, Math.round(size / 1048576));
               if (step === 'ready') setTask(name, 'done');
               else if (step === 'downloading') setTask(name, 'run', total ? `${mb(bytes || 0)} / ${mb(total)} MB` : bytes ? `${mb(bytes)} MB` : 'מוריד', total ? Math.floor((bytes || 0) * 100 / total) : undefined);
+              else if (step === 'retrying') setTask(name, 'run', 'מנסה שוב');
               else setTask(name, 'run', step === 'installing' ? 'מתקין' : 'מתחבר');
               status(preparationStep(name, step, bytes, total), 'preparing');
             }});
@@ -405,8 +410,9 @@ async function unlock() {
         if (action.startsWith('/workspace-')) {
           if (!preparingWorkspace || closing || !expiry()) return {acknowledged:false};
           if (action === '/workspace-ready') {
+            record('workspace_ready');
             preparingWorkspace = false; reviewingTrust = false;
-            clearTimeout(preparationTimer); restoreWindows(); void offerBase();
+            clearTimeout(preparationTimer); restoreWindows();
           } else if (action === '/workspace-trust' || action === '/workspace-consent' || action === '/workspace-agent-recovery') {
             clearTimeout(preparationTimer);
             reviewingTrust = true;
@@ -415,6 +421,7 @@ async function unlock() {
           } else {
             reviewingTrust = false; conceal(); show();
             if (action === '/workspace-failed') {
+              record('project_setup_failed');
               clearTimeout(preparationTimer);
               status('הכנת סביבת העבודה נעצרה. אפשר לפתוח מחדש את EditorLM כדי לנסות שוב.', 'workspaceFailed');
             } else {
@@ -426,14 +433,30 @@ async function unlock() {
           return {acknowledged:true};
         }
         if (action === '/diagnostics') { void showDiagnostics(); return {opened:true}; }
+        const issue = diagnostics.issueCode(action);
+        if (issue) { record(issue); return {recorded:true}; }
         if (action === '/agent-failed') { record('agent_install_failed'); return {recorded:true}; }
-        if (action === '/ready') { delete process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE; record('workbench_ready'); if (componentState) await componentState.confirm(); workbenchReady=true; void offerBase(); return {ready:true}; }
-        if (action === '/update-status') {
+        if (action === '/ready') { delete process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE; record('workbench_ready'); if (componentState) await componentState.confirm(); workbenchReady=true; return {ready:true}; }
+        if (action === '/update-status' || action === '/update-offer') {
           if (closing || !expiry() || expiry() <= Date.now()) return undefined;
-          return currentUpdateStatus(checkingUpdate || proposing);
+          const status = currentUpdateStatus(checkingUpdate || proposing);
+          const release = session?.lease?.releases?.[platform];
+          if (action === '/update-offer') {
+            if (!status.availableVersion || status.busy || status.componentReady || notifiedVersion === status.availableVersion)
+              return undefined;
+            notifiedVersion = status.availableVersion;
+          }
+          return {...status, ...(status.busy && downloadProgress()),
+            ...(status.availableVersion && !status.componentUpdate && {
+              inlineOffer: true, unsigned:release.signatureStatus === 'unsigned', sizeMB: Math.ceil(release.bytes / 1048576)
+            })};
         }
+        if (action === '/show-update') { revealDownload(); return {opened:true}; }
         if (action === '/update' || action === '/download-update') {
-          if (checkingUpdate || proposing) return {state:'busy',currentVersion:base,busy:true};
+          if (checkingUpdate || proposing) {
+            if (action === '/download-update') revealDownload();
+            return {state:'busy',currentVersion:base,busy:true};
+          }
           if (preparingWorkspace || !workbenchReady || closing) {
             return {state:'preparing',currentVersion:base,busy:false};
           }
@@ -501,6 +524,17 @@ async function unlock() {
       process.env.PATH = [bin, 'node', 'pandoc', officeBin].map(part => path.join(runtime, part)).concat(process.env.PATH || '').join(path.delimiter);
       process.env.CODEX_HOME = codexHome;
       process.env.CLAUDE_CONFIG_DIR = claudeHome;
+      if (base && fs.existsSync(path.join(codexHome, 'config.toml.editorlm-receipt.json'))) {
+        // Codex may start before the extension host finishes activating. Use
+        // only the bundled helper to refresh an existing, owned connection.
+        const bundled = path.join(app.getAppPath(),'extensions','editorlm');
+        const updated = componentState?.folder && path.join(componentState.folder, 'editorlm.editorlm');
+        const extensionPath = updated && fs.existsSync(path.join(updated,'package.json')) ? updated : bundled;
+        try {
+          const {prepareDesktopMcp} = require(path.join(bundled,'out','src','integrations','desktopMcpStartup.js'));
+          await prepareDesktopMcp({extensionPath, userData:privateRoot, runtime});
+        } catch { /* Normal trusted project activation can still reconcile it. */ }
+      }
       if (screen) app.once('window-all-closed', () => {});
       app.removeListener('open-url', onUrl);
       app.removeListener('second-instance', onInstance);

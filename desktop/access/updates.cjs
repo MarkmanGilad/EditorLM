@@ -3,9 +3,8 @@ const { createHash, createPublicKey, randomUUID, verify } = require('node:crypto
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { gunzipSync } = require('node:zlib');
-const { Readable, Transform } = require('node:stream');
-const { createReadStream, createWriteStream } = require('node:fs');
-const { pipeline } = require('node:stream/promises');
+const { createReadStream } = require('node:fs');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const versionPattern = /^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/;
 const hex = /^[a-f0-9]{64}$/;
@@ -33,27 +32,81 @@ function validateEnvelope(envelope, keys, platform) {
   return manifest;
 }
 
+const transientTransport = new Set(['ECONNRESET','ECONNREFUSED','EAI_AGAIN','ETIMEDOUT','ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT','UND_ERR_SOCKET']);
+function checkAvailability(response) {
+  if ([408, 429, 500, 502, 503, 504].includes(response.status))
+    throw Object.assign(Error('Download temporarily unavailable'), {code:'EDOWNLOADRETRY'});
+}
+
+// Keep a single private file descriptor and digest across a short interruption.
+// Re-authorize each request. Never append an ignored, shifted or partial range.
 async function download({ origin, access, route, blobPath, bytes, sha256, file, signal, report = () => {} }) {
-  const limit = ms => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
-  report({phase:'connecting', bytes:0, total:bytes});
-  const grant = await fetch(origin + route, { headers: { Authorization: 'Bearer ' + access },
-    redirect: 'manual', signal: limit(15000) });
-  if (grant.status !== 303) throw Error('Download unavailable');
-  const url = new URL(grant.headers.get('location'));
-  if (url.origin !== store || url.username || url.password || url.hash || url.pathname !== '/desktop-installers/' + blobPath
-      || url.searchParams.get('sp') !== 'r' || url.searchParams.get('sr') !== 'b' || url.searchParams.get('spr') !== 'https') throw Error('Unexpected storage link');
-  const res = await fetch(url, { redirect: 'error', signal: limit(30 * 60000) });
-  if (!res.ok || !res.body || Number(res.headers.get('content-length')) !== bytes) throw Error('Package size mismatch');
-  const hash = createHash('sha256'); let count = 0, last = 0;
-  report({phase:'downloading', bytes:0, total:bytes});
-  const meter = new Transform({ transform(chunk, _enc, cb) {
-    count += chunk.length;
-    if (count > bytes) return cb(Error('Package size mismatch'));
-    hash.update(chunk);
-    if (Date.now()-last >= 200 || count === bytes) { report({phase:'downloading', bytes:count, total:bytes}); last=Date.now(); }
-    cb(null, chunk);
-  } });
-  await pipeline(Readable.fromWeb(res.body), meter, createWriteStream(file, { flags: 'wx', mode: 0o600 }));
+  const hash = createHash('sha256');
+  let count = 0, last = 0;
+  signal?.throwIfAborted();
+  const target = await fs.open(file, 'wx', 0o600);
+  try {
+    for (let attempt = 0; ; attempt++) {
+      signal?.throwIfAborted();
+      const idle = new AbortController();
+      const resetIdle = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => idle.abort(new DOMException('Download stalled','TimeoutError')), 45000);
+        timer.unref?.();
+      };
+      let timer;
+      try {
+        report({phase:'connecting', bytes:count, total:bytes});
+        const grant = await fetch(origin + route, {headers:{Authorization:'Bearer ' + access}, redirect:'manual',
+          signal:AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : [])])});
+        await grant.body?.cancel().catch(() => {});
+        checkAvailability(grant);
+        if (grant.status !== 303) throw Error('Download unavailable');
+        const url = new URL(grant.headers.get('location'));
+        if (url.origin !== store || url.username || url.password || url.hash || url.pathname !== '/desktop-installers/' + blobPath
+            || url.searchParams.get('sp') !== 'r' || url.searchParams.get('sr') !== 'b' || url.searchParams.get('spr') !== 'https') throw Error('Unexpected storage link');
+        resetIdle();
+        const res = await fetch(url, {redirect:'error', ...(count && {headers:{Range:'bytes=' + count + '-'}}),
+          signal:AbortSignal.any([idle.signal, AbortSignal.timeout(30 * 60000), ...(signal ? [signal] : [])])});
+        checkAvailability(res);
+        if (!res.body || res.status !== (count ? 206 : 200) || Number(res.headers.get('content-length')) !== bytes - count
+            || (count && res.headers.get('content-range') !== 'bytes ' + count + '-' + (bytes-1) + '/' + bytes))
+          throw Error('Package size mismatch');
+        report({phase:'downloading', bytes:count, total:bytes});
+        for await (const chunk of res.body) {
+          signal?.throwIfAborted();
+          resetIdle();
+          if (count + chunk.length > bytes) throw Error('Package size mismatch');
+          let offset = 0;
+          while (offset < chunk.length) {
+            const {bytesWritten} = await target.write(chunk, offset, chunk.length - offset, count + offset);
+            if (!bytesWritten) throw Error('Package write failed');
+            offset += bytesWritten;
+          }
+          hash.update(chunk);
+          count += chunk.length;
+          if (Date.now()-last >= 200 || count === bytes) {
+            report({phase:'downloading', bytes:count, total:bytes});
+            last = Date.now();
+          }
+        }
+        break;
+      } catch (error) {
+        signal?.throwIfAborted();
+        const transient = error.code === 'EDOWNLOADRETRY' || error.name === 'TimeoutError' ||
+          transientTransport.has(error.cause?.code ?? error.code);
+        if (!transient || attempt >= 2 || count >= bytes) throw error;
+        report({phase:'retrying', bytes:count, total:bytes});
+        await delay(1000 * (attempt + 1), undefined, {signal});
+      } finally {
+        clearTimeout(timer);
+        idle.abort();
+      }
+    }
+  } finally {
+    await target.close();
+  }
   signal?.throwIfAborted();
   report({phase:'verifying', bytes:count, total:bytes});
   if (count !== bytes || hash.digest('hex') !== sha256) throw Error('Package integrity mismatch');
@@ -172,11 +225,19 @@ async function installSnapshot(packageFile, folder, builtin, manifest) {
   }
 }
 
-async function components({ base, userData, builtin, origin, access, envelope, keys, platform }) {
+async function components({ base, userData, builtin, origin, access, envelope, keys, platform, readOnly = false }) {
   const root = componentRoot(userData, base), pointer = path.join(root, 'active.json');
   await fs.mkdir(root, { recursive: true });
   const initial = { current: null, previous: null, pending: false, rejected: null };
   let state = await fs.readFile(pointer, 'utf8').then(JSON.parse).catch(() => initial);
+  // A later file-open process must follow the running editor's selected
+  // catalog, even before it signals ready. Only its owner may commit or roll back.
+  if (readOnly) {
+    const selected = hex.test(state?.current?.hash) && versionPattern.test(state?.current?.version)
+      ? state.current : undefined;
+    return {folder: selected && path.join(root, selected.hash), version:selected?.version,
+      rejected:state?.rejected, needsBase:false, async confirm() {}};
+  }
   if (state.pending) {
     state = { current: state.previous, previous: null, pending: false, rejected: state.current?.hash || null };
     await atomicJson(pointer, state);

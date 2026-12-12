@@ -2,19 +2,41 @@
 const {BrowserWindow, ipcMain} = require('electron');
 const path = require('node:path');
 
+let activeDownload;
+function downloadProgress() {
+  return activeDownload?.snapshot();
+}
+function revealDownload() {
+  activeDownload?.reveal();
+}
+
 function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
   const abort = new AbortController();
+  const parent = BrowserWindow.getFocusedWindow?.() ?? BrowserWindow.getAllWindows?.().find(win =>
+    /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()));
   const window = new BrowserWindow({title:'עדכון EditorLM',width:490,height:330,useContentSize:true,
+    ...(parent ? {parent} : {}),
     minWidth:400,minHeight:290,show:true,autoHideMenuBar:true,
     icon:path.join(__dirname,'account-mark.png'),
     // Code - OSS restricts file: in its default workbench session. Keep this
     // app-owned view isolated, just like the account screen, without sharing cookies.
     webPreferences:{partition:'editorlm-update',preload:path.join(__dirname,'update-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
   let state = {version, total:bytes, bytes:0, unsigned, phase};
+  const active = {
+    snapshot: () => ({phase:state.phase, ...(state.phase === 'downloading' && state.total > 0 ?
+      {percent:Math.min(100, Math.floor(state.bytes * 100 / state.total))} : {})}),
+    reveal: () => {
+      if (window.isDestroyed()) return;
+      if (window.isMinimized?.()) window.restore();
+      window.show?.();
+      window.focus?.();
+    },
+  };
+  activeDownload = active;
   const update = value => {
     state = {...state, ...value};
     if (!window.isDestroyed()) {
-      const active = ['checking','connecting','downloading','verifying','opening'].includes(state.phase);
+      const active = ['checking','connecting','retrying','downloading','verifying','opening'].includes(state.phase);
       window.setProgressBar(active ? (state.phase === 'downloading' ? state.bytes/state.total : 2) : -1);
       window.webContents.send('editorlm:update-status', state);
     }
@@ -23,9 +45,12 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
   ipcMain.on('editorlm:update-close', cancel);
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-navigate',event=>event.preventDefault());
-  window.webContents.once('did-finish-load',()=>update({}));
-  window.on('closed',()=>{abort.abort();ipcMain.removeListener('editorlm:update-close',cancel);});
+  window.webContents.once('did-finish-load',()=>{update({}); active.reveal();});
+  window.on('closed',()=>{
+    if (activeDownload === active) activeDownload = undefined;
+    abort.abort();ipcMain.removeListener('editorlm:update-close',cancel);
+  });
   const ready = window.loadFile(path.join(__dirname,'update.html')).catch(error=>{abort.abort(Error('update_window_unavailable'));throw error;});
   return {window,ready,signal:abort.signal,update,close:()=>{if(!window.isDestroyed())window.close();}};
 }
-module.exports = {showUpdateProgress};
+module.exports = {showUpdateProgress,downloadProgress,revealDownload};

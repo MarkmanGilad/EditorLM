@@ -48,12 +48,38 @@ begin
   end;
 end;
 
+function InAppUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:EDITORLMUPDATE|0}') = '1');
+end;
+
+function LaunchAfterInstall: Boolean;
+begin
+  Result := (not WizardSilent) or InAppUpdate;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  { Legacy shells and standalone downloads still need one visible confirmation. }
+  if (CurPageID = wpReady) and not WizardSilent then
+    WizardForm.BringToFront;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var Attempt: Integer;
 begin
   Result := CheckEditorClosed;
+  { The updater opens Setup, then requests a normal exit. Let a closing
+    editor release its files before asking the user to retry. Never force it. }
+  if LaunchAfterInstall then
+    for Attempt := 1 to 20 do begin
+      if Pos('EditorLM is still open.', Result) <> 1 then Break;
+      Sleep(300);
+      Result := CheckEditorClosed;
+    end;
   while Result <> '' do begin
     Log('EditorLM setup paused: ' + Result);
-    if WizardSilent then Exit;
+    if not LaunchAfterInstall then Exit;
     if MsgBox(Result, mbInformation, MB_RETRYCANCEL) <> IDRETRY then begin
       Result := 'Setup stopped because EditorLM is still open. Click Cancel below to close Setup. After exiting EditorLM, open the saved installer from Downloads\EditorLM Updates.';
       Exit;

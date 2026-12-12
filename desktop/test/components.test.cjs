@@ -75,6 +75,11 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   assert.equal(grants, beforeRestart, 'Restart applies the verified download without fetching twice');
   await assert.rejects(fs.stat(cached), {code:'ENOENT'});
   assert.notEqual(pending.folder,chosen.folder);
+  const pendingPointer = await fs.readFile(pointer, 'utf8');
+  const peer = await components({...context, envelope:second, readOnly:true});
+  assert.equal(peer.folder, pending.folder);
+  await peer.confirm();
+  assert.equal(await fs.readFile(pointer, 'utf8'), pendingPointer, 'A second open cannot confirm or roll back a pending update');
   // A window already using the original directory retains all of its files.
   assert.ok(await fs.stat(path.join(chosen.folder,'editorlm.editorlm','package.json')));
   const restored = await apply(second);
@@ -83,4 +88,22 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   const before=grants;
   assert.equal((await apply(required)).needsBase,true);
   assert.equal(grants,before);
+  const approved = require('../access/agents.json');
+  const settings = path.join(context.userData,'User','settings.json');
+  await fs.writeFile(settings, '{"custom":"keep"}');
+  version='1.3.0'; mode='ok';
+  release = await build({platform,version,minBase:context.base,directories:[],agents:approved,key:privateKey,keys});
+  const updated = await apply(release.envelope);
+  assert.equal(updated.version,version);
+  const agentPath = path.join(updated.folder,'.agent-versions.json');
+  assert.deepEqual(JSON.parse(await fs.readFile(agentPath,'utf8')), approved);
+  assert.equal(await fs.realpath(path.join(updated.folder,'editorlm')), await fs.realpath(core));
+  const peerUpdate = await components({...context, readOnly:true});
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(peerUpdate.folder,'.agent-versions.json'),'utf8')),approved);
+  await updated.confirm();
+  const afterUpdate = grants;
+  assert.equal((await apply(release.envelope)).folder, updated.folder);
+  assert.equal(grants,afterUpdate, 'Reopening a verified agent snapshot needs no additional download');
+  await assert.rejects(build({platform,version,minBase:context.base,directories:[],agents:[approved[0]],key:privateKey,keys}),/agent versions/);
+  assert.equal(await fs.readFile(settings,'utf8'),'{"custom":"keep"}');
 });
