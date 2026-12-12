@@ -1,10 +1,20 @@
 // Copied only into disposable --native-test bundles, never into an installer.
 'use strict';
 const {app,session}=require('electron');
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const resultFile=path.join(os.tmpdir(),'editorlm-native-update-window.json');
-function install(){
+const fs=require('node:fs'),path=require('node:path');
+function install(root){
   if(process.env.GITHUB_ACTIONS!=='true')throw Error('Native update probe requires an isolated CI runner');
+  const resultFile=path.join(root,'editorlm-native-update-window.json');
+  // Stop exactly the disposable instance that opened the test workbench.
+  // An OS URL-handler process must not consume the request.
+  const quit=path.join(root,'finish-native-'+process.pid);
+  app.on('web-contents-created',(_event,contents)=>contents.on('did-finish-load',()=>{
+    if(!contents.getURL().includes('/workbench.html'))return;
+    fs.writeFileSync(path.join(root,'workbench-pid'),String(process.pid));
+    const timer=setInterval(()=>{if(fs.existsSync(quit))app.exit(0);},150);
+    timer.unref();
+    contents.once('destroyed',()=>clearInterval(timer));
+  }));
   // The first workbench exercises the window before the lease renewal can relaunch the editor.
   if(fs.existsSync(resultFile))return;
   let started=false;

@@ -213,7 +213,10 @@ def build(destination, archive, config, native_test=False):
         # guard. Production bundles contain neither the test hook nor the probe.
         shutil.copyfile(HERE / "test/native-update-probe.cjs", access / "native-update-probe.cjs")
         with (access / "gate.cjs").open("a", encoding="utf-8") as stream:
-            stream.write('\nrequire("./native-update-probe.cjs").install();\n')
+            # LaunchServices, the Windows runner and the test supervisor can
+            # use different temp roots. Bind evidence to this build only.
+            stream.write('\nrequire("./native-update-probe.cjs").install(' +
+                         json.dumps(str(config.resolve().parent)) + ');\n')
     if mac and native_test:
         # Only disposable CI bundles use ad-hoc signing. Production uses Developer ID.
         subprocess.run(["codesign", "--force", "--deep", "--sign", "-", bundle], check=True)

@@ -22,10 +22,16 @@ try {
   $version = $installer[0].BaseName -replace '^EditorLM-Setup-',''
   $target = Join-Path $env:LOCALAPPDATA 'Programs\EditorLM Desktop'
   if (Test-Path -LiteralPath $target) { throw "Clean installation requires a new test profile" }
-  $setup = Start-Process -FilePath $installer[0].FullName -ArgumentList "/SILENT /NORESTART /SUPPRESSMSGBOXES /LOG=`"$log`"" -Wait -PassThru
+  $setup = Start-Process -FilePath $installer[0].FullName -ArgumentList "/SILENT /NORESTART /SUPPRESSMSGBOXES /LOG=`"$log`"" -WindowStyle Hidden -Wait -PassThru
   if ($setup.ExitCode -ne 0) { throw "Installer returned $($setup.ExitCode)" }
   $product = Join-Path $target 'resources\app'
   $runtime = Join-Path $product 'editorlm-runtime'
+  $installedVersion = (Get-Content -LiteralPath (Join-Path $product 'extensions\editorlm\package.json') -Raw | ConvertFrom-Json).version
+  $launcherVersion = (Get-Content -LiteralPath (Join-Path $product 'out\editorlm-access\product-version.json') -Raw | ConvertFrom-Json).version
+  if ($installedVersion -ne $version -or $launcherVersion -ne $version) { throw 'Unexpected installed application or extension version' }
+  foreach ($required in 'out\editorlm-access\windows-update.cjs','extensions\editorlm\out\src\integrations\desktopMcpStartup.js') {
+    if (!(Test-Path -LiteralPath (Join-Path $product $required) -PathType Leaf)) { throw "Missing desktop runtime file: $required" }
+  }
   foreach ($name in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
     $original = Get-FileHash -LiteralPath (Join-Path $runtime ('office\System64\' + $name))
     $installed = Get-FileHash -LiteralPath (Join-Path $runtime ('office\program\' + $name))

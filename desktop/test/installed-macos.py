@@ -48,19 +48,31 @@ for args in ([runtime/"python/bin/python3","-I","-c","import pypdf,pypdfium2,ope
              [runtime/"office/LibreOffice.app/Contents/MacOS/soffice","--version"]):
     subprocess.run(args,check=True,timeout=60)
 subprocess.run([runtime/"python/bin/python3","-I",Path(__file__).with_name("document-runtime.py"),runtime],check=True,timeout=180)
-subprocess.run(["open","-a",app,"--args","--remote-debugging-port=19248","--disable-extensions"],check=True,timeout=30)
-for attempt in range(90):
+with subprocess.Popen([app/"Contents/MacOS"/info["CFBundleExecutable"],
+                       "--remote-debugging-port=19248", "--disable-extensions"]) as process:
     try:
-        with urlopen("http://127.0.0.1:19248/json/list",timeout=2) as r:
-            urls = [page["url"] for page in json.load(r)]
-    except OSError:
-        time.sleep(1)
-        continue
-    if any("workbench.html" in url for url in urls):
-        raise RuntimeError("Workbench opened before entitlement")
-    if any(url.endswith("/account.html") for url in urls):
-        print("Per-user installation, bundled tools, signature and initial account screen verified",flush=True)
-        break
-    time.sleep(1)
-else:
-    raise RuntimeError("Installed application did not reach the account screen")
+        for attempt in range(90):
+            if process.poll() is not None:
+                raise RuntimeError("Installed editor closed before showing the account screen")
+            try:
+                with urlopen("http://127.0.0.1:19248/json/list",timeout=2) as r:
+                    urls = [page["url"] for page in json.load(r)]
+            except OSError:
+                time.sleep(1)
+                continue
+            if any("workbench.html" in url for url in urls):
+                raise RuntimeError("Workbench opened before entitlement")
+            if any(url.endswith("/account.html") for url in urls):
+                print("Per-user installation, bundled tools, signature and initial account screen verified",flush=True)
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("Installed application did not reach the account screen")
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=15)

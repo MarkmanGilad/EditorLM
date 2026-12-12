@@ -22,7 +22,9 @@ test('starter waits for trust and project initialization before releasing the ed
     '../gateway/desktopSession.js':{desktopSession:async stage=>events.push(stage)},
     '../core/usageConsent.js':{hasUsageConsent:async()=>true, missingHostConsent:async()=>[]},
     './capabilityIntegration.js':{installDesktopStarter:async(_ctx,_account,folder)=>{
-      events.push('install'); await fs.mkdir(path.join(folder,'.editorlm')); await fs.writeFile(path.join(folder,'.editorlm','PROJECT_MAP.md'),'test');
+      events.push('install');
+      for (const part of ['.editorlm','work','sources']) await fs.mkdir(path.join(folder,part));
+      for (const file of ['.editorlm/PROJECT_MAP.md','.editorlm/PROJECT_SETTINGS.md','AGENTS.md']) await fs.writeFile(path.join(folder,file),'test');
     }},
     './agentNavigation.js':{selectedProjectAgents:async()=>['codex','claude-code'],focusSelectedAgent:async()=>{events.push('panel');return true;}}
   };

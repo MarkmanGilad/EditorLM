@@ -9,6 +9,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import testReport from '../../scripts/test-report.cjs';
+import assertUpdateWindow from './assert-update-window.cjs';
 testReport.superviseEntry('native');
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use an isolated GitHub runner');
@@ -60,6 +61,23 @@ const config = path.join(temp, 'config.json');
 writeFileSync(config, JSON.stringify({ origin, publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }) }));
 const reg = 'HKCU\\Software\\Classes\\editorlm';
 let editor;
+const sample = file => JSON.parse(readFileSync(path.join(temp,file),'utf8'));
+const processAlive = pid => {
+  try { process.kill(pid, 0); return true; }
+  catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+};
+async function finishWindow() {
+  const pid=sample('workbench-pid');
+  assert.ok(Number.isSafeInteger(pid) && pid > 1);
+  writeFileSync(path.join(temp,'finish-native-'+pid),'done');
+  await wait(()=>!processAlive(pid),'disposable workbench exit',60);
+  return pid;
+}
+async function verifyUpdateWindow() {
+  const proof=await wait(()=>sample('editorlm-native-update-window.json'),'update window receipt',40);
+  writeFileSync(path.join(process.env.EDITORLM_TEST_REPORT,'native-update-window.json'),JSON.stringify(proof));
+  assertUpdateWindow(proof);
+}
 const pages = async () => (await (await fetch('http://127.0.0.1:19243/json/list', {signal:AbortSignal.timeout(3000)})).json()).filter(page => page.type === 'page');
 async function wait(fn, label, attempts = 160) {
   console.log('Checking ' + label);
@@ -118,11 +136,14 @@ try {
   }
   const args = ['--remote-debugging-port=19243', ...(agentMode ? ['--extensionDevelopmentPath=' + probe] :
     ['--disable-extensions', project, path.join(project, 'notes.txt')])];
-  if (mac) execFileSync('open', ['-a', bundle, '--args', ...args], {timeout:30000});
-  else editor = spawn(exe, args, {
-    stdio: ['ignore', 'inherit', 'inherit'],
-    env: {...process.env, CODEX_WINDOWS_REGISTERED_CORE:'1', CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY:'OpenAI.Codex_2p2nqsd0c76g0'}
-  });
+  const launch = () => {
+    if (mac) execFileSync('open', ['-a', bundle, '--args', ...args], {timeout:30000});
+    else editor = spawn(exe, args, {
+      stdio: ['ignore', 'inherit', 'inherit'],
+      env: {...process.env, CODEX_WINDOWS_REGISTERED_CORE:'1', CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY:'OpenAI.Codex_2p2nqsd0c76g0'}
+    });
+  };
+  launch();
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
   await wait(() => evaluate(account, 'document.readyState === "complete" && typeof document.getElementById("login")?.onclick === "function"'), 'account sign-in action ready');
@@ -198,7 +219,11 @@ try {
       if (messages.some(message => message.includes('אפשר להמשיך עם סוכן')) || Date.now() - lastChange > 90000) return {stalled:true, progress:update};
       return JSON.parse(readFileSync(path.join(probe, 'result.json'), 'utf8'));
     }, 'automatic preparation of all three providers', 1200);
-    assert.deepEqual(result, {'openai.chatgpt':'26.51120.50957', 'anthropic.claude-code':'2.1.332', 'github.copilot-chat':'0.71.0'});
+    const catalog = JSON.parse(readFileSync('desktop/access/agents.json', 'utf8'));
+    const copilot = readFileSync('desktop/bundled_copilot.py','utf8').match(/^VERSION = "([\d.]+)"/m)?.[1];
+    assert.ok(copilot);
+    assert.deepEqual(result, {...Object.fromEntries(catalog.map(row => [row.id, row.version])), 'github.copilot-chat':copilot});
+    console.log('Provider activation after probe startup in ms:', readFileSync(path.join(probe, 'activation.json'), 'utf8'));
     await wait(() => evaluate(work, `Array.from(document.querySelectorAll('.composite-bar [role="tab"]')).some(tab => /^Copilot(?:$|\\s|\\()/i.test((tab.getAttribute('aria-label') || tab.textContent).trim()))`), 'native Copilot tab');
     let controls = [];
     try {
@@ -250,6 +275,24 @@ try {
       await debuggerCommand(work, 'Input.dispatchKeyEvent', {type, key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
     await wait(() => evaluate(work, `!${setupDialog} && ${draftVisible}`), 'cancel preserves unsent Copilot draft');
     console.log(JSON.stringify({platform:process.platform, installedAndActivated:result, codexSignInRendered:true, copilotSignInOnSend:true}));
+    await verifyUpdateWindow();
+    const pid=await finishWindow();
+    const first=sample('agent-probe/activation.json');
+    for(const file of ['result.json','activation.json']) renameSync(path.join(probe,file),path.join(probe,'first-'+file));
+    const leases=issuedDeadlines.length;
+    const openedAt=Date.now();
+    launch();
+    const repeated=await wait(()=>sample('agent-probe/result.json'),'second launch with the same installed providers',240);
+    assert.notEqual(sample('workbench-pid'),pid);
+    assert.ok(issuedDeadlines.length>leases,'reopened with a renewed desktop lease');
+    assert.deepEqual(repeated,result);
+    const {started,activationMs}=sample('agent-probe/activation.json');
+    assert.ok(started>=openedAt);
+    const readyMs=Object.fromEntries(Object.entries(activationMs).map(([name,ms])=>[name,started-openedAt+ms]));
+    for (const name of ['Codex','Claude Code','Copilot']) assert.ok(Number.isFinite(readyMs[name]),name);
+    const timing={platform:process.platform,firstActivationMs:first.activationMs,secondLaunchToProbeMs:started-openedAt,secondLaunchToActivationMs:readyMs};
+    console.log('Native provider timings',JSON.stringify(timing));
+    writeFileSync(path.join(process.env.EDITORLM_TEST_REPORT,'native-agents.json'),JSON.stringify(timing));
   } else {
     const file = path.join(project, 'notes.txt');
     await wait(() => evaluate(work, '!!document.querySelector(".monaco-editor .view-lines") && document.body.innerText.includes("notes.txt")'), 'named test document opened');
@@ -292,7 +335,9 @@ try {
     const auxiliary = await wait(async () => (await pages()).find(page => !existingPages.has(page.id)), 'auxiliary editor window');
     await wait(() => evaluate(auxiliary, 'document.querySelector(".editorlm-wordmark")?.textContent === "EditorLM" && document.body.innerText.includes("notes.txt")'), 'branded auxiliary editor content');
     console.log(JSON.stringify({ platform: process.platform, entitlement: 'denied then active', nativeCallback: true, savedOnExpiry: true, workbench: true, browserVisited: returned }));
+    await verifyUpdateWindow();
   }
+  await finishWindow();
 } finally {
   if (editor) editor.kill();
   service.closeAllConnections(); service.close();

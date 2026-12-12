@@ -36,7 +36,11 @@ async function exercise() {
     for (const id of ['openai.chatgpt', 'anthropic.claude-code','github.copilot-chat']) {
       if (!vscode.extensions.getExtension(id)) throw Error('Workbench opened before provider installation: ' + id);
     }
-    await prepareDesktopAgents();
+    const started = Date.now(), activationMs = {};
+    await prepareDesktopAgents(rows => {
+      for (const row of rows) if (row.phase === 'ready') activationMs[row.name] ??= Date.now() - started;
+    });
+    await writeFile(path.join(__dirname, 'activation.json'), JSON.stringify({started, activationMs}));
     for (const id of ['openai.chatgpt', 'anthropic.claude-code','github.copilot-chat']) {
       const extension = vscode.extensions.getExtension(id);
       if (!extension) throw Error('Required provider missing: ' + id);
