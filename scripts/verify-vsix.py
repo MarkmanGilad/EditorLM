@@ -35,6 +35,12 @@ with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
     expected = json.loads((pathlib.Path(__file__).resolve().parent.parent / "package.json").read_text(encoding="utf-8"))
     if manifest["version"] != expected["version"]:
         raise SystemExit("VSIX version does not match the current source manifest.")
+    for name in ("AGENTS.md", "tools/office-live.py", "tools/office_images.py", "tools/office_slide_layout.py", "tools/office-live-com.ps1", "tools/office_pptx_xlsx_ooxml.py"):
+        relative = pathlib.Path("resources/project-shell") / name
+        def lines(file):
+            return file.read_bytes().replace(b"\r\n", b"\n")
+        if lines(root / relative) != lines(pathlib.Path(__file__).resolve().parent.parent / relative):
+            raise SystemExit("VSIX contains an outdated project file: " + name)
     if "editorlm.office-open-xml-viewer" not in manifest["extensionDependencies"] or "silurus.office-open-xml-viewer" in manifest["extensionDependencies"]:
         raise SystemExit("VSIX must depend on the maintained EditorLM Office viewer.")
     subprocess.run([

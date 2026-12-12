@@ -55,6 +55,8 @@ const managedToolAssets = [
   "finalize-word.py",
   "office_word_ooxml.py",
   "office_pptx_xlsx_ooxml.py",
+  "office_images.py",
+  "office_slide_layout.py",
   "office-live.py",
   "office-live-com.ps1",
   "project_layout.py",

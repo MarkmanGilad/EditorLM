@@ -22,6 +22,29 @@ import { reviewSubmissionArguments } from "../tools/sourceReviewRequest.js";
 import { assertSupportedSchema, validateToolArguments } from "./argumentValidation.js";
 
 const officePathSchema = { type: "string", minLength: 6, maxLength: 1000, description: "Project-relative DOCX, XLSX or PPTX path inside work/, for example work/brief.docx." };
+const officeImagesOnly = { type: "boolean", description: "List embedded images and their locations only. Close the external Office app first if this document is open there. The EditorLM preview can stay open." };
+const officeImageFields = {
+  image_id: { type: "string", maxLength: 100, description: "replace_image: the exact images[].image_id of the occurrence to change, from a fresh read." },
+  expected_image: { type: "string", pattern: "^[a-f0-9]{64}$", description: "replace_image: repeat that same images[].expected_image exactly." },
+  image_path: { type: "string", minLength: 1, maxLength: 1000, description: "New PNG or JPEG in work/, sources/ or .editorlm/tmp/. Send picture operations separately from text or cell edits." },
+};
+const slideStyle = {
+  type: "object", additionalProperties: false,
+  description: "Only set attributes to change. Sizes and spacing before/after are points, line_spacing is a multiplier. Use direction rtl and align right for Hebrew.",
+  properties: {
+    font_name: { type: "string", minLength: 1, maxLength: 128 }, font_size: { type: "number", minimum: 1, maximum: 4000 },
+    font_color: { type: "string", pattern: "^#[A-Fa-f0-9]{6}$" },
+    bold: { type: "boolean" }, italic: { type: "boolean" }, underline: { type: "boolean" },
+    align: { type: "string", enum: ["left", "center", "right", "justify"] },
+    direction: { type: "string", enum: ["rtl", "ltr"] },
+    vertical_align: { type: "string", enum: ["top", "middle", "bottom"] },
+    wrap: { type: "boolean" }, padding: { type: "number", minimum: 0 },
+    space_before: { type: "number", minimum: 0 }, space_after: { type: "number", minimum: 0 },
+    line_spacing: { type: "number", minimum: 0.2, maximum: 10 },
+    fill_color: { type: "string", pattern: "^(#[A-Fa-f0-9]{6}|none)$" },
+    line_color: { type: "string", pattern: "^(#[A-Fa-f0-9]{6}|none)$" }, line_width: { type: "number", minimum: 0 },
+  }
+};
 const sourceVersionBindingProperties = {
   sourceId: { type: "string" }, versionId: { type: "string", pattern: "^v[1-9][0-9]*$" }, canonicalRevision: { type: "integer", minimum: 0 },
 };
@@ -544,15 +567,17 @@ const tools = [
   }, ["path"]),
   tool("editorlm_word_read", "Read a work/ DOCX as numbered paragraphs. Returns text after tracked changes, style, heading level and table flag, content controls with tags, and the count of pending EditorLM changes. Works while the user has it open in Word on Windows (reads the live document). Paragraph numbers are valid until the next edit; read again after editing.", {
     path: officePathSchema,
+    images_only: officeImagesOnly,
     start: { type: "integer", minimum: 1, description: "First paragraph number, default 1." },
     limit: { type: "integer", minimum: 1, maximum: 2000, description: "Paragraphs to return, default 400; paragraphCount gives the total." },
   }, ["path"]),
-  tool("editorlm_word_edit", "Edit a work/ DOCX in place, never through a copy. While it is open in Word on Windows the change appears in the open document, the user can keep typing elsewhere, Ctrl+Z undoes the whole call, and nothing is saved; otherwise the closed file is saved in place. Changes are tracked changes by EditorLM (the user accepts or rejects them in Word) unless the user explicitly asked for untracked edits. Repeat the paragraph or tagged field text from word_read in expected_text. After an incomplete or timed-out edit, read the current document before retrying. Paragraph numbers refer to the document as read, for all operations in one call. Do not create a new DOCX to make a change.", {
+  tool("editorlm_word_edit", "Edit a work/ DOCX in place, never through a copy. While it is open in Word on Windows the change appears in the open document, the user can keep typing elsewhere, Ctrl+Z undoes the whole call, and nothing is saved; otherwise the closed file is saved in place. Changes are tracked changes by EditorLM (the user accepts or rejects them in Word) unless the user explicitly asked for untracked edits. Repeat the paragraph or tagged field text from word_read in expected_text. After an incomplete or timed-out edit, read the current document before retrying. Paragraph numbers refer to the document as read, for all operations in one call. For replace_image use images_only on the saved document. Body pictures are tracked by default. Keep the same DOCX.", {
     path: officePathSchema,
     operations: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", additionalProperties: false, required: ["type"], properties: {
-      type: { type: "string", enum: ["replace_text", "insert_paragraph", "delete_paragraph", "apply_style", "add_comment", "add_footnote", "fill_content_control"] },
-      paragraph: { type: "integer", minimum: 1, description: "Target paragraph number from editorlm_word_read (all types except fill_content_control)." },
-      expected_text: { type: "string", maxLength: 100000, description: "Required for every edit. Repeat the full paragraph text from word_read, or the exact contentControls[].text for fill_content_control. All controls with the tag must match." },
+      type: { type: "string", enum: ["replace_text", "insert_paragraph", "delete_paragraph", "apply_style", "add_comment", "add_footnote", "fill_content_control", "replace_image"] },
+      ...officeImageFields,
+      paragraph: { type: "integer", minimum: 1, description: "Target paragraph number from editorlm_word_read (except fill_content_control and replace_image)." },
+      expected_text: { type: "string", maxLength: 100000, description: "For non-image edits repeat the full paragraph text from word_read, or the exact contentControls[].text for fill_content_control. All controls with the tag must match." },
       find: { type: "string", minLength: 1, maxLength: 5000, description: "Optional unique excerpt of the paragraph: replace_text changes only it; add_comment anchors to it; add_footnote is placed after it. Omit to use the whole paragraph (footnote: its end)." },
       text: { type: "string", maxLength: 100000, description: "New text (replace_text, insert_paragraph, add_footnote, fill_content_control). A newline is a line break inside the paragraph." },
       position: { type: "string", enum: ["before", "after"], description: "insert_paragraph: relative to the target, default after." },
@@ -569,12 +594,14 @@ const tools = [
   }, ["path", "action"]),
   tool("editorlm_excel_read", "Read cells of a work/ XLSX. Returns values (v), formulas (f), notes and A1 addresses, up to 2000 cells, plus sheet and defined names. Reads the open workbook live on Windows. Omit range for the used range of the sheet.", {
     path: officePathSchema,
+    images_only: officeImagesOnly,
     sheet: { type: "string", minLength: 1, maxLength: 200 }, range: { type: "string", minLength: 1, maxLength: 100, description: "A1 range such as A1:D20." },
   }, ["path"]),
-  tool("editorlm_excel_edit", "Change a work/ XLSX in place, never through a copy. set_values writes values or formulas (strings starting with =) to a range after checking expected; add_sheet; add_note. Changed cells get a note with the previous value unless mark_changes is false. Excel has no tracked changes; describe every change to the user. While the workbook is open in Excel on Windows edits go to the open workbook and nothing is saved. A closed workbook with charts, images, pivots or macros must be opened in Excel first.", {
+  tool("editorlm_excel_edit", "Change a work/ XLSX in place, never through a copy. set_values writes values or formulas (strings starting with =) to a range after checking expected; add_sheet; add_note. Changed cells get a note with the previous value unless mark_changes is false. Excel has no tracked changes; describe every change to the user. While the workbook is open in Excel on Windows edits go to the open workbook and nothing is saved. Use replace_image on the saved workbook with images_only from excel_read, even with charts or drawings. For other changes open complex workbooks in Excel first.", {
     path: officePathSchema,
     operations: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", additionalProperties: false, required: ["type"], properties: {
-      type: { type: "string", enum: ["set_values", "add_sheet", "add_note"] },
+      type: { type: "string", enum: ["set_values", "add_sheet", "add_note", "replace_image"] },
+      ...officeImageFields,
       sheet: { type: "string", minLength: 1, maxLength: 200 }, range: { type: "string", minLength: 1, maxLength: 100 },
       values: { type: "array", minItems: 1, maxItems: 2000, items: { type: "array", minItems: 1, maxItems: 200, items: { type: ["string", "number", "boolean", "null"] } }, description: "Rows of new cell contents matching the range shape; null clears a cell." },
       expected: { type: "array", minItems: 1, maxItems: 2000, items: { type: "array", minItems: 1, maxItems: 200, items: { type: ["string", "number", "boolean", "null"] } }, description: "Rows of current contents as read: the formula when a cell has f, else its value; null for empty." },
@@ -583,19 +610,30 @@ const tools = [
       cell: { type: "string", minLength: 1, maxLength: 20 }, text: { type: "string", minLength: 1, maxLength: 10000 },
     } } },
   }, ["path", "operations"]),
-  tool("editorlm_pptx_read", "Read a work/ PPTX by slide and shape. Returns slides by stable slide id and index, layout, shapes by id with placeholder kind and text, speaker notes, and available layout names. Reads the open presentation live on Windows.", {
+  tool("editorlm_pptx_read", "Read a work/ PPTX by slide and shape. Returns slideSize and shape geometry in points, stable slides[].slide IDs, shapes[].shape IDs, layer, text, explicit style where available, layout names, speaker notes and version. Reads the open presentation live on Windows.", {
     path: officePathSchema,
+    images_only: officeImagesOnly,
   }, ["path"]),
-  tool("editorlm_pptx_edit", "Change a work/ PPTX in place, never through a copy. Operations: set_text (shape), set_notes, add_slide (layout name, optional title/body, after_slide), delete_slide (expected_title), add_comment (open presentation on Windows only). Text changes check expected_text as read. PowerPoint has no tracked changes; describe every change to the user. While open in PowerPoint on Windows edits go to the open presentation and nothing is saved.", {
+  tool("editorlm_pptx_edit", "Change a work/ PPTX in place, never through a copy. Use replace_image to change one picture in place, or add_image in a free area if none exists. For pictures use pptx_read with images_only on the saved deck. Use format_shape to move, resize or style a shape, add_text_box or add_shape to add one with left, top, width, height and optional text, or set_background with style.fill_color. Other operations: set_text (shape), set_notes, add_slide (layout name, optional title/body, after_slide), delete_slide (expected_title), add_comment (open presentation on Windows only). Text changes check expected_text as read. PowerPoint has no tracked changes; describe every change to the user. While open in PowerPoint on Windows edits go to the open presentation and nothing is saved.", {
     path: officePathSchema,
     operations: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", additionalProperties: false, required: ["type"], properties: {
-      type: { type: "string", enum: ["set_text", "set_notes", "add_slide", "delete_slide", "add_comment"] },
+      type: { type: "string", enum: ["set_text", "set_notes", "add_slide", "delete_slide", "add_comment", "replace_image", "add_image", "format_shape", "add_text_box", "add_shape", "move_slide", "set_background"] },
+      ...officeImageFields,
+      image_version: { type: "string", pattern: "^[a-f0-9]{64}$", description: "add_image: repeat image_version from pptx_read together with the slide ID and a box in slideSize points. Fits the picture inside without cropping." },
+      left: { type: "number" }, top: { type: "number" },
+      width: { type: "number", minimum: 0.01 }, height: { type: "number", minimum: 0.01 },
+      rotation: { type: "number", minimum: -360, maximum: 360 },
+      layer: { type: "string", enum: ["front", "back", "forward", "backward"] },
+      style: slideStyle, shape_type: { type: "string", enum: ["rectangle", "rounded_rectangle", "oval"] },
+      index: { type: "integer", minimum: 1, description: "move_slide: new 1-based slide position." },
+      alt: { type: "string", maxLength: 500, description: "add_image: optional alternative text." },
       slide: { type: "integer", minimum: 1, description: "Slide id from the read (not the index)." }, shape: { type: "integer", minimum: 1 },
       expected_text: { type: "string", maxLength: 100000 }, expected_title: { type: "string", maxLength: 10000 },
       text: { type: "string", maxLength: 100000 }, layout: { type: "string", minLength: 1, maxLength: 200 },
       title: { type: "string", maxLength: 10000 }, body: { type: "string", maxLength: 100000 },
       after_slide: { type: "integer", minimum: 1, description: "Insert after this slide id; default last." },
     } } },
+    expected_version: { type: "string", pattern: "^[a-f0-9]{64}$", description: "For layout and style changes repeat version from the latest pptx_read once per call. Reread after editing." },
   }, ["path", "operations"]),
   tool("get_project_workflow", "Load the full project workflow at session start or after context loss unless the current Claude SessionStart hook already delivered it. Follow it without reproducing it.", {}, []),
   tool("get_skill_reference", "Load a reference declared by the loaded skill core. Use only IDs declared by the loaded core. Load each reference in full before its dependent action; shared references requested by a reference must also be declared by this same core. No automatic loading or splitting. Request remaining_reference_ids explicitly in order. Pass the version from the loaded skill identity line. On skill_binding_stale reload that core then retry with its returned version. Do not reproduce the instructions.", {

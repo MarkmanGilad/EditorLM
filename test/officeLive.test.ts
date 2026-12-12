@@ -15,6 +15,12 @@ test("Office documents are read and edited in place by the managed Python engine
   assert.match(result.stderr, /OK/);
 });
 
+test("Office embedded pictures are independently editable in the existing file", async () => {
+  const result = await promisify(execFile)("python", ["-B", "test/office_images_test.py"], { cwd: repository });
+  assert.match(result.stderr, /Ran \d+ tests/);
+  assert.match(result.stderr, /OK/);
+});
+
 test("office requests pass through a private request file and surface refusals as tool errors", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "editorlm-office-"));
   const service = new ManagedToolService(root, async () => {});
@@ -57,7 +63,7 @@ test("every Office Explorer action has an English and a Hebrew entry and desktop
     assert.ok(title.startsWith("\u202b") && title.endsWith("\u202c"), title);
   }
   const assets = readFileSync(path.join(repository, "src", "project", "projectAssets.ts"), "utf8");
-  for (const tool of ["office-live.py", "office-live-com.ps1", "office_word_ooxml.py", "office_pptx_xlsx_ooxml.py"]) {
+  for (const tool of ["office-live.py", "office-live-com.ps1", "office_word_ooxml.py", "office_pptx_xlsx_ooxml.py", "office_images.py"]) {
     assert.match(assets, new RegExp(`"${tool.replace(/[.]/g, "\\.")}"`));
     assert.ok(existsSync(path.join(repository, "resources", "project-shell", "tools", tool)), tool);
   }

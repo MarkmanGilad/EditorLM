@@ -496,12 +496,110 @@ function Pptx-Shape($Slide, $Identifier) {
 
 function Pptx-PowerPointText($Value) { return ([string]$Value).Replace("`r`n", "`n").Replace("`n", [string][char]13) }
 
+function ConvertTo-PptColor([string]$Color) {
+  return [Convert]::ToInt32($Color.Substring(5,2) + $Color.Substring(3,2) + $Color.Substring(1,2),16)
+}
+function ConvertFrom-PptColor([int]$Color) {
+  return ('#{0:X2}{1:X2}{2:X2}' -f ($Color -band 255),(($Color -shr 8) -band 255),(($Color -shr 16) -band 255))
+}
+
+function Get-PptShapeStyle($Shape) {
+  $style=[ordered]@{}
+  try {
+    if ($Shape.Fill.Visible -eq 0) { $style.fill_color='none' }
+    elseif ($Shape.Fill.Type -eq 1) { $style.fill_color=ConvertFrom-PptColor $Shape.Fill.ForeColor.RGB }
+    if ($Shape.Line.Visible -eq 0) { $style.line_color='none' }
+    else { $style.line_color=ConvertFrom-PptColor $Shape.Line.ForeColor.RGB; $style.line_width=[double]$Shape.Line.Weight }
+  } catch { }
+  if ($Shape.HasTextFrame -eq -1) {
+    try {
+      $frame=$Shape.TextFrame
+      $font=$frame.TextRange.Font
+      $format=$frame.TextRange.ParagraphFormat
+      if ($font.Name) { $style.font_name=[string]$font.Name }
+      if ($font.Size -gt 0) { $style.font_size=[double]$font.Size }
+      if ($font.Color.Type -eq 1) { $style.font_color=ConvertFrom-PptColor $font.Color.RGB }
+      foreach ($key in 'bold','italic','underline') { if ($font.$key -in -1,0) { $style[$key]=[bool]$font.$key } }
+      if ($format.Alignment -in 1,2,3,4) { $style.align=@('','left','center','right','justify')[[int]$format.Alignment] }
+      if ($format.TextDirection -in 1,2) { $style.direction=@('','ltr','rtl')[[int]$format.TextDirection] }
+      if ($frame.VerticalAnchor -in 1,3,4) { $style.vertical_align=@('','top','','middle','bottom')[[int]$frame.VerticalAnchor] }
+      if ($frame.WordWrap -in -1,0) { $style.wrap=[bool]$frame.WordWrap }
+      foreach ($side in 'Left','Right','Top','Bottom') { $prop='Margin'+$side; $style['margin_'+$side.ToLowerInvariant()]=[double]$frame.$prop }
+    } catch { }
+  }
+  return $style
+}
+
+function Set-PptFill($Fill,[string]$Color) {
+  if ($Color -eq 'none') { $Fill.Visible = 0 }
+  else { $Fill.Visible = -1; $Fill.Solid(); $Fill.ForeColor.RGB = ConvertTo-PptColor $Color }
+}
+function Set-PptLayout($Presentation,$Operation) {
+  $slide=Pptx-Slide $Presentation $Operation.slide
+  $style=$Operation.style
+  if ($Operation.type -eq 'move_slide') { $slide.MoveTo([int]$Operation.index); return }
+  if ($Operation.type -eq 'set_background') {
+    $slide.FollowMasterBackground = 0
+    Set-PptFill $slide.Background.Fill $style.fill_color
+    return
+  }
+  if ($Operation.type -eq 'format_shape') {
+    $shape=Pptx-Shape $slide $Operation.shape
+    if ($null -ne $Operation.width -or $null -ne $Operation.height) {
+      $locked=$shape.LockAspectRatio
+      try {
+        if ($locked -eq -1) { $shape.LockAspectRatio=0 }
+        if ($null -ne $Operation.width) { $shape.Width=[single]$Operation.width }
+        if ($null -ne $Operation.height) { $shape.Height=[single]$Operation.height }
+      } finally { if ($locked -eq -1) { $shape.LockAspectRatio=-1 } }
+    }
+    if ($null -ne $Operation.left) { $shape.Left=[single]$Operation.left }
+    if ($null -ne $Operation.top) { $shape.Top=[single]$Operation.top }
+  } else {
+    if ($Operation.type -eq 'add_text_box') {
+      $shape=$slide.Shapes.AddTextbox(1,[single]$Operation.left,[single]$Operation.top,[single]$Operation.width,[single]$Operation.height)
+      $shape.TextFrame.AutoSize=0
+    } else {
+      $preset = switch($Operation.shape_type){'rounded_rectangle'{5} 'oval'{9} default{1}}
+      $shape=$slide.Shapes.AddShape($preset,[single]$Operation.left,[single]$Operation.top,[single]$Operation.width,[single]$Operation.height)
+    }
+    if ($null -ne $Operation.text) { $shape.TextFrame.TextRange.Text=Pptx-PowerPointText $Operation.text }
+  }
+  if ($null -ne $Operation.rotation) { $shape.Rotation=[single]$Operation.rotation }
+  if ($Operation.layer) { $shape.ZOrder([int]@{front=0;back=1;forward=2;backward=3}[$Operation.layer]) }
+  if ($style.fill_color) { Set-PptFill $shape.Fill $style.fill_color }
+  if ($style.line_color -eq 'none') { $shape.Line.Visible=0 }
+  elseif ($style.line_color) { $shape.Line.Visible=-1; $shape.Line.ForeColor.RGB=ConvertTo-PptColor $style.line_color }
+  if ($null -ne $style.line_width) { $shape.Line.Weight=[single]$style.line_width }
+  if ($null -eq $style -or $shape.HasTextFrame -ne -1) { return }
+  $frame=$shape.TextFrame
+  $font=$frame.TextRange.Font
+  $format=$frame.TextRange.ParagraphFormat
+  if ($style.font_name) { $font.Name=$style.font_name; $font.NameComplexScript=$style.font_name }
+  if ($null -ne $style.font_size) { $font.Size=[single]$style.font_size }
+  if ($style.font_color) { $font.Color.RGB=ConvertTo-PptColor $style.font_color }
+  foreach ($key in 'bold','italic','underline') { if ($null -ne $style.$key) { $font.$key = -[int]$style.$key } }
+  if ($style.direction) { $format.TextDirection=@{ltr=1;rtl=2}[$style.direction] }
+  if ($style.align) { $format.Alignment=@{left=1;center=2;right=3;justify=4}[$style.align] }
+  if ($style.vertical_align) { $frame.VerticalAnchor=@{top=1;middle=3;bottom=4}[$style.vertical_align] }
+  if ($null -ne $style.wrap) { $frame.WordWrap= -[int]$style.wrap }
+  if ($null -ne $style.padding) {
+    foreach ($attr in 'MarginLeft','MarginRight','MarginTop','MarginBottom') { $frame.$attr=[single]$style.padding }
+  }
+  if ($null -ne $style.space_before) { $format.LineRuleBefore=0; $format.SpaceBefore=[single]$style.space_before }
+  if ($null -ne $style.space_after) { $format.LineRuleAfter=0; $format.SpaceAfter=[single]$style.space_after }
+  if ($null -ne $style.line_spacing) { $format.LineRuleWithin=-1; $format.SpaceWithin=[single]$style.line_spacing }
+}
+
 function Pptx-Read($Presentation) {
   $slides = New-List
   foreach ($slide in $Presentation.Slides) {
     $shapes = New-List
     foreach ($shape in $slide.Shapes) {
       $item = [ordered]@{ shape = [int]$shape.Id; name = [string]$shape.Name }
+      foreach ($key in 'left','top','width','height','rotation') { $item[$key]=[double]$shape.$key }
+      $item.layer = [int]$shape.ZOrderPosition
+      $item.style = Get-PptShapeStyle $shape
       try { if ($shape.Type -eq 14) { $type = [int]$shape.PlaceholderFormat.Type; $item.placeholder = $(if ($placeholderNames.ContainsKey($type)) { $placeholderNames[$type] } else { "type_$type" }) } } catch {}
       $text = Shape-Text $shape
       if ($null -ne $text) { $item.text = $text }
@@ -511,7 +609,13 @@ function Pptx-Read($Presentation) {
   }
   $layouts = New-List
   foreach ($design in $Presentation.Designs) { foreach ($layout in $design.SlideMaster.CustomLayouts) { [void]$layouts.Add([string]$layout.Name) } }
-  return [ordered]@{ slideCount = $slides.Count; slides = $slides; layouts = $layouts; route = 'live' }
+  $size=[ordered]@{width=[double]$Presentation.PageSetup.SlideWidth; height=[double]$Presentation.PageSetup.SlideHeight}
+  $data=[ordered]@{ slideCount = $slides.Count; slides = $slides; layouts = $layouts; route = 'live'; slideSize=$size }
+  $bytes=[Text.Encoding]::UTF8.GetBytes(($data | ConvertTo-Json -Compress -Depth 12))
+  $sha=[Security.Cryptography.SHA256]::Create()
+  try { $data.version=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','').ToLowerInvariant() }
+  finally { $sha.Dispose() }
+  return $data
 }
 
 function Expect-Text($Actual, $Operation, [string]$What, [string]$Field = 'expected_text') {
@@ -522,8 +626,27 @@ function Expect-Text($Actual, $Operation, [string]$What, [string]$Field = 'expec
 function Pptx-Edit($Presentation, $Request) {
   $operations = @($Request.operations)
   if ($operations.Count -eq 0) { Fail 'office_operation_invalid' 'operations must list at least one change.' }
+  $layouts=@('format_shape','add_text_box','add_shape','set_background','move_slide')
+  if ($null -ne $Request.expected_version -or @($operations | Where-Object { $_.type -in $layouts }).Count -gt 0) {
+    if ((Pptx-Read $Presentation).version -cne $Request.expected_version) {
+      Fail 'office_layout_changed' 'The open presentation changed. Read it again before editing the same file.'
+    }
+  }
   foreach ($operation in $operations) {
     switch ($operation.type) {
+      { $_ -in $layouts } {
+        $slide=Pptx-Slide $Presentation $operation.slide
+        if ($operation.type -eq 'move_slide' -and $operation.index -gt $Presentation.Slides.Count) {
+          Fail 'office_layout_invalid' 'The new position exceeds the number of slides.'
+        }
+        if ($operation.type -eq 'format_shape') {
+          $shape=Pptx-Shape $slide $operation.shape
+          if ($null -ne $operation.expected_text) { Expect-Text (Shape-Text $shape) $operation 'shape' }
+          if ($shape.HasTextFrame -ne -1 -and $null -ne $operation.style -and @($operation.style.PSObject.Properties.Name | Where-Object { $_ -notin 'fill_color','line_color','line_width' }).Count) {
+            Fail 'office_layout_invalid' 'Use text styling on a shape with a text frame.'
+          }
+        }
+      }
       'set_text' { $shape = Pptx-Shape (Pptx-Slide $Presentation $operation.slide) $operation.shape; $text = Shape-Text $shape; if ($null -eq $text) { Fail 'office_shape_no_text' 'That shape cannot hold text.' }; Expect-Text $text $operation 'shape' }
       'set_notes' { $slide = Pptx-Slide $Presentation $operation.slide; Expect-Text (Notes-Text $slide) $operation 'notes' }
       'delete_slide' { $slide = Pptx-Slide $Presentation $operation.slide; $title = if ($slide.Shapes.HasTitle) { Shape-Text $slide.Shapes.Title } else { '' }; Expect-Text $title $operation 'slide title' 'expected_title' }
@@ -533,8 +656,10 @@ function Pptx-Edit($Presentation, $Request) {
     }
   }
   $applied = New-List
+  try { $Presentation.Application.StartNewUndoEntry() } catch { }
   foreach ($operation in $operations) {
     switch ($operation.type) {
+      { $_ -in $layouts } { Set-PptLayout $Presentation $operation }
       'set_text' { (Pptx-Shape (Pptx-Slide $Presentation $operation.slide) $operation.shape).TextFrame.TextRange.Text = Pptx-PowerPointText $operation.text }
       'set_notes' {
         $shape = Notes-Shape (Pptx-Slide $Presentation $operation.slide)

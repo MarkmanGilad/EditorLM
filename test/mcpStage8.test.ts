@@ -175,6 +175,18 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
     "get_project_workflow", "get_skill_reference", "get_skill",
   ]);
   const skillTool = listed.result?.tools?.find((tool) => tool.name === "get_skill");
+  for (const host of ["word", "pptx", "excel"]) {
+    const properties = (verb: string) => listed.result?.tools?.find(t => t.name === `editorlm_${host}_${verb}`)?.inputSchema?.properties;
+    assert.ok(properties("read")?.images_only);
+    const operations = properties("edit")?.operations as { items: { properties: Record<string, { enum?: string[] }> } };
+    const fields = operations.items.properties;
+    assert.ok(fields.type.enum?.includes("replace_image") && fields.image_id && fields.expected_image && fields.image_path);
+    assert.equal(fields.type.enum?.includes("add_image"), host === "pptx");
+    if (host === "pptx") {
+      assert.ok(properties("edit")?.expected_version);
+      assert.ok(fields.style && fields.type.enum?.includes("format_shape") && fields.type.enum.includes("add_text_box"));
+    }
+  }
   const metadataTool = listed.result?.tools?.find(tool => tool.name === "editorlm_get_source_line_metadata");
   assert.deepEqual(metadataTool?.inputSchema?.properties?.detail, {
     type: "string", enum: ["full", "links"], default: "full",

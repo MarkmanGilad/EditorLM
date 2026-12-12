@@ -11,6 +11,7 @@ import hashlib
 import zipfile
 
 from office_word_ooxml import OfficeEditError, normalize
+from office_slide_layout import LAYOUT_OPS, apply_layout, read_geometry
 
 MAX_CELLS = 2000
 UNSAFE_XLSX_PARTS = ("xl/drawings/drawing", "xl/charts/", "xl/pivotTables/", "xl/pivotCache/", "xl/media/",
@@ -65,7 +66,10 @@ def set_text_frame(text_frame, text):
 class PresentationDocument:
     def __init__(self, path):
         from pptx import Presentation
-        self.prs = Presentation(str(path))
+        from io import BytesIO
+        contents = path.read_bytes()
+        self.version = hashlib.sha256(contents).hexdigest()
+        self.prs = Presentation(BytesIO(contents))
         self.changes = []
 
     def slide(self, identifier):
@@ -90,8 +94,8 @@ class PresentationDocument:
         slides = []
         for index, slide in enumerate(self.prs.slides, start=1):
             shapes = []
-            for shape in slide.shapes:
-                item = {"shape": shape.shape_id, "name": shape.name}
+            for layer, shape in enumerate(slide.shapes, 1):
+                item = {"shape": shape.shape_id, "name": shape.name, **read_geometry(shape, layer)}
                 if shape.is_placeholder:
                     item["placeholder"] = str(shape.placeholder_format.type).split(".")[-1].split(" ")[0].lower()
                 text = shape_text(shape)
@@ -101,8 +105,7 @@ class PresentationDocument:
             slides.append({"slide": slide.slide_id, "index": index, "layout": slide.slide_layout.name,
                            "shapes": shapes, "notes": self.notes(slide)})
         layouts = [layout.name for layout in self.prs.slide_layouts]
-        digest = hashlib.sha256(repr(slides).encode("utf-8")).hexdigest()[:16]
-        return {"slideCount": len(slides), "slides": slides, "layouts": layouts, "version": digest}
+        return {"slideCount": len(slides), "slides": slides, "layouts": layouts, "version": self.version}
 
     def expect(self, actual, operation, what):
         if "expected_text" not in operation:
@@ -112,7 +115,9 @@ class PresentationDocument:
 
     def apply(self, operation, _track=False):
         kind = operation.get("type")
-        if kind == "set_text":
+        if kind in LAYOUT_OPS:
+            apply_layout(self, operation)
+        elif kind == "set_text":
             slide = self.slide(operation.get("slide"))
             shape = self.shape(slide, operation.get("shape"))
             current = shape_text(shape)
@@ -234,29 +239,32 @@ class WorkbookDocument:
             raise OfficeEditError("office_sheet_missing", "Sheet '%s' does not exist. Sheets: %s" % (name, ", ".join(self.book.sheetnames)))
         return self.book[name]
 
-    def cells(self, sheet, address):
+    def bounds(self, address):
+        from openpyxl.utils.cell import range_boundaries
         try:
-            selection = sheet[address] if address else sheet[sheet.dimensions]
-        except (ValueError, KeyError):
+            first_col, first_row, last_col, last_row = range_boundaries(address)
+            if not (1 <= first_row <= last_row <= 1048576 and 1 <= first_col <= last_col <= 16384):
+                raise ValueError()
+            return first_col, first_row, last_col, last_row
+        except (ValueError, TypeError, KeyError):
             raise OfficeEditError("office_range_invalid", "Range '%s' is not a valid A1 range." % address)
-        if not isinstance(selection, tuple):
-            return [[selection]]
-        if selection and not isinstance(selection[0], tuple):
-            return [list(selection)]
-        return [list(row) for row in selection]
 
     def read(self, sheet_name=None, address=None):
         sheet = self.sheet(sheet_name)
-        rows = self.cells(sheet, address)
-        count = sum(len(row) for row in rows)
+        address = address or sheet.dimensions
+        left, top, right, bottom = self.bounds(address)
+        count = (bottom - top + 1) * (right - left + 1)
         truncated = count > MAX_CELLS
-        result_rows, used = [], 0
-        for row in rows:
-            if used >= MAX_CELLS:
+        # Do not materialize a sparse sheet's entire dimension just to return
+        # the first 2,000 cells. A formatted final cell can span billions.
+        result_rows, remaining = [], MAX_CELLS
+        for index in range(top, bottom + 1):
+            if remaining <= 0:
                 break
-            result_rows.append([read_entry(cell) for cell in row[:MAX_CELLS - used]])
-            used += len(result_rows[-1])
-        return {"sheets": self.book.sheetnames, "sheet": sheet.title, "range": address or sheet.dimensions,
+            row = [read_entry(sheet.cell(index, col)) for col in range(left, min(right + 1, left + remaining))]
+            result_rows.append(row)
+            remaining -= len(row)
+        return {"sheets": self.book.sheetnames, "sheet": sheet.title, "range": address,
                 "cells": result_rows, "truncated": truncated,
                 "names": sorted(self.book.defined_names.keys()) if hasattr(self.book.defined_names, "keys") else [],
                 "fileRouteLimitations": self.unsafe}
@@ -267,14 +275,17 @@ class WorkbookDocument:
         kind = operation.get("type")
         if kind == "set_values":
             sheet = self.sheet(operation.get("sheet"))
-            rows = self.cells(sheet, operation.get("range"))
+            left, top, right, bottom = self.bounds(operation.get("range"))
             values = operation.get("values")
             expected = operation.get("expected")
-            shape = [len(row) for row in rows]
-            if not isinstance(values, list) or [len(row) if isinstance(row, list) else -1 for row in values] != shape:
+            def matches(matrix):
+                return (isinstance(matrix, list) and len(matrix) == bottom - top + 1
+                        and all(isinstance(row, list) and len(row) == right - left + 1 for row in matrix))
+            if not matches(values):
                 raise OfficeEditError("office_values_shape", "values must be a 2D list with the same shape as the range.")
-            if not isinstance(expected, list) or [len(row) if isinstance(row, list) else -1 for row in expected] != shape:
+            if not matches(expected):
                 raise OfficeEditError("office_expected_text_required", "expected must be a 2D list of the current values/formulas you read (null for empty cells).")
+            rows = list(sheet.iter_rows(min_row=top, max_row=bottom, min_col=left, max_col=right))
             for row, row_expected in zip(rows, expected):
                 for cell, value in zip(row, row_expected):
                     if comparable(cell_entry(cell)) != expected_comparable(value):
@@ -294,7 +305,10 @@ class WorkbookDocument:
             self.book.create_sheet(name)
         elif kind == "add_note":
             sheet = self.sheet(operation.get("sheet"))
-            cell = self.cells(sheet, operation.get("cell"))[0][0]
+            left, top, right, bottom = self.bounds(operation.get("cell"))
+            if left != right or top != bottom:
+                raise OfficeEditError("office_range_invalid", "Specify one cell for a note.")
+            cell = sheet.cell(top, left)
             from openpyxl.comments import Comment
             cell.comment = Comment(str(operation.get("text", "")), "EditorLM")
         else:

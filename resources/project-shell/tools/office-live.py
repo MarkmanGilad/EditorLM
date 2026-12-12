@@ -11,6 +11,7 @@ A document open in Office on another platform is not edited: the user closes it 
 Results are printed as JSON {"ok": true, "result": ...} or {"ok": false, "error": {...}}.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,8 @@ import unicodedata
 import zipfile
 
 from office_word_ooxml import OfficeEditError, WordDocument
+from office_images import PICTURE_OPS, pictures
+from office_slide_layout import validate_layout
 from office_pptx_xlsx_ooxml import PresentationDocument, WorkbookDocument
 from runtime_guard import verify_managed_runtime
 
@@ -36,8 +39,8 @@ MAX_BYTES = 100 * 1024 * 1024
 def work_document(root, relative, kinds=KINDS):
     value = unicodedata.normalize("NFC", str(relative or "")).replace("\\", "/")
     parts = value.split("/")
-    if (not value or value.startswith("/") or ":" in parts[0] or len(parts) < 2 or parts[0] != "work"
-            or any(part in {"", ".", ".."} for part in parts)):
+    if (not value or value.startswith("/") or len(parts) < 2 or parts[0] != "work"
+            or any(part in {"", ".", ".."} or ":" in part or "\0" in part or part.rstrip(". ") != part for part in parts)):
         raise OfficeEditError("office_work_file_required", "Use a DOCX, XLSX or PPTX path inside work/, for example work/brief.docx.")
     suffix = Path(parts[-1]).suffix.lower()
     if suffix not in kinds:
@@ -46,7 +49,7 @@ def work_document(root, relative, kinds=KINDS):
     current = base
     for part in parts:
         current = current / part
-        if current.is_symlink():
+        if current.is_symlink() or getattr(current, "is_junction", lambda: False)():
             raise OfficeEditError("office_work_file_required", "Linked files and folders are not edited.")
     path = current.resolve()
     try:
@@ -86,10 +89,11 @@ def run_com(request):
             completed = subprocess.run(
                 [str(powershell), "-NoProfile", "-NonInteractive", "-Sta", "-ExecutionPolicy", "Bypass", "-File", str(script),
                  "-RequestPath", str(request_path), "-ResponsePath", str(response_path)],
+                env={k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"},
                 capture_output=True, text=True, timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired:
-            if request.get("operation") == "word_edit":
-                raise OfficeEditError("office_edit_outcome_unknown", "Word stopped responding during the edit. Changes may already be present. Read the open document and its comments before retrying.")
+            if request.get("operation") in EDITS:
+                raise OfficeEditError("office_edit_outcome_unknown", "Office stopped responding during the edit. Changes may already be present. Read the open document and its comments before retrying.")
             raise OfficeEditError("office_application_busy", "The Office application did not respond in time. Close any open dialog in it and retry.")
         if not response_path.is_file():
             detail = (completed.stderr or completed.stdout or "").strip()[:400]
@@ -111,7 +115,7 @@ def file_engine(kind, path):
 
 def stat_key(path):
     info = path.stat()
-    return info.st_size, info.st_mtime_ns
+    return info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_dev, info.st_ino
 
 
 def save_in_place(engine, path, before):
@@ -123,7 +127,8 @@ def save_in_place(engine, path, before):
             raise OfficeEditError("office_save_failed", "The edited document could not be written; the original is unchanged.")
         if lock_file(path) is not None:
             raise OfficeEditError("office_opened_meanwhile", "The document was opened in Office during the edit; nothing was saved. Retry: the edit will go through the open document.")
-        if stat_key(path) != before:
+        version = getattr(engine, "version", None)
+        if stat_key(path) != before or (version and hashlib.sha256(path.read_bytes()).hexdigest() != version):
             raise OfficeEditError("office_file_changed", "The document was saved by someone else during the edit; nothing was overwritten. Read it again.")
         shutil.copymode(path, staged)
         os.replace(staged, path)
@@ -132,15 +137,33 @@ def save_in_place(engine, path, before):
             staged.unlink()
 
 
-def file_route(operation, kind, path, request):
+def picture_edit(request):
+    items = request.get("operations")
+    return isinstance(items, list) and any(isinstance(item, dict) and item.get("type") in PICTURE_OPS for item in items)
+
+
+def file_route(operation, kind, path, request, root):
     before = stat_key(path)
+    if operation.endswith("_edit") and picture_edit(request):
+        engine = pictures(path, kind)
+        tracked = kind == "word" and request.get("track_changes", True) is not False
+        engine.apply(root, request["operations"], tracked)
+        if engine.changes:
+            save_in_place(engine, path, before)
+        return {"applied": engine.changes, "saved": bool(engine.changes), "trackChanges": tracked, "route": "file"}
+    if operation.endswith("_read"):
+        inventory = pictures(path, kind).inventory()
+        if request.get("images_only") is True:
+            return dict(inventory, route="file")
     engine = file_engine(kind, path)
+    if operation == "pptx_edit" and "expected_version" in request and engine.version != request["expected_version"]:
+        raise OfficeEditError("office_layout_changed", "The presentation has changed. Read it again before editing the same file.")
     if operation == "word_read":
-        return dict(engine.read(request.get("start"), request.get("limit")), route="file")
+        return dict(engine.read(request.get("start"), request.get("limit")), route="file", **inventory)
     if operation == "excel_read":
-        return dict(engine.read(request.get("sheet"), request.get("range")), route="file")
+        return dict(engine.read(request.get("sheet"), request.get("range")), route="file", **inventory)
     if operation == "pptx_read":
-        return dict(engine.read(), route="file")
+        return dict(engine.read(), route="file", **inventory)
     if operation == "word_revisions":
         count = engine.review(request.get("action"), request.get("from_paragraph"), request.get("to_paragraph"))
         if count:
@@ -175,8 +198,12 @@ def handle(root, request):
         raise OfficeEditError("office_wrong_tool", "%s is a %s document; use the %s tools." % (relative, APPS[kind], APPS[kind]))
     if not path.is_file():
         raise OfficeEditError("office_file_missing", "%s does not exist." % relative)
+    if operation == "pptx_edit":
+        validate_layout(request)
     lock = lock_file(path)
     note = None
+    if lock is not None and (picture_edit(request) or request.get("images_only") is True):
+        raise OfficeEditError("office_image_open", "Save and close the document in %s, then read images_only and retry the same file. Its EditorLM preview can stay open. Do not make a copy." % APPS[kind])
     if lock is not None and sys.platform == "win32":
         live = run_com(dict(request, path=str(path), kind=kind))
         if not live.get("ok"):
@@ -194,7 +221,7 @@ def handle(root, request):
     if operation == "status":
         result = {"open": lock is not None and note is not None, "route": "file", "liveEditing": False}
     else:
-        result = file_route(operation, kind, path, request)
+        result = file_route(operation, kind, path, request, root)
     result.update(path=relative, application=APPS[kind])
     if note:
         result["note"] = note
