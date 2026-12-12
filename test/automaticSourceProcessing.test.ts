@@ -418,9 +418,14 @@ test("a source replaced after dispatch cannot publish through the old owner and 
     release();
     const deadline = Date.now() + 15000;
     let record = (await readSourceRegistry(root)).sources[source]!;
-    while ((record.activeOperations || record.extractionRequest) && Date.now() < deadline) {
+    // The registry write is visible before the worker releases its slot and
+    // its final queue scan completes. A dispatch alone is not an idle barrier.
+    while ((record.activeOperations || record.extractionRequest || queue.hasPendingWork) && Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 25)); record = (await readSourceRegistry(root)).sources[source]!;
     }
+    assert.equal(queue.hasPendingWork, false);
+    assert.equal(record.activeOperations, undefined);
+    assert.equal(record.extractionRequest, undefined);
     assert.equal(dispatched, 2);
     assert.equal(failures.length, 1);
     assert.equal(errors.length, 0);
@@ -430,9 +435,28 @@ test("a source replaced after dispatch cannot publish through the old owner and 
     const canonical = await fs.readFile(path.join(root, record.lastProcessed.parsedTextPath), "utf8");
     assert.match(canonical, /replacement/);
     assert.doesNotMatch(canonical, /obsolete/);
-    await queue.wake();
-    assert.equal(queue.hasPendingWork, false);
   } finally { release(); queue.dispose(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("a trailing wake supersedes a retry requested late in the previous scan", async () => {
+  const { SourceProcessingQueue } = await import("../src/sources/sourceProcessingQueue.js");
+  const queue = new SourceProcessingQueue("unused", async () => {}, error => assert.fail(String(error)), 60_000);
+  const scans = queue as unknown as { pump(): Promise<Set<string>>; schedule(): void };
+  let count = 0;
+  let trailing!: Promise<Set<string>>;
+  scans.pump = async () => {
+    if (++count === 1) {
+      trailing = queue.wake();
+      scans.schedule();
+    }
+    return new Set();
+  };
+  try {
+    await queue.wake();
+    await trailing;
+    assert.equal(count, 2);
+    assert.equal(queue.hasPendingWork, false);
+  } finally { queue.dispose(); }
 });
 
 test("processing remains visible to idle checks until an aborted worker actually finishes", async () => {

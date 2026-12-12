@@ -49,6 +49,7 @@ export class SourceProcessingQueue {
     return { status: started.has(request.id) || running ? "started" : "queued", source, requestId: request.id };
   }
 
+  /** Resolves after dispatch. Running workers and their final writes may still be active. */
   wake(): Promise<Set<string>> {
     // An explicit wake supersedes a scheduled retry. Keep active workers in
     // the inventory, but do not leave a redundant timer pretending work is
@@ -75,7 +76,9 @@ export class SourceProcessingQueue {
   }
 
   private schedule(): void {
-    if (this.stopped || this.timer) return;
+    // A wake queued during this scan will recheck the registry immediately.
+    // Only that trailing scan knows whether a delayed retry is still needed.
+    if (this.stopped || this.timer || this.nextPump) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.wake().catch(this.report);
