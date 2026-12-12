@@ -69,14 +69,14 @@ export function mountAgentInstallation(he: boolean, initial: AgentInstallation[]
       const stageText = {
         trust: [text("Confirm your project folder", "אישור תיקיית הפרויקט"), text("Assistants run only in folders you trust. Choose Trust in the editor’s window if you recognize this folder.", "הסוכנים עובדים רק בתיקייה שאישרת. בחר Trust בחלון של העורך אם אתה מזהה את התיקייה.")],
         consent: [text("Finish setting up this computer", "השלמת ההגדרה במחשב"), text("Continue to enable the installed assistants’ tools, local processing and semantic search using EditorLM credits. Agent usage is billed by your provider.", "המשך ההגדרה מאשר את הכלים של הסוכנים המותקנים, עיבוד מקומי וחיפוש סמנטי בחיוב נקודות EditorLM. השימוש בסוכן מחויב אצל הספק.")],
-        preparing: [text("Preparing your workspace", "מכינים את סביבת העבודה"), text("Your project and assistant panel will open automatically.", "הפרויקט ופאנל הסוכן ייפתחו אוטומטית בסיום.")],
+        preparing: [text("Getting the editor ready", "מכינים את העורך"), text("The editor and chat will open automatically.", "העורך וחלון השיחה ייפתחו אוטומטית בסיום.")],
         failed: [text("Workspace setup did not finish", "הכנת סביבת העבודה לא הושלמה"), text("Retry to continue preparing this project.", "אפשר לנסות שוב כדי להשלים את הכנת הפרויקט.")],
-        ready: [text("Your workspace is ready", "סביבת העבודה מוכנה"), text("Opening your assistant panel…", "פותחים את פאנל הסוכן…")]
+        ready: [text("The editor is ready", "העורך מוכן"), text("Opening chat…", "פותחים את חלון השיחה…")]
       }[startup];
       el("install-title").textContent = stageText[0];
       el("install-help").textContent = stageText[1];
     } else if (busy && startup) {
-      el("install-help").textContent = text("Keep EditorLM open. Your project and assistant panel will open automatically when setup finishes.", "השאר את EditorLM פתוח. בסיום ההתקנה הפרויקט ופאנל הסוכן ייפתחו אוטומטית.");
+      el("install-help").textContent = text("Keep EditorLM open. The editor and chat will open automatically when setup finishes.", "בסיום ההתקנה העורך וחלון השיחה ייפתחו אוטומטית. בינתיים אפשר להשאיר את החלון הזה פתוח.");
     }
     el("install-trust").hidden = !complete || startup !== "trust";
     el("install-approve").hidden = !complete || startup !== "consent";

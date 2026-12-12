@@ -1,5 +1,5 @@
 const titles = {
-  preparing: 'מכינים את סביבת העבודה', workspaceFailed: 'הכנת הפרויקט ממתינה', prepareFailed: 'ההתקנה נעצרה', initial: 'ברוכים הבאים', browser: 'ממתינים לכניסה בדפדפן', checking: 'מאמתים את המנוי',
+  preparing: 'מכינים את העורך', workspaceFailed: 'הכנת הפרויקט ממתינה', prepareFailed: 'ההתקנה נעצרה', initial: 'ברוכים הבאים', browser: 'ממתינים לכניסה בדפדפן', checking: 'מאמתים את המנוי',
   subscription: 'המנוי אינו פעיל', signIn: 'נדרשת כניסה מחדש', unavailable: 'החיבור לחשבון לא הושלם', starterConsent: 'אישור חד־פעמי',
   saving: 'שומרים את העבודה', saveFailed: 'השמירה ממתינה', failed: 'הפעולה לא הושלמה'
 };
@@ -7,7 +7,7 @@ const titles = {
 const stepOf = { initial: 1, browser: 1, signIn: 1, checking: 2, subscription: 2, unavailable: 2, failed: 2,
   starterConsent: 3, preparing: 3, prepareFailed: 3, workspaceFailed: 3 };
 // The brand column says whether to wait or act, phase by phase.
-const taglines = { 1: 'כתיבה מבוססת מקורות, עם הסוכן שלך, על המחשב שלך.', 2: 'העבודה שלך נשמרת תמיד במחשב שלך.', 3: 'הפרויקט ופאנל הסוכן ייפתחו אוטומטית.' };
+const taglines = { 1: 'כתיבה מבוססת מקורות, עם הסוכן שלך, על המחשב שלך.', 2: 'העבודה שלך נשמרת תמיד במחשב שלך.', 3: 'אפשר להמתין. אין צורך ללחוץ על דבר.' };
 const phaseTaglines = {
   prepareFailed: 'הרכיבים שכבר הותקנו נשמרו. לחיצה על ״נסה שוב״ משלימה רק את החסר.',
   workspaceFailed: 'אפשר להמשיך להמתין, או ללחוץ כדי לפתוח מחדש ולנסות שוב.',

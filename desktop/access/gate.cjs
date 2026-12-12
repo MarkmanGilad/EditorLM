@@ -13,6 +13,8 @@ const {prepareAgents} = require('./prepare-agents.cjs');
 const {openWindowsUpdate} = require('./windows-update.cjs');
 const {clearIncompleteGitConfig} = require('./inherited-git-config.cjs');
 
+const editorOpeningTask = 'פתיחת העורך וחלון השיחה';
+const openingEditorMessage = 'העורך וחלון השיחה נפתחים כעת.';
 /** One line saying what happens now. Percent only while the download size is known. */
 function preparationStep(product, step, bytes, total) {
   const mb = size => Math.max(1, Math.round(size / 1048576));
@@ -383,7 +385,7 @@ async function unlock() {
         process.env.EDITORLM_DESKTOP_COPILOT_VERSION = version;
         let agentNames = ['Codex', 'Claude Code'];
         try { const listed = JSON.parse(fs.readFileSync(catalog, 'utf8')); if (Array.isArray(listed) && listed.every(item => typeof item?.name === 'string')) agentNames = listed.map(item => item.name); } catch {}
-        tasks = [{name:'כלי המסמכים וה־OCR', state:'done'}, ...agentNames.map(name => ({name, state:'wait'})), {name:'Copilot', state:'done'}, {name:'הפרויקט ופאנל הסוכן', state:'wait'}];
+        tasks = [{name:'קריאת מסמכים וזיהוי טקסט', state:'done'}, ...agentNames.map(name => ({name, state:'wait'})), {name:'Copilot', state:'done'}, {name:editorOpeningTask, state:'wait', detail:'בסיום ההכנה'}];
         status('בודקים את הרכיבים המותקנים.', 'preparing');
         show();
         try {
@@ -426,8 +428,8 @@ async function unlock() {
               status('הכנת סביבת העבודה נעצרה. אפשר לפתוח מחדש את EditorLM כדי לנסות שוב.', 'workspaceFailed');
             } else {
               startPreparationTimer();
-              setTask('הפרויקט ופאנל הסוכן', 'run');
-              status('מכינים את הפרויקט ואת פאנל הסוכן.', 'preparing');
+              setTask(editorOpeningTask, 'run');
+              status(openingEditorMessage, 'preparing');
             }
           }
           return {acknowledged:true};
@@ -549,8 +551,8 @@ async function unlock() {
       app.releaseSingleInstanceLock();
       if (base) {
         preparingWorkspace = true;
-        setTask('הפרויקט ופאנל הסוכן', 'run');
-        status('מכינים את הפרויקט ואת פאנל הסוכן.', 'preparing');
+        setTask(editorOpeningTask, 'run');
+        status(openingEditorMessage, 'preparing');
         show();
         startPreparationTimer();
       } else if (screen) screen.destroy();
