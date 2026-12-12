@@ -1,10 +1,72 @@
 """Shared EditorLM project-layout path validation."""
 import unicodedata
 import json
+import os
 import re
-from pathlib import PurePosixPath
+import tempfile
+from pathlib import Path, PurePosixPath
 
 RESERVED = {"starter", "examples", "templates", "excluded"}
+
+
+def ensure_managed_directory(root, *levels, direct=False):
+    """Create an output directory below an existing project's .editorlm, one level at a time."""
+    if any(not name or name in {'.', '..'} or any(c in name for c in '/\\:') for name in levels):
+        raise ValueError('Invalid managed directory name.')
+    # On Windows, resolving a missing two-level path while another process
+    # creates its parent can return an extended path with a different drive
+    # spelling. Only resolve existing directories, never strip path prefixes.
+    directory = root
+    for level, name in enumerate(('.editorlm', *levels)):
+        directory = directory / name
+        if direct and (directory.is_symlink() or (hasattr(directory, 'is_junction') and directory.is_junction())):
+            raise ValueError('Managed directory must not be redirected.')
+        if level:
+            directory.mkdir(exist_ok=True)
+        resolved = directory.resolve(strict=True)
+        resolved.relative_to(root)
+        if not resolved.is_dir() or (direct and resolved != directory.absolute()):
+            raise ValueError('Managed directory must not be redirected.')
+    return directory
+
+
+def publish_immutable(path, data, mismatch):
+    """A failed writer must never leave a partial image that prevents retry."""
+    parent = path.parent.resolve(strict=True)
+
+    def existing():
+        if path.is_symlink():
+            raise ValueError(mismatch)
+        if not path.exists():
+            return False
+        path.resolve(strict=True).relative_to(parent)
+        if path.read_bytes() != data:
+            raise ValueError(mismatch)
+        return True
+
+    if existing():
+        return
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=parent, delete=False, suffix='.tmp') as output:
+            temporary = Path(output.name)
+            output.write(data)
+        if existing():
+            return
+        # Concurrent writers for the same digest publish identical complete bytes.
+        # Windows rename refuses to replace an already published file.
+        try:
+            if os.name == 'nt':
+                temporary.rename(path)
+            else:
+                temporary.replace(path)
+        except OSError:
+            if not existing():
+                raise
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
 
 def layout_version(project_root):
     try:

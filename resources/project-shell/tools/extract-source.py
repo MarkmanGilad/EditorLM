@@ -14,7 +14,7 @@ import warnings
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from project_layout import require_evidence_source, existing_project_path
+from project_layout import ensure_managed_directory, existing_project_path, publish_immutable, require_evidence_source
 from runtime_guard import verify_managed_runtime
 
 verify_managed_runtime()
@@ -636,19 +636,16 @@ def main():
         map_relative = f".editorlm/processed/{identifier}/location-map{revision}.json"
         parsed_path = project_root / Path(*PurePosixPath(parsed_relative).parts)
         map_path = project_root / Path(*PurePosixPath(map_relative).parts)
-        parsed_path.parent.resolve().relative_to(project_root)
-        parsed_path.parent.mkdir(parents=True, exist_ok=True)
-        parsed_path.parent.resolve().relative_to(project_root)
-        for asset_relative, asset_bytes in asset_files.items():
-            target = parsed_path.parent / asset_relative
-            target.resolve().relative_to(parsed_path.parent.resolve())
-            target.parent.mkdir(exist_ok=True)
-            if target.exists():
-                if target.read_bytes() != asset_bytes:
-                    raise ValueError("Registered visual asset bytes changed.")
-            else:
-                with target.open("xb") as output:
-                    output.write(asset_bytes)
+        directory = ensure_managed_directory(project_root, 'processed', identifier)
+        if asset_files:
+            images = directory / 'images'
+            images.mkdir(exist_ok=True)
+            images.resolve(strict=True).relative_to(directory.resolve(strict=True))
+            for asset_relative, asset_bytes in asset_files.items():
+                target = directory / asset_relative
+                if target.parent != images:
+                    raise ValueError("Unexpected visual asset location.")
+                publish_immutable(target, asset_bytes, "Registered visual asset bytes changed.")
         if file_fingerprint(original) != input_sha256:
             raise ValueError("Source changed during extraction.")
         parsed_path.write_text(text, encoding="utf-8")

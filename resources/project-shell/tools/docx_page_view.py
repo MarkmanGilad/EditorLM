@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unicodedata
 
-from project_layout import existing_project_path, require_evidence_source
+from project_layout import ensure_managed_directory, existing_project_path, publish_immutable, require_evidence_source
 from runtime_guard import verify_managed_runtime
 
 
@@ -51,27 +51,8 @@ def cache_key(source_hash, text_hash, map_hash):
     return sha(('\n'.join([source_hash, text_hash, map_hash])).encode())
 
 
-def safe_directory(root, relative):
-    target = root / relative
-    target.resolve().relative_to(root)
-    target.mkdir(parents=True, exist_ok=True)
-    target.resolve().relative_to(root)
-    return target
-
-
 def immutable(path, data):
-    path.resolve().relative_to(path.parent.resolve())
-    if path.exists():
-        if path.read_bytes() != data: raise ValueError('Retained page evidence changed.')
-    else:
-        # Publish complete bytes atomically; concurrent identical writers are safe.
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-            temporary = Path(f.name); f.write(data)
-        try:
-            if path.exists() and path.read_bytes() != data: raise ValueError('Retained page evidence changed.')
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
+    publish_immutable(path, data, 'Retained page evidence changed.')
 
 
 def prepare(root, source):
@@ -94,7 +75,7 @@ def prepare(root, source):
             or location_map['canonicalTextSha256'] != text_hash or location_map['sourcePath'] != source):
         raise ValueError('Source publication changed; refresh before mapping pages.')
     key = cache_key(original_hash, text_hash, map_hash)
-    directory = safe_directory(root, '.editorlm/derived/source-pages')
+    directory = ensure_managed_directory(root, 'derived', 'source-pages')
     pointer = directory / ('current-' + key + '.json')
     if pointer.exists():
         pointer.resolve().relative_to(directory.resolve())

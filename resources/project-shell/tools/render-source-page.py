@@ -18,7 +18,7 @@ import time
 import tempfile
 import warnings
 
-from project_layout import existing_project_path, require_evidence_source
+from project_layout import ensure_managed_directory, existing_project_path, require_evidence_source
 from runtime_guard import verify_managed_runtime
 from visual_source_contract import valid_visual_map, valid_docx_mapping
 from source_state import validate_source_registry, source_content_binding
@@ -72,6 +72,13 @@ def inside(path, root):
     except ValueError:
         fail('unsafe_render_path', 'A render path escapes its allowed directory.')
     return path
+
+
+def render_cache(root):
+    try:
+        return ensure_managed_directory(root, 'tmp', 'render', direct=True)
+    except ValueError:
+        fail('unsafe_render_path', 'Render cache must not be redirected.')
 
 
 def managed_path(root, relative):
@@ -646,15 +653,7 @@ def execute(root, request, lease_id, owner_pid):
     source = Source(root, {**request, 'mode': mode}, start)
     if review: start = end = source.review_page
     rotation = request.get('rotation', source.rotation)
-    cache = root / '.editorlm/tmp/render'
-    # Reject redirected ancestors before creating anything (including inside root).
-    inside(cache, root)
-    for ancestor in (root / '.editorlm', root / '.editorlm/tmp', cache):
-        if ancestor.is_symlink() or (hasattr(ancestor, 'is_junction') and ancestor.is_junction()):
-            fail('unsafe_render_path', 'Render cache must not be redirected.')
-    cache.mkdir(parents=True, exist_ok=True)
-    if cache.resolve() != cache.absolute():
-        fail('unsafe_render_path', 'Render cache must not be redirected.')
+    cache = render_cache(root)
     lease = cache / '.leases' / f'{lease_id}.json'
     with cache_lock(cache):
         prune(cache)

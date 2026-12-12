@@ -18,6 +18,7 @@ from pypdf import PdfReader, PdfWriter
 TOOLS = Path(__file__).resolve().parents[1] / 'resources/project-shell/tools'
 sys.path.insert(0, str(TOOLS))
 from source_state import create_source_lifecycle, empty_source_registry, source_content_binding
+from project_layout import ensure_managed_directory, publish_immutable
 spec = importlib.util.spec_from_file_location('renderer', TOOLS / 'render-source-page.py')
 r = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(r)
@@ -801,6 +802,77 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(list((self.root/'.editorlm/tmp/render').rglob('*.png')), [])
         self.assertEqual(list((self.root/'.editorlm/tmp/render').rglob('*.tmp')), [])
 
+    def test_first_render_waits_for_each_cache_level_before_resolving(self):
+        source = self.png()
+        temp = self.root / '.editorlm/tmp'
+        cache = temp / 'render'
+        resolve, mkdir = Path.resolve, Path.mkdir
+        arrivals = []
+
+        def arriving_first(path, *args, **kwargs):
+            if path == temp and not temp.exists():
+                mkdir(temp)
+                arrivals.append('created')
+            return mkdir(path, *args, **kwargs)
+
+        def check_existing(path, *args, **kwargs):
+            if path == cache:
+                self.assertTrue(cache.is_dir(), 'Resolving a missing cache races parent creation on Windows')
+            return resolve(path, *args, **kwargs)
+
+        with patch.object(Path, 'resolve', check_existing), patch.object(Path, 'mkdir', arriving_first):
+            result = self.call(source)[0]
+        self.assertEqual(arrivals, ['created'])
+        self.assertTrue((self.root/result['imagePath']).is_file())
+
+    def test_render_cache_rejects_redirected_ancestors_before_creating_children(self):
+        for name in ['.editorlm', '.editorlm/tmp', '.editorlm/tmp/render']:
+            entry = self.root / name
+            original = Path.is_symlink
+            with patch.object(Path, 'is_symlink', lambda path: path == entry or original(path)):
+                with self.assertRaisesRegex(r.RenderError, 'must not be redirected'):
+                    r.render_cache(self.root)
+            self.assertFalse((self.root / '.editorlm/tmp/render').exists())
+
+    def test_interrupted_embedded_image_publication_is_retryable_and_never_overwrites_different_bytes(self):
+        directory = ensure_managed_directory(self.root, 'processed', 'fixture', 'images')
+        target = directory / 'image.png'
+        data = (self.root / self.png()).read_bytes()
+        create = tempfile.NamedTemporaryFile
+
+        def partial(*args, **kwargs):
+            output = create(*args, **kwargs)
+            output.write(data[:16])
+            output.write = lambda _: (_ for _ in ()).throw(OSError('interrupted'))
+            return output
+
+        with patch.object(tempfile, 'NamedTemporaryFile', partial):
+            with self.assertRaisesRegex(OSError, 'interrupted'):
+                publish_immutable(target, data, 'conflict')
+        self.assertEqual(list(directory.iterdir()), [])
+        publish_immutable(target, data, 'conflict')
+        publish_immutable(target, data, 'conflict')
+        with self.assertRaisesRegex(ValueError, 'conflict'):
+            publish_immutable(target, b'other', 'conflict')
+        self.assertEqual(target.read_bytes(), data)
+        self.assertEqual(list(directory.iterdir()), [target])
+
+    def test_new_managed_output_levels_are_bounded_and_may_be_created_concurrently(self):
+        from concurrent.futures import ThreadPoolExecutor
+        for bad in ('', '..', 'a/b', 'c:', 'a\\b'):
+            with self.assertRaises(ValueError):
+                ensure_managed_directory(self.root, 'processed', bad)
+        self.assertFalse((self.root / '.editorlm/processed').exists())
+        for parts in [('processed', 'fixture', 'images'), ('derived', 'source-pages')]:
+            def publish(_):
+                destination = ensure_managed_directory(self.root, *parts)
+                publish_immutable(destination / 'image', b'synthetic', 'conflict')
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                list(pool.map(publish, range(12)))
+            expected = (self.root / '.editorlm').joinpath(*parts) / 'image'
+            self.assertEqual(list(expected.parent.iterdir()), [expected])
+            self.assertEqual(expected.read_bytes(), b'synthetic')
+
     def test_concurrent_processes_protect_outputs(self):
         source = self.png()
         command = [sys.executable, '-B', str(TOOLS/'render-source-page.py'), '--project-root', str(self.root),
@@ -811,8 +883,8 @@ class RenderTests(unittest.TestCase):
                                json.dumps(dict(source=source, page=1, rotation=rotation))],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
         try:
-            for child in children:
-                stdout, stderr = child.communicate(timeout=20)
+            outputs = [child.communicate(timeout=20) for child in children]
+            for child, (stdout, stderr) in zip(children, outputs):
                 self.assertEqual(child.returncode, 0, stderr)
                 result = json.loads(stdout)['images'][0]
                 self.assertTrue((self.root/result['imagePath']).is_file())
@@ -825,7 +897,7 @@ class RenderTests(unittest.TestCase):
             for child in children:
                 if child.poll() is None:
                     child.kill()
-                    child.wait()
+                child.communicate()
 
     def test_source_scope_and_path_escape(self):
         source = self.png()
