@@ -9,6 +9,19 @@ const sameFile = (a, b) => !!a && !!b && a.ino === b.ino && a.size === b.size &&
 const nameKey = name => process.platform === 'win32' || process.platform === 'darwin'
   ? name.normalize('NFC').toLowerCase() : name;
 
+// Two writes to a newly opened small file can share the same Windows clock
+// tick, size and file ID. Capture only a bounded, recent local revision before
+// returning to the caller. Large and remote content stays on the async path.
+function recentOpeningDigest(file, info) {
+  if (!info.isFile() || info.size > 256n * 1024n ||
+      Math.abs(Date.now() - Number(info.ctimeMs)) > 1000) return;
+  const fd = fs.openSync(file, 'r');
+  try {
+    const bytes = Buffer.allocUnsafe(Number(info.size));
+    if (fs.readSync(fd, bytes, 0, bytes.length, 0) === bytes.length) return createHash('sha256').update(bytes).digest('hex');
+  } finally { fs.closeSync(fd); }
+}
+
 // A directory event can see a timestamp-preserving rewrite that stat polling
 // missed. Watch the parent, not the inode that an atomic save replaces.
 function observeDirectory(file, notify) {
@@ -156,13 +169,28 @@ function watchLocalFile(uri, onChange, onDelete, onUnavailable, editorDigest) {
   const changed = (now, previous) => {
     if (!sameFile(now, previous) || now.nlink !== previous.nlink) schedule(now);
   };
+  // watchFile samples its baseline asynchronously. A write immediately after
+  // subscription can otherwise become the baseline without a notification.
+  let opening;
+  if (process.platform === 'win32' && !editorDigest && !file.startsWith('\\\\')) {
+    try {
+      opening = fs.statSync(file, {bigint:true});
+      lastDigest = recentOpeningDigest(file, opening);
+    } catch { schedule(); }
+  }
   fs.watchFile(file, {bigint:true, persistent:false, interval:650}, changed);
+  if (process.platform === 'win32' && lastDigest) schedule();
   // A shared directory may still deliver a queued create event. Let previews
   // that read on open seed their first stable digest despite the notification.
   // An editor has already read the bytes, so use that exact revision instead.
-  if (!editorDigest) fs.promises.stat(file, {bigint:true}).then(async info => {
+  if (!editorDigest && !lastDigest) fs.promises.stat(file, {bigint:true}).then(async info => {
     const initial = () => !disposed && !lastDigest;
-    if (!initial() || !info.isFile() || info.size > 8n * 1024n * 1024n) return;
+    if (!initial() || !info.isFile()) return;
+    if (opening && !sameFile(opening, info)) {
+      if (!sequence) schedule(info);
+      return;
+    }
+    if (info.size > 8n * 1024n * 1024n) return;
     const digest = await inspect(info, initial);
     if (initial()) {
       if (digest) lastDigest = digest;

@@ -128,22 +128,24 @@ test('queued creates do not reload a second preview or hide a write immediately 
   });
   const hash = bytes => require('node:crypto').createHash('sha256').update(bytes).digest('hex');
   let saved = hash('first');
-  for (const name of ['one.md', 'two.md', 'three.md']) {
+  for (const name of ['one.md', 'two.md', 'three.md', 'four.md']) {
     const file = path.join(root, name);
     disk.writeFileSync(file, 'first');
     const changed = () => calls.push([name,disk.readFileSync(file,'utf8')]);
     const uri = {scheme:'file',fsPath:file};
     watches.push(name === 'three.md' ? watchTextEditor(uri, () => saved, changed) : watchLocalFile(uri, changed));
-    if (name === 'three.md') disk.writeFileSync(file, 'later');
+    if (name === 'three.md' || (name === 'four.md' && process.platform === 'win32')) disk.writeFileSync(file, 'later');
   }
   await delay(3100);
-  assert.deepEqual(calls, [['three.md','later']]);
+  const expected = [['three.md','later']];
+  if (process.platform === 'win32') expected.push(['four.md','later']);
+  assert.deepEqual(calls.sort(), [...expected].sort());
   const file = path.join(root, 'three.md');
   disk.writeFileSync(file, 'local edit');
   saved = hash('local edit');
   disk.writeFileSync(file, 'later');
   await delay(3100);
-  assert.deepEqual(calls, [['three.md','later'],['three.md','later']]);
+  assert.deepEqual(calls.sort(), [...expected,['three.md','later']].sort());
 });
 
 test('Markdown renders current disk text even with a stale model and preserves unsaved edits', async () => {
