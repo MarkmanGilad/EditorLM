@@ -103,7 +103,7 @@ const origin = 'http://127.0.0.1:' + service.address().port;
 const config = path.join(temp, 'config.json');
 writeFileSync(config, JSON.stringify({ origin, publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }) }));
 const reg = 'HKCU\\Software\\Classes\\editorlm';
-let editor;
+let editor, workbenchClosed = false;
 const sample = file => JSON.parse(readFileSync(path.join(temp,file),'utf8'));
 const processAlive = pid => {
   try { process.kill(pid, 0); return true; }
@@ -150,6 +150,37 @@ async function debuggerCommand(page, method, params = {}) {
   } finally { socket.close(); }
 }
 const evaluate = (page, expression) => debuggerCommand(page, 'Runtime.evaluate', {expression, returnByValue:true});
+// Restoration can paint notes.txt before the keybinding service has attached.
+// Stay on the disposable workbench and require the real palette to take focus.
+async function openAuxiliaryPalette(page) {
+  const modifiers = mac ? 12 : 10;
+  let focused = false, sent = 0, nextAttempt = 0;
+  await debuggerCommand(page, 'Page.bringToFront');
+  await wait(async () => {
+    const state = await evaluate(page, `(() => {
+      const palette = document.querySelector(".quick-input-widget input");
+      if (palette?.getBoundingClientRect().height) {
+        palette.focus(); palette.select();
+        return document.activeElement === palette ? "palette" : "visible";
+      }
+      const editor = document.querySelector(".monaco-editor .native-edit-context, .monaco-editor textarea.inputarea");
+      if (!editor) return "loading";
+      editor.focus();
+      return document.activeElement === editor ? "editor" : "loading";
+    })()`);
+    if (state === 'palette') return true;
+    if (state !== 'editor') { focused = false; return false; }
+    // Require two consecutive observations, and never toggle an open palette.
+    if (!focused) { focused = true; return false; }
+    if (sent === 2 || Date.now() < nextAttempt) return false;
+    if (sent) console.log('Retrying the command palette shortcut after editor restoration');
+    sent++;
+    nextAttempt = Date.now() + 3000;
+    for (const type of ['keyDown', 'keyUp'])
+      await debuggerCommand(page, 'Input.dispatchKeyEvent', {type, key:'P', code:'KeyP', windowsVirtualKeyCode:80, modifiers});
+    return false;
+  }, 'command palette focus for auxiliary editor');
+}
 async function retryAccount(page) {
   // A successful click can destroy this renderer before DevTools sends its reply.
   // The independent workbench check below proves that the retry was handled.
@@ -390,13 +421,8 @@ try {
     await retryAccount(locked);
     const reopened = await wait(async () => (await pages()).find(p => p.url.includes('workbench.html')), 'same installation reopens after renewal');
     await wait(() => evaluate(reopened, 'document.body.innerText.includes("notes.txt")'), 'test editor restored after renewal');
-    await debuggerCommand(reopened, 'Page.bringToFront');
-    await wait(() => evaluate(reopened, '(() => { const input = document.querySelector(".monaco-editor .native-edit-context, .monaco-editor textarea.inputarea"); if (!input) return false; input.focus(); return input === document.activeElement; })()'), 'restored editor focus before opening the command palette');
     const existingPages = new Set((await pages()).map(page => page.id));
-    const modifiers = mac ? 12 : 10; // Meta/Control plus Shift.
-    for (const type of ['keyDown', 'keyUp'])
-      await debuggerCommand(reopened, 'Input.dispatchKeyEvent', {type, key:'P', code:'KeyP', windowsVirtualKeyCode:80, modifiers});
-    await wait(() => evaluate(reopened, '(() => { const input = document.querySelector(".quick-input-widget input"); if (!input || !input.getBoundingClientRect().height) return false; input.focus(); input.select(); return document.activeElement === input; })()'), 'command palette focus for auxiliary editor');
+    await openAuxiliaryPalette(reopened);
     await debuggerCommand(reopened, 'Input.insertText', {text:'>Copy Editor into New Window'});
     await wait(() => evaluate(reopened, 'document.querySelector(".quick-input-widget input")?.value.includes("Copy Editor into New Window")'), 'native copy-editor query');
     await wait(() => evaluate(reopened, '[...document.querySelectorAll(".quick-input-widget .monaco-list-row")].some(row => row.textContent?.includes("Copy Editor into New Window"))'), 'native copy-editor command');
@@ -408,7 +434,14 @@ try {
     await verifyUpdateWindow();
   }
   await finishWindow();
+  workbenchClosed = true;
 } finally {
+  // On a failed assertion the original launcher may already have exited at
+  // lease renewal. Tell the replacement workbench to release its log pipes.
+  if (!workbenchClosed) {
+    try { await finishWindow(); }
+    catch (error) { if (error.code !== 'ENOENT') console.warn('Workbench cleanup:', error.message); }
+  }
   if (editor) editor.kill();
   service.closeAllConnections(); service.close();
   finishBrowser();
