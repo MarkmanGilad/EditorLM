@@ -180,6 +180,7 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
         const openings = new Map([...plan.matchAll(/^\| `([^`]+)` \| ([^|]+) \|$/gm)].map(match => [match[1], match[2]]));
         openings.set('editorlm_add_ocr_language', 'Check a source language for cloud OCR.');
         openings.set('editorlm_quote_embedding', 'Estimate or quote embedding cost; omit sources to include all currently usable canonical sources.');
+        openings.set('editorlm_embedding_status', 'Count indexed sources and chunks and list stale sources within the requested paths, or the entire index when omitted.');
         openings.set('editorlm_update_source_record', 'Save descriptions, approvals and identity decisions in a source record.');
         openings.set('editorlm_office_status', 'Report whether a work/ Office document is open and which edit route applies.');
         openings.set('editorlm_word_read', 'Read a work/ DOCX as numbered paragraphs.');
@@ -200,6 +201,7 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
           assert.doesNotMatch(JSON.stringify(tool), /â€|Ã|Â|\uFFFD/);
         }
         const description = (name: string) => listed.result.tools.find((tool: any) => tool.name === name).description;
+        assert.match(description('editorlm_embedding_status'), /Does not save readiness or call the embedding provider\./);
         assert.match(description('editorlm_update_source_record'), /description|completion/);
         assert.match(description('editorlm_update_source_record'), /acquisition may stand alone/);
         assert.match(description('editorlm_submit_source_page_review'), /every decision needs note/);
