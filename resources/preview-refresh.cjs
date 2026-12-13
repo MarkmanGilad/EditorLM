@@ -3,6 +3,7 @@ const path = require('node:path');
 const {createHash} = require('node:crypto');
 
 const quietMs = 1400;
+const windowsSaveSampleMs = 240;
 const directories = new Map();
 const sameFile = (a, b) => !!a && !!b && a.ino === b.ino && a.size === b.size &&
   a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs && a.dev === b.dev;
@@ -126,18 +127,23 @@ function watchLocalFile(uri, onChange, onDelete, onUnavailable, editorDigest) {
     try { return await fingerprint(file, info, office, current); }
     finally { reading--; }
   }
-  const arm = (id, ms) => {
+  const arm = (id, ms, sample = false) => {
     clearTimeout(timer);
-    timer = setTimeout(() => void settle(id), ms);
+    const delay = sample ? Math.min(ms, windowsSaveSampleMs) : ms;
+    timer = setTimeout(() => void settle(id, ms - delay), delay);
     timer.unref?.();
   };
   function schedule(info) {
     if (disposed) return;
     retries = 0;
     pendingInfo = info;
-    arm(++sequence, quietMs);
+    // A pair of Windows copies can restore every timestamp between two
+    // watchFile polls. Sample metadata only while a local save is pending.
+    // A quiet folder keeps its ordinary poll rate and never reads contents.
+    const sample = process.platform === 'win32' && info?.size > 0n && !file.startsWith('\\\\');
+    arm(++sequence, quietMs, sample);
   }
-  async function settle(id) {
+  async function settle(id, remaining) {
     const current = () => !disposed && id === sequence;
     if (!current()) return;
     try {
@@ -148,6 +154,7 @@ function watchLocalFile(uri, onChange, onDelete, onUnavailable, editorDigest) {
       // must have its own quiet interval before it can replace the old view.
       if (pendingInfo ? !sameFile(info, pendingInfo) : retries > 0) return schedule(info);
       pendingInfo = info;
+      if (remaining) return arm(id, remaining, true);
       // Give a truncate/replace save an extra interval before accepting an empty file.
       if (info.size === 0n && retries === 0) { retries++; return arm(id, quietMs); }
       const digest = await inspect(info, current);
@@ -165,6 +172,9 @@ function watchLocalFile(uri, onChange, onDelete, onUnavailable, editorDigest) {
       }
     } catch (error) {
       if (!current()) return;
+      // A transient lock during a sample must not advance the normal retry
+      // or deletion deadlines.
+      if (remaining) return arm(id, remaining);
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
         pendingInfo = undefined;
         if (!retries++) return arm(id, 1100);

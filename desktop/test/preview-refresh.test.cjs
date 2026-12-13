@@ -96,11 +96,88 @@ test('Windows previews avoid native short-path events and restart the quiet peri
   await tick(); // A writer has only truncated the file.
   now = {...now, size:20n, mtimeNs:2n};
   await tick(); // The retry precedes the next stat notification.
+  let elapsed=0;
+  while (elapsed+timer.ms < 1400) {
+    assert.ok(timer.ms>0);
+    elapsed+=timer.ms;
+    await tick();
+  }
   assert.equal(reads,0);
-  assert.equal(timer.ms,1400);
+  assert.equal(elapsed+timer.ms,1400);
   watcher.dispose();
   assert.equal(notify,undefined);
   assert.equal(timer,undefined);
+});
+
+test('Windows fallback does not publish alternating saves that reuse the same timestamps between polls', async () => {
+  // A copy can restore size, mtime, ctime and file ID. A 650 ms poll sees
+  // the same revision while an agent alternates two copies every 330 ms.
+  const file = 'C:\\Work\\report.docx';
+  let clock = 0, reads = 0, stats = 0, notify;
+  const timers = new Set(), events = [];
+  const revision = () => clock >= 1980 ? 3 : 1 + Math.floor(clock / 330) % 2;
+  const attributes = () => ({
+    isFile: () => true, size:68n, ino:9n, mtimeNs:BigInt(revision()), ctimeNs:BigInt(revision())
+  });
+  const disk = {
+    watchFile(_path, _options, fn) { notify=fn; },
+    unwatchFile() {},
+    promises:{
+      stat:async () => { stats++; return attributes(); },
+      open:async () => {
+        reads++;
+        const bytes=Buffer.alloc(68);
+        bytes.writeUInt32LE(0x02014b50,0);
+        bytes.writeUInt32LE(0x06054b50,46);
+        bytes.writeUInt32LE(46,58);
+        bytes[20]=revision();
+        return {stat:async()=>attributes(), close:async()=>{}, read:async(dest,offset,size,start) =>
+          ({bytesRead:bytes.copy(dest,offset,start,start+size)})};
+      }
+    }
+  };
+  const stub = {exports:{}};
+  const source = await fs.readFile(require.resolve('../../resources/preview-refresh.cjs'),'utf8');
+  require('node:vm').runInNewContext(source, {
+    process:{platform:'win32'}, module:stub, Buffer,
+    require:name => name==='node:fs'?disk:name==='node:path'?path.win32:require(name),
+    setTimeout:(fn,ms)=>{ const t={fn,due:clock+ms}; timers.add(t); return t; },
+    clearTimeout:t=>timers.delete(t)
+  });
+  const advance = async end => {
+    for (;;) {
+      const [next]=[...timers].sort((a,b)=>a.due-b.due);
+      if (!next || next.due>end) break;
+      clock=next.due;
+      timers.delete(next);
+      next.fn();
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+    clock=end;
+  };
+  const watcher=stub.exports.watchLocalFile({scheme:'file',fsPath:file},()=>events.push(revision()),undefined,undefined,()=>'opening');
+  try {
+    await advance(60);
+    notify(attributes(),{size:46n,ino:9n});
+    // The next two ordinary polls at 710 and 1360 ms match the first
+    // notification. The fallback receives no additional directory events.
+    await advance(1979);
+    assert.deepEqual(events,[],'an intermediate revision reached the preview');
+    assert.equal(reads,0,'a burst must not trigger repeated document reads');
+    await advance(2010);
+    notify(attributes(),{...attributes(),mtimeNs:1n});
+    await advance(3409);
+    assert.deepEqual(events,[]);
+    await advance(3410);
+    assert.deepEqual(events,[3]);
+    assert.equal(reads,1);
+    const settled=stats;
+    await advance(20000);
+    assert.equal(stats,settled,'idle previews must not keep sampling');
+    notify(attributes(),{size:42n});
+    watcher.dispose();
+    assert.equal(timers.size,0);
+  } finally { watcher.dispose(); }
 });
 
 test('open previews follow in-place writes and replacements on the same path', async t => {
