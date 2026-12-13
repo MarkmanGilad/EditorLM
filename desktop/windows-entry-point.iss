@@ -1,3 +1,53 @@
+// An Edge download can already be opening when the user clicks it again.
+// Claim one installer per Windows session before showing any wizard page.
+// Let the OS release the handle at process exit, including on cancellation.
+const
+  SetupInstanceName = 'Local\EditorLM.Desktop.Setup';
+  SetupCaption = 'EditorLM Desktop';
+
+function CreateSetupInstance(Attributes: LongWord; Owner: Boolean; Name: String): THandle;
+  external 'CreateMutexW@kernel32.dll stdcall';
+function FindSetupWindow(ClassName, Title: String): HWND;
+  external 'FindWindowW@user32.dll stdcall';
+function SetupIsMinimized(Window: HWND): Boolean;
+  external 'IsIconic@user32.dll stdcall';
+function RestoreSetup(Window: HWND; Cmd: Integer): Boolean;
+  external 'ShowWindow@user32.dll stdcall';
+function ActivateSetup(Window: HWND): Boolean;
+  external 'SetForegroundWindow@user32.dll stdcall';
+
+function InitializeSetup: Boolean;
+var Window: HWND; Instance: THandle; ErrorCode: LongInt;
+begin
+  Instance := CreateSetupInstance(0, False, SetupInstanceName);
+  ErrorCode := DLLGetLastError;
+  Result := (Instance <> 0) and (ErrorCode <> 183); { ERROR_ALREADY_EXISTS }
+  if Result then Exit;
+  if Instance = 0 then begin
+    if not WizardSilent then MsgBox(SysErrorMessage(ErrorCode), mbError, MB_OK);
+    Exit;
+  end;
+  Log('Another EditorLM setup is already running.');
+  if WizardSilent then Exit;
+  Window := FindSetupWindow('TWizardForm', SetupCaption);
+  if Window <> 0 then begin
+    if SetupIsMinimized(Window) then RestoreSetup(Window, 9); { SW_RESTORE }
+    ActivateSetup(Window);
+  end;
+end;
+
+procedure InitializeWizard;
+begin
+  WizardForm.Caption := SetupCaption;
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  { Nothing has been installed on the Ready page. Keep Inno's confirmation
+    when the installer is already changing files. }
+  if CurPageID = wpReady then Confirm := False;
+end;
+
 // One stable executable path. Retain old folders and user data; refresh only
 // existing links whose target is an EditorLM executable directly under {app}.
 function IsVersionDirectory(const Value: String): Boolean;

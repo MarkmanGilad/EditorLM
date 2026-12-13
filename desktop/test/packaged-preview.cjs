@@ -29,8 +29,21 @@ class Uri {
   toString() {return pathToFileURL(this.fsPath).href;}
 }
 const idle = () => new Disposable();
+const shallowWatchers = new Set();
+class RelativePattern {
+  constructor(base, pattern) { this.base = base; this.pattern = pattern; }
+}
+function createFileSystemWatcher(pattern) {
+  const change = new EventEmitter(), create = new EventEmitter(), remove = new EventEmitter();
+  const watcher = {
+    pattern, change, onDidChange: change.event, onDidCreate: create.event, onDidDelete: remove.event,
+    dispose() { change.dispose(); create.dispose(); remove.dispose(); shallowWatchers.delete(watcher); },
+  };
+  if (pattern instanceof RelativePattern && pattern.pattern === '*') shallowWatchers.add(watcher);
+  return watcher;
+}
 const vscode = {
-  Disposable, EventEmitter, Uri,
+  Disposable, EventEmitter, Uri, RelativePattern,
   window: {
     registerCustomEditorProvider(id, provider) {providers.set(id,provider); return idle();},
     createTreeView:idle, showWarningMessage:msg=>warnings.push(msg),showErrorMessage:msg=>warnings.push(msg),
@@ -38,7 +51,7 @@ const vscode = {
   commands:{registerCommand:idle},
   workspace: {
     isTrusted:true,workspaceFolders:[],getWorkspaceFolder:()=>undefined,
-    createFileSystemWatcher:()=>({dispose(){},onDidChange:idle,onDidCreate:idle,onDidDelete:idle}),
+    createFileSystemWatcher,
     onDidGrantWorkspaceTrust:idle,onDidChangeConfiguration:idle,onDidChangeWorkspaceFolders:idle,
     getConfiguration:()=>({get:(name,fallback)=>name === 'enabled'?'never':fallback}),
   },
@@ -47,11 +60,7 @@ function activate(directory) {
   const folder=path.join(extensions,directory);
   const context={extensionPath:folder,extensionUri:Uri.file(folder),subscriptions:[]};
   const entry = path.join(folder,'dist','extension.js');
-  const load=Module._load;
-  try {
-    Module._load=function(name,...args) {return name==='vscode'?vscode:load.call(this,name,...args);};
-    require(entry).activate(context);
-  } finally { Module._load=load; }
+  require(entry).activate(context);
   cleanup.push(()=>context.subscriptions.forEach(item=>item?.dispose?.()));
 }
 async function open(file,kind) {
@@ -92,6 +101,11 @@ function examples(folder) {
   ].join('\n'),pandoc],{cwd:folder,timeout:45000});
 }
 async function verify(folder) {
+  const native = path.join(extensions, 'markdown-language-features', 'dist');
+  const direction = 'editorlm-markdown-direction.cjs';
+  assert.equal(typeof require(path.join(native,direction)), 'function');
+  assert.equal(fs.readFileSync(path.join(native,'extension.js'),'utf8')
+    .split('require("./'+direction+'")(n.tokens)').length, 2, 'missing or duplicate native Markdown table adapter');
   activate('editorlm.office-open-xml-viewer');
   activate('editorlm.rtf-markdown-editor');
   const office=path.join(extensions,'editorlm.office-open-xml-viewer','dist','webview.js');
@@ -112,6 +126,15 @@ async function verify(folder) {
   for (const {kind,events} of actual) assert.equal(events.length,0,kind+' refreshed its opening bytes twice');
   const md=actual.at(-1);
   const officeDocs=actual.slice(0,-1);
+  if (process.platform === 'win32') {
+    const watchers = [...shallowWatchers].filter(w => w.pattern.base === folder);
+    assert.ok(watchers.length >= 2, 'both Markdown and Office need Windows folder listeners after activation');
+    // A filename can contain glob characters. An unchanged sibling must never
+    // refresh, even when the editor sends events for every active preview.
+    for (const watcher of watchers) watcher.change.fire(Uri.file(path.join(folder,'[פרק 1] 50%.pptx')));
+    await delay(2200);
+    for (const {kind,events} of actual) assert.equal(events.length,0,kind+' refreshed unchanged bytes');
+  }
   for (const {file,kind} of officeDocs) {
     const bytes=fs.readFileSync(path.join(folder,'final.'+kind));
     fs.writeFileSync(file,bytes.subarray(0,-22));
@@ -150,10 +173,16 @@ async function verify(folder) {
   assert.match(md.document.getContent(),/טיוטה שלא נשמרה/);
   assert.ok(warnings.some(item=>item.includes('unsaved edits')),'missing conflict notice');
   for(const row of actual) assert.equal(row.events.length,1,row.kind+' issued duplicate refreshes');
-  console.log('Packaged Markdown, Word, Excel and PowerPoint each delivered one final refresh, no partial or duplicate refresh. Editing conflict preserved.');
+  console.log('Native Markdown direction adapter present. Packaged Markdown, Word, Excel and PowerPoint each delivered one final refresh, no partial or duplicate refresh. Editing conflict preserved.');
 }
 const folder=fs.mkdtempSync(path.join(os.tmpdir(),'elm-preview-'));
+// The refresh helper requests vscode when the first editor opens, after
+// activation. Keep the panel double available throughout this standalone test.
+const load=Module._load;
+Module._load=function(name,...args) {return name==='vscode'?vscode:load.call(this,name,...args);};
 verify(folder).catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
+  Module._load=load;
   for(const dispose of cleanup.reverse()) dispose();
   await fs.promises.rm(folder,{recursive:true,force:true,maxRetries:6,retryDelay:200});
+  assert.equal(shallowWatchers.size,0,'leaked Windows preview watcher');
 });

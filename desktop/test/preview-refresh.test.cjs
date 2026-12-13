@@ -6,6 +6,68 @@ const { test } = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
 const { watchLocalFile, watchTextEditor, markdownSnapshot } = require('../../resources/preview-refresh.cjs');
 
+test('Windows folder events detect an in-place PowerPoint replacement with identical stat data', async () => {
+  const file = 'C:\\Work\\[טיוטה] 1.pptx', uri = {scheme:'file', fsPath:file};
+  const bytes = Buffer.alloc(68);
+  bytes.writeUInt32LE(0x02014b50, 0);
+  bytes.writeUInt32LE(0x06054b50, 46);
+  bytes.writeUInt32LE(46, 58);
+  const stats = {isFile:()=>true, size:68n, ctimeMs:1n, mtimeNs:1n, ctimeNs:1n, ino:2n};
+  const listeners = {}, timers = new Set(), events = [];
+  let reads=0, disposed=0, native=0;
+  const disk = {
+    watch() { native++; throw Error('unsafe native watcher'); },
+    statSync:()=>stats, watchFile(){}, unwatchFile(){},
+    promises: {stat:async()=>stats, open:async()=>{
+      reads++;
+      return {stat:async()=>stats, close:async()=>{}, read:async (dest, offset, size, start) =>
+        ({bytesRead:bytes.copy(dest,offset,start,start+size)})};
+    }},
+  };
+  const vscode = {
+    RelativePattern:class { constructor(base, pattern) {this.base=base; this.pattern=pattern;} },
+    workspace:{createFileSystemWatcher(pattern) {
+      assert.equal(pattern.base,'C:\\Work');
+      assert.equal(pattern.pattern,'*', 'do not treat the filename as a glob');
+      return {onDidChange:fn=>listeners.change=fn, onDidDelete:fn=>listeners.remove=fn,
+        onDidCreate:fn=>listeners.create=fn, dispose:()=>disposed++};
+    }},
+  };
+  const stub = {exports:{}};
+  const source = await fs.readFile(require.resolve('../../resources/preview-refresh.cjs'),'utf8');
+  require('node:vm').runInNewContext(source, {
+    process:{platform:'win32'}, module:stub, Buffer,
+    require:name => name==='node:fs'?disk:name==='node:path'?path.win32:name==='vscode'?vscode:require(name),
+    setTimeout:(fn,ms)=>{const timer={fn,ms};timers.add(timer);return timer;}, clearTimeout:timer=>timers.delete(timer),
+  });
+  const drain = () => new Promise(resolve => setImmediate(resolve));
+  const tick = async () => {
+    assert.equal(timers.size, 1);
+    const [timer] = timers;
+    assert.equal(timer.ms, 1400);
+    timers.delete(timer); timer.fn(); await drain();
+  };
+  const watcher = stub.exports.watchLocalFile(uri,()=>events.push(bytes[20]));
+  await drain();
+  assert.equal(reads, 1);
+  assert.equal(typeof listeners.change, 'function');
+  listeners.change({...uri,fsPath:'C:\\Work\\other.pptx'});
+  listeners.change({...uri,fsPath:'C:\\Other\\[טיוטה] 1.pptx'});
+  assert.equal(timers.size, 0);
+  for (let i=1; i<=6; i++) {
+    bytes[20] = i;
+    listeners.change({...uri,fsPath:file.toUpperCase()});
+  }
+  assert.equal(reads, 1);
+  await tick();
+  assert.deepEqual(events,[6]);
+  listeners.remove(uri); listeners.create(uri); await tick();
+  assert.deepEqual(events,[6], 'same bytes stay on screen');
+  watcher.dispose(); watcher.dispose();
+  assert.equal(disposed,1);
+  assert.equal(native,0);
+});
+
 test('Windows previews avoid native short-path events and restart the quiet period after an incomplete save', async () => {
   const file = path.win32.join('C:\\Users', 'RUNNER~1', 'שלב 1.md');
   const uri = {scheme:'file',fsPath:file};

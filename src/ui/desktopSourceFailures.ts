@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { agentHosts, claudeAgentHost, copilotAgentHost } from "../core/agentHosts.js";
 import { noteDesktopIssue, type DesktopIssue } from "../gateway/desktopSession.js";
 import { focusSelectedAgent, selectedProjectAgents } from "../integrations/agentNavigation.js";
-import { sourceFeedbackTooltip, type SourceFeedback } from "../sources/sourceReadinessFeedback.js";
+import { sourceFeedbackTooltip, unreadableOfficeHelp, type SourceFeedback } from "../sources/sourceReadinessFeedback.js";
 
 const command = "editorlm.showSourceFailures";
 const storageKey = "editorlm.desktopSourceFailures";
@@ -37,7 +37,15 @@ export class DesktopSourceFailures {
   }
 
   register(): vscode.Disposable {
-    return vscode.commands.registerCommand(command, () => this.show([...this.incidents.values()], true));
+    return vscode.commands.registerCommand(command, () => this.showCurrent());
+  }
+
+  get available(): boolean {
+    return this.readable && this.root === this.workspaceRoot() && this.incidents.size > 0;
+  }
+
+  showCurrent(): Promise<void> {
+    return this.show([...this.incidents.values()], true);
   }
 
   reset(): void {
@@ -72,7 +80,9 @@ export class DesktopSourceFailures {
       const incident = same ? previous : { source, domain, retrying };
       incident.source = source;
       next.set(source.path, incident);
-      const code = source.extraction === "unknown" ? saved?.code : error?.code;
+      // Processing can briefly replace a failure while the same revision
+      // retries. Keep its prior reason until recovery or a different issue.
+      const code = error?.code ?? saved?.code;
       failures.push({ id: source.sourceId, version: source.versionId, domain, code });
       if (error && (previousDomain !== domain || saved?.code !== error.code)) fresh.push(incident);
     }
@@ -109,7 +119,7 @@ export class DesktopSourceFailures {
     return this.readable && this.root === this.workspaceRoot() && this.incidents.get(i.source.path) === i;
   }
 
-  private async show(items: Incident[], fromStatusBar = false): Promise<void> {
+  private async show(items: Incident[], requested = false): Promise<void> {
     if (!this.readable && items.length) {
       void vscode.window.showInformationMessage(this.t("Source status is temporarily unavailable.", "מצב המקורות אינו זמין כרגע."));
       return;
@@ -125,7 +135,7 @@ export class DesktopSourceFailures {
     };
     if (items.length > 1) {
       const view = this.t("Show documents", "הצג מסמכים");
-      if (!fromStatusBar) {
+      if (!requested) {
         const answer = await vscode.window.showWarningMessage(`EditorLM · ${this.countText(items.length)}`, view, report);
         if (answer === report) return reportIssues(items);
         if (answer !== view) return;
@@ -154,13 +164,14 @@ export class DesktopSourceFailures {
     const openAccount = this.t("Open My Account", "פתיחת החשבון שלי");
     const consentMessage = this.t(`To process “${name}”, open OCR processing approval in My Account. After approval, ask the agent to retry.`,
       `לעיבוד „${name}”, פתחו את ״אישור עיבוד OCR״ בחשבון שלי. לאחר האישור בקשו מהסוכן לנסות שוב.`);
-    let choice = await vscode.window.showWarningMessage(needsConsent ? consentMessage : message,
+    const unreadable = !selected.retrying && selected.source.errors?.some(e => e.domain === selected.domain && e.code === "source_office_unreadable");
+    let choice = requested ? details : await vscode.window.showWarningMessage(needsConsent ? consentMessage : message,
       ...(needsConsent ? [openAccount, retry, details] : selected.retrying ? [details] : [retry, details]), report);
     if (!this.current(selected)) return;
     if (choice === details) {
       choice = await vscode.window.showInformationMessage(selected.source.path, {
-        modal: true, detail: sourceFeedbackTooltip(selected.source, this.locale() === "he"),
-      }, ...(needsConsent ? [openAccount] : []), report);
+        modal: true, detail: unreadable ? unreadableOfficeHelp(this.locale() === "he") : sourceFeedbackTooltip(selected.source, this.locale() === "he"),
+      }, ...(needsConsent ? [openAccount] : []), ...(!selected.retrying ? [retry] : []), report);
       if (!this.current(selected)) return;
     }
     if (choice === report) return reportIssues([selected]);

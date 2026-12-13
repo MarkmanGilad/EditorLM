@@ -18,6 +18,6 @@ h1 { font-size: 24px; margin: 24px 0 8px; } p { max-width: 560px; line-height: 1
 </style></head>
 <body><main role="status" aria-live="polite"><div class="spinner" aria-hidden="true"></div>
 <h1>${he ? "מכינים את סביבת הפרויקט" : "Preparing your project"}</h1>
-<p>${he ? "EditorLM מכין את תיקיות הפרויקט, ההגדרות והיכולות. יש להמתין לסיום ההכנה לפני תחילת העבודה." : "EditorLM is preparing project folders, settings, and capabilities. Please wait until setup is complete before working."}</p>
+<p>${he ? "תיקיות הפרויקט וההגדרות נוצרות אוטומטית. יש להמתין לסיום ההכנה." : "EditorLM is creating your project folders and applying your settings. Please wait until setup is complete."}</p>
 </main></body></html>`;
 }

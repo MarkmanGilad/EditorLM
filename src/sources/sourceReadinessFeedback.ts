@@ -3,7 +3,7 @@ import { coverageDomainComplete, sourceCoverageComplete } from "../shared/source
 import { validPdfInventoryBinding } from "../shared/pdfReview.js";
 import { sourceStateSnapshot, type DomainStatus, type SourceLifecycle } from "../shared/sourceState.js";
 import { visualCoverageComplete } from "../shared/visualSourceContract.js";
-import { isRegisterableSourcePath, isSupportedSourcePath } from "../shared/sourceFormats.js";
+import { isRegisterableSourcePath, isSupportedSourcePath, unreadableOfficePackage } from "../shared/sourceFormats.js";
 import type { SourceIndexReadiness } from "../embedding/indexStore.js";
 import { embeddingMaintenanceEligible, readEmbeddingFailure } from "../embedding/embeddingFailure.js";
 import { isSystemSource } from "./regulationsDescription.js";
@@ -39,6 +39,10 @@ export interface SourceFeedbackSummary {
   processing: number;
   visualReview: number;
   failed: number;
+  /** Readable sources whose search indexing stopped without an automatic retry. */
+  searchStopped?: number;
+  /** Distinct sources requiring action, including a pending account block. */
+  needsAttention?: number;
   ocrPages: number;
   visualItems: number;
   unknownReviews: number;
@@ -118,7 +122,9 @@ export function sourceFeedback(source: string, record?: RegistryRecord, stats?: 
     if (value.status !== "failed" && !blocked) return [];
     // Node's rename error contains private paths. Project just the confirmed operation and errno.
     const renameDenied = domain === "extraction" && /^EPERM: [^,\r\n]+, rename '/.test(value.note);
-    const raw = renameDenied ? "source_rename_eperm" : diagnostic?.code ?? (/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(value.note) ? value.note
+    const unreadableOffice = domain === "extraction" && unreadableOfficePackage(source, value.note);
+    const raw = renameDenied ? "source_rename_eperm" : unreadableOffice ? "source_office_unreadable"
+      : diagnostic?.code ?? (/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(value.note) ? value.note
       : domain === "extraction" && record.lastAttempt?.outcome === "failed" ? record.lastAttempt.errorCode : undefined);
     return [{ domain, code: typeof raw === "string" && /^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(raw) ? raw : "unknown_error",
       ...(domain === "embedding" && value.status === "failed" && embeddingMaintenanceEligible(value) ? { automaticRetry: true } : {}) }];
@@ -143,7 +149,7 @@ export function sourceFeedback(source: string, record?: RegistryRecord, stats?: 
 }
 
 export function summarizeSourceFeedback(sources: Iterable<SourceFeedback>, unavailable = false): SourceFeedbackSummary {
-  const summary: SourceFeedbackSummary = { total: 0, textAvailable: 0, embedded: 0, processing: 0,
+  const summary: SourceFeedbackSummary = { total: 0, textAvailable: 0, embedded: 0, processing: 0, needsAttention: 0,
     visualReview: 0, failed: 0, ocrPages: 0, visualItems: 0, unknownReviews: 0, otherChecks: 0,
     ...(unavailable ? { unavailable: true } : {}) };
   for (const source of sources) {
@@ -151,9 +157,13 @@ export function summarizeSourceFeedback(sources: Iterable<SourceFeedback>, unava
     summary.total++;
     if (source.textAvailable) summary.textAvailable++;
     if (source.embedded) summary.embedded++;
+    if (source.textAvailable && !source.embedded && source.errors?.some(e => e.domain === "embedding" && !e.automaticRetry))
+      summary.searchStopped = (summary.searchStopped ?? 0) + 1;
     if (source.automaticPending && !source.textAvailable) summary.processing++;
     if (source.visualReview) summary.visualReview++;
     if (source.color === "red") summary.failed++;
+    if (source.errors?.some(e => !e.automaticRetry) || (source.color === "red" && !source.errors?.length))
+      summary.needsAttention = (summary.needsAttention ?? 0) + 1;
     summary.ocrPages += source.ocrPages ?? 0;
     summary.visualItems += source.visualItems ?? 0;
     if (source.textAvailable && !source.checksComplete && (source.ocrPages === null || source.visualItems === null)) summary.unknownReviews++;
@@ -205,7 +215,14 @@ export function sourceFeedbackSummaryText(summary: SourceFeedbackSummary, he: bo
 }
 
 /** Fixed product messages only: never expose raw exceptions or provider bodies in Explorer. */
+export function unreadableOfficeHelp(he: boolean): string {
+  return he
+    ? "לא ניתן לקרוא את מסמך Office. בדוק שהסנכרון הושלם ושהקובץ נפתח ללא סיסמה. במידת הצורך, שמור את המקור בנפרד והחלף את הקובץ בתיקיית המקורות בעותק תקין באותו שם. העיבוד יתחדש אוטומטית."
+    : "This Office document could not be read. Check that it finished syncing and opens without a password. If needed, keep the original separately and replace the file in sources with a working copy under the same name. Processing will resume automatically.";
+}
+
 function sourceFailureMessage(code: string, he: boolean): string {
+  if (code === "source_office_unreadable") return unreadableOfficeHelp(he);
   const messages: Record<string, [string, string]> = {
     source_file_unstable: ["The file is still changing or locked. Wait for copying or syncing to finish, then retry.", "הקובץ עדיין משתנה או נעול. המתינו לסיום ההעתקה או הסנכרון ונסו שוב."],
     azure_ocr_allowance_required: ["OCR is blocked by the account's page allowance or eligibility. Check the allowance with support, then retry processing.", "ה־OCR נחסם עקב מכסת עמודים או זכאות בחשבון. יש לבדוק ולהסדיר את המכסה מול התמיכה, ואז לנסות שוב."],

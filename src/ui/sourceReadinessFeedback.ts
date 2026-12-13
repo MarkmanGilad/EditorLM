@@ -264,7 +264,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     const uris = [...changed].filter(file => this.publishedDecorations.get(file) !== next.get(file)).map(file => vscode.Uri.file(file));
     this.publishedDecorations = next;
     if (uris.length) this.changes.fire(uris);
-    const summary = JSON.stringify([this.root, this.locale(), this.summary]);
+    const summary = JSON.stringify([this.root, this.locale(), this.summary, this.failures?.available]);
     if (summary !== this.publishedSummary) {
       this.publishedSummary = summary;
       this.onChanged();

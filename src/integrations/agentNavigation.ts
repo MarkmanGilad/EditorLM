@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { homedir } from "node:os";
 import { cloudDocumentsRoot } from "../project/setupFolder.js";
-import { agentHosts, agentHostIds, isAgentHost, isAgentHostList, type AgentHost } from "../core/agentHosts.js";
+import { agentHosts, agentHostIds, claudeAgentHost, isAgentHost, isAgentHostList, type AgentHost } from "../core/agentHosts.js";
 import { readProjectCapabilitiesOptional } from "../capabilities/projectState.js";
 import { getInterfaceLocale } from "../ui/interfaceLocale.js";
 
@@ -26,7 +26,10 @@ export async function focusSelectedAgent(host: unknown): Promise<boolean> {
   try {
     // These native commands reveal existing conversations and own sign-in/input focus.
     await vscode.commands.executeCommand(metadata.panelCommand);
-    if (metadata.inputFocusCommand !== metadata.panelCommand)
+    // The desktop sidebar command already opens Claude. Its generic focus
+    // command can create a second editor tab while the trust prompt is open.
+    const sidebarOnly = host === claudeAgentHost && Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE);
+    if (!sidebarOnly && metadata.inputFocusCommand !== metadata.panelCommand)
       await vscode.commands.executeCommand(metadata.inputFocusCommand);
     return true;
   } catch {

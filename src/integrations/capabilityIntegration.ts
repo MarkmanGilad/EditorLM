@@ -71,13 +71,14 @@ async function revealEditorLmSidebar(): Promise<void> {
   } catch { /* A visibility failure must not change the completed installation result. */ }
 }
 /** Cloud offers selected assistants without hiding Chat; retain the desktop setup behavior. */
-async function showInstalledAgents(hosts: AgentHost[], context: vscode.ExtensionContext): Promise<void> {
+async function showInstalledAgents(hosts: AgentHost[], context: vscode.ExtensionContext, automaticDesktop = false): Promise<void> {
   if (!hosts.length) return;
   const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   const selected = root ? await readProjectCapabilities(root) : undefined;
   if (selected) await syncCopilotChatVisibility(selected.hosts, await vscode.commands.getCommands(true), (command, ...args) => vscode.commands.executeCommand(command, ...args),
     context.workspaceState.get<string>(chatVisibilitySelectionKey), selection => context.workspaceState.update(chatVisibilitySelectionKey, selection));
-  await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args));
+  await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args),
+    automaticDesktop ? vscode.extensions : undefined);
 }
 export function revealCapabilitySetup(): boolean {
   if (!activeCapabilityPanel) return false;
@@ -137,7 +138,7 @@ export async function saveDesktopLocalePreference(context: vscode.ExtensionConte
 
 /** An empty desktop folder uses the account's choices, or the English base. */
 export async function autoInitializeDesktopProject(context: vscode.ExtensionContext, account: EditorLmAccountService,
-  project: string, registry: string): Promise<"not_new" | "completed" | "needs_settings" | "retry"> {
+  project: string, registry: string, preparing?: () => void): Promise<"not_new" | "completed" | "needs_settings" | "retry"> {
   if (!process.env.EDITORLM_DESKTOP_SESSION_FILE || !vscode.workspace.isTrusted || vscode.workspace.workspaceFolders?.length !== 1
     || vscode.workspace.workspaceFolders[0].uri.scheme !== "file"
     || vscode.workspace.workspaceFolders[0].uri.fsPath !== project || activeCapabilityPanel) return "not_new";
@@ -164,6 +165,7 @@ export async function autoInitializeDesktopProject(context: vscode.ExtensionCont
   const chosen = { accountSubject: subject, locale, ids, hosts,
     conversation: saved?.conversation ?? "English", artifact: saved?.artifact ?? "English" };
   if ((saved && saved.accountSubject !== subject) || (await missingHostConsent(hosts)).length) return "needs_settings";
+  preparing?.();
   const permitted = async () => vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length === 1
     && vscode.workspace.workspaceFolders[0].uri.fsPath === project
     && accessTokenSubject(await account.getActiveAccessToken()) === subject && await hasUsageConsent();
@@ -205,7 +207,7 @@ export async function autoInitializeDesktopProject(context: vscode.ExtensionCont
   setInterfaceLocale(chosen.locale);
   await revealEditorLmSidebar();
   try {
-    await showInstalledAgents(hosts, context);
+    await showInstalledAgents(hosts, context, true);
     await vscode.commands.executeCommand("workbench.view.explorer");
     await vscode.commands.executeCommand("workbench.files.action.focusFilesExplorer");
   } catch { /* A panel layout failure does not change the completed setup. */ }
@@ -480,7 +482,10 @@ export async function applyClaudeMcpRegistration(context: vscode.ExtensionContex
   });
   if (guidanceChanged) {
     await refreshManagedProjectAssets(project, await readProjectLayoutVersion(project));
-    if (mode === "native") void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
+    // On a new desktop project there is no Claude session to restart. Its
+    // own help card explains both prompts when the user chooses Claude.
+    const firstDesktopInstall = approvedInstall && !before && Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE);
+    if (mode === "native" && !firstDesktopInstall) void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
       ? "הנחיות EditorLM נרשמו לקלוד. אשר את ההוק אם קלוד יבקש, והתחל שיחה חדשה להפעלתו."
       : "EditorLM guidance registered for Claude. Approve the hook if Claude requests it, then start a new conversation to activate it.");
   }

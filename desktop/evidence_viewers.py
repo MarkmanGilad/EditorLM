@@ -23,6 +23,21 @@ def replace_one(data, old, new):
     return data.replace(old, new, 1)
 
 
+def adapt_markdown_direction(folder, data):
+    # Run after the native source mapper has added dir=auto to row groups.
+    # Reuse the parsed tokens; no document rewrite or second Markdown parser.
+    # Validate the callback argument and token collection as well as its end.
+    # A new minifier could keep the last call intact while renaming the state.
+    marker = (b'"source_map_data_attribute",n=>{for(let r of n.tokens)r.map&&r.type!=="inline"&&'
+              b'(r.attrSet("data-line",String(r.map[0])),r.attrJoin("class","code-line"),'
+              b'r.attrJoin("dir","auto"))')
+    data = replace_one(data, marker + b'});', marker +
+                       b';require("./editorlm-markdown-direction.cjs")(n.tokens)});')
+    source = Path(__file__).with_name("markdown-direction.cjs")
+    (folder / "dist/editorlm-markdown-direction.cjs").write_bytes(source.read_bytes())
+    return data
+
+
 def adapt_preview_refresh(folder, name):
     if name not in {"markdown-language-features", "office-open-xml-viewer", "rtf-markdown-editor", "email-reader"}:
         return
@@ -41,6 +56,7 @@ def adapt_preview_refresh(folder, name):
         webview.write_bytes(replace_one(webview.read_bytes(), b'await fetch(t.url);if(!n.ok)',
                                         b'await fetch(t.url,{headers:{Range:"bytes=0-"}});if(!n.ok)'))
     elif name == "markdown-language-features":
+        data = adapt_markdown_direction(folder, data)
         # A native model event can arrive before the final disk write. Route
         # both notifications to the same trailing refresh for local previews.
         data = replace_one(data, b'this.isPreviewOf(l.document.uri)&&this.refresh()',

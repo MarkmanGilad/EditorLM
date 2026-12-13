@@ -18,6 +18,14 @@ export type SourceFormat =
   | "media"
   | "opaque";
 
+/** Stable package reader errors, scoped to the formats that require ZIP.
+ * The same bytes cannot be opened by retrying registration. A partial sync
+ * or a password-protected document can also produce these errors. */
+export function unreadableOfficePackage(source: string, note: unknown): boolean {
+  return /\.(?:docx|xlsx|pptx)$/i.test(source) && typeof note === "string" &&
+    ["File is not a zip file", "Truncated central directory", "Bad magic number for central directory"].includes(note);
+}
+
 const markdownExtensions = new Set([".md", ".markdown"]);
 const plainTextExtensions = new Set([".txt"]);
 const codeExtensions = new Set([

@@ -11,13 +11,50 @@ const gate = fs.readFileSync(path.join(__dirname, '../access/gate.cjs'), 'utf8')
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const origin = 'https://test.invalid';
 
+test('closing the last Windows editor during a folder confirmation also closes the hidden setup', () => {
+  const fixture = (extra = {}) => {
+    const app = new EventEmitter(), windows = new Set(), hidden = new Set();
+    const screen = {destroy() { windows.delete(screen); }, isDestroyed: () => !windows.has(screen)};
+    windows.add(screen);
+    const state = {app, hidden, screen, BrowserWindow: {getAllWindows: () => [...windows]},
+      admitted:true, preparingWorkspace:true, reviewingTrust:true, closing:false, platform:'windows', ...extra};
+    const start = gate.indexOf("app.on('browser-window-created'");
+    runInNewContext(gate.slice(start, gate.indexOf("app.once('will-quit'", start)), state);
+    function open(url = 'vscode-file://vscode-app/out/vs/code/electron-browser/workbench/workbench.html#startup') {
+      const win = Object.assign(new EventEmitter(), {webContents:{
+        isDestroyed:() => Boolean(extra.disposed),
+        getURL:() => { assert.ok(!extra.disposed); return url; }
+      },isDestroyed:() => !windows.has(win)});
+      windows.add(win); hidden.add(win); app.emit('browser-window-created', {}, win);
+      return {request:() => win.emit('close'), finish() { windows.delete(win); win.emit('closed'); }};
+    }
+    return {screen, hidden, open, state};
+  };
+  const {screen, hidden, open} = fixture();
+  const first = open(), second = open();
+  first.request(); first.finish();
+  assert.equal(screen.isDestroyed(), false, 'another project is open');
+  second.request();
+  assert.equal(screen.isDestroyed(), false, 'a save prompt can still cancel closing');
+  second.finish();
+  assert.equal(screen.isDestroyed(), true);
+  assert.equal(hidden.size, 0);
+  for (const overrides of [{closing:true}, {preparingWorkspace:false}, {reviewingTrust:false},
+    {platform:'macos'}, {admitted:false}, {utility:true}, {disposed:true}]) {
+    const other = fixture(overrides);
+    const win = other.open(overrides.utility ? 'file:///account.html' : undefined);
+    win.request(); win.finish();
+    assert.equal(other.screen.isDestroyed(), false, JSON.stringify(overrides));
+  }
+});
+
 // Run the actual account controller with no network, disk, browser or real identity.
 async function screen({hint='1', platform='win32', args=[], saved=false, offline=false,
                        invalid=false, failBrowser=false, encrypted=true, browser, onStart}={}) {
   const app = Object.assign(new EventEmitter(), {
     getPath:()=>'/fixture', requestSingleInstanceLock:()=>true, setAsDefaultProtocolClient() {},
   });
-  const ipcMain = new EventEmitter(), frame = {}, events=[], opened=[], requests=[];
+  const ipcMain = new EventEmitter(), frame = {}, events=[], opened=[], requests=[], messages=[];
   const proc = {platform, argv:args, env:{EDITORLM_SETUP_SIGN_IN:hint}};
   const safeStorage = {isEncryptionAvailable:()=>encrypted, decryptString:()=>JSON.stringify({tokenEnd:Date.now()+120000})};
   const shell = {openExternal: async url => {
@@ -27,7 +64,7 @@ async function screen({hint='1', platform='win32', args=[], saved=false, offline
   }};
   class BrowserWindow extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), {mainFrame:frame, setWindowOpenHandler(){},
-      send:(_name,_text,phase)=>events.push(phase)});
+      send:(_name,text,phase)=>{ events.push(phase); messages.push(text); }});
     show() { events.push('visible'); }
     isDestroyed() {return false;}
     async loadFile() {this.webContents.emit('did-finish-load');}
@@ -64,7 +101,7 @@ async function screen({hint='1', platform='win32', args=[], saved=false, offline
   await tick();
   if(rejection)throw rejection;
   assert.equal(proc.env.EDITORLM_SETUP_SIGN_IN,undefined);
-  return {events, opened, requests, expire:()=>{now+=900001;},
+  return {events, messages, opened, requests, expire:()=>{now+=900001;},
     advance(ms) {
       now+=ms;
       for (const timer of [...timers]) if (timer.deadline<=now && timers.delete(timer)) timer.callback();
@@ -91,6 +128,22 @@ test('fresh setup shows the window and opens a single browser request without an
   assert.equal(view.requests.length,2);
   assert.equal(view.requests[1].url,origin+'/api/desktop/redeem');
   assert.equal(createHash('sha256').update(view.requests[1].body.verifier).digest('base64url'),body.challenge);
+});
+
+test('the native wait screen identifies the matching browser window without displaying any login proof', async () => {
+  const view=await screen();
+  for (const attempt of [0,1]) {
+    if (attempt) {view.action('login'); await tick();}
+    const {state,challenge}=view.requests[attempt].body;
+    const message=view.messages.at(-1);
+    assert.equal(view.events.at(-1),'browser');
+    assert.ok(message.includes('\u2066'+state.slice(0,8).toUpperCase()+'\u2069'));
+    assert.ok(!message.toLowerCase().includes(state.slice(0,9)));
+    assert.ok(!message.includes(challenge) && !message.includes(view.opened[attempt]));
+  }
+  view.advance(900001);
+  assert.equal(view.events.at(-1),'loginFailed');
+  assert.doesNotMatch(view.messages.at(-1), /[A-F0-9]{8}/);
 });
 
 test('no automatic browser on upgrade, manual open, a saved account, a source link or macOS', async () => {

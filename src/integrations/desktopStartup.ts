@@ -88,7 +88,7 @@ export class DesktopStartup {
     }
     const firstChat = own && this.firstChatFolder === uri.fsPath;
     if (firstChat && hosts.includes(copilotAgentHost)) {
-      await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args));
+      await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args), vscode.extensions);
     }
     const preferred = hosts.includes(defaultAgentHost) ? defaultAgentHost : hosts[0];
     if (preferred) {

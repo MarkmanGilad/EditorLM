@@ -133,10 +133,25 @@ class DesktopTests(unittest.TestCase):
         self.assertNotIn(self.state, response.text)
         self.assertEqual(response.headers["cache-control"], "no-store")
         self.assertIn("script-src 'self'", response.headers["content-security-policy"])
-        script = self.client.get("/assets/desktop-handoff.js")
+        script = self.client.get("/assets/desktop-connect.js")
         self.assertEqual(script.status_code, 200)
         self.assertIn("history.replaceState", script.text)
         self.assertIn("location.href = target", script.text)
+
+    def test_desktop_return_waits_for_open_and_does_not_shadow_the_form_script(self):
+        response = self.client.get("/auth/connect/complete?client=editorlm")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("choose Open", response.text)
+        self.assertIn("before closing this tab", response.text)
+        self.assertIn("רק אחרי", response.text)
+        self.assertNotIn("אפשר לסגור את הלשונית ולהמשיך בעורך", response.text)
+        self.assertNotIn("VS Code", response.text)
+        self.assertIn('id="open-vscode" hidden', response.text)
+        self.assertIn('src="/assets/desktop-connect.js"', response.text)
+        self.assertNotIn(self.state, response.text)
+        form_script = self.client.get("/assets/desktop-handoff.js")
+        self.assertIn('getElementById("desktop-handoff")', form_script.text)
+        self.assertNotIn("location.href = target", form_script.text)
 
     def test_browser_approval_delay_has_five_minutes_but_proof_is_still_single_use(self):
         self.signed_browser(); self.bind(); proof = self.approve()

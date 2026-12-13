@@ -10,7 +10,7 @@ import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
-export type PanelAction = "show-desktop-update" | "check-desktop-update" | "download-desktop-update" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
+export type PanelAction = "show-source-failures" | "show-desktop-update" | "check-desktop-update" | "download-desktop-update" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
 
 export interface EditorLmPanelState {
   desktopUpdate?: DesktopUpdateStatus;
@@ -29,6 +29,7 @@ export interface EditorLmPanelState {
   sourceInventory?: SourceInventory;
   basicProcessing?: BasicProcessingSummary;
   sourceFeedback?: SourceFeedbackSummary;
+  sourceFailureAction?: boolean;
   sourceRegistrationUnavailable?: boolean;
   /** Project transfers waiting for this account; shown as one direction only. */
   pendingTransfers?: number;
@@ -54,6 +55,7 @@ export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision:
   return JSON.stringify({ ...state, signInForm: undefined, signInFormRevision,
     desktopUpdate: state.desktopUpdate && {...state.desktopUpdate, percent:undefined},
     sourceInventory: Boolean(state.sourceInventory), basicProcessing: undefined, sourceFeedback: Boolean(state.sourceFeedback),
+    sourceFailureAction: state.sourceFailureAction !== undefined,
     accountDisplay: display && { state: display.state, stale: display.stale, snapshot: Boolean(snapshot),
       balanceUnit: snapshot?.balanceUnit, planName: snapshot?.planName, planStatus: snapshot?.planStatus, planEndsAt: snapshot?.planEndsAt,
       unmeteredAccess: snapshot?.unmeteredAccess,
@@ -77,19 +79,21 @@ function sourceTexts(state: EditorLmPanelState, he: boolean): { headline: string
     .map(([count, en, hebrew]) => `${count} ${t(en, hebrew)}`).join(" · ");
   const inventory = state.sourceInventory, processing = state.basicProcessing, summary = state.sourceFeedback;
   const files = inventory ? inventory.unprocessed.length + inventory.unsupported.length : 0;
-  const issues = inventory ? parts([
-    [processing?.failed ?? 0, "files could not be registered", "קבצים לא נרשמו"],
-    [inventory.unsupported.length, "files have no built-in converter", "קבצים בלי ממיר מובנה"],
+  const attention = (count: number) => count === 1 ? t("One document needs attention", "מסמך אחד דורש טיפול")
+    : count ? t(`${count} documents need attention`, `${count} מסמכים דורשים טיפול`) : "";
+  // A failed processing attempt can be a registered file whose text could
+  // not be read. Prefer the current readiness count over that older attempt.
+  const issues = inventory ? [!summary || summary.unavailable ? attention(processing?.failed ?? 0) : "", parts([
+    [inventory.unsupported.length, inventory.unsupported.length === 1 ? "file has no built-in converter" : "files have no built-in converter", "קבצים בלי ממיר מובנה"],
     [inventory.pathCollisions.length, "conflicting source names", "התנגשויות בשמות מקורות"],
     [inventory.needsPlacementReview.length, "possible sources outside sources/", "קבצים לבדיקה מחוץ ל־sources"],
-  ]) : "";
+  ])].filter(Boolean).join(" · ") : "";
   if (summary && !summary.unavailable) {
     // Text can be readable before semantic search is ready; say so instead of "all ready".
-    const searchPending = Math.max(0, Math.min(summary.textAvailable, summary.total) - summary.embedded);
+    const searchPending = Math.max(0, Math.min(summary.textAvailable, summary.total) - summary.embedded - (summary.searchStopped ?? 0));
     const next = parts([
       [summary.visualReview, "sources awaiting review", "מקורות ממתינים לבדיקה"],
       [summary.processing, "being processed", "בעיבוד"],
-      [summary.failed, "with a problem", "עם תקלה"],
     ]);
     const searchNote = searchPending === 0 ? ""
       : searchPending === 1 && summary.total === 1 ? t("The text is available. Semantic search is being prepared.", "הטקסט זמין. החיפוש הסמנטי בהכנה.")
@@ -99,7 +103,8 @@ function sourceTexts(state: EditorLmPanelState, he: boolean): { headline: string
       headline: summary.total === 0 ? t("No sources yet", "עדיין אין מקורות")
         : t(`${summary.embedded} of ${summary.total} sources available for search`, `${summary.embedded} מתוך ${summary.total} מקורות זמינים לחיפוש`),
       next: summary.total === 0 ? t("Add files to the sources folder; they are processed automatically.", "מוסיפים קבצים לתיקייה sources, והם מעובדים אוטומטית.")
-        : [searchNote, next].filter(Boolean).join(" · ") || (summary.embedded >= summary.total ? t("All sources are ready.", "כל המקורות מוכנים.") : ""),
+        : [searchNote, next, attention(summary.needsAttention ?? summary.failed)].filter(Boolean).join(" · ") ||
+          (summary.embedded >= summary.total && !summary.failed && !issues ? t("All sources are ready.", "כל המקורות מוכנים.") : ""),
       issues,
     };
   }
@@ -123,6 +128,8 @@ export function getPanelData(state: EditorLmPanelState) {
   if (state.sourceFeedback || inventory) {
     const sources = sourceTexts(state, he);
     texts.sourceHeadline = sources.headline; texts.sourceNext = sources.next; texts.sourceIssues = sources.issues;
+    texts.sourceFailureAction = state.sourceFailureAction && !state.sourceFeedback?.unavailable
+      ? (he ? "הצגת קבצים לטיפול" : "Show affected files") : "";
   }
   if (state.sourceFeedback) {
     const summary = state.sourceFeedback;
@@ -176,7 +183,8 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     .sources-card .headline { font-size: 15px; font-weight: 600; margin: 0; }
     .sources-card .next { color: var(--vscode-descriptionForeground); font-size: 12.5px; margin: 4px 0 0; }
     .sources-card .issues { border-inline-start: 3px solid var(--vscode-editorWarning-foreground); color: var(--vscode-editorWarning-foreground); font-size: 12px; margin: 8px 0 0; padding: 4px 8px; }
-    .sources-card .next:empty, .sources-card .issues:empty { display: none; }
+    .sources-card .next:empty, .sources-card .issues:empty, .sources-card .source-failures:empty { display: none; }
+    .sources-card .source-failures { margin-top: 8px; }
     .sources-card details { margin-top: 8px; font-size: 12px; }
     .sources-card .metrics, .sources-card .source-readiness { margin-top: 8px; }
     .notice { background: var(--vscode-textBlockQuote-background); border-radius: 4px; font-size: 13px; line-height: 1.45; margin: 0 0 14px; padding: 10px; }
@@ -400,6 +408,7 @@ function getSourcesCardHtml(state: EditorLmPanelState, he: boolean): string {
     <p class="headline" data-panel-text="sourceHeadline">${escapeHtml(texts.sourceHeadline ?? "")}</p>
     <p class="next" data-panel-text="sourceNext">${escapeHtml(texts.sourceNext ?? "")}</p>
     <p class="issues" role="status" data-panel-text="sourceIssues">${escapeHtml(texts.sourceIssues ?? "")}</p>
+    ${state.sourceFailureAction === undefined ? "" : `<button type="button" class="source-failures" data-command="show-source-failures" data-panel-text="sourceFailureAction">${escapeHtml(texts.sourceFailureAction ?? "")}</button>`}
     <details data-disclosure="source-details"><summary>${t("Details", "פירוט")}</summary>
       ${state.sourceInventory ? getSourceInventoryHtml(state.sourceInventory, state.basicProcessing, he) : ""}
       ${state.sourceFeedback ? getSourceFeedbackHtml(state, he) : ""}
@@ -421,7 +430,7 @@ function getSourceInventoryHtml(
     ${getMetric(t("Source files", "קובצי מקור"), inventory.unprocessed.length + inventory.unsupported.length)}
     ${getMetric(t("Registered", "רשומים"), registered)}
     ${getMetric(t("Pending registration", "ממתינים לרישום"), pending)}
-    ${getMetric(t("Registration failures", "כשלים ברישום"), failed)}
+    ${getMetric(t("Processing failures", "כשלים בעיבוד"), failed)}
     ${getMetric(t("No built-in converter", "ללא ממיר מובנה"), inventory.unsupported.length)}
     ${getMetric(t("Conflicting source names", "התנגשויות בשמות מקורות"), inventory.pathCollisions.length)}
     ${getMetric(t("Possible files outside <code>sources</code>", "קבצים לבדיקה מחוץ ל־<code>sources</code>"), inventory.needsPlacementReview.length)}

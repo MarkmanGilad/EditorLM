@@ -16,7 +16,11 @@ export async function prepareDesktopMcp({extensionPath, userData, runtime, conse
   if (!receipt?.isFile() || !(await lstat(config)).isFile() || (await missingHostConsent([codexAgentHost], consentPath)).length) return false;
   const version = JSON.parse(await readFile(join(extensionPath, "package.json"), "utf8")).version;
   if (!/^\d+\.\d+\.\d+$/.test(version)) return false;
-  const fsPath = join(userData, "User", "globalStorage", "editorlm.editorlm");
+  // Electron returns e.g. D:\Users while VS Code's globalStorageUri.fsPath
+  // uses d:\Users. Use the exact spelling the extension will register so
+  // startup cannot rewrite the same command twice and ask for a reload.
+  const storage = join(userData, "User", "globalStorage", "editorlm.editorlm");
+  const fsPath = process.platform === "win32" ? storage.replace(/^[A-Z](?=:\\)/, drive => drive.toLowerCase()) : storage;
   const section = ownedCodexSection(await readFile(config, "utf8"));
   if (!section || section.includes(JSON.stringify(join(fsPath, "mcp-runtimes", version, "mcp", "server.js")))) return false;
   const command = join(runtime, "node", process.platform === "win32" ? "node.exe" : "node");

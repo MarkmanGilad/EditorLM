@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import * as panel from "../src/ui/panel.js";
+import { summarizeSourceFeedback, type SourceFeedback } from "../src/sources/sourceReadinessFeedback.js";
 import { parseAccountSnapshot } from "../src/gateway/accountSnapshot.js";
 import * as path from "node:path";
 import { isReservedSourceMaterialPath } from "../src/core/projectLayout.js";
@@ -16,6 +17,41 @@ function fixture(): panel.EditorLmPanelState {
       needsPlacementReview: [], pathCollisions: [], excludedCount: 0 },
     basicProcessing: { registered: 0, failed: 0, pendingRegistration: 1 } };
 }
+
+test("a damaged file has one actionable notice, then a repair clears it without replacing the panel", () => {
+  const state = fixture();
+  const source: SourceFeedback = { path:"sources/private.docx", color:"red", extraction:"failed", embedding:"pending",
+    system:false, embedded:false, textAvailable:false, visualReview:false, checksComplete:false, automaticPending:false,
+    ocrPages:null, visualItems:null, errors:[{domain:"extraction", code:"source_file_unstable"}] };
+  state.sourceFeedback = summarizeSourceFeedback([source]);
+  state.basicProcessing = {registered:0, pendingRegistration:0, failed:1};
+  assert.doesNotMatch(panel.getEditorLmPanelHtml(state), /show-source-failures/);
+  state.sourceFailureAction = true;
+  const key = panel.getPanelLayoutKey(state, 0);
+  const english = panel.getEditorLmPanelHtml(state);
+  assert.match(english, /data-command="show-source-failures"[^>]*>Show affected files/);
+  assert.doesNotMatch(english, /could not be registered|private\.docx|source_file_unstable|Registration failures/);
+  assert.equal(panel.getPanelData(state).texts.sourceNext, "One document needs attention");
+  assert.equal(panel.getPanelData(state).texts.sourceIssues, "");
+  const he = panel.getPanelData({...state, interfaceLocale:"he"}).texts;
+  assert.equal(he.sourceFailureAction, "הצגת קבצים לטיפול");
+  assert.equal(he.sourceNext, "מסמך אחד דורש טיפול");
+  const blocked = {...source, color:"blue", textAvailable:true, extraction:"finished",
+    errors:[{domain:"embedding", code:"insufficient_credits"}]} as const;
+  state.sourceFeedback = summarizeSourceFeedback([{...blocked, errors:[...blocked.errors]}]);
+  assert.equal(panel.getPanelData(state).texts.sourceNext, "One document needs attention");
+  state.sourceFeedback = summarizeSourceFeedback([{...blocked, errors:[{...blocked.errors[0], automaticRetry:true}]}]);
+  assert.match(panel.getPanelData(state).texts.sourceNext, /Semantic search is being prepared/);
+  state.sourceFeedback.unavailable = true;
+  assert.equal(panel.getPanelData(state).texts.sourceFailureAction, "");
+  state.sourceFeedback = summarizeSourceFeedback([{...source, color:"green", textAvailable:true, embedded:true,
+    extraction:"finished", embedding:"finished", errors:undefined}]);
+  state.sourceFailureAction = false;
+  state.basicProcessing = {registered:1, pendingRegistration:0, failed:0};
+  assert.equal(panel.getPanelLayoutKey(state, 0), key);
+  assert.equal(panel.getPanelData(state).texts.sourceFailureAction, "");
+  assert.equal(panel.getPanelData(state).texts.sourceNext, "All sources are ready.");
+});
 
 test("routine source/balance data changes keep the layout; real transitions still replace it", () => {
   const state = fixture(), key = panel.getPanelLayoutKey(state, 0);

@@ -22,24 +22,40 @@ function recentOpeningDigest(file, info) {
   } finally { fs.closeSync(fd); }
 }
 
+// Do not call fs.watch on Windows: short paths can abort the extension host
+// in libuv's fs-event callback (libuv#5010). Reuse the editor's file events.
+// A literal parent and a shallow pattern also handle names containing [].
+function observeWindowsFolder(dir, changed) {
+  const {workspace, RelativePattern} = require('vscode');
+  const watcher = workspace.createFileSystemWatcher(new RelativePattern(dir, '*'));
+  const receive = uri => {
+    if (uri.scheme === 'file' && nameKey(path.dirname(uri.fsPath)) === nameKey(dir))
+      changed(path.basename(uri.fsPath));
+  };
+  try {
+    watcher.onDidChange(receive);
+    watcher.onDidCreate(receive);
+    watcher.onDidDelete(receive);
+    return {close: () => watcher.dispose()};
+  } catch (error) { watcher.dispose(); throw error; }
+}
+
 // A directory event can see a timestamp-preserving rewrite that stat polling
 // missed. Watch the parent, not the inode that an atomic save replaces.
 function observeDirectory(file, notify) {
-  // On Windows a short directory alias can abort the entire host in
-  // libuv's fs-event callback (libuv#5010), before JS can catch anything.
-  // The existing file stat watcher also follows replacements and change time.
-  if (process.platform === 'win32') return () => {};
   const dir = path.dirname(file);
   let entry = directories.get(dir);
   if (!entry) {
     const listeners = new Map();
     try {
-      const watcher = fs.watch(dir, {persistent:false}, (_event, name) => {
+      const changed = name => {
         if (name) for (const callback of listeners.get(nameKey(name)) || []) callback();
-      });
+      };
+      const watcher = process.platform === 'win32' ? observeWindowsFolder(dir, changed) :
+        fs.watch(dir, {persistent:false}, (_event, name) => changed(name));
       entry = {watcher, listeners};
       directories.set(dir, entry);
-      watcher.on('error', () => {
+      watcher.on?.('error', () => {
         if (directories.get(dir) === entry) directories.delete(dir);
         watcher.close(); // The independent stat watcher is still active.
       });

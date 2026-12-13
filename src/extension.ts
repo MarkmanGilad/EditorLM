@@ -173,7 +173,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const execute = (command: string, ...args: unknown[]) => vscode.commands.executeCommand(command, ...args);
       if (await syncCopilotChatVisibility(projectCapabilities.hosts, await vscode.commands.getCommands(true), execute,
         context.workspaceState.get<string>(chatVisibilitySelectionKey), selection => context.workspaceState.update(chatVisibilitySelectionKey, selection))) {
-        await openAgentPanels(projectCapabilities.hosts, execute);
+        await openAgentPanels(projectCapabilities.hosts, execute, process.env.EDITORLM_DESKTOP_SESSION_FILE ? vscode.extensions : undefined);
       }
     }
     let codexChanged = false;
@@ -206,7 +206,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const transfers: TransferRegistration = registerCloudProjectTransfer(context, accountService, {
     editorlmVersion: context.extension.packageJSON.version, refreshProjects: () => void vscode.commands.executeCommand("editorlm.project.refresh"),
   });
-  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider), getInterfaceLocale, context, () => sourceFeedback.summary, () => transfers.pendingCount());
+  const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider),
+    getInterfaceLocale, context, () => sourceFeedback.summary, () => transfers.pendingCount(), desktopFailures);
   const finishStarterView = async () => {
     const waitingPanel = pendingInitializationPanel;
     if (!waitingPanel || !await provider.desktopStartup?.ownsCurrent()) return;
@@ -929,7 +930,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return "blocked";
     }
     const registry = (await bridgePromise).registryPath;
-    const automatic = await autoInitializeDesktopProject(context, accountService, getWorkspaceRoot()!.fsPath, registry)
+    const automatic = await autoInitializeDesktopProject(context, accountService, getWorkspaceRoot()!.fsPath, registry,
+      () => showInitializationWait(true))
       .catch(error => {
         void noteDesktopIssue("project_setup_failed");
         console.error("EditorLM automatic project setup:", error);
@@ -976,12 +978,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // Installer Trust owns the foreground until native approval; startup setup must wait.
       await installerActivationPromise;
       const openingRoot = getWorkspaceRoot();
-      if (process.env.EDITORLM_DESKTOP_SESSION_FILE && openingRoot && !(await getInitializationSnapshot(openingRoot)).initialized) {
+      if (process.env.EDITORLM_DESKTOP_SESSION_FILE && openingRoot && vscode.workspace.isTrusted
+        && !(await getInitializationSnapshot(openingRoot)).initialized) {
         showInitializationWait();
       }
       const root = getWorkspaceRoot();
       if (provider.desktopStartup && await provider.desktopStartup.ownsCurrent()) {
-        if (provider.desktopStartup.stage === "ready") await finishStarterView();
+        // Cancelling the native prompt leaves the starter in "preparing" until
+        // trust is actually granted. Offer the existing trust action meanwhile.
+        if (!vscode.workspace.isTrusted) await openWelcome(accountService, provider);
+        else if (provider.desktopStartup.stage === "ready") await finishStarterView();
         else if (provider.desktopStartup.stage !== "preparing") await openWelcome(accountService, provider);
         return;
       }
@@ -1108,10 +1114,14 @@ async function handlePendingInstallerActivation(
 }
 
 async function reloadCodexForChangedMcpRegistration(): Promise<void> {
-  const choice = await vscode.window.showInformationMessage(
-    "EditorLM tools changed. Reload VS Code when convenient to reconnect your agent.", "Reload now",
-  );
-  if (choice === "Reload now") await vscode.commands.executeCommand("workbench.action.reloadWindow");
+  const he = getInterfaceLocale() === "he";
+  const product = process.env.EDITORLM_DESKTOP_SESSION_FILE ? "EditorLM" : "VS Code";
+  const reload = he ? "טעינה מחדש" : "Reload now";
+  const message = he
+    ? `החיבור של Codex לכלי העריכה השתנה. כדי להפעיל את החיבור החדש, טען את ${product} מחדש כשתסיים לעבוד.`
+    : `The connection to Codex has changed. Reload ${product} when you’re ready to use the updated tools.`;
+  if (await vscode.window.showInformationMessage(message, reload) === reload)
+    await vscode.commands.executeCommand("workbench.action.reloadWindow");
 }
 
 async function handlePdfPageUri(uri: Pick<vscode.Uri, "query">, pdfViewerProvider: EditorLmPdfViewerProvider): Promise<void> {
@@ -1265,12 +1275,20 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
   } else pendingInitializationPanel?.dispose();
 }
 
-function showInitializationWait(): void {
-  if (pendingInitializationPanel || activeWelcomePanel || revealCapabilitySetup()) return;
+function showInitializationWait(reuseWelcome = false): void {
+  if (pendingInitializationPanel || (activeWelcomePanel && !reuseWelcome) || revealCapabilitySetup()) return;
   const locale = getInterfaceLocale();
-  const panel = vscode.window.createWebviewPanel("editorlm.initializing",
-    locale === "he" ? "EditorLM · מכינים את הפרויקט" : "EditorLM · Preparing project",
-    vscode.ViewColumn.Active, { enableScripts: false });
+  const title = locale === "he" ? "EditorLM · מכינים את הפרויקט" : "EditorLM · Preparing project";
+  const panel = activeWelcomePanel ?? vscode.window.createWebviewPanel("editorlm.initializing",
+    title, vscode.ViewColumn.Active, { enableScripts: false });
+  if (panel === activeWelcomePanel) {
+    // Retire the trust tab's actions and any outstanding welcome renders.
+    // A new empty folder is already being set up, so a second Continue
+    // setup would interrupt the operation the user is waiting for.
+    activeWelcomePanel = undefined;
+    welcomeRenderRevision++;
+    panel.title = title;
+  }
   pendingInitializationPanel = panel;
   panel.webview.html = initializationWaitHtml(locale);
   panel.onDidDispose(() => {
@@ -1518,6 +1536,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     private readonly context?: vscode.ExtensionContext,
     private readonly sourceFeedback?: () => SourceFeedbackSummary | undefined,
     private readonly pendingTransfers?: () => number,
+    private readonly desktopFailures?: DesktopSourceFailures,
   ) {
     this.signInForm = new SignInFormController(async () => {
       if (!await hasUsageConsent() || await this.accountService.state() !== "signed-out") {
@@ -1664,6 +1683,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       if (message.command === "panel-ready") {
         if (this.view === view && message.documentId === this.panelDocument && this.pendingPanelData)
           void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
+        return;
+      }
+      if (message.command === "show-source-failures") {
+        if (this.desktopFailures?.available) await this.desktopFailures.showCurrent();
         return;
       }
       if (message.command === "check-desktop-update" || message.command === "download-desktop-update" || message.command === "show-desktop-update") {
@@ -1846,6 +1869,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       sourceInventory,
       basicProcessing,
       sourceFeedback: migration?.state === "current" ? this.sourceFeedback?.() : undefined,
+      sourceFailureAction: migration?.state === "current" ? this.desktopFailures?.available : undefined,
       sourceRegistrationUnavailable,
       pendingTransfers: this.pendingTransfers?.() || undefined,
       migration: migration && !["current", "uninitialized"].includes(migration.state) ? { ...migration, running: root ? isMigrationRunning(root.fsPath) : false } : undefined,

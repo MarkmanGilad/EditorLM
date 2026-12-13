@@ -4,6 +4,31 @@ import { runInNewContext } from "node:vm";
 import test from "node:test";
 import { getWelcomeHtml, shouldShowWelcome } from "../src/ui/welcome.js";
 
+test("a newly trusted empty folder replaces the setup action with progress in the same tab", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("function showInitializationWait(");
+  const end = source.indexOf("async function focusEntryNavigation(", start);
+  assert.ok(start >= 0 && end > start);
+  let dispose = () => {};
+  const panel = { webview: { html: "Continue setup" }, title: "Setup",
+    onDidDispose: (listener: () => void) => { dispose = listener; } };
+  const state = { activeWelcomePanel: panel, pendingInitializationPanel: undefined, welcomeRenderRevision: 4,
+    capabilityIntegration_js_1: { revealCapabilitySetup: () => false },
+    interfaceLocale_js_1: { getInterfaceLocale: () => "en" },
+    initializationWait_js_1: { initializationWaitHtml: () => "Preparing" } };
+  const show = runInNewContext(source.slice(start, end) + ";showInitializationWait", state);
+  show();
+  assert.equal(panel.webview.html, "Continue setup", "no automatic project was authorized");
+  show(true);
+  assert.equal(state.activeWelcomePanel, undefined);
+  assert.equal(state.welcomeRenderRevision, 5);
+  assert.equal(state.pendingInitializationPanel, panel);
+  assert.equal(panel.webview.html, "Preparing");
+  assert.match(panel.title, /Preparing project/);
+  dispose();
+  assert.equal(state.pendingInitializationPanel, undefined);
+});
+
 test("blue installer guidance waits for native Trust, not its button or panel closure", async () => {
   let granted = () => {}, receive = (_data: unknown) => Promise.resolve();
   let disposed = false, finished = false, html = "";
@@ -84,6 +109,29 @@ test("delayed registration startup cannot cover a pending installer Trust instru
   approve();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(opened, 1);
+});
+
+test("a cancelled trust prompt in the desktop starter leaves a way to continue instead of an indefinite spinner", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("const welcomeTimer = setTimeout("), end = source.indexOf("context.subscriptions.push", start);
+  assert.ok(start >= 0 && end > start);
+  for (const trusted of [false, true]) {
+    const shown: string[] = [];
+    const workspace = { isTrusted: trusted };
+    runInNewContext(source.slice(start, end), {
+      installerActivationPromise: Promise.resolve(), initialAgents: Promise.resolve(), accountService: {},
+      getWorkspaceRoot: () => ({ fsPath: "My Project" }), getInitializationSnapshot: async () => ({ initialized: false }),
+      provider: { desktopStartup: { ownsCurrent: async () => true, stage: "preparing" } },
+      process: { env: { EDITORLM_DESKTOP_SESSION_FILE: "test" } }, pendingInitializationPanel: undefined,
+      setTimeout: (fn: () => void) => { fn(); return 0; }, welcome_js_1: { welcomeStartupDelayMs: 0 },
+      vscode: { workspace, window: { showErrorMessage: (message: string) => assert.fail(message) } },
+      capabilityMessages_js_1: { capabilityMessage: String }, interfaceLocale_js_1: { getInterfaceLocale: () => "en" },
+      showInitializationWait: () => shown.push("wait"), openWelcome: async () => shown.push("trust"),
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(shown, [trusted ? "wait" : "trust"]);
+    assert.equal(workspace.isTrusted, trusted);
+  }
 });
 
 test("new desktop folders retry transient account reads at both stages without showing settings or accepting a suspended account", async () => {

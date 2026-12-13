@@ -257,6 +257,21 @@ async function unlock() {
         hidden.add(win); win.hide();
       }
     });
+    // During the native folder prompt the setup window is hidden. It must
+    // not keep a second copy of the editor running after the user exits.
+    // Capture the URL before disposal, but respect a cancelled close.
+    let closingEditor = false;
+    win.on('close', () => {
+      closingEditor = platform === 'windows' && win !== screen && reviewingTrust && !win.webContents.isDestroyed() &&
+        /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL());
+    });
+    win.once('closed', () => {
+      hidden.delete(win);
+      if (!closingEditor || !admitted || closing || !preparingWorkspace || !reviewingTrust ||
+          !screen || screen.isDestroyed()) return;
+      if (BrowserWindow.getAllWindows().every(other => other === win || other === screen || other.isDestroyed()))
+        screen.destroy();
+    });
   });
   app.once('will-quit', () => { if (closing) app.relaunch(); });
   async function saveAndRestart() {
@@ -596,8 +611,10 @@ async function unlock() {
       if (challenge === previous) status('לא הצלחנו להגיע לדף הכניסה. בדוק את החיבור לאינטרנט ונסה שוב.', 'loginFailed');
       return;
     }
-    status('השלם את הכניסה בדפדפן. אם תתבקש, אשר את פתיחת EditorLM. נחזור לעורך אוטומטית.', 'browser');
     const attempt = challenge;
+    // Match the short public window label shown by DesktopSignIn.view.
+    const windowLabel = attempt.state.slice(0, 8).toUpperCase();
+    status(`בזמן הכניסה בדפדפן, ודא שמזהה החלון הוא \u2066${windowLabel}\u2069. אם תתבקש, אשר את פתיחת EditorLM.`, 'browser');
     attempt.opened = true;
     clearTimeout(signInTimer);
     signInTimer = setTimeout(() => {

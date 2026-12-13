@@ -146,6 +146,21 @@ test("missing, partial and stale indexed revisions cannot be green or counted as
 });
 
 
+test("only unreadable Office packages get same-name repair advice, never raw local errors", () => {
+  const record = fixture(), revision = sourceRevision(record as any);
+  publishDomainState(record as any, revision, "extraction", { status: "failed", note: "File is not a zip file" });
+  for (const extension of ["docx", "XLSX", "pptx"]) {
+    const feedback = sourceFeedback("sources/קובץ." + extension, record, stats);
+    assert.equal(feedback.errors?.[0]?.code, "source_office_unreadable");
+    assert.match(sourceFeedbackTooltip(feedback, true), /באותו שם.*אוטומטית/);
+    assert.match(sourceFeedbackTooltip(feedback, false), /same name.*automatically/);
+  }
+  assert.equal(sourceFeedback("sources/example.pdf", record, stats).errors?.[0]?.code, "unknown_error");
+  publishDomainState(record as any, revision, "extraction", { status: "failed", note: "File is not a zip file /private" });
+  const unknown = sourceFeedbackTooltip(sourceFeedback("sources/example.docx", record, stats), false);
+  assert.doesNotMatch(unknown, /private|same name|zip file/);
+});
+
 test("hover ends with actionable OCR and budget diagnostics, never raw private errors", () => {
   const record = fixture(), revision = sourceRevision(record as any);
   publishDomainState(record as any, revision, "extraction", { status: "failed", note: "azure_ocr_allowance_required" });

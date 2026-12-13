@@ -3,6 +3,7 @@
 Excludes registry, shortcuts, uninstaller and any real application path. The
 Advance button belongs only to the synthetic test copy of the installer.
 """
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -41,6 +42,9 @@ def verify(out, compiler):
         setup = once(setup, "SetupLogging=yes", "SetupLogging=no")
         script = script[:script.index("procedure CurStepChanged")]
         script = once(script, production_id, test_id)
+        instance = "Local\\EditorLM.QA." + test_id
+        script = once(script, r"Local\EditorLM.Desktop.Setup", instance)
+        script = once(script, "SetupCaption = 'EditorLM Desktop';", "SetupCaption = '" + test_id + "';")
         script = once(script, r"{userappdata}\EditorLM\desktop-account.bin", r"{app}\desktop-account.bin")
         script = once(script, "    WizardForm.BringToFront;", r"""
     WizardForm.Left := -20000;
@@ -71,6 +75,25 @@ procedure CurPageChanged""")
             raise RuntimeError(result.stdout[-640:] + result.stderr)
         exe = root / "EditorLM-Setup-9.9.3.exe"
         receipt = app / "launch-receipt.txt"
+        # A second launch must exit before touching any file, even in the
+        # silent in-app update path. Use a private mutex just for this test.
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        kernel.CreateMutexW.restype = ctypes.c_void_p
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        lock = kernel.CreateMutexW(None, False, instance)
+        if not lock:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            duplicate = subprocess.run([str(exe), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+                                        "/EDITORLMUPDATE=1", "/LOG=" + str(out / "duplicate-setup.log")],
+                                       cwd=root, timeout=30)
+            log = (out / "duplicate-setup.log").read_bytes()
+            if (duplicate.returncode != 1 or app.exists()
+                    or b"Another EditorLM setup is already running." not in log):
+                raise AssertionError(f"Unexpected duplicate installer result: {duplicate.returncode}")
+        finally:
+            kernel.CloseHandle(lock)
         for i, (language, new) in enumerate([("en", True), ("he", False), ("he", True), ("en", False)]):
             if new and app.exists():
                 if app.resolve().parent != root or app.name != "app":

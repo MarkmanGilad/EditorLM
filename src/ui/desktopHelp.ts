@@ -22,7 +22,8 @@ function signInSteps(host: AgentHost, t: Text): string {
     },
     [claudeAgentHost]: {
       steps: [
-        t(`For a Claude subscription, choose ${claude}.`, `אם יש לך מנוי ל־Claude, בחר ${claude}.`),
+        t(`If Claude asks, choose Trust folder only for a project you trust. For a Claude subscription, choose ${claude}.`,
+          `אם מופיעה בקשת אמון, בחר <bdi>Trust folder</bdi> רק לתיקייה שאתה מכיר וסומך עליה. אם יש לך מנוי ל־Claude, בחר ${claude}.`),
         t("Sign in to Claude in your browser and choose Authorize if prompted.", "היכנס ל־Claude בדפדפן ובחר <bdi>Authorize</bdi> אם תתבקש."),
         t("Return to Claude Code. If it is waiting for a code, paste the code from Claude into the authorization field and choose Continue.",
           "חזור ל־Claude Code. אם נדרש קוד, הדבק את הקוד שקיבלת מ־Claude בשדה האישור ולחץ על <bdi>Continue</bdi>."),
@@ -42,6 +43,9 @@ function signInSteps(host: AgentHost, t: Text): string {
   }[host];
   return `<section data-instructions="${host}" id="instructions-${host}" aria-labelledby="choose-${host}" hidden>
     <ol>${info.steps.map(step => `<li>${step}</li>`).join("")}</ol>
+    ${host === claudeAgentHost ? `<details><summary>${t("Why does Claude ask about a hook?", "למה מתבקש אישור נוסף ב־Claude?")}</summary>
+      <p>${t("Claude can load the EditorLM project instructions at the start of a chat. If you see a SessionStart hook, check the project and command before approving it. After approval, open a new chat.",
+        "בתחילת שיחה אפשר לטעון את הוראות הפרויקט של EditorLM. אם מופיעה בקשת אישור להפעלה בתחילת שיחה (<bdi>SessionStart</bdi>), בדוק את התיקייה והפקודה לפני האישור. לאחר האישור פתח שיחה חדשה.")}</p></details>` : ""}
     <details><summary>${retry}</summary><p>${info.fallback}</p>
       <p>${t("Never send a password or sign-in code in chat.", "אין לשלוח סיסמה או קוד כניסה בהודעת צ׳אט.")}</p></details></section>`;
 }

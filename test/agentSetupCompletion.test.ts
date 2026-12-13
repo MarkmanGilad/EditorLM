@@ -58,7 +58,7 @@ test("agent completion hides only unselected Copilot Chat and keeps AI features 
   const source = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
   assert.doesNotMatch(source, /disableAIFeatures", true|closeAuxiliaryBar|toggleAuxiliaryBar/);
   assert.match(source, /syncCopilotChatVisibility/);
-  assert.match(source, /async function showInstalledAgents\(hosts: AgentHost\[\], context: vscode.ExtensionContext\)[\s\S]*openAgentPanels\(hosts,/);
+  assert.match(source, /async function showInstalledAgents\(hosts: AgentHost\[\], context: vscode.ExtensionContext, automaticDesktop = false\)[\s\S]*openAgentPanels\(hosts,/);
 });
 
 test("any change EditorLM did not make ends its ownership of the Chat setting", () => {
@@ -299,6 +299,31 @@ test("cloud preinstalled registration never downloads an absent agent", async ()
   assert.deepEqual(commands, []);
   assert.equal(await ensureExtensionRegistration("desktop.extension", image.view, install, 10), true);
   assert.deepEqual(commands, ["desktop.extension"]);
+});
+
+test("automatic desktop setup leaves the native Claude tab available without selecting it for a Codex user", async () => {
+  const commands: string[] = [];
+  const execute = async (command: string) => { commands.push(command); };
+  const extensions = { getExtension: (id: string) => {
+    assert.equal(id, "anthropic.claude-code");
+    return { packageJSON: { contributes: { views: {
+      "claude-sidebar-secondary": [{ id: "claudeVSCodeSidebarSecondary" }],
+    } } } };
+  } } as unknown as NonNullable<Parameters<typeof openAgentPanels>[2]>;
+  await openAgentPanels(["github-copilot", "claude-code", "codex"], execute, extensions);
+  assert.deepEqual(commands, ["workbench.action.chat.open", "chatgpt.openSidebar"]);
+  commands.length = 0;
+  // An empty folder inherits the catalog order. On a narrow display Copilot's
+  // actions can hide both native tabs when it is selected last.
+  const saved = ["codex", "claude-code", "github-copilot"] as const;
+  const opened = await openAgentPanels(saved, execute, extensions);
+  assert.deepEqual(opened, ["github-copilot", "codex"]);
+  assert.deepEqual(commands, ["workbench.action.chat.open", "chatgpt.openSidebar"]);
+  assert.deepEqual(saved, ["codex", "claude-code", "github-copilot"]);
+  commands.length = 0;
+  await openAgentPanels(["claude-code"], execute, extensions);
+  await openAgentPanels(["claude-code", "codex"], execute, {getExtension: () => undefined});
+  assert.deepEqual(commands, ["claude-vscode.sidebar.open", "claude-vscode.sidebar.open", "chatgpt.openSidebar"]);
 });
 
 test("cloud completion opens all three preinstalled panels through the existing native commands", async () => {

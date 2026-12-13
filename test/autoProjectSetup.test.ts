@@ -56,13 +56,20 @@ async function run(options: { saved?: Record<string, unknown>; approved?: boolea
     revealEditorLmSidebar: async () => { actions.push("sidebar"); },
     showInstalledAgents: async () => { actions.push("agents"); },
   });
+  let preparationCount = 0;
   const result = await runAutomatic({ globalState: store, workspaceState: store },
     { state: async () => options.accountState ?? "active", getActiveAccessToken: async () => {
       if (options.disconnected) throw Error("editorlm_desktop_session_unavailable");
       return "owner-token";
-    } }, project, "registry");
-  return { result, requested, selection, actions, accepted, values };
+    } }, project, "registry", () => { preparationCount++; });
+  return { result, requested, selection, actions, accepted, values, preparationCount };
 }
+
+test("only an eligible empty desktop folder takes over the trust tab for automatic preparation", async () => {
+  assert.equal((await run({})).preparationCount, 1);
+  assert.equal((await run({ files: ["notes.md"] })).preparationCount, 0);
+  assert.equal((await run({ disconnected: true })).preparationCount, 0);
+});
 
 test("a desktop session still connecting at the second check retries without installing or resetting choices", async () => {
   for (const accountState of ["unavailable", "signed-out", "suspended"]) {

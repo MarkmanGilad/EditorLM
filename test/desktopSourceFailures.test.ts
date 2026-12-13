@@ -39,9 +39,31 @@ function harness(state = new Map<string, unknown>()) {
     controller.update(context.root, new Map(rows.map(s => [s.path, s])), unavailable);
     controller.render(item);
   };
-  return { update, warnings, item, commands, details, clipboard, context, state, status: () => statusCommand() };
+  return { update, warnings, item, commands, details, clipboard, context, state, controller, status: () => statusCommand() };
 }
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test("the sources card only offers current local failures and reuses the existing details", async () => {
+  const h = harness();
+  const failed = row("locked");
+  assert.equal(h.controller.available, false);
+  h.update([failed]);
+  assert.equal(h.controller.available, true);
+  h.warnings[0].respond();
+  await h.controller.showCurrent();
+  assert.equal(h.warnings.length, 1);
+  assert.match(h.details[0][0], /locked.pdf/);
+  assert.ok(h.details[0].includes("בקש מהסוכן לנסות שוב"));
+  assert.equal(h.details.length, 1);
+  assert.equal(h.commands.length, 0);
+  h.context.root = "/different";
+  assert.equal(h.controller.available, false);
+  h.context.root = "/project";
+  h.update([], true);
+  assert.equal(h.controller.available, false);
+  h.update([{ ...failed, extraction: "finished", errors: undefined }]);
+  assert.equal(h.controller.available, false);
+});
 
 test("desktop issues open the preview only on request and never pass source paths to the broker", async () => {
   const h = harness();
@@ -68,6 +90,23 @@ test("missing Azure OCR consent opens My Account and keeps the incident availabl
   assert.ok(h.item.command);
 });
 
+test("a background retry cannot announce the same failure twice, but a new cause or version is reported", () => {
+  const h = harness(), source = row("same");
+  h.update([source]);
+  h.warnings[0].respond();
+  h.update([{...source, extraction:"processing", errors:undefined}]);
+  h.update([source]);
+  assert.equal(h.warnings.length, 1);
+  assert.equal(h.controller.available, true);
+  const changed = {...source, errors:[{domain:"extraction", code:"source_file_access_failed"}]};
+  h.update([changed]);
+  assert.equal(h.warnings.length, 2);
+  h.warnings[1].respond();
+  h.update([{...changed,versionId:"v2"}]);
+  assert.equal(h.warnings.length, 3);
+  h.warnings[2].respond();
+});
+
 test("desktop failure survives dismissal, reload, unreadable status and a retry until recovery", async () => {
   const first = harness(), source = row("scan");
   first.update([source]); first.update([source]);
@@ -78,15 +117,15 @@ test("desktop failure survives dismissal, reload, unreadable status and a retry 
   const h = harness(first.state);
   h.update([source]); assert.equal(h.warnings.length, 0);
   assert.equal(h.item.command, "editorlm.showSourceFailures");
-  const action = h.status();
-  h.warnings[0].respond("הצג פרטים"); await action;
+  await h.status();
+  assert.equal(h.warnings.length, 0);
   assert.match(h.details[0][1].detail, /EPERM/);
   h.update([], true); assert.ok(h.item.command);
   h.update([{ ...source, extraction: "processing", errors: undefined }]); assert.ok(h.item.command);
   h.update([{ ...source, extraction: "finished", errors: undefined }]); assert.equal(h.item.command, undefined);
-  h.update([source]); assert.equal(h.warnings.length, 2);
+  h.update([source]); assert.equal(h.warnings.length, 1);
   h.update([{ ...source, versionId: "v2", errors: undefined, extraction: "pending" }]);
-  h.warnings[1].respond("בקש מהסוכן לנסות שוב"); await settle();
+  h.warnings[0].respond("בקש מהסוכן לנסות שוב"); await settle();
   assert.equal(h.commands.length, 0); assert.equal(h.item.command, undefined);
 });
 

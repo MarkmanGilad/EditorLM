@@ -5,11 +5,52 @@ import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
 import { processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
-import { readSourceRegistry } from "../src/sources/sourceRegistry.js";
+import { readSourceRegistry, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { ManagedToolService, disposeSourceProcessingQueues } from "../src/tools/managedToolService.js";
 import { waitForSourceProcessing } from "./sourceProcessingFixtures.js";
 
 const runtime = process.platform === "win32" ? path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe") : "";
+
+test("an unreadable Office package waits for changed bytes, while a temporary access error retries", async () => {
+  const { enqueueAutomaticSourceExtraction } = await import("../src/sources/automaticSourceExtraction.js");
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-office-reopen-"));
+  try {
+    await fs.mkdir(path.join(root, "sources"));
+    await fs.mkdir(path.join(root, ".editorlm"));
+    await writeProjectSettings(root, {conversation:"English", artifact:"English", layoutVersion:2});
+    const broken = ["sources/קובץ.docx", "sources/ledger.XLSX", "sources/slides.pptx"];
+    const locked = "sources/locked.docx";
+    for (const source of [...broken,locked]) await fs.writeFile(path.join(root, source), "old-data");
+    await processExistingBasicTextSources(root);
+    const initial = await readSourceRegistry(root);
+    for (const name of [...broken,locked]) {
+      const record = initial.sources[name]!;
+      record.lastAttempt = {at:new Date().toISOString(), outcome:"failed",
+        error:name === locked ? "File temporarily inaccessible" : "File is not a zip file"};
+    }
+    await saveSourceRegistry(root, initial);
+    for (const name of broken) await fs.utimes(path.join(root,name), 1700000000, 1700000000);
+    await processExistingBasicTextSources(root);
+    assert.equal(await enqueueAutomaticSourceExtraction(root), 1, "only the temporary error can recover without new bytes");
+    const checked = await readSourceRegistry(root);
+    assert.equal(checked.sources[locked]!.extractionRequest.processor, "extract");
+    for (const name of broken) {
+      const record = checked.sources[name]!;
+      assert.equal(record.lastAttempt.outcome, "failed");
+      assert.equal(record.extractionRequest, undefined);
+      assert.equal(record.versions[record.currentVersion].domains.extraction.status, "failed");
+      await fs.writeFile(path.join(root, name), "new-data");
+      await fs.utimes(path.join(root,name), 1700000000, 1700000000);
+    }
+    await processExistingBasicTextSources(root);
+    assert.equal(await enqueueAutomaticSourceExtraction(root), broken.length);
+    const updated = await readSourceRegistry(root);
+    for (const name of broken) {
+      assert.notEqual(updated.sources[name]!.sourceSha256, checked.sources[name]!.sourceSha256);
+      assert.equal(updated.sources[name]!.extractionRequest.processor,"extract");
+    }
+  } finally { await fs.rm(root,{recursive:true,force:true}); }
+});
 
 test("synchronous publication returns while inventory continues in the existing queue", async t => {
   if (!runtime || !await fs.access(runtime).then(() => true, () => false)) { t.skip("Installed managed Python runtime is required."); return; }

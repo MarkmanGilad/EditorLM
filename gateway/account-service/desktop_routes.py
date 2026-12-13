@@ -93,24 +93,30 @@ def register_desktop_routes(app, desktop, origin, page, source, *, ocr_consent=N
     @app.get("/auth/connect/complete")
     def complete(client: str = ""):
         pilot = client == "editorlm"
-        return page("Continue in EditorLM" if pilot else "Continue in VS Code",
-                    "Return to the editor to continue." if pilot else "Close this tab — go to VS Code and continue there.",
-                    form=('<p lang="he" dir="rtl"><strong>אפשר לסגור את הלשונית ולהמשיך בעורך.</strong></p>' if pilot else
-                          '<p lang="he" dir="rtl"><strong>סגור לשונית זו — עבור ל־VS Code והמשך שם.</strong></p>') +
-                         '<p>If asked, choose Open in your browser to return to the editor.</p>'
-                         '<p><a id="open-vscode" hidden>Open the editor again</a></p>'
-                         '<p id="handoff-error" hidden>This connection is unavailable. Choose Sign in again in the editor.</p>'
-                         '<script src="/assets/desktop-handoff.js" defer></script>')
+        if pilot:
+            message = "If your browser asks, choose Open. Wait for EditorLM to finish connecting before closing this tab."
+            guidance = '<p lang="he" dir="rtl">אם הדפדפן מבקש אישור, בחר בפתיחה. סגור את הלשונית רק אחרי שהחיבור ל־EditorLM הושלם.</p>'
+        else:
+            message = "Close this tab — go to VS Code and continue there."
+            guidance = ('<p lang="he" dir="rtl"><strong>סגור לשונית זו — עבור ל־VS Code והמשך שם.</strong></p>'
+                        '<p>If asked, choose Open in your browser to return to the editor.</p>')
+        return page("Continue in EditorLM" if pilot else "Continue in VS Code", message,
+                    form=guidance + '<p><a id="open-vscode" hidden>Open the editor again</a></p>'
+                         '<p id="handoff-error" role="alert" hidden>This connection is unavailable. Choose Sign in again in the editor.</p>'
+                         '<script src="/assets/desktop-connect.js" defer></script>')
 
-    @app.get("/assets/desktop-handoff.js")
+    # The separate POST form in web_app.py uses /assets/desktop-handoff.js.
+    @app.get("/assets/desktop-connect.js")
     def handoff_script():
         return Response(r"""(() => {
   const retry = document.getElementById('open-vscode');
   const error = document.getElementById('handoff-error');
   let target;
   try {
-    target = decodeURIComponent(location.hash.slice(1));
-    history.replaceState(null, '', location.pathname);
+    const fragment = location.hash.slice(1);
+    const client = new URLSearchParams(location.search).get('client') === 'editorlm' ? '?client=editorlm' : '';
+    history.replaceState(null, '', location.pathname + client);
+    target = decodeURIComponent(fragment);
     if (!/^(?:vscode:\/\/editorlm\.editorlm\/auth-callback\?windowId=[1-9][0-9]{0,9}&|editorlm:\/\/account\/sign-in\?)state=[a-f0-9]{64}&code=[A-Za-z0-9_-]{43}$/.test(target)) throw Error();
     retry.href = target;
     retry.hidden = false;

@@ -17,7 +17,7 @@ import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
 import { failedOcrJournalRename, failedOcrRoute } from "./sourceProcessingRequests.js";
 import type { AutomaticWorkAdmission } from "../core/automaticWorkAdmission.js";
 
-import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath, type SourceFormat } from "../shared/sourceFormats.js";
+import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath, unreadableOfficePackage, type SourceFormat } from "../shared/sourceFormats.js";
 import { canonicalEvidenceSourcePath, isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 
 export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable" | "identity-unresolved" | "deferred";
@@ -221,7 +221,12 @@ async function processBasicTextSourceAttempt(
       && existing.sourceSha256 === sourceSha256
       && existingProcessed.sourceSha256 === sourceSha256) {
       const policyChanged = identities.some(identity => applyManagedSourceDescription(existing, identity));
-      const recovering = existing.lastAttempt.outcome === "failed" && !failedOcrRoute(existing) && !failedOcrJournalRename(existing);
+      // Only reached after hashing the current bytes and comparing both
+      // registrations. Keep a known unreadable package available for manual
+      // retry. A replacement, even with an identical timestamp, falls through.
+      const recovering = existing.lastAttempt.outcome === "failed" &&
+        !unreadableOfficePackage(relativePath, existing.lastAttempt.error) &&
+        !failedOcrRoute(existing) && !failedOcrJournalRename(existing);
       if (policyChanged || recovering || existing.sourceFileStamp !== sourceFileStamp(sourceStats)
         || existingProcessed.sourceModifiedAtMs !== sourceStats.mtimeMs || existingProcessed.sourceSizeBytes !== sourceStats.size) {
         existing.sourceFileStamp = sourceFileStamp(sourceStats);

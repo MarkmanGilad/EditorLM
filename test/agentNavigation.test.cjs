@@ -1,16 +1,22 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {createRequire}=require('node:module');
-function harness(hosts,cloud=false){
+function harness(hosts,cloud=false,desktop=false){
  const filename=path.resolve('out/src/integrations/agentNavigation.js'),realRequire=createRequire(filename),exports={},commands=new Map(),calls=[],messages=[];
  let selected=hosts,choose,fail;const changes=[],contexts={};const onChange=fn=>{changes.push(fn);return {dispose(){}};};
  const vscode={workspace:{createFileSystemWatcher:()=>({dispose(){},onDidCreate:onChange,onDidChange:onChange,onDidDelete:onChange}),onDidChangeWorkspaceFolders:onChange,workspaceFolders:[{uri:{scheme:'file',fsPath:'/project'}}]},window:{
   showQuickPick:async(items,options)=>{calls.push(['picker',items.map(i=>i.host),options]);return choose?await choose(items):undefined;},
   showInformationMessage:message=>messages.push(message),showErrorMessage:message=>messages.push(message)},
   commands:{registerCommand:(id,fn)=>{commands.set(id,fn);return {dispose(){}};},executeCommand:async(...args)=>{if(args[0]==='setContext'){contexts[args[1]]=args[2];return;}calls.push(args);if(args[0]===fail)throw Error('unavailable');}}};
- vm.runInNewContext(fs.readFileSync(filename,'utf8'),{exports,process,require:id=>id==='node:os'?{homedir:()=>cloud?'/srv/editorlm/user':'/desktop'}:id==='../project/setupFolder.js'?{cloudDocumentsRoot:()=>cloud?'/srv/editorlm/user/Documents':undefined}:id==='vscode'?vscode:id==='../capabilities/projectState.js'?{readProjectCapabilitiesOptional:async()=>({hosts:selected})}:id==='../ui/interfaceLocale.js'?{getInterfaceLocale:()=> 'he'}:realRequire(id)});
+ const runtime={platform:process.platform,env:desktop?{EDITORLM_DESKTOP_SESSION_FILE:'qa'}:{}};
+ vm.runInNewContext(fs.readFileSync(filename,'utf8'),{exports,process:runtime,require:id=>id==='node:os'?{homedir:()=>cloud?'/srv/editorlm/user':'/desktop'}:id==='../project/setupFolder.js'?{cloudDocumentsRoot:()=>cloud?'/srv/editorlm/user/Documents':undefined}:id==='vscode'?vscode:id==='../capabilities/projectState.js'?{readProjectCapabilitiesOptional:async()=>({hosts:selected,enabled:{'editorlm.core':true}})}:id==='../ui/interfaceLocale.js'?{getInterfaceLocale:()=> 'he'}:realRequire(id)});
  exports.registerAgentNavigation({subscriptions:[]});
  return {calls,messages,exports,contexts,refresh:async()=>{changes.forEach(fn=>fn());await new Promise(r=>setImmediate(r));},command:(id,arg)=>commands.get(id)(arg),select:v=>{selected=v;},choose:fn=>{choose=fn;},fail:id=>{fail=id;},vscode};
 }
+test('desktop Claude opens in its sidebar once, including on first sign-in',async()=>{
+ const h=harness(['claude-code','codex'],false,true);
+ assert.equal(await h.command('editorlm.focusAgent','claude-code'),true);
+ assert.deepEqual(h.calls,[['claude-vscode.sidebar.open']]);
+});
 test('explicit navigation focuses the selected native agent, preserving conversations and ignoring arbitrary/unselected hosts',async()=>{
  const h=harness(['claude-code','codex']);
  assert.equal(await h.command('editorlm.focusAgent','claude-code'),true);
