@@ -80,7 +80,7 @@ async function openWindowsUpdate(file, sha256, {signal, owner, onOpening, onWait
     const waitUntil = Date.now() + handoffMs;
     timer = setTimeout(() => deadline.abort(new DOMException('No Windows response', 'TimeoutError')), handoffMs);
     if (onWaiting) hint = setTimeout(() => { if (!stop.aborted) onWaiting(waitUntil); }, waitingMs);
-    onOpening?.();
+    onOpening?.(waitUntil);
   }
   try {
     // Only this short-lived helper belongs to us. Never stop Setup, the

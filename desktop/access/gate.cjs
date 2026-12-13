@@ -157,19 +157,21 @@ async function unlock() {
       if (confirmed.response === 0) {
         progress.signal.throwIfAborted();
         if (windows) {
+          progress.update({phase:'saving', windows:true});
           const editors = BrowserWindow.getAllWindows().filter(win => /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()));
-          if (!await saveBeforeLock(ipcMain, editors)) {
+          const saved = await saveBeforeLock(ipcMain, editors);
+          progress.signal.throwIfAborted();
+          if (!saved) {
             await dialog.showMessageBox({type:'info', message:'השמירה לא הושלמה. העורך נשאר פתוח. המתקין שמור בתיקיית ההורדות.'});
             return;
           }
-          progress.signal.throwIfAborted();
           // A file can change while the user is answering the confirmation.
           // Do not offer the folder shortcut on a failed final digest.
           verified = false;
           progress.update({phase:'verifying', windows:true});
           const started = await openWindowsUpdate(file, release.sha256, {
             signal:progress.signal, owner:progress.window?.getNativeWindowHandle?.(),
-            onOpening:() => { verified = true; progress.update({phase:'opening'}); },
+            onOpening:waitUntil => { verified = true; progress.update({phase:'opening',waitUntil}); },
             onWaiting:waitUntil => progress.update({phase:'waitingWindows', waitUntil})
           });
           // A close during the hand-off must never exit a working editor.

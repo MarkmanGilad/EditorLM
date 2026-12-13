@@ -2,37 +2,46 @@
 const messages={checking:'בודקים אם קיים עדכון…',current:'הגרסה המותקנת מעודכנת. אין צורך להתקין דבר.',unavailable:'לא ניתן לבדוק עדכון כעת. בדוק את החיבור ונסה שוב.',connecting:'מתחברים להורדת העדכון…',downloading:'מורידים את העדכון. אפשר להמשיך לעבוד עד סיום ההורדה.',
   retrying:'החיבור נקטע. מנסים להמשיך את ההורדה אוטומטית…',
   verifying:'ההורדה הסתיימה. מאמתים את הקובץ…',verified:'העדכון הורד ואומת.',
+  saving:'שומרים את העבודה לפני ההתקנה…',
   offerChanged:'העדכון הזמין השתנה. בדוק שוב ועדכן מתוך פאנל EditorLM.',
   componentReady:'עדכון הרכיבים מוכן. סגור את כל חלונות EditorLM ופתח מחדש כדי להפעיל אותו.',
   opening:'פותחים את מתקין העדכון…',installer:'המתקין הופעל. ייתכן ש־Windows יבקש אישור. בסיום ההתקנה EditorLM ייפתח מחדש.',
-  waitingWindows:'ממתינים ל־Windows. אם נפתח חלון אישור, בחרו בו אם להמשיך. אפשר לחפש אותו באמצעות Alt+Tab.',
+  waitingWindows:'ממתינים לפתיחת המתקין. אפשר לבדוק ב־Alt+Tab אם נפתח חלון אישור של Windows.',
   failed:'העדכון לא הושלם. אפשר לנסות שוב דרך העורך.'};
 let countdown;
 window.editorlmUpdate.status(state=>{
   document.body.dataset.phase=state.phase;
   document.getElementById('version').textContent=state.version;
   const finalCheck=state.windows && state.phase==='verifying';
-  document.getElementById('message').textContent=finalCheck?'בודקים את הקובץ לפני פתיחת המתקין…':messages[state.phase]||messages.connecting;
+  const waitingForWindows=state.windows && ['opening','waitingWindows'].includes(state.phase);
+  const message=document.getElementById('message');
+  if (finalCheck) message.textContent='בודקים את הקובץ לפני פתיחת המתקין…';
+  else if (waitingForWindows && state.phase==='opening') message.textContent='ממתינים לפתיחת המתקין ב־Windows. זה עשוי לקחת כמה עשרות שניות.';
+  else message.textContent=messages[state.phase]||messages.connecting;
   document.getElementById('warning').hidden=!state.unsigned;
   const bar=document.getElementById('progress');
   const percent=state.total>0?Math.min(100,Math.floor(state.bytes*100/state.total)):0;
   bar.hidden=['current','unavailable','failed','installer','componentReady','offerChanged'].includes(state.phase);
-  if(['checking','connecting','verifying','opening','waitingWindows'].includes(state.phase))bar.removeAttribute('value');else bar.value=percent;
+  if(['checking','connecting','saving','verifying','opening','waitingWindows'].includes(state.phase))bar.removeAttribute('value');else bar.value=percent;
   const mb=value=>(value/1048576).toFixed(1);
   const amount=document.getElementById('amount');
-  if (countdown !== undefined) { clearInterval(countdown); countdown=undefined; }
+  if (countdown !== undefined) { clearTimeout(countdown); countdown=undefined; }
   amount.dir='ltr';
   amount.textContent=['downloading','retrying'].includes(state.phase)?`${percent}% · ${mb(state.bytes)} / ${mb(state.total)} MB`:'';
-  if (state.phase==='waitingWindows' && Number.isFinite(state.waitUntil)) {
+  if (waitingForWindows && Number.isFinite(state.waitUntil)) {
     amount.dir='rtl';
     const tick=()=>{
-      const left=Math.max(0,Math.ceil((state.waitUntil-Date.now())/1000));
-      amount.textContent=left>1?'ההמתנה תסתיים בעוד '+left+' שניות':'מסיימים את ההמתנה…';
+      const remaining=state.waitUntil-Date.now();
+      const left=Math.ceil(remaining/1000);
+      amount.textContent=left>1?'נותרו עד '+left+' שניות להמתנה':'מסיימים את ההמתנה…';
+      // A timer can fire just before a second changes or after a delayed frame.
+      // Schedule the next boundary from the original launch deadline.
+      const next=remaining-(left-1)*1000;
+      countdown=left>1?setTimeout(tick,Math.max(16,next)):undefined;
     };
     tick();
-    countdown=setInterval(tick,1000);
   }
-  const waiting=finalCheck || (state.windows && ['opening','waitingWindows'].includes(state.phase));
+  const waiting=finalCheck || waitingForWindows || state.phase==='saving';
   document.getElementById('close').textContent=waiting?'ביטול ההמתנה':state.phase==='checking'?'ביטול בדיקה':['connecting','retrying','downloading','verifying'].includes(state.phase)?'ביטול הורדה':'סגור';
 });
 document.getElementById('close').onclick=()=>window.editorlmUpdate.close();

@@ -34,11 +34,14 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
   };
   activeDownload = active;
   const update = value => {
+    // Restore once after confirmation, before a save dialog or Windows prompt can appear.
+    const revealAfterConfirmation = value.phase === 'saving' && state.phase !== 'saving';
     state = {...state, ...value};
     if (!window.isDestroyed()) {
-      const active = ['checking','connecting','retrying','downloading','verifying','opening','waitingWindows'].includes(state.phase);
-      window.setProgressBar(active ? (state.phase === 'downloading' ? state.bytes/state.total : 2) : -1);
+      const inProgress = ['checking','connecting','retrying','downloading','saving','verifying','opening','waitingWindows'].includes(state.phase);
+      window.setProgressBar(inProgress ? (state.phase === 'downloading' ? state.bytes/state.total : 2) : -1);
       window.webContents.send('editorlm:update-status', state);
+      if (revealAfterConfirmation) active.reveal();
     }
   };
   const cancel = event => { if (!window.isDestroyed() && event.senderFrame === window.webContents.mainFrame) window.close(); };

@@ -23,12 +23,16 @@ test('Windows update exits normally only after saving and successful installer l
   const {runInNewContext} = require('node:vm');
   const source = fs.readFileSync(path.join(__dirname, '../access/gate.cjs'), 'utf8');
   const offer = source.slice(source.indexOf('let stagedComponentHash;'), source.indexOf("  let phase = 'initial'"));
-  async function attempt({save = true, failure = '', automatic = false, cancel = false} = {}) {
+  async function attempt({save = true, failure = '', automatic = false, cancel = false, cancelSave = false} = {}) {
     const events = [];
+    const progressStates = [];
     const file = 'EditorLM-Setup-2.7.14.exe';
     const release = {version:'2.7.14', file, bytes:10, sha256:'0'.repeat(64), path:'/download?platform=windows'};
     const abort = new AbortController(), owner = Buffer.alloc(8);
-    const view = {ready:Promise.resolve(), update:({phase})=>{if(phase==='waitingWindows')events.push('hint');},
+    const view = {ready:Promise.resolve(), update:state=>{
+        progressStates.push(state);
+        if(state.phase==='waitingWindows') events.push('hint');
+      },
       window:{getNativeWindowHandle:()=>owner,isDestroyed:()=>abort.signal.aborted},
       close:()=>events.push('close'), signal:abort.signal};
     const setup = runInNewContext('(function(){' + offer + '; return offerBase;})()', {
@@ -36,14 +40,18 @@ test('Windows update exits normally only after saving and successful installer l
       session:{lease:{releases:{windows:release}}}, config:{origin:'unused'}, path, fs:{existsSync:()=>true},
       updateStatus:()=>({availableVersion:release.version}), updates:{prepareInstaller:async()=>events.push('verify')},
       app:{getPath:()=>'downloads', quit:()=>events.push('quit')}, BrowserWindow:{getAllWindows:()=>[]}, ipcMain:{},
-      saveBeforeLock:async()=>{events.push('save');return save;},
+      saveBeforeLock:async()=>{
+        events.push('save');
+        if (cancelSave) abort.abort();
+        return save;
+      },
       openWindowsUpdate:async(filePath, hash, options)=>{
         assert.equal(path.basename(filePath), file);
         assert.equal(hash,release.sha256);
         assert.equal(options.signal,abort.signal);
         assert.equal(options.owner,owner);
         if (failure === 'digest') throw Error('File changed while awaiting confirmation');
-        options.onOpening();
+        options.onOpening(135000);
         events.push('launch');
         if (failure === 'declined') return false;
         if (cancel) { options.onWaiting(); abort.abort(); return; } // Late success after cancellation.
@@ -64,14 +72,29 @@ test('Windows update exits normally only after saving and successful installer l
           assert.equal(args[0],view.window);
           assert.match(message.detail,/EditorLM-Setup-2\.7\.14\.exe/);events.push('timeout');return {response:0};
         }
+        if (message.type==='info') events.push('saveDialog');
         return {response:message.type==='question'?0:1};
       }}, record:()=>events.push('failure')
     });
     await setup(automatic ? {} : {download:true, progress:view});
+    if (!automatic) {
+      assert.equal(progressStates[1].phase, 'saving');
+      assert.equal(progressStates[1].windows, true);
+      if (cancelSave || !save) assert.equal(progressStates.length,2);
+      else {
+        assert.equal(progressStates[2].phase,'verifying');
+        if (failure !== 'digest') {
+          assert.equal(progressStates[3].phase,'opening');
+          assert.equal(progressStates[3].waitUntil,135000);
+        }
+      }
+    }
     return events;
   }
   assert.deepEqual(await attempt(), ['verify','save','launch','close','quit']);
-  assert.deepEqual(await attempt({save:false}), ['verify','save','close']);
+  assert.deepEqual(await attempt({save:false}), ['verify','save','saveDialog','close']);
+  assert.deepEqual(await attempt({cancelSave:true,save:false}), ['verify','save','close']);
+  assert.deepEqual(await attempt({cancelSave:true}), ['verify','save','close']);
   assert.deepEqual(await attempt({failure:'digest'}), ['verify','save','failure','unverified','close']);
   assert.deepEqual(await attempt({failure:'declined'}), ['verify','save','launch','close']);
   assert.deepEqual(await attempt({failure:'blocked'}), ['verify','save','launch','failure','close']);
@@ -162,14 +185,19 @@ test('verification, waiting, cancellation and timeouts are independent and stop 
       setTimeout:(fn,ms)=>{assert(!timers.has(ms));timers.set(ms,fn);return ms;},
       clearTimeout:id=>timers.delete(id)});
     if (action==='pre-cancel') view.abort();
-    const call=module.exports.openWindowsUpdate(file,sha,{signal:view.signal,onOpening:()=>openings++,onWaiting:()=>hints++},
+    let waitUntil;
+    const call=module.exports.openWindowsUpdate(file,sha,{signal:view.signal,
+      onOpening:deadline=>{openings++;waitUntil=deadline;},
+      onWaiting:deadline=>{assert.equal(deadline,waitUntil);hints++;}},
       async (_exe,_args,options,verified)=>{
         executeCount++;
         stop=options.signal;
         signalReady=verified;
         assert.deepEqual([...timers.keys()],[180000]);
         if (!action.startsWith('hash-')) {
+          const before=Date.now();
           verified();verified();
+          assert(waitUntil>=before+90000 && waitUntil<=Date.now()+90000);
           assert.deepEqual([...timers.keys()],[90000,10000]);
         }
         if (action==='success') return;

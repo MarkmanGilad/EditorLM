@@ -196,6 +196,11 @@ test("ongoing transfers show progress, reconnect and reveal actions with validat
   assert.doesNotMatch(panel({...status,percent:103}), /103%/);
   assert.doesNotMatch(panel({...status,phase:"file name or error message"}), /file name or error message/);
   assert.match(panel({...status,phase:"retrying"}),/Retrying/);
+  const saving = panel({...status,phase:"saving",percent:100});
+  assert.match(saving,/Saving your work/);
+  assert.match(saving,/data-command="show-desktop-update"/);
+  assert.equal(parseDesktopUpdateStatus({...status,phase:"saving",percent:100}).percent,undefined);
+  assert.equal(parseDesktopUpdateStatus({...status,busy:false,phase:"saving"}).phase,undefined);
   assert.match(panel({...status,phase:"verifying"}),/Verifying download/);
   const waiting = panel({...status,phase:"waitingWindows",percent:100});
   assert.match(waiting,/Waiting for Windows.*Alt\+Tab/);
