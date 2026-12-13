@@ -69,7 +69,7 @@ async function unlock() {
   const base = fs.existsSync(baseFile) ? JSON.parse(fs.readFileSync(baseFile, 'utf8')).version : undefined;
   let leaseTimer, saving = false, quitting = false, admittedUser;
   const hidden = new Set();
-  let preparingWorkspace = false, reviewingTrust = false, preparationTimer;
+  let preparingWorkspace = false, reviewingTrust = false, workspacePresented = false, preparationTimer;
   function startPreparationTimer() {
     clearTimeout(preparationTimer);
     preparationTimer = setTimeout(() => {
@@ -447,6 +447,8 @@ async function unlock() {
           if (!preparingWorkspace || closing || !expiry()) return {acknowledged:false};
           if (action === '/workspace-ready') {
             record('workspace_ready');
+            // The editor can become visible before /ready finishes confirming a component.
+            workspacePresented = true;
             preparingWorkspace = false; reviewingTrust = false;
             clearTimeout(preparationTimer); restoreWindows();
           } else if (action === '/workspace-trust' || action === '/workspace-consent' || action === '/workspace-agent-recovery') {
@@ -575,7 +577,7 @@ async function unlock() {
         if (platform === 'windows') app.on('window-all-closed', () => {
           // Preserve the account-to-workbench handoff, then release the EXE
           // when the user closes the last editor window.
-          if (reviewingTrust || (workbenchReady && !preparingWorkspace)) app.quit();
+          if (reviewingTrust || (!preparingWorkspace && (workspacePresented || workbenchReady))) app.quit();
         });
         else app.once('window-all-closed', () => {});
       }

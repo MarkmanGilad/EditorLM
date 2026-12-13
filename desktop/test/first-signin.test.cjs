@@ -20,17 +20,27 @@ test('closing the last Windows editor releases the process after account handoff
     let quits = 0;
     app.quit = () => { quits++; };
     const state = {screen:{}, platform, app, preparingWorkspace:true,
-      reviewingTrust:false, workbenchReady:false};
+      reviewingTrust:false, workbenchReady:false, workspacePresented:false};
     runInNewContext(gate.slice(start, end), state);
     return {app, state, quits:() => quits};
   }
   const windows = fixture('windows');
   windows.app.emit('window-all-closed');
   assert.equal(windows.quits(), 0, 'the account-to-workbench gap must stay alive');
-  windows.state.preparingWorkspace = false;
   windows.state.workbenchReady = true;
   windows.app.emit('window-all-closed');
+  assert.equal(windows.quits(), 0, 'activation alone must not interrupt workspace preparation');
+  windows.state.preparingWorkspace = false;
+  windows.app.emit('window-all-closed');
   assert.equal(windows.quits(), 1, 'closing the final ready editor must exit');
+  const early = fixture('windows');
+  const ready = gate.indexOf("record('workspace_ready');");
+  const restored = gate.indexOf('restoreWindows();', ready);
+  assert.ok(ready > 0 && restored > ready);
+  runInNewContext(gate.slice(ready, restored), Object.assign(early.state,
+    {record() {}, clearTimeout() {}, preparationTimer:undefined}));
+  early.app.emit('window-all-closed');
+  assert.equal(early.quits(), 1, 'a visible editor can close before component confirmation completes');
   const prompt = fixture('windows');
   prompt.state.reviewingTrust = true;
   prompt.app.emit('window-all-closed');
