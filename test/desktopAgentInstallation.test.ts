@@ -31,6 +31,37 @@ test("a globally disabled bundled Copilot can complete desktop readiness without
   assert.deepEqual(failures,[]);
 });
 
+test("the desktop profile keeps the editor's auto-update setting stable across agent starts", async () => {
+  const source = await readFile("out/src/ui/desktopAgents.js", "utf8");
+  for (const initial of ["off", "on", false, true]) {
+    let value = initial;
+    const writes: unknown[] = [];
+    const settings = {
+      get: (key: string) => { assert.equal(key, "autoUpdate"); return value; },
+      update: async (key: string, next: string | boolean, target: number) => {
+        assert.equal(key, "autoUpdate");
+        assert.equal(target, 1);
+        writes.push(next);
+        value = next;
+      },
+    };
+    const loaded: {exports: Record<string, unknown>} = {exports: {}};
+    const providers = ["openai.chatgpt", "anthropic.claude-code"].map(id => ({id, version:"1.2.3"}));
+    runInNewContext(source, {module:loaded, exports:loaded.exports,
+      process:{env:{EDITORLM_DESKTOP_SESSION_FILE:"session.json", EDITORLM_AGENT_CATALOG:"catalog.json"}},
+      require:(id: string) => id === "node:fs/promises" ? {readFile:async () => JSON.stringify(providers)}
+        : id === "vscode" ? {ConfigurationTarget:{Global:1}, workspace:{getConfiguration:() => settings},
+          extensions:{getExtension:() => ({packageJSON:{version:"1.2.3"}, isActive:true, activate:async () => {}})}}
+        : undefined});
+    const prepare = loaded.exports.prepareDesktopAgents as () => Promise<void>;
+    await prepare();
+    await prepare();
+    assert.deepEqual(writes, initial === "on" ? ["off"] : initial === true ? [false] : []);
+    const rows = loaded.exports.desktopAgentInstallation as () => AgentInstallation[];
+    assert.ok(requiredDesktopAgentsReady(rows()));
+  }
+});
+
 test("required providers become available together while optional Copilot is still starting", async () => {
   const loaded: {exports: Record<string, unknown>} = {exports: {}};
   let resolveOptional!: () => void;

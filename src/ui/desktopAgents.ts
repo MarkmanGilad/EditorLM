@@ -26,7 +26,12 @@ async function activateProviders(report: Report): Promise<void> {
   try {
     const catalog = JSON.parse(await readFile(process.env.EDITORLM_AGENT_CATALOG!, "utf8")) as {id:string; version:string}[];
     const settings = vscode.workspace.getConfiguration("extensions");
-    if (settings.get("autoUpdate") !== false) await settings.update("autoUpdate", false, vscode.ConfigurationTarget.Global);
+    // The current editor uses "on"/"off". Rewriting "off" as false makes it
+    // normalize the same setting again on the next start.
+    const autoUpdate = settings.get("autoUpdate");
+    if (autoUpdate !== "off" && autoUpdate !== false) {
+      await settings.update("autoUpdate", typeof autoUpdate === "string" ? "off" : false, vscode.ConfigurationTarget.Global);
+    }
     // Providers have independent activation events. Start all of them before
     // waiting for the slowest one, preserving the catalog order in the UI.
     await Promise.all(providers.map(async provider => {
