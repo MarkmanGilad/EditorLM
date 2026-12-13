@@ -7,12 +7,11 @@ import os
 from pathlib import Path
 import shutil
 import sys
-import tempfile
 import unicodedata
 
 from docx_source import inventory_docx
-from office_renderer import find_soffice, run_office
-from project_layout import existing_project_path, require_evidence_source
+from office_renderer import find_soffice, office_profile_root, office_temporary_directory, run_office
+from project_layout import existing_project_path, local_io_root, require_evidence_source
 from registry_state import atomic_json, file_fingerprint, read_registry_file, registry_lock
 from runtime_guard import verify_managed_runtime
 from source_state import assert_source_operation
@@ -81,6 +80,26 @@ def validate_docx(path):
 
 
 def convert_copy(source, output_dir, profile):
+    # Archive and publication use same-volume hard links. Only the disposable
+    # input and conversion output may cross volumes for a short Office path.
+    short = office_profile_root(output_dir)
+    if local_io_root(short) == local_io_root(output_dir):
+        return convert_in_office(short / source.name, short, short / profile.name)
+    with office_temporary_directory(short, 'doc-') as work:
+        copy = work / source.name
+        shutil.copyfile(source, copy)
+        if file_fingerprint(copy) != file_fingerprint(source):
+            fail('doc_conversion_changed')
+        rendered = convert_in_office(copy, work, work / profile.name)
+        result = output_dir / rendered.name
+        with rendered.open('rb') as data, result.open('xb') as target:
+            shutil.copyfileobj(data, target)
+        if file_fingerprint(result) != file_fingerprint(rendered):
+            fail('doc_conversion_invalid')
+        return result
+
+
+def convert_in_office(source, output_dir, profile):
     exe = find_soffice()
     if not exe:
         fail('doc_converter_missing')
@@ -101,7 +120,7 @@ def convert_copy(source, output_dir, profile):
 
 
 def convert(root, source, operation, converter=convert_copy):
-    root = Path(root).resolve()
+    root = local_io_root(Path(root).resolve())
     source = require_evidence_source(root, source)
     if Path(source).suffix.lower() != '.doc' or Path(source).name.startswith('~$'):
         raise ConversionError('DOC conversion requires a .doc evidence source.')
@@ -123,8 +142,7 @@ def convert(root, source, operation, converter=convert_copy):
     archived = archive_dir / 'original.doc'
     receipt_path = archive_dir / 'conversion.json'
     temp_root = directory(root, '.editorlm/tmp/doc-conversion')
-    with tempfile.TemporaryDirectory(dir=temp_root, prefix='doc-', ignore_cleanup_errors=True) as temporary:
-        temporary = Path(temporary)
+    with office_temporary_directory(temp_root, 'doc-') as temporary:
         snapshot = temporary / 'original.doc'
         shutil.copyfile(original, snapshot)
         if file_fingerprint(snapshot) != before:

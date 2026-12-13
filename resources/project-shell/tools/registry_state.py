@@ -1,6 +1,6 @@
 from pdf_inventory_contract import valid_pdf_inventory
 from source_coverage import source_coverage_complete, extraction_coverage, valid_coverage, obsolete_ocr_text_hold
-from project_layout import existing_project_path
+from project_layout import existing_project_path, local_io_root, read_registry_text
 from visual_source_contract import valid_visual_map, visual_coverage_complete, valid_docx_inventory
 from xlsx_inventory_contract import valid_xlsx_extraction_map
 from source_state import (empty_source_registry, validate_source_registry, source_revision, assert_source_revision,
@@ -22,10 +22,11 @@ from datetime import datetime
 
 
 def read_registry_file(path):
-    try:
-        return validate_source_registry(json.loads(Path(path).read_text(encoding='utf-8')))
-    except FileNotFoundError:
+    text = read_registry_text(path, missing_ok=True)
+    if text is None:
         return empty_source_registry()
+    try:
+        return validate_source_registry(json.loads(text))
     except json.JSONDecodeError as error:
         raise ValueError('Source registry JSON is damaged. Preserve the existing registry and its backup; do not reset it.') from error
 
@@ -354,6 +355,7 @@ def reconcile_relocation_recovery(root, source, record):
     recovery = record.get('relocationRecovery')
     if not recovery:
         return
+    root = local_io_root(root)
     processed = record.get('lastProcessed') or {}
     try:
         canonical = existing_project_path(root, processed.get('parsedTextPath', source))
@@ -412,7 +414,7 @@ def save_registry_state(root, supplied, entry):
     target = state / "source-registry.json"
     source = entry["relativePath"]
     with registry_lock(root):
-        previous = target.read_bytes().decode("utf-8") if target.exists() else None
+        previous = read_registry_text(target, missing_ok=True)
         recovery = " Preserve .editorlm/state/source-registry.json. Check and restore .editorlm/state/source-registry.json.bak if valid; if no valid backup exists, request recovery assistance. Do not reset the registry automatically."
         try:
             current = validate_source_registry(json.loads(previous)) if previous is not None else empty_source_registry()

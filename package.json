@@ -1039,6 +1039,7 @@
     "test:accounts-db": "node scripts/test-report.cjs test-accounts-db node scripts/test-accounts-db.cjs",
     "test:accounts-reset": "node scripts/test-report.cjs test-accounts-reset node scripts/test-accounts-reset.cjs",
     "test:accounts-auth": "node scripts/test-report.cjs test-accounts-auth node scripts/test-accounts-auth.cjs",
+    "test:desktop-registration": "node scripts/test-report.cjs test-desktop-registration node scripts/test-accounts-auth.cjs --desktop",
     "test:skill-publisher": "node scripts/test-report.cjs test-skill-publisher node scripts/test-skill-publisher.cjs",
     "prepare:accounts-baseline": "npm run compile && node scripts/prepare-accounts-baseline.cjs",
     "prepare:accounts-reset": "npm run compile && node scripts/prepare-accounts-beta-reset.cjs",

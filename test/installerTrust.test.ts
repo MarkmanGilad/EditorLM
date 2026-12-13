@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
-import { getWelcomeHtml } from "../src/ui/welcome.js";
+import { getWelcomeHtml, shouldShowWelcome } from "../src/ui/welcome.js";
 
 test("blue installer guidance waits for native Trust, not its button or panel closure", async () => {
   let granted = () => {}, receive = (_data: unknown) => Promise.resolve();
@@ -84,6 +84,54 @@ test("delayed registration startup cannot cover a pending installer Trust instru
   approve();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(opened, 1);
+});
+
+test("new desktop folders retry transient account reads at both stages without showing settings or accepting a suspended account", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("let setupTrustNoticeShown = false;"), end = source.indexOf("const setupResume =", start);
+  let n = 0;
+  const states = ["signed-out", "unavailable", "suspended", "active", "active"];
+  const attempt = runInNewContext(source.slice(start, end) + ";resumePendingSetup", {
+    getWorkspaceRoot: () => ({ fsPath: "test-project" }),
+    projectMigrationGate_js_1: { projectMigrationReady: async () => true },
+    provider: { desktopStartup: {}, refresh() {} }, pendingInitializationPanel: undefined,
+    accountService: { state: async () => states.shift() }, usageConsent_js_1: { hasUsageConsent: async () => true },
+    capabilityIntegration_js_1: { autoInitializeDesktopProject: async () => ++n === 1 ? "retry" : "completed" },
+    vscode: { workspace: { isTrusted: true } }, context: {}, bridgePromise: Promise.resolve({ registryPath: "registry" }),
+  });
+  for (const expected of ["retry", "retry", "blocked", "retry", "opened"]) assert.equal(await attempt(), expected);
+  assert.equal(n, 2);
+});
+
+test("a map alone never dismisses desktop setup while the shell or core registration is incomplete", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const section = (from: string, to: string) => {
+    const start = source.indexOf(from), end = source.indexOf(to, start);
+    assert.ok(start >= 0 && end > start);
+    return source.slice(start, end);
+  };
+  let shell = true, core = false, pendingReload = false, desktop = true;
+  const actions: string[] = [];
+  const attempt = runInNewContext(section("async function openWelcomeIfNeeded(", "function showInitializationWait(") +
+    section("async function getInitializationSnapshot(", "async function pathExists(") + ";openWelcomeIfNeeded", {
+    getWorkspaceRoot: () => ({ fsPath: "test-project" }), path: { join: () => "map" }, pathExists: async () => true,
+    process: { env: { get EDITORLM_DESKTOP_SESSION_FILE() { return desktop ? "desktop" : undefined; } } },
+    setupFolder_js_1: { hasDesktopProjectShell: async () => shell },
+    projectState_js_1: { readProjectCapabilitiesOptional: async () => ({enabled: {"editorlm.core": core}, pendingReload}) },
+    usageConsent_js_1: { hasUsageConsent: async () => true }, welcome_js_1: { shouldShowWelcome },
+    pendingInitializationPanel: {dispose: () => actions.push("dismiss")}, openWelcome: async () => actions.push("setup"),
+  });
+  const account = {state: async () => "active"};
+  await attempt(account, {});
+  core = true; shell = false;
+  await attempt(account, {});
+  shell = true; pendingReload = true;
+  await attempt(account, {});
+  pendingReload = false;
+  await attempt(account, {});
+  desktop = false; core = false; shell = false;
+  await attempt(account, {});
+  assert.deepEqual(actions, ["setup", "setup", "setup", "dismiss", "dismiss"]);
 });
 
 test("a pending project explains Trust once and resumes only after the native grant", async () => {

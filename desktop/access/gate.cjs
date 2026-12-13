@@ -9,7 +9,7 @@ const updates = require('./updates.cjs');
 const {showUpdateProgress, downloadProgress, revealDownload} = require('./update-progress.cjs');
 const {checkForUpdate} = require('./manual-update.cjs');
 const {updateStatus} = require('./update-status.cjs');
-const {prepareAgents} = require('./prepare-agents.cjs');
+const {prepareAgents, preparationMessage} = require('./prepare-agents.cjs');
 const {openWindowsUpdate} = require('./windows-update.cjs');
 const {clearIncompleteGitConfig} = require('./inherited-git-config.cjs');
 
@@ -405,9 +405,9 @@ async function unlock() {
             }});
         } catch (error) {
           record('agent_install_failed');
-          for (const task of tasks || []) if (task.state === 'run') Object.assign(task, {state:'failed', detail:undefined, percent:undefined});
-          const timedOut = error.preparation?.reason === 'agent_install_timeout';
-          status(timedOut ? 'התקנת הסוכן לא הסתיימה בזמן. הרכיבים שהותקנו נשמרו. אפשר לנסות שוב.' : 'הכנת הסוכנים לא הושלמה. בדוק את החיבור ונסה שוב. הרכיבים שהותקנו בהצלחה נשמרו.', 'prepareFailed');
+          for (const task of tasks || []) if (agentNames.includes(task.name) && task.state !== 'done')
+            Object.assign(task, {state:'failed', detail:undefined, percent:undefined});
+          status(preparationMessage(error), 'prepareFailed');
           return;
         }
         if (!expiry() || expiry() <= Date.now()) { status('נדרש אימות מנוי מחודש לפני הכניסה לעורך.', 'unavailable'); return; }
@@ -574,6 +574,8 @@ async function unlock() {
     pending = Promise.resolve().then(action).catch(() => status('הפעולה נכשלה. אפשר לנסות שוב.', 'failed')).finally(() => { pending = undefined; });
     return pending;
   }
+  const expired = 'קישור הכניסה פג. אפשר לפתוח דף כניסה חדש ולהמשיך.';
+  let signInTimer;
   async function start() {
     if (!safeStorage.isEncryptionAvailable()) { status('האחסון המאובטח של המחשב אינו זמין. נסה שוב או שלח דוח תקלה.', 'loginFailed'); return; }
     status('דף הכניסה לחשבון EditorLM ייפתח בדפדפן שלך.', 'openingBrowser');
@@ -597,8 +599,16 @@ async function unlock() {
     status('השלם את הכניסה בדפדפן. אם תתבקש, אשר את פתיחת EditorLM. נחזור לעורך אוטומטית.', 'browser');
     const attempt = challenge;
     attempt.opened = true;
+    clearTimeout(signInTimer);
+    signInTimer = setTimeout(() => {
+      if (challenge !== attempt || phase !== 'browser') return;
+      challenge = undefined;
+      status(expired, 'loginFailed');
+    }, Math.max(0, attempt.deadline - Date.now()));
+    signInTimer.unref?.();
     const failed = () => {
       if (challenge !== attempt) return;
+      clearTimeout(signInTimer);
       attempt.opened = false;
       status('הדפדפן לא נפתח. ודא שמוגדר דפדפן ברירת מחדל במחשב ונסה שוב.', 'loginFailed');
     };
@@ -610,7 +620,7 @@ async function unlock() {
     const proof = callbackPattern.exec(value);
     if (!proof || !challenge || challenge.state !== proof[1]) return;
     const { state, verifier, deadline } = challenge;
-    const expired = 'קישור הכניסה פג. אפשר לפתוח דף כניסה חדש ולהמשיך.';
+    clearTimeout(signInTimer);
     if (Date.now() >= deadline) {
       if (!pending) { challenge = undefined; status(expired, 'loginFailed'); }
       return;

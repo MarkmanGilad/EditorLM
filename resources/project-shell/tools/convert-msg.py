@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unicodedata
 
-from project_layout import existing_project_path, require_evidence_source
+from project_layout import existing_project_path, local_io_root, require_evidence_source
 from registry_state import atomic_json, file_fingerprint, read_registry_file, registry_lock
 from runtime_guard import verify_managed_runtime
 from source_state import assert_source_operation
@@ -84,7 +84,7 @@ def convert_copy(snapshot, target, original_name):
 
 
 def convert(root, source, operation, converter=convert_copy):
-    root = Path(root).resolve()
+    root = local_io_root(Path(root).resolve())
     source = require_evidence_source(root, source)
     if Path(source).suffix.lower() != '.msg' or sum(p.lower().endswith('.msg-export') for p in Path(source).parts) >= 5:
         fail('msg_conversion_invalid')

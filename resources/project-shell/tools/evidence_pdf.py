@@ -5,13 +5,12 @@ import json
 import math
 import os
 import re
-import tempfile
 import time
 import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from office_renderer import find_soffice, run_office
+from office_renderer import find_soffice, office_profile_root, office_temporary_directory, run_office
 
 URI_PREFIX = 'https://editorlm.invalid/target/'
 
@@ -163,7 +162,7 @@ class Renderer:
             self.version_status = 'renderer_missing'
             self.fail('evidence_renderer_missing')
         try:
-            with tempfile.TemporaryDirectory(prefix='lo-', dir=self.directory.parent, ignore_cleanup_errors=True) as profile:
+            with office_temporary_directory(office_profile_root(self.directory.parent), 'lo-') as profile:
                 result = self.run(['-env:UserInstallation=' + Path(profile).as_uri(), '--version'], 10)
             match = re.search(r'^LibreOffice (\d+(?:\.\d+){1,3})(?: [0-9a-f]{7,40})?\s*$', result.stdout.strip(), re.MULTILINE)
             self.version_status = 'identified' if match else 'unrecognized'
@@ -186,8 +185,8 @@ class Renderer:
         folder = self.directory / f'render-{self.calls}'
         folder.mkdir()
         # Keep the LO profile shallow: its own long nested paths can crash Windows LO.
-        # It remains private to this invocation and under the project's .editorlm/tmp/.
-        with tempfile.TemporaryDirectory(prefix='lo-', dir=self.directory.parent, ignore_cleanup_errors=True) as profile:
+        # Only the private profile may use a shorter per-user location.
+        with office_temporary_directory(office_profile_root(self.directory.parent), 'lo-') as profile:
             modern = any('editorlm-document-navigation' in p.read_text(encoding='utf-8') for p in inputs)
             render_inputs = inputs
             if modern:

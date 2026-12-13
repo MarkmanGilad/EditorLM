@@ -3,7 +3,7 @@ import { coverageDomainComplete, sourceCoverageComplete } from "../shared/source
 import { validPdfInventoryBinding } from "../shared/pdfReview.js";
 import { sourceStateSnapshot, type DomainStatus, type SourceLifecycle } from "../shared/sourceState.js";
 import { visualCoverageComplete } from "../shared/visualSourceContract.js";
-import { isSupportedSourcePath } from "../shared/sourceFormats.js";
+import { isRegisterableSourcePath, isSupportedSourcePath } from "../shared/sourceFormats.js";
 import type { SourceIndexReadiness } from "../embedding/indexStore.js";
 import { embeddingMaintenanceEligible, readEmbeddingFailure } from "../embedding/embeddingFailure.js";
 import { isSystemSource } from "./regulationsDescription.js";
@@ -45,14 +45,14 @@ export interface SourceFeedbackSummary {
   otherChecks: number;
   unavailable?: boolean;
 }
-export interface ObservedSourceStats { size: number; mtimeMs: number }
+export interface ObservedSourceStats { size: number; mtimeMs: number; stamp?: string }
 const count = (value: unknown): number | null => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : null;
 const done = (status: DomainStatus | "unknown") => status === "finished" || status === "not_required";
 
 export function isFeedbackSource(source: string, layout: ProjectLayoutVersion): boolean {
   return source.startsWith("sources/") && !source.startsWith("sources/excluded/")
     && !isReservedSourceMaterialPath(source, layout) && !source.split("/").some(part => !part || part === "." || part === "..")
-    && !source.split("/").at(-1)!.startsWith("~$");
+    && isRegisterableSourcePath(source);
 }
 
 /** Display projection only. No text/map reads, publication, index rebuild or provider calls. */
@@ -69,7 +69,8 @@ export function sourceFeedback(source: string, record?: RegistryRecord, stats?: 
   const version = lifecycle.versions?.[lifecycle.currentVersion];
   if (!version) return base;
   const state = sourceStateSnapshot(lifecycle), p = record.lastProcessed;
-  const changed = Boolean(state.registrationPending || unresolvedIdentity || !stats || p
+  const changed = Boolean(state.registrationPending || unresolvedIdentity || !stats
+    || record.sourceFileStamp && stats.stamp && record.sourceFileStamp !== stats.stamp || p
     && (stats.size !== p.sourceSizeBytes || Math.abs(stats.mtimeMs - p.sourceModifiedAtMs) >= 1));
   const extraction = !stats ? "unknown" : changed ? "pending" : state.domains.extraction.status;
   let embedding: DomainStatus | "unknown" = !stats ? "unknown" : changed ? "pending" : state.domains.embedding.status;

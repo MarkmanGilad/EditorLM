@@ -1,4 +1,7 @@
 """Shared EditorLM project-layout path validation."""
+import errno
+import hashlib
+import time
 import unicodedata
 import json
 import os
@@ -7,6 +10,48 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 RESERVED = {"starter", "examples", "templates", "excluded"}
+
+
+def artifact_id(relative_path):
+    """Keep the complete digest suffix even when the source name fills a directory entry."""
+    stem = PurePosixPath(relative_path).stem
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", stem).strip("-").lower() or "source"
+    digest = hashlib.sha256(relative_path.encode("utf-8")).hexdigest()[:12]
+    # NTFS and common Unix filesystems limit each individual name to 255.
+    # This slug is ASCII. Match the path used for direct text corrections.
+    return f"{slug[:241]}--{digest}"
+
+
+def local_io_root(root):
+    """Use Windows' extended spelling for Python I/O, never for saved project links."""
+    root = Path(root)
+    if os.name != 'nt':
+        return root
+    if not root.is_absolute() or '..' in root.parts:
+        raise ValueError('An absolute, normalized I/O root is required.')
+    value = str(root)
+    if value.startswith('\\\\?\\'):
+        return root
+    if value.startswith('\\\\'):
+        value = 'UNC\\' + value[2:]
+    return Path('\\\\?\\' + value)
+
+
+def read_registry_text(path, *, missing_ok=False):
+    """Retry just the read when another worker is atomically replacing the registry."""
+    target = Path(path)
+    for attempt in range(8):
+        try:
+            return target.read_bytes().decode("utf-8")
+        except FileNotFoundError:
+            # A disappearing file after a sharing failure is not a fresh project.
+            if missing_ok and attempt == 0:
+                return None
+            raise
+        except OSError as error:
+            if attempt == 7 or error.errno not in (errno.EACCES, errno.EPERM, errno.EBUSY):
+                raise
+            time.sleep(0.05)
 
 
 def ensure_managed_directory(root, *levels, direct=False):

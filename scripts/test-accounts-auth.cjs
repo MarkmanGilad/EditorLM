@@ -7,6 +7,7 @@ const { existsSync, readFileSync } = require('node:fs');
 const { resolve, join, dirname } = require('node:path');
 const { spawn } = require('node:child_process');
 const net = require('node:net');
+const http = require('node:http');
 const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 const { prepareBaseline } = require('./prepare-accounts-baseline.cjs');
@@ -33,6 +34,9 @@ const oauthCallback = `${origin}/auth/browser-complete`;
 let base, child, webChild, restChild, smtp, created = false, webRoleCreated = false, restRoleCreated = false, assertions = 0;
 let startupLog = '';
 const mail = [];
+const desktopOnly = process.argv.length === 3 && process.argv[2] === '--desktop';
+if (process.argv.length > 2 && !desktopOnly) throw new Error('Only --desktop is supported');
+let templates;
 const sockets = new Set();
 const b64 = value => Buffer.from(value).toString('base64url');
 const pkce = () => {
@@ -100,6 +104,21 @@ async function startSmtp() {
   await once(smtp, 'listening');
   return smtp.address().port;
 }
+// Serve the exact code-only templates to the isolated desktop Auth process.
+async function startTemplates() {
+  const responses = new Map();
+  for (const file of ['confirmation.html', 'magic-link.html']) {
+    responses.set('/' + file, readFileSync(join(root, 'gateway/account-service/email-templates', file), 'utf8'));
+  }
+  templates = http.createServer((request, response) => {
+    const body = responses.get(request.url);
+    response.writeHead(body ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(body);
+  });
+  templates.listen(0, '127.0.0.1');
+  await once(templates, 'listening');
+  return 'http://127.0.0.1:' + templates.address().port;
+}
 async function freePort() {
   const server = net.createServer();
   server.listen(0, '127.0.0.1');
@@ -117,10 +136,13 @@ async function emailCode(email, proof, legacyOptions = false) {
   assert.equal(`${target.origin}${target.pathname}`, legacyOptions ? `${origin}/` : callback);
   return target.searchParams.get('code');
 }
-async function verifyMail(previous) {
+async function receivedMail(previous) {
   for (let attempt = 0; mail.length === previous && attempt < 60; attempt++) await delay(100);
   assert.ok(mail.length > previous, 'local SMTP received sign-in email');
-  const decoded = mail[previous].replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))).replaceAll('&amp;', '&');
+  return mail[previous].replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))).replaceAll('&amp;', '&');
+}
+async function verifyMail(previous) {
+  const decoded = await receivedMail(previous);
   const link = decoded.match(/href="(http[^"\s]*\/verify\?[^"\s]*)"/)?.[1];
   assert.ok(link, 'email contains Auth verification link');
   const parsed = new URL(link);
@@ -142,6 +164,101 @@ function totp(secret) {
   counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
   const mac = createHmac('sha1', key).update(counter).digest(), offset = mac[mac.length - 1] & 15;
   return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+async function startRest() {
+  await sql(`create role ${restRole} login noinherit in role anon, authenticated, service_role`, 'postgres');
+  restRoleCreated = true;
+  return launchRest(0);
+}
+async function launchRest(restarts) {
+  const restPort = await freePort(), restBase = `http://127.0.0.1:${restPort}`;
+  const restEnv = { ...process.env };
+  for (const name of Object.keys(restEnv)) if (/^PGRST_/i.test(name)) delete restEnv[name];
+  if (process.platform === 'win32') {
+    const pathKey = Object.keys(restEnv).find(key => key.toLowerCase() === 'path') || 'PATH';
+    restEnv[pathKey] = `${dirname(psql)};${restEnv[pathKey] || ''}`; // LIBPQ.dll; process-local, no installation.
+  }
+  Object.assign(restEnv, { PGRST_DB_URI: `postgresql://${restRole}@127.0.0.1:${pgPort}/${database}?sslmode=disable`,
+    PGRST_DB_SCHEMAS: 'public', PGRST_DB_ANON_ROLE: 'anon', PGRST_DB_POOL: '3', PGRST_JWT_SECRET: jwtSecret,
+    PGRST_JWT_AUD: 'authenticated', PGRST_SERVER_HOST: '127.0.0.1', PGRST_SERVER_PORT: String(restPort), PGRST_LOG_LEVEL: 'info' });
+  restChild = spawn(postgrest, ['+RTS', '-N1', '-RTS'], { cwd: dirname(postgrest), env: restEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  restChild.on('error', () => {});
+  const restClosed = new Promise(resolve => restChild.once('close', resolve));
+  let restLog = '';
+  for (const stream of [restChild.stdout, restChild.stderr]) stream.on('data', data => { restLog = (restLog + data).slice(-4000); });
+  let restReady = false;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    if (restChild.exitCode !== null) {
+      await restClosed; // Drain stderr before reporting a terminal startup failure.
+      // The Windows test binary can exit immediately after its startup banner.
+      // Retry only that pre-service exit, before any contract check or user request.
+      if (process.platform === 'win32' && restChild.exitCode === 3 && restarts < 2 &&
+          /^[^\r\n]*Starting PostgREST 16\.2\.\.\.$/.test(restLog.trim())) {
+        console.warn('Local PostgREST exited before readiness (3). Retrying on a fresh loopback port.');
+        return launchRest(restarts + 1);
+      }
+      throw new Error(`Local PostgREST exited (${restChild.exitCode}); ${restLog.replaceAll(jwtSecret, '[test secret]')}`);
+    }
+    try { restReady = (await fetch(`${restBase}/`, { signal: AbortSignal.timeout(1000) })).status === 200; } catch {}
+    if (restReady) break;
+    await delay(100);
+  }
+  assert.ok(restReady, 'local PostgREST healthy with a non-superuser authenticator');
+  return restBase;
+}
+async function registerClient() {
+  // Deliberately omit token_endpoint_auth_method: exercise the same default
+  // confidential client that the owner creates through the hosted dashboard.
+  const body = { redirect_uris: [oauthCallback], client_name: 'EditorLM local account test', client_type: 'confidential', grant_types: ['authorization_code', 'refresh_token'] };
+  expect(await request('/oauth/clients/register', { method: 'POST', body }), 403);
+  const client = expect(await request('/admin/oauth/clients', { method: 'POST', token: testAdminToken(), body }), 201);
+  assert.ok(client.client_secret);
+  assert.equal(client.token_endpoint_auth_method, 'client_secret_basic');
+  return client;
+}
+async function startWebsite(restBase, client, input) {
+  assert.ok(existsSync(python), 'Configure EDITORLM_TEST_PYTHON with account-service dependencies');
+  const webPort = await freePort();
+  await new Promise((accept, reject) => {
+    const probe = spawn(python, ['gateway/account-service/live_auth_probe.py'], { cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    webChild = probe;
+    let output = '', error = '';
+    const timer = setTimeout(() => probe.kill(), 30000);
+    probe.stdout.on('data', data => { output += data; if (output.includes('account-probe-ready')) { clearTimeout(timer); accept(); } });
+    probe.stderr.on('data', data => error += data);
+    probe.once('error', err => { clearTimeout(timer); reject(err); });
+    probe.once('close', code => { clearTimeout(timer); reject(new Error(error || 'Adapter probe closed before startup')); });
+    probe.stdin.end(JSON.stringify({ auth_url: base, web_origin: origin, client_id: client.client_id, client_secret: client.client_secret,
+      ...input, dsn: `postgresql://${webRole}@127.0.0.1:${pgPort}/${database}?sslmode=disable`, serve_port: webPort, rest_url: restBase, trial_identity_key: trialIdentityKey }));
+  });
+  const webBase = `http://127.0.0.1:${webPort}`;
+  for (let attempt = 0; attempt < 40 && webChild.exitCode === null; attempt++) {
+    try {
+      const response = await fetch(`${webBase}/healthz`, { redirect: 'manual', signal: AbortSignal.timeout(1000) });
+      if (response.status === 200) return webBase;
+    } catch {}
+    await delay(100);
+  }
+  throw new Error('Account service did not become ready with the restricted test role');
+}
+async function desktopRegistration() {
+  const { seedTrial, testRegistration, withInstaller } = require('./test-desktop-registration.cjs');
+  await sql(`create role ${webRole} login in role editorlm_account_web`);
+  webRoleCreated = true;
+  const admin = expect(await request('/admin/users', { method: 'POST', token: testAdminToken(),
+    body: { email: 'trial-admin@example.invalid', password: randomBytes(32).toString('base64url'), email_confirm: true } }), 200);
+  await seedTrial(sql, admin.id);
+  const restBase = await startRest();
+  const client = await registerClient();
+  const { privateKey, publicKey } = require('node:crypto').generateKeyPairSync('ed25519');
+  const desktop_lease_key = Buffer.from(privateKey.export({ format: 'jwk' }).d, 'base64url').toString('base64');
+  const site_origin = 'https://editorlm.com'; // Form Origin header only. Requests never leave localhost.
+  await withInstaller(async (catalog, folder) => {
+    const website = await startWebsite(restBase, client, { desktop_lease_key, site_origin, catalog });
+    await testRegistration({ sql, check, origin: site_origin, website, pkce, receivedMail, folder,
+      mailCount: () => mail.length, publicKey: publicKey.export({ format: 'pem', type: 'spki' }) });
+  });
+  console.log(`Fresh desktop credit checks passed: ${assertions}; synthetic users, local Auth and storage fixture.`);
 }
 async function main() {
   await sql(`do $$ begin
@@ -166,6 +283,14 @@ async function main() {
     GOTRUE_OAUTH_SERVER_ENABLED: 'true', GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION: 'false', GOTRUE_OAUTH_SERVER_AUTHORIZATION_PATH: '/oauth/consent',
     GOTRUE_MFA_TOTP_ENROLL_ENABLED: 'true', GOTRUE_MFA_TOTP_VERIFY_ENABLED: 'true', GOTRUE_LOG_LEVEL: 'error',
   });
+  if (desktopOnly) {
+    const templateBase = await startTemplates();
+    Object.assign(env, {
+      GOTRUE_MAILER_OTP_LENGTH: '8', GOTRUE_MAILER_OTP_EXP: '900',
+      GOTRUE_MAILER_TEMPLATES_CONFIRMATION: templateBase + '/confirmation.html',
+      GOTRUE_MAILER_TEMPLATES_MAGIC_LINK: templateBase + '/magic-link.html',
+    });
+  }
   child = spawn(binary, [], { cwd: dirname(binary), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   child.on('error', () => {});
   child.stdout.on('data', data => { startupLog = (startupLog + data).slice(-12000); });
@@ -180,8 +305,9 @@ async function main() {
   assert.ok(healthy, 'local Auth healthy within 45 seconds');
   // Real Auth-owned schema and verification trigger, not the SQL test's users fixture.
   await sql('grant usage on schema auth to anon, authenticated, service_role;');
-  const baseline = await prepareBaseline(root);
+  const baseline = await prepareBaseline(root, desktopOnly ? { ledgerUnit: 'microcredits' } : {});
   await sql(baseline.sql);
+  if (desktopOnly) return desktopRegistration();
   await check('operator login handoff checks the baseline, rolls back unsafe grants and refuses overwrite', async () => {
     const payload = newPayload(baseline.manifest.sourceSha256);
     // Only change the fixed production role name to a random disposable fixture.
@@ -253,34 +379,7 @@ async function main() {
     assert.equal(await sql('select signup_enabled and grants_enabled and not checkout_enabled from public.embedding_service_config'), 't');
     assert.equal(await sql('select count(*) from public.editorlm_admins'), '0');
   });
-  await sql(`create role ${restRole} login noinherit in role anon, authenticated, service_role`, 'postgres');
-  restRoleCreated = true;
-  const restPort = await freePort(), restBase = `http://127.0.0.1:${restPort}`;
-  const restEnv = { ...process.env };
-  for (const name of Object.keys(restEnv)) if (/^PGRST_/i.test(name)) delete restEnv[name];
-  if (process.platform === 'win32') {
-    const pathKey = Object.keys(restEnv).find(key => key.toLowerCase() === 'path') || 'PATH';
-    restEnv[pathKey] = `${dirname(psql)};${restEnv[pathKey] || ''}`; // LIBPQ.dll; process-local, no installation.
-  }
-  Object.assign(restEnv, { PGRST_DB_URI: `postgresql://${restRole}@127.0.0.1:${pgPort}/${database}?sslmode=disable`,
-    PGRST_DB_SCHEMAS: 'public', PGRST_DB_ANON_ROLE: 'anon', PGRST_DB_POOL: '3', PGRST_JWT_SECRET: jwtSecret,
-    PGRST_JWT_AUD: 'authenticated', PGRST_SERVER_HOST: '127.0.0.1', PGRST_SERVER_PORT: String(restPort), PGRST_LOG_LEVEL: 'info' });
-  restChild = spawn(postgrest, ['+RTS', '-N1', '-RTS'], { cwd: dirname(postgrest), env: restEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  restChild.on('error', () => {});
-  const restClosed = new Promise(resolve => restChild.once('close', resolve));
-  let restLog = '';
-  for (const stream of [restChild.stdout, restChild.stderr]) stream.on('data', data => { restLog = (restLog + data).slice(-4000); });
-  let restReady = false;
-  for (let attempt = 0; attempt < 80; attempt++) {
-    if (restChild.exitCode !== null) {
-      await restClosed; // Drain stderr before reporting a terminal startup failure.
-      throw new Error(`Local PostgREST exited (${restChild.exitCode}); ${restLog.replaceAll(jwtSecret, '[test secret]')}`);
-    }
-    try { restReady = (await fetch(`${restBase}/`, { signal: AbortSignal.timeout(1000) })).status === 200; } catch {}
-    if (restReady) break;
-    await delay(100);
-  }
-  assert.ok(restReady, 'local PostgREST healthy with a non-superuser authenticator');
+  const restBase = await startRest();
   let desktop, browser, client;
   await check('raw OTP redirect belongs in query, not SDK-shaped options JSON', async () => {
     const proof = pkce();
@@ -296,13 +395,7 @@ async function main() {
     assert.equal(await sql(`select count(*) || ':' || sum(delta_tokens) from public.credit_ledger where account_id='${desktop.user.id}'`), '1:2000000');
   });
   await check('only operator can register the fixed browser OAuth client', async () => {
-    // Deliberately omit token_endpoint_auth_method: exercise the same default
-    // confidential client that the owner creates through the hosted dashboard.
-    const body = { redirect_uris: [oauthCallback], client_name: 'EditorLM local account test', client_type: 'confidential', grant_types: ['authorization_code', 'refresh_token'] };
-    expect(await request('/oauth/clients/register', { method: 'POST', body }), 403);
-    client = expect(await request('/admin/oauth/clients', { method: 'POST', token: testAdminToken(), body }), 201);
-    assert.ok(client.client_secret);
-    assert.equal(client.token_endpoint_auth_method, 'client_secret_basic');
+    client = await registerClient();
   });
   const oauth = form => request('/oauth/token', { method: 'POST', form,
     headers: { authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(client.client_id)}:${encodeURIComponent(client.client_secret)}`).toString('base64') } });
@@ -349,21 +442,7 @@ async function main() {
     assert.notEqual(claims(browser.access_token).session_id, claims(desktop.access_token).session_id);
   });
   await check('product Auth adapter and restricted private store work with actual Auth and PostgreSQL', async () => {
-    assert.ok(existsSync(python), 'Configure EDITORLM_TEST_PYTHON with account-service dependencies');
-    const webPort = await freePort();
-    await new Promise((accept, reject) => {
-      const probe = spawn(python, ['gateway/account-service/live_auth_probe.py'], { cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-      webChild = probe;
-      let output = '', error = '';
-      const timer = setTimeout(() => probe.kill(), 30000);
-      probe.stdout.on('data', data => { output += data; if (output.includes('account-probe-ready')) { clearTimeout(timer); accept(); } });
-      probe.stderr.on('data', data => error += data);
-      probe.once('error', err => { clearTimeout(timer); reject(err); });
-      probe.once('close', code => { clearTimeout(timer); code === 0 ? accept(output.trim()) : reject(new Error(error || 'Adapter probe failed')); });
-      probe.stdin.end(JSON.stringify({ auth_url: base, web_origin: origin, client_id: client.client_id, client_secret: client.client_secret,
-        desktop_access: desktop.access_token, user_id: desktop.user.id, dsn: `postgresql://${webRole}@127.0.0.1:${pgPort}/${database}?sslmode=disable`, serve_port: webPort, rest_url: restBase, trial_identity_key: trialIdentityKey }));
-    });
-    const webBase = `http://127.0.0.1:${webPort}`;
+    const webBase = await startWebsite(restBase, client, { desktop_access: desktop.access_token, user_id: desktop.user.id });
     accountWebBase = webBase;
     let uiAdminSession, uiAdminUser, uiAdminCookie, uiAdminCsrf, usageBrowserCookie;
     const fields = html => Object.fromEntries([...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map(match => [match[1], match[2]]));
@@ -389,13 +468,6 @@ async function main() {
       assert.equal(finish.status, 303);
       return finish.headers.getSetCookie().find(value => value.startsWith('__Host-editorlm-session=')).split(';')[0];
     }
-    let ready = false;
-    for (let attempt = 0; attempt < 40; attempt++) {
-      try { ready = (await fetch(`${webBase}/healthz`)).status === 200; } catch {}
-      if (ready) break;
-      await delay(100);
-    }
-    assert.ok(ready, 'product account web app starts with least-privilege database role');
     await check('full email-to-completion-to-desktop flow uses real Auth, SMTP, HTTP and row locks', async () => {
       const proof = pkce(), state = randomBytes(32).toString('hex'), previous = mail.length;
       const send = (path, body) => fetch(`${webBase}${path}`, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(12000),
@@ -806,10 +878,12 @@ async function main() {
     assert.equal(await sql(`select count(*)||':'||sum(delta_tokens) from public.credit_ledger where account_id='${user.id}'`), '1:500000');
     assert.equal(await sql(`select count(*) from public.editorlm_trial_activations where account_id='${user.id}'`), '1');
   });
+  const page = (path, cookie = '') => fetch(accountWebBase + path, { headers: { cookie }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+  const form = (path, cookie, values) => fetch(accountWebBase + path, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
+    headers: { origin, cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(values) });
+  const post = (path, body) => fetch(accountWebBase + path, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   await check('standalone website email, browser-bound PKCE, consent and concurrent trial activation use real Auth/SMTP/HTTP/SQL; human verdict is a local fixture', async () => {
-    const page = (path, cookie = '') => fetch(accountWebBase + path, { headers: { cookie }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
-    const form = (path, cookie, values) => fetch(accountWebBase + path, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
-      headers: { origin, cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(values) });
     const email = 'standalone-website@example.invalid';
     const start = await page('/sign-in?locale=he');
     assert.equal(start.status, 303);
@@ -875,11 +949,6 @@ async function main() {
   });
   await check('browser-approved desktop PKCE redeems once, refreshes independently and survives browser logout', async () => {
     const proof = pkce(), state = randomBytes(32).toString('hex');
-    const post = (path, body) => fetch(accountWebBase + path, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
-      headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const page = (path, cookie) => fetch(accountWebBase + path, { redirect: 'manual', headers: { cookie }, signal: AbortSignal.timeout(15000) });
-    const form = (path, cookie, body) => fetch(accountWebBase + path, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
-      headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
     const start = await post('/api/desktop/start', { state, challenge: proof.challenge, locale: 'he',
       callback_uri: 'vscode://editorlm.editorlm/auth-callback?windowId=7' });
     assert.equal(start.status, 200);
@@ -933,7 +1002,7 @@ async function main() {
 }
 main().catch(error => {
   console.error(error.message);
-  const location = error.stack?.match(/test-accounts-auth\.cjs:\d+:\d+/)?.[0];
+  const location = error.stack?.match(/test-(?:accounts-auth|desktop-registration)\.cjs:\d+:\d+/)?.[0];
   if (location) console.error(location); // Source location only; never request/secret values.
   for (const line of startupLog.split('\n')) {
     try { const record = JSON.parse(line); if (record.level === 'error' && record.error) console.error(String(record.error).replaceAll(jwtSecret, '[test secret]')); } catch {}
@@ -945,6 +1014,7 @@ main().catch(error => {
   if (child && child.exitCode === null) { const closed = once(child, 'close'); child.kill(); await closed; }
   for (const socket of sockets) socket.destroy();
   if (smtp) await new Promise(resolve => smtp.close(resolve));
+  if (templates) await new Promise(resolve => templates.close(resolve));
   if (created) await sql(`drop database ${database} with (force)`, 'postgres');
   if (webRoleCreated) await sql(`drop role ${webRole}`, 'postgres');
   if (restRoleCreated) await sql(`drop role ${restRole}`, 'postgres');

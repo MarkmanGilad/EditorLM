@@ -1,6 +1,25 @@
 (() => {
   'use strict';
   const he = document.documentElement?.lang === 'he';
+  const input = document.getElementById('email-code');
+  const waiting = document.getElementById('signin-pending');
+  const expired = document.getElementById('signin-expired');
+  const lifetime = Number(waiting?.dataset?.flowSeconds);
+  const flowDeadline = Number.isSafeInteger(lifetime) && lifetime >= 0 ? Date.now() + lifetime * 1000 : Infinity;
+  // This is the remaining browser flow, including resend-only recovery.
+  // Never retry or send mail on a timer.
+  function hasExpired() {
+    if (Date.now() < flowDeadline || !waiting || !expired) return false;
+    if (input) input.value = '';
+    waiting.hidden = true;
+    expired.hidden = false;
+    return true;
+  }
+  if (Number.isFinite(flowDeadline)) {
+    if (hasExpired()) return;
+    setTimeout(hasExpired, Math.max(0, flowDeadline - Date.now()));
+    if (typeof window !== 'undefined') window.addEventListener('pageshow', hasExpired);
+  }
   for (const counter of document.querySelectorAll?.('[data-signin-countdown]') || []) {
     const deadline = Date.now() + Number(counter.dataset.signinCountdown) * 1000;
     const update = () => {
@@ -33,7 +52,7 @@
       update();
     };
     mailForm.addEventListener('submit', event => {
-      if (sending || remaining()) { event.preventDefault(); return; }
+      if (sending || remaining() || hasExpired()) { event.preventDefault(); return; }
       sending = true;
       limitedEmail = email?.value.trim().toLowerCase() || '';
       deadline = Date.now() + 60000;
@@ -49,11 +68,16 @@
     });
     countdown();
   }
-  const input = document.getElementById('email-code');
   if (!input || !input.form) return;
   const form = input.form;
   const button = form.querySelector('button[type="submit"]');
   let pending = false;
+  if (typeof window !== 'undefined') window.addEventListener('pageshow', event => {
+    if (hasExpired() || !event.persisted) return;
+    pending = false;
+    form.removeAttribute('aria-busy');
+    if (button) button.disabled = false;
+  });
   const digits = value => value.replace(/\D/g, '').slice(0, 8);
   function format(value, position, deleting = false) {
     const raw = digits(value);
@@ -96,7 +120,7 @@
     if (!pending && button) form.requestSubmit(button);
   });
   form.addEventListener('submit', event => {
-    if (pending) { event.preventDefault(); return; }
+    if (pending || hasExpired()) { event.preventDefault(); return; }
     pending = true;
     form.setAttribute('aria-busy', 'true');
     if (button) button.disabled = true;

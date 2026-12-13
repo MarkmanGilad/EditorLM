@@ -36,6 +36,27 @@ async function fixture(t: any, mapped = true) {
   }
   return { root, source };
 }
+test("corrected text for a long file name keeps a distinct, valid directory and the original bytes", async t => {
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-long-text-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, "sources"));
+  const parents = new Set<string>();
+  for (const suffix of ["a", "b"]) {
+    const source = "sources/" + "x".repeat(246) + suffix + ".txt";
+    await fs.writeFile(path.join(root, source), "original " + suffix);
+    await processBasicTextSource(root, source);
+    const first = await readSourceText(root, source);
+    await correctDirectSourceText(root, source, first.version, "revised " + suffix, "original_verified");
+    assert.equal((await readSourceText(root, source)).lines[0]!.text, "1: revised " + suffix);
+    assert.equal(await fs.readFile(path.join(root, source), "utf8"), "original " + suffix);
+    const relative = (await readSourceRegistry(root)).sources[source]!.lastProcessed.parsedTextPath;
+    const parent = relative.split("/")[2];
+    assert.ok(parent.length <= 255 && parent.endsWith("--" + hash(source).slice(0, 12)));
+    parents.add(parent);
+  }
+  assert.equal(parents.size, 2);
+});
+
 test("exact locations map both ways, including empty lines and cross-page ranges", async t => {
   const { root, source } = await fixture(t);
   const read = await readSourceText(root, source, { location: "page[1]", location_end: "page[2]" });

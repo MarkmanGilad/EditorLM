@@ -75,6 +75,27 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(table.cell(2, 1).text, '')
         self.assertEqual(len(list((self.root / '.editorlm/tmp/doc-conversion').iterdir())), 0)
 
+    def test_long_doc_keeps_archive_and_publication_on_the_project_volume(self):
+        base = module.local_io_root(self.root)
+        with tempfile.TemporaryDirectory(dir=base / 'sources') as folder, tempfile.TemporaryDirectory() as scratch:
+            deep = Path(folder) / ('a' * 110) / ('b' * 110)
+            deep.mkdir(parents=True)
+            original = deep / self.original.name
+            self.original.rename(original)
+            name = original.relative_to(base).as_posix()
+            self.registry['sources'][name] = self.registry['sources'].pop(self.source)
+            self.save_registry()
+            self.assertGreater(len(str(original)), 260)
+            with patch.object(module, 'office_profile_root', return_value=Path(scratch)), \
+                 patch.object(module, 'convert_in_office', side_effect=self.converter) as office:
+                receipt = module.convert(self.root, name, self.operation)
+            self.assertEqual(office.call_args.args[0].parent.parent, Path(scratch))
+            self.assertFalse(list(Path(scratch).iterdir()))
+            self.assertEqual(receipt['output'], name[:-4] + '.docx')
+            self.assertEqual((base / receipt['archive']).read_bytes(), self.original_bytes)
+            self.assertEqual(file_fingerprint(base / receipt['output']), receipt['outputSha256'])
+            self.assertFalse(original.exists())
+
     def test_no_overwrite_even_if_existing_docx_is_valid(self):
         self.output.write_bytes(b'user-authored DOCX')
         with self.assertRaisesRegex(module.ConversionError, 'doc_conversion_conflict'):
@@ -114,7 +135,7 @@ class ConversionTests(unittest.TestCase):
     def interrupted(self):
         original_unlink = Path.unlink
         def crash(path, *args, **kwargs):
-            if path == self.original: raise OSError('simulated interruption before source removal')
+            if path == module.local_io_root(self.original): raise OSError('simulated interruption before source removal')
             return original_unlink(path, *args, **kwargs)
         with patch.object(Path, 'unlink', crash):
             with self.assertRaisesRegex(OSError, 'simulated interruption'): self.run_conversion()

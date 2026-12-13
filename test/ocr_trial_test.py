@@ -14,14 +14,40 @@ sys.path.insert(0,str(ROOT/'gateway/ocr-service'))
 from trial_policy import TrialPolicy, AccountAuthority, CONSENT_VERSION, LIMIT
 from service import Fault, Service
 from app import Application
+from azure_ocr_test import Policy as SyntheticPolicy
 
 def uid(): return str(uuid.uuid4())
 class Authority:
     def authenticate(self, token): return token
     def authorize(self, token): pass
 class Provider:
+    host = 'synthetic.cognitiveservices.azure.com'
     def __init__(self): self.calls=0
     def submit(self,*args): self.calls+=1; return uid()
+
+
+class TrialFixture(SyntheticPolicy):
+    """Exercise today's reservation and one-use dispatch with a finite, offline trial."""
+    def __init__(self, trial):
+        super().__init__()
+        self.trial = trial
+
+    def authenticate(self, token):
+        return self.trial.authenticate(token)
+
+    def admit(self, owner, job=None):
+        self.trial.admit(owner)
+
+    def reserve(self, owner, job, sha, pages, locale):
+        self.trial.reserve(owner, job, pages)
+        return super().reserve(owner, job, sha, pages, locale)
+
+    def dispatch(self, owner, job, attempt_id, uncertain=False):
+        result = super().dispatch(owner, job, attempt_id, uncertain)
+        if result['dispatch_permitted']:
+            self.trial.before_submit(owner, job)
+        return result
+
 
 class TrialTests(unittest.TestCase):
     def setUp(self):
@@ -96,15 +122,15 @@ class TrialTests(unittest.TestCase):
         self.accept(self.policy,self.owner)
         for _ in range(62): self.policy.reserve(self.owner,uid(),16)
         self.policy.reserve(self.owner,uid(),8)
-        provider=Provider();svc=Service(self.root/'jobs.sqlite',provider,self.policy)
-        with self.assertRaises(Fault): svc.submit(self.owner,uid(),b'data',hashlib.sha256(b'data').hexdigest(),1,'application/pdf')
+        provider=Provider();svc=Service(self.root/'jobs.sqlite',provider,TrialFixture(self.policy))
+        with self.assertRaisesRegex(Fault,'allowance_required'): svc.submit(self.owner,uid(),b'data',hashlib.sha256(b'data').hexdigest(),1,'application/pdf')
         self.assertEqual(provider.calls,0)
     def test_quota_denied_job_resumes_after_grant_once_with_same_identity(self):
         self.accept(self.policy,self.owner)
         for _ in range(62): self.policy.reserve(self.owner,uid(),16)
         self.policy.reserve(self.owner,uid(),8)
         provider=Provider();provider.poll=lambda _: {'status':'running'}
-        svc=Service(self.root/'jobs.sqlite',provider,self.policy)
+        svc=Service(self.root/'jobs.sqlite',provider,TrialFixture(self.policy))
         job=uid();data=b'data';sha=hashlib.sha256(data).hexdigest()
         for _ in range(2):
             with self.assertRaisesRegex(Fault,'allowance_required'):
@@ -114,44 +140,63 @@ class TrialTests(unittest.TestCase):
             svc.submit(self.other,job,data,sha,16,'application/pdf')
         p=TrialPolicy(self.db,[self.owner,self.other],Authority(),enabled=True,
                       account_limits={self.owner:10000})
-        resumed=Service(self.root/'jobs.sqlite',provider,p)
+        resumed=Service(self.root/'jobs.sqlite',provider,TrialFixture(p))
+        with self.assertRaisesRegex(Fault,'allowance_required'):
+            resumed.poll(self.owner,job)
+        self.assertEqual(provider.calls,0)
         def submit(_):
             p.authenticate(self.owner)
-            return resumed.submit(self.owner,job,data,sha,16,'application/pdf')
+            try:
+                return resumed.submit(self.owner,job,data,sha,16,'application/pdf')
+            except Fault as error:
+                if error.code != 'azure_ocr_unavailable' or error.status != 503: raise
+                return None  # The service asks simultaneous contenders to retry after the job lock.
         with ThreadPoolExecutor(max_workers=4) as pool:
             replies=list(pool.map(submit,range(4)))
-        self.assertTrue(all(r['status']=='running' for r in replies))
+        self.assertTrue(any(replies))
+        self.assertTrue(all((r or submit(None))['status']=='running' for r in replies))
         self.assertEqual(provider.calls,1)
         self.assertEqual(p.status(self.owner)['used'],1016)
         self.assertEqual(resumed.owned(self.owner,job)['id'],job)
 
     def test_quota_recovery_never_revives_provider_or_uncertain_work(self):
         self.accept(self.policy,self.owner)
-        provider=Provider();svc=Service(self.root/'jobs.sqlite',provider,self.policy)
+        provider=Provider();svc=Service(self.root/'jobs.sqlite',provider,TrialFixture(self.policy))
         data=b'data';sha=hashlib.sha256(data).hexdigest()
         for state,failure,provider_id,receipt in [
             ('failed','azure_ocr_provider_failed',None,None),
             ('failed','azure_ocr_allowance_required',uid(),None),
             ('failed','azure_ocr_allowance_required',None,'a'*64),
             ('submission_unknown','azure_ocr_submission_unknown',None,None)]:
-            job=uid();svc.submit(self.owner,job,data,sha,1,'application/pdf')
-            svc.update(job,state=state,failure=failure,provider_id=provider_id,receipt=receipt)
+            job=uid()
+            with svc.db() as db:
+                db.execute('INSERT INTO jobs(id,owner,sha,pages,media,state,failure,provider_id,receipt,created,updated) '
+                           'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                           (job,self.owner,sha,1,'application/pdf',state,failure,provider_id,receipt,1,1))
             calls=provider.calls
             with self.assertRaises(Fault):svc.submit(self.owner,job,data,sha,1,'application/pdf')
             self.assertEqual(provider.calls,calls)
 
-    def test_consent_http_is_bounded_authenticated_and_versioned(self):
-        app=Application(self.root/'jobs.sqlite',Provider(),self.policy)
-        def request(path,method,body=b'',token=None):
-            env=dict(PATH_INFO=path,REQUEST_METHOD=method,HTTP_AUTHORIZATION='Bearer '+(token or self.owner),CONTENT_TYPE='application/json',CONTENT_LENGTH=str(len(body)))
+    def test_admission_requires_authenticated_versioned_consent_outside_the_document_endpoint(self):
+        # The desktop account owns consent. The OCR service cannot grant it.
+        provider=Provider()
+        app=Application(self.root/'jobs.sqlite',provider,TrialFixture(self.policy))
+        route='/v1/jobs/'+uid()+'/admission'
+        def request(path=route,token=None,body=b''):
+            env=dict(PATH_INFO=path,REQUEST_METHOD='POST',HTTP_AUTHORIZATION='Bearer '+(token or self.owner),
+                     CONTENT_TYPE='application/json',CONTENT_LENGTH=str(len(body)))
             env['wsgi.input']=io.BytesIO(body);headers=[]
             raw=b''.join(app(env,lambda status,h:headers.append(status)))
-            return headers[0],json.loads(raw)
-        self.assertFalse(request('/v1/trial/status','GET')[1]['consented'])
-        self.assertTrue(request('/v1/trial/consent','POST',json.dumps(dict(version=CONSENT_VERSION)).encode())[1]['consented'])
-        self.assertTrue(request('/v1/trial/consent','POST',b'{"version":"wrong"}')[0].startswith('409'))
-        self.assertTrue(request('/v1/trial/status','GET',token=uid())[0].startswith('403'))
-        self.assertTrue(request('/v1/trial/consent','POST',b'x'*257)[0].startswith('400'))
+            return headers[0][:3],json.loads(raw)
+        self.assertFalse(self.policy.status(self.owner)['consented'])
+        self.assertEqual(request()[0],'403')
+        self.assertEqual(request('/v1/trial/consent',body=b'x'*257)[0],'404')
+        with self.assertRaises(Fault) as denied: self.policy.consent(self.owner,'wrong')
+        self.assertEqual(denied.exception.status,409)
+        self.assertTrue(self.policy.consent(self.owner,CONSENT_VERSION)['consented'])
+        self.assertEqual(request(),('200',{'status':'admitted'}))
+        self.assertEqual(request(token=uid())[0],'403')
+        self.assertEqual(provider.calls,0)
 
 
 

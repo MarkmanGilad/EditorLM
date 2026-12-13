@@ -417,10 +417,12 @@ test("an explicit OCR selection made during automatic hashing wins over the pend
   await saveSourceRegistry(root,registry,{reconcileProcessing:false});
   const io = require("../src/sources/sourceRegistry.js") as typeof import("../src/sources/sourceRegistry.js");
   const digest = io.fileSha256;
+  // safeProjectFile hands the hasher the physical spelling of the path.
+  const selectedPath = await fs.realpath(path.join(root, source));
   let selected = false;
   t.mock.method(io,"fileSha256",async (file:string) => {
     const actual = await digest(file);
-    if (!selected && file === path.join(root,source)) {
+    if (!selected && file === selectedPath) {
       selected = true;
       await enqueueSourceProcessingRequest(root,source,{processor:"ocr",mode:"agent_vision_pages",pages:"2,5",languages:["heb"]});
     }

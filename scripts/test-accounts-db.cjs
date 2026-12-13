@@ -8,7 +8,7 @@ const { resolve, join, dirname, basename } = require('node:path');
 const { tmpdir } = require('node:os');
 const { spawn } = require('node:child_process');
 const { prepareBaseline } = require('./prepare-accounts-baseline.cjs');
-const { preparePublication } = require('./prepare-capability-publication.cjs');
+const { historicalAccountSeed } = require('./prepare-capability-publication.cjs');
 const root = resolve(__dirname, '..');
 const psql = process.env.EDITORLM_TEST_PSQL || join(root, '.test-postgres/pgsql/bin/psql.exe');
 const port = Number(process.env.EDITORLM_TEST_PGPORT || 55439);
@@ -123,7 +123,8 @@ async function main() {
           const assetDirectory = join(root, 'gateway/skill-service/capability-releases', release.id, release.version);
           return { assetDirectory, envelope: JSON.parse(readFileSync(join(assetDirectory, 'envelope.json'), 'utf8')) };
         });
-        await run(await preparePublication(inputs, new Map(trust.keys.map(key => [key.id, key.publicKey]))));
+        // Reproduce only the pinned baseline inventory. New releases must pass the live publication policy.
+        await run(await historicalAccountSeed(inputs, new Map(trust.keys.map(key => [key.id, key.publicKey]))));
         const query = readFileSync(join(root, 'scripts/accounts-legacy-data-check.sql'), 'utf8');
         const inspect = async () => (await run(`begin read only; ${query}\nrollback;`)).split(/\r?\n/).map(line => {
           const separator = line.indexOf('|');

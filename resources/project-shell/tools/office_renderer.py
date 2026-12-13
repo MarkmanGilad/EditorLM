@@ -1,4 +1,5 @@
 """Shared isolated LibreOffice process; format-specific validation stays with callers."""
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import shutil
@@ -8,6 +9,7 @@ import json
 import io
 import re
 import tempfile
+import time
 import zipfile
 import xml.etree.ElementTree as ET
 import hashlib
@@ -15,6 +17,40 @@ import platform
 import posixpath
 import stat as stat_module
 from urllib.parse import unquote
+from project_layout import local_io_root
+
+
+def office_profile_root(directory):
+    """Give LibreOffice an ordinary path with room for its own nested files."""
+    parent = Path(directory).absolute()
+    if os.name != 'nt':
+        return parent
+    value = str(parent)
+    if value.startswith('\\\\?\\UNC\\'):
+        parent = Path('\\\\' + value[8:])
+    elif value.startswith('\\\\?\\'):
+        parent = Path(value[4:])
+    # Long profiles can hang even with a short input name. Only disposable
+    # render copies may use this fallback. Published files stay in the project.
+    if len(str(parent)) > 110:
+        scratch = Path(os.environ.get('LOCALAPPDATA', '')) / 'Temp'
+        if (scratch.is_absolute() and not str(scratch).startswith('\\\\')
+                and len(str(scratch)) < len(str(parent)) and scratch.is_dir()):
+            return scratch
+    return parent
+
+
+@contextmanager
+def office_temporary_directory(directory, prefix):
+    """Keep each private profile inside the selected project scratch area.
+
+    The bundled dictionaries can leave files more than 180 characters below
+    the profile. Windows cleanup needs the extended path to see every child,
+    while LibreOffice and file URIs must receive a regular absolute path.
+    """
+    parent = Path(directory).absolute()
+    with tempfile.TemporaryDirectory(dir=local_io_root(parent), prefix=prefix, ignore_cleanup_errors=True) as temporary:
+        yield parent / Path(temporary).name
 
 
 def theme_font_policy():
@@ -77,6 +113,13 @@ def office_version(stdout, fail):
 
 
 def run_office(exe, args, timeout, fail, prefix="office"):
+    # Finish and reap the private Office process tree before the calling
+    # extension times out its Python worker and leaves the children behind.
+    deadline = os.environ.get('EDITORLM_PROCESS_DEADLINE')
+    if deadline:
+        timeout = min(timeout, float(deadline) - time.time() - 12)
+        if timeout <= 0:
+            fail(prefix + '_timeout')
     try:
         with subprocess.Popen([str(exe), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               text=True, encoding='utf-8', errors='replace', start_new_session=os.name != 'nt',
@@ -172,33 +215,38 @@ class PresentationRenderer:
                'ExportOnlyNotesPages': {'type': 'boolean', 'value': 'false'}}
 
     def __init__(self, directory, fail):
-        self.directory, self.fail = directory, fail
+        self.directory, self.fail = office_profile_root(directory), fail
         self.theme_policy = theme_font_policy()
         self.exe = find_soffice()
         if not self.exe:
             fail('office_renderer_missing')
-        with tempfile.TemporaryDirectory(prefix='lo-', dir=directory, ignore_cleanup_errors=True) as profile:
-            result = run_office(self.exe, ['-env:UserInstallation=' + Path(profile).as_uri(), '--version'], 10, fail)
+        with office_temporary_directory(self.directory, 'lo-') as profile:
+            result = run_office(self.exe, ['-env:UserInstallation=' + profile.as_uri(), '--version'], 10, fail)
         self.version = office_version(result.stdout, fail)
 
     def render(self, source, directory):
         from pypdf import PdfReader
         count, width, height = presentation_info(source, self.fail)
-        with tempfile.TemporaryDirectory(prefix='lo-', dir=self.directory, ignore_cleanup_errors=True) as profile:
-            temporary_source = Path(profile) / source.name
+        with office_temporary_directory(self.directory, 'lo-') as profile:
+            # Never give Impress a user-controlled, potentially very long
+            # name. Only publish the fresh PDF from this private invocation.
+            temporary_source = profile / 'source.pptx'
             prepare_theme_copy(source, temporary_source, self.theme_policy)
-            run_office(self.exe, ['-env:UserInstallation=' + Path(profile).as_uri(), '--headless', '--norestore', '--nodefault',
+            run_office(self.exe, ['-env:UserInstallation=' + profile.as_uri(), '--headless', '--norestore', '--nodefault',
                        '--convert-to', 'pdf:impress_pdf_Export:' + json.dumps(self.OPTIONS, separators=(',', ':')),
-                       '--outdir', str(directory), str(temporary_source)], min(600, max(80, count * 5)), self.fail)
-        output = directory / (source.stem + '.pdf')
-        if not output.is_file() or output.stat().st_size > 128000000:
-            self.fail('office_render_failed')
-        reader = PdfReader(output)
-        if reader.is_encrypted or len(reader.pages) != count:
-            self.fail('office_slide_mapping_failed')
-        for page in reader.pages:
-            if abs(float(page.mediabox.width) - width) > 2 or abs(float(page.mediabox.height) - height) > 2:
+                       '--outdir', str(profile), str(temporary_source)], min(600, max(80, count * 5)), self.fail)
+            rendered = profile / 'source.pdf'
+            if not rendered.is_file() or not 0 < rendered.stat().st_size <= 128000000:
+                self.fail('office_render_failed')
+            reader = PdfReader(rendered)
+            if reader.is_encrypted or len(reader.pages) != count:
                 self.fail('office_slide_mapping_failed')
+            for page in reader.pages:
+                if abs(float(page.mediabox.width) - width) > 2 or abs(float(page.mediabox.height) - height) > 2:
+                    self.fail('office_slide_mapping_failed')
+            output = directory / (source.stem + '.pdf')
+            with rendered.open('rb') as data, output.open('xb') as target:
+                shutil.copyfileobj(data, target)
         return output
 
 
@@ -269,25 +317,28 @@ def document_renderer_environment(executable):
         ancestors = ancestors | {canonical}
         for child in sorted(directory.iterdir()):
             name = relative / child.name
-            is_link = child.is_symlink() or getattr(child, 'is_junction', lambda: False)()
-            if child.is_dir():
+            # A Windows installation contains thousands of entries. Inspect
+            # each ordinary file once, retaining its actual inode and times.
+            # DirEntry.stat() would omit the Windows file identity.
+            entry = child.lstat()
+            is_link = stat_module.S_ISLNK(entry.st_mode) or (
+                os.name == 'nt' and entry.st_reparse_tag == stat_module.IO_REPARSE_TAG_MOUNT_POINT)
+            info = child.stat() if is_link else entry
+            if stat_module.S_ISDIR(info.st_mode):
                 if is_link:
                     target = linked_office_directory(child, root)
-                    info = child.lstat()
-                    links.append((name.as_posix(), str(target), str(info.st_mtime_ns), str(info.st_ctime_ns), str(info.st_ino)))
+                    links.append((name.as_posix(), str(target), str(entry.st_mtime_ns), str(entry.st_ctime_ns), str(entry.st_ino)))
                 visit(child, name, ancestors)
             else:
-                if not child.is_file(): raise ValueError('writer_environment_special_file')
-                info = child.stat()
+                if not stat_module.S_ISREG(info.st_mode): raise ValueError('writer_environment_special_file')
                 total += info.st_size
                 if len(files) >= 50000 or total > 4 * 1024 * 1024 * 1024:
                     raise ValueError('writer_environment_resource_limit')
                 files.append((name.as_posix(), info.st_size, str(info.st_mtime_ns),
                               str(info.st_ctime_ns), str(info.st_ino)))
                 if is_link:
-                    link_info = child.lstat()
-                    links.append((name.as_posix(), str(child.resolve(strict=True)), str(link_info.st_mtime_ns),
-                                  str(link_info.st_ctime_ns), str(link_info.st_ino)))
+                    links.append((name.as_posix(), str(child.resolve(strict=True)), str(entry.st_mtime_ns),
+                                  str(entry.st_ctime_ns), str(entry.st_ino)))
     visit(root, Path(), set())
     digest = hashlib.sha256()
     for row in sorted(files):
@@ -611,12 +662,12 @@ class DocumentRenderer:
     OPTIONS = {'ExportNotes': {'type': 'boolean', 'value': 'false'}}
 
     def __init__(self, directory, fail, *, detach_template=False):
-        self.directory, self.fail = Path(directory), fail
+        self.directory, self.fail = office_profile_root(directory), fail
         self.detach_template = detach_template
         self.exe = find_soffice()
         if not self.exe: fail('office_renderer_missing')
-        with tempfile.TemporaryDirectory(prefix='writer-', dir=self.directory, ignore_cleanup_errors=True) as profile:
-            result = run_office(self.exe, ['-env:UserInstallation=' + Path(profile).as_uri(), '--version'], 10, fail, 'writer')
+        with office_temporary_directory(self.directory, 'writer-') as profile:
+            result = run_office(self.exe, ['-env:UserInstallation=' + profile.as_uri(), '--version'], 10, fail, 'writer')
         self.version = office_version(result.stdout, fail)
 
     def environment(self):
@@ -632,8 +683,7 @@ class DocumentRenderer:
         renderer_environment = self.environment()
         fonts = document_font_environment()
         # Fresh private output prevents stale PDF reuse after converter failure.
-        with tempfile.TemporaryDirectory(prefix='writer-', dir=self.directory, ignore_cleanup_errors=True) as profile:
-            profile = Path(profile)
+        with office_temporary_directory(self.directory, 'writer-') as profile:
             copy = profile / 'source.docx'; copy.write_bytes(prepared)
             output_dir = profile / 'output'; output_dir.mkdir()
             run_office(self.exe, ['-env:UserInstallation=' + (profile / 'profile').as_uri(), '--headless', '--norestore', '--nodefault',
@@ -678,8 +728,7 @@ class SpreadsheetRenderer(DocumentRenderer):
         before = source.read_bytes()
         prepared, policy = prepare_spreadsheet_copy(before, self.fail)
         environment, fonts = self.environment(), document_font_environment()
-        with tempfile.TemporaryDirectory(prefix='calc-', dir=self.directory, ignore_cleanup_errors=True) as temporary:
-            temporary = Path(temporary)
+        with office_temporary_directory(self.directory, 'calc-') as temporary:
             copy = temporary / 'source.xlsx'; copy.write_bytes(prepared)
             output_dir = temporary / 'output'; output_dir.mkdir()
             run_office(self.exe, ['-env:UserInstallation=' + (temporary / 'profile').as_uri(), '--headless', '--norestore', '--nodefault',

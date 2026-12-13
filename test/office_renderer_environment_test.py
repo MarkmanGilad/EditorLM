@@ -1,4 +1,6 @@
 """Renderer resource identity and bounded Linux package links."""
+import hashlib
+import json
 import os
 from pathlib import Path
 import sys
@@ -9,6 +11,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'resources/project-
 import office_renderer as renderer
 
 class EnvironmentTests(unittest.TestCase):
+    def test_inventory_keeps_the_full_identity_of_each_regular_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / 'office'
+            exe, resource = root / 'program/soffice', root / 'share/עברית/נתונים.xhp'
+            rows = []
+            for item in (exe, resource):
+                item.parent.mkdir(parents=True)
+                item.write_bytes(b'fixture')
+                info = item.stat()
+                rows.append((item.relative_to(root).as_posix(), info.st_size, str(info.st_mtime_ns),
+                             str(info.st_ctime_ns), str(info.st_ino)))
+            expected = b''.join(json.dumps(row, ensure_ascii=False, separators=(',', ':')).encode('utf8') + b'\n'
+                                for row in sorted(rows))
+            inventory = renderer.document_renderer_environment(exe)
+            self.assertEqual(inventory['sha256'], hashlib.sha256(expected).hexdigest())
+            self.assertEqual(inventory['fileCount'], 2)
+            self.assertEqual(inventory['sizeBytes'], 14)
+
     def test_plain_installation_identity_changes_with_resources(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / 'office'; (root / 'program').mkdir(parents=True)

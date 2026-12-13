@@ -2,7 +2,7 @@ import { assertProjectMigrationReady, assertSourceMigrationReady } from "../proj
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { getSourceFormat } from "../shared/sourceFormats.js";
+import { getSourceFormat, isRegisterableSourcePath } from "../shared/sourceFormats.js";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
 import { existingProjectPath } from "../shared/projectPaths.js";
 import { fileSha256, readSourceRegistry, safeProjectFile, saveSourceRegistry, withRegistryLock, RegistryError, type RegistryRecord, type SourceRegistry } from "./sourceRegistry.js";
@@ -38,9 +38,12 @@ export async function reconcileSourceIdentities(root: string, observedPaths: rea
     }
     const observed = new Set(observedPaths.map(value => value.normalize("NFC")));
     if (absence) for (const source of absence.missingSince.keys()) if (observed.has(source) || !registry.sources[source]) absence.missingSince.delete(source);
-    const missing = Object.entries(registry.sources).filter(([source]) => !observed.has(source));
+    // Files deliberately omitted from discovery are neither missing evidence
+    // nor candidates for inheriting the identity of a newly downloaded file.
+    const missing = Object.entries(registry.sources).filter(([source]) => !observed.has(source) && isRegisterableSourcePath(source));
     const candidates = [
-      ...Object.values(registry.deletedSources).map(item => ({ source: item.lastPath, record: item.record })),
+      ...Object.values(registry.deletedSources).filter(item => isRegisterableSourcePath(item.lastPath))
+        .map(item => ({ source: item.lastPath, record: item.record })),
       ...missing.map(([source, record]) => ({ source, record })),
     ];
     const newcomers = [...observed].filter(source => !Object.hasOwn(registry.sources, source));

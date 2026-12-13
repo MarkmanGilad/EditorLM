@@ -18,7 +18,7 @@ import time
 import tempfile
 import warnings
 
-from project_layout import ensure_managed_directory, existing_project_path, require_evidence_source
+from project_layout import ensure_managed_directory, existing_project_path, local_io_root, read_registry_text, require_evidence_source
 from runtime_guard import verify_managed_runtime
 from visual_source_contract import valid_visual_map, valid_docx_mapping
 from source_state import validate_source_registry, source_content_binding
@@ -84,6 +84,7 @@ def render_cache(root):
 def managed_path(root, relative):
     if not isinstance(relative, str) or not relative.startswith('.editorlm/processed/'):
         fail('invalid_ocr_state', 'OCR image and state must be under .editorlm/processed/.')
+    root = local_io_root(root)
     path = existing_project_path(root, relative)
     return inside(path, root / '.editorlm/processed')
 
@@ -93,7 +94,7 @@ class Source:
         self.root = root
         self.source = require_evidence_source(root, request['source'])
         registry = existing_project_path(root, '.editorlm/state/source-registry.json')
-        records = validate_source_registry(json.loads(registry.read_text(encoding='utf-8')))['sources']
+        records = validate_source_registry(json.loads(read_registry_text(registry)))['sources']
         if self.source not in records:
             fail('source_not_registered', 'Register this source before viewing it.')
         record = records[self.source]
@@ -617,6 +618,7 @@ def contact_sheet(source, start, end):
 
 
 def execute(root, request, lease_id, owner_pid):
+    root = local_io_root(root)
     if not isinstance(request, dict):
         fail('invalid_render_request', 'Expected a render request.')
     sheet = request.get('kind') == 'sheet'

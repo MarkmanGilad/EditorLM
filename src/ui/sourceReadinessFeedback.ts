@@ -7,6 +7,7 @@ import { projectMigrationReady } from "../project/projectMigrationGate.js";
 import { EmbeddingIndexStore, type SourceIndexReadiness } from "../embedding/indexStore.js";
 import { collectSourceInventory } from "../sources/sourceDiscovery.js";
 import { readSourceRegistry } from "../sources/sourceRegistry.js";
+import { sourceFileStamp } from "../sources/sourceFileStability.js";
 import { isFeedbackSource, projectSourceFeedback, sourceFeedbackTooltip, sourceFeedbackSummaryText,
   summarizeSourceFeedback, type ObservedSourceStats, type SourceFeedback, type SourceFeedbackSummary } from "../sources/sourceReadinessFeedback.js";
 
@@ -23,7 +24,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   private root: string | undefined;
   private layout: ProjectLayoutVersion = 2;
   private paths = new Set<string>();
-  private stats = new Map<string, ObservedSourceStats>();
+  private stats = new Map<string, ObservedSourceStats & { registration?: string }>();
   private sources = new Map<string, SourceFeedback>();
   private index = new Map<string, SourceIndexReadiness>();
   private indexDirty = true;
@@ -94,6 +95,14 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     if (!root || uri.scheme !== "file") return;
     const relative = path.relative(root.fsPath, uri.fsPath).split(path.sep).join("/").normalize("NFC");
     if (relative === "sources" || isFeedbackSource(relative, this.layout)) {
+      // A previous batch's completion is no longer current, even during the
+      // short interval used to group new file events.
+      if (this.notice?.finished) {
+        if (this.noticeTimer) clearTimeout(this.noticeTimer);
+        this.noticeTimer = undefined;
+        this.notice = undefined;
+        this.renderStatus();
+      }
       // Stat only changed originals; never read their text or hash their bytes.
       this.pendingStats.add(relative);
       if (kind === "delete") {
@@ -176,14 +185,16 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
           this.pendingStats = new Set(this.paths);
           this.rescan = false;
         }
-        const pending = [...this.pendingStats]; this.pendingStats.clear();
+        const pending = this.pendingStats;
+        this.pendingStats = new Set();
         for (const source of pending) {
           try {
             const stats = await fs.stat(path.join(root.fsPath, source));
             if (generation !== this.generation || this.disposed) break;
             if (stats.isDirectory()) { this.rescan = true; this.dirty = true; this.batch.delete(source); continue; }
             if (!stats.isFile() || !isFeedbackSource(source, this.layout)) continue;
-            this.paths.add(source); this.stats.set(source, { size: stats.size, mtimeMs: stats.mtimeMs });
+            this.paths.add(source);
+            this.stats.set(source, { size: stats.size, mtimeMs: stats.mtimeMs, stamp: sourceFileStamp(stats) });
           } catch (error) {
             this.stats.delete(source);
             if ((error as NodeJS.ErrnoException).code === "ENOENT") { this.paths.delete(source); this.batch.delete(source); }
@@ -193,6 +204,16 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
         try {
           const registry = await readSourceRegistry(root.fsPath);
           if (generation !== this.generation || this.disposed) break;
+          // A registry publication may be the only indication of a replaced
+          // source if the synchronizer dropped the original file event.
+          for (const [source, observed] of this.stats) {
+            const registration = registry.sources[source]?.sourceFileStamp;
+            if (registration && observed.registration !== registration && observed.stamp !== registration && !pending.has(source)) {
+              this.pendingStats.add(source);
+              this.dirty = true;
+            }
+            observed.registration = registration;
+          }
           if (this.indexDirty) {
             const stamp = await this.readIndexStamp(root.fsPath);
             if (stamp === undefined) this.index.clear();

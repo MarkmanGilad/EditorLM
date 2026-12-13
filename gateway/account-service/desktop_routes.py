@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from auth_provider import AuthFault
 from account_gateway import AccountFault
 from ocr_consent_routes import ocr_review_form
-from browser_routes import SESSION_COOKIE, form_fields
+from browser_routes import SESSION_COOKIE, WEBSITE_COOKIE, form_fields
 from browser_sessions import BrowserFault
 from desktop_signin import DesktopFault
 from trial_identity import TrialFault
@@ -139,6 +139,11 @@ def register_desktop_routes(app, desktop, origin, page, source, *, ocr_consent=N
             context = desktop.sessions.read(request.cookies.get(SESSION_COOKIE, ""))
         except BrowserFault as error:
             if error.code == "browser_sign_in_required":
+                # Opening /sign-in creates a new cookie, invalidating any code
+                # page the user already has open. Render that page again with
+                # this window's explicit confirmation and unchanged limits.
+                if current.get("desktop_app") and desktop.website.has_pending_code(request.cookies.get(WEBSITE_COOKIE, "")):
+                    return RedirectResponse("/auth/website", 303)
                 return RedirectResponse("/sign-in?" + urlencode({"locale": current["locale"]}), 303)
             raise DesktopFault("desktop_sign_in_unavailable") from None
         try:

@@ -49,9 +49,15 @@ async function screen({hint='1', platform='win32', args=[], saved=false, offline
     return {ok:true,json:async()=>({url:origin+'/auth/connect?state='+(invalid?'unknown':body.state)})};
   };
   let now=Date.now();
+  const timers = new Set();
+  const schedule = (callback, delay) => {
+    const timer={callback,deadline:now+delay};
+    timers.add(timer);
+    return timer;
+  };
   const module={exports:{}};
   runInNewContext(gate, {module, __dirname, process:proc, fetch:fakeFetch, URL, AbortSignal,
-    Date:{now:()=>now}, clearTimeout, setTimeout,
+    Date:{now:()=>now}, clearTimeout:timer=>timers.delete(timer), setTimeout:schedule,
     require:id=>modules[id]??(id.startsWith('node:')?require(id):{})});
   let rejection;
   void module.exports.unlock().catch(error=>{rejection=error;});
@@ -59,6 +65,10 @@ async function screen({hint='1', platform='win32', args=[], saved=false, offline
   if(rejection)throw rejection;
   assert.equal(proc.env.EDITORLM_SETUP_SIGN_IN,undefined);
   return {events, opened, requests, expire:()=>{now+=900001;},
+    advance(ms) {
+      now+=ms;
+      for (const timer of [...timers]) if (timer.deadline<=now && timers.delete(timer)) timer.callback();
+    },
     action:(name, senderFrame=frame)=>ipcMain.emit('editorlm:account-action',{senderFrame},name),
     callback:state=>app.emit('second-instance',{},['editorlm://account/sign-in?state='+state+'&code='+'b'.repeat(43)])};
 }
@@ -158,6 +168,24 @@ test('an expired or interrupted return offers sign-in again without admitting th
     assert.notEqual(view.opened[0],view.opened[1]);
     assert.equal(view.requests.filter(r=>r.url.endsWith('/entitlement')).length,0);
   }
+});
+
+test('an abandoned login stops waiting and an old deadline never interrupts the replacement window',async()=>{
+  const view=await screen();
+  view.advance(600000);
+  assert.equal(view.events.at(-1),'browser');
+  view.action('login'); await tick();
+  assert.equal(view.requests.length,2);
+  view.advance(300001);
+  assert.equal(view.events.at(-1),'browser');
+  view.advance(600000);
+  assert.equal(view.events.at(-1),'loginFailed');
+  for (const request of [...view.requests]) view.callback(request.body.state);
+  await tick();
+  assert.equal(view.requests.length,2);
+  view.action('login'); await tick();
+  assert.equal(view.events.at(-1),'browser');
+  assert.equal(view.opened.length,3);
 });
 
 test('offline, invalid response and unavailable secure storage leave the window open for retry', async () => {

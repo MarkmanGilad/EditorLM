@@ -5,9 +5,34 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { withRegistryLock, RegistryBusyError, saveSourceRegistry, emptySourceRegistry } from "../src/sources/sourceRegistry.js";
+import { withRegistryLock, RegistryBusyError, saveSourceRegistry, emptySourceRegistry, readSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { publicError } from "../src/shared/publicError.js";
 import { sourceProcessingDiagnostic, ManagedToolService } from "../src/tools/managedToolService.js";
+
+test("registry readers survive a brief sharing violation and preserve the actual previous snapshot", async t => {
+  const { root } = await fixture(t);
+  const target = path.join(root, ".editorlm/state/source-registry.json");
+  const snapshot = { ...emptySourceRegistry(), updatedAt: "published" };
+  const previous = JSON.stringify(snapshot);
+  await fs.writeFile(target, previous);
+  const nodeFs = require("node:fs/promises"), original = nodeFs.readFile;
+  let codes = ["EACCES", "EPERM", "EBUSY"];
+  t.mock.method(nodeFs, "readFile", (file: string, encoding: string) => {
+    const code = file === target && codes.shift();
+    return code ? Promise.reject(Object.assign(new Error(code), { code })) : original(file, encoding);
+  });
+  assert.deepEqual(await readSourceRegistry(root), snapshot);
+  codes = ["EACCES"];
+  await saveSourceRegistry(root, emptySourceRegistry());
+  assert.equal(await fs.readFile(target + ".bak", "utf8"), previous);
+  codes = ["EIO", "EACCES", "ENOENT"];
+  await assert.rejects(readSourceRegistry(root), { code: "EIO" });
+  await assert.rejects(saveSourceRegistry(root, emptySourceRegistry()), { code: "ENOENT" });
+  assert.equal(await fs.readFile(target + ".bak", "utf8"), previous);
+  codes = Array(8).fill("EACCES");
+  await assert.rejects(readSourceRegistry(root), { code: "EACCES" });
+  assert.equal(codes.length, 0);
+});
 
 for (const code of ["EPERM", "EACCES", "EBUSY", "ENOSPC"]) {
   test(`registry replacement handles ${code} without removing the previous registry`, async t => {

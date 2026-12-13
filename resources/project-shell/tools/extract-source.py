@@ -14,7 +14,7 @@ import warnings
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from project_layout import ensure_managed_directory, existing_project_path, publish_immutable, require_evidence_source
+from project_layout import artifact_id, ensure_managed_directory, existing_project_path, local_io_root, publish_immutable, require_evidence_source
 from runtime_guard import verify_managed_runtime
 
 verify_managed_runtime()
@@ -46,13 +46,6 @@ def source_path(project_root, value):
     if path.suffix.lower() not in SUPPORTED:
         raise ValueError("This source format has no local extractor.")
     return path.as_posix()
-
-
-def artifact_id(relative_path):
-    stem = PurePosixPath(relative_path).stem
-    slug = re.sub(r"[^A-Za-z0-9]+", "-", stem).strip("-").lower() or "source"
-    digest = hashlib.sha256(relative_path.encode("utf-8")).hexdigest()[:12]
-    return f"{slug}--{digest}"
 
 
 def append_block(lines, entries, location, kind, text):
@@ -516,7 +509,7 @@ def main():
     parser.add_argument("--source", required=True, help="Relative source path beneath sources/.")
     parser.add_argument("--notebook-output-limits", help="Optional JSON object of notebook text output limits.")
     args = parser.parse_args()
-    project_root = Path(args.project_root).resolve()
+    project_root = local_io_root(Path(args.project_root).resolve())
     relative_path = source_path(project_root, args.source)
     original = existing_project_path(project_root, relative_path)
     try:

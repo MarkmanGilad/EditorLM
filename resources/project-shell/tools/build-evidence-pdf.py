@@ -13,7 +13,7 @@ import tempfile
 import sys
 
 from runtime_guard import verify_managed_runtime
-from project_layout import existing_project_path
+from project_layout import existing_project_path, read_registry_text
 from source_state import validate_source_registry
 from evidence_pdf import (EvidenceError, Deadline, Renderer, check, relative, validate_selection,
                           sha256, language, covers_html, target_map, index_html,
@@ -178,13 +178,13 @@ def _build(root, selection_relative):
         with tempfile.TemporaryDirectory(prefix='evidence-run-', dir=safe_path(root, '.editorlm/tmp'), ignore_cleanup_errors=True) as run:
             directory = Path(run)
             try:
-                registry = validate_source_registry(json.loads(safe_path(root, '.editorlm/state/source-registry.json').read_text(encoding='utf-8')))
+                registry = validate_source_registry(json.loads(read_registry_text(safe_path(root, '.editorlm/state/source-registry.json'))))
                 sources = snapshot_sources(root, groups, directory, registry, deadline)
                 if 'sections' in selection or 'index' in selection:
                     renderer = Renderer(directory, deadline)
                 result = assemble(root, selection, groups, sources, directory, renderer, deadline)
                 pdf, pages, sections, index, outlines = result
-                current = validate_source_registry(json.loads(safe_path(root, '.editorlm/state/source-registry.json').read_text(encoding='utf-8')))
+                current = validate_source_registry(json.loads(read_registry_text(safe_path(root, '.editorlm/state/source-registry.json'))))
                 for name, source in sources.items():
                     deadline.check()
                     check(sha256(source['path'], deadline) == source['sha256'], 'evidence_source_changed')

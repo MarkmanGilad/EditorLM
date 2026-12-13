@@ -4,6 +4,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
+import { localErrorLogPath } from "../src/shared/localErrorLog.js";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
 import { readSourceRegistry, saveSourceRegistry, fileSha256 } from "../src/sources/sourceRegistry.js";
 import { readSourceText, getSourceLineMetadata } from "../src/sources/sourceText.js";
@@ -128,18 +129,23 @@ test("native DOCX receives exact page links without any DOC conversion", async t
     await fs.rm(root, { recursive: true, force: true });
   });
   await initializeTestProject(root);
-  const source = "sources/native.docx";
-  await run(runtime, ["-B", "-c", "from docx import Document;import sys;d=Document();d.add_paragraph('The first original paragraph is uniquely located on the first page.');d.add_page_break();d.add_paragraph('The second original paragraph is uniquely located on the second page.');t=d.add_table(rows=1,cols=1);t.cell(0,0).text='תוכן התא בטבלה מאפשר בדיקה של הפניה מדויקת לעמוד השני במסמך';d.save(sys.argv[1])", path.join(root, source)]);
+  const seed = "sources/native.docx";
+  const source = `sources/${"n".repeat(222)}-בדיקה.docx`;
+  await run(runtime, ["-B", "-c", "from docx import Document;import sys;d=Document();d.add_paragraph('The first original paragraph is uniquely located on the first page.');d.add_page_break();d.add_paragraph('The second original paragraph is uniquely located on the second page.');t=d.add_table(rows=1,cols=1);t.cell(0,0).text='תוכן התא בטבלה מאפשר בדיקה של הפניה מדויקת לעמוד השני במסמך';d.save(sys.argv[1])", path.join(root, seed)]);
+  await fs.rename(path.join(root, seed), path.join(root, source));
   const original = await fs.readFile(path.join(root, source));
   await processBasicTextSource(root, source);
   const service = new ManagedToolService(root, async () => {});
   await (service as any).run("extract-source.py", ["--source", source]);
   const read = await readSourceText(root, source, {});
   const metadata = await service.getSourceLineMetadata(source, { version: read.version, line_ranges: [{ start: 1, end: 5 }] }) as any;
-  // Surface the native renderer error for this synthetic fixture instead of
-  // losing it behind the product's intentional unavailable-page fallback.
+  // Retain the original failure from this synthetic project. A second render
+  // may succeed and would hide intermittent failures in the first process.
   if (metadata.pagination.status !== "available") {
-    await run(runtime, ["-B", path.join(root, ".editorlm/tools/docx_page_view.py"), "--project-root", root, "--source", source]);
+    const log = await fs.readFile(path.join(root, localErrorLogPath), "utf8").catch(() => "");
+    const entry = log.trim().split("\n").filter(Boolean).map(line => JSON.parse(line))
+      .reverse().find(item => item.operation === "docx_page_view.py");
+    if (entry) t.diagnostic(String(entry.error?.stderr || entry.error?.message || entry.error?.code).slice(-1800));
   }
   assert.equal(metadata.pagination.status, "available");
   const mapped = metadata.locations.filter((item: any) => item.pageStart);

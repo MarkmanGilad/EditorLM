@@ -9,7 +9,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion, requireCanonicalEvidenceSourcePaths } from "../core/projectLayout.js";
 
-import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
+import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath } from "../shared/sourceFormats.js";
 import { atomicWrite } from "../shared/atomicWrite.js";
 import { normalizeRelativePath, sha256 } from "./fingerprints.js";
 
@@ -213,7 +213,7 @@ function validateSourcePath(value: string, layoutVersion: 1 | 2): string {
 }
 
 function validatedRegistryPaths(registry: SourceRegistry, layoutVersion: 1 | 2): string[] {
-  return requireCanonicalEvidenceSourcePaths(Object.keys(registry.sources), layoutVersion);
+  return requireCanonicalEvidenceSourcePaths(Object.keys(registry.sources), layoutVersion).filter(isRegisterableSourcePath);
 }
 
 function resolveInside(root: string, relativePath: string): string {

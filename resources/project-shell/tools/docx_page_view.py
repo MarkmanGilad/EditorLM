@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unicodedata
 
-from project_layout import ensure_managed_directory, existing_project_path, publish_immutable, require_evidence_source
+from project_layout import ensure_managed_directory, existing_project_path, local_io_root, publish_immutable, read_registry_text, require_evidence_source
 from runtime_guard import verify_managed_runtime
 
 
@@ -16,6 +16,23 @@ def normalized(text):
     # Matching only: presentation forms, bidi controls, whitespace and punctuation
     # differ between OOXML and PDF. Never publish this as corrected source text.
     return ''.join(c for c in unicodedata.normalize('NFKC', text) if c.isalnum())
+
+
+def spans_adjacent_pages(needle, left, right):
+    """A full match must contribute at least 24 characters on each page."""
+    low, high = max(24, len(needle) - len(right)), min(len(left), len(needle) - 24)
+    if low > high or needle[:low] not in left or needle[high:] not in right:
+        return False
+    # A longer matching prefix always contains the shorter ones. Find the
+    # longest permitted match, then verify the entire remaining suffix. If
+    # that suffix is absent, no earlier split could match the second page.
+    while low < high:
+        mid = (low + high + 1) // 2
+        if needle[:mid] in left:
+            low = mid
+        else:
+            high = mid - 1
+    return needle[low:] in right
 
 
 def map_entries(lines, entries, page_texts):
@@ -32,12 +49,11 @@ def map_entries(lines, entries, page_texts):
         hits = [(i + 1, i + 1) for i, p in enumerate(pages) if needle in p]
         # A whole paragraph may cross a page boundary. Require all characters,
         # in order, on adjacent pages; never extrapolate from one matching quote.
-        if not hits:
+        if not hits and len(needle) >= 48:
             for i in range(len(pages) - 1):
-                for split in range(24, len(needle) - 23):
-                    left, right = needle[:split], needle[split:]
-                    if left in pages[i] and right in pages[i + 1]:
-                        hits.append((i + 1, i + 2)); break
+                if spans_adjacent_pages(needle, pages[i], pages[i + 1]):
+                    hits.append((i + 1, i + 2))
+                    if len(hits) > 1: break
         if len(hits) == 1:
             first, last = hits[0]
             result.append({**mapped, 'status': 'matched', 'pageStart': first, 'pageEnd': last,
@@ -58,11 +74,11 @@ def immutable(path, data):
 def prepare(root, source):
     from office_renderer import DocumentRenderer
     from pypdf import PdfReader
-    root = root.resolve()
+    root = local_io_root(root.resolve())
     source = require_evidence_source(root, source)
     if not source.lower().endswith('.docx'): raise ValueError('Word page views require DOCX.')
     original = existing_project_path(root, source)
-    registry = json.loads(existing_project_path(root, '.editorlm/state/source-registry.json').read_text(encoding='utf8'))
+    registry = json.loads(read_registry_text(existing_project_path(root, '.editorlm/state/source-registry.json')))
     record = registry['sources'][source]
     processed = record['lastProcessed']
     original_hash = sha(original.read_bytes())

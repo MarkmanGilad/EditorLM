@@ -129,6 +129,22 @@ class WebsiteSignIn:
             return "sent"
         return value["phase"]
 
+    @staticmethod
+    def _code_problem(value):
+        if value.get("code_attempts", 0) >= CODE_ATTEMPTS:
+            return "code_locked"
+        if value.get("code_closed"):
+            return "code_uncertain"
+        return None
+
+    def has_pending_code(self, cookie):
+        """A second desktop launch can resume the same browser's pending verification."""
+        if not self.code_entry or not valid_cookie(cookie):
+            return False
+        with self.store.transaction() as tx:
+            value = tx.get("website_signin", record_id(cookie))
+        return bool(value and self._phase(value) == "sent" and not self._code_problem(value))
+
     def view(self, cookie):
         with self.store.transaction() as tx:
             value = self._locked(tx, cookie)
@@ -143,6 +159,8 @@ class WebsiteSignIn:
         if value["phase"] == "form":
             self.privacy_document()
         return {"csrf": value["csrf"], "locale": value["locale"], "phase": self._phase(value),
+                "flow_seconds": max(0, math.ceil(value["expires"] - self.clock())),
+                "code_problem": self._code_problem(value),
                 "email": value.get("email", value.get("form_email", "")), "registration": value.get("registration", False),
                 "send_after": max(0, math.ceil(value.get("send_retry_until", 0) - self.clock())),
                 "send_retry_email": value.get("send_retry_email", ""), "resend_after": resend_after}

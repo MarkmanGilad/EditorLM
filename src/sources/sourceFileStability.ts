@@ -2,6 +2,12 @@ import * as fs from "node:fs/promises";
 import { fileSha256, safeProjectFile } from "./sourceRegistry.js";
 export const sourceStabilitySampleMs = 200;
 export const maximumSourceStabilityAttempts = 4;
+// A synchronized or atomically replaced file can retain its exact size and
+// mtime. Registration and the read-only Explorer projection must agree.
+export function sourceFileStamp(stats: Awaited<ReturnType<typeof fs.stat>>): string {
+  return [stats.dev, stats.ino, stats.ctimeMs, stats.mtimeMs].join(":");
+}
+
 export class SourceFileUnstableError extends Error {
   readonly code = "source_file_unstable";
 }

@@ -198,6 +198,20 @@ class CodeSignInTests(unittest.TestCase):
         self.assertIn("https://challenges.cloudflare.com", page.headers["content-security-policy"])
         self.assertNotIn(self.provider.sent[-1][1], page.text)  # The link state never appears.
 
+    def test_waiting_page_reports_remaining_time_without_extending_or_resending_on_refresh(self):
+        self.form()
+        self.send()
+        self.now += 123
+        page = self.client.get("/auth/website")
+        self.assertIn('id="signin-pending" data-flow-seconds="777"', page.text)
+        self.assertIn('id="signin-expired" role="alert" hidden', page.text)
+        self.now += 12
+        self.assertIn('data-flow-seconds="765"', self.client.get("/auth/website").text)
+        self.assertEqual(len(self.provider.sent), 1)
+        self.assertEqual(self.resend().status_code, 303)
+        self.assertIn('data-flow-seconds="900"', self.client.get("/auth/website").text)
+        self.assertEqual(len(self.provider.sent), 2)
+
     def test_waiting_page_does_not_reveal_whether_an_email_was_sent(self):
         mask = lambda text: re.sub('name="csrf" value="[^"]+"', "", text)
         self.form()
@@ -335,7 +349,12 @@ class CodeSignInTests(unittest.TestCase):
         for _ in range(5):
             response = self.code("99999999")
             self.assertEqual(response.headers["location"], "/auth/website?notice=code_invalid")
-        self.assertIn("The code is incorrect", self.client.get(response.headers["location"]).text)
+        for route in (response.headers["location"], "/auth/website", "/auth/website?notice=resent"):
+            locked = self.client.get(route).text
+            self.assertIn("Too many incorrect codes", locked)
+            self.assertIn("Start again", locked)
+            self.assertNotIn('id="email-code"', locked)
+            self.assertNotIn('action="/auth/website/resend"', locked)
         response = self.code()
         self.assertEqual(response.headers["location"], "/auth/website?notice=code_locked")
         self.assertIn("Too many incorrect codes", self.client.get(response.headers["location"]).text)
@@ -399,9 +418,17 @@ class CodeSignInTests(unittest.TestCase):
         self.send()
         self.provider.code_failure = "authentication_unavailable"
         self.code()
+        for route in ("/auth/website", "/auth/website?notice=resent"):
+            uncertain = self.client.get(route).text
+            self.assertIn("could not be checked right now", uncertain)
+            self.assertNotIn('id="email-code"', uncertain)
+            self.assertIn('action="/auth/website/resend"', uncertain)
         self.provider.code_failure = None
         self.now += 61
         self.assertEqual(self.resend().status_code, 303)
+        active = self.client.get("/auth/website?notice=code_locked").text
+        self.assertIn('id="email-code"', active)
+        self.assertNotIn("Too many incorrect codes", active)
         self.assertEqual(self.code().status_code, 303)
         self.assertEqual(self.client.cookies.get(WEBSITE_COOKIE), None)
 
@@ -706,6 +733,89 @@ class DesktopConnectionWithCodeEntryTests(test_desktop_signin.DesktopTests):
         label = "EditorLM Desktop window " + self.state[:8].upper() if desktop_app else "VS Code window 7"
         self.assertIn(label, page.text)
         return {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1] for name in ("csrf", "connect")}
+
+    def test_desktop_start_while_waiting_for_email_reuses_the_same_code_and_requires_the_new_window(self):
+        self.client.get("/register")
+        csrf = re.search('name="csrf" value="([^"]+)"', self.client.get("/auth/website").text)[1]
+        headers = {"origin": self.origin}
+        self.client.post("/auth/website/send", headers=headers, data={
+            "csrf": csrf, "email": "owner@example.invalid", "group": "", "cf-turnstile-response": secrets.token_urlsafe(64)})
+        original = self.client.cookies.get(WEBSITE_COOKIE)
+        response = self.bind(callback_uri="editorlm://account/sign-in")
+        self.assertEqual(response.headers["location"], "/auth/website")
+        page = self.client.get(response.headers["location"])
+        self.assertEqual(self.client.cookies.get(WEBSITE_COOKIE), original)
+        self.assertIn("EditorLM Desktop window " + self.state[:8].upper(), page.text)
+        self.assertIn("Sign in and connect EditorLM", page.text)
+        self.assertEqual(len(self.provider.sent), 1)
+        # The previous tab did not name this window. It cannot connect it.
+        old = self.client.post("/auth/website/code", headers=headers, data={"csrf": csrf, "code": CODE})
+        self.assertEqual(old.status_code, 400)
+        self.assertEqual(self.provider.code_checks, [])
+        proof = re.search('name="connect" value="([^"]+)"', page.text)[1]
+        done = self.client.post("/auth/website/code", headers=headers, data={"csrf": csrf, "connect": proof, "code": CODE})
+        self.assertTrue(done.headers["location"].startswith("/auth/connect/complete?client=editorlm#"))
+        self.assertEqual(len(self.provider.code_checks), 1)
+
+    def test_desktop_start_ignores_an_expired_flow(self):
+        self.client.get("/register")
+        original = self.client.cookies.get(WEBSITE_COOKIE)
+        self.now += 901
+        response = self.bind(callback_uri="editorlm://account/sign-in")
+        self.assertTrue(response.headers["location"].startswith("/sign-in?"))
+        self.client.get(response.headers["location"])
+        self.assertNotEqual(self.client.cookies.get(WEBSITE_COOKIE), original)
+        self.assertIn('name="email"', self.client.get("/auth/website").text)
+        self.assertEqual(self.provider.sent, [])
+
+    def test_desktop_start_does_not_resume_a_locked_code_and_start_again_remains_explicit(self):
+        fields = self.code_waiting(desktop_app=True)
+        headers = {"origin": self.origin}
+        for _ in range(5):
+            self.client.post("/auth/website/code", headers=headers, data={**fields, "code": "99999999"})
+        self.assertEqual(len(self.provider.code_checks), 5)
+        self.assertTrue(self.client.get("/auth/connect/view").headers["location"].startswith("/sign-in?"))
+        self.client.get("/sign-in")
+        self.assertIn('name="email"', self.client.get("/auth/website").text)
+        self.assertEqual(len(self.provider.sent), 1)
+
+    def test_new_desktop_code_user_accepts_one_trial_and_returns_to_the_same_window_once(self):
+        self.trials.existing = False
+        headers = {"origin": self.origin}
+        waiting = self.code_waiting(desktop_app=True)
+        response = self.client.post("/auth/website/code", headers=headers, data={**waiting, "code": CODE})
+        self.assertEqual(response.headers["location"], "/register/trial")
+        page = self.client.get("/register/trial")
+        self.assertIn("and connect EditorLM", page.text)
+        self.assertEqual(self.provider.issued, 0)
+        self.assertFalse(self.trials.activations)
+        fields = {name: re.search('name="' + name + '" value="([^"]+)"', page.text)[1]
+                  for name in ("csrf", "connect", "review_id")}
+        fields.update(selection="default", consent="yes")
+        activate = self.trials.activate
+
+        def accepted(*args, **kwargs):
+            result = activate(*args, **kwargs)
+            self.trials.existing = True
+            return result
+
+        with patch.object(self.trials, "activate", side_effect=accepted):
+            response = self.client.post("/register/trial", headers=headers, data=fields)
+            self.client.post("/register/trial", headers=headers, data=fields)
+        self.assertEqual(len(self.trials.activations), 1)
+        self.assertEqual(self.provider.issued, 0)
+        handoff = urlsplit(response.headers["location"])
+        self.assertEqual((handoff.path, handoff.query), ("/auth/connect/complete", "client=editorlm"))
+        target = urlsplit(unquote(handoff.fragment))
+        self.assertEqual((target.scheme, target.netloc, target.path), ("editorlm", "account", "/sign-in"))
+        params = parse_qs(target.query)
+        self.assertEqual(params["state"], [self.state])
+        proof = {"state": self.state, "verifier": self.verifier, "code": params["code"][0]}
+        login = self.client.post("/api/desktop/redeem", json=proof)
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(login.json()["userId"], USER)
+        self.assertEqual(self.client.post("/api/desktop/redeem", json=proof).status_code, 410)
+        self.assertEqual(self.provider.issued, 1)
 
     def test_desktop_pilot_code_sign_in_returns_through_browser_handoff(self):
         fields = self.code_waiting(desktop_app=True)

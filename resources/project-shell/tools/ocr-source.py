@@ -19,7 +19,7 @@ import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from project_layout import require_evidence_source, existing_project_path
+from project_layout import artifact_id, require_evidence_source, existing_project_path, local_io_root
 from runtime_guard import verify_managed_runtime
 
 verify_managed_runtime()
@@ -73,13 +73,6 @@ def source_path(project_root, value):
     if path.suffix.lower() not in SUPPORTED:
         raise ValueError("OCR accepts only PDF or supported image sources.")
     return path.as_posix()
-
-
-def artifact_id(relative_path):
-    stem = PurePosixPath(relative_path).stem
-    slug = re.sub(r"[^A-Za-z0-9]+", "-", stem).strip("-").lower() or "source"
-    digest = hashlib.sha256(relative_path.encode("utf-8")).hexdigest()[:12]
-    return f"{slug}--{digest}"
 
 
 def file_fingerprint(path):
@@ -1237,7 +1230,10 @@ def main():
             or any(not re.fullmatch(r"auto|[a-z]{3}(?:_[a-z]{3,8})?", code) for code in codes)
             or 'auto' in codes and len(codes)!=1):
         raise SystemExit("ocr_languages_invalid")
-    project_root = Path(args.project_root).resolve()
+    # OCR keeps two complete provenance digests in its directory hierarchy.
+    # Use a consistent root for all reads, writes and containment checks so
+    # Windows with long paths disabled still sees the same relative records.
+    project_root = local_io_root(Path(args.project_root).resolve())
     relative_path = source_path(project_root, args.source)
     original = existing_project_path(project_root, relative_path)
     try:

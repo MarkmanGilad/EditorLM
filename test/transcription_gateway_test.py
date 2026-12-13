@@ -12,11 +12,16 @@ from unittest.mock import patch
 import uuid
 from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT/'gateway/transcription-service'))
-from service import Service, Fault, RESULT_RETENTION_SECONDS
-from app import Application
-from providers import OpenAI, Azure
-from token_policy import TokenPolicy
+# The OCR and transcription deployments both have top-level app/service
+# modules. A combined discovery run must not import one service into the other.
+with patch.dict(sys.modules), patch.object(sys, "path", [str(ROOT/'gateway/transcription-service'), *sys.path]):
+    for name in ("app", "service", "duration", "providers", "token_policy"):
+        sys.modules.pop(name, None)
+    from service import Service, Fault, RESULT_RETENTION_SECONDS
+    import app as transcription_app
+    from app import Application
+    from providers import OpenAI, Azure
+    from token_policy import TokenPolicy
 
 
 def uid(): return str(uuid.uuid4())
@@ -157,7 +162,7 @@ class ApplicationTests(unittest.TestCase):
         self.provider = Provider([dict(phrases=[dict(text='שלום', startMs=0, endMs=900, speaker='1')])])
         self.app = Application(Path(self.temp.name)/'jobs.sqlite', {'azure': self.provider}, self.policy, XorCipher())
         self.addCleanup(self.app.stop_purge)
-        meter = patch('app.measured_duration', return_value=5244)
+        meter = patch.object(transcription_app, 'measured_duration', return_value=5244)
         self.measure = meter.start()
         self.addCleanup(meter.stop)
     def call(self, method, path, body=b'', **headers):

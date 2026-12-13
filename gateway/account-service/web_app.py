@@ -13,6 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.datastructures import MutableHeaders
 
 from auth_provider import AuthFault
 from legal_routes import register_legal_routes
@@ -49,6 +50,7 @@ from paddle_webhook import WEBHOOK_PATH, MAX_BODY, register_paddle_webhook
 from paddle_portal_routes import register_paddle_portal
 
 COOKIE = "__Secure-editorlm-completion"
+PUBLIC_IMAGES = frozenset({"/assets/app-screenshot.webp", "/assets/app-screenshot-small.webp"})
 SECURITY_HEADERS = {
     # no-referrer makes Chromium navigation-form POSTs send Origin: null,
     # conflicting with our exact-origin + CSRF checks. strict-origin keeps
@@ -89,13 +91,30 @@ class SafeRequests:
                 if scope["method"] == "GET" and scope["path"] == "/auth/website":
                     headers["Content-Security-Policy"] = headers["Content-Security-Policy"].replace(
                         "script-src 'self'", "script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com")
-                message["headers"] = list(message.get("headers", [])) + [(k.lower().encode(), v.encode()) for k, v in headers.items()]
+                # Merge the response policy once. Repeated Referrer-Policy
+                # values would override the download's stricter no-referrer.
+                outgoing = MutableHeaders(scope=message)
+                if outgoing.get("referrer-policy") == "no-referrer":
+                    headers["Referrer-Policy"] = "no-referrer"
+                if outgoing.get("cache-control") == "no-store, private":
+                    headers["Cache-Control"] = "no-store, private"
+                if (scope["method"] == "GET" and scope["path"] in PUBLIC_IMAGES
+                        and message["status"] == 200 and outgoing.get("content-type") == "image/webp"
+                        and outgoing.get("cache-control") == "public, max-age=86400" and "set-cookie" not in outgoing):
+                    headers["Cache-Control"] = "public, max-age=86400"
+                    del headers["Pragma"]
+                for name, value in headers.items():
+                    if name in {"Cache-Control", "Pragma", "Referrer-Policy"}:
+                        outgoing[name] = value
+                    else:
+                        outgoing.append(name, value)
             await send(message)
 
         # Keep authentication cookies and form origins on the account domain,
         # including visitors who type an account path on the public landing domain.
         host = dict(scope["headers"]).get(b"host", b"").split(b":", 1)[0].lower()
-        public_path = scope["path"] in {"/", "/download", "/assets/landing.css", "/assets/app-screenshot.webp", "/assets/app-screenshot-small.webp", "/healthz"} or scope["path"].startswith("/legal/")
+        public_path = (scope["path"] in {"/", "/download", "/assets/landing.css", "/healthz"}
+                       or scope["path"] in PUBLIC_IMAGES or scope["path"].startswith("/legal/"))
         if host == b"editorlm.com" and urlsplit(self.origin).hostname != "editorlm.com" and not public_path:
             if scope["method"] not in {"GET", "HEAD"}:
                 return await JSONResponse({"error": "request_not_allowed"}, 403)(scope, receive, safe_send)

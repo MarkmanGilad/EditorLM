@@ -25,8 +25,11 @@ exports.run = async () => {
   const extension = vscode.extensions.getExtension('editorlm.editorlm');
   assert.ok(extension, 'Development extension must be present.');
   const expectedExtension = process.env.EDITORLM_AP_HOST_EXTENSION_ROOT || path.resolve(__dirname, '..');
-  assert.equal(await fs.realpath(extension.extensionPath), await fs.realpath(expectedExtension));
-  if (expectedExtension !== path.resolve(__dirname, '..')) {
+  const expectedPath = await fs.realpath(expectedExtension);
+  assert.equal(await fs.realpath(extension.extensionPath), expectedPath);
+  // Windows may load this module with a lower-case drive letter even when
+  // the test launcher passed the same checkout with an upper-case drive.
+  if (expectedPath !== await fs.realpath(path.resolve(__dirname, '..'))) {
     assert.equal(path.dirname(path.dirname(path.resolve(expectedExtension))), path.resolve(marker.state));
     assert.equal(extension.packageJSON.version, require('../package.json').version);
   }
@@ -63,6 +66,11 @@ exports.run = async () => {
     const record = await awaitRecord(source, () => true);
     const { buildPdfPageLink } = require(path.join(extension.extensionPath, 'out/src/integrations/pdfPageNavigation.js'));
     const link = buildPdfPageLink(source, 2, { sourceId: record.sourceId, versionId: record.currentVersion });
+    // A stock VSCodium test host handles its own URI scheme. Keep the identity,
+    // path and query from the actual link, and verify its public scheme first.
+    const uri = vscode.Uri.parse(link);
+    assert.equal(uri.scheme, 'vscode');
+    const hostLink = vscode.env.uriScheme === 'vscodium' ? uri.with({ scheme: vscode.env.uriScheme }) : uri;
     const pdfTabs = () => vscode.window.tabGroups.all.flatMap(group => group.tabs).filter(tab =>
       tab.input instanceof vscode.TabInputCustom && tab.input.viewType === 'editorlm.pdfView');
     const awaitTab = async (expectedPath, page) => {
@@ -73,11 +81,11 @@ exports.run = async () => {
         if (tab) return tab;
         await new Promise(resolve => setTimeout(resolve, 100));
       }
-      assert.fail(`Citation did not open the original PDF at page 2: ${JSON.stringify(vscode.window.tabGroups.all.flatMap(group => group.tabs).map(tab => ({ label: tab.label, input: tab.input })))}`);
+      assert.fail(`Citation did not open ${expectedPath} at page ${page}: ${JSON.stringify(vscode.window.tabGroups.all.flatMap(group => group.tabs).map(tab => ({ label: tab.label, input: tab.input })))}`);
     };
     const open = async expectedPath => {
       await Promise.race([
-        vscode.commands.executeCommand('vscode.open', vscode.Uri.parse(link)),
+        vscode.commands.executeCommand('vscode.open', hostLink),
         new Promise((_, reject) => setTimeout(() => reject(new Error('Citation open timed out')), 10000)),
       ]);
       return awaitTab(expectedPath, 2);
@@ -91,42 +99,43 @@ exports.run = async () => {
     await fs.appendFile(path.join(root, moved), '\n% updated synthetic evidence version\n');
     await awaitRecord(moved, item => item.sourceId === record.sourceId && item.currentVersion !== record.currentVersion);
     await vscode.commands.executeCommand('notifications.clearAll');
-    const pendingOpen = vscode.commands.executeCommand('vscode.open', vscode.Uri.parse(link));
+    const pendingOpen = vscode.commands.executeCommand('vscode.open', hostLink);
     await new Promise(resolve => setTimeout(resolve, 1000));
     assert.equal(pdfTabs().length, 0, 'Old version must await the notification choice');
     await vscode.commands.executeCommand('notification.acceptPrimaryAction');
     await Promise.race([pendingOpen, new Promise((_, reject) => setTimeout(() => reject(new Error('Current-document choice timed out')), 10000))]);
-    await vscode.window.tabGroups.close(await awaitTab(moved, 1));
+    // Only after approval, use the cited page as an unverified navigation hint.
+    await vscode.window.tabGroups.close(await awaitTab(moved, 2));
     await fs.unlink(path.join(root, moved));
     await vscode.commands.executeCommand('notifications.clearAll');
-    await vscode.commands.executeCommand('vscode.open', vscode.Uri.parse(link));
+    await vscode.commands.executeCommand('vscode.open', hostLink);
     await new Promise(resolve => setTimeout(resolve, 1000));
     assert.equal(pdfTabs().length, 0, 'Deleted source must never open as original evidence');
     await fs.writeFile(path.join(root, '.editorlm/tmp/native-citation-proof.json'), JSON.stringify({
       testedAt: new Date().toISOString(), vscodeVersion: vscode.version,
       identityLinkOpened: true, originalPageRequested: 2, sameLinkAfterRenameOpenedMovedSource: true,
-      staleLinkWaitedForChoice: true, acceptedCurrentDocumentOpenedAtPageOne: true, deletedSourceDidNotOpen: true,
+      staleLinkWaitedForChoice: true, acceptedCurrentDocumentOpenedAtCitedPage: true, deletedSourceDidNotOpen: true,
+      uriScheme: hostLink.scheme,
       limitations: ['Verifies URI dispatch, notification action and custom-editor target/page; does not inspect notification wording or rendered page pixels.'],
     }, null, 2));
     return;
   }
   if (untrusted) {
     const source = 'sources/host-trust.csv';
+    const registryBefore = await fs.readFile(registryFile, 'utf8');
+    assert.equal(JSON.parse(registryBefore).sources[source], undefined);
     await fs.writeFile(path.join(root, source), 'label,value\ntrust,0077\n', { flag: 'wx' });
-    await awaitRecord(source, () => true);
+    // Both initial discovery and the file watcher wait for native trust.
+    // Trust grant or the next trusted launch must then discover this file.
     const until = Date.now() + 2500;
     do {
-      const record = JSON.parse(await fs.readFile(registryFile, 'utf8')).sources[source];
-      assert.equal(record.activeOperations?.extraction, undefined);
-      assert.equal(record.lastProcessed?.kind, 'metadata-recorded');
-      assert.equal(record.lastProcessed?.parsedTextPath, undefined);
-      assert.equal(record.lastProcessed?.canonicalTextSha256, null);
-      assert.equal(record.versions[record.currentVersion].domains.extraction.status, 'pending');
+      assert.equal(vscode.workspace.isTrusted, false);
+      assert.equal(await fs.readFile(registryFile, 'utf8'), registryBefore);
       await new Promise(resolve => setTimeout(resolve, 100));
     } while (Date.now() < until);
     await fs.writeFile(path.join(root, '.editorlm/tmp/native-untrusted-proof.json'), JSON.stringify({
       testedAt: new Date().toISOString(), vscodeVersion: vscode.version, isTrusted: false,
-      sourceRegistered: true, conversionRemainedPending: true, observationMs: 2500,
+      sourceRegistered: false, registryUnchanged: true, observationMs: 2500,
     }, null, 2));
     if (grantTrust) {
       // Trust is a user's UI action. Do not toggle security settings or fake the
@@ -146,7 +155,7 @@ exports.run = async () => {
         assert.match(await fs.readFile(path.join(root, converted.lastProcessed.parsedTextPath), 'utf8'), /0077/);
         await fs.writeFile(path.join(root, '.editorlm/tmp/native-trust-grant-proof.json'), JSON.stringify({
           checkedAt: new Date().toISOString(), vscodeVersion: vscode.version,
-          registeredWhileUntrusted: true, actualGrantEventObserved: true, convertedAfterGrantWithoutRestart: true,
+          registeredWhileUntrusted: false, actualGrantEventObserved: true, convertedAfterGrantWithoutRestart: true,
         }, null, 2));
       } finally { clearTimeout(timeout); subscription.dispose(); }
     }

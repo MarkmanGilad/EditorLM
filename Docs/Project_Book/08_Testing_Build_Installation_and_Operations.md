@@ -38,6 +38,7 @@ The extension is strict TypeScript targeting ES2022 with Node16 module resolutio
 | `test:accounts-db` | `node scripts/test-accounts-db.cjs` | Real local PostgreSQL suite for the accounts baseline. |
 | `test:accounts-reset` | `node scripts/test-accounts-reset.cjs` | Rehearsal of the historical replacement handoff on a disposable old-schema copy. |
 | `test:accounts-auth` | `node scripts/test-accounts-auth.cjs` | Real local Supabase Auth, PostgREST, SMTP sink and account-service suite. |
+| `test:desktop-registration` | `node scripts/test-accounts-auth.cjs --desktop` | Uses the same local prerequisites with an empty credit database. Checks the shipped email templates, desktop handoff, trial consent, lease and installer redirects. The human check and storage destination are fixtures. |
 | `test:skill-publisher` | `node scripts/test-skill-publisher.cjs` | Windows-only wording-publisher scenarios against disposable local bare remotes. |
 | `prepare:accounts-baseline` | `npm run compile && node scripts/prepare-accounts-baseline.cjs` | Assembles the eight-module database baseline handoff (see [Chapter 7](07_Hosted_Services_Auth_and_Data.md)). |
 | `prepare:accounts-reset` | `npm run compile && node scripts/prepare-accounts-beta-reset.cjs` | Assembles the historical replacement handoff; refused by the installed schema. |

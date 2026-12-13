@@ -15,8 +15,14 @@ if not Path(sys.executable).samefile(python):
     raise RuntimeError("Run this check with the bundled Python")
 office = runtime / ("office/program/soffice.exe" if windows else "office/LibreOffice.app/Contents/MacOS/soffice")
 pandoc = runtime / ("pandoc/pandoc.exe" if windows else "pandoc/pandoc")
-with tempfile.TemporaryDirectory(prefix="editorlm-document-check-") as temp:
-    root = Path(temp)
+# LibreOffice creates nested dictionary help files beyond MAX_PATH even on a
+# clean Windows host. Give the cleanup API an extended path, never the tools.
+parent = Path(tempfile.gettempdir()).absolute()
+cleanup_parent = str(parent)
+if windows and not cleanup_parent.startswith("\\\\?\\"):
+    cleanup_parent = "\\\\?\\" + ("UNC\\" + cleanup_parent[2:] if cleanup_parent.startswith("\\\\") else cleanup_parent)
+with tempfile.TemporaryDirectory(prefix="editorlm-document-check-", dir=cleanup_parent) as temp:
+    root = parent / Path(temp).name
     docx = root / "sample.docx"
     document = Document()
     document.add_paragraph("EditorLM pilot")

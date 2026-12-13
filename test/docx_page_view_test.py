@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'resources/project-shell/tools'))
-from docx_page_view import map_entries
+from docx_page_view import map_entries, spans_adjacent_pages
 
 class MappingTests(unittest.TestCase):
     def mapping(self, text, pages):
@@ -25,6 +25,20 @@ class MappingTests(unittest.TestCase):
         a = 'First half of a paragraph with enough distinct characters. '
         b = 'Second half of the paragraph with a final and meaningful conclusion.'
         self.assertEqual(self.mapping(a + b, [a, 'another page', b])['status'], 'unresolved')
+    def test_fragment_search_agrees_with_all_complete_splits(self):
+        for text in ('a' * 48, 'a' * 47, 'abcd' * 26, 'אבגד' * 20 + 'ז' * 13):
+            for split in (22, 23, 24, 25, 37, len(text) - 24, len(text) - 23):
+                for gap in (-5, 0, 1, 3):
+                    left, right = 'header' + text[:split] + 'end', 'start' + text[split + gap:] + 'footer'
+                    expected = any(text[:k] in left and text[k:] in right for k in range(24, len(text) - 23))
+                    self.assertEqual(spans_adjacent_pages(text, left, right), expected, (text, split, gap))
+    def test_long_paragraph_needs_a_single_complete_page_pair(self):
+        a, b = 'אב' * 6000, 'cd' * 4000
+        pages = ['other text'] * 200 + [a, b]
+        result = self.mapping(a + b, pages)
+        self.assertEqual((result['pageStart'], result['pageEnd']), (201, 202))
+        self.assertEqual(self.mapping(a + b, pages + [a, b])['reason'], 'ambiguous_text')
+        self.assertEqual(self.mapping(a + b, [a[:-1], b])['status'], 'unresolved')
     def test_short_heading_is_not_unique_evidence(self):
         self.assertEqual(self.mapping('פסק הדין', ['פסק הדין'])['status'], 'unresolved')
     def test_changed_word_rejects_complete_match(self):

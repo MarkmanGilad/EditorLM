@@ -92,10 +92,10 @@ class ConversionTests(unittest.TestCase):
     def interrupt(self, partial=False):
         original_link, original_unlink = os.link, Path.unlink
         def link(source, target, *args, **kwargs):
-            if partial and Path(target) == self.output / 'email.md': raise OSError('synthetic interruption')
+            if partial and Path(target) == module.local_io_root(self.output) / 'email.md': raise OSError('synthetic interruption')
             return original_link(source, target, *args, **kwargs)
         def unlink(target, *args, **kwargs):
-            if not partial and target == self.original: raise OSError('synthetic interruption')
+            if not partial and target == module.local_io_root(self.original): raise OSError('synthetic interruption')
             return original_unlink(target, *args, **kwargs)
         with patch.object(os, 'link', link), patch.object(Path, 'unlink', unlink):
             with self.assertRaisesRegex(OSError, 'synthetic interruption'): self.run_conversion()
@@ -111,6 +111,25 @@ class ConversionTests(unittest.TestCase):
         self.interrupt()
         self.run_conversion(lambda *args: self.fail('must reuse output'))
         self.assertFalse(self.original.exists())
+
+    def test_long_message_path_preserves_original_body_and_attachment(self):
+        base = module.local_io_root(self.root)
+        with tempfile.TemporaryDirectory(dir=base / 'sources') as folder:
+            deep = Path(folder) / ('a' * 110) / ('b' * 110)
+            deep.mkdir(parents=True)
+            original = deep / self.original.name
+            self.original.rename(original)
+            name = original.relative_to(base).as_posix()
+            self.registry['sources'][name] = self.registry['sources'].pop(self.source)
+            self.source = name
+            self.save()
+            self.assertGreater(len(str(original)), 260)
+            receipt = self.run_conversion()
+            self.assertEqual(receipt['output'], name[:-4] + '.msg-export')
+            self.assertEqual((base / receipt['archive']).read_bytes(), self.original_bytes)
+            self.assertEqual(module.inventory(base / receipt['output']), receipt['files'])
+            self.assertEqual((base / receipt['output'] / 'attachments/0001-file.txt').read_text(), 'attachment 17.5%')
+            self.assertFalse(original.exists())
 
     def test_user_edit_after_interruption_is_preserved(self):
         self.interrupt()

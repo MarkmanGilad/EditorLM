@@ -1,19 +1,54 @@
 
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-function page(withError=false){
+function page(withError=false,lifetime){
+ const windowEvents={},forms={hidden:false},expiration={hidden:true},timers=[];
+ let now=0;
  const listeners={},formEvents={},button={disabled:false},input={value:'',selectionStart:0,selectionEnd:0,focusCount:0,
   addEventListener:(name,callback)=>listeners[name]=callback,setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},focus(){this.focusCount++;}};
- const form={submits:0,querySelector:()=>button,addEventListener:(name,callback)=>formEvents[name]=callback,setAttribute(){},
+ const form={submits:0,querySelector:()=>button,addEventListener:(name,callback)=>formEvents[name]=callback,setAttribute(){},removeAttribute(){},
   requestSubmit(selected){assert.equal(selected,button);if(!/^[0-9]{4}-?[0-9]{4}$/.test(input.value))return;
    let cancelled=false;formEvents.submit({preventDefault(){cancelled=true;}});if(!cancelled)this.submits++;}};
  input.form=form;
  const feedback={focusCount:0,focus(){this.focusCount++;}};
- vm.runInNewContext(fs.readFileSync('gateway/account-service/email-code.js','utf8'),{document:{getElementById:id=>id==='email-code'?input:withError?feedback:null}});
+ forms.dataset={flowSeconds:lifetime};
+ vm.runInNewContext(fs.readFileSync('gateway/account-service/email-code.js','utf8'),{
+  document:{getElementById:id=>({'email-code':input,'signin-feedback':withError?feedback:null,'signin-pending':forms,'signin-expired':expiration})[id]},
+  window:{addEventListener:(n,f)=>windowEvents[n]=f},Date:{now:()=>now},setTimeout:(f,ms)=>timers.push({f,at:now+ms})});
  const event=(name,values={})=>{let prevented=false;listeners[name]({preventDefault(){prevented=true;},...values});return prevented;};
  const type=value=>{input.value=value;input.selectionStart=input.selectionEnd=value.length;event('input',{inputType:'insertText'});};
- return {input,form,button,event,type,feedback};
+ return {input,form,button,event,type,feedback,forms,expiration,
+  advance(ms,flush=true){now+=ms;if(flush)for(const t of timers.splice(0))if(t.at<=now)t.f();else timers.push(t);},
+  restore(){windowEvents.pageshow?.({persisted:true});}};
 }
+test('returning from browser history re-enables valid code input but never submits an expired flow',()=>{
+ const p=page(false,20);
+ p.type('00123456');p.event('keydown',{key:'Enter'});assert.equal(p.button.disabled,true);
+ p.advance(5000);p.restore();assert.equal(p.button.disabled,false);
+ assert.equal(p.forms.hidden,false);assert.equal(p.expiration.hidden,true);
+ p.advance(15001,false);p.restore();
+ assert.equal(p.forms.hidden,true);assert.equal(p.expiration.hidden,false);
+ assert.equal(p.input.value,'');p.type('00123456');p.event('keydown',{key:'Enter'});assert.equal(p.form.submits,1);
+});
+test('the server-provided sign-in lifetime ends even if the page never navigates',()=>{
+ const p=page(false,11);p.advance(10999);assert.equal(p.expiration.hidden,true);
+ p.advance(1);assert.equal(p.expiration.hidden,false);assert.equal(p.forms.hidden,true);
+});
+test('the resend-only recovery screen expires without sending a request, including after browser back',()=>{
+ const pending={dataset:{flowSeconds:'20'},hidden:false},expired={hidden:true};
+ let now=0,submit,prevented=false;
+ const resend={querySelector:q=>q.startsWith('button')?{textContent:'Send'}:null,dataset:{},
+  addEventListener:(name,fn)=>{if(name==='submit')submit=fn;},removeAttribute(){}};
+ const listeners=[];
+ vm.runInNewContext(fs.readFileSync('gateway/account-service/email-code.js','utf8'),{
+   document:{getElementById:id=>({'signin-pending':pending,'signin-expired':expired})[id],
+    querySelectorAll:s=>s==='[data-email-request]'?[resend]:[]},
+   Date:{now:()=>now},setTimeout(){},clearInterval(){},window:{addEventListener:(n,f)=>{if(n==='pageshow')listeners.push(f);}}});
+ now=21000;
+ for(const listener of listeners)listener({persisted:true});
+ assert.equal(pending.hidden,true);assert.equal(expired.hidden,false);
+ submit({preventDefault(){prevented=true;}});assert.equal(prevented,true);
+});
 test('email code receives focus, preserves leading zeros and inserts the fourth-digit separator',()=>{
  const p=page();assert.equal(p.input.focusCount,1);p.type('0012');assert.equal(p.input.value,'0012-');assert.equal(p.input.selectionStart,5);
  p.type('0012-3456');assert.equal(p.input.value,'0012-3456');assert.equal(p.input.selectionStart,9);

@@ -17,8 +17,24 @@ async function desktopRequest(action: string, timeout = 35000) {
     method: "POST", headers: { Authorization: "Bearer " + secret }, redirect: "error", signal: AbortSignal.timeout(timeout)
   });
   if (result.status === 401) return undefined;
-  if (!result.ok) throw Error("editorlm_desktop_session_unavailable");
+  if (!result.ok) throw Object.assign(Error("editorlm_desktop_session_unavailable"), { status:result.status });
   return result;
+}
+
+// Losing either final acknowledgement can keep a prepared editor hidden or
+// roll back a working update. Never replay user actions or token rotation.
+async function notifyReady(action: "ready" | "workspace-ready") {
+  const delays = [200, 800];
+  for (let attempt = 0; ; attempt++) {
+    try { return await desktopRequest(action, 3000); }
+    catch (error) {
+      const failure = error as { status?: number; name?: string; code?: string; cause?: {code?:string} };
+      const temporary = failure.status === 503 || failure.name === "TimeoutError" ||
+        ["ENOENT","EBUSY","EACCES","EPERM","ECONNRESET","ECONNREFUSED","UND_ERR_SOCKET"].includes(failure.cause?.code ?? failure.code ?? "");
+      if (!temporary || attempt >= delays.length) throw error;
+      await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+    }
+  }
 }
 
 const updatePhases = ["checking","connecting","downloading","verifying","verified","opening","retrying"] as const;
@@ -83,7 +99,7 @@ export async function noteDesktopIssue(issue: DesktopIssue): Promise<void> {
 }
 
 export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "download-update" | "show-update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-trust" | "workspace-consent" | "workspace-agent-recovery") {
-  const result = await desktopRequest(action);
+  const result = action === "ready" || action === "workspace-ready" ? await notifyReady(action) : await desktopRequest(action);
   if (!result) return undefined;
   if (action !== "session" && action !== "refresh") return undefined;
   const data = await result.json() as { accessToken?: unknown; userId?: unknown; expiresAt?: unknown };

@@ -238,7 +238,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         panel?.active || (panel?.visible && panel.viewColumn === vscode.window.tabGroups.activeTabGroup.viewColumn)));
     if (!process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE && await provider.desktopStartup.selectFolder()) return;
     context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => {
-      void desktopSession("workspace-preparing").then(() => provider.prepareAgents());
+      // The broker's progress indicator must not consume the only trust event.
+      void desktopSession("workspace-preparing").catch(() => {}).then(() => provider.prepareAgents())
+        .catch(() => desktopSession("workspace-failed").catch(() => {}));
     }));
   }
   // A fresh desktop window only selects the project and then closes. Updating
@@ -914,7 +916,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (provider.desktopStartup) return "unavailable" as const;
       throw error;
     });
-    if (accountState === "unavailable" && provider.desktopStartup) return "retry";
+    if ((accountState === "unavailable" || accountState === "signed-out") && provider.desktopStartup) return "retry";
     if (accountState !== "active" || !await hasUsageConsent()) return "blocked";
     if (!vscode.workspace.isTrusted) {
       if (!setupTrustNoticeShown && await hasPendingCapabilitySetup(context, accountService)) {
@@ -933,6 +935,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         console.error("EditorLM automatic project setup:", error);
         return "needs_settings" as const;
       });
+    if (automatic === "retry") return "retry";
     if (automatic === "completed") {
       pendingInitializationPanel?.dispose();
       provider.refresh();
@@ -1254,9 +1257,9 @@ async function showProjectUpgradeIfNeeded(provider: EditorLmPanelProvider): Prom
 
 async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
   const root = getWorkspaceRoot();
-  const initialized = root ? await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md")) : false;
-  const accountState = await accountService.state();
-  const usageConsentAccepted = await hasUsageConsent();
+  const [{ initialized }, accountState, usageConsentAccepted] = await Promise.all([
+    getInitializationSnapshot(root), accountService.state(), hasUsageConsent(),
+  ]);
   if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState, usageConsentAccepted })) {
     await openWelcome(accountService, provider);
   } else pendingInitializationPanel?.dispose();

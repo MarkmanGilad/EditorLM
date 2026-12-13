@@ -9,7 +9,7 @@ from pathlib import Path
 import uuid
 
 from pdf_inventory import bounded_inventory_pdf, cached_inventory, inventory_needs_continuation
-from project_layout import existing_project_path, require_evidence_source
+from project_layout import existing_project_path, local_io_root, require_evidence_source
 from registry_state import registry_lock, read_registry_file, save_registry_state
 from runtime_guard import verify_managed_runtime
 from source_state import source_content_binding
@@ -65,6 +65,6 @@ if __name__ == '__main__':
     parser.add_argument('--project-root', required=True)
     parser.add_argument('--source', required=True)
     args = parser.parse_args()
-    root = Path(args.project_root).resolve()
+    root = local_io_root(Path(args.project_root).resolve())
     relative = require_evidence_source(root, args.source)
     continue_inventory(root, relative)

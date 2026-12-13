@@ -15,7 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, Response
 
 from browser_sessions import BrowserFault
-from browser_routes import SESSION_COOKIE, form_fields, set_session_cookie
+from browser_routes import SESSION_COOKIE, WEBSITE_COOKIE, form_fields, set_session_cookie
 from auth_provider import AuthFault
 from account_gateway import AccountFault
 from email_signin import SignInFault
@@ -26,8 +26,6 @@ from desktop_downloads import DOWNLOAD_RETURN_COOKIE, download_return, trial_dow
 from cloud_access import CLOUD_RETURN_COOKIE, cloud_return_response
 from cloud_onboarding import approve, consent_fields, supports_starter
 from credit_values import credit_units, format_credit_units
-
-WEBSITE_COOKIE = "__Host-editorlm-signin"
 
 
 def source_address(request, trusted_proxies=(), *, mode="proxy-chain"):
@@ -168,7 +166,17 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             "code_uncertain": ("לא ניתן היה לאמת את הקוד כרגע. בקש מייל חדש והזן את הקוד החדש.",
                                "The code could not be checked right now. Send a new email and enter its new code."),
         }
+        restart = ('<p><a href="/sign-in' + ('?locale=he' if he else '') + '">' +
+                   ("התחלה מחדש" if he else "Start again") + '</a></p>')
+        # A reload or an old notice in the URL cannot change what the server
+        # will accept. A resend can reopen uncertain verification, never a lock.
+        problem = current.get("code_problem")
+        if problem == "code_locked":
+            return page(title, notices[problem][0 if he else 1], locale=current["locale"], form=restart)
         notice = request.query_params.get("notice", "")
+        if notice in ("code_locked", "code_uncertain"):
+            notice = ""
+        notice = problem or notice
         message = ("אם ניתן לשלוח לכתובת הזו, יישלח אליה מייל עם קוד בן 8 ספרות. "
                    "אפשר לקרוא אותו בכל מכשיר. הזן כאן את הקוד מהמייל האחרון."
                    if he else
@@ -180,22 +188,26 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
             feedback = ('<div class="signin-feedback' + (' signin-error' if is_error else '') + '" role="' +
                         ('alert' if is_error else 'status') + '" id="signin-feedback" tabindex="-1">' +
                         html.escape(notices[notice][0 if he else 1]) + '</div>')
-        message = (("כניסה עם: " if he else "Signing in as: ") + current["email"] + ". " + message)
+        message = ("כניסה עם: " if he else "Signing in as: ") + current["email"] + ("" if problem else ". " + message)
         connect_form, connect_proof = connection(request, current["locale"])
-        form = (feedback + '<form method="post" action="/auth/website/code">' + hidden(current["csrf"]) + connect_form +
+        expired = ("הזמן להשלמת הכניסה הסתיים. אפשר להתחיל מחדש ולבקש קוד חדש." if he else
+                   "This sign-in has expired. Start again to request a new code.")
+        code_form = ('<form method="post" action="/auth/website/code">' + hidden(current["csrf"]) + connect_form +
                 '<label>' + ("קוד מהמייל" if he else "Code from the email") +
                 '<input name="code" inputmode="numeric" pattern="[0-9]{4}-?[0-9]{4}" minlength="8" maxlength="9" placeholder="1234-5678" '
                 'id="email-code"' + (' aria-describedby="signin-feedback" aria-invalid="true"' if notice in notices and notice != "resent" else ' autofocus') +
                 ' autocomplete="one-time-code" autocapitalize="off" spellcheck="false" dir="ltr" required></label>' +
                 '<button type="submit">' + (("כניסה וחיבור EditorLM" if he else "Sign in and connect EditorLM") if connect_proof
-                                            else ("כניסה" if he else "Sign in")) + '</button></form>' +
+                                            else ("כניסה" if he else "Sign in")) + '</button></form>')
+        form = (f'<div id="signin-pending" data-flow-seconds="{current["flow_seconds"]}">' +
+                '<p class="lead">' + html.escape(message) + '</p>' + feedback + ("" if problem else code_form) +
                 '<form method="post" action="/auth/website/resend" data-email-request data-email-cooldown="' + str(current.get("resend_after", 0)) + '">' + hidden(current["csrf"]) +
                 f'<div class="cf-turnstile" data-sitekey="{html.escape(website.site_key or "", quote=True)}" data-size="compact" data-action="editorlm_signin" data-language="{current["locale"]}"></div>' +
                 '<button type="submit">' + ("שליחת מייל חדש" if he else "Send a new email") + '</button></form>' +
-                '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' +
-                '<p><a href="/sign-in">' + ("התחלה מחדש" if he else "Start again") + '</a></p>')
+                '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script></div>' +
+                '<p id="signin-expired" role="alert" hidden>' + expired + '</p>' + restart)
         form += '<script src="/assets/email-code.js" defer></script>'
-        return clear_connection(page(title, message, locale=current["locale"], form=form), request)
+        return clear_connection(page(title, "", locale=current["locale"], form=form), request)
 
     def signed_in_response(request, cookie, connect):
         response = RedirectResponse("/register/trial", 303)

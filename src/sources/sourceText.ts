@@ -309,7 +309,8 @@ export async function correctDirectSourceText(root: string, source: string, vers
     // Immutable artifacts + one registry pointer commit: readers never pair generations.
     const stem = path.posix.parse(source).name;
     const slug = stem.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "source";
-    const relative = `.editorlm/processed/${slug}--${hash(source).slice(0, 12)}/corrections/${randomUUID()}`;
+    // Match project_layout.artifact_id and keep the digest inside the 255-character limit.
+    const relative = `.editorlm/processed/${slug.slice(0, 241)}--${hash(source).slice(0, 12)}/corrections/${randomUUID()}`;
     const directory = path.join(root, relative);
     let ancestor = path.dirname(directory);
     while (true) {

@@ -27,6 +27,7 @@ export interface SourceVersion { sourceSha256: string; canonicalTextSha256: stri
 export interface RegistryRecord {
   [key: string]: any;
   sourceSha256?: string;
+  sourceFileStamp?: string;
   navigation?: {
     version: SourceVersion;
     description?: string;
@@ -62,14 +63,23 @@ export async function safeProjectFile(root: string, relative: string): Promise<s
   return target;
 }
 
-export async function readSourceRegistry(root: string): Promise<SourceRegistry> {
-  let text: string;
-  try { text = await fs.readFile(path.join(root, registryRelative), "utf8"); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return emptySourceRegistry();
-    throw error;
+// Match project_layout.py. A concurrent atomic replace can briefly deny a
+// Windows reader access. Never replay the operation or discard an existing file.
+async function readRegistryText(target: string): Promise<string | undefined> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await fs.readFile(target, "utf8"); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt === 0 && code === "ENOENT") return undefined;
+      if (attempt >= 7 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
+      await pause(50);
+    }
   }
-  return parseSourceRegistry(text);
+}
+
+export async function readSourceRegistry(root: string): Promise<SourceRegistry> {
+  const text = await readRegistryText(path.join(root, registryRelative));
+  return text === undefined ? emptySourceRegistry() : parseSourceRegistry(text);
 }
 
 function parseSourceRegistry(text: string): SourceRegistry {
@@ -293,9 +303,7 @@ export async function saveSourceRegistry(root: string, registry: SourceRegistry,
     await synchronizePublishedSourceState(root, source, record);
   }
   const target = path.join(root, registryRelative);
-  let previous: string | undefined;
-  try { previous = await fs.readFile(target, "utf8"); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  const previous = await readRegistryText(target);
   if (previous !== undefined) {
     parseSourceRegistry(previous); // A damaged file must never replace the valid backup.
     await publish(`${target}.bak`, previous);

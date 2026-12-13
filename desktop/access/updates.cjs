@@ -91,6 +91,9 @@ async function download({ origin, access, route, blobPath, bytes, sha256, file, 
             last = Date.now();
           }
         }
+        // Some transports finish a truncated body without a socket error.
+        // Resume using the same bounded range and fresh-grant checks.
+        if (count < bytes) throw Object.assign(Error('Download incomplete'), {code:'EDOWNLOADRETRY'});
         break;
       } catch (error) {
         signal?.throwIfAborted();
@@ -172,7 +175,15 @@ async function prepareComponent({base, userData, platform, origin, access, manif
 
 async function atomicJson(file, value) {
   const temp = file + '.' + randomUUID();
-  await fs.writeFile(temp, JSON.stringify(value), { flag: 'wx', mode: 0o600 }); await fs.rename(temp, file);
+  const output = await fs.open(temp, 'wx', 0o600);
+  try {
+    try { await output.writeFile(JSON.stringify(value)); }
+    finally { await output.close(); }
+    await fs.rename(temp, file);
+  } catch (error) {
+    await fs.rm(temp, {force:true}).catch(() => {});
+    throw error;
+  }
 }
 
 function validComponentPath(name) {
@@ -223,6 +234,58 @@ async function installSnapshot(packageFile, folder, builtin, manifest) {
     validateAgents(contents.agents);
     await atomicJson(path.join(folder, '.agent-versions.json'), contents.agents);
   }
+  if (!await hasEditorEntry(folder)) throw Error('Incomplete EditorLM extension');
+}
+
+// The core is either supplied by this update or linked to the signed base.
+// Checking only the enclosing directory misses interrupted file cleanups.
+async function hasEditorEntry(folder) {
+  for (const name of ['editorlm.editorlm', 'editorlm']) {
+    const root = path.join(folder, name);
+    try {
+      const pkg = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
+      if (pkg.publisher !== 'editorlm' || pkg.name !== 'editorlm' || typeof pkg.main !== 'string') return false;
+      const main = pkg.main.replace(/^\.\//, '');
+      if (!validComponentPath('editorlm.editorlm/' + main)) return false;
+      const entry = await fs.stat(path.join(root, main));
+      return entry.isFile() && entry.size > 0;
+    } catch (error) {
+      if (error instanceof SyntaxError) return false;
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    }
+  }
+  return false;
+}
+
+async function presentSnapshot(root, candidate) {
+  if (typeof candidate?.hash !== 'string' || !hex.test(candidate.hash) ||
+      typeof candidate.version !== 'string' || !versionPattern.test(candidate.version)) return false;
+  const folder = path.join(root, candidate.hash);
+  try { return (await fs.lstat(folder)).isDirectory() && await hasEditorEntry(folder); }
+  catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
+// A new version can republish the bytes of an earlier, now inactive release.
+// Refresh that directory from verified files instead of trusting a stale copy.
+// Keep the active tree untouched, and restore the displaced one if placement fails.
+async function placeSnapshot(folder, snapshot) {
+  const displaced = path.join(path.dirname(snapshot), 'replaced-' + randomUUID());
+  let saved = false;
+  try {
+    await fs.rename(snapshot, displaced);
+    saved = true;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  try { await fs.rename(folder, snapshot); }
+  catch (error) {
+    if (saved) await fs.rename(displaced, snapshot);
+    throw error;
+  }
+  if (saved) await fs.rm(displaced, { recursive: true, force: true }).catch(() => {});
 }
 
 async function components({ base, userData, builtin, origin, access, envelope, keys, platform, readOnly = false }) {
@@ -230,17 +293,24 @@ async function components({ base, userData, builtin, origin, access, envelope, k
   await fs.mkdir(root, { recursive: true });
   const initial = { current: null, previous: null, pending: false, rejected: null };
   let state = await fs.readFile(pointer, 'utf8').then(JSON.parse).catch(() => initial);
-  // A later file-open process must follow the running editor's selected
-  // catalog, even before it signals ready. Only its owner may commit or roll back.
-  if (readOnly) {
-    const selected = hex.test(state?.current?.hash) && versionPattern.test(state?.current?.version)
-      ? state.current : undefined;
-    return {folder: selected && path.join(root, selected.hash), version:selected?.version,
-      rejected:state?.rejected, needsBase:false, async confirm() {}};
-  }
-  if (state.pending) {
+  if (!state || typeof state !== 'object' || Array.isArray(state)) state = initial;
+  // Only the owner may roll back a failed activation or commit a new one.
+  if (!readOnly && state.pending) {
     state = { current: state.previous, previous: null, pending: false, rejected: state.current?.hash || null };
     await atomicJson(pointer, state);
+  }
+  // A cleaned-up profile can retain the pointer but lose the extension tree.
+  // Use a confirmed fallback and allow a signed offer of the same version to repair it.
+  if (state.current && !await presentSnapshot(root, state.current)) {
+    const current = await presentSnapshot(root, state.previous) ? state.previous : null;
+    state = {...initial, current, rejected:state.rejected};
+  }
+  // A second file-open process must use the same catalog, including the
+  // confirmed fallback when a downloaded directory disappeared while offline.
+  if (readOnly) {
+    const selected = state.current || undefined;
+    return {folder: selected && path.join(root, selected.hash), version:selected?.version,
+      rejected:state.rejected, needsBase:false, async confirm() {}};
   }
   let needsBase = false;
   if (envelope) {
@@ -248,8 +318,9 @@ async function components({ base, userData, builtin, origin, access, envelope, k
       const m = validateEnvelope(envelope, keys, platform);
       needsBase = compare(base, m.minBase) < 0;
       if (!needsBase && m.sha256 === state.current?.hash && compare(m.version, state.current.version) > 0) {
-        state = { ...state, current: { ...state.current, version: m.version } };
-        await atomicJson(pointer, state);
+        const next = { ...state, current: { ...state.current, version: m.version } };
+        await atomicJson(pointer, next);
+        state = next;
       } else if (!needsBase && m.sha256 !== state.rejected && compare(m.version, state.current?.version || base) > 0) {
         const staging = await fs.mkdtemp(path.join(root, 'stage-'));
         const snapshot = path.join(root, m.sha256);
@@ -257,13 +328,11 @@ async function components({ base, userData, builtin, origin, access, envelope, k
           const folder = path.join(staging, 'extensions');
           const file = await prepareComponent({base, userData, platform, origin, access, manifest:m});
           await fs.mkdir(folder); await installSnapshot(file, folder, builtin, m);
-          // The pointer is committed last. An orphaned directory from a prior
-          // interruption has never been activated and can be replaced.
-          if (state.previous?.hash !== m.sha256 && state.current?.hash !== m.sha256)
-            await fs.rm(snapshot, { recursive: true, force: true });
-          await fs.rename(folder, snapshot);
-          state = { previous: state.current, current: { hash: m.sha256, version: m.version }, pending: true, rejected: null };
-          await atomicJson(pointer, state);
+          // The active hash is handled above as a metadata-only change.
+          await placeSnapshot(folder, snapshot);
+          const next = { previous: state.current, current: { hash: m.sha256, version: m.version }, pending: true, rejected: null };
+          await atomicJson(pointer, next);
+          state = next;
           await fs.rm(file, {force:true});
         } finally { await fs.rm(staging, { recursive: true, force: true }); }
       }

@@ -1,15 +1,15 @@
 import { assertProjectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { directTextCoverage } from "../shared/sourceCoverage.js";
 import { createHash } from "node:crypto";
-import { maximumSourceStabilityAttempts, observeStableSource, sameSourceFileStats, sourceStabilitySampleMs, SourceFileUnstableError } from "./sourceFileStability.js";
+import { maximumSourceStabilityAttempts, observeStableSource, sameSourceFileStats, sourceFileStamp, sourceStabilitySampleMs, SourceFileUnstableError } from "./sourceFileStability.js";
 import { existingProjectPath } from "../shared/projectPaths.js";
 import { markdownImageDomains } from "../shared/markdownImages.js";
-import { withRegistryLock, readSourceRegistry, saveSourceRegistry, fileSha256, type SourceRegistry as RegistryContract } from "./sourceRegistry.js";
+import { withRegistryLock, readSourceRegistry, saveSourceRegistry, fileSha256, type RegistryRecord, type SourceRegistry as RegistryContract } from "./sourceRegistry.js";
 import { advanceSourceVersion, createSourceLifecycle, sourceRevision, publishDomainState } from "../shared/sourceState.js";
 import { reconcileSourceIdentities, type SourceAbsenceWindow } from "./sourceIdentity.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import type { Dirent } from "node:fs";
+import type { Dirent, Stats } from "node:fs";
 import { textLines } from "../shared/textLines.js";
 import { readManagedSourceIdentities, type SourceRegistrationOptions } from "../capabilities/managedSourceIdentities.js";
 import { applyManagedSourceDescription, type ManagedSourceIdentity } from "./regulationsDescription.js";
@@ -58,8 +58,7 @@ interface SourceRegistry extends RegistryContract {
   sources: Record<string, SourceRecord>;
 }
 
-interface SourceRecord {
-  [key: string]: any;
+interface SourceRecord extends RegistryRecord {
   format: SourceFormat;
   lastProcessed?: {
     sourceSha256?: string;
@@ -87,6 +86,16 @@ interface SourceRecord {
 
 export function isBasicTextSource(relativePath: string): boolean {
   return isDirectTextSourcePath(relativePath);
+}
+
+function registrationMatchesFile(record: RegistryRecord, stats: Stats): boolean {
+  const baseline = record.lastProcessed;
+  if (!stats.isFile() || !record.sourceSha256 || record.lastAttempt?.outcome === "failed"
+    || baseline?.sourceSha256 !== record.sourceSha256 || baseline.sourceSizeBytes !== stats.size
+    || !(Math.abs(baseline.sourceModifiedAtMs - stats.mtimeMs) < 1)) return false;
+  if (record.sourceFileStamp !== undefined) return record.sourceFileStamp === sourceFileStamp(stats);
+  // Without a stamp, a more recent change time still requires checking bytes.
+  return stats.ctimeMs < Date.parse(baseline.processedAt) + 1;
 }
 
 class RegistrationPublicationError extends Error {
@@ -160,9 +169,7 @@ async function processBasicTextSourceAttempt(
       const stats = await fs.stat(target);
       const record = snapshot.sources[relativePath];
       const baseline = record?.lastProcessed;
-      if (verifyContent || !(record && record.lastAttempt?.outcome !== "failed" && record.sourceSha256 && baseline
-        && baseline.sourceSha256 === record.sourceSha256 && baseline.sourceSizeBytes === stats.size
-        && Math.abs(baseline.sourceModifiedAtMs - stats.mtimeMs) < 1)) {
+      if (verifyContent || !record || !registrationMatchesFile(record, stats)) {
         stableSourceSha256 = await fileSha256(target);
         const afterHash = await fs.stat(target);
         if (baseline?.sourceSha256 === stableSourceSha256 && record?.sourceSha256 === stableSourceSha256
@@ -195,10 +202,7 @@ async function processBasicTextSourceAttempt(
     // Routine registration is metadata-only once a matching baseline exists.
     // Full checks at use/update boundaries can invalidate that baseline even
     // when a source was changed without changing its size or modification time.
-    if (!verifyContent && existing && existing.lastAttempt.outcome !== "failed" && existing.sourceSha256 && existingProcessed
-      && existingProcessed.sourceSha256 === existing.sourceSha256
-      && existingProcessed.sourceSizeBytes === sourceStats.size
-      && Math.abs(existingProcessed.sourceModifiedAtMs - sourceStats.mtimeMs) < 1) {
+    if (!verifyContent && existing && registrationMatchesFile(existing, sourceStats)) {
       if (identities.some(identity => applyManagedSourceDescription(existing, identity))) await persistRegistration(() => saveSourceRegistry(projectRoot, registry, {changedSource:relativePath}));
       return { outcome: "processed", relativePath };
     }
@@ -218,7 +222,9 @@ async function processBasicTextSourceAttempt(
       && existingProcessed.sourceSha256 === sourceSha256) {
       const policyChanged = identities.some(identity => applyManagedSourceDescription(existing, identity));
       const recovering = existing.lastAttempt.outcome === "failed" && !failedOcrRoute(existing) && !failedOcrJournalRename(existing);
-      if (policyChanged || recovering || existingProcessed.sourceModifiedAtMs !== sourceStats.mtimeMs || existingProcessed.sourceSizeBytes !== sourceStats.size) {
+      if (policyChanged || recovering || existing.sourceFileStamp !== sourceFileStamp(sourceStats)
+        || existingProcessed.sourceModifiedAtMs !== sourceStats.mtimeMs || existingProcessed.sourceSizeBytes !== sourceStats.size) {
+        existing.sourceFileStamp = sourceFileStamp(sourceStats);
         existingProcessed.sourceModifiedAtMs = sourceStats.mtimeMs;
         existingProcessed.sourceSizeBytes = sourceStats.size;
         if (recovering) {
@@ -274,6 +280,7 @@ async function processBasicTextSourceAttempt(
       ...existing,
       ...(!existing ? createSourceLifecycle(sourceSha256) : {}),
       sourceSha256,
+      sourceFileStamp: sourceFileStamp(sourceStats),
       format,
       ...(format === "opaque" ? { extension: path.extname(relativePath).toLowerCase(), mimeType: "application/octet-stream" } : {}),
       lastProcessed,
@@ -281,9 +288,10 @@ async function processBasicTextSourceAttempt(
       ...(supersededCorrection ? { supersededCorrection } : {}),
     };
     advanceSourceVersion(registry.sources[relativePath] as any, sourceSha256);
-    if (supersededCorrection && registry.sources[relativePath].navigation) {
-      registry.sources[relativePath].navigation.complete = false;
-      registry.sources[relativePath].navigation.stale = true;
+    const navigation = registry.sources[relativePath].navigation;
+    if (supersededCorrection && navigation) {
+      navigation.complete = false;
+      navigation.stale = true;
     }
     for (const identity of identities) applyManagedSourceDescription(registry.sources[relativePath]!, identity);
     const refreshError = await writeProcessingState(registryPath, logPath, registry, {
@@ -302,7 +310,8 @@ async function processBasicTextSourceAttempt(
     if (temporary && stabilityAttempt < maximumSourceStabilityAttempts)
       throw new SourceFileUnstableError("Waiting for the document to finish saving or become readable.");
     const existing = registry.sources[relativePath];
-    if (!existing && !observedSourceSha256) {
+    const failedHash = observedSourceSha256 ?? existing?.sourceSha256;
+    if (!failedHash) {
       // No observed bytes means no content version can truthfully be allocated.
       // Preserve a registration error in the journal, not a fabricated source.
       await fs.mkdir(stateDirectory, { recursive: true });
@@ -311,10 +320,10 @@ async function processBasicTextSourceAttempt(
     }
     registry.sources[relativePath] = {
       ...existing,
-      ...(!existing ? createSourceLifecycle(observedSourceSha256!) : {}),
+      ...(!existing ? createSourceLifecycle(failedHash) : {}),
       // Retain this attempt's observed bytes even if later validation failed.
       // A transient read/hash failure is not evidence that those bytes changed.
-      sourceSha256: observedSourceSha256 ?? existing?.sourceSha256,
+      sourceSha256: failedHash,
       format: existing?.format ?? getSourceFormat(relativePath),
       lastProcessed: existing?.lastProcessed,
       lastAttempt: {
@@ -325,7 +334,7 @@ async function processBasicTextSourceAttempt(
       },
     };
     const failed = registry.sources[relativePath]!;
-    advanceSourceVersion(failed as any, failed.sourceSha256);
+    advanceSourceVersion(failed as any, failedHash);
     publishDomainState(failed as any, sourceRevision(failed as any), "extraction", { status: "failed", note: String(failed.lastAttempt.error).slice(0, 4000) });
     const refreshError = await writeProcessingState(registryPath, logPath, registry, {
       at: now,
@@ -479,12 +488,10 @@ async function processBasicSourcePaths(
       continue;
     }
     const record = snapshot?.sources[relativePath];
-    const baseline = record?.lastProcessed;
-    if (record?.sourceSha256 && baseline && baseline.sourceSha256 === record.sourceSha256
-      && record.lastAttempt?.outcome !== "failed" && !snapshot?.unresolvedIdentities[relativePath]
+    if (record && !snapshot?.unresolvedIdentities[relativePath]
       && !recordMigrationHold(record) && !identities.some(identity => identity.sha256 === record.sourceSha256)) {
       const stats = await existingProjectPath(projectRoot, relativePath).then(file => fs.stat(file)).catch(() => undefined);
-      if (stats?.isFile() && baseline.sourceSizeBytes === stats.size && Math.abs(baseline.sourceModifiedAtMs - stats.mtimeMs) < 1) {
+      if (stats && registrationMatchesFile(record, stats)) {
         results.push({outcome:"processed", relativePath});
         continue;
       }

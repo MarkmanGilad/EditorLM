@@ -15,6 +15,7 @@ from browser_sessions import BrowserFault
 
 CANDIDATE_COOKIE = "__Secure-editorlm-browser"
 SESSION_COOKIE = "__Host-editorlm-session"
+WEBSITE_COOKIE = "__Host-editorlm-signin"
 
 
 class BrowserStart(BaseModel):

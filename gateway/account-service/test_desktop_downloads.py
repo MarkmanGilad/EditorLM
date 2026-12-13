@@ -18,6 +18,7 @@ from browser_sessions import BrowserFault
 from desktop_downloads import DesktopDownloads, available_installers, installer_store, released_catalog
 from landing_routes import register_landing_routes
 from website_routes import register_website_routes
+from web_app import SafeRequests
 
 USER = "83b72552-0325-49ed-a02f-183265138f3c"
 
@@ -48,6 +49,7 @@ class DownloadTests(unittest.TestCase):
         row={"version":"2.6.76","file":"EditorLM-Setup-2.6.76.exe","bytes":123,"sha256":"a"*64}
         self.service=DesktopDownloads(sessions,provider,self.gateway,SimpleNamespace(transaction=transaction),storage,lambda:{"windows":row})
         app=FastAPI()
+        app.add_middleware(SafeRequests, origin="https://test-account.editorlm.com")
         register_landing_routes(app,"https://test-account.editorlm.com",downloads=self.service)
         self.client=TestClient(app,follow_redirects=False)
         self.addCleanup(self.client.close)
@@ -71,6 +73,8 @@ class DownloadTests(unittest.TestCase):
         with self.assertLogs("editorlm.desktop.download",logging.INFO) as logs:
             r=self.client.get("/download?platform=windows",headers={"authorization":"Bearer member"})
         self.assertEqual(r.status_code,303)
+        self.assertEqual(r.headers.get_list("cache-control"), ["no-store"])
+        self.assertEqual(r.headers.get_list("referrer-policy"), ["no-referrer"])
         url=urlsplit(r.headers["location"])
         self.assertEqual((url.scheme,url.hostname,url.path),("https","pilotinstaller.blob.core.windows.net","/desktop-installers/2.6.76/windows/EditorLM-Setup-2.6.76.exe"))
         q=parse_qs(url.query)

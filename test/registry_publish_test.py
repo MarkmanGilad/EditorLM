@@ -1,5 +1,7 @@
 """Atomic replacement must survive transient Windows sharing failures."""
 import errno
+import io
+import json
 import sys
 import tempfile
 import unittest
@@ -11,6 +13,35 @@ import registry_state
 
 
 class RegistryPublishTests(unittest.TestCase):
+    def test_read_during_another_workers_replace_retries_only_the_snapshot(self):
+        snapshot = dict(registry_state.empty_source_registry(), updatedAt="published")
+        target = Path("source-registry.json")
+        for code in (errno.EACCES, errno.EPERM, errno.EBUSY):
+            with self.subTest(code=code), patch.object(Path, "open", side_effect=[
+                    OSError(code, "busy"), OSError(code, "busy"), io.BytesIO(json.dumps(snapshot).encode())
+            ]) as opened, patch("time.sleep") as pause:
+                self.assertEqual(registry_state.read_registry_file(target), snapshot)
+                self.assertEqual((opened.call_count, pause.call_count), (3, 2))
+
+    def test_unreadable_or_damaged_snapshot_never_becomes_an_empty_project(self):
+        target = Path("source-registry.json")
+        for code in (errno.EACCES, errno.EIO):
+            with self.subTest(code=code), patch.object(Path, "open", side_effect=OSError(code, "failure")) as opened, patch("time.sleep"):
+                with self.assertRaises(OSError) as fault:
+                    registry_state.read_registry_file(target)
+                self.assertEqual(fault.exception.errno, code)
+                self.assertEqual(opened.call_count, 8 if code == errno.EACCES else 1)
+        with patch.object(Path, "open", side_effect=[PermissionError(errno.EACCES, "busy"), FileNotFoundError()]), patch("time.sleep"):
+            with self.assertRaises(OSError):
+                registry_state.read_registry_file(target)
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / target
+            self.assertEqual(registry_state.read_registry_file(missing), registry_state.empty_source_registry())
+            missing.write_text("{", encoding="utf-8")
+            with patch("time.sleep") as pause, self.assertRaisesRegex(ValueError, "damaged"):
+                registry_state.read_registry_file(missing)
+            pause.assert_not_called()
+
     def test_transient_and_persistent_failures_preserve_previous_file(self):
         for code, persistent in [(errno.EACCES, False), (errno.EPERM, False),
                                  (errno.EBUSY, False), (errno.EACCES, True),

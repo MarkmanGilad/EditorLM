@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile, mkdir, mkdtemp, rm, writeFile, stat, readdir, rename } from "node:fs/promises";
+import { readFile, mkdir, mkdtemp, rm, writeFile, stat, readdir, rename, utimes } from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
 import { createRequire } from "node:module";
@@ -8,6 +8,7 @@ import { runInNewContext } from "node:vm";
 import { createSourceLifecycle, publishCanonicalRevision, publishDomainState, sourceRevision } from "../src/shared/sourceState.js";
 import { directTextCoverage } from "../src/shared/sourceCoverage.js";
 import { emptySourceRegistry, type RegistryRecord } from "../src/sources/sourceRegistry.js";
+import { sourceFileStamp } from "../src/sources/sourceFileStability.js";
 import { EmbeddingIndexStore } from "../src/embedding/indexStore.js";
 import { DatabaseSync } from "node:sqlite";
 
@@ -116,6 +117,52 @@ test("50 added documents produce one start and one honest completion summary wit
     const notice = h.controller.notice;
     await h.load(); assert.equal(h.controller.notice, notice, "Same completed state does not create another notice");
     h.timers.get(h.controller.noticeTimer)!.callback(); assert.equal(h.controller.notice, undefined);
+  } finally { await h.close(); }
+});
+
+test("new files clear the previous completion notice before the next batch begins", async () => {
+  const h = await harness();
+  try {
+    await h.save(); h.controller.register(); await h.load();
+    await h.add("done.txt", true); await h.save();
+    h.controller.changed(h.uri("sources/done.txt"), "create"); await h.load();
+    h.timers.get(h.controller.batchTimer)!.callback();
+    assert.equal(h.controller.notice.finished, true);
+    const previousTimer = h.controller.noticeTimer;
+    await h.add("next.txt");
+    h.controller.changed(h.uri("sources/next.txt"), "create");
+    assert.equal(h.controller.notice, undefined);
+    assert.equal(h.timers.has(previousTimer), false);
+    assert.doesNotMatch(h.item.text, /הסתיים|work finished/);
+    await h.save(); await h.load(); h.timers.get(h.controller.batchTimer)!.callback();
+    assert.equal(h.controller.notice.finished, false);
+  } finally { await h.close(); }
+});
+
+test("an atomic replacement with identical size and timestamp cannot regain stale green status", async () => {
+  const h = await harness();
+  try {
+    const name = "sources/sync.txt", file = path.join(h.root, name), replacement = path.join(h.root, "copy");
+    const record = await h.add("sync.txt", true);
+    const stamp = 1700000000;
+    await utimes(file, stamp, stamp);
+    record.lastProcessed!.sourceModifiedAtMs = stamp * 1000;
+    record.sourceFileStamp = sourceFileStamp(await stat(file));
+    await h.save(); h.controller.register(); await h.load();
+    assert.equal(h.controller.summary.embedded, 1);
+    await writeFile(replacement, "edit"); await utimes(replacement, stamp, stamp); await rename(replacement, file);
+    h.controller.changed(h.uri(name), "change"); await h.load();
+    assert.equal(h.controller.summary.textAvailable, 0);
+    assert.equal(h.controller.summary.embedded, 0);
+    assert.equal(h.controller.summary.processing, 1);
+    // A fresh publication can also arrive after a second missed file event.
+    await writeFile(replacement, "test"); await utimes(replacement, stamp, stamp); await rename(replacement, file);
+    record.sourceFileStamp = sourceFileStamp(await stat(file));
+    await h.save(); h.controller.changed(h.uri(".editorlm/state/source-registry.json"), "change"); await h.load();
+    assert.equal(h.controller.summary.embedded, 1);
+    const reads = h.observations.stats;
+    await h.load();
+    assert.equal(h.observations.stats, reads);
   } finally { await h.close(); }
 });
 

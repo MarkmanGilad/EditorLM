@@ -52,7 +52,10 @@ export function isMediaSourcePath(relativePath: string): boolean {
 }
 
 export function isSupportedSourcePath(relativePath: string): boolean {
-  if (isTemporaryOfficeFile(relativePath)) return false;
+  return isRegisterableSourcePath(relativePath) && hasSupportedExtension(relativePath);
+}
+
+function hasSupportedExtension(relativePath: string): boolean {
   const extension = path.extname(relativePath).toLowerCase();
   return markdownExtensions.has(extension)
     || plainTextExtensions.has(extension)
@@ -98,10 +101,14 @@ export function getSourceFormat(relativePath: string): SourceFormat {
 
 export function isTemporaryOfficeFile(relativePath: string): boolean {
   const fileName = relativePath.replace(/\\/g, "/").split("/").at(-1) ?? "";
-  return fileName.startsWith("~$");
+  return fileName.startsWith("~$") || /^\.~lock\..+#$/i.test(fileName);
 }
 
 /** Registration accepts opaque files without claiming extraction support. */
 export function isRegisterableSourcePath(relativePath: string): boolean {
-  return !isTemporaryOfficeFile(relativePath);
+  const name = path.win32.basename(relativePath);
+  if (isTemporaryOfficeFile(name) || /^(desktop\.ini|thumbs\.db|\.ds_store|\.gitkeep)$/i.test(name)) return false;
+  // A browser writing directly to sources can take minutes. The rename to
+  // the final name will be discovered normally. Keep arbitrary opaque files.
+  return !/\.crdownload$/i.test(name) && !(/\.part$/i.test(name) && hasSupportedExtension(name.slice(0, -5)));
 }

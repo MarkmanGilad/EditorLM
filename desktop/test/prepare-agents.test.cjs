@@ -4,7 +4,43 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
 const {createHash}=require('node:crypto');
-const {prepareAgents,downloadAgent}=require('../access/prepare-agents.cjs');
+const {prepareAgents,downloadAgent,preparationMessage}=require('../access/prepare-agents.cjs');
+
+test('local storage failures are actionable even before download and diagnostics cannot mask them', async t => {
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-storage-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const catalog=path.join(root,'agents.json'), userData=path.join(root,'profile');
+  await fs.writeFile(catalog,JSON.stringify(['openai.chatgpt','anthropic.claude-code'].map(id=>({id,version:'1.0.0',windows:'a'.repeat(64)}))));
+  const opts={catalog,platform:'windows',extensions:path.join(root,'extensions'),userData,report(){}};
+  const network=t.mock.method(global,'fetch',async()=>{throw Error('unexpected request');});
+  for (const [code,reason,message] of [['ENOSPC','agent_disk_full',/מקום/], ['EDQUOT','agent_disk_full',/מקום/],
+    ['EPERM','agent_write_denied',/הרשא/],['EACCES','agent_write_denied',/הרשא/],['EROFS','agent_write_denied',/הרשא/]]) {
+    const method=code==='ENOSPC'?'mkdtemp':'open';
+    const fail=async()=>{throw Object.assign(Error('private-path-and-personal-info'),{code});};
+    const local=t.mock.method(fs,method,fail);
+    const diagnostics=t.mock.method(fs,'mkdir',fail);
+    try {
+      await assert.rejects(prepareAgents(opts),error=>{
+        assert.equal(error.preparation?.reason,reason);
+        assert.equal(error.preparation.stage,'download');
+        assert.match(preparationMessage(error),message);
+        assert.doesNotMatch(preparationMessage(error),/חיבור|private|personal/);
+        assert.doesNotMatch(JSON.stringify(error.preparation),/private|personal/);
+        return true;
+      });
+    } finally { diagnostics.mock.restore(); local.mock.restore(); }
+  }
+  assert.equal(network.mock.callCount(),0);
+});
+
+test('preparation guidance separates store, connection, integrity and installation failures', () => {
+  for (const [reason,pattern] of [['agent_checksum',/אימות/],['agent_size',/אימות/],['agent_store',/חנות/],
+    ['agent_registration',/התקנ/],['agent_install_exit',/התקנ/],['agent_install_timeout',/זמן/],
+    ['agent_download_network',/חיבור/],['agent_download_timeout',/חיבור/]]) {
+    assert.match(preparationMessage({preparation:{reason}}),pattern);
+  }
+  assert.doesNotMatch(preparationMessage(Error('private-output')),/private-output/);
+});
 
 test('agent download resumes only the exact remaining bytes, accepts a fresh 200 and verifies the combined digest', async t => {
   const folder=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-provider-retry-'));

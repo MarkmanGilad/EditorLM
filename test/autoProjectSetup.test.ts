@@ -14,7 +14,7 @@ const basePlan = { totalBytes: 0, releases: [
 ] };
 
 async function run(options: { saved?: Record<string, unknown>; approved?: boolean; files?: string[]; missingConsent?: boolean;
-  plan?: typeof basePlan; priorOperation?: boolean; incompleteShell?: boolean } = {}) {
+  plan?: typeof basePlan; priorOperation?: boolean; incompleteShell?: boolean; accountState?: string; disconnected?: boolean } = {}) {
   const source = await readFile(resolve("out/src/integrations/capabilityIntegration.js"), "utf8");
   const start = source.indexOf("async function autoInitializeDesktopProject("), end = source.indexOf("async function openFolderWithSavedSetup(", start);
   assert.ok(start >= 0 && end > start);
@@ -47,16 +47,37 @@ async function run(options: { saved?: Record<string, unknown>; approved?: boolea
     setupDraft_js_1: { readPendingCapabilitySetup: () => undefined },
     interfaceLocale_js_1: { setInterfaceLocale: (locale: string) => actions.push(`locale:${locale}`) },
     userSetup_js_1: { canReuseUserSetupApproval: () => options.approved === true },
-    savedUserSetup: async () => options.saved,
+    savedUserSetupForSubject: async (_context: unknown, subject: string) => {
+      assert.equal(subject, "owner");
+      return options.saved;
+    },
     capabilityService: async () => service,
     capabilityGateway: async () => ({ catalog: async () => [] }),
     revealEditorLmSidebar: async () => { actions.push("sidebar"); },
     showInstalledAgents: async () => { actions.push("agents"); },
   });
   const result = await runAutomatic({ globalState: store, workspaceState: store },
-    { state: async () => "active", getActiveAccessToken: async () => "owner-token" }, project, "registry");
+    { state: async () => options.accountState ?? "active", getActiveAccessToken: async () => {
+      if (options.disconnected) throw Error("editorlm_desktop_session_unavailable");
+      return "owner-token";
+    } }, project, "registry");
   return { result, requested, selection, actions, accepted, values };
 }
+
+test("a desktop session still connecting at the second check retries without installing or resetting choices", async () => {
+  for (const accountState of ["unavailable", "signed-out", "suspended"]) {
+    const setup = await run({ accountState });
+    assert.equal(setup.result, accountState === "suspended" ? "needs_settings" : "retry");
+    assert.deepEqual(setup.requested, []);
+    assert.deepEqual(setup.actions, []);
+    assert.equal(setup.values.size, 0);
+  }
+  const interrupted = await run({ disconnected: true });
+  assert.equal(interrupted.result, "retry");
+  assert.deepEqual(interrupted.requested, []);
+  assert.deepEqual(interrupted.actions, []);
+  assert.equal(interrupted.values.size, 0);
+});
 
 test("a completed operation with missing project folders never closes the setup surface as ready", async () => {
   const runResult = await run({incompleteShell:true});

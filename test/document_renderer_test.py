@@ -1,6 +1,7 @@
 """Writer process contract; real rendering is recorded separately."""
 import json
 import io
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +17,67 @@ from pypdf import PdfWriter
 
 
 class WriterTests(unittest.TestCase):
+    def test_worker_deadline_leaves_time_for_office_to_exit(self):
+        def fail(reason): raise ValueError(reason)
+        with patch.object(renderer.time, 'time', return_value=100), \
+             patch.object(renderer.subprocess, 'Popen') as popen, \
+             patch.dict(os.environ, {'EDITORLM_PROCESS_DEADLINE': '150'}):
+            process = popen.return_value.__enter__.return_value
+            process.returncode = 0
+            process.communicate.return_value = ('', '')
+            renderer.run_office('fixture', [], 120, fail, 'writer')
+            process.communicate.assert_called_once_with(timeout=38)
+            renderer.run_office('fixture', [], 10, fail, 'writer')
+            process.communicate.assert_called_with(timeout=10)
+            os.environ['EDITORLM_PROCESS_DEADLINE'] = '105'
+            with self.assertRaisesRegex(ValueError, 'writer_timeout'):
+                renderer.run_office('fixture', [], 120, fail, 'writer')
+            self.assertEqual(popen.call_count, 2)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows Office profile path limits')
+    def test_word_profile_stays_short_and_published_data_remains_under_the_project(self):
+        with tempfile.TemporaryDirectory() as name, patch.dict(os.environ, {'LOCALAPPDATA': name}):
+            scratch = Path(name) / 'Temp'
+            scratch.mkdir()
+            project = Path(name) / ('תיק פרויקט ' * 9 + 'פרטי') / '.editorlm'
+            renderer.local_io_root(project).mkdir(parents=True)
+            parent = renderer.office_profile_root(renderer.local_io_root(project))
+            self.assertEqual(parent, scratch)
+            with renderer.office_temporary_directory(parent, 'writer-') as profile:
+                self.assertNotIn('?', profile.as_uri())
+                (profile / 'source.docx').write_bytes(b'temporary')
+            self.assertFalse(list(scratch.iterdir()))
+            self.assertTrue(renderer.local_io_root(project).is_dir())
+            self.assertEqual(renderer.office_profile_root(renderer.local_io_root(scratch)), scratch)
+
+    def test_nested_office_helpers_clean_up_long_paths_after_success_and_error(self):
+        with tempfile.TemporaryDirectory() as name:
+            parent = Path(name).absolute() / 'תיק מסמכים'
+            parent.mkdir()
+            keep = parent / 'keep.txt'
+            keep.write_bytes(b'unchanged')
+            for abort in (False, True):
+                try:
+                    with renderer.office_temporary_directory(parent, 'writer-') as profile:
+                        self.assertEqual(profile.parent, parent)
+                        self.assertTrue(profile.as_uri().startswith('file:///'))
+                        self.assertNotIn('?', str(profile))
+                        # Simulate the deep paths created by LibreOffice even if
+                        # ordinary file operations are limited on this machine.
+                        deep = profile / ('dictionary-' * 9) / ('caption-' * 12) / ('a' * 78 + '.xhp')
+                        self.assertGreater(len(str(deep)), 260)
+                        if sys.platform == 'win32':
+                            deep = Path('\\\\?\\' + str(deep))
+                        deep.parent.mkdir(parents=True)
+                        deep.write_bytes(b'help')
+                        if abort:
+                            raise ValueError('simulated failed export')
+                except ValueError as exc:
+                    self.assertTrue(abort)
+                    self.assertEqual(str(exc), 'simulated failed export')
+                self.assertEqual(list(parent.iterdir()), [keep])
+                self.assertEqual(keep.read_bytes(), b'unchanged')
+
     def test_renderer_version_accepts_ubuntu_and_vendor_but_rejects_unknown_output(self):
         def fail(reason): raise ValueError(reason)
         accepted = ['LibreOffice 24.2.7.2 420(Build:2)\n',

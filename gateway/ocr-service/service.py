@@ -164,13 +164,25 @@ class Service:
             if old:
                 if any(old[k] != v for k,v in dict(owner=owner,sha=sha,pages=pages,media=media,locale=locale).items()):
                     raise Fault('azure_ocr_request_invalid',409)
-            else:
+            # A denied first reservation has no provider attempt. An explicit
+            # resubmission of the same input can ask for funding again. Polls,
+            # dispatch failures and any evidence of provider work stay terminal.
+            retry = (old is not None and old['state'] == 'failed'
+                     and old['failure'] in ('azure_ocr_allowance_required', 'azure_ocr_consent_required')
+                     and old['retry_at'] == 0
+                     and all(old[k] is None for k in ('attempt_id', 'provider_id', 'receipt',
+                                                      'rejection_sha', 'failure_outcome', 'failure_sha'))
+                     and not db.execute('SELECT 1 FROM provider_operations WHERE job_id=? LIMIT 1', (job,)).fetchone())
+            if old is None or retry:
                 active = db.execute("SELECT COUNT(*) FROM jobs WHERE state IN ('reserving','authorizing','submitting','rejected','running','submission_unknown','reconciling')").fetchone()[0]
                 per_owner = db.execute("SELECT COUNT(*) FROM jobs WHERE owner=? AND state IN ('reserving','authorizing','submitting','rejected','running','submission_unknown','reconciling')",(owner,)).fetchone()[0]
                 if active >= self.concurrency or per_owner >= 2: raise Fault('azure_ocr_unavailable',429)
-                now = self.clock()
-                db.execute('INSERT INTO jobs(id,owner,sha,pages,media,locale,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?)',
-                           (job,owner,sha,pages,media,locale,'reserving',now,now))
+                if retry:
+                    self.transition_in(db, old, ('failed',), state='reserving', failure=None)
+                else:
+                    now = self.clock()
+                    db.execute('INSERT INTO jobs(id,owner,sha,pages,media,locale,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?)',
+                               (job,owner,sha,pages,media,locale,'reserving',now,now))
         # Only admitted journal entries get persistent lock files. Invalid or
         # over-capacity UUIDs must not grow the lock directory without a job.
         try:

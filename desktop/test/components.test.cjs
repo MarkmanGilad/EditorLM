@@ -12,16 +12,18 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-update-'));
   t.after(() => fs.rm(dir,{recursive:true,force:true}));
   const builtin = path.join(dir,'builtin'), core = path.join(builtin,'editorlm');
-  await fs.mkdir(core,{recursive:true});
-  await fs.writeFile(path.join(core,'package.json'),JSON.stringify({publisher:'editorlm',name:'editorlm',version:'1.0.0'}));
+  await fs.mkdir(path.join(core, 'out', 'src'),{recursive:true});
+  await fs.writeFile(path.join(core,'package.json'),JSON.stringify({publisher:'editorlm',name:'editorlm',version:'1.0.0',main:'./out/src/extension.js'}));
+  const entry = path.join('out','src','extension.js');
+  await fs.writeFile(path.join(core,entry),'exports.activate = () => {};');
   const {privateKey,publicKey} = generateKeyPairSync('ed25519');
   const keys = [{id:'test',publicKey:publicKey.export({format:'pem',type:'spki'})}];
   const platform = process.platform === 'darwin' ? 'macos' : 'windows';
   const context = {base:'0.9.0',platform,userData:path.join(dir,'profile'),builtin,origin:'https://account.example',access:'test',keys};
   let release, version, mode = 'ok', grants = 0;
-  async function issue(v,minBase='0.9.0') {
+  async function issue(v,minBase='0.9.0',feature=v) {
     version=v;
-    await fs.writeFile(path.join(core,'feature.txt'),v);
+    await fs.writeFile(path.join(core,'feature.txt'),feature);
     release = await build({platform,version,minBase,directories:[core],key:privateKey,keys});
     return release.envelope;
   }
@@ -106,4 +108,90 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   assert.equal(grants,afterUpdate, 'Reopening a verified agent snapshot needs no additional download');
   await assert.rejects(build({platform,version,minBase:context.base,directories:[],agents:[approved[0]],key:privateKey,keys}),/agent versions/);
   assert.equal(await fs.readFile(settings,'utf8'),'{"custom":"keep"}');
+
+  // Simulate storage cleanup between launches. Never point the editor to a
+  // missing extensions directory. A peer cannot repair the owner's state.
+  const confirmed = await fs.readFile(pointer,'utf8');
+  await fs.rename(updated.folder,updated.folder+'.missing');
+  const offlineOwner=await apply(undefined);
+  assert.equal(offlineOwner.folder,chosen.folder);
+  const missingPeer=await components({...context,readOnly:true});
+  assert.equal(missingPeer.folder,offlineOwner.folder);
+  assert.equal(missingPeer.version,offlineOwner.version);
+  await missingPeer.confirm();
+  assert.equal(await fs.readFile(pointer,'utf8'),confirmed);
+  await fs.rename(chosen.folder,chosen.folder+'.missing');
+  try {
+    assert.equal((await apply(undefined)).folder,undefined);
+    assert.equal((await components({...context,readOnly:true})).folder,undefined);
+  } finally { await fs.rename(chosen.folder+'.missing',chosen.folder); }
+  assert.equal(await fs.readFile(pointer,'utf8'),confirmed);
+  const repaired=await apply(release.envelope);
+  assert.equal(repaired.version,version);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(repaired.folder,'.agent-versions.json'),'utf8')),approved);
+  assert.equal(grants,afterUpdate+1);
+  await repaired.confirm();
+  // A failed pointer write must leave both this launch and the next one on
+  // the previously confirmed snapshot. No uncommitted state can be exposed.
+  const next=await issue('1.4.0');
+  const rename=fs.rename;
+  const deny=t.mock.method(fs,'rename', async(from,to)=>{
+    if(to===pointer) throw Object.assign(Error('temporary sharing violation'),{code:'EPERM'});
+    return rename(from,to);
+  });
+  try {
+    const unchanged=await apply(next);
+    assert.equal(unchanged.folder,repaired.folder);
+    await unchanged.confirm();
+    assert.equal((await components({...context,readOnly:true})).folder,repaired.folder);
+    assert.deepEqual((await fs.readdir(path.dirname(pointer))).filter(f=>f.startsWith('active.json.')),[]);
+  } finally { deny.mock.restore(); }
+  const retry=await apply(next);
+  assert.equal(retry.version,'1.4.0');
+  await retry.confirm();
+
+  // A partial cleanup can leave both the snapshot directory and its manifest.
+  // Opening that directory without an entry point would strand the user at startup.
+  const partial = path.join(retry.folder, 'editorlm.editorlm', entry);
+  const confirmedRetry = await fs.readFile(pointer,'utf8');
+  await fs.unlink(partial);
+  assert.equal((await apply(undefined)).folder,repaired.folder);
+  assert.equal((await components({...context,readOnly:true})).folder,repaired.folder);
+  assert.equal(await fs.readFile(pointer,'utf8'),confirmedRetry);
+  const fixed = await apply(next);
+  assert.equal(fixed.version,'1.4.0');
+  assert.equal(await fs.readFile(partial,'utf8'),await fs.readFile(path.join(core,entry),'utf8'));
+  await fixed.confirm();
+  await t.test('a newer signed release can restore the previous payload from its verified archive',async()=>{
+    const current=await apply(await issue('1.4.1'));
+    await current.confirm();
+    // The old directory still exists, but a file outside the entry point is damaged.
+    const feature=path.join(fixed.folder,'editorlm.editorlm','feature.txt');
+    await fs.writeFile(feature,'damaged');
+    const reissued=await issue('1.4.2',context.base,'1.4.0');
+    assert.equal(validateEnvelope(reissued,keys,platform).sha256,path.basename(fixed.folder));
+    const blocked=t.mock.method(fs,'rename',async(from,to)=>{
+      if (path.basename(from)==='extensions' && to===fixed.folder)
+        throw Object.assign(Error('temporary sharing violation'),{code:'EPERM'});
+      return rename(from,to);
+    });
+    try {
+      assert.equal((await apply(reissued)).folder,current.folder);
+      assert.equal((await components({...context,readOnly:true})).folder,current.folder);
+      assert.equal(await fs.readFile(feature,'utf8'),'damaged');
+    } finally { blocked.mock.restore(); }
+    const selected=await apply(reissued);
+    assert.equal(selected.version,'1.4.2');
+    assert.equal(selected.folder,fixed.folder);
+    assert.equal(await fs.readFile(feature,'utf8'),'1.4.0');
+    assert.deepEqual((await fs.readdir(path.dirname(pointer))).filter(name=>/^(replaced|stage)-/.test(name)),[]);
+    assert.equal(await fs.readFile(path.join(current.folder,'editorlm.editorlm','feature.txt'),'utf8'),'1.4.1');
+    await selected.confirm();
+    assert.equal((await apply(undefined)).version,'1.4.2');
+  });
+  // An incomplete but correctly signed build must not replace a working editor.
+  await fs.unlink(path.join(core,entry));
+  const incomplete = await issue('1.5.0');
+  assert.equal((await apply(incomplete)).folder,fixed.folder);
+  assert.equal((await components({...context,readOnly:true})).folder,fixed.folder);
 });

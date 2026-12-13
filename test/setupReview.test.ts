@@ -174,9 +174,9 @@ test("existing handoffs are consumed once, keep account/folder boundaries and cl
   const file = resolve("out/src/integrations/capabilityIntegration.js"), require = createRequire(file);
   const source = await readFile(file, "utf8"), start = source.indexOf("async function consumeExistingProjectHandoff("), end = source.indexOf("async function hasIncompleteCapabilitySetup", start);
   const project = resolve("handoff-existing");
-  for (const kind of ["notice", "draft", "partial-draft", "other-account", "other-folder", "expired", "ordinary"]) {
+  for (const kind of ["notice", "draft", "partial-draft", "other-account", "other-folder", "expired", "ordinary", "new-folder"]) {
     const values = new Map<string, any>();
-    if (["draft", "partial-draft"].includes(kind)) values.set("draft", createPendingCapabilitySetup({ accountSubject: "a", targetProject: project, locale: "he", ids: ["provider.codex"], hosts: ["codex"], conversation: "Hebrew", artifact: "English" }));
+    if (["draft", "partial-draft", "new-folder"].includes(kind)) values.set("draft", createPendingCapabilitySetup({ accountSubject: "a", targetProject: project, locale: "he", ids: ["provider.codex"], hosts: ["codex"], conversation: "Hebrew", artifact: "English" }));
     else if (kind !== "ordinary") values.set("notice", { accountSubject: kind === "other-account" ? "b" : "a", targetProject: kind === "other-folder" ? resolve("elsewhere") : project,
       locale: "he", createdAt: Date.now() - (kind === "expired" ? 3 * 60 * 60 * 1000 : 0) });
     let tokens = 0;
@@ -184,15 +184,18 @@ test("existing handoffs are consumed once, keep account/folder boundaries and cl
       vscode: { workspace: { workspaceFolders: [{ uri: { scheme: "file", fsPath: project } }] } },
       pendingSetupKey: "draft", existingProjectHandoffKey: "notice", node_path_1: require("node:path"),
       setupDraft_js_1: require("../capabilities/setupDraft.js"), accountIdentity_js_1: require("../gateway/accountIdentity.js"),
-      setupFolder_js_1: { cloudProjectRoot: () => resolve(".test-runtime"), cloudDocumentsRoot: () => undefined, hasExistingEditorLmProject: async () => true }, interfaceLocale_js_1: { setInterfaceLocale() {} },
+      setupFolder_js_1: { cloudProjectRoot: () => resolve(".test-runtime"), cloudDocumentsRoot: () => undefined, hasExistingEditorLmProject: async () => kind !== "new-folder" }, interfaceLocale_js_1: { setInterfaceLocale() {} },
       partialSetup_js_1: { readPartialSetup: async () => kind === "partial-draft" ? {} : undefined },
     });
     const context = { globalState: { get: (key: string) => values.get(key), update: async (key: string, value: any) => { values.set(key, value); } } };
-    const account = { state: async () => "active", getActiveAccessToken: async () => { tokens++; return "x." + Buffer.from('{"sub":"a"}').toString("base64url") + ".x"; } };
+    const account = { state: async () => {
+      assert.notEqual(kind, "new-folder", "An empty folder must reach the retryable setup before contacting the account");
+      return "active";
+    }, getActiveAccessToken: async () => { tokens++; return "x." + Buffer.from('{"sub":"a"}').toString("base64url") + ".x"; } };
     assert.equal(await consume(context, account), ["notice", "draft"].includes(kind), kind);
     assert.equal(await consume(context, account), false, "No repeated notification");
     if (["notice", "draft"].includes(kind)) assert.ok(!values.get("notice") && !values.get("draft"));
-    if (kind === "partial-draft") assert.ok(values.get("draft"), "Incomplete setup keeps its choices");
+    if (kind === "partial-draft" || kind === "new-folder") assert.ok(values.get("draft"), "Incomplete setup keeps its choices");
     if (kind === "ordinary") assert.equal(tokens, 0, "Ordinary opening does not introduce an account request");
   }
 });

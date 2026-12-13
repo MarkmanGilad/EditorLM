@@ -8,7 +8,7 @@ import { ManagedToolService } from "../src/tools/managedToolService.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
 import { saveSourceRegistry, readSourceRegistry, currentSourceVersion, updateSourceNavigation, fileSha256 } from "../src/sources/sourceRegistry.js";
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, mkdir, readFile, readdir, rename, rm, stat, writeFile, utimes } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test from "node:test";
@@ -469,21 +469,34 @@ test("Stage 8 quote is local, execution is quote-bound, unchanged vectors are re
   }
 });
 
-test("semantic search excludes an indexed source changed behind matching registration metadata", async () => {
+test("semantic search excludes an indexed source changed behind matching registration metadata", async t => {
   const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
   try {
     await service.projectStatus();
     const quote = await service.quoteEmbedding();
     await service.embedSources(quote.quoteId);
-    const source = "sources/alpha.md", target = path.join(root, source);
+    const source = "sources/alpha.md", target = await realpath(path.join(root, source));
     const text = await readFile(target, "utf8"), info = await stat(target);
+    const indexedHash = await fileSha256(target);
     await writeFile(target, text.replace("Alpha", "ALPHA"));
     await utimes(target, info.atime, info.mtime);
-    await processBasicTextSource(root, source);
+    // Even ctime and file identity appear unchanged on this simulated mount.
+    // Search must independently check the content before querying a provider.
+    const fs = require("node:fs/promises");
+    const original = fs.stat;
+    const hidden = t.mock.method(fs, "stat", async (...args: any[]) =>
+      path.resolve(String(args[0])) === target ? info : original(...args));
+    try { await processBasicTextSource(root, source); }
+    finally { hidden.mock.restore(); }
+    assert.equal((await readSourceRegistry(root)).sources[source]?.sourceSha256, indexedHash);
+    assert.notEqual(await fileSha256(target), indexedHash);
     const calls = bridge.calls.length;
     assert.equal((await service.semanticSearch("alpha", [source])).status, "no_eligible_candidates");
     assert.equal(bridge.calls.length, calls, "no provider call is made for an invalid source");
     assert.equal((await service.projectStatus()).sourceProcessingComplete, false);
+    await processBasicTextSource(root, source);
+    assert.equal((await readSourceRegistry(root)).sources[source]?.sourceSha256, await fileSha256(target));
+    assert.equal((await service.semanticSearch("alpha", [source])).results[0]?.stale, true);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

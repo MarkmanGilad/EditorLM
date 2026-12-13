@@ -581,6 +581,53 @@ class AzureOcrTests(unittest.TestCase):
                     Service(db,provider,policy).submit(policy.owner,job,data,hashlib.sha256(data).hexdigest(),1,'application/pdf')
             self.assertEqual(provider.calls,1);self.assertFalse(policy.captured)
 
+    def test_explicit_retry_after_pre_reservation_denial_rechecks_capacity_and_current_consent(self):
+        with tempfile.TemporaryDirectory() as d:
+            provider,policy=Provider(),Policy()
+            service=Service(Path(d)/'jobs.sqlite', provider, policy, concurrency=1)
+            job, busy = uid(), uid()
+            data=b'synthetic'
+            def submit(key=job):
+                return service.submit(policy.owner,key,data,hashlib.sha256(data).hexdigest(),1,'application/pdf')
+            policy.denied=True
+            for _ in range(2):
+                with self.assertRaisesRegex(Fault,'consent_required'):
+                    submit()
+            self.assertEqual(provider.calls,0)
+            policy.denied=False
+            submit(busy)
+            with self.assertRaises(Fault) as limited:
+                submit()
+            self.assertEqual(limited.exception.status,429)
+            self.assertEqual(service.owned(policy.owner,job)['state'],'failed')
+            self.assertEqual(provider.calls,1)
+            with self.assertRaisesRegex(Fault,'consent_required'):
+                service.poll(policy.owner,job)
+            response=service.poll(policy.owner,busy)
+            service.acknowledge(policy.owner,busy,response['resultSha256'])
+            self.assertEqual(submit(),{'status':'running'})
+            submit()
+            self.assertEqual(provider.calls,2)
+            self.assertEqual(policy.reserved,{busy:1,job:1})
+
+    def test_denial_after_reservation_cannot_issue_a_new_attempt(self):
+        with tempfile.TemporaryDirectory() as d:
+            provider,policy=Provider(),Policy()
+            service=Service(Path(d)/'jobs.sqlite',provider,policy)
+            job, data=uid(), b'synthetic'
+            def submit():
+                return service.submit(policy.owner,job,data,hashlib.sha256(data).hexdigest(),1,'application/pdf')
+            with patch.object(policy, 'dispatch', side_effect=Fault('azure_ocr_allowance_required',402)):
+                with self.assertRaisesRegex(Fault,'allowance_required'):
+                    submit()
+            row=service.owned(policy.owner,job)
+            self.assertIsNotNone(row['attempt_id'])
+            with self.assertRaisesRegex(Fault,'allowance_required'):
+                submit()
+            self.assertEqual(service.owned(policy.owner,job)['attempt_id'],row['attempt_id'])
+            self.assertEqual(provider.calls,0)
+            self.assertEqual(policy.released,{job})
+
     def test_denied_consent_prevents_reading_document_body(self):
         with tempfile.TemporaryDirectory() as d:
             policy=Policy();policy.denied=True;app=Application(Path(d)/'j.sqlite',Provider(),policy)

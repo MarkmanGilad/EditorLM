@@ -103,6 +103,10 @@ export async function savedUserSetup(context: vscode.ExtensionContext, account: 
   if (!cloudDocumentsRoot(process.platform, true, homedir()) && !process.env.EDITORLM_DESKTOP_SESSION_FILE) return undefined;
   if (await account.state() !== "active") return undefined;
   const subject = accessTokenSubject(await account.getActiveAccessToken());
+  return savedUserSetupForSubject(context, subject);
+}
+
+async function savedUserSetupForSubject(context: vscode.ExtensionContext, subject: string): Promise<UserSetup | undefined> {
   const saved = readUserSetup(context.globalState.get(userSetupKey(subject)), subject);
   if (saved) { setInterfaceLocale(saved.locale); return saved; }
   // Reuse current valid choices; never scan or rewrite other projects.
@@ -133,7 +137,7 @@ export async function saveDesktopLocalePreference(context: vscode.ExtensionConte
 
 /** An empty desktop folder uses the account's choices, or the English base. */
 export async function autoInitializeDesktopProject(context: vscode.ExtensionContext, account: EditorLmAccountService,
-  project: string, registry: string): Promise<"not_new" | "completed" | "needs_settings"> {
+  project: string, registry: string): Promise<"not_new" | "completed" | "needs_settings" | "retry"> {
   if (!process.env.EDITORLM_DESKTOP_SESSION_FILE || !vscode.workspace.isTrusted || vscode.workspace.workspaceFolders?.length !== 1
     || vscode.workspace.workspaceFolders[0].uri.scheme !== "file"
     || vscode.workspace.workspaceFolders[0].uri.fsPath !== project || activeCapabilityPanel) return "not_new";
@@ -144,9 +148,15 @@ export async function autoInitializeDesktopProject(context: vscode.ExtensionCont
   const entries = await fs.readdir(project, {withFileTypes:true});
   if (entries.some(entry => !entry.isFile() || !/^(?:\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(entry.name))) return "needs_settings";
   if (context.workspaceState.get("editorlm.capabilityOperation")) return "needs_settings";
-  if (await account.state() !== "active" || !await hasUsageConsent()) return "needs_settings";
-  const subject = accessTokenSubject(await account.getActiveAccessToken());
-  const saved = await savedUserSetup(context, account);
+  // Only retry before a setup operation exists. A reconnecting broker must
+  // never be mistaken for a new account without saved project preferences.
+  const state = await account.state().catch(() => "unavailable" as const);
+  if (state === "unavailable" || state === "signed-out") return "retry";
+  if (state !== "active" || !await hasUsageConsent()) return "needs_settings";
+  const token = await account.getActiveAccessToken().catch(() => undefined);
+  if (!token) return "retry";
+  const subject = accessTokenSubject(token);
+  const saved = await savedUserSetupForSubject(context, subject);
   const hosts: AgentHost[] = saved?.hosts ?? [...desktopStarterHosts()];
   const baseIds = ["editorlm.core", ...hosts.map(host => agentHosts[host].providerId)];
   const ids = saved?.ids ?? baseIds;
@@ -240,8 +250,11 @@ export async function consumeExistingProjectHandoff(context: vscode.ExtensionCon
   const roots = vscode.workspace.workspaceFolders;
   const notice = context.globalState.get<{ accountSubject: string; targetProject: string; createdAt: number; locale: "he" | "en" }>(existingProjectHandoffKey);
   const storedDraft = context.globalState.get(pendingSetupKey);
-  if ((!notice && !storedDraft) || roots?.length !== 1 || roots[0].uri.scheme !== "file" || await account.state() !== "active") return false;
+  if ((!notice && !storedDraft) || roots?.length !== 1 || roots[0].uri.scheme !== "file") return false;
   const project = roots[0].uri.fsPath;
+  // Fresh folders belong to the retryable setup path. A transient account
+  // failure in this notification check used to prevent that path from running.
+  if (!await hasExistingEditorLmProject(project) || await account.state() !== "active") return false;
   const subject = accessTokenSubject(await account.getActiveAccessToken());
   const validNotice = notice && notice.accountSubject === subject && typeof notice.targetProject === "string"
     && isAbsolute(notice.targetProject) && ["he", "en"].includes(notice.locale)
@@ -249,7 +262,7 @@ export async function consumeExistingProjectHandoff(context: vscode.ExtensionCon
     && pendingSetupMatchesProject({ targetProject: notice.targetProject } as PendingCapabilitySetup, project);
   const draft = readPendingCapabilitySetup(storedDraft, subject);
   const matchingDraft = draft?.targetProject && pendingSetupMatchesProject(draft, project) ? draft : undefined;
-  if ((!validNotice && !matchingDraft) || !await hasExistingEditorLmProject(project)) return false;
+  if (!validNotice && !matchingDraft) return false;
   if (await readPartialSetup(project)) {
     if (validNotice) await context.globalState.update(existingProjectHandoffKey, undefined);
     return false;

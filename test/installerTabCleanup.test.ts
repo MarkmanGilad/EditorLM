@@ -38,3 +38,41 @@ test("both installer cleanup passes preserve an open setup page and a newly open
   assert.deepEqual(tabs, [setup, dirty, userFile, languagePage]);
   assert.deepEqual(closed, [welcome, generated]);
 });
+
+test("native welcome cleanup preserves user documents named Welcome, dirty tabs and custom startup settings", async () => {
+  const source = await readFile("out/src/ui/microsoftWelcome.js", "utf8");
+  class Text { constructor(public uri: {scheme: string; authority: string}) {} }
+  class Webview { constructor(public viewType: string) {} }
+  const exports: any = {};
+  const file = {label:"Welcome", input:new Text({scheme:"file", authority:""}), isDirty:false};
+  const panel = {label:"Welcome", input:new Webview("user.custom"), isDirty:false};
+  const builtin = {label:"Welcome", input:new Webview("workbench.editors.gettingStartedInput"), isDirty:false};
+  const localized = {label:"ברוכים הבאים", input:new Text({scheme:"walkThrough", authority:"vscode_getting_started"}), isDirty:false};
+  const closed: unknown[] = [], updated: unknown[] = [];
+  let editor = "readme", suppress = true;
+  const settings = (section:string, scope?:unknown) => {
+    if (section === "editorlm") return {get: () => suppress};
+    assert.equal(section, "workbench");
+    assert.equal(scope, null);
+    return {get: () => editor, update: async (...args: unknown[]) => updated.push(args)};
+  };
+  const vscode = { TabInputText:Text, TabInputWebview:Webview, TabInputCustom:class {}, ConfigurationTarget:{Global:1},
+    workspace:{getConfiguration:settings}, window:{tabGroups:{
+      all:[{tabs:[file,panel,builtin,localized,{...builtin,isDirty:true}]}],
+      close:async (tabs:unknown[]) => closed.push(...tabs),
+    }},
+  };
+  runInNewContext(source, {exports,require:(id:string) => { assert.equal(id,"vscode"); return vscode; }});
+  await exports.closeMicrosoftWelcomeTabs();
+  assert.deepEqual(closed,[builtin,localized]);
+  for (editor of ["readme","newUntitledFile","terminal","none"]) await exports.suppressMicrosoftWelcome();
+  assert.deepEqual(updated,[]);
+  editor = "welcomePage";
+  await exports.suppressMicrosoftWelcome();
+  assert.deepEqual(updated,[["startupEditor","none",1]]);
+  suppress = false;
+  await exports.closeMicrosoftWelcomeTabs();
+  await exports.suppressMicrosoftWelcome();
+  assert.equal(updated.length,1);
+  assert.equal(closed.length,2);
+});

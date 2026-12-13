@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { isSupportedSourcePath, isTemporaryOfficeFile } from "../shared/sourceFormats.js";
+import { isRegisterableSourcePath, isSupportedSourcePath } from "../shared/sourceFormats.js";
 import { currentProjectLayoutVersion, isReservedSourceMaterialPath, type ProjectLayoutVersion } from "../core/projectLayout.js";
 
 export { isSupportedSourcePath, isTemporaryOfficeFile } from "../shared/sourceFormats.js";
@@ -70,7 +70,7 @@ export function collectSourceInventory(relativePaths: readonly string[], layoutV
       if (isReservedSourceMaterialPath(relativePath, layoutVersion)) {
         continue;
       }
-      if (isTemporaryOfficeFile(relativePath)) {
+      if (!isRegisterableSourcePath(relativePath)) {
         continue;
       }
       if (seen.has(relativePath)) continue;

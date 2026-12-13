@@ -5,6 +5,40 @@ import { runInNewContext } from "node:vm";
 import { getEditorLmPanelHtml, getPanelLayoutKey } from "../src/ui/panel.js";
 import { parseDesktopUpdateStatus, parseDesktopUpdateCheck } from "../src/gateway/desktopSession.js";
 
+test("only idempotent readiness notifications retry a transient desktop handoff", async () => {
+  const source = await readFile("out/src/gateway/desktopSession.js", "utf8");
+  const api: any = {};
+  const requests: string[] = [];
+  let statuses: number[] = [];
+  runInNewContext(source, {
+    exports: api, process: { platform: "win32", env: { EDITORLM_DESKTOP_SESSION_FILE: "C:/fixture/session-123.json" } },
+    require: (id:string) => id === "node:path" ? require("node:path").win32 :
+      { readFile: async () => JSON.stringify({port:12345,secret:"e".repeat(64)}) },
+    setTimeout: (fn: () => void) => fn(), AbortSignal,
+    fetch: async (uri:string) => {
+      requests.push(uri.split("/").at(-1)!);
+      const status = statuses.shift() ?? 200;
+      return {ok:status===200, status};
+    },
+  });
+  for (const action of ["ready","workspace-ready"]) {
+    requests.length=0; statuses=[503,503,200];
+    await api.desktopSession(action);
+    assert.deepEqual(requests,[action,action,action]);
+    requests.length=0; statuses=[503,503,503];
+    await assert.rejects(api.desktopSession(action), /unavailable/);
+    assert.equal(requests.length,3);
+    requests.length=0; statuses=[403];
+    await assert.rejects(api.desktopSession(action), /unavailable/);
+    assert.equal(requests.length,1);
+  }
+  for (const action of ["sign-out","refresh","download-update","diagnostics"]) {
+    requests.length=0; statuses=[503];
+    await assert.rejects(api.desktopSession(action), /unavailable/);
+    assert.deepEqual(requests,[action]);
+  }
+});
+
 test("desktop update status rejects malformed metadata and strips credentials and URLs", () => {
   assert.deepEqual(parseDesktopUpdateStatus({currentVersion:"2.7.8", availableVersion:"2.7.9", busy:false,
     accessToken:"secret", url:"https://private.invalid"}), {currentVersion:"2.7.8", availableVersion:"2.7.9", busy:false});

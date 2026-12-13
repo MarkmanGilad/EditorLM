@@ -1,6 +1,6 @@
 import { publishFixtureCoverage } from "./coverageFixture.js";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile, rm, stat, utimes, rename, link, unlink } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm, stat, utimes, rename, link, unlink, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import test from "node:test";
@@ -9,14 +9,37 @@ import { promisify } from "node:util";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { createHash } from "node:crypto";
-import { processBasicTextSource } from "../src/sources/basicProcessing.js";
+import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
 import { ManagedToolService, sourceProcessingDiagnostic, disposeSourceProcessingQueues, sourceProcessingHasPendingWork } from "../src/tools/managedToolService.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
 import { readCorpusProcessingStatus, loadEmbeddableSources } from "../src/embedding/projectCorpus.js";
 import { corpusRelative, registryRelative, readSourceRegistry, currentSourceVersion, updateSourceNavigation, fileSha256, renderCorpus, saveSourceRegistry, withRegistryLock, inspectSourceReadiness, refreshSourceReadiness } from "../src/sources/sourceRegistry.js";
 import { readSourceText, correctDirectSourceText } from "../src/sources/sourceText.js";
+import { collectSourceInventory } from "../src/sources/sourceDiscovery.js";
+import { isFeedbackSource } from "../src/sources/sourceReadinessFeedback.js";
 
 const source = "sources/a.md";
+
+test("desktop metadata, lock files and in-progress downloads stay out of registration and readiness until saved", async t => {
+  const root = await fixture();
+  t.after(() => rm(root, { recursive:true, force:true }));
+  const ignored = ["Desktop.INI", "Thumbs.db", ".DS_Store", ".gitkeep", "~$letter.docx", ".~lock.letter.docx#",
+    "letter.docx.crdownload", "report.txt.part"].map(name => "sources/" + name);
+  const visible = ["sources/user.ini", "sources/archive.unknown", "sources/item.part"];
+  for (const name of [...ignored, ...visible]) await writeFile(path.join(root, name), name + "\n");
+  const inventory = collectSourceInventory([...ignored, ...visible]);
+  assert.deepEqual(inventory.unprocessed.map(row => row.path), [visible[0]]);
+  assert.deepEqual(inventory.unsupported.map(row => row.path), visible.slice(1));
+  assert.ok(ignored.every(name => !isFeedbackSource(name, 2)));
+  assert.ok(visible.every(name => isFeedbackSource(name, 2)));
+  await processExistingBasicTextSources(root);
+  const names = async () => Object.keys((await readSourceRegistry(root)).sources).sort();
+  assert.deepEqual(await names(), [source, ...visible].sort());
+  await rename(path.join(root, "sources/report.txt.part"), path.join(root, "sources/report.txt"));
+  await processExistingBasicTextSources(root);
+  assert.deepEqual(await names(), [source, ...visible, "sources/report.txt"].sort());
+  assert.equal((await readSourceText(root, "sources/report.txt")).lines[0]!.text, "1: sources/report.txt.part");
+});
 
 test("approval field errors, per-source IDs and canonical-only republication are actionable", async t => {
   const root = await fixture(); t.after(() => rm(root, { recursive: true, force: true }));
@@ -208,7 +231,7 @@ test("general processing needs a description, but no subject or medical artifact
 test("routine registration skips source hashing, and a metadata-only change is checked just once", async t => {
   const root = await fixture();
   try {
-    const target = path.join(root, source);
+    const target = await realpath(path.join(root, source));
     const nodeFs = require("node:fs");
     const original = nodeFs.createReadStream;
     let reads = 0;
@@ -230,18 +253,58 @@ test("routine registration skips source hashing, and a metadata-only change is c
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("full read, update and embedding checks invalidate metadata-hidden changes and allow reconciliation", async () => {
+test("reopening recognizes same-size, timestamp-preserving replacements with no watcher event", async t => {
+  const root = await fixture();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const stamp = new Date("2026-01-15T10:00:00.000Z");
+  const target = path.join(root, source);
+  await utimes(target, stamp, stamp);
+  await processBasicTextSource(root, source);
+  for (const [pathToReplace, after] of [[source, "FIRST\nsecond\n"], ["sources/מכתב.eml", "Subject: new\n\nB"]] as const) {
+    const file = path.join(root, pathToReplace);
+    if (pathToReplace !== source) {
+      await writeFile(file, "Subject: old\n\nA");
+      await utimes(file, stamp, stamp);
+      await processExistingBasicTextSources(root);
+    }
+    const before = (await readSourceRegistry(root)).sources[pathToReplace]!;
+    const copy = path.join(root, "incoming");
+    await writeFile(copy, after);
+    await utimes(copy, stamp, stamp);
+    await rename(copy, file);
+    const info = await stat(file);
+    assert.equal(info.size, before.lastProcessed.sourceSizeBytes);
+    assert.equal(info.mtimeMs, before.lastProcessed.sourceModifiedAtMs);
+    await processExistingBasicTextSources(root);
+    const current = (await readSourceRegistry(root)).sources[pathToReplace]!;
+    assert.equal(current.sourceSha256, await fileSha256(file), pathToReplace);
+    assert.equal(current.sourceId, before.sourceId);
+    assert.notEqual(current.currentVersion, before.currentVersion);
+    const published = await readFile(path.join(root, registryRelative));
+    await processExistingBasicTextSources(root);
+    assert.deepEqual(await readFile(path.join(root, registryRelative)), published);
+  }
+});
+
+test("full read, update and embedding checks invalidate metadata-hidden changes and allow reconciliation", async t => {
   for (const boundary of ["read", "update", "embedding"]) {
     const root = await fixture();
     try {
       await complete(root);
-      const target = path.join(root, source);
+      const target = await realpath(path.join(root, source));
       const info = await stat(target);
       const before = await readSourceRegistry(root);
       const old = before.sources[source]!.navigation!.version;
       await writeFile(target, "FIRST\nsecond\n");
       await utimes(target, info.atime, info.mtime);
-      await processBasicTextSource(root, source);
+      // Simulate a filesystem that reports *all* previous file metadata.
+      // The independent checks below must still use content at each boundary.
+      const fs = require("node:fs/promises");
+      const original = fs.stat;
+      const hidden = t.mock.method(fs, "stat", async (...args: any[]) =>
+        path.resolve(String(args[0])) === target ? info : original(...args));
+      try { await processBasicTextSource(root, source); }
+      finally { hidden.mock.restore(); }
       assert.equal((await readSourceRegistry(root)).sources[source]!.sourceSha256, old.sourceSha256,
         "routine registration may defer a change hidden by matching metadata");
       if (boundary === "read") {

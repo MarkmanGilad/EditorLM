@@ -78,6 +78,74 @@ def smoke_identity_probe(config):
     print("Dedicated deployment smoke identity verified against local Auth and PostgREST.")
 
 
+def serve_probe(config, provider, store):
+    import uvicorn
+    from email_signin import EmailSignIn
+    from web_app import create_app
+    from account_gateway import AccountGateway
+    from trial_identity import TrialIdentity
+    from trial_service import TrialService
+    import base64
+    from urllib.parse import urlencode
+    port = config["serve_port"]
+    if type(port) is not int or not 1024 <= port <= 65535:
+        raise RuntimeError("local_auth_probe_only")
+    gateway = AccountGateway(config["rest_url"], "sb_publishable_synthetic", local_test=True, ledger_unit=store.ledger_unit)
+    # Local Auth has no external CAPTCHA credentials. First prove the
+    # real adapter refuses it, then substitute only the human verdict
+    # for this isolated HTTP/SMTP test. PKCE/OAuth/SQL remain real.
+    try:
+        provider.send_website_email("captcha-check@example.invalid", "a" * 64, "b" * 43, "fixture", create_user=True)
+        raise AssertionError("unprotected_auth_must_not_send")
+    except AuthFault as error:
+        assert error.code == "authentication_human_unavailable"
+    def fixture_email(email, state, challenge, captcha_token, *, create_user, send_allowed=True):
+        if not captcha_token.startswith("local-human-fixture-"):
+            raise AuthFault("authentication_human_required")
+        if not send_allowed:
+            return
+        provider._request("POST", "/otp?" + urlencode({"redirect_to": config["web_origin"] +
+            "/auth/website-complete?" + urlencode({"state": state})}), body={"email": email,
+            "create_user": create_user, "code_challenge": challenge, "code_challenge_method": "s256"})
+    provider.send_website_email = fixture_email
+    identity = TrialIdentity("probe", {"probe": base64.b64decode(config["trial_identity_key"])})
+    trial = TrialService(store, provider, identity, rate_key=secrets.token_bytes(32), ledger_unit=store.ledger_unit)
+    desktop = store.ledger_unit == "microcredits"
+    prefix = "desktop-trial-" if desktop else ""
+    legal = {kind: {"version": prefix + kind + "-v1", "balance_unit": store.ledger_unit,
+                    "url": "https://editorlm.com/" + kind + "/v1"} for kind in ("terms", "privacy")}
+    # Origin metadata is checked by the public desktop form. Auth, callbacks,
+    # the HTTP listener and the database all remain on loopback.
+    site_origin = config["site_origin"] if desktop else config["web_origin"]
+    options = {"site_key": "local-human-fixture-key", "legal": legal, "code_entry": desktop}
+    app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32)), site_origin, gateway,
+                     trials=trial, website_options=options)
+    print("account-probe-ready", flush=True)
+    uvicorn.run(app, host="127.0.0.1", port=port, access_log=False, log_level="critical")
+
+
+def desktop_probe(config, provider):
+    """Fresh credit ledger. Only the human check and the final storage hop are fixtures."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    def installer(version, platform, filename):
+        # No storage credentials. The Node harness maps only this test URI to loopback.
+        return ("https://editorlmpilotfilesilc.blob.core.windows.net/desktop-installers/"
+                f"{version}/{platform}/{filename}?sp=r&sr=b&spr=https&sig=local-test")
+
+    environment = {"EDITORLM_PUBLIC_TRIAL": "false", "EDITORLM_DESKTOP_PUBLIC_TRIAL": "true",
+                   "EDITORLM_DESKTOP_LEASE_PRIVATE_KEY": config["desktop_lease_key"],
+                   "EDITORLM_DESKTOP_RELEASE_CATALOG": config["catalog"],
+                   "EDITORLM_DESKTOP_STORAGE_ACCOUNT": "localfixture", "EDITORLM_DESKTOP_COMPONENT_CATALOG": ""}
+    with patch.dict("os.environ", environment), \
+            patch("desktop_downloads.installer_store", return_value=SimpleNamespace(installer_sas=installer)):
+        store = FlowStore(config["dsn"], RecordCipher("test", {"test": secrets.token_bytes(32)}),
+                          ledger_unit="microcredits")
+        store.verify_authority()
+        serve_probe(config, provider, store)
+
+
 def main():
     config = json.loads(sys.stdin.read(65536))
     dsn = urlsplit(config["dsn"])
@@ -100,6 +168,9 @@ def main():
     provider = AuthProvider(config["auth_url"], "sb_publishable_synthetic", config["web_origin"],
                             config["client_id"], config["client_secret"], local_test=True)
     try:
+        if config.get("desktop_lease_key"):
+            desktop_probe(config, provider)
+            return
         if config.get("trial_activation_only"):
             from datetime import datetime, timezone
             from uuid import uuid4
@@ -175,41 +246,7 @@ def main():
         print("Group-code guard: successful checks are free; real PostgreSQL parallel failure budget is atomic.")
         print("Product Auth adapter: separate OAuth session, refresh, prior consent and restricted PostgreSQL row locking passed.")
         if config.get("serve_port"):
-            import uvicorn
-            from email_signin import EmailSignIn
-            from web_app import create_app
-            from account_gateway import AccountGateway
-            from trial_identity import TrialIdentity
-            from trial_service import TrialService
-            import base64
-            from urllib.parse import urlencode
-            port = config["serve_port"]
-            if type(port) is not int or not 1024 <= port <= 65535:
-                raise RuntimeError("local_auth_probe_only")
-            gateway = AccountGateway(config["rest_url"], "sb_publishable_synthetic", local_test=True)
-            # Local Auth has no external CAPTCHA credentials. First prove the
-            # real adapter refuses it, then substitute only the human verdict
-            # for this isolated HTTP/SMTP test. PKCE/OAuth/SQL remain real.
-            try:
-                provider.send_website_email("captcha-check@example.invalid", "a" * 64, "b" * 43, "fixture", create_user=True)
-                raise AssertionError("unprotected_auth_must_not_send")
-            except AuthFault as error:
-                assert error.code == "authentication_human_unavailable"
-            def fixture_email(email, state, challenge, captcha_token, *, create_user, send_allowed=True):
-                if not captcha_token.startswith("local-human-fixture-"):
-                    raise AuthFault("authentication_human_required")
-                if not send_allowed:
-                    return
-                provider._request("POST", "/otp?" + urlencode({"redirect_to": config["web_origin"] +
-                    "/auth/website-complete?" + urlencode({"state": state})}), body={"email": email,
-                    "create_user": create_user, "code_challenge": challenge, "code_challenge_method": "s256"})
-            provider.send_website_email = fixture_email
-            trial = TrialService(store, provider, TrialIdentity("probe", {"probe": base64.b64decode(config["trial_identity_key"])}), rate_key=secrets.token_bytes(32))
-            legal = {kind: {"version": kind + "-v1", "url": "https://editorlm.com/" + kind + "/v1"} for kind in ("terms", "privacy")}
-            app = create_app(EmailSignIn(store, provider, secrets.token_bytes(32)), config["web_origin"], gateway,
-                             trials=trial, website_options={"site_key": "local-human-fixture-key", "legal": legal})
-            print("account-probe-ready", flush=True)
-            uvicorn.run(app, host="127.0.0.1", port=port, access_log=False, log_level="critical")
+            serve_probe(config, provider, store)
     finally:
         provider.close()
 
@@ -219,6 +256,10 @@ if __name__ == "__main__":
         main()
     except Exception as error:
         # Only synthetic test failures; never dump request/response or input data.
+        from traceback import extract_tb
+        frames = extract_tb(error.__traceback__)
+        source = " > ".join(f"{Path(frame.filename).name}:{frame.lineno}" for frame in frames[-4:])
         diagnostic = getattr(getattr(error, "diag", None), "message_primary", "")
-        print("Live adapter probe failed: " + type(error).__name__ + (": " + diagnostic if diagnostic else ""), file=sys.stderr)
+        print("Live adapter probe failed: " + type(error).__name__ + " at " + source
+              + (": " + diagnostic if diagnostic else ""), file=sys.stderr)
         sys.exit(1)

@@ -107,6 +107,38 @@ test('a dropped connection resumes from verified bounds only, with a fresh grant
   assert.deepEqual(await fs.readdir(dir),['good.exe']);
 });
 
+test('an early end of stream resumes at the last byte and bounded retries discard partial installers',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-short-update-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const payload=Buffer.from('short stream'), file=path.join(dir,'install.exe');
+  const opts={origin:'https://account.example',access:'test',route:'/download?platform=windows',
+    blobPath:'2.7.7/windows/EditorLM-Setup-2.7.7.exe',bytes:payload.length,
+    sha256:createHash('sha256').update(payload).digest('hex'),signal:new AbortController().signal};
+  const location='https://editorlmpilotfilesilc.blob.core.windows.net/desktop-installers/'+opts.blobPath+'?sp=r&sr=b&spr=https';
+  let grants=0, interrupted=false;
+  t.mock.method(global,'fetch',async(url,options)=>{
+    if(String(url).startsWith(opts.origin)) {
+      grants++;
+      return new Response(null,{status:303,headers:{location}});
+    }
+    const start=options.headers ? Number(options.headers.Range.match(/^bytes=(\d+)-$/)[1]) : 0;
+    const headers={'content-length':String(payload.length-start)};
+    if(start) headers['content-range']='bytes '+start+'-'+(payload.length-1)+'/'+payload.length;
+    return new Response(payload.subarray(start,!start || interrupted ? start+2 : payload.length),{status:start?206:200,headers});
+  });
+  const log=[];
+  await prepareInstaller(file,{...opts,report:e=>log.push(e)});
+  assert.equal(grants,2);
+  assert.equal(log.find(e=>e.phase==='retrying').bytes,2);
+  assert.deepEqual(await fs.readFile(file),payload);
+  interrupted=true;
+  const failed=[];
+  await assert.rejects(prepareInstaller(path.join(dir,'incomplete.exe'),{...opts,report:e=>failed.push(e)}),/incomplete/i);
+  assert.equal(grants,5);
+  assert.ok(!failed.some(e=>e.phase==='verified'));
+  assert.deepEqual(await fs.readdir(dir),['install.exe']);
+});
+
 test('progress window is immediate, replays current state on load and accepts cancellation only from its own frame',async()=>{
   const {EventEmitter}=require('node:events');
   const {runInNewContext}=require('node:vm');

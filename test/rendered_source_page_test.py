@@ -18,7 +18,7 @@ from pypdf import PdfReader, PdfWriter
 TOOLS = Path(__file__).resolve().parents[1] / 'resources/project-shell/tools'
 sys.path.insert(0, str(TOOLS))
 from source_state import create_source_lifecycle, empty_source_registry, source_content_binding
-from project_layout import ensure_managed_directory, publish_immutable
+from project_layout import ensure_managed_directory, local_io_root, publish_immutable
 spec = importlib.util.spec_from_file_location('renderer', TOOLS / 'render-source-page.py')
 r = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(r)
@@ -612,6 +612,40 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(self.registry.read_bytes(), before)
         self.assertEqual(self.call(source, mode='current')[0]['origin'], 'current_source')
 
+    def test_long_review_paths_round_trip_without_changing_project_pointers(self):
+        # The project itself fits a normal Windows path. Adding the two
+        # fingerprint directories takes even a small review image past MAX_PATH.
+        import shutil
+        root = local_io_root(self.root)
+        self.assertEqual(local_io_root(root), root)
+        if os.name == 'nt':
+            self.assertEqual(root.drive, '\\\\?\\' + self.root.drive)
+            self.assertEqual(str(local_io_root(Path(r'\\server\share\folder'))), r'\\?\UNC\server\share\folder')
+        else:
+            self.assertEqual(root, self.root)
+        source = self.png('עמוד-' + 'proofpage' * 11 + '.png')
+        before = r.digest(self.root / source)
+        try:
+            # Prepare pixels for review locally. No model or OCR service is called.
+            result = subprocess.run([sys.executable, '-B', str(TOOLS / 'ocr-source.py'),
+                '--project-root', str(self.root), '--source', source, '--agent-vision'],
+                capture_output=True, timeout=45)
+            self.assertEqual(result.returncode, 0, result.stderr[-1000:])
+            record = json.loads(self.registry.read_text(encoding='utf-8'))['sources'][source]
+            queue = record['ocrPending']['reviewQueuePath']
+            self.assertTrue(queue.startswith('.editorlm/processed/'))
+            self.assertNotIn('\\', queue)
+            self.assertGreater(len(str(self.root / queue)), 260)
+            self.assertTrue((root / queue).is_file())
+            image = self.call(source, mode='review')[0]
+            self.assertEqual((image['width'], image['height']), (600, 400))
+            self.assertEqual(r.digest(self.root / source), before)
+            self.assertEqual(r.managed_path(self.root, queue), root / queue)
+        finally:
+            processed = root / '.editorlm' / 'processed'
+            if processed.exists():
+                shutil.rmtree(processed)
+
     def test_selectable_pdf_page(self):
         source = self.pdf(pages=2)
         pointer = self.root/'.editorlm/processed/test/ocr/manifest.json'
@@ -802,9 +836,27 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(list((self.root/'.editorlm/tmp/render').rglob('*.png')), [])
         self.assertEqual(list((self.root/'.editorlm/tmp/render').rglob('*.tmp')), [])
 
+    def test_long_source_path_renders_and_returns_only_relative_pointers(self):
+        base = r.local_io_root(self.root)
+        name = self.png()
+        with tempfile.TemporaryDirectory(dir=base / 'sources') as folder:
+            file = Path(folder) / ('a' * 110) / ('b' * 110) / 'תצוגה.png'
+            file.parent.mkdir(parents=True)
+            (base / name).rename(file)
+            self.assertGreater(len(str(file)), 260)
+            source = file.relative_to(base).as_posix()
+            self.records[source] = self.records.pop(name)
+            self.save()
+            first = self.call(source)[0]
+            self.assertEqual(first['source'], source)
+            self.assertEqual(first['sourceSha256'], r.digest(file))
+            self.assertTrue(first['imagePath'].startswith('.editorlm/tmp/render/'))
+            self.assertTrue((base / first['imagePath']).is_file())
+            self.assertEqual(first['imagePath'], self.call(source)[0]['imagePath'])
+
     def test_first_render_waits_for_each_cache_level_before_resolving(self):
         source = self.png()
-        temp = self.root / '.editorlm/tmp'
+        temp = r.local_io_root(self.root) / '.editorlm/tmp'
         cache = temp / 'render'
         resolve, mkdir = Path.resolve, Path.mkdir
         arrivals = []
