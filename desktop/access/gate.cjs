@@ -148,8 +148,9 @@ async function unlock() {
       progress.window?.flashFrame?.(true);
       const confirmed = await dialog.showMessageBox(progress.window, { type:'question',
         buttons:[windows ? 'שמירה, יציאה והתקנה' : 'פתיחת המתקין','מאוחר יותר','הצגה בתיקייה'], cancelId:1,
-        message:'מתקין העדכון מוכן. להתקין עכשיו?', detail:file + (windows
-          ? '\nהעבודה תישמר והעורך ייסגר. ההתקנה תתחיל ותציג את ההתקדמות. העורך ייפתח שוב בסיום.' : '') });
+        message:'מתקין העדכון מוכן. להתקין עכשיו?', detail:windows
+          ? 'העבודה תישמר. ייתכן שתופיע בקשת אישור של Windows. העורך ייסגר רק לאחר פתיחת המתקין. בסיום ההתקנה הוא ייפתח מחדש.'
+          : file });
       if (!progress.window?.isDestroyed?.()) progress.window?.flashFrame?.(false);
       if (confirmed.response === 2) shell.showItemInFolder(file);
       if (confirmed.response === 0) {
@@ -161,26 +162,40 @@ async function unlock() {
             return;
           }
           progress.signal.throwIfAborted();
-        }
-        progress.update({phase:'opening'});
-        if (windows) await openWindowsUpdate(file, release.sha256);
-        else if (await shell.openPath(file)) throw Error('Unable to open installer');
-        if (windows) {
+          // A file can change while the user is answering the confirmation.
+          // Do not offer the folder shortcut on a failed final digest.
+          verified = false;
+          progress.update({phase:'verifying', windows:true});
+          const started = await openWindowsUpdate(file, release.sha256, {
+            signal:progress.signal, owner:progress.window?.getNativeWindowHandle?.(),
+            onOpening:() => { verified = true; progress.update({phase:'opening'}); },
+            onWaiting:waitUntil => progress.update({phase:'waitingWindows', waitUntil})
+          });
+          // A close during the hand-off must never exit a working editor.
+          progress.signal.throwIfAborted();
+          if (!started) return;
           progress.close();
           progress = undefined;
           app.quit(); // Normal workbench shutdown can still be vetoed.
         } else {
+          progress.update({phase:'opening', windows:false});
+          if (await shell.openPath(file)) throw Error('Unable to open installer');
           progress.update({phase:'installer'});
           progress = undefined;
         }
       }
-    } catch {
+    } catch (error) {
       if (!progress?.signal.aborted || progress.signal.reason?.name !== 'AbortError') {
         record('update_failed');
         progress?.update({phase:'failed'});
         if (verified) {
-          const answer = await dialog.showMessageBox({type:'warning', buttons:['הצגה בתיקייה','סגירה'], cancelId:1,
-            message:'פתיחת המתקין לא הושלמה. העורך נשאר פתוח. אפשר לנסות שוב דרך עדכון התוכנה.', detail:file});
+          const timedOut = platform === 'windows' && error?.name === 'TimeoutError';
+          const options = {type:'warning', buttons:['הצגה בתיקייה','סגירה'], cancelId:1,
+            message:timedOut ? 'לא התקבל אישור מ־Windows שהמתקין נפתח. העורך נשאר פתוח.'
+              : 'פתיחת המתקין לא הושלמה. העורך נשאר פתוח. אפשר לנסות שוב דרך עדכון התוכנה.',
+            detail:timedOut ? 'הקובץ נשמר. אם נותר חלון אישור של Windows, סגרו אותו לפני ניסיון נוסף. אפשר לנסות שוב מתוך העורך ללא הורדה חוזרת.\n' + file : file};
+          const answer = progress?.window && !progress.window.isDestroyed()
+            ? await dialog.showMessageBox(progress.window, options) : await dialog.showMessageBox(options);
           if (answer.response === 0) shell.showItemInFolder(file);
         } else await dialog.showMessageBox({ type:'warning', message:'הורדת העדכון או אימות הקובץ נכשלו. אפשר לנסות שוב דרך העורך.' });
       }

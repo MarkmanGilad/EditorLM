@@ -36,7 +36,7 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
   const update = value => {
     state = {...state, ...value};
     if (!window.isDestroyed()) {
-      const active = ['checking','connecting','retrying','downloading','verifying','opening'].includes(state.phase);
+      const active = ['checking','connecting','retrying','downloading','verifying','opening','waitingWindows'].includes(state.phase);
       window.setProgressBar(active ? (state.phase === 'downloading' ? state.bytes/state.total : 2) : -1);
       window.webContents.send('editorlm:update-status', state);
     }

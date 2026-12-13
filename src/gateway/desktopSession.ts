@@ -37,7 +37,7 @@ async function notifyReady(action: "ready" | "workspace-ready") {
   }
 }
 
-const updatePhases = ["checking","connecting","downloading","verifying","verified","opening","retrying"] as const;
+const updatePhases = ["checking","connecting","downloading","verifying","verified","opening","waitingWindows","retrying"] as const;
 export interface DesktopUpdateStatus {
   currentVersion?: string; baseVersion?: string; availableVersion?: string;
   componentUpdate?: boolean; componentReady?: boolean; installerReady?: boolean; busy: boolean;

@@ -86,8 +86,7 @@ async function hostTests() {
     res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(file));
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const browser = await puppeteer.launch({executablePath:'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',headless:true,userDataDir:path.join(output,'browser-profile'),args:['--disable-background-networking','--no-first-run']});
-  try {
+  await require('./qa-browser.cjs').withTestBrowser(puppeteer, async browser => {
     const page = await browser.newPage();
     await page.setViewport({width:1200,height:950});
     const browserErrors=[];page.on('pageerror',e=>browserErrors.push(e.message));
@@ -240,5 +239,5 @@ async function hostTests() {
     }
     console.log('RTL_RESULTS '+JSON.stringify({direction, output}));
     console.log('LINK_FIX_RESULTS '+JSON.stringify(result));
-  } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
+  }, server);
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -28,8 +28,7 @@ with TestClient(app,base_url='https://app.editorlm.com') as client:
  print(json.dumps({p:dict(status=r.status_code,headers={k:v for k,v in r.headers.items() if k!='content-length'},body=r.text) for p,r in responses.items()}))
 `], {cwd:path.join(root,'gateway/account-service'),encoding:'utf8',windowsHide:true}));
 (async()=>{
- const browser=await puppeteer.launch({executablePath:process.env.EDITORLM_TEST_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true});
- try {
+ await require('./qa-browser.cjs').withTestBrowser(puppeteer, async browser => {
   for(const scenario of ['old-redirect','fixed-button','direct-from-editor','native-handoff']) {
    const page=await browser.newPage();let reached=false,blocked=false,posts=0;
    page.on('console',m=>{if(m.text().includes('form-action'))blocked=true;});
@@ -53,5 +52,5 @@ with TestClient(app,base_url='https://app.editorlm.com') as client:
    else {assert.equal(reached,true,scenario);assert.equal(blocked,false,scenario);}
    console.log(scenario+': passed');await page.close();
   }
- } finally {await browser.close();}
+ });
 })().catch(error=>{console.error(error);process.exitCode=1;});

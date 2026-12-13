@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const JSZip = require(path.join(root, 'vendor/office-viewer-build/node_modules/jszip'));
 const puppeteer = require(path.join(root, 'vendor/rtf-markdown-editor/node_modules/puppeteer-core'));
-const output = path.join(root, 'output/playwright/office-navigation');
+const output = path.join(process.env.EDITORLM_TEST_REPORT || root, 'office-navigation');
 const dist = path.join(root, 'vendor/office-viewer-build/extension/dist');
 const w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const r = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -54,10 +54,7 @@ const rel = 'http://schemas.openxmlformats.org/package/2006/relationships';
     res.statusCode = 404; res.end();
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const browser = await puppeteer.launch({ executablePath: process.env.EDITORLM_TEST_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true,
-    userDataDir: fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'editorlm-office-qa-')),
-    args: ['--disable-background-networking', '--no-first-run'] });
-  try {
+  await require('./qa-browser.cjs').withTestBrowser(puppeteer, async browser => {
     const page = await browser.newPage();
     // Model VS Code's webview-only asset routing: parser workers cannot fetch
     // extension resources themselves. The page must pass self-contained WASM.
@@ -109,5 +106,5 @@ const rel = 'http://schemas.openxmlformats.org/package/2006/relationships';
     assert(opened.every(m => m.fileType === 'docx' && m.selectionSession === 1));
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ screenshot: path.join(output, 'viewer.png'), messages: await page.evaluate(() => window.messages), links: await page.$$eval('a', nodes => nodes.map(n => ({ href: n.href, text: n.textContent }))) }));
-  } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
+  }, server);
 })().catch(error => { console.error(error); process.exitCode = 1; });

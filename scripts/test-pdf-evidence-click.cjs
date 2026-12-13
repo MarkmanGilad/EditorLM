@@ -28,9 +28,7 @@ const server = http.createServer((req, res) => {
 });
 (async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const browser = await puppeteer.launch({ executablePath: process.env.EDITORLM_TEST_BROWSER,
-    headless: true, args: ['--disable-background-networking', '--no-first-run'] });
-  try {
+  await require('./qa-browser.cjs').withTestBrowser(puppeteer, async browser => {
     const page = await browser.newPage();
     await page.goto('http://127.0.0.1:' + server.address().port + '/pdf.js/web/viewer.html');
     const selector = 'a[data-editorlm-evidence]';
@@ -38,5 +36,5 @@ const server = http.createServer((req, res) => {
     await page.click(selector);
     assert.equal(await page.evaluate(() => window.events.find(m => m.evidenceLink)?.evidenceLink), expected);
     console.log('PDF annotation click preserved the full evidence link.');
-  } finally { await browser.close(); }
-})().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());
+  }, server);
+})().catch(error => { console.error(error); process.exitCode = 1; });

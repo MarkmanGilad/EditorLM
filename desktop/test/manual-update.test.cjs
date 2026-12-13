@@ -23,31 +23,60 @@ test('Windows update exits normally only after saving and successful installer l
   const {runInNewContext} = require('node:vm');
   const source = fs.readFileSync(path.join(__dirname, '../access/gate.cjs'), 'utf8');
   const offer = source.slice(source.indexOf('let stagedComponentHash;'), source.indexOf("  let phase = 'initial'"));
-  async function attempt({save = true, failure = '', automatic = false} = {}) {
+  async function attempt({save = true, failure = '', automatic = false, cancel = false} = {}) {
     const events = [];
     const file = 'EditorLM-Setup-2.7.14.exe';
     const release = {version:'2.7.14', file, bytes:10, sha256:'0'.repeat(64), path:'/download?platform=windows'};
-    const view = {ready:Promise.resolve(), update:()=>{}, close:()=>events.push('close'), signal:new AbortController().signal};
+    const abort = new AbortController(), owner = Buffer.alloc(8);
+    const view = {ready:Promise.resolve(), update:({phase})=>{if(phase==='waitingWindows')events.push('hint');},
+      window:{getNativeWindowHandle:()=>owner,isDestroyed:()=>abort.signal.aborted},
+      close:()=>events.push('close'), signal:abort.signal};
     const setup = runInNewContext('(function(){' + offer + '; return offerBase;})()', {
       preparingWorkspace:false, workbenchReady:true, proposing:false, closing:false, base:'2.7.10', platform:'windows',
       session:{lease:{releases:{windows:release}}}, config:{origin:'unused'}, path, fs:{existsSync:()=>true},
       updateStatus:()=>({availableVersion:release.version}), updates:{prepareInstaller:async()=>events.push('verify')},
       app:{getPath:()=>'downloads', quit:()=>events.push('quit')}, BrowserWindow:{getAllWindows:()=>[]}, ipcMain:{},
       saveBeforeLock:async()=>{events.push('save');return save;},
-      openWindowsUpdate:async(filePath, hash)=>{
+      openWindowsUpdate:async(filePath, hash, options)=>{
         assert.equal(path.basename(filePath), file);
         assert.equal(hash,release.sha256);
+        assert.equal(options.signal,abort.signal);
+        assert.equal(options.owner,owner);
+        if (failure === 'digest') throw Error('File changed while awaiting confirmation');
+        options.onOpening();
         events.push('launch');
+        if (failure === 'declined') return false;
+        if (cancel) { options.onWaiting(); abort.abort(); return; } // Late success after cancellation.
+        if (failure === 'timeout') { options.onWaiting(); throw new DOMException('Shell timeout','TimeoutError'); }
         if (failure) throw Error(failure);
+        return true;
       },
-      dialog:{showMessageBox:async(...args)=>({response:args.at(-1).type==='question'?0:1})}, record:()=>{}
+      shell:{showItemInFolder:shown=>{assert.equal(path.basename(shown),file);events.push('reveal');}},
+      dialog:{showMessageBox:async(...args)=>{
+        const message=args.at(-1);
+        if (message.type==='warning' && failure==='digest') {
+          assert.equal(message.buttons,undefined);
+          assert.equal(message.detail,undefined);
+          assert.match(message.message,/אימות הקובץ/);
+          events.push('unverified');return {response:0};
+        }
+        if(message.type==='warning' && /לא התקבל אישור/.test(message.message)){
+          assert.equal(args[0],view.window);
+          assert.match(message.detail,/EditorLM-Setup-2\.7\.14\.exe/);events.push('timeout');return {response:0};
+        }
+        return {response:message.type==='question'?0:1};
+      }}, record:()=>events.push('failure')
     });
     await setup(automatic ? {} : {download:true, progress:view});
     return events;
   }
   assert.deepEqual(await attempt(), ['verify','save','launch','close','quit']);
   assert.deepEqual(await attempt({save:false}), ['verify','save','close']);
-  assert.deepEqual(await attempt({failure:'blocked'}), ['verify','save','launch','close']);
+  assert.deepEqual(await attempt({failure:'digest'}), ['verify','save','failure','unverified','close']);
+  assert.deepEqual(await attempt({failure:'declined'}), ['verify','save','launch','close']);
+  assert.deepEqual(await attempt({failure:'blocked'}), ['verify','save','launch','failure','close']);
+  assert.deepEqual(await attempt({failure:'timeout'}), ['verify','save','launch','hint','failure','timeout','reveal','close']);
+  assert.deepEqual(await attempt({cancel:true}), ['verify','save','launch','hint','close']);
   assert.deepEqual(await attempt({automatic:true}), []);
 });
 test('a confirmed Windows update uses the shell, visible progress and no forced restart', async () => {
@@ -60,19 +89,53 @@ test('a confirmed Windows update uses the shell, visible progress and no forced 
     assert.match(exe,/\\System32\\WindowsPowerShell\\v1\.0\\powershell.exe$/i);
     assert.equal(opts.env.EDITORLM_APPROVED_INSTALLER, file);
     assert.equal(opts.env.EDITORLM_APPROVED_DIGEST, sha);
+    assert.equal(opts.env.EDITORLM_UPDATE_OWNER,'123456');
+    assert.equal(opts.signal.aborted,false);
     const code = args.at(-1);
     assert.ok(!code.includes(file));
     assert.match(code,/SHA256\]::Create\(\)/);
     assert.match(code,/ComputeHash\(\$stream\)/);
+    assert.match(code,/FileShare\]::Read, 1048576, \[System\.IO\.FileOptions\]::SequentialScan/);
+    assert(code.indexOf("WriteLine('verified')") > code.indexOf('if ($actual -ne $expected)'));
+    assert(code.indexOf("WriteLine('started')") > code.indexOf('::Start($info)'));
+    assert(code.indexOf('$stream.Dispose()') > code.indexOf('::Start($info)'));
     assert.doesNotMatch(code,/Get-FileHash|New-Object/);
     assert.match(code,/UseShellExecute = \$true/);
+    assert.match(code,/ErrorDialogParentHandle = \[IntPtr\]::new\(\[long\]\$owner\)/);
+    assert.match(code,/ErrorDialog = \$true/);
     assert.match(code,/\/SILENT \/NORESTART \/SP- \/EDITORLMUPDATE=1/);
     assert.doesNotMatch(code,/VERYSILENT|SUPPRESSMSGBOXES|FORCECLOSEAPPLICATIONS/);
   };
-  await openWindowsUpdate(file,sha,execute);
-  await assert.rejects(openWindowsUpdate(file,'short',execute));
-  await assert.rejects(openWindowsUpdate('other.exe',sha,execute));
+  const owner=Buffer.alloc(8);
+  owner.writeBigInt64LE(123456n);
+  await openWindowsUpdate(file,sha,{owner},execute);
+  await assert.rejects(openWindowsUpdate(file,'short',{},execute));
+  await assert.rejects(openWindowsUpdate('other.exe',sha,{},execute));
   assert.equal(launched,1);
+});
+test('a zero exit alone cannot close the editor and split confirmation messages are handled',async()=>{
+  const fs=require('node:fs'),path=require('node:path'),{runInNewContext}=require('node:vm');
+  const {EventEmitter}=require('node:events'), {promisify}=require('node:util');
+  const source=fs.readFileSync(path.join(__dirname,'../access/windows-update.cjs'),'utf8');
+  for(const output of ['', 'started\n', 'verified\n','verified\r\nstarted\r\n','verified\nstarted\n']) {
+    const module={exports:{}}, stream=new EventEmitter();
+    const execFile=()=>assert.fail('test stub is promisified');
+    execFile[promisify.custom]=()=>{
+      const p=Promise.resolve().then(()=>{
+        for(const byte of output) stream.emit('data',byte);
+        return {stdout:output};
+      });
+      p.child={stdout:stream};
+      return p;
+    };
+    const deps=key=>key==='node:child_process'?{execFile}:require(key);
+    runInNewContext(source,{module,require:deps,process,AbortController,AbortSignal,DOMException,setTimeout,clearTimeout});
+    let opened=0;
+    const attempt=module.exports.openWindowsUpdate('C:\\QA\\EditorLM-Setup-2.7.29.exe','1'.repeat(64),{onOpening:()=>opened++});
+    if (output.startsWith('verified') && output.includes('started')) assert.equal(await attempt,true);
+    else await assert.rejects(attempt,/did not confirm/);
+    assert.equal(opened,Number(output.startsWith('verified')));
+  }
 });
 test('Windows hash check works without modules and stops a changed installer before launch',
   {skip:process.platform!=='win32'}, async()=>{
@@ -83,11 +146,61 @@ test('Windows hash check works without modules and stops a changed installer bef
       const file=path.join(dir,'EditorLM-Setup-9.9.2.exe');
       await fs.writeFile(file,'fixture only, no executable content');
       const run=require('node:util').promisify(require('node:child_process').execFile);
-      await assert.rejects(openWindowsUpdate(file,'0'.repeat(64),(exe,args,opts)=>
+      await assert.rejects(openWindowsUpdate(file,'0'.repeat(64),{},(exe,args,opts)=>
         run(exe,args,{...opts,env:{...opts.env,PSModulePath:dir}})),
         err=>/Installer changed after confirmation/.test(err.stderr));
     } finally {await fs.rm(dir,{recursive:true,force:true});}
   });
+test('verification, waiting, cancellation and timeouts are independent and stop only the helper',async()=>{
+  const fs=require('node:fs'),path=require('node:path'),{runInNewContext}=require('node:vm');
+  const source=fs.readFileSync(path.join(__dirname,'../access/windows-update.cjs'),'utf8');
+  const file='C:\\Updates\\EditorLM-Setup-2.7.14.exe',sha='a'.repeat(64);
+  for (const action of ['pre-cancel','hash-timeout','hash-cancel','cancel','timeout','declined','success']) {
+    const module={exports:{}},view=new AbortController(),timers=new Map();
+    let executeCount=0,hints=0,openings=0,stop,signalReady;
+    runInNewContext(source,{module,require,process,AbortController,AbortSignal,DOMException,
+      setTimeout:(fn,ms)=>{assert(!timers.has(ms));timers.set(ms,fn);return ms;},
+      clearTimeout:id=>timers.delete(id)});
+    if (action==='pre-cancel') view.abort();
+    const call=module.exports.openWindowsUpdate(file,sha,{signal:view.signal,onOpening:()=>openings++,onWaiting:()=>hints++},
+      async (_exe,_args,options,verified)=>{
+        executeCount++;
+        stop=options.signal;
+        signalReady=verified;
+        assert.deepEqual([...timers.keys()],[180000]);
+        if (!action.startsWith('hash-')) {
+          verified();verified();
+          assert.deepEqual([...timers.keys()],[90000,10000]);
+        }
+        if (action==='success') return;
+        if (action==='declined') throw Object.assign(Error('User declined'),{code:1223});
+        return new Promise((_,reject)=>stop.addEventListener('abort',()=>reject(new Error('helper stopped')),{once:true}));
+      });
+    if (action==='pre-cancel') {
+      await assert.rejects(call,{name:'AbortError'});
+      assert.equal(executeCount,0);
+      assert.equal(timers.size,0);
+      continue;
+    }
+    if (action==='success'||action==='declined') {
+      assert.equal(await call,action==='success');
+      assert.equal(hints,0);
+    } else {
+      if (action.startsWith('hash-')) assert.equal(openings,0);
+      else {timers.get(10000)();assert.equal(hints,1);}
+      if (action.endsWith('cancel')) view.abort();
+      else timers.get(action==='hash-timeout'?180000:90000)();
+      if (action==='hash-timeout') await assert.rejects(call,/verification timed out/);
+      else await assert.rejects(call,{name:action.endsWith('cancel')?'AbortError':'TimeoutError'});
+      assert.equal(stop.aborted,true);
+      assert.equal(view.signal.aborted,action.endsWith('cancel'));
+      signalReady(); // A late marker from a stopped helper must do nothing.
+    }
+    assert.equal(openings,action.startsWith('hash-')?0:1);
+    assert.equal(executeCount,1);
+    assert.equal(timers.size,0);
+  }
+});
 test('manual checking refreshes metadata without opening a window, offering or downloading',async()=>{
   let fresh=0,current;
   const opts={base:'2.7.10',platform:'windows',check:async()=>{fresh++;current={version:'2.7.11',file:'EditorLM-Setup-2.7.11.exe',path:'/download?platform=windows',sha256:'a'.repeat(64),bytes:100};return true;},

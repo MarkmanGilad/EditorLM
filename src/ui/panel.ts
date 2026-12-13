@@ -297,6 +297,7 @@ export function updateProgressText(status: DesktopUpdateStatus, he: boolean): st
     case "verifying": return he ? "מאמתים את ההורדה…" : "Verifying download…";
     case "verified": return he ? "הקובץ מוכן. בחרו מתי להתקין." : "Download ready. Choose when to install.";
     case "opening": return he ? "פותחים את המתקין…" : "Opening installer…";
+    case "waitingWindows": return he ? "ממתינים ל־Windows. בדקו ב־Alt+Tab אם נפתח חלון אישור." : "Waiting for Windows. Check Alt+Tab for a prompt.";
     default: return he ? "בדקו את חלון העדכון" : "Check the update window";
   }
 }

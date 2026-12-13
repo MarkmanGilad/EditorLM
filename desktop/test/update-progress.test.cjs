@@ -170,3 +170,42 @@ test('progress window is immediate, replays current state on load and accepts ca
   ipcMain.emit('editorlm:update-close',{senderFrame:progress.window.webContents.mainFrame});
   assert.equal(progress.signal.aborted,true);assert.equal(ipcMain.listenerCount('editorlm:update-close'),0);
 });
+
+test('the Windows hand-off shows guidance and cancels waiting without showing a fake percentage',async()=>{
+  const {runInNewContext}=require('node:vm');
+  const elements=new Map();
+  for (const id of ['progress','amount','version','message','warning','close'])
+    elements.set(id,{removeAttribute(name){delete this[name];}});
+  let publish,closed=0,tick,now=10000;
+  const window={editorlmUpdate:{status:fn=>{publish=fn;},close:()=>closed++}};
+  const document={body:{dataset:{}},getElementById:id=>elements.get(id)};
+  runInNewContext(await fs.readFile(path.join(__dirname,'../access/update.js'),'utf8'),{window,document,
+    Date:{now:()=>now},setInterval:(fn,ms)=>{assert.equal(ms,1000);tick=fn;return 7;},
+    clearInterval:id=>{assert.equal(id,7);tick=undefined;}});
+  publish({phase:'downloading',bytes:100,total:100});
+  assert.equal(elements.get('progress').value,100);
+  publish({phase:'verifying',windows:true,bytes:100,total:100});
+  assert.match(elements.get('message').textContent,/לפני פתיחת המתקין/);
+  assert.equal(elements.get('progress').value,undefined);
+  assert.equal(elements.get('close').textContent,'ביטול ההמתנה');
+  publish({phase:'opening',windows:true});
+  assert.equal(elements.get('close').textContent,'ביטול ההמתנה');
+  publish({phase:'waitingWindows',windows:true,unsigned:true});
+  assert.match(elements.get('message').textContent,/Alt\+Tab/);
+  assert.equal(elements.get('warning').hidden,false);
+  assert.equal(elements.get('progress').value,undefined);
+  assert.equal(elements.get('amount').textContent,'');
+  publish({phase:'waitingWindows',windows:true,waitUntil:90000});
+  assert.equal(elements.get('amount').dir,'rtl');
+  assert.match(elements.get('amount').textContent,/80 שניות/);
+  now=15400;tick();
+  assert.match(elements.get('amount').textContent,/75 שניות/);
+  now=92000;tick();
+  assert.doesNotMatch(elements.get('amount').textContent,/-/);
+  elements.get('close').onclick();
+  assert.equal(closed,1);
+  publish({phase:'opening',windows:false});
+  assert.equal(tick,undefined);
+  assert.equal(elements.get('amount').dir,'ltr');
+  assert.equal(elements.get('close').textContent,'סגור');
+});
