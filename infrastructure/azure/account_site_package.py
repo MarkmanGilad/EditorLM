@@ -11,7 +11,8 @@ import tarfile
 
 from payment_jobs_package import EXTERNAL as PAYMENT_EXTERNAL, source_bytes
 
-EXTERNAL = PAYMENT_EXTERNAL | {'pydantic', 'msal', 'requests'}
+# The account middleware uses MutableHeaders from FastAPI's Starlette dependency.
+EXTERNAL = PAYMENT_EXTERNAL | {'pydantic', 'msal', 'requests', 'starlette'}
 
 ASSETS = ('account.css', 'browser-handoff.js', 'desktop-handoff.js', 'email-code.js', 'paddle-checkout.js', 'closure-progress.js',
           'landing/index.html', 'landing/landing.css', 'landing/app-screenshot.webp', 'landing/app-screenshot-small.webp')
