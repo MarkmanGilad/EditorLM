@@ -3,6 +3,7 @@ import { cloudStorageState, type CloudStorageState } from "../gateway/cloudStora
 import { assertProjectMigrationReady, assertSourceMigrationReady } from "../project/projectMigrationGate.js";
 import { embeddingFailureState, embeddingMaintenanceEligible, rememberEmbeddingFailure, type EmbeddingFailureContext, type EmbeddingGatewayDiagnostic } from "./embeddingFailure.js";
 import { responseFitsBudget } from "../shared/responseBudget.js";
+import { withProjectPathCache } from "../shared/projectPaths.js";
 import { EmbeddingScopeMappingError, chunkApprovedScope, checkedEmbeddingScope } from "./scopedChunks.js";
 import type { EmbeddableSource, EmbeddingScope } from "./models.js";
 import type { StoredJobBatch, StoredVectorChunk } from "./indexStore.js";
@@ -426,15 +427,23 @@ export class EditorLmEmbeddingService {
     try {
       const indexed = await currentIndexedSourcePaths(this.projectRoot, store.indexedSources());
       const statusScope = sourcePaths ?? indexed.map((source) => source.sourcePath);
-      const sources = statusScope.length > 0 ? await loadEmbeddableSources(this.projectRoot, statusScope).catch(() => []) : [];
+      // The search reader isolates ordinary readiness failures per source. A single
+      // changed document must not invalidate the other current publications.
+      const { sources, requestedSourcePaths } = await withProjectPathCache(() => loadSearchSources(this.projectRoot, statusScope));
+      const selected = new Set(requestedSourcePaths);
+      const scoped = indexed.filter(source => selected.has(source.sourcePath));
+      const counts = store.indexedVectorStatus(sourcePaths && scoped.map(source => source.sourceRevision.sourceId));
       const current = new Map(sources.map((source) => [source.relativePath, source.sourceFingerprint]));
-      const staleSources = [...new Set(indexed.filter((source) => current.get(source.sourcePath) !== source.sourceFingerprint).map((source) => source.sourcePath))];
-      const counts = store.counts();
+      const stale = new Set<string>();
+      for (const source of scoped) {
+        const published = counts.get(source.sourceRevision.sourceId);
+        if (!published?.complete || current.get(source.sourcePath) !== published.fingerprint) stale.add(source.sourcePath);
+      }
       return {
         model: embeddingModel,
-        indexedSources: counts.sources,
-        indexedChunks: counts.chunks,
-        staleSources,
+        indexedSources: counts.size,
+        indexedChunks: [...counts.values()].reduce((count, source) => count + source.vectors, 0),
+        staleSources: [...stale],
         accountSnapshot: await readAccountSnapshot(this.projectRoot),
       };
     } finally {
@@ -453,15 +462,15 @@ export class EditorLmEmbeddingService {
     const store = new EmbeddingIndexStore(this.projectRoot);
     try {
       const projected = await currentIndexedSourcePaths(this.projectRoot, store.allVectors());
-      const candidates = scope?.length ? projected.filter(item => scope.includes(item.sourcePath)) : projected;
-      const currentScope = scope ?? [...new Set(candidates.map(item => item.sourcePath))];
+      const currentScope = scope ?? [...new Set(projected.map(item => item.sourcePath))];
       const initial = await loadSearchSources(this.projectRoot, currentScope);
       const current = new Map(initial.sources.map(source => [source.relativePath, source.sourceFingerprint]));
       const identities = new Map(initial.sources.map(source => [source.relativePath, source.sourceRevision?.sourceId]));
       const indexGeneration = store.indexGeneration();
       const continuation = { indexGeneration, ...(expectedGeneration !== undefined && expectedGeneration !== indexGeneration ? { indexChanged: true as const } : {}) };
       const excluded = new Map(initial.excluded.map(item => [item.sourcePath, item]));
-      const eligible = candidates.filter(item => item.model === embeddingModel
+      // The reader canonicalizes Windows separators and Unicode before matching.
+      const eligible = projected.filter(item => item.model === embeddingModel
         && current.has(item.sourcePath) && identities.get(item.sourcePath) === item.sourceRevision.sourceId);
       for (const source of initial.sources) {
         if (!eligible.some(item => item.sourcePath === source.relativePath)) {

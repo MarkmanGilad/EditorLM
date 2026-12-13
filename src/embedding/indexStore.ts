@@ -207,6 +207,24 @@ export class EmbeddingIndexStore {
       .map((row) => ({ sourcePath: String(row.source_path), sourceFingerprint: String(row.source_fingerprint), sourceRevision: parseJson<SourceRevision>(row.source_revision_json) }));
   }
 
+  /** Count vectors only for the selected identities. Never load text or vector blobs.
+   * An interrupted rename can leave a different on-disk path for the same identity. */
+  indexedVectorStatus(sourceIds?: readonly string[]) {
+    const where = sourceIds ? "WHERE s.source_id IN (SELECT value FROM json_each(?))" : "";
+    const rows = this.database.prepare(`SELECT s.source_id, s.source_fingerprint, s.model,
+        m.value AS expected, COUNT(c.chunk_id) AS chunks, COUNT(v.chunk_id) AS vectors
+      FROM sources s LEFT JOIN metadata m ON m.key='chunk_count:' || s.source_id
+      LEFT JOIN chunks c ON c.source_path=s.source_path AND c.source_id=s.source_id
+      LEFT JOIN vectors v ON v.chunk_id=c.chunk_id AND v.model=s.model
+      ${where} GROUP BY s.source_id`).all(...(sourceIds ? [JSON.stringify(sourceIds)] : []));
+    return new Map(rows.map(row => [String(row.source_id), {
+      fingerprint: String(row.source_fingerprint),
+      vectors: Number(row.vectors),
+      complete: row.model === embeddingModel && Number(row.vectors) > 0 && row.chunks === row.vectors
+        && (row.expected === null || Number(row.expected) === row.vectors),
+    }]));
+  }
+
   /** Validate the publication receipt and its rows in one SQLite snapshot.
    * The count is written in the same transaction as the vectors. Never infer
    * the expected count from the surviving rows or from today's chunker. */

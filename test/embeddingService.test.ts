@@ -1300,6 +1300,51 @@ test("embedding status neither creates an absent index nor mutates an existing o
   }
 });
 
+test("embedding status counts only selected paths and isolates stale sources without reindexing", async () => {
+  const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  const first = "sources/alpha.md", other = "sources/beta.md", nested = "sources/מסמכים/פרק.md";
+  const check = async (scope: string[] | undefined, sources: number, chunks: number, stale: string[]) => {
+    const status = await service.embeddingStatus(scope);
+    assert.equal(status.indexedSources, sources);
+    assert.equal(status.indexedChunks, chunks);
+    assert.deepEqual(status.staleSources, stale);
+  };
+  try {
+    await mkdir(path.dirname(path.join(root, nested)), { recursive: true });
+    await updateRegisteredSource(root, nested, "נספח בדיקה בעברית.");
+    await service.projectStatus();
+    await service.embedSources((await service.quoteEmbedding([first, nested])).quoteId);
+    const index = path.join(root, ".editorlm/index.sqlite");
+    const before = await readFile(index), calls = bridge.calls.length;
+    await check([nested, nested], 1, 1, []);
+    await check([nested.replaceAll("/", "\\")], 1, 1, []);
+    await check([other], 0, 0, []);
+    await check([], 0, 0, []);
+    await check(undefined, 2, 2, []);
+    await writeFile(path.join(root, first), "This edit is not yet indexed.");
+    await check([nested], 1, 1, []);
+    await check([first], 1, 1, [first]);
+    await check([other, first, nested], 2, 2, [first]);
+    await check(undefined, 2, 2, [first]);
+    await assert.rejects(() => service.embeddingStatus(["../outside.md"]), /relative paths/);
+    assert.equal(bridge.calls.length, calls);
+    assert.deepEqual(await readFile(index), before);
+    const scoped = await service.semanticSearch("נספח", [nested.replaceAll("/", "\\")]);
+    assert.deepEqual(scoped.searchedSourcePaths, [nested]);
+    assert.equal(scoped.results[0]?.sourcePath, nested);
+    const db = new DatabaseSync(index);
+    try {
+      db.prepare("DELETE FROM vectors WHERE chunk_id IN (SELECT chunk_id FROM chunks WHERE source_path=?)").run(nested);
+    } finally { db.close(); }
+    await check([nested], 1, 0, [nested]);
+    await check([first], 1, 1, [first]);
+  } finally {
+    assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
+    assert.ok(path.basename(root).startsWith("editorlm-service-"));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("renames and restores retain indexed occurrences, cached queries and paid vectors under the same identity", async () => {
   const root = await createProject(), bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
   const source = "sources/alpha.md", moved = "sources/renamed.md", restored = "sources/restored.md";
@@ -1324,6 +1369,8 @@ test("renames and restores retain indexed occurrences, cached queries and paid v
     assert.deepEqual(search.results[0]?.sourceRevision, previous[0]!.sourceRevision);
     assert.equal((await service.quoteEmbedding([moved])).changedChunkCount, 0);
     assert.deepEqual((await service.embeddingStatus()).staleSources, []);
+    assert.equal((await service.embeddingStatus([source])).indexedChunks, 0);
+    assert.equal((await service.embeddingStatus([moved])).indexedChunks, 1);
     assert.equal(bridge.calls.length, calls, "neither rename nor retry should call the provider");
     const readOnly = new EmbeddingIndexStore(root);
     try { assert.equal(readOnly.indexedSources()[0]!.sourcePath, source, "search and status must not repair persisted index paths"); }

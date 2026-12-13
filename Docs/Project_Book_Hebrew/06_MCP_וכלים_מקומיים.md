@@ -98,6 +98,7 @@
 </tbody></table>
 
 <h3>שימוש בראיות וקריאה</h3>
+<p>הכלי <code dir="ltr">editorlm_embedding_status</code> סופר מקורות ומקטעים באינדקס ומציג אילו מקורות דורשים עדכון. כשמציינים נתיבים בשדה <code dir="ltr">sources</code> התוצאה מוגבלת אליהם. השמטת השדה בודקת את כל האינדקס ורשימה ריקה בוחרת אפס מקורות. כל מקור נבדק בנפרד. הבדיקה מקומית ואינה משנה את האינדקס או פונה לספק.</p>
 <p>כלי הקריאה הם <code dir="ltr">editorlm_read_source_text</code>, ‏<code dir="ltr">editorlm_get_source_line_metadata</code>, ‏<code dir="ltr">editorlm_get_rendered_source_page</code>, ‏<code dir="ltr">semantic_search_sources</code> ו־<code dir="ltr">editorlm_check_references</code> (לעיל). קוראים את תוכן המקור בכלי הראשון לפי כלל השימוש בראיות שבתהליך העבודה. לקישור מקור חסר בתוצר משתמשים בכלי המטא־דאטה במצב <code dir="ltr">links</code>, עם הגרסה השמורה ורק השורות או הטווחים שנבחרו להפניה; משתמשים שוב בקישורים עדכניים קיימים. קריאה חדשה במקור נעשית דרך הטקסט או העמוד המרונדר. קובץ תחת <code dir="ltr">sources/</code> שנפתח בכלי הקבצים של המארח אינו ראיה (כללי הפרויקט ב־<code dir="ltr">WORKFLOW.md</code>).</p>
 
 <h3>מסירה והפניות</h3>
