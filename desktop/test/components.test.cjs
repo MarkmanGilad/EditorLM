@@ -6,6 +6,7 @@ const os = require('node:os');
 const fs = require('node:fs/promises');
 const {generateKeyPairSync} = require('node:crypto');
 const {build} = require('../package_components.cjs');
+const {refreshBuiltinCache} = require('../access/builtin-cache.cjs');
 const {components, validateEnvelope, prepareComponent} = require('../access/updates.cjs');
 
 test('signed snapshots apply on startup, reject incomplete downloads and roll back failed activation',async t => {
@@ -194,4 +195,91 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   const incomplete = await issue('1.5.0');
   assert.equal((await apply(incomplete)).folder,fixed.folder);
   assert.equal((await components({...context,readOnly:true})).folder,fixed.folder);
+});
+
+async function cacheFixture(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'builtin-cache-'));
+  t.after(() => fs.rm(root, {recursive:true, force:true}));
+  const folder = path.join(root, 'CachedProfilesData', '__default__profile__');
+  const bundled = path.join(root, 'extensions', 'editorlm');
+  await fs.mkdir(bundled, {recursive:true});
+  await fs.writeFile(path.join(bundled, 'package.json'), '{"version":"2.7.32"}');
+  return {root, folder, bundled};
+}
+
+function cachedScan(version) {
+  return JSON.stringify({input:{type:0, mtime:42}, result:[
+    {identifier:{id:'editorlm.editorlm'}, manifest:{version}},
+  ]});
+}
+
+test('an in-place upgrade invalidates stale localized system scans before the first activation', async t => {
+  const {root, folder, bundled} = await cacheFixture(t);
+  await refreshBuiltinCache(root, bundled);
+  await fs.mkdir(folder, {recursive:true});
+  const keep = ['extensions.user.en.cache', 'extensions.builtin.en.cache.bak', 'extensions.builtin.en-US.other.cache'];
+  const stale = ['extensions.builtin.en.cache', 'extensions.builtin.zh-cn.cache', 'extensions.builtin.cache'];
+  for (const name of [...keep, ...stale]) await fs.writeFile(path.join(folder, name), cachedScan('2.7.29'));
+  const current = path.join(folder, 'extensions.builtin.he.cache');
+  await fs.writeFile(current, cachedScan('2.7.32'));
+  await refreshBuiltinCache(root, bundled);
+  await refreshBuiltinCache(root, bundled);
+  for (const name of keep) assert.equal(await fs.readFile(path.join(folder, name), 'utf8'), cachedScan('2.7.29'));
+  for (const name of stale) await assert.rejects(fs.stat(path.join(folder, name)), {code:'ENOENT'});
+  assert.equal(await fs.readFile(current, 'utf8'), cachedScan('2.7.32'));
+});
+
+test('a component update and a rollback follow the selected extension, not the base version', async t => {
+  const {root, folder, bundled} = await cacheFixture(t);
+  const snapshot = path.join(root, 'snapshot', 'editorlm.editorlm');
+  await fs.mkdir(snapshot, {recursive:true});
+  await fs.mkdir(folder, {recursive:true});
+  await fs.writeFile(path.join(snapshot, 'package.json'), '{"version":"2.7.33"}');
+  const scan = path.join(folder, 'extensions.builtin.en.cache');
+  await fs.writeFile(scan, cachedScan('2.7.32'));
+  await refreshBuiltinCache(root, snapshot);
+  await assert.rejects(fs.stat(scan), {code:'ENOENT'});
+  await fs.writeFile(scan, cachedScan('2.7.33'));
+  await refreshBuiltinCache(root, snapshot);
+  assert.equal(await fs.readFile(scan, 'utf8'), cachedScan('2.7.33'));
+  await refreshBuiltinCache(root, bundled);
+  await assert.rejects(fs.stat(scan), {code:'ENOENT'});
+});
+
+test('cache maintenance never follows a redirected profile directory', async t => {
+  const {root, folder, bundled} = await cacheFixture(t);
+  const outside = path.join(root, 'other-profile');
+  await fs.mkdir(outside);
+  await fs.mkdir(path.dirname(folder));
+  await fs.symlink(outside, folder, process.platform === 'win32' ? 'junction' : 'dir');
+  const file = path.join(outside, 'extensions.builtin.en.cache');
+  await fs.writeFile(file, cachedScan('2.7.29'));
+  await refreshBuiltinCache(root, bundled);
+  assert.equal(await fs.readFile(file, 'utf8'), cachedScan('2.7.29'));
+});
+
+test('the gate uses the same manifest for cache refresh and Codex and skips a file-open peer', async t => {
+  const {root, folder, bundled} = await cacheFixture(t);
+  const source = await fs.readFile(path.join(__dirname, '../access/gate.cjs'), 'utf8');
+  const start = source.indexOf('const bundled = path.join(app.getAppPath()');
+  const end = source.indexOf('if (base || (config.origin.', start);
+  assert.ok(start > 0 && end > start && end < source.indexOf('await prepareDesktopMcp({extensionPath,'));
+  const startGate = require('node:vm').runInNewContext(
+    '(async () => { let componentState; ' + source.slice(start, end) + 'return extensionPath; })', {
+      app:{getAppPath:()=>root, getPath:()=>root}, path, base:'2.7.32', platform:'windows',
+      config:{origin:'https://example.invalid'}, session:{lease:{}}, __dirname:root,
+      fs:require('node:fs'), process:{pid:42, on(){}, kill(){}, argv:[]},
+      updates:{components:async()=>({})}, refreshBuiltinCache,
+    });
+  await fs.mkdir(folder, {recursive:true});
+  const file = path.join(folder, 'extensions.builtin.en.cache');
+  await fs.writeFile(file, cachedScan('2.7.29'));
+  const owner = path.join(root, 'components-owner.json');
+  await fs.writeFile(owner, '{"pid":41}');
+  assert.equal(await startGate(), bundled);
+  assert.equal(await fs.readFile(file, 'utf8'), cachedScan('2.7.29'));
+  await fs.unlink(owner);
+  await fs.writeFile(path.join(root, 'component-trust.json'), '{"keys":[]}');
+  assert.equal(await startGate(), bundled);
+  await assert.rejects(fs.stat(file), {code:'ENOENT'});
 });

@@ -12,6 +12,7 @@ const {updateStatus} = require('./update-status.cjs');
 const {prepareAgents, preparationMessage} = require('./prepare-agents.cjs');
 const {openWindowsUpdate} = require('./windows-update.cjs');
 const {clearIncompleteGitConfig} = require('./inherited-git-config.cjs');
+const {refreshBuiltinCache} = require('./builtin-cache.cjs');
 
 const editorOpeningTask = 'פתיחת העורך וחלון השיחה';
 const openingEditorMessage = 'העורך וחלון השיחה נפתחים כעת.';
@@ -383,6 +384,8 @@ async function unlock() {
         } catch (error) { if (error.code !== 'EEXIST') throw error; }
       }
       admittedUser = session.userId;
+      const bundled = path.join(app.getAppPath(), 'extensions', 'editorlm');
+      let extensionPath = bundled;
       if (base) {
         const root = app.getPath('userData'), ownerFile = path.join(root, 'components-owner.json');
         // Keep later file-open processes from changing the active snapshot while its owner is running.
@@ -403,9 +406,12 @@ async function unlock() {
           componentState = await updates.components({base, userData:root, readOnly:true});
         }
         if ((owner || peer) && componentState?.folder) {
+          const updated = path.join(componentState.folder, 'editorlm.editorlm');
+          if (fs.existsSync(path.join(updated, 'package.json'))) extensionPath = updated;
           const separator = process.argv.indexOf('--');
           process.argv.splice(separator < 0 ? process.argv.length : separator, 0, '--builtin-extensions-dir', componentState.folder);
         }
+        if (owner) await refreshBuiltinCache(root, extensionPath);
       }
       if (base || (config.origin.startsWith('http://127.0.0.1:') && process.argv.some(arg => arg.startsWith('--extensionDevelopmentPath=')))) {
         const catalog = componentState?.folder && fs.existsSync(path.join(componentState.folder, '.agent-versions.json'))
@@ -565,9 +571,6 @@ async function unlock() {
       if (base && fs.existsSync(path.join(codexHome, 'config.toml.editorlm-receipt.json'))) {
         // Codex may start before the extension host finishes activating. Use
         // only the bundled helper to refresh an existing, owned connection.
-        const bundled = path.join(app.getAppPath(),'extensions','editorlm');
-        const updated = componentState?.folder && path.join(componentState.folder, 'editorlm.editorlm');
-        const extensionPath = updated && fs.existsSync(path.join(updated,'package.json')) ? updated : bundled;
         try {
           const {prepareDesktopMcp} = require(path.join(bundled,'out','src','integrations','desktopMcpStartup.js'));
           await prepareDesktopMcp({extensionPath, userData:privateRoot, runtime});
