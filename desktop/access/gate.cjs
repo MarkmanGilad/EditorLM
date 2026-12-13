@@ -571,7 +571,14 @@ async function unlock() {
           await prepareDesktopMcp({extensionPath, userData:privateRoot, runtime});
         } catch { /* Normal trusted project activation can still reconcile it. */ }
       }
-      if (screen) app.once('window-all-closed', () => {});
+      if (screen) {
+        if (platform === 'windows') app.on('window-all-closed', () => {
+          // Preserve the account-to-workbench handoff, then release the EXE
+          // when the user closes the last editor window.
+          if (reviewingTrust || (workbenchReady && !preparingWorkspace)) app.quit();
+        });
+        else app.once('window-all-closed', () => {});
+      }
       app.removeListener('open-url', onUrl);
       app.removeListener('second-instance', onInstance);
       if (process.argv.some(evidenceUrl) || waitingEvidence.length)

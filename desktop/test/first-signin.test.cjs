@@ -11,6 +11,37 @@ const gate = fs.readFileSync(path.join(__dirname, '../access/gate.cjs'), 'utf8')
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const origin = 'https://test.invalid';
 
+test('closing the last Windows editor releases the process after account handoff', () => {
+  const start = gate.search(/      if \(screen\) \{\r?\n        if \(platform === 'windows'\) app\.on\('window-all-closed'/);
+  const end = gate.indexOf("      app.removeListener('open-url'", start);
+  assert.ok(start > 0 && end > start);
+  function fixture(platform) {
+    const app = new EventEmitter();
+    let quits = 0;
+    app.quit = () => { quits++; };
+    const state = {screen:{}, platform, app, preparingWorkspace:true,
+      reviewingTrust:false, workbenchReady:false};
+    runInNewContext(gate.slice(start, end), state);
+    return {app, state, quits:() => quits};
+  }
+  const windows = fixture('windows');
+  windows.app.emit('window-all-closed');
+  assert.equal(windows.quits(), 0, 'the account-to-workbench gap must stay alive');
+  windows.state.preparingWorkspace = false;
+  windows.state.workbenchReady = true;
+  windows.app.emit('window-all-closed');
+  assert.equal(windows.quits(), 1, 'closing the final ready editor must exit');
+  const prompt = fixture('windows');
+  prompt.state.reviewingTrust = true;
+  prompt.app.emit('window-all-closed');
+  assert.equal(prompt.quits(), 1, 'closing the last trust-prompt editor must exit');
+  const mac = fixture('macos');
+  mac.state.preparingWorkspace = false;
+  mac.state.workbenchReady = true;
+  mac.app.emit('window-all-closed');
+  assert.equal(mac.quits(), 0, 'Mac window-close behavior stays with the host');
+});
+
 test('closing the last Windows editor during a folder confirmation also closes the hidden setup', () => {
   const fixture = (extra = {}) => {
     const app = new EventEmitter(), windows = new Set(), hidden = new Set();
