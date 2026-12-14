@@ -137,27 +137,30 @@ begin
   else SetProcessHint('EDITORLM_SETUP_UPDATED', '0');
 end;
 
+{ Request attention only on the first visible page. If Windows keeps the
+  active application focused, expose Setup without keeping it pinned. }
+procedure PresentSetup;
+begin
+  WizardForm.BringToFront;
+  if not ActivateSetup(WizardForm.Handle) then begin
+    Log('Windows kept the current application in front. Highlighting setup.');
+    { Move the progress window above regular windows without activating
+      it, then immediately restore its ordinary z-order. }
+    if ShowSetupProgress(WizardForm.Handle, -1, 0, 0, 0, 0, $0053) then
+      ShowSetupProgress(WizardForm.Handle, -2, 0, 0, 0, 0, $0013);
+    FlashSetup(WizardForm.Handle, True);
+  end;
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  { The confirmed in-app path skips wpReady. Request attention once when
-    progress appears. Respect Windows if another app owns the foreground. }
-  if (CurPageID = wpInstalling) and InAppUpdate then begin
-    WizardForm.BringToFront;
-    if not ActivateSetup(WizardForm.Handle) then begin
-      Log('Windows kept the current application in front. Highlighting setup.');
-      { Move the progress window above regular windows without activating
-        it, then immediately restore its ordinary z-order. }
-      if ShowSetupProgress(WizardForm.Handle, -1, 0, 0, 0, 0, $0053) then
-        ShowSetupProgress(WizardForm.Handle, -2, 0, 0, 0, 0, $0013);
-      FlashSetup(WizardForm.Handle, True);
-    end;
-  end;
+  if (CurPageID = wpInstalling) and InAppUpdate then PresentSetup;
   if (CurPageID = wpReady) and not WizardSilent then begin
     OpenSignIn := IsFirstSetup;
     if OpenSignIn then WizardForm.ReadyLabel.Caption := CustomMessage('FirstSetup')
     else WizardForm.ReadyLabel.Caption := CustomMessage('UpgradeSetup');
     WizardForm.AdjustLabelHeight(WizardForm.ReadyLabel);
-    WizardForm.BringToFront;
+    PresentSetup;
   end;
 end;
 

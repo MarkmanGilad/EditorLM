@@ -49,7 +49,7 @@ def verify(out, compiler):
         # Instrument the Ready page only. The separate in-app Installing
         # page also requests foreground attention and must stay unchanged.
         ready_label = "    WizardForm.AdjustLabelHeight(WizardForm.ReadyLabel);"
-        script = once(script, ready_label + "\n    WizardForm.BringToFront;", ready_label + r"""
+        script = once(script, ready_label + "\n    PresentSetup;", ready_label + r"""
     WizardForm.Left := -20000;
     Log('QA_LANG=' + ActiveLanguage);
     Log('QA_CAPTION=' + StringChangeTest(WizardForm.ReadyLabel.Caption));
