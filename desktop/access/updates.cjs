@@ -133,7 +133,11 @@ async function prepareInstaller(file, options, fetchPackage = download) {
 }
 
 async function prepareDownload(file, options, fetchPackage, markOrigin) {
-  const {bytes, sha256, signal, report} = options;
+  const {bytes, sha256, signal, report = () => {}} = options;
+  const ready = () => {
+    signal.throwIfAborted();
+    report({phase:'verified', bytes, total:bytes});
+  };
   signal.throwIfAborted();
   const existing = await fs.lstat(file).catch(error => {
     if (error.code !== 'ENOENT') throw error;
@@ -144,19 +148,24 @@ async function prepareDownload(file, options, fetchPackage, markOrigin) {
     for await (const chunk of createReadStream(file, {signal})) hash.update(chunk);
     if (hash.digest('hex') === sha256) {
       if (markOrigin) await markOrigin(file);
-      return;
+      return ready();
     }
   }
   await fs.mkdir(path.dirname(file), {recursive:true, mode:0o700});
   const partial = file + '.' + randomUUID() + '.part';
   try {
-    await fetchPackage({...options, file:partial});
+    // The download checks the partial bytes. Only report installation
+    // readiness after the origin marker and final filename are in place.
+    await fetchPackage({...options, file:partial, report:event => {
+      if (event.phase !== 'verified') report(event);
+    }});
     if (markOrigin) await markOrigin(partial);
     signal.throwIfAborted();
     await fs.rename(partial, file);
   } finally {
     await fs.rm(partial, {force:true});
   }
+  ready();
 }
 
 // The workbench serves extension resources (including icon fonts) from its default

@@ -46,7 +46,10 @@ def verify(out, compiler):
         script = once(script, r"Local\EditorLM.Desktop.Setup", instance)
         script = once(script, "SetupCaption = 'EditorLM Desktop';", "SetupCaption = '" + test_id + "';")
         script = once(script, r"{userappdata}\EditorLM\desktop-account.bin", r"{app}\desktop-account.bin")
-        script = once(script, "    WizardForm.BringToFront;", r"""
+        # Instrument the Ready page only. The separate in-app Installing
+        # page also requests foreground attention and must stay unchanged.
+        ready_label = "    WizardForm.AdjustLabelHeight(WizardForm.ReadyLabel);"
+        script = once(script, ready_label + "\n    WizardForm.BringToFront;", ready_label + r"""
     WizardForm.Left := -20000;
     Log('QA_LANG=' + ActiveLanguage);
     Log('QA_CAPTION=' + StringChangeTest(WizardForm.ReadyLabel.Caption));

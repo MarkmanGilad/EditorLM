@@ -33,6 +33,38 @@ test('a verified installer survives restart and a cancelled retry; damaged bytes
   assert.deepEqual(await fs.readFile(file), payload);
 });
 
+test('new and cached installers report ready once, only after the final file is usable', async t => {
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-confirm-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'EditorLM-Setup-1.2.3.exe');
+  const bytes=Buffer.from('fixture');
+  const events=[];
+  const options={bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),
+    signal:new AbortController().signal,report:event=>{
+      if(event.phase==='verified'){
+        assert.deepEqual(require('node:fs').readFileSync(file),bytes);
+        if(process.platform==='win32') assert.match(require('node:fs').readFileSync(file+':Zone.Identifier','utf8'),/ZoneId=3/);
+      }
+      events.push(event.phase);
+    }};
+  const fetchPackage=async ({file:partial,report})=>{
+    await fs.writeFile(partial,bytes);
+    report({phase:'verifying'});
+    report({phase:'verified'});
+  };
+  await prepareInstaller(file,options,fetchPackage);
+  assert.deepEqual(events.splice(0),['verifying','verified']);
+  await prepareInstaller(file,options,async()=>assert.fail('must use cached file'));
+  assert.deepEqual(events.splice(0),['verifying','verified']);
+  await fs.unlink(file);
+  await assert.rejects(prepareInstaller(file,options,async input=>{
+    await fetchPackage(input);
+    throw Error('staging failed');
+  }),/staging failed/);
+  assert.deepEqual(events,['verifying']);
+  assert.deepEqual(await fs.readdir(dir),[]);
+});
+
 test('download reports bytes and verifies integrity before reporting success; corrupt and cancelled transfers never succeed',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-visible-update-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
