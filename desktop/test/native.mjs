@@ -263,17 +263,36 @@ try {
   signInBrowsers=newBrowsers();
   allowed = true;
   await retryAccount(account);
-  let observedPreparation = false;
+  let observedPreparation = false, lastPreparation = '';
   const work = await wait(async () => {
     const windows = await pages();
     const editor = windows.find(p => p.url.includes('workbench.html'));
     if (editor) return editor;
     if (agentMode && windows.some(p => p.id === account.id)) {
-      const phase = await evaluate(account, 'document.body.dataset.phase');
-      if (phase === 'prepareFailed') throw Error('Native provider preparation failed');
-      if (phase === 'preparing') observedPreparation = true;
+      // Report only progress states and coarse download percentages. Never log
+      // account text, local paths, provider output or credentials.
+      const status = await evaluate(account, `(() => {
+        const phase = document.body.dataset.phase;
+        if (!['preparing', 'prepareFailed'].includes(phase)) return false;
+        const tasks = Array.from(document.querySelectorAll('#tasks li'), item => {
+          const state = item.dataset.state;
+          const percent = parseInt(item.querySelector('.bar i')?.style.width, 10);
+          return ['done', 'run', 'wait', 'failed'].includes(state)
+            ? state + (Number.isFinite(percent) ? ':' + Math.floor(percent / 10) * 10 : '') : '?';
+        });
+        return {phase, tasks};
+      })()`);
+      if (status && JSON.stringify(status) !== lastPreparation) {
+        lastPreparation = JSON.stringify(status);
+        console.log('Before workbench: ' + lastPreparation);
+      }
+      // wait() retries transient evaluation errors. A failure presented by the
+      // application is terminal and must reach the assertion immediately.
+      if (status?.phase === 'prepareFailed') return {preparationFailed:true};
+      if (status?.phase === 'preparing') observedPreparation = true;
     }
   }, 'entitled editor after renewal and extension preparation', agentMode ? 2000 : 160);
+  assert(!work.preparationFailed, 'Native provider preparation failed: ' + lastPreparation);
   await wait(() => debuggerCommand(work, 'Runtime.evaluate', {awaitPromise:true, returnByValue:true, expression:`(async () => {
     const label = document.querySelector('.part.titlebar .editorlm-wordmark');
     if (label?.textContent !== 'EditorLM' || !label.getBoundingClientRect().width) return false;

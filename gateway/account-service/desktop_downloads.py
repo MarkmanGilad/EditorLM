@@ -120,6 +120,60 @@ def available_installers():
     return released_catalog(available_only=True)
 
 
+def _installer_offer(platform, row):
+    version = row["version"]
+    if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+            or row["file"] != f"EditorLM-Setup-{version}{PLATFORMS[platform]}"
+            or type(row["bytes"]) is not int or not 0 < row["bytes"] <= 4 * 1024**3
+            or not re.fullmatch(r"[a-f0-9]{64}", row["sha256"])
+            or platform == "macos" and row.get("notarized") is not True):
+        raise ValueError("invalid release receipt")
+    return {key: row[key] for key in ("version", "file", "bytes", "sha256")} | {
+        "path": "/download?platform=" + platform,
+        "signatureStatus": "verified" if row.get("signatureVerified") is True else "unsigned"}
+
+
+def native_installers(catalog, user_id):
+    """A short, operator-staged Windows test for one authenticated desktop user.
+
+    Never select a build from request data. Both discovery and the download
+    grant recheck the same base installer, audience and exact file approval.
+    With no matching test, even a damaged preview leaves public offers alone.
+    """
+    from desktop_release_policy import unsigned_windows_approved as approved
+    file = os.environ.get("EDITORLM_DESKTOP_RELEASE_CATALOG")
+    if not file or "windows" not in catalog or not user_id:
+        return catalog
+    try:
+        selection = Path(file).with_name("desktop-windows-preview.json")
+        if not selection.is_file() or selection.is_symlink():
+            return catalog
+        with selection.open("rb") as stream:
+            raw = stream.read(4097)
+        if len(raw) > 4096:
+            return catalog
+        trial = json.loads(raw)
+        active = catalog["windows"]
+        if (not isinstance(trial, dict) or set(trial) != {"userSha256", "baseSha256", "start", "windows"}
+                or trial["userSha256"] != record_id("desktop-windows-preview:" + user_id)
+                or trial["baseSha256"] != active["sha256"] or type(trial["start"]) is not int
+                or not 0 <= time.time() - trial["start"] < 6 * 3600):
+            return catalog
+        row = trial["windows"]
+        if not isinstance(row, dict) or set(row) != {"version", "file", "bytes", "sha256"}:
+            return catalog
+        candidate = dict(row, signatureVerified=False, signatureStatus="unsigned")
+        offer = _installer_offer("windows", candidate)
+        approval = selection.with_name("desktop-windows-preview-approval.json")
+        if (tuple(map(int, offer["version"].split("."))) <= tuple(map(int, active["version"].split(".")))
+                or offer["sha256"] == active["sha256"] or approval.is_symlink()
+                or not approved("windows", candidate, approval)):
+            return catalog
+        return {**catalog, "windows": offer}
+    except CATALOG_ERRORS + (OverflowError, RecursionError):
+        return catalog
+
+
 def released_catalog(*, available_only=False):
     file = os.environ.get("EDITORLM_DESKTOP_RELEASE_CATALOG")
     if not file:
@@ -137,13 +191,7 @@ def released_catalog(*, available_only=False):
         if public_desktop() and platform == "macos" and (
                 row.get("signatureVerified") is not True or row.get("notarized") is not True):
             continue
-        version = row["version"]
-        if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
-                or row["file"] != f"EditorLM-Setup-{version}{PLATFORMS[platform]}"
-                or type(row["bytes"]) is not int or not 0 < row["bytes"] <= 4 * 1024**3
-                or not re.fullmatch(r"[a-f0-9]{64}", row["sha256"])
-                or platform == "macos" and row.get("notarized") is not True):
-            raise ValueError("invalid release receipt")
+        offer = _installer_offer(platform, row)
         if row.get("signatureVerified") is not True:
             try:
                 approved = unsigned_windows_approved(platform, row)
@@ -157,9 +205,7 @@ def released_catalog(*, available_only=False):
                     # approval must not disable the separately signed Mac build.
                     continue
                 raise ValueError("invalid release receipt")
-        result[platform] = {key: row[key] for key in ("version", "file", "bytes", "sha256")}
-        result[platform]["path"] = "/download?platform=" + platform
-        result[platform]["signatureStatus"] = "verified" if row.get("signatureVerified") is True else "unsigned"
+        result[platform] = offer
     return result
 
 
@@ -238,6 +284,8 @@ class DesktopDownloads:
                     return continue_download_at("/register/trial", platform)
                 return error("entitlement_required", 403)
             catalog = component_catalog() if components else self.catalog()
+            if native and not components and platform == "windows":
+                catalog = native_installers(catalog, identity["id"])
             if platform is None:
                 preferred = preferred_platform(request)
                 platforms = sorted(catalog, key=lambda name: name != preferred)

@@ -91,6 +91,11 @@ export function desktopHelpHtml(locale: string, hosts: readonly AgentHost[], ima
     ${userGuideStyles}${guide.css}
     .help-head{margin-bottom:8px}.topic-panel{padding-top:16px}button.topic{color:var(--vscode-foreground)}
     [hidden]{display:none!important}button{max-width:100%}@media(max-width:440px){main{padding-block:10px 12px}.hosts button{padding:6px 8px}header{gap:4px}.actions{gap:8px}}
+    @media(max-width:440px) and (max-height:650px){
+      #topic-start{padding-top:7px}#topic-start .hosts{margin:8px 0}
+      #topic-start ol{margin:8px 0}#topic-start li,#topic-start details{margin:4px 0}
+      #topic-start .actions{margin-top:6px}
+    }
     </style></head><body><main>
     <header class="help-head"><h1>${t("Help", "עזרה")}</h1>
       <button type="button" class="plain" data-command="help-language" lang="${he?"en":"he"}">${he?"English":"עברית"}</button>
@@ -101,7 +106,7 @@ export function desktopHelpHtml(locale: string, hosts: readonly AgentHost[], ima
     </nav>
     <section class="topic-panel" id="topic-start" data-panel="start" aria-labelledby="sign-heading">
       <h2 id="sign-heading">${title}</h2>
-      ${selected.length ? `<p>${t("One assistant is enough. Select it to open its chat. Your EditorLM account and assistant account are separate.", "מספיק להתחבר לסוכן אחד. בחר אותו כדי לפתוח את חלון השיחה שלו. החשבון של הסוכן נפרד מחשבון EditorLM.")}</p>
+      ${selected.length ? `<p>${t("Pick one assistant to open its chat. Sign in to it separately from EditorLM.", "בחר סוכן אחד לפתיחת שיחה. הכניסה לסוכן נפרדת מהכניסה ל־EditorLM.")}</p>
       <div class="hosts" role="group" aria-label="${t("Open a chat","פתיחת שיחה")}">${hostsRow}</div>
       <div aria-live="polite">${selected.map(host=>signInSteps(host,t)).join("")}</div>
       <p class="hint">${t("Already connected? You can start writing. Your provider’s usage terms apply.", "כבר התחברת? אפשר להתחיל לכתוב. השימוש בסוכן כפוף לתנאים ולתעריפים של הספק.")}</p>` :

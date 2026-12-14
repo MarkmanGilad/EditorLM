@@ -168,6 +168,116 @@ class DownloadTests(unittest.TestCase):
                 receipt.write_text(json.dumps(approval))
                 self.assertEqual(set(available_installers()), {"macos"})
 
+    @contextmanager
+    def private_preview(self):
+        from desktop_lease import register_desktop_lease
+        from secret_records import record_id
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        import base64
+
+        self.billing["desktop_access"] = True
+        self.service.catalog = available_installers
+        site = FastAPI()
+        register_desktop_lease(site, self.service.provider, self.gateway)
+        active = dict(version="1.2.9", file="EditorLM-Setup-1.2.9.exe", bytes=456, sha256="a"*64,
+                      signatureVerified=True, state="released")
+        mac = dict(active, file="EditorLM-Setup-1.2.9.pkg", notarized=True)
+        row = dict(version="1.2.10", file="EditorLM-Setup-1.2.10.exe", bytes=987, sha256="c"*64)
+        select = dict(userSha256=record_id("desktop-windows-preview:" + USER), baseSha256=active["sha256"],
+                      start=int(self.now.timestamp()), windows=row)
+        approval = dict(row, platform="windows", approvedBy="fixture", pairedInstallersVerified=True,
+                        cleanWindowsVerified=True, bothPlatformsAccessVerified=True,
+                        approvedAt=(self.now - timedelta(minutes=1)).isoformat(),
+                        expiresAt=(self.now + timedelta(hours=8)).isoformat())
+        with TemporaryDirectory() as folder:
+            catalog = Path(folder)/"desktop-releases.json"
+            catalog.write_text(json.dumps(dict(windows=active, macos=mac)))
+            choice = Path(folder)/"desktop-windows-preview.json"
+            receipt = Path(folder)/"desktop-windows-preview-approval.json"
+            choice.write_text(json.dumps(select))
+            receipt.write_text(json.dumps(approval))
+            key = Ed25519PrivateKey.generate()
+            config = {"EDITORLM_DESKTOP_PUBLIC_TRIAL":"true", "EDITORLM_DESKTOP_RELEASE_CATALOG":str(catalog),
+                      "EDITORLM_DESKTOP_LEASE_PRIVATE_KEY":base64.b64encode(key.private_bytes_raw()).decode()}
+            with patch.dict(os.environ, config, clear=True), TestClient(site) as lease:
+                yield lease, choice, receipt, select, approval
+
+    def test_only_the_selected_native_account_discovers_and_downloads_the_preview(self):
+        with self.private_preview() as (lease, choice, receipt, select, approval):
+            auth = {"authorization":"Bearer member"}
+            regular = available_installers()
+            self.assertEqual(regular["windows"]["version"], "1.2.9")
+            expected = dict(select["windows"], signatureStatus="unsigned", path="/download?platform=windows")
+            for subject in ("someone-else", USER, "someone-else"):
+                self.service.provider.verified_user.return_value = {"id":subject, "email":"user@example.test"}
+                with self.subTest(subject=subject):
+                    data = lease.post("/api/desktop/entitlement", headers=auth).json()
+                    row = expected if subject == USER else regular["windows"]
+                    self.assertEqual(data["releases"], dict(regular, windows=row))
+                    self.assertNotIn(select["userSha256"], json.dumps(data))
+                    for platform in ("windows", "macos"):
+                        url = "/download?platform=" + platform
+                        response = self.client.get(url, headers=auth)
+                        self.assertEqual(response.status_code, 303)
+                        self.assertEqual(urlsplit(response.headers["location"]).path,
+                                         "/desktop-installers/" + data["releases"][platform]["version"] +
+                                         "/" + platform + "/" + data["releases"][platform]["file"])
+                        self.client.cookies.set(SESSION_COOKIE, "cookie")
+                        browser = self.client.get(url)
+                        self.assertTrue(urlsplit(browser.headers["location"]).path.endswith("/" + regular[platform]["file"]))
+                    self.assertNotIn("1.2.10", self.client.get("/download", headers=auth).text)
+                    self.assertEqual(self.client.get("/download?platform=windows&preview=1", headers=auth).status_code, 400)
+                    self.assertEqual(available_installers(), regular)
+
+    def test_preview_cannot_replace_entitlement_or_the_download_limit(self):
+        with self.private_preview() as (lease, *_):
+            auth = {"authorization":"Bearer member"}
+            self.billing["desktop_access"] = False
+            self.assertEqual(lease.post("/api/desktop/entitlement", headers=auth).status_code, 403)
+            self.assertEqual(self.client.get("/download?platform=windows", headers=auth).status_code, 403)
+            self.limit.allow.assert_not_called()
+            self.billing["desktop_access"] = True
+            self.limit.allow.return_value = False
+            response = self.client.get("/download?platform=windows", headers=auth)
+            self.assertEqual(response.status_code, 429)
+            self.assertNotIn("location", response.headers)
+
+    def test_invalid_or_stale_preview_always_returns_the_normal_catalog(self):
+        with self.private_preview() as (lease, choice, receipt, select, approval):
+            from desktop_downloads import native_installers
+            live = available_installers()
+            valid = select["windows"]
+            def unchanged():
+                self.assertEqual(native_installers(live, USER), live)
+                self.assertEqual(native_installers({"macos":live["macos"]}, USER), {"macos":live["macos"]})
+            for payload in ("{", "[]", "0"*5000, "["*1250 + "]"*1250):
+                choice.write_text(payload)
+                unchanged()
+            for delta in ({"userSha256":"*"}, {"baseSha256":"d"*64}, {"extra":"macos"}, {"start":True},
+                          {"start":select["start"]+600}, {"start":select["start"]-21601}):
+                choice.write_text(json.dumps(dict(select, **delta)))
+                unchanged()
+            for delta in ({"version":"1.2.8", "file":"EditorLM-Setup-1.2.8.exe"},
+                          {"file":"../test.exe"}, {"bytes":True}, {"bytes":0}, {"sha256":"a"*64},
+                          {"signatureVerified":True}, {"version":"new"}, {"path":"/elsewhere"}):
+                choice.write_text(json.dumps(dict(select, windows=dict(valid, **delta))))
+                receipt.write_text(json.dumps(dict(approval, **delta)))
+                unchanged()
+            choice.write_text(json.dumps(select))
+            for delta in ({"sha256":"f"*64}, {"cleanWindowsVerified":False}, {"bytes":456},
+                          {"pairedInstallersVerified":False}, {"bothPlatformsAccessVerified":False},
+                          {"expiresAt":self.now.isoformat()}, {"approvedBy":""}):
+                receipt.write_text(json.dumps(dict(approval, **delta)))
+                unchanged()
+            receipt.unlink()
+            unchanged()
+            auth = {"authorization":"Bearer member"}
+            self.assertEqual(lease.post("/api/desktop/entitlement", headers=auth).json()["releases"], live)
+            response = self.client.get("/download?platform=windows", headers=auth)
+            self.assertTrue(urlsplit(response.headers["location"]).path.endswith("/" + live["windows"]["file"]))
+            choice.unlink()
+            unchanged()
+
     def test_invalid_download_guides_browser_and_preserves_api_error(self):
         path = "/download?platform=unknown"
         response = self.client.get(path)

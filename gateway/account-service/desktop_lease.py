@@ -81,10 +81,10 @@ def register_desktop_lease(app, provider, gateway):
             return JSONResponse({"error": "account_unavailable"}, 503, headers=headers)
         if lease is None:
             return JSONResponse({"error": "entitlement_required"}, 403, headers=headers)
-        from desktop_downloads import CATALOG_ERRORS, available_installers, component_catalog
+        from desktop_downloads import CATALOG_ERRORS, available_installers, component_catalog, native_installers
         # A failure in one optional catalog must not hide the other or invalidate access.
         try:
-            lease["releases"] = available_installers()
+            lease["releases"] = native_installers(available_installers(), identity["id"])
         except CATALOG_ERRORS:
             lease["releases"] = {}
         try:

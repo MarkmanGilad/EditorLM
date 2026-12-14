@@ -16,6 +16,10 @@ on:
         description: Protected owner-approved pilot build from the public source repository
         type: boolean
         default: false
+      forward_update_test:
+        description: Use a private next version to test updates from the release candidate
+        type: boolean
+        default: false
       upgrade_from:
         description: Previous private release to install before the macOS upgrade check
         type: string
@@ -58,8 +62,11 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Prepare an isolated next version for a live updater test
+        if: inputs.forward_update_test
+        run: node desktop/test/forward-version.cjs
       - name: Check desktop viewer layout and external file refresh
-        run: node --test desktop/test/docx-story-spacing.test.cjs desktop/test/preview-refresh.test.cjs desktop/test/first-signin.test.cjs
+        run: node --test desktop/test/forward-version.test.cjs desktop/test/docx-story-spacing.test.cjs desktop/test/preview-refresh.test.cjs desktop/test/first-signin.test.cjs
       - name: Lease, save-before-lock and diagnostics checks
         run: node --test desktop/test/components.test.cjs desktop/test/diagnostics.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/lease-renewal.test.cjs desktop/test/prepare-agents.test.cjs desktop/test/update-progress.test.cjs desktop/test/manual-update.test.cjs desktop/test/update-status.test.cjs desktop/test/inherited-git-config.test.cjs desktop/test/titlebar-window.test.cjs
       - name: Native entitlement locking and browser callback
@@ -87,6 +94,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Prepare an isolated next version for a live updater test
+        if: inputs.forward_update_test
+        run: node desktop/test/forward-version.cjs
       - run: npm ci
       - run: node node_modules/typescript/bin/tsc -p .
       - run: node --test out/test/desktopPanelUpdate.test.js out/test/panelInteraction.test.js out/test/panelLiveData.test.js out/test/coreSkillPortability.test.js out/test/capabilitySetupInteraction.test.js out/test/autoProjectSetup.test.js out/test/directSetupApproval.test.js out/test/initializationWait.test.js
@@ -140,6 +150,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Prepare an isolated next version for a live updater test
+        if: inputs.forward_update_test
+        run: node desktop/test/forward-version.cjs
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -200,6 +213,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Prepare an isolated next version for a live updater test
+        if: inputs.forward_update_test
+        run: node desktop/test/forward-version.cjs
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -383,6 +399,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Prepare an isolated next version for a live updater test
+        if: inputs.forward_update_test
+        run: node desktop/test/forward-version.cjs
       - uses: actions/download-artifact@v4
         with:
           name: pilot-windows-candidate-receipt
