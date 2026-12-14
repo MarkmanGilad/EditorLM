@@ -7,7 +7,7 @@ import { writeProjectSettings } from "../src/core/projectSettings.js";
 import { processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
 import { readSourceRegistry, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { ManagedToolService, disposeSourceProcessingQueues } from "../src/tools/managedToolService.js";
-import { waitForSourceProcessing } from "./sourceProcessingFixtures.js";
+import { removeSourceProcessingFixture, waitForSourceProcessing } from "./sourceProcessingFixtures.js";
 
 const runtime = process.platform === "win32" ? path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe") : "";
 
@@ -92,7 +92,7 @@ test("synchronous publication returns while inventory continues in the existing 
     await fs.writeFile(release, "continue").catch(() => undefined);
     await publication?.catch(() => undefined);
     await waitForSourceProcessing(root, source).catch(() => undefined);
-    disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true });
+    await removeSourceProcessingFixture(root);
   }
 });
 
@@ -137,7 +137,7 @@ test("automatic PDF mapping continuation keeps a single canonical text publicati
     const log = (await fs.readFile(path.join(root, ".editorlm/state/processing-log.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
     assert.equal(log.filter(entry => entry.operation === "pdf-inventory-publication").length, 1);
     assert.equal(log.filter(entry => ["ocr-canonical-publication", "pdf-extraction"].includes(entry.operation)).length, 1);
-  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await removeSourceProcessingFixture(root); }
 });
 
 test("interrupting the real converter after text write preserves committed artifacts and resumes only the pending revision", async t => {
@@ -197,8 +197,7 @@ test("interrupting the real converter after text write preserves committed artif
     assert.match(await fs.readFile(path.join(root, resumed.lastProcessed.parsedTextPath), "utf8"), /0099/);
     for (const artifact of originalArtifacts) assert.deepEqual(await fs.readFile(path.join(root, artifact.file)), artifact.bytes);
   } finally {
-    disposeSourceProcessingQueues();
-    await fs.rm(root, { recursive: true, force: true });
+    await removeSourceProcessingFixture(root);
   }
 });
 
@@ -263,8 +262,7 @@ test("automatic CSV and RTF processing uses real managed workers and publishes c
     assert.equal(await fs.readFile(path.join(root, ".editorlm/state/source-registry.json"), "utf8"), before);
     await assert.rejects(fs.access(path.join(root, ".editorlm/state/ocr-jobs")), { code: "ENOENT" });
   } finally {
-    disposeSourceProcessingQueues();
-    await fs.rm(root, { recursive: true, force: true });
+    await removeSourceProcessingFixture(root);
   }
 });
 
@@ -330,7 +328,7 @@ with (root/'selectable.pdf').open('wb') as output: writer.write(output)`;
         assert.ok(result.lines.some(line => line.text.includes("Automatic fixture binary workbook") && line.locations.length > 0));
       }
     }
-  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await removeSourceProcessingFixture(root); }
 });
 
 test("automatic EML indexing preserves source and separates MIME alternatives, attachments and required image checks", async t => {
@@ -390,7 +388,7 @@ test("automatic EML indexing preserves source and separates MIME alternatives, a
     assert.equal(await fs.readFile(path.join(root, source), "utf8"), original);
     assert.deepEqual((await fs.readdir(path.join(root, "sources"))).sort(), [source, htmlSource, broken].map(s => path.basename(s)).sort());
     await assert.rejects(fs.access(path.join(root, "hidden.txt")), { code: "ENOENT" });
-  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); }
+  } finally { await removeSourceProcessingFixture(root); }
 });
 
 test("historical desktop Tesseract OCR acceptance", { skip: "Desktop Tesseract is retired; cloud queue acceptance is in ocrCreditWorker.test.ts." }, async t => {
@@ -472,7 +470,7 @@ image.save(root/'printed.png');image.save(root/'scanned.pdf',resolution=150)`;
     assert.equal(automatic.lastProcessed.ocrLanguages,'auto');
     assert.equal(automatic.lastProcessed.canonicalTextSha256,before);
     assert.deepEqual(locales,['en','en',undefined],'Explicit auto must reach Azure without a forced locale');
-  } finally { configureAzureOcr(undefined); disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { configureAzureOcr(undefined); await removeSourceProcessingFixture(root); }
 });
 
 test("a source replaced after dispatch cannot publish through the old owner and the latest request completes", async t => {
@@ -618,7 +616,7 @@ test("agent notebook extraction retains output limits and publishes through the 
     assert.match(canonical, /first line/);
     assert.doesNotMatch(canonical, /third line/);
     assert.equal(await fs.readFile(path.join(root, source), "utf8"), original);
-  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await removeSourceProcessingFixture(root); }
 });
 
 
@@ -697,5 +695,5 @@ test("workspace disposal during automatic request discovery cannot create a repl
     assert.ok(record.extractionRequest);
     assert.equal(record.activeOperations, undefined);
     assert.equal(record.versions[record.currentVersion].domains.extraction.status, "pending");
-  } finally { disposeSourceProcessingQueues(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await removeSourceProcessingFixture(root); }
 });
