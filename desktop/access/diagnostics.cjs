@@ -19,7 +19,17 @@ function issueCode(route) {
   const code = route.slice(7);
   if (Object.hasOwn(issues, code)) return code;
 }
-const labels = {...issues, account_unavailable:'שירות החשבון לא זמין', sign_in_required:'נדרשת כניסה',
+// Only the desktop gate can add these classifications. Never include a path,
+// shell exception, URL or free text from the editor in a support event.
+const updateLabels = Object.freeze({
+  update_window_failed:'חלון העדכון לא נפתח',
+  update_save_incomplete:'השמירה לפני עדכון לא הושלמה',
+  update_windows_waiting:'ממתינים לפתיחת המתקין ב־Windows',
+  update_wait_cancelled:'ההמתנה לפתיחת המתקין בוטלה',
+  update_windows_timeout:'לא התקבלה תשובה מ־Windows לפתיחת המתקין',
+  update_windows_stopped:'פתיחת המתקין נעצרה ב־Windows',
+});
+const labels = {...issues, ...updateLabels, account_unavailable:'שירות החשבון לא זמין', sign_in_required:'נדרשת כניסה',
   subscription_required:'נדרש מנוי', update_failed:'עדכון נכשל', agent_install_failed:'הכנת סוכן נכשלה'};
 
 function summary(report) {
@@ -58,6 +68,18 @@ async function collect({base, componentVersion, appRoot, extensionsRoot, accessS
     events:events.map(({code,time})=>({code,time})), time:Math.floor(Date.now()/1000)};
 }
 
+// An older intake rejects unknown codes before storing a report. Retry only
+// that rejection, with a subset of the same approved fields. An ambiguous
+// delivery (network, timeout or server error) must never duplicate a report.
+async function sendReport(report, send) {
+  try { return await send(report); }
+  catch (error) {
+    if (error?.status !== 400 || !report.events.some(e => Object.hasOwn(updateLabels,e.code))) throw error;
+    const events = report.events.filter(e => !Object.hasOwn(updateLabels,e.code));
+    return send({...report, events});
+  }
+}
+
 function diagnosticAction({collectReport,dialog,send}) {
   let busy = false;
   return async function showDiagnostics() {
@@ -78,7 +100,7 @@ function diagnosticAction({collectReport,dialog,send}) {
       if (answer.response !== 0) return;
       let receipt;
       try {
-        receipt = await send(report);
+        receipt = await sendReport(report, send);
         if (!/^ELM-[A-Z2-7]{4}-[A-Z2-7]{4}$/.test(receipt?.supportNumber)) throw Error('Invalid receipt');
       } catch {
         const choice = await dialog.showMessageBox({type:'warning',message:'לא התקבל אישור קליטה מהתמיכה.',
@@ -92,4 +114,4 @@ function diagnosticAction({collectReport,dialog,send}) {
     } finally { busy = false; }
   };
 }
-module.exports = {collect,diagnosticAction,issueCode,summary};
+module.exports = {collect,diagnosticAction,issueCode,summary,sendReport};

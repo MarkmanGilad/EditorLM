@@ -299,7 +299,7 @@ export function updateProgressText(status: DesktopUpdateStatus, he: boolean): st
     case "saving": return he ? "שומרים את העבודה לפני ההתקנה…" : "Saving your work before installation…";
     case "opening": return he ? "פותחים את המתקין…" : "Opening installer…";
     case "waitingWindows": return he ? "ממתינים ל־Windows. בדקו ב־Alt+Tab אם נפתח חלון אישור." : "Waiting for Windows. Check Alt+Tab for a prompt.";
-    default: return he ? "בדקו את חלון העדכון" : "Check the update window";
+    default: return he ? "בדיקת מצב העדכון" : "Check update status";
   }
 }
 
@@ -309,9 +309,10 @@ function getDesktopUpdateHtml(state: EditorLmPanelState, he: boolean): string {
   const t = (en: string, hebrew: string) => he ? hebrew : en;
   const version = (value: string) => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
   const available = status.availableVersion;
-  const download = available && !status.componentReady;
+  // Without a live window only offer a status check. Do not start a second installer.
+  const download = available && !status.componentReady && !status.busy;
   const reveal = status.busy && status.phase;
-  const disabled = status.busy && !reveal || checkingDesktopUpdate;
+  const disabled = checkingDesktopUpdate;
   const label = checkingDesktopUpdate ? t("Checking for updates…", "בודקים עדכונים…")
     : reveal ? t("Show update window", "הצגת חלון העדכון")
     : status.busy ? updateProgressText(status, he)
@@ -324,7 +325,7 @@ function getDesktopUpdateHtml(state: EditorLmPanelState, he: boolean): string {
       : status.currentVersion && !status.baseVersion ? `<span>${t("Version", "גרסה")} ${version(status.currentVersion)} · </span>` : ""}
     ${status.unsigned ? `<p>${t("Unsigned Windows installer. Windows may show a warning or block it.", "המתקין אינו חתום. Windows עשוי להציג אזהרה או לחסום אותו.")}</p>` : ""}
     ${reveal ? `<p role="status" data-panel-text="updateProgress">${updateProgressText(status, he)}</p>` : ""}
-    <button type="button" class="${download ? "update-download" : "update-check"}" data-command="${reveal ? "show-desktop-update" : download ? "download-desktop-update" : "check-desktop-update"}"${reveal ? ' data-reveal="true"' : available && status.installerReady ? ' data-installer-ready="true"' : ''}${disabled ? ' disabled aria-busy="true"' : ""}>${label}</button>
+    <button type="button" class="${download ? "update-download" : "update-check"}" data-command="${reveal ? "show-desktop-update" : download ? "download-desktop-update" : "check-desktop-update"}"${reveal ? ' data-reveal="true"' : download && status.installerReady ? ' data-installer-ready="true"' : ''}${disabled ? ' disabled aria-busy="true"' : ""}>${label}</button>
     ${!checkingDesktopUpdate && !status.busy && !available && confirmedDesktopVersion && confirmedDesktopVersion === status.currentVersion
       ? `<p role="status">${t("The editor is up to date.", "העורך מעודכן.")}</p>` : ""}
   </section>`;

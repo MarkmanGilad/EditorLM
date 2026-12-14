@@ -31,7 +31,9 @@ class RoutePreservationTests(unittest.TestCase):
                         (Path(cwd) / ('output' + suffix)).write_text('recognized output', encoding='utf-8')
                     return subprocess.CompletedProcess(command, 0, 'recognized output', '')
 
-                def denied(directory, onexc):
+                # tempfile passes extra cleanup options on recent Python patch releases.
+                def denied(directory, onexc, **options):
+                    self.assertIsNone(options.get('dir_fd'))
                     self.assertEqual(Path(directory).resolve().parent, (root / '.editorlm/tmp').resolve())
                     onexc(ocr.os.unlink, str(Path(directory) / 'input.png'), PermissionError('sharing violation'))
 

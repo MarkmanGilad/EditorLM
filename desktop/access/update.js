@@ -7,7 +7,11 @@ const messages={checking:'בודקים אם קיים עדכון…',current:'ה�
   componentReady:'עדכון הרכיבים מוכן. סגור את כל חלונות EditorLM ופתח מחדש כדי להפעיל אותו.',
   opening:'פותחים את מתקין העדכון…',installer:'המתקין הופעל. ייתכן ש־Windows יבקש אישור. בסיום ההתקנה EditorLM ייפתח מחדש.',
   waitingWindows:'ממתינים לפתיחת המתקין. אפשר לבדוק ב־Alt+Tab אם נפתח חלון אישור של Windows.',
-  failed:'העדכון לא הושלם. אפשר לנסות שוב דרך העורך.'};
+  saveIncomplete:'השמירה לא הושלמה. העורך נשאר פתוח. שמרו את העבודה ונסו שוב.',
+  windowsStopped:'המתקין לא נפתח. העורך נשאר פתוח. אפשר לנסות שוב מתוך העורך בלי להוריד מחדש.',
+  windowsTimeout:'לא התקבל אישור מ־Windows שהמתקין נפתח. העורך נשאר פתוח. אם נותר חלון אישור של Windows, סגרו אותו לפני ניסיון נוסף.',
+  installerFailed:'פתיחת המתקין לא הושלמה. העורך נשאר פתוח. אפשר לנסות שוב מתוך העורך.',
+  failed:'ההורדה או אימות הקובץ נכשלו. אפשר לנסות שוב מתוך העורך.'};
 let countdown;
 window.editorlmUpdate.status(state=>{
   document.body.dataset.phase=state.phase;
@@ -18,14 +22,16 @@ window.editorlmUpdate.status(state=>{
   if (finalCheck) message.textContent='בודקים את הקובץ לפני פתיחת המתקין…';
   else if (waitingForWindows && state.phase==='opening') message.textContent='ממתינים לפתיחת המתקין ב־Windows. זה עשוי לקחת כמה עשרות שניות.';
   else message.textContent=messages[state.phase]||messages.connecting;
-  document.getElementById('warning').hidden=!state.unsigned;
+  document.getElementById('warning').hidden=!state.unsigned || !!state.finished;
+  document.getElementById('showFile').hidden=!(state.finished && state.canReveal);
   const bar=document.getElementById('progress');
   const percent=state.total>0?Math.min(100,Math.floor(state.bytes*100/state.total)):0;
-  bar.hidden=['current','unavailable','failed','installer','componentReady','offerChanged'].includes(state.phase);
+  bar.hidden=!!state.finished;
   if(['checking','connecting','saving','verifying','opening','waitingWindows'].includes(state.phase))bar.removeAttribute('value');else bar.value=percent;
   const mb=value=>(value/1048576).toFixed(1);
   const amount=document.getElementById('amount');
   if (countdown !== undefined) { clearTimeout(countdown); countdown=undefined; }
+  amount.hidden=!!state.finished;
   amount.dir='ltr';
   amount.textContent=['downloading','retrying'].includes(state.phase)?`${percent}% · ${mb(state.bytes)} / ${mb(state.total)} MB`:'';
   if (waitingForWindows && Number.isFinite(state.waitUntil)) {
@@ -45,3 +51,4 @@ window.editorlmUpdate.status(state=>{
   document.getElementById('close').textContent=waiting?'ביטול ההמתנה':state.phase==='checking'?'ביטול בדיקה':['connecting','retrying','downloading','verifying'].includes(state.phase)?'ביטול הורדה':'סגור';
 });
 document.getElementById('close').onclick=()=>window.editorlmUpdate.close();
+document.getElementById('showFile').onclick=()=>window.editorlmUpdate.showFile();

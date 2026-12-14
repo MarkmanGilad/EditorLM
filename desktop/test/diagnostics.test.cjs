@@ -6,6 +6,33 @@ const os = require('node:os');
 const path = require('node:path');
 const {collect,diagnosticAction} = require('../access/diagnostics.cjs');
 
+test('support distinguishes a Windows wait from an install failure and falls back only on explicit rejection', async () => {
+  const {sendReport, summary, issueCode} = require('../access/diagnostics.cjs');
+  const report = {platform:'windows',components:'2.7.32',events:[
+    {time:1,code:'startup'},{time:2,code:'update_wait_cancelled'}
+  ]};
+  assert.match(summary(report),/ההמתנה לפתיחת המתקין בוטלה/);
+  assert.doesNotMatch(summary(report),/עדכון נכשל/);
+  assert.equal(issueCode('/issue-update_wait_cancelled'),undefined);
+  const sent = [];
+  const result = await sendReport(report, async body => {
+    sent.push(body);
+    if(sent.length===1) throw Object.assign(Error(),{status:400});
+    return 'ok';
+  });
+  assert.equal(result,'ok');
+  assert.deepEqual(sent, [report,{...report,events:[{time:1,code:'startup'}]}]);
+  assert.equal(report.events.length,2);
+  for (const status of [undefined,401,429,503]) {
+    let count=0;
+    await assert.rejects(sendReport(report,async()=>{count++;throw Object.assign(Error(),{status});}));
+    assert.equal(count,1);
+  }
+  let invalid=0;
+  await assert.rejects(sendReport(sent[1],async()=>{invalid++;throw Object.assign(Error(),{status:400});}));
+  assert.equal(invalid,1);
+});
+
 test('issue routes accept only fixed classifications without filenames, messages or parameters', () => {
   const {issueCode,summary} = require('../access/diagnostics.cjs');
   assert.equal(issueCode('/issue-source_pdf_failed'),'source_pdf_failed');

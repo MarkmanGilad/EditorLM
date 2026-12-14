@@ -45,7 +45,8 @@ foreach($shortcut in @($pin,$desktopPin)){
   if($link.TargetPath -ne $stable -or $link.Arguments -ne '"C:\Project With Spaces" --reuse-window' -or $link.Description -ne 'Preserve custom description' -or $link.WindowStyle -ne 7 -or $link.WorkingDirectory -ne $target -or $link.IconLocation -ne "$stable,0"){throw 'Owned shortcut target or preserved fields mismatch'}
 }
 $stablePinHash=(Get-FileHash -LiteralPath $pin).Hash
-# Use the actual confirmed-update path. No key or click is sent to the installer.
+# Exercise only the Windows launcher with a fixture EXE. This cannot certify
+# the in-editor update, confirmation dialog, saving, or shutdown of a live editor.
 $receipt=Join-Path $target 'launch-receipt.txt'
 if(Test-Path -LiteralPath $receipt){throw 'An unattended fixture launched the editor'}
 $setup=Join-Path $Fixtures 'EditorLM-Setup-9.9.2.exe'
@@ -59,7 +60,8 @@ if(!(Test-Path -LiteralPath $receipt)){throw 'Confirmed update did not finish an
 $reopened=Get-Content -LiteralPath $receipt
 if($reopened[0] -ne $stable){throw 'Updater did not reopen the stable entry point'}
 if($reopened[2] -ne '0'){throw 'An in-app upgrade must not trigger first sign-in'}
-Write-Output 'Confirmed in-app update finished and reopened the editor without another confirmation.'
+if($reopened[3] -ne '1'){throw 'The in-app restart did not notify the new editor to reveal its window'}
+Write-Output 'Installer fixture launched and reopened the stub. Live in-app update remains a separate check.'
 if((Get-FileHash -LiteralPath $pin).Hash -ne $stablePinHash){throw 'Stable pin was rewritten on ordinary upgrade'}
 if((Get-Content -LiteralPath (Join-Path $target 'resources\app\out\editorlm-access\product-version.json') -Raw | ConvertFrom-Json).version -ne '9.9.2'){throw 'Active version did not advance'}
 $null=$shell.Run('"'+$pin+'"',0,$true)
@@ -68,5 +70,5 @@ if($launched[0] -ne $stable -or $launched[1] -ne 'C:\Project With Spaces|--reuse
 if((Get-FileHash -LiteralPath $old).Hash -ne $oldHash -or (Get-FileHash -LiteralPath $otherPin).Hash -ne $otherHash -or (Get-FileHash -LiteralPath $sentinel).Hash -ne $sentinelHash){throw 'Unrelated files, earlier binary or profile changed'}
 $callback=(Get-Item 'HKCU:\Software\Classes\editorlm\shell\open\command').GetValue('')
 if(!$callback.Contains('"'+$stable+'"')){throw 'Browser callback is not stable'}
-[ordered]@{Kind='real-windows-entry-point-upgrade-fixture';Passed=$true;RunningOldAppBlocksUpgrade=$true;OwnedPinsRepaired=$true;StablePinLaunchVerified=$true;SecondUpgradeUsesSamePin=$true;ArgumentsAndLinkPropertiesPreserved=$true;UnrelatedShortcutAndUserDataPreserved=$true;EarlierBinaryPreserved=$true;StableCallbackVerified=$true} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Fixtures 'verification.json') -Encoding utf8
+[ordered]@{Kind='real-windows-entry-point-upgrade-fixture';Passed=$true;LiveInAppUpdateTested=$false;RunningOldAppBlocksUpgrade=$true;OwnedPinsRepaired=$true;StablePinLaunchVerified=$true;SecondUpgradeUsesSamePin=$true;ArgumentsAndLinkPropertiesPreserved=$true;UnrelatedShortcutAndUserDataPreserved=$true;EarlierBinaryPreserved=$true;StableCallbackVerified=$true} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Fixtures 'verification.json') -Encoding utf8
 'Real baseline, pinned-link launch, running-app protection and two upgrades passed.'

@@ -90,13 +90,13 @@ test('closing the last Windows editor during a folder confirmation also closes t
 });
 
 // Run the actual account controller with no network, disk, browser or real identity.
-async function screen({hint='1', platform='win32', args=[], saved=false, offline=false,
+async function screen({hint='1', updated, focused=false, platform='win32', args=[], saved=false, offline=false,
                        invalid=false, failBrowser=false, encrypted=true, browser, onStart}={}) {
   const app = Object.assign(new EventEmitter(), {
     getPath:()=>'/fixture', requestSingleInstanceLock:()=>true, setAsDefaultProtocolClient() {},
   });
   const ipcMain = new EventEmitter(), frame = {}, events=[], opened=[], requests=[], messages=[];
-  const proc = {platform, argv:args, env:{EDITORLM_SETUP_SIGN_IN:hint}};
+  const proc = {platform, argv:args, env:{EDITORLM_SETUP_SIGN_IN:hint, EDITORLM_SETUP_UPDATED:updated}};
   const safeStorage = {isEncryptionAvailable:()=>encrypted, decryptString:()=>JSON.stringify({tokenEnd:Date.now()+120000})};
   const shell = {openExternal: async url => {
     opened.push(url);
@@ -107,6 +107,10 @@ async function screen({hint='1', platform='win32', args=[], saved=false, offline
     webContents = Object.assign(new EventEmitter(), {mainFrame:frame, setWindowOpenHandler(){},
       send:(_name,text,phase)=>{ events.push(phase); messages.push(text); }});
     show() { events.push('visible'); }
+    focus() { events.push('focus'); }
+    isFocused() { return focused; }
+    moveTop() { events.push('moveTop'); }
+    flashFrame(state) { events.push('flash:'+state); }
     isDestroyed() {return false;}
     async loadFile() {this.webContents.emit('did-finish-load');}
   }
@@ -142,6 +146,7 @@ async function screen({hint='1', platform='win32', args=[], saved=false, offline
   await tick();
   if(rejection)throw rejection;
   assert.equal(proc.env.EDITORLM_SETUP_SIGN_IN,undefined);
+  assert.equal(proc.env.EDITORLM_SETUP_UPDATED,undefined);
   return {events, messages, opened, requests, expire:()=>{now+=900001;},
     advance(ms) {
       now+=ms;
@@ -150,6 +155,22 @@ async function screen({hint='1', platform='win32', args=[], saved=false, offline
     action:(name, senderFrame=frame)=>ipcMain.emit('editorlm:account-action',{senderFrame},name),
     callback:state=>app.emit('second-instance',{},['editorlm://account/sign-in?state='+state+'&code='+'b'.repeat(43)])};
 }
+
+test('the post-update window requests attention once and never authorizes sign-in', async () => {
+  for (const [params, expected] of [
+    [{updated:'1'},['focus','moveTop','flash:true']],
+    [{updated:'1',focused:true},['focus']],
+    [{updated:'1',platform:'darwin'},[]],
+    [{updated:'0'},[]],
+    [{},[]],
+  ]) {
+    const view=await screen({hint:'0',...params});
+    assert.equal(view.events[0],'visible');
+    assert.deepEqual(view.events.filter(e=>['focus','moveTop','flash:true'].includes(e)),expected);
+    assert.equal(view.opened.length,0);
+    assert.equal(view.requests.length,0);
+  }
+});
 
 test('fresh setup shows the window and opens a single browser request without an extra click', async () => {
   const view=await screen();

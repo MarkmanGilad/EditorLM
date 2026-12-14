@@ -16,6 +16,8 @@ from desktop_policy import diagnostics_enabled
 
 EVENTS = {"startup", "account_unavailable", "sign_in_required", "subscription_required",
           "workbench_ready", "workspace_ready", "update_failed", "agent_install_failed",
+          "update_window_failed", "update_save_incomplete", "update_windows_waiting",
+          "update_wait_cancelled", "update_windows_timeout", "update_windows_stopped",
           "source_locked", "source_registry_failed", "source_ocr_consent", "source_ocr_allowance",
           "source_ocr_failed", "source_index_failed", "source_review_failed", "source_pdf_failed",
           "source_office_failed", "source_email_failed", "source_text_failed", "source_other_failed",

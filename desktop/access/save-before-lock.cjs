@@ -6,12 +6,14 @@ const { randomUUID } = require('node:crypto');
 const requestChannel = 'vscode:editorlmSaveBeforeLock';
 const resultChannel = 'vscode:editorlmSavedBeforeLock';
 
-function saveBeforeLock(ipcMain, windows) {
+function saveBeforeLock(ipcMain, windows, signal) {
+  if (signal?.aborted) return Promise.resolve(false);
   return Promise.all(windows.map(win => new Promise(resolve => {
     const contents = win.webContents;
     const id = randomUUID();
     function finish(saved) {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onClosed);
       ipcMain.removeListener(resultChannel, onResult);
       contents.removeListener('destroyed', onClosed);
       resolve(saved);
@@ -23,6 +25,7 @@ function saveBeforeLock(ipcMain, windows) {
     const timer = setTimeout(() => finish(false), 120000);
     ipcMain.on(resultChannel, onResult);
     contents.once('destroyed', onClosed);
+    signal?.addEventListener('abort', onClosed, {once:true});
     try { contents.send(requestChannel, id); } catch { finish(false); }
   }))).then(results => results.every(Boolean));
 }

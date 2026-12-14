@@ -2,6 +2,7 @@
 const path = require('node:path');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
+const {waitForUpdateStep} = require('./manual-update.cjs');
 
 // Keep the time spent re-reading a large download separate from the time
 // Windows needs to display its prompt and the user needs to answer it.
@@ -85,11 +86,11 @@ async function openWindowsUpdate(file, sha256, {signal, owner, onOpening, onWait
   try {
     // Only this short-lived helper belongs to us. Never stop Setup, the
     // editor, or any Windows process, and never retry a launch automatically.
-    await execute(powershell, ['-NoProfile', '-NonInteractive', '-Command', launch], {
+    await waitForUpdateStep(stop, execute(powershell, ['-NoProfile', '-NonInteractive', '-Command', launch], {
       windowsHide:true, signal:stop,
       env:{...process.env, EDITORLM_APPROVED_INSTALLER:file, EDITORLM_APPROVED_DIGEST:sha256,
         EDITORLM_UPDATE_OWNER:handle ? String(handle) : ''}
-    }, verified);
+    }, verified));
     stop.throwIfAborted();
     return true;
   } catch (error) {

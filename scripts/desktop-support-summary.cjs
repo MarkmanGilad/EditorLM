@@ -8,6 +8,9 @@ const path = require('node:path');
 const labels = {
   account_unavailable:'שירות החשבון אינו זמין', sign_in_required:'נדרשה כניסה לחשבון',
   subscription_required:'נדרש מנוי', update_failed:'עדכון', agent_install_failed:'התקנת סוכן',
+  update_window_failed:'פתיחת חלון העדכון נכשלה', update_save_incomplete:'שמירה לפני עדכון לא הושלמה',
+  update_windows_waiting:'ממתינים לפתיחת המתקין ב־Windows', update_wait_cancelled:'המתנה לפתיחת המתקין בוטלה',
+  update_windows_timeout:'אין מענה מ־Windows לפתיחת המתקין', update_windows_stopped:'פתיחת המתקין נעצרה ב־Windows',
   project_setup_failed:'הכנת פרויקט', source_locked:'קובץ נעול', source_registry_failed:'רישום מסמך',
   source_ocr_consent:'נדרש אישור לזיהוי טקסט', source_ocr_allowance:'מכסת זיהוי טקסט',
   source_ocr_failed:'זיהוי טקסט', source_index_failed:'הכנה לחיפוש', source_review_failed:'בדיקת מסמך',

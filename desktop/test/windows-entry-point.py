@@ -5,7 +5,7 @@ parser=argparse.ArgumentParser();parser.add_argument('--output',required=True,ty
 out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
 csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 source=out/'EditorLM.cs'
-source.write_text('using System;using System.IO;using System.Reflection;using System.Threading;class TestApp{[STAThread]static void Main(string[] args){if(args.Length>0&&args[0]=="--hold"){Thread.Sleep(120000);return;}File.WriteAllLines(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"launch-receipt.txt"),new[]{Assembly.GetExecutingAssembly().Location,String.Join("|",args),Environment.GetEnvironmentVariable("EDITORLM_SETUP_SIGN_IN")??""});}}',encoding='utf-8')
+source.write_text('using System;using System.IO;using System.Reflection;using System.Threading;class TestApp{[STAThread]static void Main(string[] args){if(args.Length>0&&args[0]=="--hold"){Thread.Sleep(120000);return;}File.WriteAllLines(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"launch-receipt.txt"),new[]{Assembly.GetExecutingAssembly().Location,String.Join("|",args),Environment.GetEnvironmentVariable("EDITORLM_SETUP_SIGN_IN")??"",Environment.GetEnvironmentVariable("EDITORLM_SETUP_UPDATED")??""});}}',encoding='utf-8')
 payload=out/'payload';payload.mkdir(exist_ok=True)
 subprocess.run([str(csc),'/nologo','/target:winexe','/out:'+str(payload/'EditorLM.exe'),str(source)],check=True)
 icon=payload/'resources/app/resources/win32';icon.mkdir(parents=True,exist_ok=True)

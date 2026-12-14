@@ -35,3 +35,20 @@ test('wait for each original workbench and keep buffers alive after cancelled sa
   first.webContents.emit('destroyed');
   assert.equal(await attempt, false);
 });
+
+test('closing the updater stops pending save listeners before any workbench replies', async () => {
+  const ipc = new EventEmitter(), first = workbench(), second = workbench(), controller = new AbortController();
+  const pending = saveBeforeLock(ipc, [first, second], controller.signal);
+  controller.abort();
+  const count = ipc.listenerCount('vscode:editorlmSavedBeforeLock');
+  // Ensure even a failed assertion does not leave two-minute timers behind.
+  first.webContents.emit('destroyed');
+  second.webContents.emit('destroyed');
+  assert.equal(count, 0);
+  assert.equal(await pending, false);
+  const alreadyCancelled = workbench();
+  const late = saveBeforeLock(ipc, [alreadyCancelled], controller.signal);
+  alreadyCancelled.webContents.emit('destroyed');
+  assert.equal(await late, false);
+  assert.equal(alreadyCancelled.webContents.request, undefined);
+});

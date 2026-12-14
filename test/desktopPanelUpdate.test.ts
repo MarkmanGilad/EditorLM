@@ -93,8 +93,13 @@ test("the panel shows desktop-only check/download controls, isolated version tex
     assert.match(saved, /data-command="download-desktop-update" data-installer-ready="true"/);
     assert.match(saved, interfaceLocale === "he" ? /פתיחת המתקין שהורד/ : /Open downloaded installer/);
     assert.notEqual(getPanelLayoutKey(idle, 0), getPanelLayoutKey(available, 0));
-    assert.match(getEditorLmPanelHtml({...available, desktopUpdate:{...available.desktopUpdate, busy:true}}),
-      /data-command="download-desktop-update" disabled aria-busy="true"/);
+    for (const installerReady of [false,true]) {
+      const noWindow = getEditorLmPanelHtml({...available, desktopUpdate:{...available.desktopUpdate, installerReady, busy:true}});
+      assert.doesNotMatch(noWindow, /Check the update window|בדקו את חלון העדכון/);
+      assert.match(noWindow, /data-command="check-desktop-update">/);
+      assert.match(noWindow, interfaceLocale === "he" ? /בדיקת מצב העדכון/ : /Check update status/);
+      assert.doesNotMatch(noWindow, /data-command="(?:show|download)-desktop-update"/);
+    }
   }
 });
 
@@ -134,7 +139,10 @@ test("panel host routes fixed updater actions and stops metadata polling when di
   const view = {visible:true, show() {}, onDidDispose: (callback: () => void) => disposals.push(callback),
     onDidChangeVisibility() {}, webview:{onDidReceiveMessage: (callback: typeof receive) => {receive = callback;}}};
   provider.resolveWebviewView(view);
+  provider.lastRenderState = provider.lastPanelLayout = "idle";
   await receive({command:"download-desktop-update", url:"https://hostile.invalid", version:"99.0.0"});
+  assert.equal(provider.lastRenderState, undefined, "a fast cancellation can finish between polls");
+  assert.equal(provider.lastPanelLayout, undefined, "rebuild the locally disabled button even with unchanged metadata");
   await receive({command:"check-desktop-update"});
   assert.deepEqual(actions, ["download-update", "update"]);
   assert.equal(provider.confirmedDesktopVersion, "2.7.8");

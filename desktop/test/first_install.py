@@ -133,7 +133,7 @@ procedure CurPageChanged""")
                     break
                 time.sleep(.05)
             lines = receipt.read_text(encoding="utf-8-sig").splitlines()
-            if Path(lines[0]).resolve() != app / "EditorLM.exe" or lines[2] != str(int(new)):
+            if Path(lines[0]).resolve() != app / "EditorLM.exe" or lines[2] != str(int(new)) or lines[3] != "0":
                 raise AssertionError("Wrong first sign-in hint for " + str((language, new, lines[2:])))
             proof.append(dict(language=language, fresh=new, clicks=text.count("QA_LANG="),
                               margin=int(fields["REM"]), progress=fields["PROGRESS"], browserHint=lines[2]))

@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {checkForUpdate}=require('../access/manual-update.cjs');
+const {checkForUpdate, waitForUpdateStep}=require('../access/manual-update.cjs');
 
 test('the panel offers a saved installer only for the exact current release file', async () => {
   const fs=require('node:fs'),path=require('node:path'),{runInNewContext}=require('node:vm');
@@ -33,13 +33,19 @@ test('Windows update exits normally only after saving and successful installer l
         progressStates.push(state);
         if(state.phase==='waitingWindows') events.push('hint');
       },
+      finish:(phase,showFile)=>{
+        events.push(phase);
+        assert.equal(typeof showFile==='function',failure!=='digest');
+        // A shortcut is an explicit action, after the update flags clear.
+        if(phase==='windowsTimeout') view.after=showFile;
+      },
       window:{getNativeWindowHandle:()=>owner,isDestroyed:()=>abort.signal.aborted},
       close:()=>events.push('close'), signal:abort.signal};
     const setup = runInNewContext('(function(){' + offer + '; return offerBase;})()', {
       preparingWorkspace:false, workbenchReady:true, proposing:false, closing:false, base:'2.7.10', platform:'windows',
       session:{lease:{releases:{windows:release}}}, config:{origin:'unused'}, path, fs:{existsSync:()=>true},
       updateStatus:()=>({availableVersion:release.version}), updates:{prepareInstaller:async()=>events.push('verify')},
-      app:{getPath:()=>'downloads', quit:()=>events.push('quit')}, BrowserWindow:{getAllWindows:()=>[]}, ipcMain:{},
+      waitForUpdateStep, app:{getPath:()=>'downloads', quit:()=>events.push('quit')}, BrowserWindow:{getAllWindows:()=>[]}, ipcMain:{},
       saveBeforeLock:async()=>{
         events.push('save');
         if (cancelSave) abort.abort();
@@ -62,21 +68,12 @@ test('Windows update exits normally only after saving and successful installer l
       shell:{showItemInFolder:shown=>{assert.equal(path.basename(shown),file);events.push('reveal');}},
       dialog:{showMessageBox:async(...args)=>{
         const message=args.at(-1);
-        if (message.type==='warning' && failure==='digest') {
-          assert.equal(message.buttons,undefined);
-          assert.equal(message.detail,undefined);
-          assert.match(message.message,/אימות הקובץ/);
-          events.push('unverified');return {response:0};
-        }
-        if(message.type==='warning' && /לא התקבל אישור/.test(message.message)){
-          assert.equal(args[0],view.window);
-          assert.match(message.detail,/EditorLM-Setup-2\.7\.14\.exe/);events.push('timeout');return {response:0};
-        }
-        if (message.type==='info') events.push('saveDialog');
-        return {response:message.type==='question'?0:1};
-      }}, record:()=>events.push('failure')
+        assert.equal(message.type,'question','a terminal result cannot block the broker with another modal');
+        return {response:0};
+      }}, record:code=>events.push(code==='update_failed'?'failure':code)
     });
     await setup(automatic ? {} : {download:true, progress:view});
+    view.after?.();
     if (!automatic) {
       assert.equal(progressStates[1].phase, 'saving');
       assert.equal(progressStates[1].windows, true);
@@ -92,14 +89,14 @@ test('Windows update exits normally only after saving and successful installer l
     return events;
   }
   assert.deepEqual(await attempt(), ['verify','save','launch','close','quit']);
-  assert.deepEqual(await attempt({save:false}), ['verify','save','saveDialog','close']);
+  assert.deepEqual(await attempt({save:false}), ['verify','save','update_save_incomplete','saveIncomplete']);
   assert.deepEqual(await attempt({cancelSave:true,save:false}), ['verify','save','close']);
   assert.deepEqual(await attempt({cancelSave:true}), ['verify','save','close']);
-  assert.deepEqual(await attempt({failure:'digest'}), ['verify','save','failure','unverified','close']);
-  assert.deepEqual(await attempt({failure:'declined'}), ['verify','save','launch','close']);
-  assert.deepEqual(await attempt({failure:'blocked'}), ['verify','save','launch','failure','close']);
-  assert.deepEqual(await attempt({failure:'timeout'}), ['verify','save','launch','hint','failure','timeout','reveal','close']);
-  assert.deepEqual(await attempt({cancel:true}), ['verify','save','launch','hint','close']);
+  assert.deepEqual(await attempt({failure:'digest'}), ['verify','save','failure','failed']);
+  assert.deepEqual(await attempt({failure:'declined'}), ['verify','save','launch','update_windows_stopped','windowsStopped']);
+  assert.deepEqual(await attempt({failure:'blocked'}), ['verify','save','launch','failure','installerFailed']);
+  assert.deepEqual(await attempt({failure:'timeout'}), ['verify','save','launch','hint','failure','update_windows_timeout','windowsTimeout','reveal']);
+  assert.deepEqual(await attempt({cancel:true}), ['verify','save','launch','hint','update_wait_cancelled','close']);
   assert.deepEqual(await attempt({automatic:true}), []);
 });
 test('a confirmed Windows update uses the shell, visible progress and no forced restart', async () => {
@@ -151,7 +148,7 @@ test('a zero exit alone cannot close the editor and split confirmation messages 
       p.child={stdout:stream};
       return p;
     };
-    const deps=key=>key==='node:child_process'?{execFile}:require(key);
+    const deps=key=>key==='./manual-update.cjs'?{waitForUpdateStep}:key==='node:child_process'?{execFile}:require(key);
     runInNewContext(source,{module,require:deps,process,AbortController,AbortSignal,DOMException,setTimeout,clearTimeout});
     let opened=0;
     const attempt=module.exports.openWindowsUpdate('C:\\QA\\EditorLM-Setup-2.7.29.exe','1'.repeat(64),{onOpening:()=>opened++});
@@ -181,7 +178,7 @@ test('verification, waiting, cancellation and timeouts are independent and stop 
   for (const action of ['pre-cancel','hash-timeout','hash-cancel','cancel','timeout','declined','success']) {
     const module={exports:{}},view=new AbortController(),timers=new Map();
     let executeCount=0,hints=0,openings=0,stop,signalReady;
-    runInNewContext(source,{module,require,process,AbortController,AbortSignal,DOMException,
+    runInNewContext(source,{module,require:key=>key==='./manual-update.cjs'?{waitForUpdateStep}:require(key),process,AbortController,AbortSignal,DOMException,
       setTimeout:(fn,ms)=>{assert(!timers.has(ms));timers.set(ms,fn);return ms;},
       clearTimeout:id=>timers.delete(id)});
     if (action==='pre-cancel') view.abort();
@@ -229,6 +226,30 @@ test('verification, waiting, cancellation and timeouts are independent and stop 
     assert.equal(timers.size,0);
   }
 });
+test('a missing Windows response cannot hold the editor after cancellation or timeout',async()=>{
+  const {openWindowsUpdate}=require('../access/windows-update.cjs');
+  for(const cancel of [true,false]){
+    const controller=new AbortController();
+    const {mock}=require('node:test');
+    const timers=new Map();
+    const file='C:\\QA\\EditorLM-Setup-2.7.32.exe';
+    const clocks=require('node:timers');
+    let late,signal;
+    const release=new Promise(resolve=>{late=resolve;});
+    try {
+      mock.method(global,'setTimeout',(fn,ms)=>{timers.set(ms,fn);return ms;});
+      mock.method(global,'clearTimeout',id=>timers.delete(id));
+      const handoff=openWindowsUpdate(file,'d'.repeat(64),{signal:controller.signal},async(_exe,_args,opts,verified)=>{
+        signal=opts.signal;verified();return release;
+      });
+      if(cancel)controller.abort();else timers.get(90000)();
+      const outcome=await Promise.race([handoff.catch(e=>e.name),new Promise(resolve=>clocks.setImmediate(()=>resolve('stuck')))]);
+      assert.equal(outcome,cancel?'AbortError':'TimeoutError');
+      assert(signal.aborted);
+      assert.equal(timers.size,0);
+    }finally{late();mock.restoreAll();}
+  }
+});
 test('manual checking refreshes metadata without opening a window, offering or downloading',async()=>{
   let fresh=0,current;
   const opts={base:'2.7.10',platform:'windows',check:async()=>{fresh++;current={version:'2.7.11',file:'EditorLM-Setup-2.7.11.exe',path:'/download?platform=windows',sha256:'a'.repeat(64),bytes:100};return true;},
@@ -249,25 +270,42 @@ test('the real broker opens download feedback before network checks; check-only 
   const make=(installerReady=false,componentUpdate=false)=>{
     const events=[],abort=new AbortController();let finish;
     const pending=new Promise(resolve=>{finish=resolve;});
-    const view={ready:Promise.resolve(),signal:abort.signal,close:()=>abort.abort(),update:value=>events.push(value.phase)};
+    const view={ready:Promise.resolve(),signal:abort.signal,close:()=>abort.abort(),update:value=>events.push(value.phase),finish:phase=>events.push(phase)};
     const context={checkingUpdate:false,proposing:false,preparingWorkspace:false,workbenchReady:true,closing:false,base:'2.7.10',platform:'windows',accountOnline:true,
       session:{lease:{releases:{windows:{version:'2.7.11',file:'EditorLM-Setup-2.7.11.exe',path:'/download?platform=windows',sha256:'a'.repeat(64),bytes:100}}}},
-      checkForUpdate,run:fn=>fn(),check:async()=>{events.push('check');await pending;},
+      checkForUpdate,waitForUpdateStep,run:fn=>fn(),check:async()=>{events.push('check');await pending;},
       expiry:()=>Date.now()+60000, currentUpdateStatus:()=>({currentVersion:'2.7.10',availableVersion:'2.7.11',busy:false,installerReady,componentUpdate}),
+      revealDownload:()=>events.push('reveal'),
       showUpdateProgress:options=>{events.push('window:'+options.phase);return view;},
       componentOffer:()=>({version:'2.7.11',sha256:'a'.repeat(64),bytes:100}),app:{getPath:()=>'/profile'},config:{origin:'https://example.test'},
       updates:{prepareComponent:async options=>{assert.equal(options.manifest.version,'2.7.11');events.push('stage');}},
       offerBase:async options=>{assert.equal(options.download,true);assert.equal(options.progress,view);events.push('download');},
       record:()=>{},dialog:{showMessageBox:async()=>{events.push('dialog');}}};
-    return {events,abort,finish,handle:runInNewContext(`(async action=>{${source.slice(start,end)}})`,context)};
+    return {context,events,abort,finish,handle:runInNewContext(`(async action=>{${source.slice(start,end)}})`,context)};
   };
-  const download=make();await download.handle('/download-update');
+  const download=make();await download.handle('/download-update');await new Promise(setImmediate);
   assert.deepEqual(download.events,['window:checking','check']);download.finish();await new Promise(setImmediate);
   assert.deepEqual(download.events,['window:checking','check','download']);
   const check=make(),result=check.handle('/update');assert.deepEqual(check.events,['check']);
   check.finish();assert.equal((await result).state,'available');assert.deepEqual(check.events,['check']);
-  const cancelled=make();await cancelled.handle('/download-update');cancelled.abort.abort();cancelled.finish();await new Promise(setImmediate);
+  const cancelled=make();await cancelled.handle('/download-update');await new Promise(setImmediate);cancelled.abort.abort();cancelled.finish();await new Promise(setImmediate);
   assert.deepEqual(cancelled.events,['window:checking','check']);
+  const interrupted=make();
+  await interrupted.handle('/download-update');
+  await new Promise(setImmediate);
+  interrupted.abort.abort();
+  await new Promise(setImmediate);
+  const second=await interrupted.handle('/download-update');
+  interrupted.finish();await new Promise(setImmediate);
+  assert.notEqual(second.state,'busy','the cancelled metadata check must not block a retry');
+  assert(!interrupted.events.includes('download'));
+  const broken=make();
+  const create=broken.context.showUpdateProgress;
+  broken.context.showUpdateProgress=()=>{throw Error('no progress window');};
+  await assert.rejects(broken.handle('/download-update'),/no progress window/);
+  broken.context.showUpdateProgress=create;
+  broken.finish();
+  assert.equal((await broken.handle('/download-update')).state,'downloading');
   const partial=make(false,true);
   await partial.handle('/download-update');partial.finish();await new Promise(setImmediate);
   assert.deepEqual(partial.events,['window:checking','check','connecting','stage','componentReady']);

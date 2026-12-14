@@ -7,7 +7,7 @@ const { leaseExpiry, renewalDelay } = require('./lease.cjs');
 const config = require('./deployment.json');
 const updates = require('./updates.cjs');
 const {showUpdateProgress, downloadProgress, revealDownload} = require('./update-progress.cjs');
-const {checkForUpdate} = require('./manual-update.cjs');
+const {checkForUpdate, waitForUpdateStep} = require('./manual-update.cjs');
 const {updateStatus} = require('./update-status.cjs');
 const {prepareAgents, preparationMessage} = require('./prepare-agents.cjs');
 const {openWindowsUpdate} = require('./windows-update.cjs');
@@ -56,6 +56,10 @@ async function unlock() {
   // This hint grants no account, OCR, browser or workspace authorization.
   const startFromSetup = process.platform === 'win32' && process.env.EDITORLM_SETUP_SIGN_IN === '1';
   delete process.env.EDITORLM_SETUP_SIGN_IN;
+  // Inno sets this only for a confirmed in-app update. It affects window
+  // presentation once, never the account, trust or starter-project checks.
+  const returnedFromUpdate = process.platform === 'win32' && process.env.EDITORLM_SETUP_UPDATED === '1';
+  delete process.env.EDITORLM_SETUP_UPDATED;
   if (process.platform === 'win32') {
     // The bundled VS Code extension runs its own unpackaged Codex executable.
     // Launching the editor from the Codex desktop app can pass that app's MSIX
@@ -130,28 +134,35 @@ async function unlock() {
       || !Number.isSafeInteger(release.bytes) || release.bytes <= 0 || release.bytes > 4 * 1024 ** 3) {
       openedProgress?.close(); return;
     }
-    proposing = true;
     const file = path.join(app.getPath('downloads'), 'EditorLM Updates', filename);
-    let verified = false, progress=openedProgress;
+    proposing = true;
+    let verified = false, openingWindows = false, progress=openedProgress;
+    // A result must not keep the lock while an OS prompt is in front of it.
+    // Only the main process knows the name of the verified file.
+    function finish(phase) {
+      progress.finish(phase, verified ? () => shell.showItemInFolder(file) : undefined);
+      progress = undefined;
+    }
     try {
       if (!progress) progress = showUpdateProgress({version:release.version, bytes:release.bytes, unsigned:release.signatureStatus === 'unsigned'});
-      await progress.ready;
+      const wait = operation => waitForUpdateStep(progress.signal, operation);
+      await wait(progress.ready);
       progress.signal.throwIfAborted();
       progress.update({phase:'connecting',version:release.version,total:release.bytes,unsigned:release.signatureStatus === 'unsigned'});
-      await updates.prepareInstaller(file, {origin:config.origin, access:session.accessToken, route:release.path,
+      await wait(updates.prepareInstaller(file, {origin:config.origin, access:session.accessToken, route:release.path,
         blobPath:release.version + '/' + platform + '/' + filename, bytes:release.bytes, sha256:release.sha256,
-        signal:progress.signal, report:progress.update});
+        signal:progress.signal, report:progress.update}));
       verified = true;
       progress.signal.throwIfAborted();
       const windows = platform === 'windows';
       progress.window?.show?.();
       progress.window?.focus?.();
       progress.window?.flashFrame?.(true);
-      const confirmed = await dialog.showMessageBox(progress.window, { type:'question',
+      const confirmed = await wait(dialog.showMessageBox(progress.window, { type:'question',
         buttons:[windows ? 'שמירה, יציאה והתקנה' : 'פתיחת המתקין','מאוחר יותר','הצגה בתיקייה'], cancelId:1,
         message:'מתקין העדכון מוכן. להתקין עכשיו?', detail:windows
           ? 'העבודה תישמר. ייתכן שתופיע בקשת אישור של Windows. העורך ייסגר רק לאחר פתיחת המתקין. בסיום ההתקנה הוא ייפתח מחדש.'
-          : file });
+          : file }));
       if (!progress.window?.isDestroyed?.()) progress.window?.flashFrame?.(false);
       if (confirmed.response === 2) shell.showItemInFolder(file);
       if (confirmed.response === 0) {
@@ -159,10 +170,11 @@ async function unlock() {
         if (windows) {
           progress.update({phase:'saving', windows:true});
           const editors = BrowserWindow.getAllWindows().filter(win => /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()));
-          const saved = await saveBeforeLock(ipcMain, editors);
+          const saved = await wait(saveBeforeLock(ipcMain, editors, progress.signal));
           progress.signal.throwIfAborted();
           if (!saved) {
-            await dialog.showMessageBox({type:'info', message:'השמירה לא הושלמה. העורך נשאר פתוח. המתקין שמור בתיקיית ההורדות.'});
+            record('update_save_incomplete');
+            finish('saveIncomplete');
             return;
           }
           // A file can change while the user is answering the confirmation.
@@ -171,39 +183,41 @@ async function unlock() {
           progress.update({phase:'verifying', windows:true});
           const started = await openWindowsUpdate(file, release.sha256, {
             signal:progress.signal, owner:progress.window?.getNativeWindowHandle?.(),
-            onOpening:waitUntil => { verified = true; progress.update({phase:'opening',waitUntil}); },
+            onOpening:waitUntil => { openingWindows = verified = true; progress.update({phase:'opening',waitUntil}); },
             onWaiting:waitUntil => progress.update({phase:'waitingWindows', waitUntil})
           });
           // A close during the hand-off must never exit a working editor.
           progress.signal.throwIfAborted();
-          if (!started) return;
+          if (!started) {
+            record('update_windows_stopped');
+            finish('windowsStopped');
+            return;
+          }
           progress.close();
           progress = undefined;
           app.quit(); // Normal workbench shutdown can still be vetoed.
         } else {
           progress.update({phase:'opening', windows:false});
           if (await shell.openPath(file)) throw Error('Unable to open installer');
-          progress.update({phase:'installer'});
-          progress = undefined;
+          finish('installer');
         }
       }
     } catch (error) {
-      if (!progress?.signal.aborted || progress.signal.reason?.name !== 'AbortError') {
+      if (progress?.signal.aborted && progress.signal.reason?.name === 'AbortError') {
+        if (openingWindows) record('update_wait_cancelled');
+      } else {
         record('update_failed');
-        progress?.update({phase:'failed'});
-        if (verified) {
-          const timedOut = platform === 'windows' && error?.name === 'TimeoutError';
-          const options = {type:'warning', buttons:['הצגה בתיקייה','סגירה'], cancelId:1,
-            message:timedOut ? 'לא התקבל אישור מ־Windows שהמתקין נפתח. העורך נשאר פתוח.'
-              : 'פתיחת המתקין לא הושלמה. העורך נשאר פתוח. אפשר לנסות שוב דרך עדכון התוכנה.',
-            detail:timedOut ? 'הקובץ נשמר. אם נותר חלון אישור של Windows, סגרו אותו לפני ניסיון נוסף. אפשר לנסות שוב מתוך העורך ללא הורדה חוזרת.\n' + file : file};
-          const answer = progress?.window && !progress.window.isDestroyed()
-            ? await dialog.showMessageBox(progress.window, options) : await dialog.showMessageBox(options);
-          if (answer.response === 0) shell.showItemInFolder(file);
-        } else await dialog.showMessageBox({ type:'warning', message:'הורדת העדכון או אימות הקובץ נכשלו. אפשר לנסות שוב דרך העורך.' });
+        const timedOut = openingWindows && error?.name === 'TimeoutError';
+        if (timedOut) record('update_windows_timeout');
+        if (progress && !progress.window?.isDestroyed?.()) {
+          finish(timedOut ? 'windowsTimeout' : verified ? 'installerFailed' : 'failed');
+        } else {
+          void dialog.showMessageBox({type:'warning', message:'העדכון לא הושלם. אפשר לנסות שוב דרך העורך.'});
+        }
       }
     } finally {
-      progress?.close(); proposing=false;
+      proposing=false;
+      progress?.close();
     }
   }
   let phase = 'initial', message = 'הכניסה לחשבון מתבצעת בדפדפן. לאחר אימות המנוי, העורך ייפתח במחשב הזה.';
@@ -478,7 +492,11 @@ async function unlock() {
           }
           return {acknowledged:true};
         }
-        if (action === '/diagnostics') { void showDiagnostics(); return {opened:true}; }
+        if (action === '/diagnostics') {
+          if (downloadProgress()?.phase === 'waitingWindows') record('update_windows_waiting');
+          void showDiagnostics();
+          return {opened:true};
+        }
         const issue = diagnostics.issueCode(action);
         if (issue) { record(issue); return {recorded:true}; }
         if (action === '/agent-failed') { record('agent_install_failed'); return {recorded:true}; }
@@ -506,42 +524,58 @@ async function unlock() {
           if (preparingWorkspace || !workbenchReady || closing) {
             return {state:'preparing',currentVersion:base,busy:false};
           }
-          checkingUpdate=true;
           const inspect=()=>checkForUpdate({base,check:async()=>{await run(check);return accountOnline;},
             status:()=>currentUpdateStatus()});
           if (action === '/update') {
+            checkingUpdate=true;
             try { return await inspect(); } finally { checkingUpdate=false; }
           }
           // Only the separate, explicit download action may open the progress view.
           const cached=session?.lease?.releases?.[platform];
           const initial=currentUpdateStatus();
           const installerReady=expiry() > Date.now() && initial.installerReady;
-          const progress=showUpdateProgress({version:initial.availableVersion||base,bytes:initial.componentUpdate?0:cached?.bytes||0,unsigned:!initial.componentUpdate&&cached?.signatureStatus==='unsigned',phase:installerReady?'verifying':'checking'});
+          let progress;
+          try {
+            progress=showUpdateProgress({version:initial.availableVersion||base,bytes:initial.componentUpdate?0:cached?.bytes||0,
+              unsigned:!initial.componentUpdate&&cached?.signatureStatus==='unsigned',phase:installerReady?'verifying':'checking'});
+          } catch (error) {
+            record('update_failed');
+            record('update_window_failed');
+            throw error;
+          }
+          // If window construction failed there is nothing to reveal or
+          // cancel. Only take the lock after we have a progress window.
+          checkingUpdate=true;
           void (async()=>{
-            await progress.ready;
+            await waitForUpdateStep(progress.signal, progress.ready);
             if(progress.signal.aborted)return;
             if(installerReady) await offerBase({download:true,progress});
             else {
-              const result=await inspect();
+              const result=await waitForUpdateStep(progress.signal, inspect());
               if(progress.signal.aborted)return;
               if (result.state === 'available' && initial.availableVersion &&
                   (initial.availableVersion !== result.availableVersion || !!initial.componentUpdate !== !!result.componentUpdate)) {
-                progress.update({phase:'offerChanged'});
+                progress.finish('offerChanged');
               } else if(result.state==='available' && result.componentUpdate) {
                 const manifest=componentOffer();
                 if (!manifest || manifest.version !== result.availableVersion) throw Error('Component offer changed');
                 progress.update({phase:'connecting',version:manifest.version,total:manifest.bytes,unsigned:false});
-                await updates.prepareComponent({base, userData:app.getPath('userData'), platform, origin:config.origin,
-                  access:session.accessToken, manifest, signal:progress.signal, report:progress.update});
+                await waitForUpdateStep(progress.signal, updates.prepareComponent({base, userData:app.getPath('userData'), platform, origin:config.origin,
+                  access:session.accessToken, manifest, signal:progress.signal, report:progress.update}));
+                progress.signal.throwIfAborted();
                 stagedComponentHash=manifest.sha256;
-                progress.update({phase:'componentReady'});
+                progress.finish('componentReady');
               } else if(result.state==='available') await offerBase({download:true,progress});
-              else progress.update({phase:result.state==='current'?'current':'unavailable'});
+              else progress.finish(result.state==='current'?'current':'unavailable');
             }
           })().catch(()=>{
             const cancelled=progress.signal.aborted&&progress.signal.reason?.name==='AbortError';
             progress.close();
-            if(!cancelled){record('update_failed');void dialog.showMessageBox({type:'warning',message:'לא ניתן לפתוח את ההורדה. נסה שוב.'});}
+            if(!cancelled){
+              record('update_failed');
+              if(progress.signal.reason?.message==='update_window_unavailable') record('update_window_failed');
+              void dialog.showMessageBox({type:'warning',message:'לא ניתן לפתוח את ההורדה. נסה שוב.'});
+            }
           }).finally(()=>{checkingUpdate=false;});
           return {state:'downloading',currentVersion:base,busy:true};
         }
@@ -711,6 +745,13 @@ async function unlock() {
   if (openSignIn) status('דף הכניסה לחשבון EditorLM ייפתח בדפדפן שלך.', 'openingBrowser');
   else status(session ? 'בודקים את החשבון ומכינים את סביבת העבודה…' : message, session ? 'checking' : 'initial');
   show(); // Paint before account/network checks or first-run preparation.
+  if (returnedFromUpdate) {
+    screen.focus();
+    if (!screen.isFocused()) {
+      screen.moveTop();
+      screen.flashFrame(true);
+    }
+  }
   await run(openSignIn ? start : check);
   return ready;
 }

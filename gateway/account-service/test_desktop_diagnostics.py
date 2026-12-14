@@ -34,6 +34,16 @@ class DesktopDiagnosticsTests(unittest.TestCase):
     def post(self):
         return self.client.post("/api/desktop/diagnostics",json=self.report)
 
+    def test_windows_update_events_accept_only_known_phases(self):
+        codes = ["update_window_failed", "update_save_incomplete", "update_windows_waiting",
+                 "update_wait_cancelled", "update_windows_timeout", "update_windows_stopped"]
+        self.report["events"] = [{"code": code, "time": 1780000000} for code in codes]
+        self.assertEqual(self.post().status_code, 201)
+        counts = report_counts(Path(self.tmp.name))
+        self.assertEqual(counts["reports_by_issue"], dict.fromkeys(codes, 1))
+        self.report["events"][1]["code"] = "update_wait_cancelled/private-path"
+        self.assertEqual(self.post().status_code, 400)
+
     def test_operator_counts_reports_once_per_issue_without_identifiers_or_untrusted_strings(self):
         directory = Path(self.tmp.name)
         self.report["events"] += [{"code":"startup","time":0},{"code":"account_unavailable","time":1}]

@@ -16,6 +16,11 @@ function RestoreSetup(Window: HWND; Cmd: Integer): Boolean;
 function ActivateSetup(Window: HWND): Boolean;
   external 'SetForegroundWindow@user32.dll stdcall';
 
+function ShowSetupProgress(Window: HWND; AfterWindow, X, Y, Width, Height: Integer; Flags: Cardinal): Boolean;
+  external 'SetWindowPos@user32.dll stdcall';
+function FlashSetup(Window: HWND; Invert: Boolean): Boolean;
+  external 'FlashWindow@user32.dll stdcall';
+
 function InitializeSetup: Boolean;
 var Window: HWND; Instance: THandle; ErrorCode: LongInt;
 begin
@@ -128,10 +133,25 @@ begin
     A failure to pass the hint leaves the normal sign-in button available. }
   if OpenSignIn then SetProcessHint('EDITORLM_SETUP_SIGN_IN', '1')
   else SetProcessHint('EDITORLM_SETUP_SIGN_IN', '0');
+  if InAppUpdate then SetProcessHint('EDITORLM_SETUP_UPDATED', '1')
+  else SetProcessHint('EDITORLM_SETUP_UPDATED', '0');
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  { The confirmed in-app path skips wpReady. Request attention once when
+    progress appears. Respect Windows if another app owns the foreground. }
+  if (CurPageID = wpInstalling) and InAppUpdate then begin
+    WizardForm.BringToFront;
+    if not ActivateSetup(WizardForm.Handle) then begin
+      Log('Windows kept the current application in front. Highlighting setup.');
+      { Move the progress window above regular windows without activating
+        it, then immediately restore its ordinary z-order. }
+      if ShowSetupProgress(WizardForm.Handle, -1, 0, 0, 0, 0, $0053) then
+        ShowSetupProgress(WizardForm.Handle, -2, 0, 0, 0, 0, $0013);
+      FlashSetup(WizardForm.Handle, True);
+    end;
+  end;
   if (CurPageID = wpReady) and not WizardSilent then begin
     OpenSignIn := IsFirstSetup;
     if OpenSignIn then WizardForm.ReadyLabel.Caption := CustomMessage('FirstSetup')

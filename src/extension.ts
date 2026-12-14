@@ -1690,15 +1690,23 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         return;
       }
       if (message.command === "check-desktop-update" || message.command === "download-desktop-update" || message.command === "show-desktop-update") {
-        if (!desktopSessionFile()) return;
         try {
+          if (!desktopSessionFile()) return;
           if (message.command === "check-desktop-update") await this.checkDesktopUpdates();
           else await desktopSession(message.command === "show-desktop-update" ? "show-update" : "download-update");
         } catch {
           void vscode.window.showWarningMessage(this.interfaceLocale() === "he"
             ? "לא ניתן לפתוח את בדיקת העדכון. נסה שוב לאחר פתיחה מחדש של EditorLM."
             : "The update check could not open. Try again after reopening EditorLM.");
-        } finally { if (message.command === "download-desktop-update") this.refresh(); }
+        } finally {
+          if (message.command === "download-desktop-update" && this.view === view) {
+            // The webview disables its button immediately. If opening fails or the
+            // user closes before the next poll, both snapshots can still be idle.
+            this.lastRenderState = undefined;
+            this.lastPanelLayout = undefined;
+            this.refresh();
+          }
+        }
         return;
       }
       if (message.command === "guide-codex" || message.command === "guide-claude" || message.command === "guide-copilot") {

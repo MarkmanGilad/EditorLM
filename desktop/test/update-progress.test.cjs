@@ -182,17 +182,54 @@ test('progress window is immediate, replays current state on load and accepts ca
   progress.update({phase:'waitingWindows',waitUntil:90000});
   assert.deepEqual(focus,['restore','show','focus'],'never cover a Windows prompt by refocusing later');
   ipcMain.emit('editorlm:update-close',{senderFrame:{}});assert.equal(progress.signal.aborted,false);
-  ipcMain.emit('editorlm:update-close',{senderFrame:progress.window.webContents.mainFrame});
+  const sender=progress.window.webContents;
+  ipcMain.emit('editorlm:update-close',{sender:{},senderFrame:sender.mainFrame});
+  assert.equal(progress.signal.aborted,false);
+  ipcMain.emit('editorlm:update-close',{sender,senderFrame:sender.mainFrame});
   assert.equal(progress.signal.aborted,true);assert.equal(ipcMain.listenerCount('editorlm:update-close'),0);
+  assert.equal(ipcMain.listenerCount('editorlm:update-show-file'),0);
+  const next=()=>output.exports.showUpdateProgress({version:'2.7.7',bytes:20,unsigned:true});
+  const stalled=next();
+  const owner=stalled.window.webContents;
+  let revealed=0;
+  const reveal=(sender,frame)=>ipcMain.emit('editorlm:update-show-file',{sender,senderFrame:frame},'ignored.exe');
+  reveal(owner,owner.mainFrame);
+  stalled.finish('windowsTimeout',()=>revealed++);
+  stalled.update({phase:'opening'});
+  assert.equal(messages.at(-1).phase,'windowsTimeout');
+  assert.equal(messages.at(-1).canReveal,true);
+  assert.equal(output.exports.downloadProgress(),undefined);
+  assert.equal(stalled.window.taskbar,-1);
+  assert.equal(stalled.window.isDestroyed(),false);
+  reveal(sender,owner.mainFrame);
+  reveal(owner,sender.mainFrame);
+  assert.equal(revealed,0);
+  const retry=next();
+  assert.equal(stalled.signal.aborted,true);
+  assert.equal(ipcMain.listenerCount('editorlm:update-show-file'),1);
+  reveal(owner,owner.mainFrame);
+  const retryOwner=retry.window.webContents;
+  retry.finish('failed');
+  assert.equal(messages.at(-1).canReveal,false);
+  reveal(retryOwner,retryOwner.mainFrame);
+  assert.equal(revealed,0);
+  const final=next();
+  final.finish('windowsStopped',(...args)=>{assert.deepEqual(args,[]);revealed++;});
+  const valid=final.window.webContents;
+  reveal(valid,valid.mainFrame);
+  assert.equal(revealed,1);
+  assert.equal(final.window.isDestroyed(),true);
+  assert.equal(ipcMain.listenerCount('editorlm:update-show-file'),0);
+  assert.equal(ipcMain.listenerCount('editorlm:update-close'),0);
 });
 
 test('the Windows hand-off shows guidance and cancels waiting without showing a fake percentage',async()=>{
   const {runInNewContext}=require('node:vm');
   const elements=new Map();
-  for (const id of ['progress','amount','version','message','warning','close'])
+  for (const id of ['progress','amount','version','message','warning','close','showFile'])
     elements.set(id,{removeAttribute(name){delete this[name];}});
-  let publish,closed=0,tick,delay,now=10000;
-  const window={editorlmUpdate:{status:fn=>{publish=fn;},close:()=>closed++}};
+  let publish,closed=0,shown=0,tick,delay,now=10000;
+  const window={editorlmUpdate:{status:fn=>{publish=fn;},close:()=>closed++,showFile:()=>shown++}};
   const document={body:{dataset:{}},getElementById:id=>elements.get(id)};
   runInNewContext(await fs.readFile(path.join(__dirname,'../access/update.js'),'utf8'),{window,document,
     Date:{now:()=>now},setTimeout:(fn,ms)=>{delay=ms;tick=()=>{tick=undefined;fn();};return 7;},
@@ -245,5 +282,22 @@ test('the Windows hand-off shows guidance and cancels waiting without showing a 
   assert.equal(tick,undefined);
   assert.doesNotMatch(elements.get('message').textContent,/Windows/);
   assert.equal(elements.get('amount').dir,'ltr');
+  assert.equal(elements.get('close').textContent,'סגור');
+  now=300;
+  publish({phase:'waitingWindows',windows:true,waitUntil:90000});
+  assert.ok(tick);
+  assert.equal(elements.get('showFile').hidden,true);
+  publish({phase:'windowsTimeout',windows:true,finished:true,canReveal:true,unsigned:true});
+  assert.equal(tick,undefined);
+  for(const id of ['amount','progress','warning'])assert.equal(elements.get(id).hidden,true);
+  assert.match(elements.get('message').textContent,/סגרו אותו לפני ניסיון נוסף/);
+  assert.equal(elements.get('showFile').hidden,false);
+  elements.get('showFile').onclick();
+  assert.equal(shown,1);
+  publish({phase:'failed',finished:true});
+  assert.equal(elements.get('showFile').hidden,true);
+  assert.match(elements.get('message').textContent,/אימות/);
+  publish({phase:'windowsStopped',finished:true,canReveal:true});
+  assert.match(elements.get('message').textContent,/המתקין לא נפתח/);
   assert.equal(elements.get('close').textContent,'סגור');
 });
