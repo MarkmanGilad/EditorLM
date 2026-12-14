@@ -236,8 +236,22 @@ test('progress window is immediate, replays current state on load and accepts ca
   reveal(sender,owner.mainFrame);
   reveal(owner,sender.mainFrame);
   assert.equal(revealed,0);
+  // Electron may still report the result as focused after close(), until
+  // the native closed event. Destroying it must not take the retry with it.
+  const editor={isDestroyed:()=>false,webContents:{getURL:()=>'vscode-file://vscode-app/workbench.html'}};
+  Window.getFocusedWindow=()=>stalled.window;
+  Window.getAllWindows=()=>[stalled.window,editor];
+  stalled.window.webContents.getURL=()=>'file:///editorlm-access/update.html';
+  const closed=stalled.window.close.bind(stalled.window);
+  let closing=false;
+  stalled.window.close=()=>{closing=true;};
   const retry=next();
+  assert.equal(closing,true);
+  assert.equal(retry.window.options.parent,editor);
+  closed();
   assert.equal(stalled.signal.aborted,true);
+  assert.equal(retry.signal.aborted,false);
+  assert.equal(output.exports.downloadProgress().phase,'connecting');
   assert.equal(ipcMain.listenerCount('editorlm:update-show-file'),1);
   reveal(owner,owner.mainFrame);
   const retryOwner=retry.window.webContents;

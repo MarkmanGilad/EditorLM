@@ -15,8 +15,12 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
   // parent of a retry or leave a second result window in Alt+Tab.
   activeDownload?.dismissResult();
   const abort = new AbortController();
-  const parent = BrowserWindow.getFocusedWindow?.() ?? BrowserWindow.getAllWindows?.().find(win =>
-    /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()));
+  // BrowserWindow.close() can complete after this call returns. The focused
+  // window may still be the result that is about to be destroyed, taking
+  // its child with it. Attach to a workbench only, even on a fast retry.
+  const isEditor = win => win && !win.isDestroyed() && /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL());
+  const focused = BrowserWindow.getFocusedWindow?.();
+  const parent = isEditor(focused) ? focused : BrowserWindow.getAllWindows?.().find(isEditor);
   const window = new BrowserWindow({title:'עדכון EditorLM',width:490,height:330,useContentSize:true,
     ...(parent ? {parent} : {}),
     minWidth:400,minHeight:290,show:true,autoHideMenuBar:true,

@@ -2,6 +2,66 @@
 'use strict';
 const {app,session}=require('electron');
 const fs=require('node:fs'),path=require('node:path');
+// Exercise actual preload IPC, rather than closing a window from the test's
+// main process. A timed-out result can stay open while the user tries again.
+async function verifyRetry(view) {
+  const {showUpdateProgress,downloadProgress}=require('./update-progress.cjs');
+  const {waitForUpdateStep}=require('./manual-update.cjs');
+  const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const requireClosed=async candidate=>{
+    for(let i=0;i<60;i++){
+      if(candidate.signal.aborted && candidate.window.isDestroyed())return;
+      await delay(50);
+    }
+    throw Error('update_window_not_closed');
+  };
+  const getPhase=async (candidate,phase)=>{
+    const contents=candidate.window.webContents;
+    for(let i=0;i<40;i++){
+      const result=await contents.executeJavaScript(`({
+        phase:document.body.dataset.phase,
+        countdown:document.getElementById('amount').textContent,
+        file:!document.getElementById('showFile').hidden,
+        progress:!document.getElementById('progress').hidden,
+        percent:document.getElementById('progress').hasAttribute('value'),
+        close:document.getElementById('close').getBoundingClientRect().bottom<=innerHeight
+      })`);
+      if(result.phase===phase)return result;
+      await delay(50);
+    }
+    throw Error('missing_'+phase);
+  };
+  const start=()=>showUpdateProgress({version:'9.9.9',bytes:256,unsigned:true});
+  let timedOut,retry;
+  try{
+    const pending=waitForUpdateStep(view.signal,new Promise(()=>{}))
+      .then(()=>false,error=>error.name==='AbortError');
+    await view.window.webContents.executeJavaScript("setTimeout(()=>document.getElementById('close').click(),0);true");
+    await requireClosed(view);
+    if(!await pending || downloadProgress())throw Error('update_cancel_still_busy');
+    timedOut=start();
+    await timedOut.ready;
+    timedOut.update({phase:'waitingWindows',windows:true,waitUntil:Date.now()+90000});
+    const waiting=await getPhase(timedOut,'waitingWindows');
+    if(!waiting.countdown || waiting.percent || !waiting.progress || !waiting.close || waiting.file)
+      throw Error('update_wait_not_actionable');
+    timedOut.finish('windowsTimeout',()=>{});
+    const result=await getPhase(timedOut,'windowsTimeout');
+    if(downloadProgress() || !result.file || result.progress || !result.close)throw Error('update_timeout_still_busy');
+    retry=start();
+    await retry.ready;
+    await requireClosed(timedOut);
+    retry.update({phase:'downloading',bytes:64});
+    const resumed=await getPhase(retry,'downloading');
+    if(!resumed.close || !resumed.progress || downloadProgress()?.percent!==25)throw Error('update_retry_failed');
+    retry.close();
+    await requireClosed(retry);
+    if(downloadProgress())throw Error('update_retry_still_busy');
+  }finally{
+    timedOut?.close();
+    retry?.close();
+  }
+}
 function install(root){
   if(process.env.GITHUB_ACTIONS!=='true')throw Error('Native update probe requires an isolated CI runner');
   const resultFile=path.join(root,'editorlm-native-update-window.json');
@@ -32,6 +92,7 @@ function install(root){
         const dom=await view.window.webContents.executeJavaScript('({phase:document.body.dataset.phase,version:document.getElementById("version").textContent,percent:document.getElementById("progress").value,message:document.getElementById("message").textContent})');
         const isolated=view.window.webContents.session===session.fromPartition('editorlm-update');
         if(!isolated||dom.phase!=='downloading'||dom.version!=='9.9.9'||dom.percent!==50||!dom.message)throw Error('update_window_not_rendered');
+        await verifyRetry(view);
         const {componentRoot}=require('./updates.cjs');
         const root=componentRoot(app.getPath('userData'),'native-test');
         await fs.promises.mkdir(root,{recursive:true});
@@ -44,10 +105,11 @@ function install(root){
           const loaded=await contents.executeJavaScript(`new FontFace('EditorLMSetiProbe','url('+JSON.stringify(${JSON.stringify(url)})+')').load().then(f=>f.status)`);
           if(loaded!=='loaded')throw Error('component_icon_font_not_loaded');
         } finally {await fs.promises.rm(sample,{recursive:true,force:true});}
-        fs.writeFileSync(resultFile,JSON.stringify({passed:true,componentIconFontLoaded:true,platform:process.platform,isolatedSession:true,phase:dom.phase,percent:dom.percent,realEditorProtocolActive:true}));
+        fs.writeFileSync(resultFile,JSON.stringify({passed:true,closeReleasedWait:true,retryDismissedResult:true,componentIconFontLoaded:true,platform:process.platform,isolatedSession:true,phase:dom.phase,percent:dom.percent,realEditorProtocolActive:true}));
         console.log('EDITORLM_NATIVE_UPDATE_WINDOW_PASS');
-      }catch{
-        fs.writeFileSync(resultFile,JSON.stringify({passed:false,platform:process.platform}));
+      }catch(error){
+        const reason=/^(?:component_|update_|missing_)[A-Za-z_]+$/.test(error.message)?error.message:'native_probe_failed';
+        fs.writeFileSync(resultFile,JSON.stringify({passed:false,platform:process.platform,reason}));
         app.exit(1);
       }finally{view?.close();}
     },1000);
