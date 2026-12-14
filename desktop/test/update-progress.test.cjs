@@ -309,7 +309,7 @@ test('the Windows hand-off shows guidance and cancels waiting without showing a 
   now=10000;
   publish({phase:'waitingWindows',windows:true,unsigned:true});
   assert.equal(tick,undefined);
-  assert.match(elements.get('message').textContent,/Alt\+Tab/);
+  assert.match(elements.get('message').textContent,/אם כבר אישרתם, המתינו.*Alt\+Tab/);
   assert.equal(elements.get('warning').hidden,false);
   assert.equal(elements.get('progress').value,undefined);
   assert.equal(elements.get('amount').textContent,'');
@@ -329,8 +329,9 @@ test('the Windows hand-off shows guidance and cancels waiting without showing a 
   assert.doesNotMatch(elements.get('message').textContent,/Windows/);
   assert.equal(elements.get('amount').dir,'ltr');
   assert.equal(elements.get('close').textContent,'סגור');
-  now=300;
-  publish({phase:'waitingWindows',windows:true,waitUntil:90000});
+  now=93000;
+  publish({phase:'waitingWindows',windows:true,waitUntil:180000});
+  assert.match(elements.get('amount').textContent,/87 שניות/);
   assert.ok(tick);
   assert.equal(elements.get('showFile').hidden,true);
   publish({phase:'windowsTimeout',windows:true,finished:true,canReveal:true,unsigned:true});

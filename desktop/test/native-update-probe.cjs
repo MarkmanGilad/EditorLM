@@ -41,7 +41,7 @@ async function verifyRetry(view) {
     if(!await pending || downloadProgress())throw Error('update_cancel_still_busy');
     timedOut=start();
     await timedOut.ready;
-    timedOut.update({phase:'waitingWindows',windows:true,waitUntil:Date.now()+90000});
+    timedOut.update({phase:'waitingWindows',windows:true,waitUntil:Date.now()+180000});
     const waiting=await getPhase(timedOut,'waitingWindows');
     if(!waiting.countdown || waiting.percent || !waiting.progress || !waiting.close || waiting.file)
       throw Error('update_wait_not_actionable');

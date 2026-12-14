@@ -211,7 +211,7 @@ test("ongoing transfers show progress, reconnect and reveal actions with validat
   assert.equal(parseDesktopUpdateStatus({...status,busy:false,phase:"saving"}).phase,undefined);
   assert.match(panel({...status,phase:"verifying"}),/Verifying download/);
   const waiting = panel({...status,phase:"waitingWindows",percent:100});
-  assert.match(waiting,/Waiting for Windows.*Alt\+Tab/);
+  assert.match(waiting,/Waiting for Windows.*already approved.*Alt\+Tab/);
   assert.match(waiting,/data-command="show-desktop-update"/);
   assert.equal(parseDesktopUpdateStatus({...status,phase:"waitingWindows",percent:100}).percent,undefined);
   assert.equal(parseDesktopUpdateStatus({...status,busy:false,phase:"waitingWindows"}).phase,undefined);

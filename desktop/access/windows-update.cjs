@@ -8,7 +8,9 @@ const {waitForUpdateStep} = require('./manual-update.cjs');
 // Windows needs to display its prompt and the user needs to answer it.
 const verificationMs = 180000;
 const waitingMs = 10000;
-const handoffMs = 90000;
+// Windows can keep Process.Start pending for a large file even after
+// the user answers the shell prompt. Return immediately on success or cancel.
+const handoffMs = 180000;
 
 // The user has confirmed "Save, quit and install". Keep the Windows shell and
 // downloaded-file checks. The regular Inno progress and error UI stays visible.

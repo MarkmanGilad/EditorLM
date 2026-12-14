@@ -194,8 +194,8 @@ test('verification, waiting, cancellation and timeouts are independent and stop 
         if (!action.startsWith('hash-')) {
           const before=Date.now();
           verified();verified();
-          assert(waitUntil>=before+90000 && waitUntil<=Date.now()+90000);
-          assert.deepEqual([...timers.keys()],[90000,10000]);
+          assert(waitUntil>=before+180000 && waitUntil<=Date.now()+180000);
+          assert.deepEqual([...timers.keys()],[180000,10000]);
         }
         if (action==='success') return;
         if (action==='declined') throw Object.assign(Error('User declined'),{code:1223});
@@ -214,7 +214,7 @@ test('verification, waiting, cancellation and timeouts are independent and stop 
       if (action.startsWith('hash-')) assert.equal(openings,0);
       else {timers.get(10000)();assert.equal(hints,1);}
       if (action.endsWith('cancel')) view.abort();
-      else timers.get(action==='hash-timeout'?180000:90000)();
+      else timers.get(180000)();
       if (action==='hash-timeout') await assert.rejects(call,/verification timed out/);
       else await assert.rejects(call,{name:action.endsWith('cancel')?'AbortError':'TimeoutError'});
       assert.equal(stop.aborted,true);
@@ -225,6 +225,26 @@ test('verification, waiting, cancellation and timeouts are independent and stop 
     assert.equal(executeCount,1);
     assert.equal(timers.size,0);
   }
+});
+test('a slow Windows approval and scan can finish after 90 seconds without losing the editor', async t=>{
+  const {openWindowsUpdate}=require('../access/windows-update.cjs');
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1000});
+  const file='C:\\QA\\EditorLM-Setup-2.7.34.exe';
+  let hints=0, opening=0;
+  const result=await openWindowsUpdate(file,'c'.repeat(64),{
+    onOpening:deadline=>{opening=deadline;},
+    onWaiting:deadline=>{assert.equal(deadline,opening);hints++;}
+  },async(_exe,_args,options,verified)=>{
+    t.mock.timers.tick(110000); // The digest has a separate deadline.
+    verified();
+    assert.equal(opening,Date.now()+180000);
+    t.mock.timers.tick(140000); // User decision plus the OS file scan.
+    assert.equal(hints,1);
+    assert.equal(options.signal.aborted,false);
+  });
+  assert.equal(result,true);
+  t.mock.timers.tick(180000);
+  assert.equal(hints,1);
 });
 test('a missing Windows response cannot hold the editor after cancellation or timeout',async()=>{
   const {openWindowsUpdate}=require('../access/windows-update.cjs');
@@ -242,7 +262,7 @@ test('a missing Windows response cannot hold the editor after cancellation or ti
       const handoff=openWindowsUpdate(file,'d'.repeat(64),{signal:controller.signal},async(_exe,_args,opts,verified)=>{
         signal=opts.signal;verified();return release;
       });
-      if(cancel)controller.abort();else timers.get(90000)();
+      if(cancel)controller.abort();else timers.get(180000)();
       const outcome=await Promise.race([handoff.catch(e=>e.name),new Promise(resolve=>clocks.setImmediate(()=>resolve('stuck')))]);
       assert.equal(outcome,cancel?'AbortError':'TimeoutError');
       assert(signal.aborted);
