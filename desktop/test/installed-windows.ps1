@@ -3,8 +3,32 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $legacyResults = if (Test-Path -LiteralPath C:\PilotResults) { 'C:\PilotResults' } else { Join-Path $env:LOCALAPPDATA 'EditorLM-Pilot-Test' }
 $repo = Split-Path -Parent (Split-Path -Parent $here)
-$root = if (Test-Path -LiteralPath (Join-Path $repo 'scripts\test-report.cjs')) { Join-Path $repo 'test-reports' } else { Join-Path $legacyResults 'test-reports' }
-$results = if ($env:EDITORLM_TEST_REPORT) { Join-Path $env:EDITORLM_TEST_REPORT 'installer' } else { Join-Path $root ([DateTime]::UtcNow.ToString('yyyy-MM-dd/HHmmss') + '-installed-windows-' + [Guid]::NewGuid().ToString('N')) }
+if ($env:EDITORLM_TEST_REPORT) {
+  $results = Join-Path $env:EDITORLM_TEST_REPORT 'installer'
+} else {
+  $dropbox = '[\\/][^\\/]*\bdropbox\b[^\\/]*(?:[\\/]|$)'
+  $inRepo = Test-Path -LiteralPath (Join-Path $repo 'scripts\test-report.cjs') -PathType Leaf
+  $localReports = $inRepo -and $repo -match $dropbox
+  if ($localReports) {
+    if ($env:LOCALAPPDATA -notmatch '^[A-Za-z]:[\\/]') { throw 'Expected an absolute LOCALAPPDATA path' }
+    $root = Join-Path $env:LOCALAPPDATA 'EditorLM\Development\test-reports'
+  } elseif ($inRepo) {
+    $root = Join-Path $repo 'test-reports'
+  } else {
+    $root = Join-Path $legacyResults 'test-reports'
+  }
+  $results = Join-Path $root ([DateTime]::UtcNow.ToString('yyyy-MM-dd/HHmmss') + '-installed-windows-' + [Guid]::NewGuid().ToString('N'))
+  if ($localReports) {
+    # The standalone installer check also runs on machines without Node.
+    $dir = [IO.DirectoryInfo]::new($results)
+    while ($dir) {
+      if ($dir.FullName -match $dropbox -or ($dir.Exists -and ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+        throw 'Choose a local report folder outside Dropbox without junctions'
+      }
+      $dir = $dir.Parent
+    }
+  }
+}
 Write-Host "Installation report: $results"
 [void][IO.Directory]::CreateDirectory($results)
 $output = Join-Path $results 'result.json'

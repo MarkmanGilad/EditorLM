@@ -4,15 +4,36 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 
-const reportRoot = path.resolve(__dirname, '..', 'test-reports');
 const reportKey = 'EDITORLM_TEST_REPORT';
+const repo = path.resolve(__dirname, '..');
+const dropbox = /[\\/][^\\/]*\bdropbox\b[^\\/]*(?:[\\/]|$)/i;
+
+function reportDay(date) {
+  // CI collects reports from the checkout. Only relocate Windows Dropbox runs.
+  if (process.platform !== 'win32' || !dropbox.test(fs.realpathSync.native(repo))) {
+    const day = path.join(repo, 'test-reports', date);
+    fs.mkdirSync(day, { recursive: true });
+    return day;
+  }
+  const local = process.env.LOCALAPPDATA;
+  if (!local || !path.isAbsolute(local)) throw Error('Expected an absolute LOCALAPPDATA path');
+  let dir = fs.realpathSync.native(local);
+  // Check each existing parent before creating children, including junction targets.
+  for (const part of ['EditorLM', 'Development', 'test-reports', date]) {
+    if (dropbox.test(dir)) throw Error('Choose a local report folder outside Dropbox');
+    const next = path.join(dir, part);
+    fs.mkdirSync(next, { recursive: true });
+    dir = fs.realpathSync.native(next);
+  }
+  if (dropbox.test(dir)) throw Error('Choose a local report folder outside Dropbox');
+  return dir;
+}
 
 async function run(label, executable, args) {
   if (!executable || !/^[a-z0-9][a-z0-9-]*$/i.test(label)) throw Error('Expected a test name and a command');
   const now = new Date();
   const stamp = now.toISOString();
-  const day = path.join(reportRoot, stamp.slice(0, 10));
-  fs.mkdirSync(day, { recursive: true });
+  const day = reportDay(stamp.slice(0, 10));
   const report = fs.mkdtempSync(path.join(day, stamp.slice(11, 19).replaceAll(':', '') + '-' + label + '-'));
   const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: __dirname, encoding: 'utf8' }).stdout?.trim();
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'elm-'));
