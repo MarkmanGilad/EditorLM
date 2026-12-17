@@ -1,5 +1,8 @@
 'use strict';
 const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
 const {propose} = require('./transfer.cjs');
 const api = 'https://classroom.googleapis.com/v1/';
 const drive = 'https://www.googleapis.com/drive/v3/files/';
@@ -55,7 +58,33 @@ function csv(text) {
   if(quoted || rows.some(row=>row.length!==rows[0].length) || rows.length<2 || rows.length>2000 || rows[0].length<2) throw Error('csv');
   return rows;
 }
-function classroom({mode,origin,signal,launch,openBrowser,fetcher=request}) {
+// Desktop application identity only. Never load user tokens, account hints,
+// scopes, redirect targets or authorization endpoints from these files.
+async function desktopClient(root) {
+  const folder=root ?? (process.platform==='win32'
+    ? path.join(process.env.LOCALAPPDATA,'EditorLM','School')
+    : path.join(os.homedir(),'Library','Application Support','EditorLM','School'));
+  if (!path.isAbsolute(folder) || folder.startsWith('\\\\')) throw Error('local');
+  const files=[path.join(folder,'classroom-oauth.json')];
+  const managed=path.dirname(__dirname);
+  if(!root && path.basename(managed)==='school-mcp' && path.basename(path.dirname(managed))==='codex'
+      && path.basename(path.dirname(path.dirname(managed)))==='agents')
+    files.push(path.join(managed,'classroom-service.json'));
+  for (const file of files) {
+    try {
+      const dir=await fs.lstat(path.dirname(file)), stat=await fs.lstat(file);
+      if(!dir.isDirectory() || !stat.isFile() || stat.size>8192) throw Error('client');
+      const data=JSON.parse(await fs.readFile(file,'utf8'));
+      const item=data?.installed;
+      if (!item || data.web || data.refresh_token || data.access_token || item.refresh_token || item.access_token
+          || typeof item.client_id!=='string' || !/^[a-z0-9-]{5,200}\.apps\.googleusercontent\.com$/.test(item.client_id)
+          || typeof item.client_secret!=='string' || !/^[a-zA-Z0-9_-]{1,512}$/.test(item.client_secret)) throw Error('client');
+      return {client_id:item.client_id,client_secret:item.client_secret};
+    } catch(e) { if(e.code!=='ENOENT') throw e; }
+  }
+  return undefined;
+}
+function classroom({mode,origin,signal,openBrowser,fetcher=request,loadClient=desktopClient}) {
   let oauth,access,withDrive=false,courses=[],works=[],course,work,records=[],grids=[],plan,browser,source;
   const get=(url,text=false)=>{
     if(!access || ![api,drive].some(prefix=>url.startsWith(prefix))) throw Error('access');
@@ -68,8 +97,14 @@ function classroom({mode,origin,signal,launch,openBrowser,fetcher=request}) {
   const data=()=>({title:[course.name,course.section,work.title].filter(Boolean).join(' · '),max:work.maxPoints,
     rows:records.map(r=>({name:r.name,grade:r.grade,state:r.state,late:r.late,
       files:r.files.map(f=>mask(f.title))}))});
+  async function reset() {
+    access=oauth=source=course=work=plan=undefined;
+    withDrive=false; courses=[]; works=[]; records=[]; grids=[];
+    const previous=browser; browser=undefined;
+    await previous?.close();
+  }
   async function callback(url) {
-    if (!oauth || signal.aborted || oauth.state!==url.searchParams.get('state') || !url.searchParams.get('code')) throw Error('oauth');
+    if (url.origin!==origin || url.pathname!=='/callback' || !oauth || signal.aborted || oauth.state!==url.searchParams.get('state') || !url.searchParams.get('code')) throw Error('oauth');
     const auth=oauth; oauth=undefined;
     const response=await fetcher(tokenEndpoint,{method:'POST',signal,body:new URLSearchParams({
       grant_type:'authorization_code',code:url.searchParams.get('code'),code_verifier:auth.verifier,
@@ -82,13 +117,13 @@ function classroom({mode,origin,signal,launch,openBrowser,fetcher=request}) {
     signal.throwIfAborted();
     const action=input.action;
     plan=action==='apply' ? plan : undefined;
-    if(action==='state') return {mode,ready:!!access};
+    if(action==='state') return {mode,ready:!!access,configured:!!await loadClient().catch(()=>undefined)};
     if(action==='authorize'){
-      const item=input.client?.installed;
-      const client=item?.client_id;
-      if(typeof client!=='string' || !/^[a-z0-9-]{5,200}\.apps\.googleusercontent\.com$/.test(client)
-          || typeof item.client_secret!=='string' || item.client_secret.length>512) throw Error('client');
-      source=undefined; access=course=work=undefined; records=[]; courses=[]; works=[];
+      if (Object.keys(input).some(key=>!['action','drive'].includes(key))) throw Error('client');
+      await reset();
+      const item=await loadClient();
+      if(!item || signal.aborted) throw Error('client');
+      const client=item.client_id;
       const verifier=crypto.randomBytes(48).toString('base64url');
       const state=crypto.randomBytes(32).toString('hex');
       const scopes=['classroom.courses.readonly','classroom.rosters.readonly','classroom.coursework.students.readonly'];
@@ -97,8 +132,7 @@ function classroom({mode,origin,signal,launch,openBrowser,fetcher=request}) {
       const query=new URLSearchParams({client_id:client,redirect_uri:origin+'/callback',response_type:'code',
         scope:scopes.map(s=>scope+s).join(' '),state,access_type:'online',prompt:'select_account',
         code_challenge_method:'S256',code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url')});
-      await launch('https://accounts.google.com/o/oauth2/v2/auth?'+query);
-      return {};
+      return {login:'https://accounts.google.com/o/oauth2/v2/auth?'+query};
     }
     if(action==='courses'){
       courses=await pages(get,'courses?teacherId=me&courseStates=ACTIVE','courses');
@@ -190,6 +224,6 @@ function classroom({mode,origin,signal,launch,openBrowser,fetcher=request}) {
     }
     throw Error('action');
   }
-  return {run,callback,close:async()=>{access=oauth=plan=undefined; await browser?.close();}};
+  return {run,callback,close:reset};
 }
-module.exports={classroom,csv,pages};
+module.exports={classroom,csv,pages,desktopClient};

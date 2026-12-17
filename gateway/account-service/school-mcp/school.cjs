@@ -96,6 +96,10 @@ if (require.main === module) {
   if (mode === 'config') {
     console.log('[mcp_servers.editorlm_school]\ncommand = ' + JSON.stringify(process.execPath) +
       '\nargs = [' + JSON.stringify(__filename) + ']\ntool_timeout_sec = 660');
+  } else if (mode === 'classroom') {
+    // Explicit Desktop action. No stdio result, model access or Drive grant.
+    present('classroom',undefined,{mode:'grades',localOnly:true,autoGoogle:true})
+      .catch(()=>{process.exitCode=1;});
   } else if (mode === 'view' && sections.includes(process.argv[3])) {
     // Standalone preview only. Do not write school content to the terminal.
     present(process.argv[3], undefined, { localOnly: true, webtop: process.argv[4] === 'webtop' &&

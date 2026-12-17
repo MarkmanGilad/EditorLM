@@ -1,4 +1,4 @@
-"""Stage private compatibility controls for the 2.7.34 pilot from a verified 2.7.35 VSIX.
+"""Stage private compatibility controls for the 2.7.34 pilot from a verified 2.7.36 VSIX.
 
 Supply the paired VSIX, its verified digest, a pilot application extension
 directory and a new local temporary output directory. Package the result with
@@ -21,12 +21,12 @@ import school_package
 
 def stage(vsix, digest, installed, target):
     if (json.loads((installed / "package.json").read_bytes())["version"] != "2.7.34"
-            or school_package.VERSION != "0.6.0"):
+            or school_package.VERSION != "0.7.0"):
         raise ValueError("pilot_version_mismatch")
     target.mkdir()
     with tempfile.TemporaryDirectory() as tmp:
         core = Path(tmp).resolve() / "core"
-        extract(vsix, digest, core, "2.7.35")
+        extract(vsix, digest, core, "2.7.36")
 
         def include(relative):
             file = (core / relative).resolve()
@@ -48,7 +48,8 @@ def stage(vsix, digest, installed, target):
     (target / "local-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     commands = []
     menus = {"view/title": [], "commandPalette": []}
-    items = [("update", "בית הספר · בדיקה והתקנה של עדכון", "cloud-download"),
+    items = [("classroom", "חיבור ל־Google Classroom", "mortar-board"),
+             ("update", "בית הספר · בדיקה והתקנה של עדכון", "cloud-download"),
              ("disable", "בית הספר · ניתוק", "debug-disconnect"),
              ("enable", "בית הספר · הפעלה מחדש", "plug")]
     for position, (action, title, icon) in enumerate(items):

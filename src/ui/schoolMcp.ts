@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { readBuildTrust } from "../capabilities/trust.js";
 import { desktopSession, desktopSessionFile } from "../gateway/desktopSession.js";
-import { changeSchool, desktopSchoolHome, desktopSchoolNode, downloadSchool, schoolVersion } from "../integrations/schoolMcp.js";
+import { changeSchool, desktopSchoolHome, desktopSchoolNode, downloadSchool, launchClassroom, schoolVersion } from "../integrations/schoolMcp.js";
 
 let busy=false;
 export async function schoolStatus() {
@@ -9,6 +9,18 @@ export async function schoolStatus() {
   try { return {version:await schoolVersion(desktopSchoolHome())}; }
   catch { return {conflict:true}; }
 }
+export async function connectClassroom(extensionPath:string,he:boolean) {
+  if (busy || !desktopSessionFile() || !vscode.workspace.isTrusted) return;
+  busy=true;
+  try {
+    if (!await desktopSession("session")) throw Error("session");
+    await launchClassroom(desktopSchoolHome(),await readBuildTrust(extensionPath));
+  } catch {
+    void vscode.window.showWarningMessage(he?"לא ניתן לפתוח את Classroom. בדקו את הכניסה ל־EditorLM ועדכנו את חיבור בית הספר."
+      :"Cannot open Classroom. Check your EditorLM sign-in and update School MCP.");
+  } finally {busy=false;}
+}
+
 export async function manageSchool(extensionPath:string, disable:boolean, he:boolean) {
   if (busy || !desktopSessionFile() || !vscode.workspace.isTrusted) return;
   busy=true;

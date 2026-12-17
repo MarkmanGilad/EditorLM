@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const token=location.hash.slice(1);
 history.replaceState(null,'','/');
-let mode,closed=false,busy=false;
+let mode,configured=false,localOnly=false,connected=false,closed=false,busy=false;
 const root=$('body'), statusLine=$('status');
 function element(tag,text,parent=root){
   const e=document.createElement(tag);
@@ -36,29 +36,45 @@ function select(title,options,skip=false){
   options.forEach((s,i)=>e.add(new Option((i+1)+'. '+(s||'—'),String(i))));
   return ()=>Number(e.value);
 }
+window.addEventListener('pagehide',()=>{clear();});
+window.addEventListener('pageshow',e=>{if(e.persisted)done('פתחו בקשה חדשה כדי להתחבר שוב.');});
 $('close').onclick=async()=>{try{await api('cancel');}finally{done('החלון נסגר ללא שיתוף.');}};
+async function signIn(drive=false){
+  clear();
+  const {login}=await api('authorize',{drive});
+  const url=new URL(login);
+  if(url.origin!=='https://accounts.google.com' || url.pathname!=='/o/oauth2/v2/auth') throw Error();
+  location.replace(login);
+}
+async function loadCourses(){
+  const {options}=await api('courses');
+  clear();
+  element('h2','הקורסים שלי ב־Classroom');
+  if(!options.length) element('p','לא נמצאו קורסים פעילים שבהם החשבון שנבחר רשום כמורה.');
+  else {
+    const course=select('קורס',options);
+    button('טעינת מטלות',async()=>{
+      const {options}=await api('works',{index:course()});
+      if(!options.length){statusLine.textContent='אין מטלות זמינות בקורס הזה.';return;}
+      clear();const work=select('מטלה',options);
+      button('טעינת הגשות וציונים',async()=>show(await api('submissions',{index:work()})));
+      button('חזרה לקורסים',loadCourses);
+    });
+  }
+  button('החלפת חשבון Google',()=>signIn());
+  button('חזרה',start);
+}
 function start(){
   clear();
   element('h2','חיבור לחשבון מורה');
-  element('p','בחרו קובץ JSON מסוג Desktop app שהוגדר ב־Google Cloud עם Classroom API. אישור הכניסה מתבצע באתר Google. ההרשאה זמנית.');
-  const config=input('הגדרות Google','file');config.accept='.json';
-  const drive=mode==='review' && input('לבקשת קריאה בקובצי Drive המצורפים בלבד, נדרשת הרשאת קריאה לכל הכונן. אפשר לוותר לבדיקת תשובות ישירות.','checkbox');
-  button('כניסה ל־Google',async()=>{
-    const file=config.files[0];if(!file || file.size>8192)throw Error();
-    await api('authorize',{client:JSON.parse(await file.text()),drive:!!drive.checked});
-    statusLine.textContent='לאחר האישור באתר Google חזרו לכאן ולחצו על טעינת הקורסים.';
-  });
-  button('טעינת הקורסים',async()=>{
-    const {options}=await api('courses');if(!options.length)throw Error();
-    clear();const course=select('קורס',options);
-    button('טעינת מטלות',async()=>{
-      const {options}=await api('works',{index:course()});if(!options.length)throw Error();
-      clear();const work=select('מטלה',options);
-      button('טעינת הגשות וציונים',async()=>show(await api('submissions',{index:work()})));
-      button('חזרה',start);
-    });
-    button('חזרה',start);
-  });
+  if(configured){
+    element('p','בחרו את חשבון ההוראה שלכם ב־Google. יוצגו רק קורסים שבהם החשבון שנבחר רשום כמורה. החיבור תקף לחלון הזה בלבד.');
+    const drive=mode==='review' && input('לאפשר גם בדיקת מסמך מצורף באמצעות הרשאת קריאה לכל Google Drive. לתשובות ישירות אין צורך בהרשאה הזו.','checkbox');
+    if(connected) button('הקורסים שלי',loadCourses);
+    button(connected?'בחירת חשבון Google מחדש':'חיבור ל־Google Classroom',()=>signIn(!!drive.checked));
+  }else{
+    element('p','חיבור Google Classroom עדיין לא הוגדר להתקנה הזו. פנו למנהל ההתקנה של EditorLM.');
+  }
   if(mode!=='review'){
     element('h2','או ייבוא ציונים מקובץ CSV מקומי');
     const csv=input('קובץ UTF-8 עם כותרות','file');csv.accept='.csv';
@@ -111,6 +127,8 @@ function show(data){
       });
       button('חזרה',()=>show(data));
     });
+  } else if(localOnly) {
+    button('חזרה לקורסים',loadCourses);
   } else {
     const names=input('לכלול שמות בתצוגה לשיתוף','checkbox');
     const preview=async fields=>{
@@ -137,8 +155,12 @@ function show(data){
   button('התחלה מחדש',start);
 }
 api('state').then(s=>{
-  mode=s.mode;
+  mode=s.mode; configured=s.configured;localOnly=s.localOnly;connected=s.ready;
   $('heading').textContent={grades:'ציוני Classroom',transfer:'העברת ציונים לסמארטסקול',review:'בדיקת עבודה שהוגשה'}[mode];
   setTimeout(()=>done('תוקף הבקשה פג.'),Math.max(0,s.expiresAt-Date.now()));
+  if(connected){
+    statusLine.textContent='טוען קורסים…';
+    return loadCourses().catch(()=>{start();statusLine.textContent='לא ניתן לטעון קורסים. בדקו את חשבון ההוראה וההרשאות ב־Google.';});
+  }
   start();
 }).catch(()=>done('הבקשה אינה פעילה.'));

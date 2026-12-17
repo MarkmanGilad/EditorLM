@@ -1,4 +1,4 @@
-import { manageSchool, schoolStatus } from "./ui/schoolMcp.js";
+import { connectClassroom, manageSchool, schoolStatus } from "./ui/schoolMcp.js";
 import { DesktopStartup } from "./integrations/desktopStartup.js";
 import { desktopEvidence } from "./integrations/desktopEvidence.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
@@ -1688,6 +1688,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       }
       if (message.command === "show-source-failures") {
         if (this.desktopFailures?.available) await this.desktopFailures.showCurrent();
+        return;
+      }
+      if (message.command === "connect-classroom") {
+        if (this.context) await connectClassroom(this.context.extensionPath,this.interfaceLocale()==="he");
         return;
       }
       if (message.command === "install-school" || message.command === "disable-school") {

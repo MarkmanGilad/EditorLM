@@ -1,5 +1,6 @@
+import { spawn } from "node:child_process";
 import * as fs from "node:fs/promises";
-import { join, isAbsolute, basename } from "node:path";
+import { join, isAbsolute, basename, dirname } from "node:path";
 import { createHash, verify } from "node:crypto";
 import { atomicReplace } from "../shared/atomicReplace.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
@@ -7,8 +8,8 @@ import { boundedJson, transportOptions, trustedServiceUrl } from "../gateway/tra
 import { accountWebOrigin } from "../gateway/serviceDeployment.js";
 import { findSqliteCapableNodeRuntime } from "./nodeRuntime.js";
 
-const pinned = "0ea20caee0fd8cd753d74ed7caa1a40eafc3b901444257bafd3641a68dd5d02d";
-const first = "0.6.0";
+const pinned = "31f2771fc1d319f26ec8b7613258bab67a4eee802f132074918c1664c3551cc6";
+const first = "0.7.0";
 const pattern = /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/;
 const limit = 2_000_000;
 const header = "[mcp_servers.editorlm_school]";
@@ -103,6 +104,43 @@ async function readConfig(home:string) {
   return {raw,config,version,start,end:start+block.length};
 }
 export async function schoolVersion(home:string) { return (await readConfig(home)).version; }
+// Never allow a downloaded identity to specify a teacher, endpoint, token or scope.
+function appIdentity(input:unknown) {
+  const item=(input as {installed?:{client_id?:unknown; client_secret?:unknown}})?.installed;
+  check(item && typeof item.client_id==="string" && /^[0-9]+-[a-z0-9-]{1,160}\.apps\.googleusercontent\.com$/.test(item.client_id)
+    && typeof item.client_secret==="string" && /^[a-zA-Z0-9_-]{1,512}$/.test(item.client_secret)
+    && Object.keys(item).length===2 && Object.keys(input as object).length===1);
+  return {installed:{client_id:item.client_id,client_secret:item.client_secret}};
+}
+export async function classroomEntry(home:string,keys:ReadonlyMap<string,string>) {
+  const version=await schoolVersion(home);
+  check(version && !older(version,first),"school_update_required");
+  const root=join(home,"school-mcp"), dir=join(root,version);
+  check((await fs.lstat(root)).isDirectory() && (await fs.lstat(dir)).isDirectory());
+  const receipt=join(root,version+".manifest.json");
+  const info=await fs.lstat(receipt);
+  check(info.isFile() && info.size<=4096);
+  const manifest=authenticate(JSON.parse(await fs.readFile(receipt,"utf8")),keys);
+  check(manifest.version===version && (await fs.readdir(dir)).length===files.length);
+  const bundle:Record<string,string>={};
+  for (const name of files) {
+    const f=join(dir,name),stat=await fs.lstat(f);
+    check(stat.isFile() && stat.size<=limit);
+    bundle[name]=(await fs.readFile(f)).toString("base64");
+  }
+  verifySchoolRelease({manifest,bundle,keys});
+  return join(dir,"school.cjs");
+}
+export async function launchClassroom(home:string,keys:ReadonlyMap<string,string>) {
+  const entry=await classroomEntry(home,keys), node=await desktopSchoolNode();
+  const child=spawn(node,[entry,"classroom"],{cwd:dirname(entry),windowsHide:true,stdio:"ignore"});
+  await new Promise<void>((resolve,reject)=>{
+    child.once("error",reject);
+    child.once("spawn",resolve);
+  });
+  child.unref();
+}
+
 export async function changeSchool(home:string,install?:{release:Release; command:string}) {
   const target=install && verifySchoolRelease(install.release);
   check(isAbsolute(home) && (await fs.lstat(home)).isDirectory());
@@ -131,6 +169,12 @@ export async function changeSchool(home:string,install?:{release:Release; comman
         const file=join(dir,name);
         check((await fs.lstat(file)).isFile() && (await fs.readFile(file)).equals(content));
       }
+      const {kind,sha256,bytes,signature}=install.release.manifest as Manifest;
+      const identity=(install.release.manifest as {classroom?:unknown}).classroom;
+      const app=identity==null ? undefined : appIdentity(identity);
+      await atomicReplace(join(root,target.version+".manifest.json"),
+        JSON.stringify({kind,version:target.version,sha256,bytes,signature}));
+      if (app) await atomicReplace(join(root,"classroom-service.json"),JSON.stringify(app));
       if (!version) replacement=(raw && !raw.endsWith("\n") ? eol : "")+replacement+eol;
     }
     const after=raw.slice(0,start)+replacement+raw.slice(end);

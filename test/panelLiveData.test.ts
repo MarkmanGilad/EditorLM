@@ -399,9 +399,10 @@ test("School controls require desktop state and reflect install, update and conf
   state.school = {version:""};
   const initial=panel.getEditorLmPanelHtml(state, 2);
   assert.match(initial,/install-school/);
-  assert.doesNotMatch(initial,/disable-school/);
-  state.school = {version:"0.6.0"};
+  assert.doesNotMatch(initial,/disable-school|connect-classroom/);
+  state.school = {version:"0.7.0"};
   assert.match(panel.getEditorLmPanelHtml(state, 3),/disable-school/);
+  assert.match(panel.getEditorLmPanelHtml(state, 3),/connect-classroom/);
   state.school = {conflict:true};
   assert.doesNotMatch(panel.getEditorLmPanelHtml(state, 4),/install-school|disable-school/);
 });

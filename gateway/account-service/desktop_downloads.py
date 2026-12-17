@@ -292,7 +292,8 @@ class DesktopDownloads:
                 if not school_package.allowed(identity):
                     return error("entitlement_required", 403)
                 if school_mode == "manifest":
-                    return JSONResponse(school_package.manifest(), headers=HEADERS)
+                    return JSONResponse({**school_package.manifest(), "classroom": school_package.classroom_app()},
+                                        headers=HEADERS)
                 with self.records.transaction() as tx:
                     if not tx.allow(record_id("school-mcp-download:" + identity["id"]), 8, 600):
                         return error("download_rate_limited", 429)

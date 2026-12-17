@@ -369,9 +369,12 @@ test('Classroom review presents the exact approved text locally without names by
   page.setDefaultTimeout(4000);
   let ready;
   const url=new Promise(resolve=>{ready=resolve;});
-  const result=present('classroom',controller.signal,{mode:'grades',launch:ready});
+  const result=present('classroom',controller.signal,{mode:'grades',launch:ready,
+    loadClient:async()=>({client_id:'test-1.apps.googleusercontent.com',client_secret:'example'})});
   await page.goto(await url);
   await page.waitForSelector('input[accept=".csv"]');
+  assert.equal(await page.$('input[accept=".json"]'),null);
+  assert.ok((await page.$eval('body',e=>e.innerText)).includes('חיבור ל־Google Classroom'));
   const csv=path.join(os.tmpdir(),'classroom-local.csv');
   fs.writeFileSync(csv,'Name,Grade\nPrivate,0\n',{flag:'wx'});
   await (await page.$('input[accept=".csv"]')).uploadFile(csv);
@@ -389,4 +392,28 @@ test('Classroom review presents the exact approved text locally without names by
   assert.ok(!text.includes('Private') && text.includes('0'));
   await click('אישור שיתוף חד־פעמי');
   assert.equal(await result,text);
+});
+
+test('direct Classroom sign-in returns to a local course selector without sharing',async t=>{
+  const browser=await puppeteer.launch({headless:true,executablePath:browserExecutable(),args:['--no-first-run','--disable-background-networking']});
+  const controller=new AbortController();
+  t.after(async()=>{controller.abort();await browser.close();});
+  const page=await browser.newPage();
+  page.setDefaultTimeout(5000);
+  let ready;
+  const url=new Promise(resolve=>{ready=resolve;});
+  const result=present('classroom',controller.signal,{mode:'grades',launch:ready,localOnly:true,autoGoogle:true,
+    loadClient:async()=>({client_id:'test-1.apps.googleusercontent.com',client_secret:'example'}),
+    fetcher:async(url,opts)=>opts.method==='POST'?{access_token:'private'}:{courses:[{name:'Demo Course',id:'demo'}]}});
+  const login=new URL(await url);
+  const callback=new URL(login.searchParams.get('redirect_uri'));
+  callback.searchParams.set('state',login.searchParams.get('state'));
+  callback.searchParams.set('code','demo');
+  await page.goto(callback.href);
+  await page.waitForSelector('select');
+  assert.match(await page.$eval('select',e=>e.textContent),/Demo Course/);
+  assert.equal(new URL(page.url()).hash,'');
+  assert.ok((await page.$eval('body',e=>e.innerText)).includes('החלפת חשבון Google'));
+  await page.click('#close');
+  await result;
 });

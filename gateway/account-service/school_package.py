@@ -45,6 +45,16 @@ def bundle():
     return json.dumps(files, sort_keys=True, separators=(",", ":")).encode("ascii")
 
 
+def classroom_app():
+    # Only an operator-provisioned public Desktop app. No teacher credentials.
+    client = os.environ.get("EDITORLM_CLASSROOM_DESKTOP_CLIENT_ID", "").strip()
+    secret = os.environ.get("EDITORLM_CLASSROOM_DESKTOP_CLIENT_SECRET", "").strip()
+    if (not re.fullmatch(r"[0-9]+-[a-z0-9-]{1,160}\.apps\.googleusercontent\.com", client)
+            or not re.fullmatch(r"[a-zA-Z0-9_-]{1,512}", secret)):
+        return None
+    return {"installed": {"client_id": client, "client_secret": secret}}
+
+
 def manifest():
     data = bundle()
     return {"kind": "editorlm.school-mcp.v1", "version": VERSION, "bytes": len(data),

@@ -3,7 +3,7 @@
 'use strict';
 const vscode=require('vscode');
 const {desktopSessionFile,desktopSession}=require('./out/src/gateway/desktopSession.js');
-const {manageSchool,schoolStatus}=require('./out/src/ui/schoolMcp.js');
+const {connectClassroom,manageSchool,schoolStatus}=require('./out/src/ui/schoolMcp.js');
 const {desktopSchoolHome,desktopSchoolNode,changeSchool}=require('./out/src/integrations/schoolMcp.js');
 const {join}=require('node:path');
 const fs=require('node:fs/promises');
@@ -22,13 +22,14 @@ async function activate(context) {
     catch {void vscode.window.showWarningMessage('לא ניתן לשנות את חיבור בית הספר. בדקו את ההתקנה המקומית.');}
     finally {await refresh();}
   }));
+  command('classroom',()=>connectClassroom(context.extensionPath,true));
   command('update',()=>manageSchool(context.extensionPath,false,true));
   command('disable',()=>manageSchool(context.extensionPath,true,true));
   command('enable',async()=>{
     if(!await desktopSession('session'))return;
     const home=desktopSchoolHome();
     const manifest=JSON.parse(await fs.readFile(join(context.extensionPath,'local-manifest.json'),'utf8'));
-    const directory=join(home,'school-mcp','0.6.0');
+    const directory=join(home,'school-mcp','0.7.0');
     if(!(await fs.lstat(directory)).isDirectory()) throw Error('unsafe');
     const bundle={};
     for(const name of (await fs.readdir(directory)).sort()){

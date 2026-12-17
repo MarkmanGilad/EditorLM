@@ -10,7 +10,7 @@ import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
-export type PanelAction = "install-school" | "disable-school" | "show-source-failures" | "show-desktop-update" | "check-desktop-update" | "download-desktop-update" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
+export type PanelAction = "connect-classroom" | "install-school" | "disable-school" | "show-source-failures" | "show-desktop-update" | "check-desktop-update" | "download-desktop-update" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
 
 export interface EditorLmPanelState {
   desktopUpdate?: DesktopUpdateStatus;
@@ -229,6 +229,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     <header class="panel-head"><p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError, he)}</header>
     ${getDesktopUpdateHtml(state, he)}
+    ${state.school?.version && !state.school.conflict ? `<button type="button" data-command="connect-classroom">${t("Connect Google Classroom", "חיבור ל־Google Classroom")}</button>` : ""}
     ${state.school ? `<details data-disclosure="school"><summary>${t("School MCP", "חיבור לבית הספר")} ${escapeHtml(state.school.version || "")}</summary>
       <p>${t("Optional local tools for Mashov, SmartSchool and Classroom. You approve each disclosure.", "תוסף מקומי לבחירה למשוב, סמארטסקול ו־Classroom. כל שיתוף דורש אישור שלך.")}</p>
       ${state.school.conflict ? t("Check your existing Codex configuration.", "יש לבדוק את הגדרות Codex הקיימות.") :

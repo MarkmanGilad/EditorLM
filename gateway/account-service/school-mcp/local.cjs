@@ -41,7 +41,7 @@ async function present(section, signal, options = {}) {
   const ttl = options.ttl ?? (options.localOnly || teacher || google ? 600000 : 180000);
   const expiresAt = Date.now() + ttl;
   const store = options.store ?? vault();
-  const token = crypto.randomBytes(32).toString('hex');
+  let token = crypto.randomBytes(32).toString('hex');
   let complete, timer, origin, session, site, preview, browser, busy = false, ended = false;
   const result = new Promise(resolve => { complete = resolve; });
   const server = http.createServer({ requestTimeout: 10000, headersTimeout: 5000 }, async (req, res) => {
@@ -56,10 +56,19 @@ async function present(section, signal, options = {}) {
     };
     if (ended || !origin || 'http://' + req.headers.host !== origin) return reply(403, {});
     if (google && req.method==='GET' && req.url.startsWith('/callback?')) {
+      if (busy) return reply(409,{});
+      busy=true;
       try {
         await classroom.callback(new URL(req.url,origin));
-        return reply(200,'החיבור הושלם. חזרו לחלון EditorLM ובחרו טעינת קורסים.','text/plain');
-      } catch { return reply(400,'החיבור לא הושלם. חזרו לחלון המקומי.','text/plain'); }
+        if (ended) return reply(410,{});
+        // A fresh ticket invalidates the pre-login tab and any prior preview.
+        token=crypto.randomBytes(32).toString('hex');
+        preview=undefined;
+        res.writeHead(303,{'Location':origin+'/#'+token,'Cache-Control':'no-store',
+          'Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"});
+        return res.end();
+      } catch { return reply(400,'הכניסה לא הושלמה. לחצו שוב על חיבור ל־Google Classroom ב־EditorLM.','text/plain'); }
+      finally { busy=false; }
     }
     if (req.method === 'GET' && ['/', '/view.js'].includes(req.url)) {
       const js = req.url === '/view.js';
@@ -105,7 +114,7 @@ async function present(section, signal, options = {}) {
           preview={text:value.preview,ticket:crypto.randomBytes(32).toString('hex')};
           return reply(200,preview);
         }
-        return reply(200,{...value,expiresAt});
+        return reply(200,{...value,expiresAt,localOnly:!!options.localOnly});
       }
       if (action === 'read' && session) {
         preview = undefined;
@@ -264,8 +273,13 @@ async function present(section, signal, options = {}) {
     if (ended) return;
     origin = 'http://127.0.0.1:' + server.address().port;
     if (google) classroom=require('./classroom.cjs').classroom({mode:options.mode,origin,signal:stop.signal,
-      launch:options.launch ?? launch,openBrowser:options.openWebtop ?? openWebtop,fetcher:options.fetcher});
-    try { await (options.launch ?? launch)(origin + (checking || options.webtop ? '/#webtop-' : '/#') + token); }
+      loadClient:options.loadClient,openBrowser:options.openWebtop ?? openWebtop,fetcher:options.fetcher});
+    try {
+      let url=origin + (checking || options.webtop ? '/#webtop-' : '/#') + token;
+      if(google && options.localOnly && options.autoGoogle && (await classroom.run({action:'state'})).configured)
+        url=(await classroom.run({action:'authorize'})).login;
+      if(!ended) await (options.launch ?? launch)(url);
+    }
     catch { finish(); }
   });
   timer = setTimeout(abort, ttl);

@@ -93,6 +93,23 @@ class DownloadTests(unittest.TestCase):
             self.client.cookies.clear()
             self.assertNotEqual(self.client.get(url).status_code, 200)
 
+    def test_school_app_identity_only_for_eligible_clients(self):
+        endpoint = "/download/school-mcp/manifest"
+        headers = {"authorization": "Bearer member"}
+        env = {"EDITORLM_SCHOOL_MCP_USER_IDS": USER, "EDITORLM_CLASSROOM_DESKTOP_CLIENT_ID":
+               "123-example.apps.googleusercontent.com", "EDITORLM_CLASSROOM_DESKTOP_CLIENT_SECRET": "example"}
+        with patch.dict(os.environ, env):
+            result = self.client.get(endpoint, headers=headers)
+            self.assertEqual(result.headers["cache-control"], "no-store")
+            self.assertEqual(result.json()["classroom"], {"installed": {
+                "client_id": env["EDITORLM_CLASSROOM_DESKTOP_CLIENT_ID"], "client_secret": "example"}})
+            self.assertNotIn(b"123-example.apps.googleusercontent.com", school_package.bundle())
+            self.assertNotIn("classroom", school_package.manifest())
+            os.environ["EDITORLM_CLASSROOM_DESKTOP_CLIENT_ID"] = "invalid"
+            self.assertIsNone(self.client.get(endpoint, headers=headers).json()["classroom"])
+            os.environ["EDITORLM_SCHOOL_MCP_USER_IDS"] = ""
+            self.assertEqual(self.client.get(endpoint, headers=headers).status_code, 403)
+
     def test_school_native_install_checks_access_again_at_download(self):
         root = "/download/school-mcp/"
         headers = {"authorization": "Bearer member"}
