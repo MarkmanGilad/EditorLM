@@ -1,3 +1,4 @@
+import { manageSchool, schoolStatus } from "./ui/schoolMcp.js";
 import { DesktopStartup } from "./integrations/desktopStartup.js";
 import { desktopEvidence } from "./integrations/desktopEvidence.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
@@ -1689,6 +1690,13 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         if (this.desktopFailures?.available) await this.desktopFailures.showCurrent();
         return;
       }
+      if (message.command === "install-school" || message.command === "disable-school") {
+        if (this.context && desktopSessionFile() && vscode.workspace.isTrusted) {
+          await manageSchool(this.context.extensionPath,message.command==="disable-school",this.interfaceLocale()==="he");
+          this.refresh();
+        }
+        return;
+      }
       if (message.command === "check-desktop-update" || message.command === "download-desktop-update" || message.command === "show-desktop-update") {
         try {
           if (!desktopSessionFile()) return;
@@ -1834,8 +1842,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 
   private async renderState(view: vscode.WebviewView, revision: number): Promise<void> {
-    const [desktopUpdate, snapshot, usageConsentAccepted, accountDisplay] = await Promise.all([
-      desktopUpdateStatus(), getInitializationSnapshot(), hasUsageConsent(), this.accountService.getDisplayState(),
+    const [desktopUpdate, snapshot, usageConsentAccepted, accountDisplay, school] = await Promise.all([
+      desktopUpdateStatus(), getInitializationSnapshot(), hasUsageConsent(), this.accountService.getDisplayState(), schoolStatus(),
     ]);
     if (revision !== this.renderRevision || this.view !== view) return;
     const accountState = accountDisplay.state;
@@ -1863,6 +1871,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.panelLoadTimer = undefined;
     const state: Parameters<typeof getEditorLmPanelHtml>[0] = {
       desktopUpdate,
+      school: accountState==="active" && usageConsentAccepted ? school : undefined,
       checkingDesktopUpdate: this.checkingDesktopUpdate,
       confirmedDesktopVersion: this.confirmedDesktopVersion,
       desktopInstallation: this.desktopInstallation,

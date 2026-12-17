@@ -52,6 +52,13 @@ def sources(root):
                 and any(isinstance(target, ast.Name) and target.id in {'LEGAL_FILES', 'SANDBOX_LEGAL_FILES'} for target in node.targets)]
     if len(mappings) != 2 or not all(isinstance(mapping, dict) for mapping in mappings): raise ValueError('account_package_legal_map_invalid')
     assets = list(ASSETS)
+    school = ast.parse(files['site/school_package.py'])
+    members, = [ast.literal_eval(node.value) for node in school.body if isinstance(node, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == 'FILES' for t in node.targets)]
+    for member in members:
+        if Path(member).name != member or '/' in member or '\\' in member:
+            raise ValueError('account_package_school_asset_invalid')
+        assets.append('school-mcp/' + member)
     for name, kind in (entry for mapping in mappings for entry in mapping.values()):
         if (not isinstance(name, str) or Path(name).name != name or '/' in name or '\\' in name
                 or kind not in {'text/html', 'text/css'}):

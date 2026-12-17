@@ -1,0 +1,195 @@
+'use strict';
+const crypto = require('node:crypto');
+const {propose} = require('./transfer.cjs');
+const api = 'https://classroom.googleapis.com/v1/';
+const drive = 'https://www.googleapis.com/drive/v3/files/';
+const scope = 'https://www.googleapis.com/auth/';
+const tokenEndpoint = 'https://oauth2.googleapis.com/token';
+const mask = s=>String(s ?? '').replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').trim();
+const id = s=>{
+  if (typeof s!=='string' || !/^[a-zA-Z0-9_-]{1,180}$/.test(s)) throw Error('id');
+  return s;
+};
+async function request(url, init, text=false) {
+  const response=await fetch(url,{...init,redirect:'error',cache:'no-store',
+    signal:AbortSignal.any([init.signal,AbortSignal.timeout(25000)])});
+  if (!response.ok) { await response.body?.cancel(); throw Error('google'); }
+  const parts=[]; let length=0;
+  for await (const part of response.body) {
+    length+=part.length;
+    if (length>4000000) throw Error('size');
+    parts.push(part);
+  }
+  const value=Buffer.concat(parts).toString('utf8');
+  return text ? value : JSON.parse(value);
+}
+async function pages(get, path, field) {
+  let token='', result=[];
+  for (let n=0;n<100;n++) {
+    const url=new URL(path,api);
+    url.searchParams.set('pageSize','100');
+    if (token) url.searchParams.set('pageToken',token);
+    const data=await get(url.href);
+    result.push(...(data[field] || []));
+    token=data.nextPageToken;
+    if (!token) return result;
+  }
+  throw Error('limit');
+}
+// Accept the downloaded Classroom grades CSV or a two-column UTF-8 file.
+// The user selects columns locally. Never interpret formulas.
+function csv(text) {
+  const rows=[]; let row=[], value='', quoted=false;
+  if (typeof text!=='string'||text.length>1000000) throw Error('csv');
+  text=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')+'\n';
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(ch==='"' && quoted && text[i+1]==='"'){value+='"';i++;continue;}
+    if(ch==='"'){quoted=!quoted;continue;}
+    if(!quoted && (ch===','||ch==='\n')){
+      row.push(mask(value));value='';
+      if(row.length>500) throw Error('csv');
+      if(ch==='\n'){if(row.some(Boolean)) rows.push(row);row=[];}
+    } else value+=ch;
+  }
+  if(quoted || rows.some(row=>row.length!==rows[0].length) || rows.length<2 || rows.length>2000 || rows[0].length<2) throw Error('csv');
+  return rows;
+}
+function classroom({mode,origin,signal,launch,openBrowser,fetcher=request}) {
+  let oauth,access,withDrive=false,courses=[],works=[],course,work,records=[],grids=[],plan,browser,source;
+  const get=(url,text=false)=>{
+    if(!access || ![api,drive].some(prefix=>url.startsWith(prefix))) throw Error('access');
+    return fetcher(url,{headers:{Authorization:'Bearer '+access},signal},text);
+  };
+  const select=(items,n)=>{
+    if (!Number.isSafeInteger(n) || n<0 || n>=items.length) throw Error('selection');
+    return items[n];
+  };
+  const data=()=>({title:[course.name,course.section,work.title].filter(Boolean).join(' · '),max:work.maxPoints,
+    rows:records.map(r=>({name:r.name,grade:r.grade,state:r.state,late:r.late,
+      files:r.files.map(f=>mask(f.title))}))});
+  async function callback(url) {
+    if (!oauth || signal.aborted || oauth.state!==url.searchParams.get('state') || !url.searchParams.get('code')) throw Error('oauth');
+    const auth=oauth; oauth=undefined;
+    const response=await fetcher(tokenEndpoint,{method:'POST',signal,body:new URLSearchParams({
+      grant_type:'authorization_code',code:url.searchParams.get('code'),code_verifier:auth.verifier,
+      client_id:auth.client,client_secret:auth.secret,redirect_uri:origin+'/callback'})});
+    if (!response.access_token || signal.aborted) throw Error('oauth');
+    access=response.access_token;
+    withDrive=auth.drive;
+  }
+  async function run(input) {
+    signal.throwIfAborted();
+    const action=input.action;
+    plan=action==='apply' ? plan : undefined;
+    if(action==='state') return {mode,ready:!!access};
+    if(action==='authorize'){
+      const item=input.client?.installed;
+      const client=item?.client_id;
+      if(typeof client!=='string' || !/^[a-z0-9-]{5,200}\.apps\.googleusercontent\.com$/.test(client)
+          || typeof item.client_secret!=='string' || item.client_secret.length>512) throw Error('client');
+      source=undefined; access=course=work=undefined; records=[]; courses=[]; works=[];
+      const verifier=crypto.randomBytes(48).toString('base64url');
+      const state=crypto.randomBytes(32).toString('hex');
+      const scopes=['classroom.courses.readonly','classroom.rosters.readonly','classroom.coursework.students.readonly'];
+      if(mode==='review' && input.drive===true) scopes.push('drive.readonly');
+      oauth={state,client,secret:item.client_secret,verifier,drive:scopes.includes('drive.readonly')};
+      const query=new URLSearchParams({client_id:client,redirect_uri:origin+'/callback',response_type:'code',
+        scope:scopes.map(s=>scope+s).join(' '),state,access_type:'online',prompt:'select_account',
+        code_challenge_method:'S256',code_challenge:crypto.createHash('sha256').update(verifier).digest('base64url')});
+      await launch('https://accounts.google.com/o/oauth2/v2/auth?'+query);
+      return {};
+    }
+    if(action==='courses'){
+      courses=await pages(get,'courses?teacherId=me&courseStates=ACTIVE','courses');
+      return {options:courses.map(c=>[c.name,c.section,c.room].filter(Boolean).join(' · '))};
+    }
+    if(action==='works'){
+      course=select(courses,input.index); work=undefined; records=[]; works=[];
+      works=await pages(get,'courses/'+id(course.id)+'/courseWork','courseWork');
+      return {options:works.map(w=>w.title+' · '+String(w.creationTime || '').slice(0,10))};
+    }
+    if(action==='submissions'){
+      work=select(works,input.index); records=[];
+      const base='courses/'+id(course.id);
+      const students=await pages(get,base+'/students','students');
+      const names=new Map(students.map(s=>[s.userId,mask(s.profile?.name?.fullName)]));
+      const submissions=await pages(get,base+'/courseWork/'+id(work.id)+'/studentSubmissions','studentSubmissions');
+      source=undefined;
+      records=submissions.map(s=>({name:names.get(s.userId) || '',grade:s.assignedGrade,state:s.state,late:s.late,
+        answer:s.shortAnswerSubmission?.answer ?? s.multipleChoiceSubmission?.answer,
+        files:(s.assignmentSubmission?.attachments||[]).map(a=>a.driveFile || {title:'קישור חיצוני • פתיחה ב־Classroom בלבד'})}));
+      return data();
+    }
+    if(action==='csv' && mode!=='review'){
+      courses=[];works=[];
+      const [headers,...rows]=csv(input.text); source={headers,rows}; records=[];
+      return {options:headers};
+    }
+    if(action==='import' && source && mode!=='review'){
+      const {headers,rows}=source;
+      if(input.name===input.grade || input.second===input.grade || input.name===input.second
+          || !Number.isFinite(input.max) || input.max<=0) throw Error('columns');
+      select(headers,input.name);
+      if(input.second!==-1) select(headers,input.second);
+      course={name:'CSV'}; work={title:select(headers,input.grade),maxPoints:input.max};
+      records=rows.map(row=>{
+        const raw=row[input.grade];
+        return {name:[row[input.name],row[input.second]].filter(Boolean).join(' '),
+          grade:/^\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : undefined,files:[],state:'CSV'};
+      });
+      return data();
+    }
+    if(action==='preview' && mode!=='transfer'){
+      const lines=[data().title,'מקסימום נקודות '+(work.maxPoints ?? '—')];
+      if(mode==='review'){
+        const row=select(records,input.index);
+        if (!['TURNED_IN','RETURNED'].includes(row.state)) throw Error('state');
+        lines.push('הנחיות המטלה',work.description || '—',input.names===true ? row.name : 'הגשה '+(input.index+1));
+        if(row.answer) lines.push(row.answer);
+        if(input.file!==-1){
+          const file=select(row.files,input.file);
+          if(!withDrive || !file.id) throw Error('drive');
+          const path=drive+id(file.id);
+          const meta=await get(path+'?fields=mimeType');
+          const format=meta.mimeType;
+          if(format==='application/vnd.google-apps.document' || format==='application/vnd.google-apps.presentation')
+            lines.push(await get(path+'/export?mimeType=text%2Fplain',true));
+          else if(['text/plain','text/csv','text/markdown'].includes(format)) lines.push(await get(path+'?alt=media',true));
+          else throw Error('format');
+        } else if(!row.answer) throw Error('file');
+      } else {
+        records.forEach((r,n)=>lines.push([input.names===true ? r.name : '#'+(n+1),r.grade ?? '—',r.state,r.late?'באיחור':''].join('\t')));
+      }
+      const preview=lines.join('\n');
+      if(preview.length>60000) throw Error('size');
+      return {preview};
+    }
+    if(mode!=='transfer' || !records.length) throw Error('mode');
+    if(action==='open'){
+      if(browser) await browser.close();
+      grids=[]; browser=await openBrowser({regular:true,grades:true});
+      if(signal.aborted) await browser.close();
+      return {};
+    }
+    if(action==='tables'){
+      grids=await browser.read('teacher_grades',{mode:'editor'});
+      return {tables:grids.map(g=>({title:g.title,headers:g.headers,count:g.rows.length,columns:g.headers.map((_,i)=>g.rows.some(r=>r.editable.includes(i)))}))};
+    }
+    if(action==='plan'){
+      const grid=select(grids,input.target);
+      const p=propose(records,grid,input.name,input.grade,work.maxPoints,input.replace===true);
+      const ticket=crypto.randomBytes(32).toString('hex');
+      plan={...p,ticket,target:input.target,nameColumn:input.name,grid};
+      return {ticket,...p,source:data().title,destination:grid.title+' · '+grid.headers[input.grade]};
+    }
+    if(action==='apply' && plan && input.ticket===plan.ticket && input.confirm===true && plan.changes.length){
+      const current=plan; plan=undefined; grids=[];
+      signal.throwIfAborted();
+      return browser.read('teacher_grades',{mode:'fill',plan:current});
+    }
+    throw Error('action');
+  }
+  return {run,callback,close:async()=>{access=oauth=plan=undefined; await browser?.close();}};
+}
+module.exports={classroom,csv,pages};

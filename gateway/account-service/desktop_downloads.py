@@ -1,5 +1,6 @@
 """Issue short-lived links to approved native installers."""
 import base64
+import school_package
 import html
 import json
 import logging
@@ -9,7 +10,7 @@ import time
 from pathlib import Path
 
 from fastapi import Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import Response, JSONResponse, RedirectResponse
 from account_gateway import AccountFault
 from auth_provider import AuthFault
 from browser_routes import SESSION_COOKIE, bearer
@@ -259,12 +260,16 @@ class DesktopDownloads:
         self.sessions, self.provider, self.gateway, self.records = sessions, provider, gateway, records
         self.storage, self.catalog = storage, catalog
 
-    def download(self, request, platform, *, components=False):
+    def download(self, request, platform, *, components=False, school=False, school_mode="zip"):
         native = bool(request.headers.get("authorization"))
         def error(code, status):
             if native or components:
                 return JSONResponse({"error": code}, status, headers=HEADERS)
             return download_problem(code, status, platform)
+        if school and (request.query_params or components or platform is not None):
+            return error("invalid_download_request", 400)
+        if school and school_mode != "zip" and not native:
+            return JSONResponse({"error": "authentication_required"}, 401, headers=HEADERS)
         if set(request.query_params) - {"platform"} or len(request.query_params.getlist("platform")) > 1:
             return error("invalid_download_request", 400)
         if platform is not None and platform not in PLATFORMS:
@@ -283,6 +288,19 @@ class DesktopDownloads:
                         and billing["overview"]["status"] == "invited" and not billing["plan_active"]):
                     return continue_download_at("/register/trial", platform)
                 return error("entitlement_required", 403)
+            if school:
+                if not school_package.allowed(identity):
+                    return error("entitlement_required", 403)
+                if school_mode == "manifest":
+                    return JSONResponse(school_package.manifest(), headers=HEADERS)
+                with self.records.transaction() as tx:
+                    if not tx.allow(record_id("school-mcp-download:" + identity["id"]), 8, 600):
+                        return error("download_rate_limited", 429)
+                if school_mode == "bundle":
+                    return Response(school_package.bundle(), media_type="application/json", headers=HEADERS)
+                return Response(school_package.archive(), media_type="application/zip",
+                                headers={**HEADERS, "Content-Disposition":
+                                         f'attachment; filename="{school_package.FILENAME}"'})
             catalog = component_catalog() if components else self.catalog()
             if native and not components and platform == "windows":
                 catalog = native_installers(catalog, identity["id"])
@@ -295,7 +313,13 @@ class DesktopDownloads:
                 mac = '<p>The Mac (Apple Silicon) installer is being prepared.</p>' if public_desktop() and 'macos' not in catalog else ''
                 message = "Choose your installer, then open the downloaded file." if links else "The installers are being prepared. Please check back later."
                 windows = '<p>The Windows installer is temporarily unavailable. Please try again later.</p>' if public_desktop() and 'windows' not in catalog and links else ''
-                return download_page("Download EditorLM Desktop", message, windows + links + details + mac)
+                optional = ""
+                if not components and school_package.allowed(identity):
+                    optional = ('<h2>Optional add-on</h2><p>View Mashov and SmartSchool locally. '
+                                'Works with EditorLM Desktop or a separate MCP client. Requires Node.js 22 or newer. '
+                                'Extract the ZIP and open START.txt.</p>'
+                                f'<a class="button" href="/download/school-mcp">Download School MCP {school_package.VERSION}</a>')
+                return download_page("Download EditorLM Desktop", message, windows + links + details + mac + optional)
             row = catalog.get(platform)
             if not row:
                 return error("installer_not_released", 404)

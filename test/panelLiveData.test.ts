@@ -117,7 +117,7 @@ test("provider posts live data without assigning html and recovers latest data o
   assert.ok(start > 0 && end > start);
   const state = fixture();
   const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
-    desktopSession_js_1: {desktopSessionFile: () => undefined, desktopUpdateStatus: async () => undefined},
+    schoolMcp_js_1: {schoolStatus: async () => undefined}, desktopSession_js_1: {desktopSessionFile: () => undefined, desktopUpdateStatus: async () => undefined},
     setTimeout, clearTimeout, process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
       projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state: "current" }) },
     projectMigrationGate_js_1: { isMigrationRunning: () => false },
@@ -177,7 +177,7 @@ test("source read failures leave the panel usable without fabricated counts and 
     let failing = true, html = "", writes = 0;
     const error = new Error("Unsupported source registry schema: PRIVATE_SOURCE_PATH");
     const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
-      desktopSession_js_1: {desktopSessionFile: () => undefined, desktopUpdateStatus: async () => undefined},
+      schoolMcp_js_1: {schoolStatus: async () => undefined}, desktopSession_js_1: {desktopSessionFile: () => undefined, desktopUpdateStatus: async () => undefined},
       setTimeout, clearTimeout, process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined },
       projectMigrationInspection_js_1: { inspectProjectMigration: async () => ({ state: "current" }) },
     projectMigrationGate_js_1: { isMigrationRunning: () => false },
@@ -287,7 +287,7 @@ async function pendingPanelFixture() {
   const timers = new Map<object, () => void>();
   let html = "", options: unknown, receive!: (message: any) => Promise<void>, dispose!: () => void;
   const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
-    desktopSession_js_1: {desktopSessionFile: () => undefined, desktopUpdateStatus: async () => undefined},
+    schoolMcp_js_1: {schoolStatus: async () => undefined}, desktopSession_js_1: {desktopSessionFile: () => undefined, desktopUpdateStatus: async () => undefined},
     setTimeout(callback: () => void, delay: number) {
       assert.equal(delay, 15_000);
       const timer = { unref() {} }; timers.set(timer, callback); return timer;
@@ -391,4 +391,17 @@ test("readable text waiting for semantic search is never reported as all sources
   texts = panel.getPanelData(state).texts;
   assert.equal(texts.sourceNext, "2 בעיבוד");
   assert.doesNotMatch(texts.sourceNext, /מוכנים/);
+});
+
+test("School controls require desktop state and reflect install, update and conflict", () => {
+  const state = fixture();
+  assert.doesNotMatch(panel.getEditorLmPanelHtml(state, 1),/install-school/);
+  state.school = {version:""};
+  const initial=panel.getEditorLmPanelHtml(state, 2);
+  assert.match(initial,/install-school/);
+  assert.doesNotMatch(initial,/disable-school/);
+  state.school = {version:"0.6.0"};
+  assert.match(panel.getEditorLmPanelHtml(state, 3),/disable-school/);
+  state.school = {conflict:true};
+  assert.doesNotMatch(panel.getEditorLmPanelHtml(state, 4),/install-school|disable-school/);
 });

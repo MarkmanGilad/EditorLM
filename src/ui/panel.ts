@@ -10,10 +10,11 @@ import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
-export type PanelAction = "show-source-failures" | "show-desktop-update" | "check-desktop-update" | "download-desktop-update" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
+export type PanelAction = "install-school" | "disable-school" | "show-source-failures" | "show-desktop-update" | "check-desktop-update" | "download-desktop-update" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
 
 export interface EditorLmPanelState {
   desktopUpdate?: DesktopUpdateStatus;
+  school?: {version?:string;conflict?:boolean};
   checkingDesktopUpdate?: boolean;
   confirmedDesktopVersion?: string;
   desktopInstallation?: AgentInstallation[];
@@ -228,6 +229,12 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     <header class="panel-head"><p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError, he)}</header>
     ${getDesktopUpdateHtml(state, he)}
+    ${state.school ? `<details data-disclosure="school"><summary>${t("School MCP", "חיבור לבית הספר")} ${escapeHtml(state.school.version || "")}</summary>
+      <p>${t("Optional local tools for Mashov, SmartSchool and Classroom. You approve each disclosure.", "תוסף מקומי לבחירה למשוב, סמארטסקול ו־Classroom. כל שיתוף דורש אישור שלך.")}</p>
+      ${state.school.conflict ? t("Check your existing Codex configuration.", "יש לבדוק את הגדרות Codex הקיימות.") :
+        `<button data-command="install-school">${state.school.version ? t("Check and install update", "בדיקה והתקנה של עדכון") : t("Install and enable", "התקנה והפעלה")}</button>
+        ${state.school.version ? `<button data-command="disable-school">${t("Disconnect", "ניתוק")}</button>` : ""}`}
+    </details>` : ""}
     ${state.migration ? `<div class="notice"><strong>${state.migration.running ? t("Upgrading…", "משדרג…") : state.migration.state === "upgrade_available" ? t("Project upgrade required", "הפרויקט דורש שדרוג") : t("Project recovery required", "נדרשת בדיקה לפני המשך העבודה")}</strong><p>${state.migration.state === "upgrade_available" ? t("This project was created with an earlier version of EditorLM. Upgrade it to continue. A backup of changed and removed files will be saved first.", "הפרויקט נוצר בגרסה קודמת של EditorLM. יש לשדרג אותו כדי להמשיך. לפני השינוי יישמר גיבוי של הקבצים שיוחלפו או יימחקו.") : t("This project needs recovery or a compatibility check before work can continue. Keep its files intact.", "נדרש שחזור או בירור תאימות לפני המשך העבודה. יש לשמור את קובצי הפרויקט כפי שהם.")}</p><details><summary>${t("Technical details", "פרטים טכניים")}</summary><p dir="ltr">${escapeHtml(state.migration.reasons.join(" "))}</p></details>${!state.migration.running && state.migration.state === "upgrade_available" ? `<button data-command="upgrade-project">${t("Upgrade Project", "שדרוג הפרויקט")}</button>` : !state.migration.running && state.migration.operationId ? `<button data-command="recover-project-upgrade">${t("Restore before upgrade", "שחזור למצב שלפני השדרוג")}</button>` : ""}</div>` : action}
     ${state.migration && (!usageConsentAccepted || ["signed-out", "unconfigured"].includes(accountState)) ? action : ""}
     ${state.initialized && usageConsentAccepted && !state.migration ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}<small>${t("The agent knows your sources and suggests the next step.", "הסוכן מכיר את המקורות ומציע את הצעד הבא.")}</small></div>` : ""}

@@ -20,7 +20,7 @@ async function collect(root, prefix, files) {
   }
 }
 
-async function build({version, minBase, platform, directories, agents, key, keys}) {
+async function prepare({version, minBase, platform, directories, agents}) {
   compare(version, version); compare(minBase, minBase);
   if (!['windows','macos'].includes(platform)) throw Error('Unsupported platform');
   if (agents !== undefined) validateAgents(agents);
@@ -39,6 +39,12 @@ async function build({version, minBase, platform, directories, agents, key, keys
   const archive = gzipSync(raw);
   const payload = Buffer.from(JSON.stringify({kind:'editorlm.desktop-components.v1', platform, version, minBase,
     bytes:archive.length, sha256:createHash('sha256').update(archive).digest('hex')}));
+  return {archive,payload};
+}
+
+async function build(options) {
+  const {key,keys,platform} = options;
+  const {archive,payload} = await prepare(options);
   const publicKey = createPublicKey(key);
   const signer = keys.find(k => createPublicKey(k.publicKey).equals(publicKey));
   if (!signer) throw Error('Signing key is not trusted by the desktop base');
@@ -47,7 +53,7 @@ async function build({version, minBase, platform, directories, agents, key, keys
   return {archive,envelope};
 }
 
-module.exports = {build};
+module.exports = {build,prepare};
 if (require.main === module) (async () => {
   if (process.argv[2] === '--verify-envelope') {
     const [file, target] = process.argv.slice(3);
