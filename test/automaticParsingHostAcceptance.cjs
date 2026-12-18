@@ -7,10 +7,14 @@ const path = require('node:path');
 
 exports.run = async () => {
   const vscode = require('vscode');
-  const root = await fs.realpath(process.env.EDITORLM_AP_HOST_TEST_ROOT || '');
-  const base = await fs.realpath(path.resolve(__dirname, '../.test-runtime'));
-  assert.equal(path.dirname(root).toLowerCase(), base.toLowerCase());
-  assert.match(path.basename(root), /^automatic-parsing-vscode-[a-z0-9-]+$/);
+  const base = await fs.realpath(require('node:os').tmpdir());
+  assert.doesNotMatch(base, /[\\/][^\\/]*dropbox[^\\/]*(?:[\\/]|$)/i);
+  assert.match(path.basename(base), /^elm-[a-zA-Z0-9]{6}$/);
+  const root = await fs.realpath(process.env.EDITORLM_AP_HOST_TEST_ROOT);
+  assert.equal(path.relative(base, path.dirname(root)), '');
+  const id = path.basename(root).match(/^automatic-parsing-vscode-([a-z0-9]+)$/)?.[1];
+  assert.ok(id, 'Expected a synthetic host test project');
+  const state = path.join(base, 'automatic-parsing-vscode-state-' + id);
   assert.equal(vscode.workspace.workspaceFolders?.length, 1);
   assert.equal(await fs.realpath(vscode.workspace.workspaceFolders[0].uri.fsPath), root);
   const grantTrust = process.env.EDITORLM_AP_HOST_TEST_PHASE === 'trust-grant';
@@ -21,7 +25,11 @@ exports.run = async () => {
   assert.equal(marker.isolatedProfile, true);
   assert.equal(await fs.realpath(process.env.LOCALAPPDATA), await fs.realpath(marker.appData));
   assert.equal(await fs.realpath(require('node:os').homedir()), await fs.realpath(marker.userHome));
-  assert.ok(path.relative(base, marker.appData).startsWith('automatic-parsing-vscode-state-'));
+  for (const [actual, expected] of [
+    [marker.state, state], [marker.appData, path.join(state, 'local-app-data')],
+    [marker.userHome, path.join(state, 'user-home')], [marker.userData, path.join(state, 'user-data')],
+    [marker.extensions, path.join(state, 'extensions')], [process.env.APPDATA, path.join(state, 'roaming-app-data')],
+  ]) assert.equal(path.relative(expected, await fs.realpath(actual)), '', 'Profile must belong to this run');
   const extension = vscode.extensions.getExtension('editorlm.editorlm');
   assert.ok(extension, 'Development extension must be present.');
   const expectedExtension = process.env.EDITORLM_AP_HOST_EXTENSION_ROOT || path.resolve(__dirname, '..');
