@@ -43,6 +43,8 @@ python-requirements-dev.txt
 vendor/**
 resources/rtf-editor/**
 **/*conflicted copy*
+**/* (Selective Sync Conflict*)*
+**/* (Selective Sync Conflict*)*/**
 Claude outputs/**
 
 **/__pycache__/**
