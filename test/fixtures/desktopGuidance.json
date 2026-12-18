@@ -51,9 +51,13 @@
     "before": "30eb97a05a15c7e8bc62933470387234862b10c34b2eceacc1adf9ce4bed4d04",
     "after": "a2b5a6a35fe5cf38fec0b35f73fdd18cb70fd6d848bd1b1f544632f539a67726"
   },
+  "shared-references/source-references.md": {
+    "before": "52556d9654df300e6a62a6b4d57f9219cab1fb30a59564b2064553b4d6418c99",
+    "after": "797f76a922b4c78a4a8dbfb9fc29c620d2608bc55a3c3173dee69e4d7e8d8ec9"
+  },
   "shared-references/resolve-unclear-sources.md": {
     "before": "b8d9522a2324076ce2e588a908b1086c8ebe9d0dc37b0aa0ef75475e645e16c5",
-    "after": "4f0e67a9f3f32cf5031844b3a361ef6f8718303994a1dec435e091a287d94f48"
+    "after": "6c691209124e7c7f685f23cf7851633d771d1f4d34f1960ea29a15be855bee65"
   },
   "skills/evidence-assessment/references/medical-evidence-gaps.md": {
     "before": "4aafef5c5712c1a7d1d9d6a0bdd4e0126f95c70f526b96f5e527e492a28df4a3",
