@@ -8,7 +8,10 @@ Original links belong in user-facing findings and documents.
 - `versionStatus: "changed"` means the version relied on is no longer current: do not cite through it. Reread the current text, then derive the citation again. Never relabel old findings with a fresh hash.
 - In multi-source Markdown, put a machine-readable citation right after the visible source link: `<!-- editorlm-source-ref: [sources/example.pdf#L12-L25] -->` (`#L12` for one line). Percent-encode `%`, `[`, `]` and `#` inside the path; Hebrew and spaces stay readable.
 - For PDFs, use the `locations[].link` returned by the metadata tool, labelled with the readable document name and physical page, e.g. `Document name, p. 42`. Labels never show paths, encoding or line ranges.
-- For PPTX and notebooks, link the original file and label the mapped slide/cell; never invent a slide/cell fragment or link a rendered derivative.
+- For PowerPoint (PPTX), use the `slide[N]` prefix of each cited line’s `sourceLocation`, including nested locations. Check both ends of a range. Flag missing mappings as unresolved.
+- When creating or correcting citations, copy the exact `locations[].link` targeting the first cited slide. For `מצגת 4.2, שקף 2` target slide 2. For `מצגת 4.2, שקפים 26–27` target slide 26 and show the full range. Link nonconsecutive slides separately.
+- If only the presentation path is returned, link just the name and put the slide numbers beside it as plain text. In Markdown, resolve that path relative to the document and encode each path segment once. Explain once that the link opens the whole file. Never invent a fragment or substitute a rendered copy.
+- For notebooks, link the original file and label the mapped cell. Never invent a cell fragment or link a rendered derivative.
 - A path is not source identity: report deleted, ambiguous or changed targets; never substitute another file or a new version's same-numbered page. Do not rewrite documents merely to upgrade path-only links.
 
 ## Source versions
@@ -19,6 +22,7 @@ Original links belong in user-facing findings and documents.
 ## Reference checks
 
 - Run `editorlm_check_references` with `documents`, resolve failures and report unchecked or stale items. It validates references and targets, not claim support, approved scope or coverage. Separately check original-page links for PDF citations in user-facing material.
+- For PPTX, compare each label and destination with the mapped lines. A valid file link alone cannot confirm navigation. When testing, click two different citations to the same presentation in the editor, keeping it open between clicks, and verify the first slide of a cited range.
 - Use explicit anchors (`<a id="editorlm-findings"></a>`, `#editorlm-findings`), never guessed heading slugs; local links resolve relative to the linking file.
 - Report structural validation, claim verification and actual open/click testing separately; claim viewer testing only when performed.
 - Put literal citation examples in code spans or fences, or the checker validates them.
