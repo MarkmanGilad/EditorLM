@@ -1,6 +1,8 @@
 import { connectClassroom, manageSchool, schoolStatus } from "./ui/schoolMcp.js";
 import { DesktopStartup } from "./integrations/desktopStartup.js";
 import { desktopEvidence } from "./integrations/desktopEvidence.js";
+import { parseSlideFragment, resolveSlideLink } from "./sources/slideEvidenceLink.js";
+import { safeProjectFile } from "./sources/sourceRegistry.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
 import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckForUpdates, noteDesktopIssue } from "./gateway/desktopSession.js";
 import { desktopAgentExtension, desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
@@ -340,8 +342,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // Shown only for administrator accounts; the website still enforces the role and MFA.
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.adminDashboard", () => openAccountWebsite("admin")));
   const mediaRangePlayer = new MediaRangePlayer(() => requireWorkspaceRoot().fsPath);
-  const localEvidence = desktopEvidence(context, async (query, media) => {
-    if (media) await mediaRangePlayer.openLink(query);
+  const openSlide = async (query: string) => {
+    const target = await resolveSlideLink(requireWorkspaceRoot().fsPath, query, getInterfaceLocale() === "he");
+    await vscode.commands.executeCommand("ooxmlViewer.openSlide", vscode.Uri.file(target.absolutePath), target.slide);
+  };
+  const localEvidence = desktopEvidence(context, async (query, kind) => {
+    if (kind === "slide") await openSlide(query);
+    else if (kind === "media") await mediaRangePlayer.openLink(query);
     else await handlePdfPageUri({ query }, pdfViewerProvider);
   });
   if (process.env.EDITORLM_DESKTOP_RUNTIME) void localEvidence.resume().catch(error => vscode.window.showErrorMessage(String(error)));
@@ -355,8 +362,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         } else await handlePdfPageUri(uri, pdfViewerProvider);
         return;
       }
+      if (uri.path === "/open-slide") {
+        try {
+          if (uri.fragment || uri.authority !== "editorlm.editorlm") throw new Error("Invalid slide link.");
+          if (uri.scheme === "editorlm") await localEvidence.dispatch(uri.query, "slide");
+          else await openSlide(uri.query);
+        } catch (error) { void vscode.window.showErrorMessage(String(error)); }
+        return;
+      }
       if (uri.path === "/open-media") {
-        await (uri.scheme === "editorlm" ? localEvidence.dispatch(uri.query, true) : mediaRangePlayer.openLink(uri.query)).catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
+        await (uri.scheme === "editorlm" ? localEvidence.dispatch(uri.query, "media") : mediaRangePlayer.openLink(uri.query)).catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
         return;
       }
       if (uri.path === "/account-browser-callback") {
@@ -834,6 +849,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     )),
     vscode.commands.registerCommand("editorlm.openPdfEvidenceLink", async (link: string) => {
       const uri = new URL(link);
+      if (uri.pathname === "/open-slide") return vscode.commands.executeCommand("editorlm.openSlideEvidenceLink", link);
       if (uri.pathname === "/open-media") return vscode.commands.executeCommand("editorlm.openMediaRangeLink", link);
       if (uri.username || uri.password || uri.hash || !["editorlm:", "vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-pdf") {
         throw new Error("Invalid PDF evidence link.");
@@ -846,12 +862,28 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const query = new URLSearchParams({ path: relativePath, page: String(page) }).toString();
       await openPdfAtPage(resolvePdfPageTarget(requireWorkspaceRoot().fsPath, query), pdfViewerProvider);
     }),
+    vscode.commands.registerCommand("editorlm.openSlideEvidenceLink", async (link: string) => {
+      const uri = new URL(link);
+      if (uri.username || uri.password || uri.hash || !["editorlm:", "vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-slide") {
+        throw new Error("Invalid presentation link.");
+      }
+      if (uri.protocol === "editorlm:") return localEvidence.dispatch(uri.search, "slide");
+      await openSlide(uri.search);
+    }),
+    vscode.commands.registerCommand("editorlm.openSlideAt", async (file: vscode.Uri, fragment: string) => {
+      const folder = vscode.workspace.getWorkspaceFolder(file);
+      if (file.scheme !== "file" || !/\.pptx$/i.test(file.path) || !folder) throw new Error("Open the presentation's project first.");
+      const { slide, end } = parseSlideFragment(fragment);
+      const relative = path.relative(folder.uri.fsPath, file.fsPath).split(path.sep).join("/");
+      const target = await safeProjectFile(folder.uri.fsPath, relative);
+      await vscode.commands.executeCommand("ooxmlViewer.openSlide", vscode.Uri.file(target), slide, end);
+    }),
     vscode.commands.registerCommand("editorlm.openMediaRangeLink", async (link: string) => {
       const uri = new URL(link);
       if (uri.username || uri.password || uri.hash || !["editorlm:", "vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-media") {
         throw new Error("Invalid recording link.");
       }
-      if (uri.protocol === "editorlm:") return localEvidence.dispatch(uri.search, true);
+      if (uri.protocol === "editorlm:") return localEvidence.dispatch(uri.search, "media");
       await mediaRangePlayer.openLink(uri.search.slice(1));
     }),
     vscode.commands.registerCommand("editorlm.playRecordingRange", async (sourceId: string, mediaSha256: string, startMs: number, endMs: number) => {

@@ -32,7 +32,7 @@
   "bugs": {
     "url": "https://github.com/yukiyokotani/office-open-xml-viewer/issues"
   },
-  "activationEvents": [],
+  "activationEvents": ["onCommand:ooxmlViewer.openSlide"],
   "main": "./dist/extension.js",
   "capabilities": {
     "untrustedWorkspaces": {

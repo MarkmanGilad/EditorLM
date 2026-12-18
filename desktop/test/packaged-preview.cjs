@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const [extensions, runtime] = process.argv.slice(2).map(file => path.resolve(file));
 const fileDigest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-const providers = new Map(), warnings = [], cleanup = [];
+const providers = new Map(), commands = new Map(), warnings = [], cleanup = [];
 class Disposable {
   constructor(fn) { this.dispose = fn || (() => {}); }
 }
@@ -23,7 +23,7 @@ class EventEmitter {
   dispose() {this.listeners.clear();}
 }
 class Uri {
-  constructor(file) {this.fsPath=file; this.scheme='file'; this.fragment='';}
+  constructor(file) {this.fsPath=file; this.path=file.replaceAll('\\','/'); this.scheme='file'; this.fragment='';}
   static file(file) {return new Uri(file);}
   static joinPath(uri,...parts) {return new Uri(path.join(uri.fsPath,...parts));}
   toString() {return pathToFileURL(this.fsPath).href;}
@@ -48,7 +48,7 @@ const vscode = {
     registerCustomEditorProvider(id, provider) {providers.set(id,provider); return idle();},
     createTreeView:idle, showWarningMessage:msg=>warnings.push(msg),showErrorMessage:msg=>warnings.push(msg),
   },
-  commands:{registerCommand:idle},
+  commands:{registerCommand(id,fn) { commands.set(id,fn); return new Disposable(()=>commands.delete(id)); }},
   workspace: {
     isTrusted:true,workspaceFolders:[],getWorkspaceFolder:()=>undefined,
     createFileSystemWatcher,
@@ -69,7 +69,8 @@ async function open(file,kind) {
   const provider=row[1];
   const document=await provider.openCustomDocument(Uri.file(file),{},{});
   const events=[], disposed=new EventEmitter();
-  let html='',receive;
+  let html='';
+  const messages = new EventEmitter(), sent = [];
   const webview={
     get html() {return html;},
     set html(value) {
@@ -77,15 +78,102 @@ async function open(file,kind) {
       if(kind!=='md') events.push({hash:fileDigest(file),html:value});
     },
     cspSource:'https://viewer.test',asWebviewUri:uri=>uri,
-    onDidReceiveMessage(fn) {receive=fn;return idle();},
-    postMessage(message) {if (message.type==='externalUpdate') events.push(message);return Promise.resolve(true);},
+    onDidReceiveMessage:messages.event,
+    postMessage(message) {
+      if (message.type==='externalUpdate') events.push(message);
+      if (message.type==='editorlm-show-slide') sent.push(message);
+      return Promise.resolve(true);
+    },
   };
-  await provider.resolveCustomEditor(document,{webview,active:true,onDidDispose:disposed.event},{});
+  await provider.resolveCustomEditor(document,{webview,active:true,reveal(){},onDidDispose:disposed.event},{});
   cleanup.push(()=>{ disposed.fire(); document.dispose(); });
-  assert.ok(receive && html);
+  assert.ok(messages.listeners.size && html);
   if(kind!=='md') assert.equal(events.length,1);
   events.length=0;
-  return {file,events,document,kind};
+  return {file,events,document,kind,messages,sent};
+}
+
+// A stale EditorLM VSIX must not pass just because both viewers are current.
+function checkPackagedSlideLinks() {
+  const root = path.join(extensions,'editorlm');
+  const expected = {
+    'out/src/extension.js':['editorlm.openSlideEvidenceLink','editorlm.openSlideAt','ooxmlViewer.openSlide'],
+    'out/src/sources/sourceText.js':['buildSlideLink'],
+    'out/src/sources/referenceChecker.js':['parseSlideQuery','slideAtLine'],
+    'resources/pdf-viewer/assets/pdf.js/build/pdf.worker.mjs':['open-(?:pdf|media|slide)'],
+  };
+  for (const [file,markers] of Object.entries(expected)) {
+    const contents = fs.readFileSync(path.join(root,file),'utf8');
+    for (const marker of markers) assert.ok(contents.includes(marker),file+' missing '+marker);
+  }
+  const {buildSlideLink,parseSlideQuery} = require(path.join(root,'out/src/sources/slideEvidenceLink.js'));
+  const {splitDesktopEvidenceQuery} = require(path.join(root,'out/src/integrations/pdfPageNavigation.js'));
+  const citation = {sourceId:'source-example',versionId:'v1',canonicalRevision:1,slide:26,line:103};
+  const projectId = '11111111-2222-4333-8444-555555555555';
+  const link = new URL(buildSlideLink(citation,projectId));
+  assert.equal(link.protocol+'//'+link.host+link.pathname,'editorlm://editorlm.editorlm/open-slide');
+  const target = splitDesktopEvidenceQuery(link.search,parseSlideQuery);
+  assert.equal(target.projectId,projectId);
+  assert.deepEqual(parseSlideQuery(target.evidence),citation);
+}
+
+// Exercise both ends of the same channel that ships in the installer. If the
+// bundler drops either half, the package must fail before it can be promoted.
+async function checkSlideNavigation({file,messages,sent}) {
+  const read = name=>fs.readFileSync(path.join(extensions,name),'utf8');
+  const office = 'editorlm.office-open-xml-viewer/';
+  const rtf = 'editorlm.rtf-markdown-editor/';
+  const native = read('markdown-language-features/dist/extension.js');
+  assert.ok(native.includes('open-(?:pdf|media|slide)') && native.includes('editorlm-evidence=') && native.includes('editorlm.openSlideAt'));
+  assert.ok(read(rtf+'media/editor.bundle.js').includes('/open-slide'));
+  for (const prefix of [office,rtf]) {
+    const host = read(prefix+'dist/extension.js');
+    for (const marker of ['/open-slide','editorlm.openSlideEvidenceLink','editorlm.openSlideAt']) {
+      assert.ok(host.includes(marker),prefix+' missing '+marker);
+    }
+  }
+  assert.ok(JSON.parse(read(office+'package.json')).activationEvents.includes('onCommand:ooxmlViewer.openSlide'));
+  const openSlide = commands.get('ooxmlViewer.openSlide');
+  assert.equal(typeof openSlide,'function');
+  const script = fs.readFileSync(path.join(__dirname,'../../vendor/office-viewer-source/packages/vscode-extension/src/webview/slideNavigation.js'),'utf8')
+    .replace('export function enableSlideNavigation','function enableSlideNavigation');
+  const bundle = read(office+'dist/webview.js');
+  if (read(office+'dist/extension.js').includes('editorlm-slide-navigation.cjs')) {
+    assert.ok(bundle.includes(script),'packaged PowerPoint viewer has no slide navigation');
+  } else {
+    for (const event of ['editorlm-show-slide','editorlm-slide-result','editorlm-slides-ready']) {
+      assert.ok(bundle.includes(event),'rebuilt PowerPoint viewer is missing '+event);
+    }
+  }
+  let receive;
+  const scrolls = [];
+  const install = require('node:vm').runInNewContext('('+script+')',{window:{addEventListener(type,fn){if(type==='message')receive=fn;}}});
+  const viewer = {slideCount:27,availableSlideCount:2,waitUntilLayoutComplete:async()=>{viewer.availableSlideCount=27;},
+    scrollToSlide:i=>scrolls.push(i)};
+  const start = openSlide(Uri.file(file),2);
+  const ready = session=>install(viewer,{postMessage:value=>messages.fire(value)},session);
+  ready(0);
+  assert.equal(sent.length,1,'stale webview generation received a slide');
+  ready(1);
+  assert.equal(sent.length,2,'ready did not retry the pending navigation');
+  const deliver = async promise=>{
+    const data=sent.at(-1);
+    await receive({data});
+    return promise;
+  };
+  await deliver(start);
+  await deliver(openSlide(Uri.file(file),26));
+  await deliver(openSlide(Uri.file(file),2));
+  await deliver(openSlide(Uri.file(file),26,27));
+  await assert.rejects(deliver(openSlide(Uri.file(file),28)),/outside/);
+  await assert.rejects(deliver(openSlide(Uri.file(file),26,28)),/outside/);
+  const earlier = openSlide(Uri.file(file),2);
+  const stale = sent.at(-1);
+  await deliver(openSlide(Uri.file(file),26));
+  await earlier;
+  await receive({data:stale});
+  assert.deepEqual(scrolls,[1,25,1,25,25]);
+  console.log('Packaged PowerPoint slide navigation, ready retry, overlapping clicks, range and out-of-bounds checks passed.');
 }
 
 function examples(folder) {
@@ -101,6 +189,7 @@ function examples(folder) {
   ].join('\n'),pandoc],{cwd:folder,timeout:45000});
 }
 async function verify(folder) {
+  checkPackagedSlideLinks();
   const native = path.join(extensions, 'markdown-language-features', 'dist');
   const direction = 'editorlm-markdown-direction.cjs';
   assert.equal(typeof require(path.join(native,direction)), 'function');
@@ -124,6 +213,7 @@ async function verify(folder) {
   // files created just before a second preview registered its own listener.
   await delay(2450);
   for (const {kind,events} of actual) assert.equal(events.length,0,kind+' refreshed its opening bytes twice');
+  await checkSlideNavigation(actual.find(item=>item.kind==='pptx'));
   const md=actual.at(-1);
   const officeDocs=actual.slice(0,-1);
   if (process.platform === 'win32') {

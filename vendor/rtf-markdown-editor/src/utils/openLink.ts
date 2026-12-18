@@ -8,7 +8,8 @@ export async function openDocumentLink(href: unknown, documentUri: vscode.Uri): 
     const raw = href.trim();
     if (/^(?:editorlm|vscode(?:-insiders)?):/i.test(raw)) {
       // Keep identity, revision and encoded path intact for the shared evidence handler.
-      await vscode.commands.executeCommand('editorlm.openPdfEvidenceLink', raw);
+      const command = new URL(raw).pathname === '/open-slide' ? 'editorlm.openSlideEvidenceLink' : 'editorlm.openPdfEvidenceLink';
+      await vscode.commands.executeCommand(command, raw);
       return;
     }
     if (/^(https?|mailto|tel|ftps?):/i.test(raw)) {
@@ -30,6 +31,10 @@ export async function openDocumentLink(href: unknown, documentUri: vscode.Uri): 
     const fileUri = target.with({ fragment: '', query: '' });
     await vscode.workspace.fs.stat(fileUri);
     const extension = path.extname(fileUri.path).toLowerCase();
+    if (extension === '.pptx' && /^slide=/i.test(target.fragment)) {
+      await vscode.commands.executeCommand('editorlm.openSlideAt', fileUri, target.fragment);
+      return;
+    }
     const pdfPage = /^page=(\d+)$/i.exec(target.fragment);
     if (extension === '.pdf' && pdfPage) {
       const folder = vscode.workspace.getWorkspaceFolder(fileUri);

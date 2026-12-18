@@ -5,13 +5,14 @@ import { readProjectSettings } from "../core/projectSettings.js";
 import { workDocumentPaths } from "../core/workDocumentPaths.js";
 import { withProjectPathCache } from "../shared/projectPaths.js";
 import { resolvePdfEvidenceLink } from "./pdfEvidenceLink.js";
+import { parseSlideFragment, parseSlideQuery, registeredPresentation, slideAtLine, slideLabelRange, type SlideCitation, type SlideEntry } from "./slideEvidenceLink.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalEvidenceSourcePath } from "../core/projectLayout.js";
-import { activeMarkdown, lineReferences, markdownLinks } from "../shared/markdownReferences.js";
+import { activeMarkdown, lineReferences, markdownLinks, type MarkdownLink } from "../shared/markdownReferences.js";
 import { textLines } from "../shared/textLines.js";
-import { validPageBounds } from "../shared/locationMap.js";
+import { presentationSlideCount, validPageBounds } from "../shared/locationMap.js";
 import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { readSourceRegistry, safeProjectFile, fileSha256, sameVersion, type SourceVersion } from "./sourceRegistry.js";
 
@@ -134,7 +135,48 @@ export async function checkReferences(root: string, documents: string[]) {
         return actual;
       } catch (error) { add(offset, raw, "unverifiable", String(error)); return; }
     };
-    for (const ref of lineReferences(text)) {
+    const references = lineReferences(text);
+    const referenceAt = new Map(references.map(ref => [ref.offset, ref]));
+    const checkSlide = async (link: MarkdownLink, source: string, slide: number, end: number, citation?: SlideCitation) => {
+      const report = (status: Status, reason: string) => add(link.offset, link.target, status, reason);
+      const record = registry.sources[source];
+      if (!record) return report("not_checked", "Cannot verify slide bounds for an unregistered presentation.");
+      if (!citation) registeredPresentation(registry, record.sourceId);
+      const current = record.versions[record.currentVersion];
+      const bound = { sourceId: record.sourceId, versionId: citation?.versionId ?? record.currentVersion,
+        canonicalRevision: citation?.canonicalRevision ?? current.canonicalRevision,
+        sourceSha256: current.sourceSha256, canonicalTextSha256: current.canonicalTextSha256 };
+      const actual = await inspect(source, link.offset, link.target, bound);
+      if (!actual) return;
+      const count = presentationSlideCount(actual.map);
+      if (!actual.mapCurrent || !count || actual.map.entries.some((e: SlideEntry) => e.parsedTextLineEnd > actual.lines)) {
+        return report("stale", "A current, complete PowerPoint location map is required.");
+      }
+      const entries: SlideEntry[] = actual.map.entries;
+      const label = slideLabelRange(link.label);
+      if (end > count || (label && label.end > count)) return report("broken", "Slide number is outside the presentation (1–" + count + ").");
+      if (label && (label.slide !== slide || (end !== slide && label.end !== end))) {
+        return report("broken", "The slide label disagrees with the link target.");
+      }
+      if (citation && !slideAtLine(entries, slide, citation.line)) return report("broken", "The cited line does not map to this slide.");
+      const prefix = /^\s*<!--\s*editorlm-source-ref:\s*/.exec(text.slice(link.end));
+      if (prefix) {
+        const ref = referenceAt.get(link.end + prefix[0].length);
+        if (!ref?.source || ref.error || !ref.start || !ref.end) return report("broken", "Invalid slide source reference.");
+        const id = versions.get(ref.source)?.sourceId ?? progressVersions.get(ref.source)?.sourceId ?? registry.sources[ref.source]?.sourceId;
+        if (id !== record.sourceId || (citation && (citation.line < ref.start || citation.line > ref.end))) {
+          return report("broken", "The link does not match the adjacent presentation or cited line range.");
+        }
+        const mapped = entries.filter(e => e.unitKind === "slide" && e.parsedTextLineStart <= ref.end! && e.parsedTextLineEnd >= ref.start!)
+          .sort((a, b) => a.parsedTextLineStart - b.parsedTextLineStart);
+        if (mapped[0]?.unitIndex !== slide || ((label || end !== slide) && mapped.at(-1)?.unitIndex !== (label?.end ?? end))) {
+          return report("broken", "The visible slide or range disagrees with the original slides mapped to the cited lines.");
+        }
+      }
+      if (!citation && !prefix) return report("not_checked", "The slide is in bounds. This file link has no source-line identity to verify.");
+      report("valid", "Presentation, slide bounds and mapped source line checked. Claim support was not checked.");
+    };
+    for (const ref of references) {
       if (ref.error) { add(ref.offset, ref.raw, "broken", ref.error); continue; }
       const source = ref.source;
       if (!source) { add(ref.offset, ref.raw, "unverifiable", "No unambiguous registered source for this line reference."); continue; }
@@ -159,13 +201,19 @@ export async function checkReferences(root: string, documents: string[]) {
         if (/^(?:editorlm|vscode(?:-insiders)?):/.test(link.target)) {
           if (/%(?![0-9a-fA-F]{2})/.test(link.target)) throw new Error("Invalid URL encoding.");
           const url = new URL(link.target);
-          if (url.hostname !== "editorlm.editorlm" || !["/open-pdf", "/open-media"].includes(url.pathname) || url.hash) throw new Error("Unsupported local source URL.");
+          if (url.hostname !== "editorlm.editorlm" || !["/open-pdf", "/open-media", "/open-slide"].includes(url.pathname) || url.hash) throw new Error("Unsupported local source URL.");
           if (url.username || url.password || url.port) throw new Error("Unsupported local source URL.");
           let query = url.search;
           if (url.protocol === "editorlm:") {
-            const local = splitDesktopEvidenceQuery(query, url.pathname === "/open-media" ? parseMediaRangeQuery : undefined);
+            const local = splitDesktopEvidenceQuery(query, url.pathname === "/open-media" ? parseMediaRangeQuery : url.pathname === "/open-slide" ? parseSlideQuery : undefined);
             if (local.projectId !== readProjectIdentity(root).id) throw new Error("The citation belongs to another project.");
             query = local.evidence;
+          }
+          if (url.pathname === "/open-slide") {
+            const citation = parseSlideQuery(query);
+            const { source } = registeredPresentation(registry, citation.sourceId);
+            await checkSlide(link, source, citation.slide, citation.slide, citation);
+            continue;
           }
           if (url.pathname === "/open-media") {
             const media = await resolveMediaRangeLink(root, query, registry);
@@ -198,7 +246,14 @@ export async function checkReferences(root: string, documents: string[]) {
           if (relative.includes("\\") || path.posix.isAbsolute(relative)) throw new Error("Invalid local link path.");
           const target = relative ? path.posix.normalize(path.posix.join(path.posix.dirname(document), relative)) : document;
           const file = await safeProjectFile(root, target);
-          if (encodedAnchor === undefined && /\.docx$/i.test(target) && canonicalEvidenceSourcePath(target) === target) {
+          if (/\.pptx$/i.test(target) && encodedAnchor !== undefined && /^slide=/i.test(decodeURIComponent(encodedAnchor))) {
+            const { slide, end } = parseSlideFragment(decodeURIComponent(encodedAnchor));
+            await checkSlide(link, target, slide, end);
+          }
+          else if (encodedAnchor === undefined && /\.pptx$/i.test(target) && canonicalEvidenceSourcePath(target) === target) {
+            add(link.offset, link.target, "not_checked", "The presentation exists but this link has no slide target. Obtain a mapped slide link from source-line metadata.");
+          }
+          else if (encodedAnchor === undefined && /\.docx$/i.test(target) && canonicalEvidenceSourcePath(target) === target) {
             add(link.offset, link.target, "not_checked", "Word source exists, but this link has no exact page target. Obtain current source-line metadata for a mapped page link.");
           }
           else if (encodedAnchor === undefined) add(link.offset, link.target, "valid", "Local target exists; this is not evidence verification.");

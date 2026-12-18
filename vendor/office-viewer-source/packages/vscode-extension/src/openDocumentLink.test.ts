@@ -24,6 +24,16 @@ describe('host document links', () => {
     expect([command, target.fragment, editor]).toEqual(['vscode.openWith', 'section-9', 'workbench.editor.browser']);
     expect(calls.stat.mock.calls[0][0].fragment).toBe('');
   });
+  it('passes the whole slide citation to EditorLM', async () => {
+    const href = 'editorlm://editorlm.editorlm/open-slide?sourceId=a&versionId=v1&canonicalRevision=1&slide=26&line=103&projectId=11111111-1111-4111-8111-111111111111';
+    await openDocumentLink(href, source as never);
+    expect(calls.executeCommand).toHaveBeenCalledWith('editorlm.openSlideEvidenceLink', href);
+  });
+  it('preserves a local PowerPoint range and decodes the file name only once', async () => {
+    await openDocumentLink('../sources/%D7%90%20%23100%25.pptx#slide=26-27', source as never);
+    const [command, file, fragment] = calls.executeCommand.mock.calls[0];
+    expect([command, file.path.toLowerCase(), file.fragment, fragment]).toEqual(['editorlm.openSlideAt', '/c:/case/sources/א #100%.pptx', '', 'slide=26-27']);
+  });
   it('resolves relative markdown links against the document folder', async () => {
     await openDocumentLink('evidence.md#back', source as never);
     const [command, target] = calls.executeCommand.mock.calls[0];

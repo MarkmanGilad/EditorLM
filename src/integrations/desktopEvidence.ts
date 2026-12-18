@@ -7,12 +7,16 @@ import { readProjectIdentity } from "../usage/projectIdentity.js";
 import { splitDesktopEvidenceQuery } from "./pdfPageNavigation.js";
 
 import { parseMediaRangeQuery } from "../transcription/mediaLink.js";
+import { parseSlideQuery } from "../sources/slideEvidenceLink.js";
+
+type EvidenceKind = "pdf" | "media" | "slide";
 
 // Older queued tickets contain only a PDF query.
 function unpack(ticket: string) {
-  const media = ticket.startsWith("/open-media?");
-  const query = media ? ticket.slice("/open-media?".length) : ticket;
-  return { ...splitDesktopEvidenceQuery(query, media ? parseMediaRangeQuery : undefined), media };
+  const kind: EvidenceKind = ticket.startsWith("/open-media?") ? "media" : ticket.startsWith("/open-slide?") ? "slide" : "pdf";
+  const query = kind === "pdf" ? ticket : ticket.slice(ticket.indexOf("?") + 1);
+  const validate = kind === "media" ? parseMediaRangeQuery : kind === "slide" ? parseSlideQuery : undefined;
+  return { ...splitDesktopEvidenceQuery(query, validate), kind };
 }
 
 function identity(root?: string) {
@@ -20,16 +24,17 @@ function identity(root?: string) {
 }
 
 /** Remember only locally visited folders. No path supplied by a document is opened. */
-export function desktopEvidence(context: vscode.ExtensionContext, open: (query: string, media: boolean) => Promise<void>) {
+export function desktopEvidence(context: vscode.ExtensionContext, open: (query: string, kind: EvidenceKind) => Promise<void>) {
   const folders = vscode.workspace.workspaceFolders;
   const root = folders?.length === 1 ? folders[0]?.uri.fsPath : undefined;
   const directory = path.join(context.globalStorageUri.fsPath, "evidence-links");
   const key = (id: string) => "editorlm.evidence.folder." + id;
-  async function dispatch(query: string, media = false) {
-    const value = media ? "/open-media?" + query.replace(/^\?/, "") : query;
-    const { projectId, evidence } = unpack(value);
-    if (!media && value.startsWith("/open-media?")) throw Error("Invalid PDF evidence link.");
-    if (identity(root) === projectId) return open(evidence, media);
+  async function dispatch(query: string, kind: EvidenceKind = "pdf") {
+    const value = kind === "pdf" ? query : "/open-" + kind + "?" + query.replace(/^\?/, "");
+    const ticketData = unpack(value);
+    if (ticketData.kind !== kind) throw Error("Invalid evidence link.");
+    const { projectId, evidence } = ticketData;
+    if (identity(root) === projectId) return open(evidence, kind);
     let folder = context.globalState.get<string>(key(projectId));
     if (identity(folder) !== projectId) {
       const selection = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true,
@@ -82,8 +87,8 @@ export function desktopEvidence(context: vscode.ExtensionContext, open: (query: 
       try { await fs.rename(ticket, claimed); } catch { continue; }
       try {
         if (Date.now() - (await fs.stat(claimed)).mtimeMs < 600000) {
-          const { projectId, evidence, media } = unpack(await fs.readFile(claimed, "utf8"));
-          if (projectId === identity(root)) await open(evidence, media);
+          const { projectId, evidence, kind } = unpack(await fs.readFile(claimed, "utf8"));
+          if (projectId === identity(root)) await open(evidence, kind);
         }
       } finally { await fs.rm(claimed, { force: true }); }
     }

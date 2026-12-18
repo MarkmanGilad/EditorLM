@@ -27,6 +27,7 @@ import { loadParserAsset } from './parserAsset';
 import { PptxScrollViewer } from '@silurus/ooxml-pptx';
 import { svgExtents, type ZoomableViewer } from '@silurus/ooxml-core';
 import { loadAtContainerFit } from './naturalScale';
+import { enableSlideNavigation } from './slideNavigation.js';
 import { captureUnhandledWheelZoom } from './wheelZoomFallback';
 import { FindPopupController, type FindableViewer } from './findPopup';
 import { fullRenderers } from './advancedChartRenderers';
@@ -314,6 +315,7 @@ async function initPptx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
   // Presentations default to the available editor width. The viewer subtracts
   // its built-in desk gutters, leaving a small margin without horizontal scroll.
   await loadAtContainerFit(viewer, buffer);
+  enableSlideNavigation(viewer, vscodeApi, selectionSession);
   bindZoomViewer(viewer);
   hideStatus();
   publishSelectionContext(viewer.getSelectionContext());

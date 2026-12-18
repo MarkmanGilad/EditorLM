@@ -20,6 +20,13 @@ with ZipFile(sys.argv[1]) as archive:
     script = archive.read('extension/dist/extension.js').decode()
     if len(sys.argv) > 2:
         built_dist = Path(sys.argv[2])
+        # Newly built sources include navigation; the old pinned archive gets
+        # the same implementation from the desktop adapter during staging.
+        assert 'onCommand:ooxmlViewer.openSlide' in manifest['activationEvents']
+        for command in ('ooxmlViewer.openSlide', 'editorlm.openSlideEvidenceLink', 'editorlm.openSlideAt', 'editorlm-show-slide'):
+            assert command in script, command
+        for event in ('editorlm-slides-ready', 'editorlm-show-slide', 'editorlm-slide-result'):
+            assert event in webview, event
         for asset in built_dist.rglob('*'):
             if asset.is_file():
                 packaged_name = 'extension/dist/' + asset.relative_to(built_dist).as_posix()

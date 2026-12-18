@@ -3,6 +3,7 @@ import { currentDocxPageView, wordPageLimitation } from "./docxPageView.js";
 import { assertCanonicalWriterAvailable } from "./sourceRegistry.js";
 import { inspectCanonicalTextReadiness } from "./canonicalTextReadiness.js";
 import { buildPdfPageLink } from "../integrations/pdfPageNavigation.js";
+import { buildSlideLink } from "./slideEvidenceLink.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -41,10 +42,14 @@ function localCitationProject(root: string) {
   return process.env.EDITORLM_DESKTOP_RUNTIME ? ensureProjectIdentity(root).id : undefined;
 }
 
-function linkFor(projectId: string | undefined, source: string, version: SourceVersion, entry?: MappingEntry): string {
-  const time = entry ? parseTimeLocation(entry.sourceLocation) : undefined;
+function linkFor(projectId: string | undefined, source: string, version: SourceVersion, entry: MappingEntry, line: number, slideCount?: number): string {
+  if (slideCount && /\.pptx$/i.test(source) && entry.unitKind === "slide" && entry.unitIndex <= slideCount) {
+    return buildSlideLink({ sourceId: version.sourceId!, versionId: version.versionId!, canonicalRevision: version.canonicalRevision!,
+      slide: entry.unitIndex, line }, projectId);
+  }
+  const time = parseTimeLocation(entry.sourceLocation);
   if (time && isMediaSourcePath(source)) return buildMediaRangeLink({ sourceId: version.sourceId!, versionId: version.versionId! }, time.startMs, time.endMs, projectId);
-  return entry && source.toLowerCase().endsWith(".pdf") && /^page\[\d+\]$/.test(entry.sourceLocation)
+  return source.toLowerCase().endsWith(".pdf") && /^page\[\d+\]$/.test(entry.sourceLocation)
     ? buildPdfPageLink(source, Number(entry.sourceLocation.slice(5, -1)), { sourceId: version.sourceId!, versionId: version.versionId!, canonicalRevision: version.canonicalRevision! }, projectId)
     : source;
 }
@@ -65,10 +70,11 @@ function rangesFromLines(lines: Iterable<number>): Array<{ start: number; end: n
   return ranges;
 }
 
-function mappingLocation(projectId: string | undefined, source: string, version: SourceVersion, entry: MappingEntry, requestedLines: Iterable<number>, detail: SourceLineMetadataDetail = "full") {
+function mappingLocation(projectId: string | undefined, source: string, version: SourceVersion, entry: MappingEntry, requestedLines: Iterable<number>, slideCount?: number, detail: SourceLineMetadataDetail = "full") {
+  const requestedRanges = rangesFromLines(requestedLines);
   const location = {
-    requestedRanges: rangesFromLines(requestedLines), sourceLocation: entry.sourceLocation,
-    link: linkFor(projectId, source, version, entry),
+    requestedRanges, sourceLocation: entry.sourceLocation,
+    link: linkFor(projectId, source, version, entry, requestedRanges[0]!.start, slideCount),
   };
   if (detail === "links") return location;
   return {
@@ -135,7 +141,7 @@ function metadataDetail(value: unknown): SourceLineMetadataDetail {
 
 export async function readSourceText(root: string, source: string, request: SourceTextRequest = {}): Promise<{ lines: Array<{ line: number; column: number; text: string; match: boolean; locations: unknown[] }>; reviewState: any; [key: string]: any }> {
   source = source.normalize("NFC");
-  const { record, version, lines, entries, reviewState } = await inspectCanonicalTextReadiness(root, source);
+  const { record, version, lines, entries, reviewState, slideCount } = await inspectCanonicalTextReadiness(root, source);
   if (request.version && !samePublicationVersion(request.version, version)) throw new SourceTextError("Source text version changed; restart the reading against the current version.");
   let start = integer(request.line_start, 1, "line_start");
   const requestedEnd = integer(request.line_end, Math.max(1, lines.length), "line_end");
@@ -212,7 +218,7 @@ export async function readSourceText(root: string, source: string, request: Sour
   const legacyLines = returned.map(n => {
     const segment = returnedSegments.get(n)!;
     const entryLocations = entries.filter(entry => entry.parsedTextLineStart <= n && entry.parsedTextLineEnd >= n)
-      .map(entry => mappingLocation(projectId, source, version, entry, [n]));
+      .map(entry => mappingLocation(projectId, source, version, entry, [n], slideCount));
     return { line: n, column: segment.column, text: `${request.numbered === false ? "" : `${n}: `}${lines[n - 1]!.slice(segment.column - 1, segment.column - 1 + segment.length)}`,
       match: matches.includes(n), locations: entryLocations };
   });
@@ -227,7 +233,7 @@ export async function readSourceText(root: string, source: string, request: Sour
 
 export async function getSourceLineMetadata(root: string, source: string, request: SourceLineMetadataRequest) {
   source = source.normalize("NFC");
-  const { record, version, lines, entries } = await inspectCanonicalTextReadiness(root, source);
+  const { record, version, lines, entries, slideCount } = await inspectCanonicalTextReadiness(root, source);
   if (!request.version || request.version.sourceId !== version.sourceId) throw new SourceTextError("The requested version belongs to a different source.");
   const detail = metadataDetail(request.detail);
   const versionStatus = samePublicationVersion(request.version, version) ? "current" : "changed";
@@ -247,7 +253,7 @@ export async function getSourceLineMetadata(root: string, source: string, reques
     }
   }
   const projectId = localCitationProject(root);
-  const locations: any[] = [...mapped].map(([entry, requestedLines]) => mappingLocation(projectId, source, version, entry, requestedLines, detail));
+  const locations: any[] = [...mapped].map(([entry, requestedLines]) => mappingLocation(projectId, source, version, entry, requestedLines, slideCount, detail));
   if (isMediaSourcePath(source)) {
     // A recording quote carries two links: the moment in the recording and the line in the visible transcript.
     const segments = [...mapped.keys()].map(entry => entry.segmentId).filter((id): id is number => Number.isSafeInteger(id));

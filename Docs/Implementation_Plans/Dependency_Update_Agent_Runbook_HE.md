@@ -161,21 +161,22 @@
 | --- | --- | --- | --- | --- |
 | VIEW-1 | Office ‏0.86.5 | ריווח פסקאות בכותרת עליונה ותחתונה, ב־`dist/webview.js` וב־worker ששמו כולל גיבוב קבוע בקוד | קולנית | `docx-story-spacing.test.cjs`, בודקת רק את הלוגיקה |
 | VIEW-2 | Office | מעקב דיסק, ו־`Range: bytes=0-` | קולנית | `preview-refresh.test.cjs`, בודקת רק את הלוגיקה |
-| VIEW-3 | Office | קישורי `editorlm` לאסמכתאות | קולנית | `scripts/test-pdf-evidence-click.cjs` |
+| VIEW-3 | Office | קישורי `editorlm` מתוך Word לעמוד ולשקף | קולנית | `scripts/test-pdf-evidence-click.cjs`, ‏`desktop/test/slide-citation-click.cjs` |
 | VIEW-4 | Office | `ooxmlViewer.mcpServer.enabled` = never ב־`package_pilot.py` | קולנית | — |
 | VIEW-5 | תצוגת Markdown המובנית | מעקב דיסק, תמונת מצב ורצף | קולנית | `preview-refresh.test.cjs` |
-| VIEW-6 | תצוגת Markdown המובנית | ניתוב קישורי אסמכתאות | קולנית | אין בדיקה שמכסה את ההתאמה |
+| VIEW-6 | תצוגת Markdown המובנית | ניתוב קישורי אסמכתאות לעמוד, לקטע מדיה ולשקף מקורי דרך `editorlm-evidence` | קולנית | `desktop/test/packaged-preview.cjs`, ‏`desktop/test/slide-citation-click.cjs` |
 | VIEW-7 | דוא״ל ‏0.2.7 | מעקב, טעינה ושחרור | קולנית | `test/emailReaderCompatibility.test.cjs`, ‏`scripts/verify-email-vsix.py` |
-| VIEW-8 | Markdown עשיר ‏3.3.8 | מעקב, קישורי `editorlm` ו־`/open-media` | קולנית | `scripts/test-rtf-*.cjs` |
+| VIEW-8 | Markdown עשיר ‏3.3.11 | מעקב וקישורי `editorlm` לעמוד, לקטע מדיה ולשקף. בודקים גם את מדיניות הקישורים בממשק וגם את הפקודות בצד המארח | קולנית | `scripts/test-rtf-*.cjs`, ‏`desktop/test/slide-citation-click.cjs` |
+| VIEW-9 | מצגות ב־Office ‏0.86.5 | שומרים את `ooxmlViewer.openSlide`, זיהוי הלשונית לפי המצגת, המתנה לטעינת השקפים ואישור הניווט. בשדרוג משווים את קוד המציג ואת חיבורו לשני הקבצים הארוזים באמצעות `adapt_office_slides`. קישור `/open-slide` מגיע גם מתוך Word | קולנית | `desktop/test/packaged-preview.cjs`, ‏`desktop/test/slide-citation-click.cjs` ו[נוהל בדיקת השקפים](Desktop_Package_Upgrade_Checks_HE.md#ניווט-לשקפים) |
 
 ### עותקי מקור מתוחזקים
 
 | מזהה | מקור | שינויים | תיעוד |
 | --- | --- | --- | --- |
-| SRC-1 | `vendor/office-viewer-source` (`upstream-revision.txt`) | זהות 0.86.5, מעברים למנוע 0.86.1 | אין `UPSTREAM.md` |
+| SRC-1 | `vendor/office-viewer-source` (`upstream-revision.txt`) | זהות 0.86.5, מעברים למנוע 0.86.1, קישורי Word וניווט במצגת פתוחה לפי VIEW-9 | אין `UPSTREAM.md` |
 | SRC-2 | `vendor/email-reader` (מ־0.2.6) | פענוח iconv, ‏`dir=auto`, זהות | `UPSTREAM.md` |
-| SRC-3 | `NextGenPowerToys/rtf-markdown-editor` ‏3.3.1, חבילת EditorLM ‏3.3.8 | שמירה, כיווניות, קישורים | [סקריפט האריזה](../../scripts/build-rtf-editor.cjs) מתעד את מקור 3.3.1. עדיין חסר `UPSTREAM.md` שמפרט את השינויים |
-| SRC-4 | `resources/pdf-viewer` (מ־0.1.11) | עמוד פתיחה, מעבר לעמוד, קישורי אסמכתאות | `UPSTREAM.md`; בדיקה `test/pdfPageNavigation.test.ts` |
+| SRC-3 | `NextGenPowerToys/rtf-markdown-editor` ‏3.3.1, חבילת EditorLM ‏3.3.11 | שמירה, כיווניות וקישורי מקורות לרבות שקפים לפי VIEW-8 | [סקריפט האריזה](../../scripts/build-rtf-editor.cjs) מתעד את מקור 3.3.1. עדיין חסר `UPSTREAM.md` שמפרט את השינויים |
+| SRC-4 | `resources/pdf-viewer` (מ־0.1.11) | עמוד פתיחה, מעבר לעמוד, קישורי אסמכתאות לרבות `/open-slide` | `UPSTREAM.md` · `test/pdfPageNavigation.test.ts` · `desktop/test/slide-citation-click.cjs` |
 
 ### סוכנים
 
@@ -197,7 +198,7 @@
 אלה נקודות שהמנהל צריך להחליט עליהן. כשהן נוגעות לרכיב שמעדכנים, מציינים אותן בדוח.
 
 - **VSC-3 ו־VSC-8** נשענים על שמות מכווצים, וכנראה יישברו בכל עדכון של VSCodium.
-- **אין בדיקה אוטומטית** ל־VSC-10, ‏VSC-11, ‏VSC-13, ‏COP-2, ‏COP-3 ו־VIEW-6. ל־VSC-14 יש בדיקה חלקית בלבד.
+- **אין בדיקה אוטומטית** ל־VSC-10, ‏VSC-11, ‏VSC-13, ‏COP-2 ו־COP-3. ל־VSC-14 יש בדיקה חלקית בלבד. בדיקת הלחיצה של VIEW-6 מכסה ניווט לשקפים ולעמוד PDF ממופה. יש לבדוק בנפרד קטעי מדיה.
 - **`native.mjs`** משווה את שלוש גרסאות הסוכנים לערכים קבועים. בשלב המימוש יש לקשור גם את הציפייה ל־Copilot למקור הגרסה שלו.
 - **VIEW-1** כתוב עם שם קובץ worker קבוע. שם שמשתנה בגרסה חדשה יעצור את הבנייה.
 - **RTL-2 ו־AG-1** מדלגות בשקט, ולכן צריך לבדוק אותן במפורש.

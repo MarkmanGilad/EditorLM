@@ -1,6 +1,10 @@
 """Keep the desktop viewer adaptations scoped to the pinned packaged inputs."""
 # Upgrade inventory and acceptance checks: Docs/Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md
 from pathlib import Path
+import json
+import re
+
+OFFICE_SOURCE = Path(__file__).resolve().parents[1] / "vendor/office-viewer-source/packages/vscode-extension/src"
 
 
 def adapt_word_story_spacing(folder):
@@ -45,11 +49,27 @@ def adapt_preview_refresh(folder, name):
     data = entry.read_bytes()
     helper = b'require("./editorlm-preview-refresh.cjs")'
     if name == "office-open-xml-viewer":
-        data = replace_one(data, b'S.add(i),o.onDidDispose(()=>{S.delete(i)',
-                           b'const disk=' + helper + b'.watchLocalFile(t.uri,()=>fe(i),undefined,()=>'
+        # The maintained build already wires trackPresentation. Its minifier
+        # assigns different local names than the original pinned VSIX.
+        refresh = re.findall(rb'function ([\w$]+)\(e\)\{e\.selectionSession\+\+,e\.selection\.update\(null\),'
+                             rb'e\.selection\.updateView\(null\),e\.panel\.webview\.html=', data)
+        if len(refresh) != 1:
+            raise ValueError("Review Office refresh function before adapting the viewer")
+        built_in = b'"ooxmlViewer.openSlide"' in data
+        before = b'k.add(i),n.onDidDispose(()=>{' if built_in else b'S.add(i),o.onDidDispose(()=>{'
+        remove = b'k.delete(i)' if built_in else b'S.delete(i)'
+        track = b''
+        if built_in:
+            # Break the comma expression before the new const declaration.
+            calls = re.findall(rb'\(0,[\w$]+\.trackPresentation\)\(t\.uri,i\),', data)
+            if len(calls) != 1:
+                raise ValueError("Review built-in Office presentation tracking")
+            track = calls[0]
+        data = replace_one(data, track + before + remove, (track[:-1] + b';' if track else b'') +
+                           b'const disk=' + helper + b'.watchLocalFile(t.uri,()=>' + refresh[0] + b'(i),undefined,()=>'
                            b'require("vscode").window.showWarningMessage("The Office preview still shows the previous save. '
-                           b'The new file is incomplete or busy. EditorLM will keep checking."));'
-                           b'S.add(i),o.onDidDispose(()=>{disk.dispose(),S.delete(i)')
+                           b'The new file is incomplete or busy. EditorLM will keep checking."));' +
+                           before + b'disk.dispose(),' + remove)
         # A full range reads the latest bytes and bypasses the webview's
         # size/mtime-based response cache, even after a timestamp-preserving copy.
         webview = folder / "dist/webview.js"
@@ -109,28 +129,45 @@ def adapt_desktop_links(folder, name):
         data = file.read_bytes()
         # Route through the preview's existing relative-link message to the host.
         marker = b"./?editorlm-evidence="
-        citation = rb'/^(?:editorlm|vscode(?:-insiders)?):\/\/editorlm\.editorlm\/open-(?:pdf|media)\?/'
+        citation = rb'/^(?:editorlm|vscode(?:-insiders)?):\/\/editorlm\.editorlm\/open-(?:pdf|media|slide)\?/'
         data = replace_one(data, b't.normalizeLink=r=>{try{',
                            b't.normalizeLink=r=>{if(' + citation + b'.test(r))return n(r);try{')
         data = replace_one(data, b'c.attrSet("data-href",u)', b'c.attrSet("data-href",' + citation +
                            b'.test(u)?"' + marker + b'"+encodeURIComponent(u):u)')
         data = replace_one(data, b'async#x(t){if(Xe.workspace', b'async#x(t){if(t.startsWith("' + marker +
                            b'"))return Xe.commands.executeCommand("editorlm.openPdfEvidenceLink",decodeURIComponent(t.slice(' +
-                           str(len(marker)).encode() + b')));if(Xe.workspace')
+                           str(len(marker)).encode() + b')));' +
+                           rb'const pptx=/^([^?#:]+\.pptx)#(slide=.+)$/i.exec(t);'
+                           b'if(pptx&&this.resource.scheme==="file")return Xe.commands.executeCommand("editorlm.openSlideAt",'
+                           b'Xe.Uri.joinPath(this.resource,"..",decodeURIComponent(pptx[1])),decodeURIComponent(pptx[2]));'
+                           b'if(Xe.workspace')
         file.write_bytes(data)
     elif name == "rtf-markdown-editor":
-        # 3.3.11 contains the reviewed allowlist and desktop routes in the maintained
-        # sources. Check both halves instead of patching minifier variable names.
+        # The pinned 3.3.11 predates slide targets. A future source build already
+        # contains the new allowlist and commands. Check both halves either way.
         for entry in ("dist/extension.js", "media/editor.bundle.js"):
-            data = (folder / entry).read_bytes()
+            file = folder / entry
+            data = file.read_bytes()
+            allowed = b'["/open-pdf", "/open-media", "/open-slide"].includes(target.pathname)'
+            if allowed not in data:
+                data = replace_one(data, b'["/open-pdf", "/open-media"].includes(target.pathname)', allowed)
+                if entry.startswith("dist/"):
+                    data = replace_one(data, b'await vscode.commands.executeCommand("editorlm.openPdfEvidenceLink", raw);',
+                        b'await vscode.commands.executeCommand(new URL(raw).pathname === "/open-slide" ? '
+                        b'"editorlm.openSlideEvidenceLink" : "editorlm.openPdfEvidenceLink", raw);')
+                    marker = b'const pdfPage = '
+                    data = replace_one(data, marker, b'if (extension === ".pptx" && /^slide=/i.test(target.fragment)) {'
+                        b'await vscode.commands.executeCommand("editorlm.openSlideAt", fileUri, target.fragment);return;}\n    ' + marker)
+                file.write_bytes(data)
             requirements = [
                 b'target.hostname === "editorlm.editorlm"',
-                b'["/open-pdf", "/open-media"].includes(target.pathname)',
+                allowed,
                 b'=== "editorlm"',
             ]
             if entry.startswith("dist/"):
                 requirements += [b'/^(?:editorlm|vscode(?:-insiders)?):/i.test(raw)',
-                                 b'"editorlm.openPdfEvidenceLink"', b'"editorlm_attachment"']
+                                 b'"editorlm.openPdfEvidenceLink"', b'"editorlm_attachment"',
+                                 b'"editorlm.openSlideAt"', b'"editorlm.openSlideEvidenceLink"']
             else:
                 requirements.append(b'protocols: ["editorlm", "vscode", "vscode-insiders", "file"]')
             if any(needle not in data for needle in requirements):
@@ -138,9 +175,55 @@ def adapt_desktop_links(folder, name):
     elif name == "office-open-xml-viewer":
         adapt_word_story_spacing(folder)
         file = folder / "dist/extension.js"
-        data = replace_one(file.read_bytes(), b'o==="vscode-insiders"', b'o==="vscode-insiders"||o==="editorlm"')
+        data = file.read_bytes()
+        if b'"ooxmlViewer.openSlide"' in data:
+            # A rebuilt maintained extension already has both handlers. Never
+            # inject a second copy or accept a partial upstream implementation.
+            manifest = json.loads((folder / "package.json").read_bytes())
+            if manifest.get("activationEvents", []).count("onCommand:ooxmlViewer.openSlide") != 1:
+                raise ValueError("Review Office slide activation")
+            for payload, markers in (
+                (data, (b'"/open-slide"', b'"editorlm.openSlideAt"', b'"editorlm.openSlideEvidenceLink"',
+                         b'"editorlm.openPdfEvidenceLink"', b'"editorlm-slide-result"', b'"editorlm-show-slide"')),
+                ((folder / "dist/webview.js").read_bytes(), (b'"editorlm-slides-ready"', b'"editorlm-show-slide"',
+                                                           b'"editorlm-slide-result"', b'.scrollToSlide(')),
+            ):
+                if any(marker not in payload for marker in markers):
+                    raise ValueError("Review built-in Office slide integration")
+            return
+        data = replace_one(data, b'o==="vscode-insiders"', b'o==="vscode-insiders"||o==="editorlm"')
+        data = replace_one(data, b'n.pathname==="/open-pdf"', b'["/open-pdf","/open-slide"].includes(n.pathname)')
         old = (b'if(/^vscode(?:-insiders)?:/i.test(o)){let a=new URL(o),p=a.searchParams.get("path"),'
                b'w=Number(a.searchParams.get("page"));if(!p||!Number.isSafeInteger(w)||w<1)throw new Error("Invalid PDF page link.");'
                b'await l.commands.executeCommand("editorlm.openPdfAtPage",p,w);return}')
-        data = replace_one(data, old, b'if(/^(?:editorlm|vscode(?:-insiders)?):/i.test(o)){await l.commands.executeCommand("editorlm.openPdfEvidenceLink",o);return}')
+        data = replace_one(data, old, b'if(/^(?:editorlm|vscode(?:-insiders)?):/i.test(o)){await l.commands.executeCommand('
+                           b'new URL(o).pathname==="/open-slide"?"editorlm.openSlideEvidenceLink":"editorlm.openPdfEvidenceLink",o);return}')
+        marker = b'if(r===".pdf"&&s)'
+        data = replace_one(data, marker, b'if(r===".pptx"&&/^slide=/i.test(n.fragment)){'
+                           b'await l.commands.executeCommand("editorlm.openSlideAt",i,n.fragment);return}' + marker)
+        data = adapt_office_slides(folder, data)
         file.write_bytes(data)
+
+
+def adapt_office_slides(folder, data):
+    # Ship exactly the same controller and ready/ack protocol as the maintained
+    # Office sources. Only the wiring into the two pinned bundles is version-specific.
+    helper = b'require("./editorlm-slide-navigation.cjs")'
+    (folder / "dist/editorlm-slide-navigation.cjs").write_bytes((OFFICE_SOURCE / "slideNavigation.cjs").read_bytes())
+    marker = b'E.commands.registerCommand("ooxmlViewer.find",ue)'
+    data = replace_one(data, marker, helper + b'.registerSlideNavigation(E),' + marker)
+    marker = b'S.add(i),o.onDidDispose('
+    data = replace_one(data, marker, helper + b'.trackPresentation(t.uri,i);' + marker)
+    browser = folder / "dist/webview.js"
+    script = (OFFICE_SOURCE / "webview/slideNavigation.js").read_bytes()
+    function = replace_one(script, b'export function enableSlideNavigation', b'function enableSlideNavigation')
+    marker = b'await cO(i,e),Wm(i),Nm(),Ji(i.getSelectionContext()),Zi({format:"pptx",slideIndex:i.topVisibleSlide})'
+    bundle = browser.read_bytes()
+    if b'scrollToSlide(' not in bundle or b'function Zi(e){_L.postMessage({type:"viewer-location",fileType:Yi,selectionSession:AC' not in bundle:
+        raise ValueError("Review PowerPoint viewer API and webview message channel")
+    browser.write_bytes(replace_one(bundle, marker, marker + b';(' + function + b')(i,_L,AC)'))
+    manifest_file = folder / "package.json"
+    manifest = json.loads(manifest_file.read_bytes())
+    manifest.setdefault("activationEvents", []).append("onCommand:ooxmlViewer.openSlide")
+    manifest_file.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return data

@@ -3,7 +3,7 @@ import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
 import { validateLinkedImageEvidence, validateRetainedVisualEvidence } from "./retainedVisualEvidence.js";
 import * as fs from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { validPageBounds } from "../shared/locationMap.js";
+import { presentationSlideCount, validPageBounds } from "../shared/locationMap.js";
 import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { textLines } from "../shared/textLines.js";
 import { coverageDomainComplete } from "../shared/sourceCoverage.js";
@@ -38,6 +38,7 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
   let entries: Array<{sourceLocation: string; parsedTextLineStart: number; parsedTextLineEnd: number; [key: string]: any}> = [];
   let officeOccurrences: any[] | undefined;
   let pendingPdfImages: number | undefined;
+  let slideCount: number | undefined;
   let scansWithoutText = 0;
   let pdfInventoryComplete = false;
   if (processed?.locationMapPath) {
@@ -49,6 +50,7 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
       || map.canonicalTextSha256 !== version.canonicalTextSha256 || map.sourceSha256 !== version.sourceSha256
       || !validPageBounds(map)) throw new SourceTextError("Location map does not match canonical text version.");
     entries = map.entries;
+    if (record.format === "pptx") slideCount = presentationSlideCount(map);
     if (record.format === "pdf" && validPdfPageInventory(map.pdfInventory, version.sourceSha256)) {
       pdfInventoryComplete = map.pdfInventory.scanComplete;
       pendingPdfImages = map.pdfInventory.pages.filter((page: any) => page.appearanceRequired
@@ -96,5 +98,5 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
     pendingDomains: [...new Set([...(processed?.coverage?.domains ?? []).filter((domain: any) => !coverageDomainComplete(domain, record.format))
       .map((domain: any) => domain.id), ...pendingLinkedImages, ...unverifiedVisualItems.map(item => item.elementId)])],
   };
-  return { record, version, lines, entries, text, canonicalTextPath: canonical, usableText: Boolean(text.trim()), reviewState };
+  return { record, version, lines, entries, slideCount, text, canonicalTextPath: canonical, usableText: Boolean(text.trim()), reviewState };
 }
