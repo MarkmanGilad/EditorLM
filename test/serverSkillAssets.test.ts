@@ -175,7 +175,9 @@ test("PowerPoint guidance keeps slide targets and file-only links distinct acros
   assert.match(citations, /locations\[\]\.link[^\n]*first cited slide[^\n]*שקף 2[^\n]*שקפים 26–27[^\n]*slide 26/);
   assert.match(citations, /only the presentation path[^\n]*plain text[^\n]*whole file/);
   assert.match(citations, /valid file link alone cannot confirm navigation/);
+  assert.match(citations, /U\+2066[^\n]*U\+2069[^\n]*label only/);
   const unclear = await shared("resolve-unclear-sources");
+  for (const guidance of [citations, unclear]) assert.match(guidance, /\/open-slide[^\n]*parameter/);
   assert.match(unclear, /PPTX[^\n]*first slide's exact link[^\n]*slide numbers outside the link/);
   assert.doesNotMatch(citations + unclear, /For PPTX and notebooks, link the original file|For non-PDF material, link the original file/);
 });
