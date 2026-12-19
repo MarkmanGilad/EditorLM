@@ -242,7 +242,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (!process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE && await provider.desktopStartup.selectFolder()) return;
     context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => {
       // The broker's progress indicator must not consume the only trust event.
-      void desktopSession("workspace-preparing").catch(() => {}).then(() => provider.prepareAgents())
+      void desktopSession("workspace-preparing").catch(() => {}).then(() => provider.prepareAgents({trustGranted:true}))
         .catch(() => desktopSession("workspace-failed").catch(() => {}));
     }));
   }
@@ -1518,7 +1518,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   get desktopInstallation() {
     return process.env.EDITORLM_DESKTOP_SESSION_FILE ? desktopAgentInstallation() : undefined;
   }
-  async prepareAgents(): Promise<void> {
+  async prepareAgents(options?: {trustGranted: boolean}): Promise<void> {
     if (this.desktopStartup && !vscode.workspace.isTrusted) {
       await desktopSession("workspace-trust");
       await this.requestDesktopTrust();
@@ -1530,7 +1530,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     await prepareDesktopAgents(rows => {
       void activeWelcomePanel?.webview.postMessage({type: "agent-installation", rows});
       if (requiredDesktopAgentsReady(rows)) opening ??= this.desktopStartup?.finish();
-    });
+    }, options);
     if (requiredDesktopAgentsReady(this.desktopInstallation)) await (opening ?? this.desktopStartup?.finish());
     const failed = this.desktopInstallation?.find(row => row.phase === "failed");
     if (this.desktopStartup && failed && !["ready", "consent", "trust"].includes(this.desktopStartup.stage)) {

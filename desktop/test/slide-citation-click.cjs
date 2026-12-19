@@ -355,6 +355,13 @@ async function verify(page,fixture,report) {
       const target = await frame.$(selector);
       if (target && await target.isVisible()) return target;
     }));
+    // A tab hover can obscure the PDF annotation in a narrow workbench.
+    // Move the pointer off the tabs and verify the editor can receive the click.
+    await page.mouse.move(5,5);
+    await until(label+' annotation unobscured',async()=>{
+      const box=await annotation.boundingBox();
+      return box && page.evaluate(({x,y,width,height})=>document.elementFromPoint(x+width/2,y+height/2)?.localName==='iframe',box);
+    });
     await annotation.click();
     await check(label,expected,label);
   };

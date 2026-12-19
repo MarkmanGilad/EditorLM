@@ -15,13 +15,33 @@ type Report = (rows: AgentInstallation[]) => void;
 let running: Promise<void> | undefined;
 
 // All downloads and installation happen in the account launcher before the workbench starts.
-export function prepareDesktopAgents(report: Report = () => {}): Promise<void> {
+export function prepareDesktopAgents(report: Report = () => {}, options?: {trustGranted: boolean}): Promise<void> {
   if (!process.env.EDITORLM_DESKTOP_SESSION_FILE) return Promise.resolve();
-  running ??= activateProviders(report).finally(() => { running = undefined; });
+  running ??= activateProviders(report, options?.trustGranted === true).finally(() => { running = undefined; });
   return running;
 }
 
-async function activateProviders(report: Report): Promise<void> {
+// Granting trust can reach the extension host just before the enabled
+// extensions are registered. Wait only for a missing required provider.
+// Never change enablement, accept a different version or delay a ready one.
+function afterTrust(id: string): Promise<vscode.Extension<unknown> | undefined> {
+  return new Promise(resolve => {
+    const finish = (provider: vscode.Extension<unknown> | undefined) => {
+      clearTimeout(timeout);
+      listener.dispose();
+      resolve(provider);
+    };
+    const check = () => {
+      const provider = vscode.extensions.getExtension(id);
+      if (provider) finish(provider);
+    };
+    const listener = vscode.extensions.onDidChange(check);
+    const timeout = setTimeout(() => finish(vscode.extensions.getExtension(id)), 4000);
+    check(); // Cover a registration between the initial lookup and subscription.
+  });
+}
+
+async function activateProviders(report: Report, trustGranted: boolean): Promise<void> {
   current = providers.map(({name}) => ({name, phase:"queued"}));
   try {
     const catalog = JSON.parse(await readFile(process.env.EDITORLM_AGENT_CATALOG!, "utf8")) as {id:string; version:string}[];
@@ -35,10 +55,13 @@ async function activateProviders(report: Report): Promise<void> {
     // Providers have independent activation events. Start all of them before
     // waiting for the slowest one, preserving the catalog order in the UI.
     await Promise.all(providers.map(async provider => {
-      const extension = vscode.extensions.getExtension(provider.id);
+      let extension = vscode.extensions.getExtension(provider.id);
       const version = provider.id === "github.copilot-chat" ? process.env.EDITORLM_DESKTOP_COPILOT_VERSION : catalog.find(row => row.id === provider.id)?.version;
+      if (!extension && version && trustGranted && provider.id !== "github.copilot-chat") {
+        extension = await afterTrust(provider.id);
+      }
       let active = false;
-      if (extension && version && extension.packageJSON.version === version) {
+      if (extension && version && extension.packageJSON.version === version && (!trustGranted || vscode.workspace.isTrusted)) {
         try { await extension.activate(); active = extension.isActive; } catch { /* Report a stable error code. */ }
       } else if (!extension && provider.id === "github.copilot-chat" && version) {
         // A signed-out profile can use the native Copilot onboarding even when

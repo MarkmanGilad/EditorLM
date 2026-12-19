@@ -5,6 +5,72 @@ import { readFile } from "node:fs/promises";
 import { mountAgentInstallation, requiredDesktopAgentsReady, type AgentInstallation } from "../src/ui/agentInstallation.js";
 import { getWelcomeHtml } from "../src/ui/welcome.js";
 
+test("trust waits only for missing providers, then activates once or reports genuine failures", async () => {
+  const source = await readFile("out/src/ui/desktopAgents.js", "utf8");
+  for (const scenario of ["ready","delayed","in-between","no-event","disabled","mismatch","rejected","lost-trust","normal-start"]) {
+    const loaded: {exports: Record<string, unknown>} = {exports: {}};
+    const codex = "openai.chatgpt", claude = "anthropic.claude-code";
+    const timers = new Set<() => void>(), listeners = new Set<() => void>();
+    const events: string[] = [], calls: string[] = [];
+    let registered = ["ready","mismatch","rejected"].includes(scenario);
+    let trusted = true;
+    const providers = new Map([codex,claude].map(id => [id, {
+      packageJSON: {version: id === codex && scenario === "mismatch" ? "2.0.0" : "1.0.0"},
+      isActive: false,
+      async activate() {
+        calls.push(id);
+        if (id === codex && scenario === "rejected") throw Error("private failure");
+        this.isActive = true;
+      }
+    }]));
+    const extensions = {
+      getExtension: (id: string) => id === codex && !registered ? undefined : providers.get(id),
+      onDidChange(fn: () => void) {
+        listeners.add(fn);
+        if (scenario === "in-between") registered = true;
+        return {dispose() { listeners.delete(fn); }};
+      }
+    };
+    runInNewContext(source, {module:loaded, exports:loaded.exports,
+      process: {env: {EDITORLM_DESKTOP_SESSION_FILE:"test", EDITORLM_AGENT_CATALOG:"catalog"}},
+      setTimeout(fn: () => void, ms: number) { assert.ok(ms > 0 && ms <= 5000); timers.add(fn); return fn; },
+      clearTimeout(fn: () => void) { timers.delete(fn); },
+      require: (id: string) => id === "vscode" ? {extensions, workspace: {
+        get isTrusted() { return trusted; }, getConfiguration: () => ({get: () => "off"})
+      }} : id === "node:fs/promises" ? {readFile: async () => JSON.stringify(
+        [codex,claude].map(id => ({id,version:"1.0.0"})))}
+        : id === "../gateway/desktopSession.js" ? {desktopSession: async (event: string) => events.push(event)} : undefined
+    });
+    const prepare = loaded.exports.prepareDesktopAgents as (report: (rows: AgentInstallation[]) => void,
+      options: {trustGranted:boolean}) => Promise<void>;
+    const snapshots: AgentInstallation[][] = [];
+    const options = {trustGranted:scenario !== "normal-start"};
+    const pending = prepare(rows => snapshots.push(rows), options);
+    assert.equal(prepare(() => {}, options), pending);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    if (["delayed","no-event","disabled","lost-trust"].includes(scenario)) {
+      assert.deepEqual(calls,[claude]);
+      assert.deepEqual(events,[]);
+      assert.equal(snapshots.at(-1)?.[0].phase,"queued");
+      assert.equal(listeners.size,1);
+      assert.equal(timers.size,1);
+      for (const fn of listeners) fn(); // An unrelated extension appeared.
+      assert.equal(listeners.size,1);
+      registered = scenario !== "disabled";
+      trusted = scenario !== "lost-trust";
+      for (const fn of scenario === "no-event" || !registered ? timers : listeners) fn();
+    }
+    await pending;
+    const ok = ["ready","delayed","in-between","no-event"].includes(scenario);
+    assert.equal(requiredDesktopAgentsReady(snapshots.at(-1)),ok,scenario);
+    assert.deepEqual(events,ok ? [] : ["agent-failed"]);
+    assert.equal(calls.filter(id => id === claude).length,1);
+    assert.equal(calls.filter(id => id === codex).length,Number(ok || scenario === "rejected"));
+    assert.equal(listeners.size,0);
+    assert.equal(timers.size,0);
+  }
+});
+
 test("a globally disabled bundled Copilot can complete desktop readiness without changing its enablement", async () => {
   const source = await readFile("out/src/ui/desktopAgents.js", "utf8");
   const loaded: {exports: Record<string, unknown>} = {exports: {}};
