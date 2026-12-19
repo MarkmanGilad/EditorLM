@@ -70,6 +70,8 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 ## Verification and releases
 
+- For EditorLM Desktop updates, follow [desktop-update](skills/desktop-update/SKILL.md) before choosing a build. Use signed components whenever they deliver the complete change on the installed base. Record the specific dependency for each platform that requires a full installer. Paired build checks and publication approval still apply.
+
 - Desktop pilot decision (owner-approved 2026-11-25). Cloud service continues alongside internal Windows x64 and macOS Apple Silicon pilot development. Implement, build and test private pilot artifacts in dedicated test projects. Customer distribution requires separate owner approval. First verify workspace entitlement locking and the browser sign-in return on both operating systems. If either fails, stop downstream packaging and revisit the approach. See [Desktop_Installation_and_Access_HE.md](Docs/Implementation_Plans/Desktop_Installation_and_Access_HE.md) and the [amended product decision](Docs/Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md).
 
 
