@@ -128,7 +128,7 @@ function show(data){
       button('חזרה',()=>show(data));
     });
   } else if(localOnly) {
-    button('חזרה לקורסים',loadCourses);
+    if(connected) button('חזרה לקורסים',loadCourses);
   } else {
     const names=input('לכלול שמות בתצוגה לשיתוף','checkbox');
     const preview=async fields=>{

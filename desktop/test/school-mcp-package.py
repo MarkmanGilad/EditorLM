@@ -35,8 +35,7 @@ def check_pilot_controls(tmp):
         info = json.loads((target / "package.json").read_bytes())
         assert info["editorlmBaseVersion"] == version and info["version"] == package["version"]
         assert (target / "out/src/test.js").is_file()
-        manifest = json.loads((target / "local-manifest.json").read_bytes())
-        assert not manifest["signature"] and "classroom" not in manifest
+        assert not (target / "local-manifest.json").exists()
         assert len(info["contributes"]["commands"]) == 4
         assert all("isWorkspaceTrusted" in row["when"] for row in info["contributes"]["menus"]["view/title"])
     for changes, checksum in (({"version": package["version"]}, digest), ({"publisher": "other"}, digest),

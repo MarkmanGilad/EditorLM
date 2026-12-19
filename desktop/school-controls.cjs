@@ -7,6 +7,7 @@ const {desktopSchoolHome,desktopSchoolNode,changeSchool}=require('./out/src/inte
 const {join}=require('node:path');
 const fs=require('node:fs/promises');
 const crypto=require('node:crypto');
+const {readBuildTrust}=require('./out/src/capabilities/trust.js');
 
 async function activate(context) {
   const base=context.extension.packageJSON.editorlmBaseVersion;
@@ -29,20 +30,37 @@ async function activate(context) {
   command('enable',async()=>{
     if(!await desktopSession('session'))return;
     const home=desktopSchoolHome();
-    const manifest=JSON.parse(await fs.readFile(join(context.extensionPath,'local-manifest.json'),'utf8'));
     const root=join(home,'school-mcp');
     if(!(await fs.lstat(root)).isDirectory()) throw Error('unsafe');
-    const directory=join(root,'0.7.0');
+    const installed=(await fs.readdir(root)).filter(v=>/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(v));
+    const [version]=installed.sort((a,b)=>b.localeCompare(a,'en',{numeric:true}));
+    if(!version)throw Error('missing');
+    const directory=join(root,version);
     if(!(await fs.lstat(directory)).isDirectory()) throw Error('unsafe');
-    const bundle={};
-    for(const name of (await fs.readdir(directory)).sort()){
+    const bundle=Object.create(null), names=(await fs.readdir(directory)).sort();
+    if(names.length!==16)throw Error('invalid');
+    let bytes=0;
+    for(const name of names){
       const file=join(directory,name);
       const stat=await fs.lstat(file);
-      if(!stat.isFile() || stat.size>2000000)throw Error('unsafe');
+      bytes+=stat.size;
+      if(!stat.isFile() || bytes>2000000)throw Error('unsafe');
       bundle[name]=(await fs.readFile(file)).toString('base64');
     }
-    if(crypto.createHash('sha256').update(JSON.stringify(bundle)).digest('hex')!==manifest.sha256)throw Error('invalid');
-    await changeSchool(home,{command:await desktopSchoolNode(),release:{manifest,bundle,keys:new Map()}});
+    // The first pilot can be checked against the immutable pin in the verified client.
+    // Subsequent installations require their original signed receipt and the client's build trust.
+    let manifest;
+    if(version==='0.7.0'){
+      const raw=Buffer.from(JSON.stringify(bundle));
+      manifest={kind:'editorlm.school-mcp.v1',version,sha256:crypto.createHash('sha256').update(raw).digest('hex'),bytes:raw.length,signature:''};
+    }else{
+      const file=join(root,version+'.manifest.json'), info=await fs.lstat(file);
+      if(!info.isFile() || info.size>4096)throw Error('invalid');
+      manifest=JSON.parse(await fs.readFile(file,'utf8'));
+      if(manifest.version!==version || Object.hasOwn(manifest,'classroom'))throw Error('invalid');
+    }
+    const keys=await readBuildTrust(context.extensionPath);
+    await changeSchool(home,{command:await desktopSchoolNode(),release:{manifest,bundle,keys}});
     void vscode.window.showInformationMessage('חיבור בית הספר הופעל. טען את חלון EditorLM מחדש.');
   });
   context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(refresh));

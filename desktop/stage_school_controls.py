@@ -9,14 +9,11 @@ import json
 from pathlib import Path
 import re
 import shutil
-import sys
 import tempfile
 
 from vsix_input import extract
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "gateway/account-service"))
-import school_package
 
 
 def stage(vsix, digest, installed, target):
@@ -26,8 +23,7 @@ def stage(vsix, digest, installed, target):
     controls_version = json.loads((ROOT / "package.json").read_bytes())["version"]
     base = json.loads((installed / "package.json").read_bytes())
     version = base.get("version")
-    if (version not in {"2.7.34", "2.7.39"} or base.get("publisher") != "editorlm" or base.get("name") != "editorlm"
-            or school_package.VERSION != "0.7.0"):
+    if version not in {"2.7.34", "2.7.39"} or base.get("publisher") != "editorlm" or base.get("name") != "editorlm":
         raise ValueError("pilot_version_mismatch")
     with tempfile.TemporaryDirectory() as tmp:
         core = Path(tmp).resolve() / "core"
@@ -49,9 +45,6 @@ def stage(vsix, digest, installed, target):
         include("resources/capability-trust.json")
     shutil.copyfile(installed / "desktop-service.json", target / "desktop-service.json")
     shutil.copyfile(ROOT / "desktop/school-controls.cjs", target / "school-controls.cjs")
-    manifest = school_package.manifest()
-    manifest["signature"] = ""
-    (target / "local-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     commands = []
     menus = {"view/title": [], "commandPalette": []}
     items = [("classroom", "פתיחת Google Classroom או ייבוא ציונים", "mortar-board"),

@@ -417,3 +417,55 @@ test('direct Classroom sign-in returns to a local course selector without sharin
   await page.click('#close');
   await result;
 });
+
+test('without a configured Google app, Desktop imports Hebrew CSV locally and offers only usable return actions', {timeout:30000}, async t=>{
+  assert.ok(process.env.EDITORLM_TEST_REPORT);
+  const controller=new AbortController();
+  const browser=await puppeteer.launch({headless:true,executablePath:browserExecutable(),args:['--no-first-run','--disable-background-networking']});
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'direct-grades-'));
+  t.after(async()=>{controller.abort();await browser.close();fs.rmSync(tmp,{recursive:true,force:true});});
+  const page=await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const outside=[];
+  await page.setRequestInterception(true);
+  page.on('request',request=>{
+    const u=new URL(request.url());
+    if (u.hostname==='127.0.0.1') return request.continue();
+    outside.push(u.hostname);
+    return request.abort();
+  });
+  let ready,calls=0;
+  const url=new Promise(resolve=>{ready=resolve;});
+  const result=present('classroom',controller.signal,{mode:'grades',launch:ready,localOnly:true,autoGoogle:true,
+    loadClient:async()=>undefined,fetcher:async()=>{calls++;throw Error('Unexpected network request');}});
+  const local=new URL(await url);
+  assert.equal(local.hostname,'127.0.0.1');
+  await page.goto(local.href);
+  await page.waitForSelector('input[accept=".csv"]');
+  assert.equal(await page.$('input[accept=".json"]'),null);
+  const csv=path.join(tmp,'ציונים לדוגמה.csv');
+  fs.writeFileSync(csv,'שם,ציון\r\nבדיקה,0\r\nשורה שנייה,95\r\n',{flag:'wx'});
+  async function click(label) {
+    await page.waitForFunction(label=>[...document.querySelectorAll('button')].some(b=>b.textContent===label),{},label);
+    await page.evaluate(label=>[...document.querySelectorAll('button')].find(b=>b.textContent===label).click(),label);
+  }
+  for(let pass=0;pass<2;pass++){
+    await page.waitForSelector('input[accept=".csv"]');
+    await (await page.$('input[accept=".csv"]')).uploadFile(csv);
+    await click('בחירת עמודות');
+    await page.waitForSelector('select');
+    await page.evaluate(()=>{document.querySelectorAll('select')[2].value='1';});
+    await click('טעינה');
+    await page.waitForFunction(()=>document.querySelector('pre')?.textContent.includes('שורה שנייה'));
+    const content=await page.$eval('body',e=>e.innerText);
+    assert.match(content,/בדיקה\s+0/);
+    assert.match(content,/שורה שנייה\s+95/);
+    assert.doesNotMatch(content,/אישור שיתוף|חזרה לקורסים|החלפת חשבון/);
+    await click('התחלה מחדש');
+  }
+  assert.deepEqual(outside,[]);
+  assert.equal(calls,0);
+  await page.click('#close');
+  const reply=await result;
+  assert.doesNotMatch(String(reply),/שורה שנייה|בדיקה/);
+});
