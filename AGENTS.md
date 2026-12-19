@@ -73,6 +73,8 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 ## Verification and releases
 
+- For EditorLM Desktop updates, follow [desktop-update](skills/desktop-update/SKILL.md) before choosing a build. Use signed components whenever they deliver the complete change on the installed base. Record the specific dependency for each platform that requires a full installer. Paired build checks and publication approval still apply.
+
 - Desktop pilot decision (owner-approved 2026-11-25). Cloud service continues alongside internal Windows x64 and macOS Apple Silicon pilot development. Implement, build and test private pilot artifacts in dedicated test projects. First verify workspace entitlement locking and the browser sign-in return on both operating systems. If either fails, stop downstream packaging and revisit the approach. See [Desktop_Installation_and_Access_HE.md](Docs/Implementation_Plans/Desktop_Installation_and_Access_HE.md) and the [amended product decision](Docs/Implementation_Plans/Cloud_Only_Product_Decision_2026-10-08_HE.md).
 
 
@@ -84,7 +86,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 - In Windows checkouts inside Dropbox, save new reports under `%LOCALAPPDATA%\EditorLM\Development\test-reports`. In other checkouts, use `test-reports` at the repository root. Follow the path printed by the test runner. Keep existing reports in place. Create a distinct `YYYY-MM-DD/HHMMSS-<test-name>-<unique-id>/` folder per run, including retries. Save the result, revision and diagnostics for both successful and failed runs.
 - Track the temporary directories each run creates. On success, failure, or cancellation, stop the run's processes, verify its reports were saved, then remove its temporary files, profiles, and directories. In automated tests, do this in teardown or a `finally` block. Limit cleanup to paths created by that run. If saving a report fails, preserve its source and report the path.
 - For desktop viewer or VSCodium package upgrades, review the affected entries in [the package upgrade guide](Docs/Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md). Record whether upstream now covers each local fix and which packaged regression check verified the decision.
-- Always package Windows and macOS together at the same version, using the same verified VSIX (including shared installation diagnostics). `npm run package:release` builds both platforms. Report native-platform checks separately from archive/build verification.
+- For full installer builds, always package Windows and macOS together at the same version, using the same verified VSIX (including shared installation diagnostics). `npm run package:release` builds both platforms. Report native-platform checks separately from archive/build verification.
 - After live verification, use `npm run publish:installers -- --project <open-EditorLM-project>` to promote and automatically upload only the matched EXE/macOS ZIP/VSIX set to `MarkmanGilad/EditorLM-Downloads`. Keep the downloads repository private unless the owner explicitly requests a visibility change. `npm run upload:installers` resumes an already verified upload.
 - Keep evaluation coverage for ingestion, source locations, retrieval, and unsupported claims.
 - Increment `package.json` for every local VSIX update. Keep only the latest `editorlm-*.vsix` in `release/`.
