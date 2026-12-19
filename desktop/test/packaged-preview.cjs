@@ -147,7 +147,9 @@ async function checkSlideNavigation({file,messages,sent}) {
   }
   let receive;
   const scrolls = [];
-  const install = require('node:vm').runInNewContext('('+script+')',{window:{addEventListener(type,fn){if(type==='message')receive=fn;}}});
+  const styles = [];
+  const document = {getElementById:id=>styles.find(el=>el.id===id),createElement:()=>({}),head:{appendChild:el=>styles.push(el)}};
+  const install = require('node:vm').runInNewContext('('+script+')',{document,window:{addEventListener(type,fn){if(type==='message')receive=fn;}}});
   const viewer = {slideCount:27,availableSlideCount:2,waitUntilLayoutComplete:async()=>{viewer.availableSlideCount=27;},
     scrollToSlide:i=>scrolls.push(i)};
   const start = openSlide(Uri.file(file),2);
@@ -173,6 +175,12 @@ async function checkSlideNavigation({file,messages,sent}) {
   await earlier;
   await receive({data:stale});
   assert.deepEqual(scrolls,[1,25,1,25,25]);
+  assert.equal(styles.length,1);
+  assert.match(styles[0].textContent,/data-slide-index="25"/);
+  await deliver(openSlide(Uri.file(file),27));
+  assert.equal(styles.length,1);
+  assert.match(styles[0].textContent,/data-slide-index="26"/);
+  assert.doesNotMatch(styles[0].textContent,/data-slide-index="25"/);
   console.log('Packaged PowerPoint slide navigation, ready retry, overlapping clicks, range and out-of-bounds checks passed.');
 }
 

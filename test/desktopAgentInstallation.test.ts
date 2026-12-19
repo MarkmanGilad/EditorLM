@@ -97,6 +97,61 @@ test("a globally disabled bundled Copilot can complete desktop readiness without
   assert.deepEqual(failures,[]);
 });
 
+test("Copilot registration can follow folder trust without delaying the other agents or bypassing policy", async () => {
+  const source = await readFile("out/src/ui/desktopAgents.js", "utf8");
+  for (const kind of ["available", "late", "no-event", "sign-in", "disabled", "wrong-bundle", "wrong-version", "lost-trust", "known-sign-in"]) {
+    const loaded: {exports: Record<string, unknown>} = {exports:{}};
+    const listeners = new Set<() => void>(), timers = new Set<() => void>();
+    const codex = "openai.chatgpt", claude = "anthropic.claude-code", copilot = "github.copilot-chat";
+    let trusted = true, queries = 0, present = kind === "available";
+    const calls: string[] = [], problems: string[] = [];
+    const entries = new Map([codex,claude,copilot].map(id => [id,{
+      packageJSON:{version:"1.2.3"}, isActive:false,
+      async activate() { calls.push(id); this.isActive = true; }
+    }]));
+    runInNewContext(source,{module:loaded, exports:loaded.exports,
+      process:{env:{EDITORLM_DESKTOP_SESSION_FILE:"test",EDITORLM_AGENT_CATALOG:"list",EDITORLM_DESKTOP_COPILOT_VERSION:"1.2.3"}},
+      setTimeout(fn: () => void, ms: number) {assert.ok(ms <= 5000); timers.add(fn); return fn;},
+      clearTimeout(fn: () => void) {timers.delete(fn);},
+      require:(name:string) => name === "vscode" ? {
+        workspace:{get isTrusted(){return trusted;}, getConfiguration:()=>({get:()=>"off"})},
+        extensions:{getExtension:(id:string) => id !== copilot || present ? entries.get(id) : undefined,
+          onDidChange(fn: () => void) {listeners.add(fn);return {dispose(){listeners.delete(fn);}};}},
+        commands:{executeCommand:async (id:string) => {
+          assert.equal(id,"_editorlm.copilotAvailableForSignIn"); queries++;
+          if (kind === "wrong-bundle") return "2.0.0";
+          if (kind === "known-sign-in" || (kind === "sign-in" && queries > 1)) return "1.2.3";
+          return undefined;
+        }}
+      } : name === "node:fs/promises" ? {readFile:async ()=>JSON.stringify([codex,claude].map(id=>({id,version:"1.2.3"})))}
+        : name === "../gateway/desktopSession.js" ? {desktopSession:async (s:string)=>problems.push(s)} : undefined});
+    const snapshots: AgentInstallation[][] = [];
+    const prepare = loaded.exports.prepareDesktopAgents as (report:(rows:AgentInstallation[])=>void,options:{trustGranted:boolean})=>Promise<void>;
+    const pending = prepare(rows=>snapshots.push(rows),{trustGranted:true});
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    assert.ok(requiredDesktopAgentsReady(snapshots.at(-1)),kind);
+    if (!["available","known-sign-in","wrong-bundle"].includes(kind)) {
+      assert.equal(snapshots.at(-1)?.at(-1)?.phase,"queued",kind);
+      assert.equal(timers.size,1);
+      assert.equal(listeners.size,1);
+      assert.deepEqual(problems,[]);
+      present = !["disabled","sign-in"].includes(kind);
+      if (kind === "wrong-version") entries.get(copilot)!.packageJSON.version = "2.0.0";
+      if (kind === "lost-trust") trusted = false;
+      for (const fn of present && kind !== "no-event" ? listeners : timers) fn();
+    }
+    await pending;
+    const active = ["available","late","no-event"].includes(kind);
+    const ready = active || ["known-sign-in","sign-in"].includes(kind);
+    assert.equal(snapshots.at(-1)?.at(-1)?.phase,ready ? "ready" : "failed",kind);
+    assert.deepEqual(calls,active ? [codex,claude,copilot] : [codex,claude],kind);
+    assert.deepEqual(problems,ready ? [] : ["agent-failed"],kind);
+    assert.equal(queries,kind === "available" ? 0 : ["disabled","sign-in"].includes(kind) ? 2 : 1,kind);
+    assert.equal(timers.size,0);
+    assert.equal(listeners.size,0);
+  }
+});
+
 test("the desktop profile keeps the editor's auto-update setting stable across agent starts", async () => {
   const source = await readFile("out/src/ui/desktopAgents.js", "utf8");
   for (const initial of ["off", "on", false, true]) {

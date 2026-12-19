@@ -2,6 +2,9 @@
 # Pipe the objects to the host's dated test report. No UI actions or file writes:
 # the operator clicks Download and Save, quit and install in the running editor.
 # In the synthetic work\sample.md type the marker below WITHOUT saving it.
+# For the forward test keep the built-in Markdown preview open alongside its
+# source. Both tabs should show the same pending edit before confirmation.
+# Run cancellations separately. Any return to idle invalidates this trial.
 # Do not use the entry-point fixture or a manually launched copy of Setup here.
 param(
   [Parameter(Mandatory)][string]$Project,
@@ -100,6 +103,9 @@ while($watch.Elapsed.TotalSeconds -lt $Seconds){
          (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $InstallerSha256){throw 'Unverified download or missing Internet zone'}
       $stage='verified'
       Write-Stage $stage
+    }
+    if($stage -eq 'verified' -and $current -and (!$status.busy -or $status.phase -eq 'failed')){
+      throw 'Update stopped after verification. Check saving and confirmation before retrying.'
     }
     if($stage -eq 'verified' -and $status.phase -in 'opening','waitingWindows'){
       if(![IO.File]::ReadAllText($work).Contains($marker)){throw 'The editor did not save the pending edit before launch'}

@@ -22,7 +22,8 @@ export function prepareDesktopAgents(report: Report = () => {}, options?: {trust
 }
 
 // Granting trust can reach the extension host just before the enabled
-// extensions are registered. Wait only for a missing required provider.
+// extensions are registered. Only wait for a missing provider. The optional
+// Copilot registration must never delay the two required providers.
 // Never change enablement, accept a different version or delay a ready one.
 function afterTrust(id: string): Promise<vscode.Extension<unknown> | undefined> {
   return new Promise(resolve => {
@@ -41,6 +42,13 @@ function afterTrust(id: string): Promise<vscode.Extension<unknown> | undefined> 
   });
 }
 
+async function bundledCopilotVersion(): Promise<string | undefined> {
+  // A signed-out profile may have the built-in provider disabled globally.
+  // The workbench checks the user's policy and enablement without changing either.
+  try { return await vscode.commands.executeCommand<string>("_editorlm.copilotAvailableForSignIn"); }
+  catch { return undefined; }
+}
+
 async function activateProviders(report: Report, trustGranted: boolean): Promise<void> {
   current = providers.map(({name}) => ({name, phase:"queued"}));
   try {
@@ -57,17 +65,22 @@ async function activateProviders(report: Report, trustGranted: boolean): Promise
     await Promise.all(providers.map(async provider => {
       let extension = vscode.extensions.getExtension(provider.id);
       const version = provider.id === "github.copilot-chat" ? process.env.EDITORLM_DESKTOP_COPILOT_VERSION : catalog.find(row => row.id === provider.id)?.version;
-      if (!extension && version && trustGranted && provider.id !== "github.copilot-chat") {
+      const copilot = provider.id === "github.copilot-chat";
+      let bundled: string | undefined;
+      if (!extension && version && copilot) bundled = await bundledCopilotVersion();
+      // The extension host can receive trust before the bundled Copilot
+      // registration or the signed-out state is visible to the workbench.
+      if (!extension && version && trustGranted && bundled === undefined && vscode.workspace.isTrusted) {
         extension = await afterTrust(provider.id);
+        if (!extension && copilot && vscode.workspace.isTrusted) bundled = await bundledCopilotVersion();
       }
       let active = false;
-      if (extension && version && extension.packageJSON.version === version && (!trustGranted || vscode.workspace.isTrusted)) {
-        try { await extension.activate(); active = extension.isActive; } catch { /* Report a stable error code. */ }
-      } else if (!extension && provider.id === "github.copilot-chat" && version) {
-        // A signed-out profile can use the native Copilot onboarding even when
-        // the bundled provider is globally disabled. The query changes no settings.
-        const bundled = await vscode.commands.executeCommand<string>("_editorlm.copilotAvailableForSignIn").then(value => value, () => undefined);
-        active = bundled === version;
+      if (version && (!trustGranted || vscode.workspace.isTrusted)) {
+        if (extension && extension.packageJSON.version === version) {
+          try { await extension.activate(); active = extension.isActive; } catch { /* Report a stable error code. */ }
+        } else if (!extension && copilot) {
+          active = bundled === version;
+        }
       }
       current = current.map(row => row.name !== provider.name ? row : active
         ? {name: provider.name, phase:"ready"} : {name:provider.name, phase:"failed", reason:"registration"});
