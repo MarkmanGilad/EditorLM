@@ -1,6 +1,10 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import json
+from io import BytesIO
+from zipfile import ZipFile
+import hashlib
+import school_package
 import logging
 import os
 from pathlib import Path
@@ -60,6 +64,74 @@ class DownloadTests(unittest.TestCase):
     @staticmethod
     def anonymous():
         raise BrowserFault("browser_sign_in_required")
+
+    def test_optional_package(self):
+        self.client.cookies.set(SESSION_COOKIE, "cookie")
+        url = "/download/school-mcp"
+        with patch.dict(os.environ):
+            os.environ.pop("EDITORLM_SCHOOL_MCP_USER_IDS", None)
+            self.assertIn(url, self.client.get("/download").text)
+            result = self.client.get(url)
+            self.assertEqual(result.status_code, 200)
+            self.assertIn("no-store", result.headers["cache-control"])
+            self.assertIn(school_package.FILENAME, result.headers["content-disposition"])
+            self.assertEqual(result.content, school_package.archive())
+            with ZipFile(BytesIO(result.content)) as archive:
+                self.assertEqual(archive.namelist(), ["EditorLM-School-MCP/" + name for name in school_package.FILES])
+                self.assertIsNone(archive.testzip())
+            self.assertEqual(self.client.get(url + "?platform=windows").status_code, 400)
+            for rule in ("", "not-" + USER, "*,other"):
+                os.environ["EDITORLM_SCHOOL_MCP_USER_IDS"] = rule
+                self.assertNotIn(url, self.client.get("/download").text)
+                self.assertEqual(self.client.get(url).status_code, 403)
+            os.environ["EDITORLM_SCHOOL_MCP_USER_IDS"] = "other, " + USER
+            self.assertEqual(self.client.get(url).status_code, 200)
+            self.limit.allow.return_value = False
+            self.assertEqual(self.client.get(url).status_code, 429)
+            self.billing["plan_active"] = False
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.client.cookies.clear()
+            self.assertNotEqual(self.client.get(url).status_code, 200)
+
+    def test_school_app_identity_only_for_eligible_clients(self):
+        endpoint = "/download/school-mcp/manifest"
+        headers = {"authorization": "Bearer member"}
+        env = {"EDITORLM_SCHOOL_MCP_USER_IDS": USER, "EDITORLM_CLASSROOM_DESKTOP_CLIENT_ID":
+               "123-example.apps.googleusercontent.com", "EDITORLM_CLASSROOM_DESKTOP_CLIENT_SECRET": "example"}
+        with patch.dict(os.environ, env):
+            result = self.client.get(endpoint, headers=headers)
+            self.assertEqual(result.headers["cache-control"], "no-store")
+            self.assertEqual(result.json()["classroom"], {"installed": {
+                "client_id": env["EDITORLM_CLASSROOM_DESKTOP_CLIENT_ID"], "client_secret": "example"}})
+            self.assertNotIn(b"123-example.apps.googleusercontent.com", school_package.bundle())
+            self.assertNotIn("classroom", school_package.manifest())
+            os.environ["EDITORLM_CLASSROOM_DESKTOP_CLIENT_ID"] = "invalid"
+            self.assertIsNone(self.client.get(endpoint, headers=headers).json()["classroom"])
+            os.environ["EDITORLM_SCHOOL_MCP_USER_IDS"] = ""
+            self.assertEqual(self.client.get(endpoint, headers=headers).status_code, 403)
+
+    def test_school_native_install_checks_access_again_at_download(self):
+        root = "/download/school-mcp/"
+        headers = {"authorization": "Bearer member"}
+        self.client.cookies.set(SESSION_COOKIE, "cookie")
+        for suffix in ("manifest", "bundle"):
+            self.assertEqual(self.client.get(root + suffix).status_code, 401)
+        with patch.dict(os.environ, {"EDITORLM_SCHOOL_MCP_USER_IDS": USER}):
+            manifest = self.client.get(root + "manifest", headers=headers).json()
+            self.limit.allow.assert_not_called()
+            os.environ["EDITORLM_SCHOOL_MCP_USER_IDS"] = ""
+            for suffix in ("manifest", "bundle"):
+                self.assertEqual(self.client.get(root + suffix, headers=headers).status_code, 403)
+            self.limit.allow.assert_not_called()
+            os.environ["EDITORLM_SCHOOL_MCP_USER_IDS"] = "*"
+            response = self.client.get(root + "bundle", headers=headers)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertEqual(manifest["bytes"], len(response.content))
+            self.assertEqual(manifest["sha256"], hashlib.sha256(response.content).hexdigest())
+            self.limit.allow.return_value = False
+            self.assertEqual(self.client.get(root + "bundle", headers=headers).status_code, 429)
+            self.billing["plan_active"] = False
+            self.assertEqual(self.client.get(root + "manifest", headers=headers).status_code, 403)
 
     def test_authentication_no_cache_and_expiry(self):
         r=self.client.get("/download?platform=windows")

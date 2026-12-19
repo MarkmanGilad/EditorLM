@@ -72,6 +72,18 @@ def register_landing_routes(app, account_origin, *, credit_legal=None, downloads
         return RedirectResponse(account_origin + "/cloud", 303)
 
     if downloads:
+        @app.get("/download/school-mcp", include_in_schema=False)
+        def school_download(request: Request):
+            return downloads.download(request, None, school=True)
+
+        @app.get("/download/school-mcp/manifest", include_in_schema=False)
+        def school_manifest(request: Request):
+            return downloads.download(request, None, school=True, school_mode="manifest")
+
+        @app.get("/download/school-mcp/bundle", include_in_schema=False)
+        def school_bundle(request: Request):
+            return downloads.download(request, None, school=True, school_mode="bundle")
+
         @app.get("/download/components", include_in_schema=False)
         def component_download(request: Request, platform: str):
             return downloads.download(request, platform, components=True)
