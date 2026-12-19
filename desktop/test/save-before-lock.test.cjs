@@ -52,3 +52,44 @@ test('closing the updater stops pending save listeners before any workbench repl
   assert.equal(await late, false);
   assert.equal(alreadyCancelled.webContents.request, undefined);
 });
+
+test('one dirty Markdown preview and source save together without discarding genuine failures', async () => {
+  const source = require('node:fs').readFileSync(require.resolve('../access/workbench-save.js'),'utf8');
+  for (const mode of ['pair','unrelated','other-view','untitled','clean-preview','declined','threw','other-failed','remaining']) {
+    const calls = [], replies = [];
+    const input = (editorId, path, dirty=true) => ({groupId:1,editor:{
+      editorId, resource:{scheme:mode==='untitled'?'untitled':'file',toString:()=>path}, isDirty:()=>dirty
+    }});
+    const uri = 'file:///folder/notes.md';
+    const preview = input(mode==='other-view'?'other':'vscode.markdown.preview.editor',uri,mode!=='clean-preview');
+    const text = input('default',mode==='unrelated'?uri+'x':uri);
+    const other = input('default',uri+'.txt');
+    let handler;
+    const options = [];
+    const context = {
+      EDITORLM_NATIVE_IPC:{
+        on(event,call){assert.equal(event,'vscode:editorlmSaveBeforeLock');handler=call;},
+        send(...args){replies.push(args);}
+      },
+      editorService:{
+        getEditors(){return [preview,other,text];},
+        async save(inputs,opts){
+          calls.push(inputs.length===1 && inputs[0]===text ? 'text' : 'unexpected');
+          options.push(opts);
+          if(mode==='threw') throw new Error('Write failed');
+          return {success:mode!=='declined'};
+        },
+        async saveAll(opts){calls.push('all');options.push(opts);return {success:mode!=='other-failed'};}
+      },
+      workingCopyService:{hasDirty:mode==='remaining'}
+    };
+    require('node:vm').runInNewContext(source+'\nvoid 0',context);
+    await handler({},'request');
+    const first = !['unrelated','other-view','untitled','clean-preview'].includes(mode);
+    const failed = ['declined','threw'].includes(mode);
+    assert.deepEqual(calls,!first?['all']:failed?['text']:['text','all'],mode);
+    assert.ok(options.every(o=>o.reason===1 && o.includeUntitled===true));
+    assert.deepEqual(replies,[['vscode:editorlmSavedBeforeLock','request',
+      !failed && mode!=='other-failed' && mode!=='remaining']],mode);
+  }
+});

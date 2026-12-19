@@ -17,6 +17,15 @@ export function enableSlideNavigation(viewer, api, selectionSession) {
       if (latest !== id) return;
       if (viewer.availableSlideCount < slide) return finish('unavailable');
       viewer.scrollToSlide(slide - 1);
+      // At the bottom of the deck several links can share the same scroll
+      // position. Target the slide index so virtualized slots can be reused.
+      let marker = document.getElementById('editorlm-cited-slide');
+      if (!marker) {
+        marker = document.createElement('style');
+        marker.id = 'editorlm-cited-slide';
+        document.head.appendChild(marker);
+      }
+      marker.textContent = '[data-slide-index="' + (slide - 1) + '"]:has(> canvas) { outline: 3px solid var(--vscode-focusBorder, #007acc); outline-offset: 2px; }';
       finish('shown');
     } catch { finish('unavailable'); }
   });

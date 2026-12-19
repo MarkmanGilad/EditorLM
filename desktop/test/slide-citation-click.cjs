@@ -303,8 +303,13 @@ async function visibleSlide(page,number) {
     for (const node of document.querySelectorAll('text,tspan,div,span')) {
       if (node.childElementCount || !node.textContent.includes(marker)) continue;
       const box = node.getBoundingClientRect();
-      if (box.width && box.height && box.top>=0 && box.top<innerHeight*.65 && box.left<innerWidth) {
-        return {marker,top:box.top,viewport:innerHeight};
+      const slot = node.closest('[data-slide-index]:has(> canvas)');
+      if (!slot || Number(slot.dataset.slideIndex) !== expected - 1) continue;
+      const marked = Array.from(document.querySelectorAll('[data-slide-index]')).filter(el=>
+        getComputedStyle(el).outlineStyle === 'solid' && getComputedStyle(el).outlineWidth === '3px');
+      if (marked.length !== 1 || marked[0] !== slot) continue;
+      if (box.width && box.height && box.top>=0 && box.bottom<=innerHeight && box.left<innerWidth) {
+        return {marker,top:box.top,viewport:innerHeight,highlighted:expected};
       }
     }
   },number));
