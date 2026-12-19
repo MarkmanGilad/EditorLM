@@ -22,7 +22,8 @@ with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
         forbidden = [name for name in package.namelist()
                      if name.startswith(forbidden_prefixes)
                      or "editorlm-medical-" in name
-                     or "conflicted copy" in name
+                     or "conflicted copy" in name.lower()
+                     or " (selective sync conflict" in name.lower()
                      or "__pycache__" in pathlib.PurePosixPath(name).parts
                      or name.lower().endswith((".pyc", ".pyo"))
                      or name == "extension/resources/project-shell/tools/build_hebrew_docx.py"

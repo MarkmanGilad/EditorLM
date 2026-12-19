@@ -31,3 +31,4 @@ supabase/.temp/
 
 # Dropbox conflict copies are never source inputs
 *conflicted copy*
+* (Selective Sync Conflict*)*

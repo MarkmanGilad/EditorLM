@@ -210,7 +210,8 @@ test('the native wait screen identifies the matching browser window without disp
 
 test('no automatic browser on upgrade, manual open, a saved account, a source link or macOS', async () => {
   for(const option of [{hint:'0'}, {hint:''}, {saved:true}, {platform:'darwin'},
-      {args:['editorlm://editorlm.editorlm/open-pdf?fixture=1']}]) {
+      {args:['editorlm://editorlm.editorlm/open-pdf?fixture=1']},
+      {args:['editorlm://editorlm.editorlm/open-slide?fixture=1']}]) {
     const view=await screen(option);
     assert.equal(view.opened.length,0);
     assert.equal(view.requests.filter(r=>r.url.endsWith('/start')).length,0);

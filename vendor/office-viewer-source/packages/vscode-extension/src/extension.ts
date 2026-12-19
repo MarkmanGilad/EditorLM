@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { DocxEditorProvider } from './providers/docxEditor';
 import { XlsxEditorProvider } from './providers/xlsxEditor';
 import { PptxEditorProvider } from './providers/pptxEditor';
+import { registerSlideNavigation } from './slideNavigation.cjs';
 import { refreshAllWebviews, showFindInActiveWebview } from './providers/baseEditor';
 import { USE_GOOGLE_FONTS_CONFIG_ID } from './config';
 import { activateMcp } from './mcp';
@@ -13,6 +14,7 @@ export function activate(context: vscode.ExtensionContext): void {
     DocxEditorProvider.register(context, selectionContexts),
     XlsxEditorProvider.register(context, selectionContexts),
     PptxEditorProvider.register(context, selectionContexts),
+    registerSlideNavigation(vscode),
     vscode.commands.registerCommand('ooxmlViewer.find', showFindInActiveWebview),
   );
 

@@ -168,6 +168,20 @@ test("approved production cores and references have one canonical file and no au
   }
 });
 
+test("PowerPoint guidance keeps slide targets and file-only links distinct across citation workflows", async () => {
+  const shared = (name: string) => readFile(join("gateway/skill-service/shared-references", name + ".md"), "utf8");
+  const citations = await shared("source-references");
+  assert.match(citations, /slide\[N\][^\n]*sourceLocation[^\n]*both ends/);
+  assert.match(citations, /locations\[\]\.link[^\n]*first cited slide[^\n]*שקף 2[^\n]*שקפים 26–27[^\n]*slide 26/);
+  assert.match(citations, /only the presentation path[^\n]*plain text[^\n]*whole file/);
+  assert.match(citations, /valid file link alone cannot confirm navigation/);
+  assert.match(citations, /U\+2066[^\n]*U\+2069[^\n]*label only/);
+  const unclear = await shared("resolve-unclear-sources");
+  for (const guidance of [citations, unclear]) assert.match(guidance, /\/open-slide[^\n]*parameter/);
+  assert.match(unclear, /PPTX[^\n]*first slide's exact link[^\n]*slide numbers outside the link/);
+  assert.doesNotMatch(citations + unclear, /For PPTX and notebooks, link the original file|For non-PDF material, link the original file/);
+});
+
 test("Workflow 15 preserves the approved routing and every skill's cumulative word limit", async () => {
   const read = (relative: string) => readFile(join("gateway/skill-service", relative), "utf8");
   const workflow = (await read("workflow/WORKFLOW.md")).replace(/\r\n/g, "\n");
@@ -334,6 +348,8 @@ for entry in (
     "extension/supabase/.temp/project-ref", "extension/render.yaml",
     "extension/render-accounts.yaml", "extension/gateway/account-service/app.py",
     "extension/scripts/private-setup.sql", "extension/.test-runtime/fixture.json",
+    "extension/test (Selective Sync Conflict)/fixture.json",
+    "extension/resources/guide (Selective Sync Conflict 1)/index.html",
     "extension/.test-supabase/config.toml", "extension/.test-postgres/data/file",
     "extension/.github/workflows/deploy.yml", "extension/.agents/skills/SKILL.md",
     "extension/resources/Law/statute_dict.json",

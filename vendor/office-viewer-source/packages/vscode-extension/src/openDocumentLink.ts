@@ -8,6 +8,10 @@ export async function openDocumentLink(href: unknown, documentUri: vscode.Uri): 
     const raw = href.trim();
     if (/^(?:editorlm|vscode(?:-insiders)?):/i.test(raw)) {
       const url = new URL(raw);
+      if (url.pathname === '/open-slide') {
+        await vscode.commands.executeCommand('editorlm.openSlideEvidenceLink', raw);
+        return;
+      }
       // Forward the original query so the shared resolver can verify the cited version.
       const page = Number(url.searchParams.get('page'));
       if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid PDF page link.');
@@ -34,6 +38,10 @@ export async function openDocumentLink(href: unknown, documentUri: vscode.Uri): 
     const fileUri = target.with({ fragment: '', query: '' });
     await vscode.workspace.fs.stat(fileUri);
     const extension = path.extname(fileUri.path).toLowerCase();
+    if (extension === '.pptx' && /^slide=/i.test(target.fragment)) {
+      await vscode.commands.executeCommand('editorlm.openSlideAt', fileUri, target.fragment);
+      return;
+    }
     const pdfPage = /^page=(\d+)$/i.exec(target.fragment);
     if (extension === '.pdf' && pdfPage) {
       const folder = vscode.workspace.getWorkspaceFolder(fileUri);

@@ -38,7 +38,7 @@ async function hostTests() {
     constructor(url) { this.url = new URL(url); }
     static parse(url) { return new Uri(url); }
     static file(file) { return new Uri('file:///' + file.replace(/\\/g,'/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Z])%3A/i,'$1:')); }
-    static joinPath(uri,...parts) { const u = new Uri(uri.toString()); u.url.pathname = path.posix.join(decodeURIComponent(u.url.pathname),...parts); return u; }
+    static joinPath(uri,...parts) { const u = new Uri(uri.toString()); u.url.pathname = path.posix.join(decodeURIComponent(u.url.pathname),...parts).replaceAll('%','%25'); return u; }
     get path() { return decodeURIComponent(this.url.pathname); }
     get fsPath() { return this.path.replace(/^\/([A-Z]:)/i,'$1').replace(/\//g,'\\'); }
     get fragment() { return decodeURIComponent(this.url.hash.slice(1)); }
@@ -64,10 +64,16 @@ async function hostTests() {
   await open('https://example.com/a?x=1&y=2',base); assert.equal(calls.at(-1)[1].toString(),'https://example.com/a?x=1&y=2');
   const evidenceLink = 'vscode://editorlm.editorlm/open-pdf?sourceId=source-1&versionId=v1&canonicalRevision=2&page=7';
   await open(evidenceLink,base); assert.deepEqual(calls.at(-1),['editorlm.openPdfEvidenceLink',evidenceLink]);
+  const slideLink = 'editorlm://editorlm.editorlm/open-slide?sourceId=source-1&versionId=v1&canonicalRevision=2&slide=26&line=103&projectId=11111111-1111-4111-8111-111111111111';
+  await open(slideLink,base); assert.deepEqual(calls.at(-1),['editorlm.openSlideEvidenceLink',slideLink]);
+  await open('../sources/%D7%90%20%23100%25.pptx#slide=26-27',base);
+  assert.equal(calls.at(-1)[0],'editorlm.openSlideAt');
+  assert.equal(calls.at(-1)[1].fsPath,'C:\\Project\\sources\\א #100%.pptx');
+  assert.equal(calls.at(-1)[2],'slide=26-27');
   const count = calls.length;
   for(const bad of ['javascript:alert(1)','command:workbench.action.closeWindow','vscode://other/run','missing.md','missing.html#Seif88']) await open(bad,base);
   assert.equal(calls.length,count); assert.equal(errors.length,5);
-  return {cases:13,errorsHandled:errors.length};
+  return {cases:15,errorsHandled:errors.length};
 }
 
 (async()=>{

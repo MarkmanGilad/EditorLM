@@ -6,6 +6,7 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node", "vscode"],
     "strict": true,
+    "allowJs": true,
     "skipLibCheck": true,
     "outDir": "dist",
     "rootDir": "src",

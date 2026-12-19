@@ -60,23 +60,39 @@ export function lineReferences(text: string): LineReference[] {
   return found;
 }
 
-export interface MarkdownLink { offset: number; target: string }
+export interface MarkdownLink { offset: number; end: number; label: string; target: string }
 export function markdownLinks(text: string): MarkdownLink[] {
   const active = activeMarkdown(text).replace(/<!--[\s\S]*?(?:-->|$)/g, value => value.replace(/[^\r\n]/g, " "));
   const links: MarkdownLink[] = [];
   const definitions = new Map<string, string>();
+  const destinations = new Set<number>();
   const labelKey = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
-  for (const match of active.matchAll(/^ {0,3}\[([^\]\n]+)\]:\s*(?:<([^>]+)>|(\S+))/gm)) definitions.set(labelKey(match[1]!), match[2] ?? match[3]!);
+  for (const match of active.matchAll(/^ {0,3}\[([^\]\n]+)\]:\s*(?:<([^>]+)>|(\S+))/gm)) {
+    definitions.set(labelKey(match[1]!), match[2] ?? match[3]!);
+    if (match[2]) destinations.add(match.index! + match[0].lastIndexOf("<"));
+  }
+  let consumed = 0;
   for (const match of active.matchAll(/\[([^\]\n]*)\]/g)) {
-    if (match.index! > 0 && active[match.index! - 1] === "\\") continue;
+    if (match.index! < consumed || match.index! > 0 && active[match.index! - 1] === "\\") continue;
     const after = match.index! + match[0].length;
+    const add = (target: string, end: number) => {
+      links.push({offset: match.index!, label: match[1]!, end, target});
+      consumed = end;
+    };
     if (active[after] === ":") continue;
     if (active[after] === "(") {
       let pos = after + 1; while (/\s/.test(active[pos] ?? "") && pos < active.length) pos++;
       const begin = pos;
+      const finish = (target: string, stop: number) => {
+        const close = /^(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*\)/.exec(active.slice(stop));
+        add(target, stop + (close?.[0].length ?? 0));
+      };
       if (active[pos] === "<") {
         const end = active.indexOf(">", pos + 1);
-        if (end >= 0) links.push({offset: match.index!, target: active.slice(pos + 1, end)});
+        if (end >= 0) {
+          destinations.add(pos);
+          finish(active.slice(pos + 1, end), end + 1);
+        }
       } else {
         let depth = 0;
         while (pos < active.length) {
@@ -86,15 +102,17 @@ export function markdownLinks(text: string): MarkdownLink[] {
           if (!depth && /\s/.test(active[pos]!)) break;
           pos++;
         }
-        links.push({offset: match.index!, target: active.slice(begin, pos).replace(/\\([()])/g, "$1")});
+        finish(active.slice(begin, pos).replace(/\\([()])/g, "$1"), pos);
       }
     } else {
       const explicit = /^\[([^\]\n]*)\]/.exec(active.slice(after));
       const target = definitions.get(labelKey(explicit?.[1] || match[1]!));
-      if (target) links.push({offset: match.index!, target});
+      if (target) add(target, after + (explicit?.[0].length ?? 0));
     }
   }
-  for (const match of active.matchAll(/<((?:https?:\/\/|vscode:\/\/)[^<>\s]+)>/g)) links.push({offset: match.index!, target: match[1]!});
+  for (const match of active.matchAll(/<((?:https?|editorlm|vscode(?:-insiders)?):\/\/[^<>\s]+)>/g)) {
+    if (!destinations.has(match.index!)) links.push({offset: match.index!, end: match.index! + match[0].length, label: "", target: match[1]!});
+  }
   return links;
 }
 

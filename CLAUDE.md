@@ -74,6 +74,9 @@ At the end of every Codex response in an initialized project, provide one clear 
 
 
 - Run relevant tests and build checks before reporting an implementation complete.
+- Test the current version by default. Run older builds only when explicitly requested.
+- Create disposable test projects, profiles, copied runtimes, dependency trees and build caches in a unique local OS temp directory outside Dropbox. Check the resolved temp path first. Use `scripts/test-report.cjs` for Node runs. Keep these artifacts out of the checkout (including `.test-runtime`) and synced projects (including `.editorlm/tmp`). Preserve source, fixtures, lockfiles and reports.
+- In Windows checkouts inside Dropbox, save new reports under `%LOCALAPPDATA%\EditorLM\Development\test-reports`. In other checkouts, use `test-reports` at the repository root. Follow the path printed by the test runner. Keep existing reports in place. Save the result, revision and diagnostics in a distinct `YYYY-MM-DD/HHMMSS-<test-name>-<unique-id>/` folder for each run. On success, failure or cancellation, stop the run's processes and remove only its own temporary paths after saving reports. If reporting fails, retain and identify the scratch directory.
 - Keep evaluation coverage for ingestion, source locations, retrieval, and unsupported claims.
 - Increment `package.json` for every local VSIX update. Keep only the latest `editorlm-*.vsix` in `release/`.
 - Version `0.1.0` was the first working closed beta. Version `0.2.0` is the OCR and DOCX-template beta; its remaining representative OCR, rendered-deliverable, and clean-Mac checks stay release-evaluation gates. Increment the package version for every later local VSIX or installer update.

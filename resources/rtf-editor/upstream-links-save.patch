@@ -57,7 +57,7 @@ diff --git a/media/editor.ts b/media/editor.ts
        }),
        Underline,
        Link.configure({
-+        protocols: ['vscode', 'vscode-insiders', 'file'],
++        protocols: ['editorlm', 'vscode', 'vscode-insiders', 'file'],
 +        isAllowedUri: (url) => isSupportedLink(url),
          openOnClick: false,
          autolink: true,
@@ -324,10 +324,10 @@ new file mode 100644
 +  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1].toLowerCase();
 +  if (!scheme) return true; // Relative files and fragments are not websites.
 +  if (['http', 'https', 'mailto', 'tel', 'ftp', 'ftps', 'file'].includes(scheme)) return true;
-+  if (scheme === 'vscode' || scheme === 'vscode-insiders') {
++  if (scheme === 'editorlm' || scheme === 'vscode' || scheme === 'vscode-insiders') {
 +    try {
 +      const target = new URL(url);
-+      return target.hostname === 'editorlm.editorlm' && ['/open-pdf', '/open-media'].includes(target.pathname);
++      return target.hostname === 'editorlm.editorlm' && ['/open-pdf', '/open-media', '/open-slide'].includes(target.pathname);
 +    } catch { return false; }
 +  }
 +  return false;
@@ -345,13 +345,10 @@ new file mode 100644
 +  try {
 +    if (!isSupportedLink(href)) throw new Error('Unsupported or empty link.');
 +    const raw = href.trim();
-+    if (/^vscode(?:-insiders)?:/i.test(raw)) {
-+      const url = new URL(raw);
-+      const source = url.searchParams.get('path');
-+      const page = Number(url.searchParams.get('page'));
-+      if (!source || !Number.isSafeInteger(page) || page < 1) throw new Error('Invalid PDF page link.');
-+      // Call the known handler directly, avoiding OS protocol prompts and double decoding.
-+      await vscode.commands.executeCommand('editorlm.openPdfAtPage', source, page);
++    if (/^(?:editorlm|vscode(?:-insiders)?):/i.test(raw)) {
++      // Keep identity, revision and encoded path intact for the shared evidence handler.
++      const command = new URL(raw).pathname === '/open-slide' ? 'editorlm.openSlideEvidenceLink' : 'editorlm.openPdfEvidenceLink';
++      await vscode.commands.executeCommand(command, raw);
 +      return;
 +    }
 +    if (/^(https?|mailto|tel|ftps?):/i.test(raw)) {
@@ -373,6 +370,10 @@ new file mode 100644
 +    const fileUri = target.with({ fragment: '', query: '' });
 +    await vscode.workspace.fs.stat(fileUri);
 +    const extension = path.extname(fileUri.path).toLowerCase();
++    if (extension === '.pptx' && /^slide=/i.test(target.fragment)) {
++      await vscode.commands.executeCommand('editorlm.openSlideAt', fileUri, target.fragment);
++      return;
++    }
 +    const pdfPage = /^page=(\d+)$/i.exec(target.fragment);
 +    if (extension === '.pdf' && pdfPage) {
 +      const folder = vscode.workspace.getWorkspaceFolder(fileUri);
@@ -383,12 +384,11 @@ new file mode 100644
 +      }
 +    }
 +    if (extension === '.html' || extension === '.htm') {
-+      if (!await vscode.env.openExternal(target)) throw new Error('Could not open the HTML document.');
++      await vscode.commands.executeCommand('vscode.openWith', target, 'workbench.editor.browser', { preview: false });
 +    } else if ((extension === '.md' || extension === '.markdown') && target.fragment) {
-+      // Built-in preview understands Markdown headings and explicit HTML anchor IDs.
-+      await vscode.commands.executeCommand('markdown.showPreview', target);
++      await vscode.commands.executeCommand('editorlm-rtf-markdown-editor.openAnchor', target);
 +    } else {
-+      await vscode.commands.executeCommand('vscode.open', target);
++      await vscode.commands.executeCommand('vscode.open', target, { preview: false });
 +    }
 +  } catch (error) {
 +    await vscode.window.showErrorMessage(`Unable to open link: ${error instanceof Error ? error.message : String(error)}`);

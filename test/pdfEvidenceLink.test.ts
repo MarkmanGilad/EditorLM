@@ -7,6 +7,8 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { buildPdfPageLink, parsePdfEvidenceQuery } from "../src/integrations/pdfPageNavigation.js";
 import { resolvePdfEvidenceLink } from "../src/sources/pdfEvidenceLink.js";
+import { buildSlideLink, parseSlideQuery } from "../src/sources/slideEvidenceLink.js";
+import { buildMediaRangeLink, parseMediaRangeQuery } from "../src/transcription/mediaLink.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
 import { readSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
@@ -221,6 +223,7 @@ test("native citation handoff reaches the cited project on startup and rejects a
   let selection = other.root;
   const openedFolders: string[] = [];
   const openedPages: string[] = [];
+  const openedOther: string[] = [];
   const moduleFile = require.resolve("../src/integrations/desktopEvidence.js");
   const moduleRequire = (await import("node:module")).createRequire(moduleFile);
   const compiled = await fs.readFile(moduleFile, "utf8");
@@ -233,7 +236,10 @@ test("native citation handoff reaches the cited project on startup and rejects a
     runInNewContext(compiled, { exports, process, require: (key: string) => key === "vscode" ? api : moduleRequire(key) });
     return exports.desktopEvidence({ globalStorageUri: { fsPath: other.root }, subscriptions,
       globalState: { get: (k: string) => known.get(k), update: (k: string, v: string) => known.set(k, v) } },
-      async (evidence: string) => {
+      async (evidence: string, kind: string) => {
+        if (kind === "slide") { openedOther.push("slide-" + parseSlideQuery(evidence).slide); return; }
+        if (kind === "media") { openedOther.push("media-" + parseMediaRangeQuery(evidence).startMs); return; }
+        assert.equal(kind, "pdf");
         const resolved = await resolvePdfEvidenceLink(root, evidence);
         assert.equal(resolved.status, "current");
         if (resolved.status === "current") openedPages.push(resolved.target.absolutePath + "#" + resolved.target.page);
@@ -245,8 +251,18 @@ test("native citation handoff reaches the cited project on startup and rejects a
   await origin.dispatch(query);
   assert.deepEqual(openedFolders, [cited.root]);
   assert.equal(openedPages.length, 0);
+  const slide = new URL(buildSlideLink({sourceId:"deck",versionId:"v1",canonicalRevision:1,slide:26,line:103},id)).search;
+  const media = new URL(buildMediaRangeLink({sourceId:"audio",versionId:"v1"},125,400,id)).search;
+  await assert.rejects(origin.dispatch(slide,"media"),/recording link/);
+  await assert.rejects(origin.dispatch(media,"slide"),/slide link/);
+  await origin.dispatch(slide,"slide");
+  await origin.dispatch(media,"media");
+  assert.equal(openedOther.length,0);
   const target = windowFor(cited.root);
   await target.resume();
+  assert.deepEqual(openedOther.sort(),["media-125","slide-26"]);
+  await target.dispatch(slide,"slide");
+  assert.equal(openedOther.at(-1),"slide-26");
   await target.dispatch(query);
   assert.deepEqual(openedPages, Array(2).fill(path.join(cited.root, cited.source) + "#7"));
   // Deliver to an already running editor, after the startup drain has finished.

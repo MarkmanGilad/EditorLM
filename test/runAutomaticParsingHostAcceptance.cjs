@@ -6,10 +6,17 @@ const { spawn } = require('node:child_process');
 
 (async () => {
   assert.equal(process.platform, 'win32');
+  // Check before the supervisor creates any scratch files, including through junctions.
+  const base = await fs.realpath(require('node:os').tmpdir());
+  assert.doesNotMatch(base, /[\\/][^\\/]*dropbox[^\\/]*(?:[\\/]|$)/i, 'Choose a TEMP directory outside Dropbox');
+  require('../scripts/test-report.cjs').superviseEntry('automatic-parsing-host');
+  // The supervisor owns this per-run directory and saves stdout (including
+  // phase proofs) and the outcome before removing it, even on failure.
+  assert.match(path.basename(base), /^elm-[a-zA-Z0-9]{6}$/);
   const repo = path.resolve(__dirname, '..');
   const id = Date.now().toString(36);
-  const root = path.join(repo, '.test-runtime', `automatic-parsing-vscode-${id}`);
-  const state = path.join(repo, '.test-runtime', `automatic-parsing-vscode-state-${id}`);
+  const root = path.join(base, `automatic-parsing-vscode-${id}`);
+  const state = path.join(base, `automatic-parsing-vscode-state-${id}`);
   await fs.mkdir(root); await fs.mkdir(state);
   const { initializeTestProject } = require('../out/test/projectFixture.js');
   await initializeTestProject(root);

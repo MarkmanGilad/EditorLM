@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { openDocumentLink } from '../openDocumentLink';
+import { trackPresentation } from '../slideNavigation.cjs';
 import { getWebviewHtml } from '../webviewHtml';
 import { shouldUseGoogleFonts } from '../config';
 import {
@@ -101,6 +102,7 @@ export abstract class BaseEditorProvider
       selection,
       selectionSession: 0,
     };
+    trackPresentation(document.uri, view);
     openViews.add(view);
     webviewPanel.onDidDispose(() => {
       openViews.delete(view);

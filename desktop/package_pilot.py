@@ -111,6 +111,11 @@ def add_extensions(app, assets, config, vsix=None, vsix_sha256=None):
     else:
         raise ValueError("Explicit OCR public configuration required")
     write_json(extension/"desktop-ocr.json", ocr)
+    add_viewers(extensions, assets)
+
+
+def add_viewers(extensions, assets):
+    """Use the identical pinned inputs and adaptations in installers and editor acceptance."""
     from evidence_viewers import adapt_desktop_links
     adapt_desktop_links(extensions / "markdown-language-features", "markdown-language-features")
     for relative, sha in VIEWERS.items():
@@ -129,6 +134,7 @@ def add_extensions(app, assets, config, vsix=None, vsix_sha256=None):
 
             adapt_desktop_links(folder, manifest["name"])
             if manifest["name"] == "office-open-xml-viewer":
+                manifest = json.loads((folder / "package.json").read_bytes())
                 # Desktop uses the viewer for documents. Its optional Copilot server is not part of this edition.
                 manifest["contributes"]["configuration"]["properties"]["ooxmlViewer.mcpServer.enabled"]["default"] = "never"
                 write_json(folder / "package.json", manifest)

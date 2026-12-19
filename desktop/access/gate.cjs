@@ -336,7 +336,7 @@ async function unlock() {
     void saveAndRestart();
   }
   const onUrl = (event, url) => { if (url.startsWith(callback + '?')) { event.preventDefault(); receive(url); } };
-  const evidenceUrl = value => typeof value === 'string' && /^editorlm:\/\/editorlm\.editorlm\/open-(?:pdf|media)\?/.test(value);
+  const evidenceUrl = value => typeof value === 'string' && /^editorlm:\/\/editorlm\.editorlm\/open-(?:pdf|media|slide)\?/.test(value);
   const waitingEvidence = [];
   const onInstance = (_event, argv) => {
     const url = argv.find(arg => arg.startsWith(callback + '?'));
