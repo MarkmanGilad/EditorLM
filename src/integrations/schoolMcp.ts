@@ -141,14 +141,44 @@ export async function launchClassroom(home:string,keys:ReadonlyMap<string,string
   child.unref();
 }
 
+// Only this file belongs to the managed service. A separately supplied
+// classroom-oauth.json and personal sign-ins are outside the package.
+async function syncClassroomApp(root:string, app:ReturnType<typeof appIdentity> | undefined) {
+  const file=join(root,"classroom-service.json");
+  const info=await fs.lstat(file).catch(error=>{
+    if ((error as NodeJS.ErrnoException).code!=="ENOENT") throw error;
+    return undefined;
+  });
+  let previous:string|undefined;
+  if (info) {
+    check(info.isFile() && info.size<=8192,"school_conflict");
+    previous=await fs.readFile(file,"utf8");
+    // Previous service installs write only this exact shape. Leave any other file intact.
+    try {appIdentity(JSON.parse(previous));} catch {throw Error("school_conflict");}
+  }
+  if (!app) {
+    if (!info) return false;
+    await fs.unlink(file);
+    return true;
+  }
+  const text=JSON.stringify(app);
+  if (previous===text) return false;
+  await atomicReplace(file,text);
+  return true;
+}
+
 export async function changeSchool(home:string,install?:{release:Release; command:string}) {
   const target=install && verifySchoolRelease(install.release);
+  // Reject an invalid application identity before staging a newer version.
+  const identity=(install?.release.manifest as {classroom?:unknown}|undefined)?.classroom;
+  const app=identity==null ? undefined : appIdentity(identity);
   check(isAbsolute(home) && (await fs.lstat(home)).isDirectory());
   const lock=await acquireOwnedFileLock(join(home,"config.toml.editorlm.lock"),"school-registration");
   try {
     const {raw,config,version,start,end}=await readConfig(home);
     const eol=raw.includes("\r\n")?"\r\n":"\n";
     let replacement="";
+    let classroomChanged=false;
     if (target && install) {
       replacement=section(home,target.version,install.command).replaceAll("\n",eol);
       const root=join(home,"school-mcp");
@@ -170,16 +200,25 @@ export async function changeSchool(home:string,install?:{release:Release; comman
         check((await fs.lstat(file)).isFile() && (await fs.readFile(file)).equals(content));
       }
       const {kind,sha256,bytes,signature}=install.release.manifest as Manifest;
-      const identity=(install.release.manifest as {classroom?:unknown}).classroom;
-      const app=identity==null ? undefined : appIdentity(identity);
       await atomicReplace(join(root,target.version+".manifest.json"),
         JSON.stringify({kind,version:target.version,sha256,bytes,signature}));
-      if (app) await atomicReplace(join(root,"classroom-service.json"),JSON.stringify(app));
+      classroomChanged=await syncClassroomApp(root,app);
       if (!version) replacement=(raw && !raw.endsWith("\n") ? eol : "")+replacement+eol;
     }
     const after=raw.slice(0,start)+replacement+raw.slice(end);
     check((await readConfig(home)).raw===raw,"school_conflict");
     if (after!==raw) await atomicReplace(config,after);
-    return {changed:after!==raw,version:target?.version};
+    // Removing the registration must still work if the optional app file was moved or edited.
+    let classroomPreserved=false;
+    if (!install && version) {
+      const root=join(home,"school-mcp");
+      try {
+        check((await fs.lstat(root)).isDirectory(),"school_conflict");
+        classroomChanged=await syncClassroomApp(root,undefined);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code!=="ENOENT") classroomPreserved=true;
+      }
+    }
+    return {changed:after!==raw,classroomChanged,classroomPreserved,version:target?.version};
   } finally {await lock.release();}
 }

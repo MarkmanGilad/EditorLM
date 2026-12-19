@@ -37,13 +37,21 @@ export async function manageSchool(extensionPath:string, disable:boolean, he:boo
       return changeSchool(home,{release,command});
     });
     if (!result.changed) {
-      void vscode.window.showInformationMessage(he?"חיבור בית הספר כבר מעודכן.":"School MCP is up to date.");
+      void vscode.window.showInformationMessage(result.classroomChanged
+        ? (he?"הגדרות החיבור ל־Google Classroom עודכנו. השינוי יחול בפתיחת החיבור הבאה."
+          :"Google Classroom settings updated. They apply the next time you connect.")
+        : (he?"חיבור בית הספר כבר מעודכן.":"School MCP is up to date."));
       return;
     }
     const reload=he?"טעינה מחדש":"Reload window";
-    const action=await vscode.window.showInformationMessage(he
-      ? (disable?"חיבור בית הספר נותק.":"חיבור בית הספר הותקן והופעל.")+" טען מחדש את חלונות EditorLM כדי להחיל את השינוי ב־Codex."
-      : (disable?"School MCP disconnected.":"School MCP installed and enabled.")+" Reload EditorLM windows to apply the change in Codex.",reload);
+    const message=disable
+      ? (he?"חיבור בית הספר נותק.":"School MCP disconnected.")
+      : (he?"חיבור בית הספר הותקן והופעל.":"School MCP installed and enabled.");
+    const note=result.classroomPreserved
+      ? (he?" קובץ הגדרות Classroom המקומי נשמר.":" Local Classroom settings were preserved.") : "";
+    const action=await vscode.window.showInformationMessage(message+note+(he
+      ? " טען מחדש את חלונות EditorLM כדי להחיל את השינוי ב־Codex."
+      : " Reload EditorLM windows to apply the change in Codex."),reload);
     if(action===reload) await vscode.commands.executeCommand("workbench.action.reloadWindow");
   } catch(error) {
     const code=(error as Error).message;

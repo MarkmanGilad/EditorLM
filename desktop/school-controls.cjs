@@ -1,5 +1,4 @@
-// Local compatibility extension for the 2.7.34 pilot. The next Desktop release
-// owns these commands in its own panel. Never override the built-in editor.
+// Private pilot only. The full School integration owns its panel on newer releases.
 'use strict';
 const vscode=require('vscode');
 const {desktopSessionFile,desktopSession}=require('./out/src/gateway/desktopSession.js');
@@ -10,7 +9,9 @@ const fs=require('node:fs/promises');
 const crypto=require('node:crypto');
 
 async function activate(context) {
-  if(!desktopSessionFile() || vscode.extensions.getExtension('editorlm.editorlm')?.packageJSON.version!=='2.7.34')return;
+  const base=context.extension.packageJSON.editorlmBaseVersion;
+  if(!desktopSessionFile() || !['2.7.34','2.7.39'].includes(base)
+      || vscode.extensions.getExtension('editorlm.editorlm')?.packageJSON.version!==base)return;
   async function refresh() {
     const info=await schoolStatus();
     await vscode.commands.executeCommand('setContext','editorlm.schoolPilot',!!info && !info.conflict);
@@ -29,7 +30,9 @@ async function activate(context) {
     if(!await desktopSession('session'))return;
     const home=desktopSchoolHome();
     const manifest=JSON.parse(await fs.readFile(join(context.extensionPath,'local-manifest.json'),'utf8'));
-    const directory=join(home,'school-mcp','0.7.0');
+    const root=join(home,'school-mcp');
+    if(!(await fs.lstat(root)).isDirectory()) throw Error('unsafe');
+    const directory=join(root,'0.7.0');
     if(!(await fs.lstat(directory)).isDirectory()) throw Error('unsafe');
     const bundle={};
     for(const name of (await fs.readdir(directory)).sort()){

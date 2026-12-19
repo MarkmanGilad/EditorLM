@@ -1,4 +1,4 @@
-"""Stage private compatibility controls for the 2.7.34 pilot from a verified 2.7.36 VSIX.
+"""Stage private controls from the verified current VSIX for a supported Desktop base.
 
 Supply the paired VSIX, its verified digest, a pilot application extension
 directory and a new local temporary output directory. Package the result with
@@ -20,13 +20,19 @@ import school_package
 
 
 def stage(vsix, digest, installed, target):
-    if (json.loads((installed / "package.json").read_bytes())["version"] != "2.7.34"
+    if installed.is_symlink() or any((installed / name).is_symlink() or not (installed / name).is_file()
+                                     for name in ("package.json", "desktop-service.json")):
+        raise ValueError("pilot_input_invalid")
+    controls_version = json.loads((ROOT / "package.json").read_bytes())["version"]
+    base = json.loads((installed / "package.json").read_bytes())
+    version = base.get("version")
+    if (version not in {"2.7.34", "2.7.39"} or base.get("publisher") != "editorlm" or base.get("name") != "editorlm"
             or school_package.VERSION != "0.7.0"):
         raise ValueError("pilot_version_mismatch")
-    target.mkdir()
     with tempfile.TemporaryDirectory() as tmp:
         core = Path(tmp).resolve() / "core"
-        extract(vsix, digest, core, "2.7.36")
+        extract(vsix, digest, core, controls_version)
+        target.mkdir()
 
         def include(relative):
             file = (core / relative).resolve()
@@ -48,7 +54,7 @@ def stage(vsix, digest, installed, target):
     (target / "local-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     commands = []
     menus = {"view/title": [], "commandPalette": []}
-    items = [("classroom", "חיבור ל־Google Classroom", "mortar-board"),
+    items = [("classroom", "פתיחת Google Classroom או ייבוא ציונים", "mortar-board"),
              ("update", "בית הספר · בדיקה והתקנה של עדכון", "cloud-download"),
              ("disable", "בית הספר · ניתוק", "debug-disconnect"),
              ("enable", "בית הספר · הפעלה מחדש", "plug")]
@@ -62,12 +68,13 @@ def stage(vsix, digest, installed, target):
                                         group=f"{group}@{position + 1}"))
         menus["commandPalette"].append(dict(command=command, when=when))
     package = dict(name="school-controls", displayName="EditorLM School Controls", publisher="editorlm",
-                   version=school_package.VERSION, description="Local controls for EditorLM Desktop 2.7.34",
+                   version=controls_version, editorlmBaseVersion=version,
+                   description=f"Local controls for EditorLM Desktop {version}",
                    engines=dict(vscode="^1.101.0"), activationEvents=["onStartupFinished"],
                    main="./school-controls.cjs", contributes=dict(commands=commands, menus=menus))
     (target / "package.json").write_text(json.dumps(package, ensure_ascii=False), encoding="utf-8")
     (target / "README.md").write_text("# EditorLM School Controls\n\nLocal pilot controls for the installed "
-                                      "school tool on Desktop 2.7.34. Inactive with newer releases.\n",
+                                      f"school tool on Desktop {version}. Inactive with other releases.\n",
                                       encoding="utf-8", newline="\n")
 
 

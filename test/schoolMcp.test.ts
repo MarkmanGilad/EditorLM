@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {mkdtemp,rm,readFile,writeFile} from "node:fs/promises";
+import {mkdtemp,rm,mkdir,readFile,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {execFileSync} from "node:child_process";
@@ -85,4 +85,68 @@ test('verified launch and provisioning of app identity without account or secret
   await assert.rejects(classroomEntry(home,release.keys));
   await changeSchool(home);
   await assert.rejects(classroomEntry(home,release.keys));
+});
+
+test("a changed or withdrawn Classroom app never reuses stale settings or rewrites personal settings", async t=>{
+  const home=await mkdtemp(join(tmpdir(),"classroom-managed-"));
+  t.after(()=>rm(home,{recursive:true,force:true}));
+  const command=process.execPath,release=pkg(), managed=join(home,"school-mcp","classroom-service.json");
+  const personal=join(home,"classroom-oauth.json"), config=join(home,"config.toml");
+  await writeFile(personal,"private local override");
+  const identity=(n:string)=>({installed:{client_id:"123-"+n+".apps.googleusercontent.com",client_secret:"example"}});
+  release.manifest.classroom=identity("first");
+  assert.equal((await changeSchool(home,{release,command})).classroomChanged,true);
+  const before=await readFile(config,"utf8");
+  const repeat=await changeSchool(home,{release,command});
+  assert.equal(repeat.changed,false);
+  assert.equal(repeat.classroomChanged,false);
+  release.manifest.classroom=identity("second");
+  const rotate=await changeSchool(home,{release,command});
+  assert.equal(rotate.changed,false);
+  assert.equal(rotate.classroomChanged,true);
+  assert.deepEqual(JSON.parse(await readFile(managed,"utf8")),identity("second"));
+  for (const unavailable of [null,undefined]) {
+    release.manifest.classroom=unavailable;
+    const removed=await changeSchool(home,{release,command});
+    assert.equal(removed.changed,false);
+    assert.equal(removed.classroomChanged,true);
+    await assert.rejects(readFile(managed),{code:"ENOENT"});
+    assert.equal(await readFile(config,"utf8"),before);
+    release.manifest.classroom=identity("again");
+    await changeSchool(home,{release,command});
+  }
+  await changeSchool(home);
+  await assert.rejects(readFile(managed),{code:"ENOENT"});
+  assert.equal(await schoolVersion(home),"");
+  assert.equal(await readFile(personal,"utf8"),"private local override");
+});
+
+test("a malformed Classroom app does not leave an installed package or partial registration",async t=>{
+  const home=await mkdtemp(join(tmpdir(),"classroom-malformed-"));
+  t.after(()=>rm(home,{recursive:true,force:true}));
+  const release=pkg(),command=process.execPath;
+  release.manifest.classroom={installed:{client_id:"invalid",client_secret:"example"}};
+  await assert.rejects(changeSchool(home,{release,command}));
+  await assert.rejects(readFile(join(home,"config.toml")),{code:"ENOENT"});
+  await assert.rejects(readFile(join(home,"school-mcp","0.7.0","school.cjs")),{code:"ENOENT"});
+});
+
+test("disconnect succeeds without overwriting or deleting unrecognized local Classroom configuration",async t=>{
+  for (const shape of ["user","directory"]) {
+    const home=await mkdtemp(join(tmpdir(),"classroom-foreign-"));
+    t.after(()=>rm(home,{recursive:true,force:true}));
+    const release=pkg(),command=process.execPath,managed=join(home,"school-mcp","classroom-service.json");
+    await changeSchool(home,{release,command});
+    if (shape==="directory") await mkdir(managed);
+    const file=shape==="directory"?join(managed,"keep"):managed;
+    await writeFile(file,"not service data");
+    release.manifest.classroom={installed:{client_id:"123-demo.apps.googleusercontent.com",client_secret:"example"}};
+    await assert.rejects(changeSchool(home,{release,command}),/school_conflict/);
+    assert.equal(await schoolVersion(home),"0.7.0");
+    const removed=await changeSchool(home);
+    assert.equal(removed.changed,true);
+    assert.equal(removed.classroomPreserved,true);
+    assert.equal(await schoolVersion(home),"");
+    assert.equal(await readFile(file,"utf8"),"not service data");
+  }
 });

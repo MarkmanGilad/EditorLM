@@ -229,7 +229,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     <header class="panel-head"><p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError, he)}</header>
     ${getDesktopUpdateHtml(state, he)}
-    ${state.school?.version && !state.school.conflict ? `<button type="button" data-command="connect-classroom">${t("Connect Google Classroom", "חיבור ל־Google Classroom")}</button>` : ""}
+    ${state.school?.version && !state.school.conflict ? `<button type="button" data-command="connect-classroom">${t("Google Classroom or grade import", "פתיחת Google Classroom או ייבוא ציונים")}</button>` : ""}
     ${state.school ? `<details data-disclosure="school"><summary>${t("School MCP", "חיבור לבית הספר")} ${escapeHtml(state.school.version || "")}</summary>
       <p>${t("Optional local tools for Mashov, SmartSchool and Classroom. You approve each disclosure.", "תוסף מקומי לבחירה למשוב, סמארטסקול ו־Classroom. כל שיתוף דורש אישור שלך.")}</p>
       ${state.school.conflict ? t("Check your existing Codex configuration.", "יש לבדוק את הגדרות Codex הקיימות.") :
