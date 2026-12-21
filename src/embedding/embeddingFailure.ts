@@ -27,6 +27,7 @@ export function safeEmbeddingGatewayDiagnostic(value: unknown): EmbeddingGateway
 export type EmbeddingFailureStage = "account_snapshot" | "snapshot_write" | "quote" | "validation" | "request_checkpoint" | "gateway_request" | "vector_checkpoint" | "publication";
 export interface EmbeddingFailureContext {
   stage: EmbeddingFailureStage;
+  quoteId?: string;
   requestId?: string;
   recoveryRequestId?: string;
 }
@@ -55,7 +56,8 @@ export function readEmbeddingFailure(note: string): FailureDiagnostic | undefine
     const d = JSON.parse(note.slice(index + marker.length)) as FailureDiagnostic;
     if (!d || !stages.has(d.stage) || !safeCode(d.code) || !safeCode(d.errorType)
       || !Number.isInteger(d.attempt) || d.attempt < 1 || d.attempt > maximumTransientRetries + 1
-      || typeof d.automaticRetry !== "boolean" || d.requestId !== undefined && !uuid(d.requestId)
+      || typeof d.automaticRetry !== "boolean" || d.quoteId !== undefined && !uuid(d.quoteId)
+      || d.requestId !== undefined && !uuid(d.requestId)
       || d.recoveryRequestId !== undefined && !uuid(d.recoveryRequestId)) return undefined;
     return d;
   } catch { return undefined; }
@@ -101,6 +103,7 @@ export function embeddingFailureState(error: unknown, context: EmbeddingFailureC
   const attempt = Math.min((previous && (transientFailure(previous) || recoverableAccountPreparation(previous)) ? previous.attempt : 0) + 1, maximumTransientRetries + 1);
   const d: FailureDiagnostic = {
     stage: c.stage, code, errorType: ["Error", "TypeError", "TimeoutError", "AbortError", "EmbeddingBridgeError"].includes(String(e.name)) ? String(e.name) : "Error",
+    ...(c.stage === "publication" && code === "ENOENT" && uuid(c.quoteId) ? { quoteId: c.quoteId } : {}),
     ...(uuid(c.requestId) ? { requestId: c.requestId } : {}),
     ...(uuid(c.recoveryRequestId) ? { recoveryRequestId: c.recoveryRequestId } : {}),
     ...(httpStatus(e.httpStatus) ? { httpStatus: httpStatus(e.httpStatus) } : {}),

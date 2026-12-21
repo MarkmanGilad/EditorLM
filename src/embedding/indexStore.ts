@@ -114,6 +114,21 @@ export class EmbeddingIndexStore {
     return { quote, chunks, status: String(row.status) };
   }
 
+  /** Only an interrupted whole-source publication with all provider work
+   * checkpointed is eligible for local recovery after a rename. */
+  interruptedPublication(quoteId?: string, requestId?: string) {
+    if (!quoteId && !requestId) return undefined;
+    const rows = this.database.prepare(`SELECT q.quote_id FROM quotes q
+      WHERE q.status='executing' AND q.model=? AND q.source_scopes_json IS NULL
+        AND (? IS NULL OR q.quote_id=?)
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM job_batches b WHERE b.quote_id=q.quote_id AND b.request_id=?))
+        AND NOT EXISTS (SELECT 1 FROM job_batches j WHERE j.quote_id=q.quote_id AND j.status<>'completed')
+      LIMIT 2`).all(embeddingModel, quoteId ?? null, quoteId ?? null, requestId ?? null, requestId ?? null);
+    if (rows.length !== 1) return undefined;
+    const saved = this.loadQuote(String(rows[0]!.quote_id));
+    return saved?.quote.sourcePaths.length === 1 ? saved : undefined;
+  }
+
   markQuoteStatus(quoteId: string, status: "executing" | "completed" | "failed"): void {
     this.database.prepare("UPDATE quotes SET status = ? WHERE quote_id = ?").run(status, quoteId);
   }
