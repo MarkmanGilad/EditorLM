@@ -2,9 +2,9 @@
   {
     "name": "Codex",
     "id": "openai.chatgpt",
-    "version": "26.51215.61830",
-    "windows": "b8d589443d44789e964f2b6d1711533e17099b1ad69a650db0faead0e8db1c6f",
-    "macos": "78356956eedda45ad3c5a766e5b7772daf5dfda8c33a2a8781381c7275b83f7c"
+    "version": "26.1215.61830",
+    "windows": "36c148f57e70ae25e0d0c16a4504b709c1b363fc15d5727f85e2d96751df2758",
+    "macos": "2963d9efec8347ab40f18e9cdefb3237e64848a58847c3de1911126ac4e410d6"
   },
   {
     "name": "Claude Code",
