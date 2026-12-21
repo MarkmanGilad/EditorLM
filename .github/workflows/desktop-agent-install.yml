@@ -1,28 +1,80 @@
-name: Private desktop first-run agent installation
+name: Desktop agent compatibility
 on:
   push:
     branches: [desktop]
-    paths: ['package.json', 'src/extension.ts', 'src/integrations/desktopStartup.ts', 'src/project/desktopFolders.ts', 'desktop/test/prepare-agents.test.cjs', 'desktop/test/workspace-startup.test.cjs', 'src/ui/desktopAgents.ts', 'desktop/test/agent-probe/**', 'desktop/test/native.mjs', 'desktop/access/**', '.github/workflows/desktop-agent-install.yml']
+    paths: ['package.json', 'src/extension.ts', 'src/integrations/desktopStartup.ts', 'src/project/desktopFolders.ts', 'desktop/test/components.test.cjs', 'desktop/test/prepare-agents.test.cjs', 'desktop/test/workspace-startup.test.cjs', 'src/ui/desktopAgents.ts', 'desktop/test/agent-probe/**', 'desktop/test/native.mjs', 'desktop/access/**', '.github/workflows/desktop-agent-install.yml']
+  pull_request:
+    branches: [desktop]
+    paths: ['package.json', 'src/extension.ts', 'src/integrations/desktopStartup.ts', 'src/project/desktopFolders.ts', 'desktop/test/components.test.cjs', 'desktop/test/prepare-agents.test.cjs', 'desktop/test/workspace-startup.test.cjs', 'src/ui/desktopAgents.ts', 'desktop/test/agent-probe/**', 'desktop/test/native.mjs', 'desktop/access/**', '.github/workflows/desktop-agent-install.yml']
 permissions:
   contents: read
+
+# Keep native browser registration and provider installation on separate,
+# disposable runners. Never use an installer build or a signing environment.
 jobs:
-  first-run:
-    if: github.event.repository.private
+  access:
+    if: >-
+      (github.event_name == 'push' && github.event.repository.private) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.id == github.event.repository.id &&
+       startsWith(github.head_ref, 'deps/') &&
+       (github.event.repository.private ||
+        (github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == '1335407330' &&
+         github.actor == 'MarkmanGilad' && github.event.pull_request.user.login == 'MarkmanGilad')))
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 22
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: '22'
-      - run: npm ci
+          node-version: '24'
+          package-manager-cache: false
+      - run: node --test desktop/test/components.test.cjs desktop/test/lease-renewal.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/update-status.test.cjs
+      - run: node desktop/test/native.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-access-${{ matrix.os }}
+          path: test-reports/**/native-update-window.json
+          retention-days: 7
+          if-no-files-found: error
+
+  first-run:
+    needs: access
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
       - run: node node_modules/typescript/bin/tsc -p .
-      - run: node --test desktop/test/prepare-agents.test.cjs desktop/test/workspace-startup.test.cjs out/test/desktopFolders.test.js
+      - run: node --test desktop/test/prepare-agents.test.cjs desktop/test/workspace-startup.test.cjs out/test/desktopFolders.test.js out/test/codexQueuePatch.test.js out/test/desktopMcpStartup.test.js
       - run: node desktop/test/native.mjs --agents
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-activation-${{ matrix.os }}
+          path: test-reports/**/native-agents.json
+          retention-days: 7
+          if-no-files-found: error

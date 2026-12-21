@@ -410,7 +410,12 @@ try {
     assert.ok(started>=openedAt);
     const readyMs=Object.fromEntries(Object.entries(activationMs).map(([name,ms])=>[name,started-openedAt+ms]));
     for (const name of ['Codex','Claude Code','Copilot']) assert.ok(Number.isFinite(readyMs[name]),name);
-    const timing={platform:process.platform,firstActivationMs:first.activationMs,secondLaunchToProbeMs:started-openedAt,secondLaunchToActivationMs:readyMs};
+    const timing={
+      platform:process.platform,
+      revision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
+      installedAndActivated:result, reopened:repeated,
+      firstActivationMs:first.activationMs, secondLaunchToProbeMs:started-openedAt, secondLaunchToActivationMs:readyMs
+    };
     console.log('Native provider timings',JSON.stringify(timing));
     writeFileSync(path.join(process.env.EDITORLM_TEST_REPORT,'native-agents.json'),JSON.stringify(timing));
   } else {
