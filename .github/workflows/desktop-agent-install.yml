@@ -2,10 +2,10 @@ name: Desktop agent compatibility
 on:
   push:
     branches: [desktop]
-    paths: ['package.json', 'src/extension.ts', 'src/integrations/desktopStartup.ts', 'src/project/desktopFolders.ts', 'desktop/test/components.test.cjs', 'desktop/test/prepare-agents.test.cjs', 'desktop/test/workspace-startup.test.cjs', 'src/ui/desktopAgents.ts', 'desktop/test/agent-probe/**', 'desktop/test/native.mjs', 'desktop/access/**', '.github/workflows/desktop-agent-install.yml']
+    paths: ['scripts/check-desktop-agents.cjs', 'desktop/test/check-desktop-agents.test.cjs', 'package.json', 'src/extension.ts', 'src/integrations/desktopStartup.ts', 'src/project/desktopFolders.ts', 'desktop/test/components.test.cjs', 'desktop/test/prepare-agents.test.cjs', 'desktop/test/workspace-startup.test.cjs', 'src/ui/desktopAgents.ts', 'desktop/test/agent-probe/**', 'desktop/test/native.mjs', 'desktop/access/**', '.github/workflows/desktop-agent-install.yml']
   pull_request:
     branches: [desktop]
-    paths: ['package.json', 'src/extension.ts', 'src/integrations/desktopStartup.ts', 'src/project/desktopFolders.ts', 'desktop/test/components.test.cjs', 'desktop/test/prepare-agents.test.cjs', 'desktop/test/workspace-startup.test.cjs', 'src/ui/desktopAgents.ts', 'desktop/test/agent-probe/**', 'desktop/test/native.mjs', 'desktop/access/**', '.github/workflows/desktop-agent-install.yml']
+    paths: ['scripts/check-desktop-agents.cjs', 'desktop/test/check-desktop-agents.test.cjs', 'package.json', 'src/extension.ts', 'src/integrations/desktopStartup.ts', 'src/project/desktopFolders.ts', 'desktop/test/components.test.cjs', 'desktop/test/prepare-agents.test.cjs', 'desktop/test/workspace-startup.test.cjs', 'src/ui/desktopAgents.ts', 'desktop/test/agent-probe/**', 'desktop/test/native.mjs', 'desktop/access/**', '.github/workflows/desktop-agent-install.yml']
 permissions:
   contents: read
 
@@ -70,7 +70,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: node node_modules/typescript/bin/tsc -p .
-      - run: node --test desktop/test/prepare-agents.test.cjs desktop/test/workspace-startup.test.cjs out/test/desktopFolders.test.js out/test/codexQueuePatch.test.js out/test/desktopMcpStartup.test.js
+      - run: node --test desktop/test/check-desktop-agents.test.cjs desktop/test/prepare-agents.test.cjs desktop/test/workspace-startup.test.cjs out/test/desktopFolders.test.js out/test/codexQueuePatch.test.js out/test/desktopMcpStartup.test.js
       - run: node desktop/test/native.mjs --agents
       - uses: actions/upload-artifact@v4
         with:
