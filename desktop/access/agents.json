@@ -2,15 +2,15 @@
   {
     "name": "Codex",
     "id": "openai.chatgpt",
-    "version": "26.51209.32027",
-    "windows": "f35f38917051c286601661970eb076eed5567a332c7a177eb1d0c8df277f0a14",
-    "macos": "7c52d8712428bdcc44552e4d628bdc8fc51803e1be28717d852159e7aac34fea"
+    "version": "26.51215.61830",
+    "windows": "b8d589443d44789e964f2b6d1711533e17099b1ad69a650db0faead0e8db1c6f",
+    "macos": "78356956eedda45ad3c5a766e5b7772daf5dfda8c33a2a8781381c7275b83f7c"
   },
   {
     "name": "Claude Code",
     "id": "anthropic.claude-code",
-    "version": "2.1.346",
-    "windows": "a522743c1e2de9454d91829386a17d89af2c9fd25264cd3c5edd59dd0cea9964",
-    "macos": "e30336bd050459ec6122e49c4c9e1b7c9beef60bac106544e477cc22aab9d825"
+    "version": "2.1.354",
+    "windows": "a81545f9526aae96ead6dffd36ce3f6d8a2ac90f998d834833e0ceb7aa8cdfe3",
+    "macos": "91ea0902efed4e5c8d64323535d90a030a2e63e1775b73d6d8b377c0c80587be"
   }
 ]
