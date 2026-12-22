@@ -4,6 +4,8 @@ The [in-app extension overview](../resources/guide/extension.md) supplies the sh
 
 ## Release branches
 
+The [desktop agent compatibility report](../deps-report.md) records the candidate agent versions, Windows sandbox results and pending release checks.
+
 | Branch | Deployment |
 | --- | --- |
 | `cloud-legacy` | Original cloud, public entry site and existing Render services. Default branch. |
