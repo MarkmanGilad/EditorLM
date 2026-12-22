@@ -258,7 +258,13 @@ async function unlock() {
     screen.on('close', event => {
       if (closing && !quitting) { event.preventDefault(); void saveAndRestart(); }
     });
-    screen.on('closed', () => { screen = undefined; if ((!admitted || preparingWorkspace) && !closing) app.quit(); });
+    screen.on('closed', () => {
+      screen = undefined;
+      // Closing the hidden setup after the last trust prompt also emits
+      // window-all-closed. Let the workbench own that single shutdown.
+      if (platform === 'windows' && admitted && reviewingTrust) return;
+      if ((!admitted || preparingWorkspace) && !closing) app.quit();
+    });
     screen.show();
     screen.loadFile(path.join(__dirname, 'account.html')).catch(() => {
       if (closing) return; // The underlying editors can still be saving.
@@ -613,12 +619,25 @@ async function unlock() {
         } catch { /* Normal trusted project activation can still reconcile it. */ }
       }
       if (screen) {
-        if (platform === 'windows') app.on('window-all-closed', () => {
-          // Preserve the account-to-workbench handoff, then release the EXE
-          // when the user closes the last editor window.
-          if (reviewingTrust || (!preparingWorkspace && (workspacePresented || workbenchReady))) app.quit();
-        });
-        else app.once('window-all-closed', () => {});
+        if (platform === 'windows') {
+          // The workbench calls quit synchronously on the last window and
+          // vetoes will-quit once while it flushes storage. A second quit
+          // here would bypass that veto and tear down SQLite mid-callback.
+          let fallback;
+          const shouldExit = () => reviewingTrust || (!preparingWorkspace && (workspacePresented || workbenchReady));
+          app.prependListener('window-all-closed', () => {
+            if (fallback || !shouldExit()) return;
+            fallback = setImmediate(() => {
+              fallback = undefined;
+              if (shouldExit() && !BrowserWindow.getAllWindows().length) app.quit();
+            });
+          });
+          app.on('before-quit', () => {
+            // Respect even a cancelled quit. Only act if nobody handled it.
+            clearImmediate(fallback);
+            fallback = undefined;
+          });
+        } else app.once('window-all-closed', () => {});
       }
       app.removeListener('open-url', onUrl);
       app.removeListener('second-instance', onInstance);

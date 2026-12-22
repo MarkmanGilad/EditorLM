@@ -4,7 +4,7 @@ The [in-app extension overview](../resources/guide/extension.md) supplies the sh
 
 ## Release branches
 
-The [desktop agent compatibility report](../deps-report.md) records the candidate agent versions, Windows sandbox results and pending release checks.
+The [desktop agent compatibility report](../deps-report.md) records the agent versions, native compatibility checks, Windows sandbox results and the shutdown fix requiring a full installer.
 
 | Branch | Deployment |
 | --- | --- |

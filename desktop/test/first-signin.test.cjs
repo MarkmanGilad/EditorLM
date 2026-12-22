@@ -11,45 +11,137 @@ const gate = fs.readFileSync(path.join(__dirname, '../access/gate.cjs'), 'utf8')
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const origin = 'https://test.invalid';
 
-test('closing the last Windows editor releases the process after account handoff', () => {
-  const start = gate.search(/      if \(screen\) \{\r?\n        if \(platform === 'windows'\) app\.on\('window-all-closed'/);
+function closingFixture(platform = 'windows', hostFirst = false) {
+  const start = gate.indexOf('      if (screen) {', gate.indexOf('await prepareDesktopMcp('));
   const end = gate.indexOf("      app.removeListener('open-url'", start);
   assert.ok(start > 0 && end > start);
-  function fixture(platform) {
-    const app = new EventEmitter();
-    let quits = 0;
-    app.quit = () => { quits++; };
-    const state = {screen:{}, platform, app, preparingWorkspace:true,
-      reviewingTrust:false, workbenchReady:false, workspacePresented:false};
-    runInNewContext(gate.slice(start, end), state);
-    return {app, state, quits:() => quits};
-  }
-  const windows = fixture('windows');
+  const app = new EventEmitter();
+  const open = new Set();
+  const state = {screen:{}, platform, app, preparingWorkspace:true, setImmediate, clearImmediate,
+    BrowserWindow:{getAllWindows:() => [...open]}, reviewingTrust:false, workbenchReady:false, workspacePresented:false};
+  let quits = 0, exited = false;
+  app.quit = () => {
+    quits++;
+    const request = {preventDefault() { this.prevented = true; }};
+    app.emit('before-quit', request);
+    if (request.prevented) return;
+    app.emit('will-quit', request);
+    if (!request.prevented) exited = true;
+  };
+  const host = () => app.quit();
+  if (hostFirst) app.on('window-all-closed', host);
+  runInNewContext(gate.slice(start, end), state);
+  return {app, state, open, host, quits:() => quits, exited:() => exited};
+}
+
+test('closing the last Windows editor releases the process after account handoff without a host handler', async () => {
+  const windows = closingFixture();
   windows.app.emit('window-all-closed');
+  await tick();
   assert.equal(windows.quits(), 0, 'the account-to-workbench gap must stay alive');
   windows.state.workbenchReady = true;
   windows.app.emit('window-all-closed');
+  await tick();
   assert.equal(windows.quits(), 0, 'activation alone must not interrupt workspace preparation');
   windows.state.preparingWorkspace = false;
   windows.app.emit('window-all-closed');
+  await tick();
   assert.equal(windows.quits(), 1, 'closing the final ready editor must exit');
-  const early = fixture('windows');
+  const early = closingFixture();
   const ready = gate.indexOf("record('workspace_ready');");
   const restored = gate.indexOf('restoreWindows();', ready);
   assert.ok(ready > 0 && restored > ready);
   runInNewContext(gate.slice(ready, restored), Object.assign(early.state,
     {record() {}, clearTimeout() {}, preparationTimer:undefined}));
   early.app.emit('window-all-closed');
+  await tick();
   assert.equal(early.quits(), 1, 'a visible editor can close before component confirmation completes');
-  const prompt = fixture('windows');
+  const prompt = closingFixture();
   prompt.state.reviewingTrust = true;
   prompt.app.emit('window-all-closed');
+  await tick();
   assert.equal(prompt.quits(), 1, 'closing the last trust-prompt editor must exit');
-  const mac = fixture('macos');
+  const mac = closingFixture('macos');
   mac.state.preparingWorkspace = false;
   mac.state.workbenchReady = true;
   mac.app.emit('window-all-closed');
+  await tick();
   assert.equal(mac.quits(), 0, 'Mac window-close behavior stays with the host');
+});
+
+test('the workbench can finish its asynchronous storage shutdown before the final quit', async () => {
+  for (const hostFirst of [true, false]) {
+    for (const step of ['trust', 'visible', 'ready']) {
+      const trial = closingFixture('windows', hostFirst);
+      const {app, state, host} = trial;
+      state.reviewingTrust = state.preparingWorkspace = step === 'trust';
+      state.workspacePresented = step !== 'trust';
+      state.workbenchReady = step === 'ready';
+      // VSCodium's will-quit handler consumes one event, waits for the DB,
+      // unregisters its listener and only then calls quit a second time.
+      let finishSaving;
+      const storage = new Promise(resolve => { finishSaving = resolve; });
+      if (!hostFirst) app.on('window-all-closed', host);
+      app.once('will-quit', event => {
+        event.preventDefault();
+        storage.then(() => { app.removeListener('window-all-closed', host); app.quit(); });
+      });
+      app.emit('window-all-closed');
+      await tick();
+      await tick();
+      assert.equal(trial.quits(), 1, step);
+      assert.equal(trial.exited(), false, 'the one-time storage guard must not be bypassed');
+      finishSaving();
+      await tick();
+      assert.equal(trial.exited(), true);
+      assert.equal(trial.quits(), 2);
+    }
+  }
+});
+
+test('the Windows fallback respects a quit veto, a new window and duplicate close notifications', async () => {
+  const trial = closingFixture();
+  const {app, state, host, open} = trial;
+  state.preparingWorkspace = false;
+  state.workspacePresented = true;
+  app.once('window-all-closed', host);
+  app.once('before-quit', e => e.preventDefault());
+  app.emit('window-all-closed');
+  await tick();
+  assert.equal(trial.quits(), 1);
+  assert.equal(trial.exited(), false);
+  app.emit('window-all-closed');
+  open.add({});
+  await tick();
+  assert.equal(trial.quits(), 1, 'a newly opened editor must not close');
+  open.clear();
+  app.emit('window-all-closed');
+  app.emit('window-all-closed');
+  await tick();
+  assert.equal(trial.quits(), 2);
+  assert.equal(trial.exited(), true);
+});
+
+test('the hidden Windows setup defers to the last-window handler only at an admitted prompt', () => {
+  const start = gate.indexOf("screen.on('closed'");
+  const end = gate.indexOf('    screen.show();', start);
+  assert.ok(start > 0 && end > start);
+  for (const [platform, admitted, reviewingTrust, preparingWorkspace, closing, expected] of [
+    ['windows', true, true, true, false, 0],
+    ['windows', false, false, false, false, 1],
+    ['windows', true, false, true, false, 1],
+    ['windows', true, false, false, false, 0],
+    ['windows', true, false, true, true, 0],
+    ['macos', true, true, true, false, 1]
+  ]) {
+    let quits = 0;
+    const state = {screen:new EventEmitter(), app:{quit() { quits++; }}, platform,
+      admitted, reviewingTrust, preparingWorkspace, closing};
+    runInNewContext(gate.slice(start, end), state);
+    state.screen.emit('closed');
+    assert.equal(state.screen, undefined);
+    assert.equal(quits, expected);
+  }
 });
 
 test('closing the last Windows editor during a folder confirmation also closes the hidden setup', () => {
