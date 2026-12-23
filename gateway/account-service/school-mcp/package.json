@@ -1,6 +1,6 @@
 {
   "name": "editorlm-school-mcp",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
   "description": "Local Mashov, SmartSchool and Classroom tools for desktop MCP hosts",
   "engines": { "node": ">=22" },

@@ -3,7 +3,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
-const {propose} = require('./transfer.cjs');
+const {propose,assessmentStore,locateTasks,prepareBatch,applyBatch} = require('./transfer.cjs');
 const api = 'https://classroom.googleapis.com/v1/';
 const drive = 'https://www.googleapis.com/drive/v3/files/';
 const scope = 'https://www.googleapis.com/auth/';
@@ -84,8 +84,83 @@ async function desktopClient(root) {
   }
   return undefined;
 }
-function classroom({mode,origin,signal,openBrowser,fetcher=request,loadClient=desktopClient}) {
+// Classroom dates with a clock are UTC. Keep date-only values as calendar days.
+function calendarDate(work) {
+  const d=work.dueDate, t=work.dueTime;
+  const date=d ? new Date(Date.UTC(d.year,d.month-1,d.day,t?.hours || 0,t?.minutes || 0)) :
+    new Date(work.scheduledTime || work.creationTime);
+  if (!Number.isFinite(date.getTime())) return '';
+  const parts=new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',
+    timeZone:d && !t ? 'UTC' : 'Asia/Jerusalem'}).formatToParts(date);
+  return ['year','month','day'].map(type=>parts.find(p=>p.type===type).value).join('-');
+}
+function batchChoices(works) {
+  return works.map((w,index)=>({index,title:mask(w.title),date:calendarDate(w),due:!!w.dueDate,max:w.maxPoints,
+    enabled:w.state==='PUBLISHED' && Number.isFinite(w.maxPoints) && w.maxPoints>0 && !!mask(w.title)}));
+}
+function validSelection(choices,works) {
+  if (!Array.isArray(choices) || !choices.length || choices.length>works.length) throw Error('batch_settings');
+  const available=batchChoices(works), ids=new Set();
+  return choices.map(c=>{
+    if (!Number.isInteger(c?.index) || !available[c.index]?.enabled || typeof c.date!=='string' ||
+        !/^20\d\d-\d\d-\d\d$/.test(c.date) || !Number.isFinite(Date.parse(c.date)) ||
+        new Date(c.date).toISOString().slice(0,10)!==c.date) throw Error('batch_settings');
+    const work=works[c.index], workId=id(work.id);
+    if (ids.has(workId)) throw Error('batch_ambiguous');
+    ids.add(workId);
+    if (c.title!==undefined && typeof c.title!=='string') throw Error('batch_settings');
+    const title=mask(c.title ?? work.title).normalize('NFC').replace(/[\u200e\u200f]/g,'').replace(/\s+/gu,' ').trim();
+    if (!title || title.length>200) throw Error('batch_title');
+    return {id:workId,title,date:c.date,max:work.maxPoints,original:available[c.index].title,
+      originalDate:available[c.index].date};
+  });
+}
+
+// Read only the selected assignments. Never request answers, attachments, draft
+// grades, comments or Drive access for a transfer. Keep the order stable across pages.
+async function batchSource(get,course,selected) {
+  const courseId=id(course.id), base='courses/'+courseId;
+  const fields='nextPageToken,courseWork(id,title,state,dueDate,dueTime,creationTime,scheduledTime,maxPoints)';
+  const list=await pages(get,base+'/courseWork?courseWorkStates=PUBLISHED&fields='+fields,'courseWork');
+  const current=new Map(list.map(w=>[w.id,w]));
+  if (current.size!==list.length) throw Error('batch_source');
+  for (const item of selected) {
+    const w=current.get(item.id);
+    if (!w || w.state!=='PUBLISHED' || mask(w.title)!==item.original || w.maxPoints!==item.max ||
+        calendarDate(w)!==item.originalDate) throw Error('batch_stale');
+  }
+  const people=await pages(get,base+'/students?fields=nextPageToken,students(userId,profile(name))','students');
+  const byId=(a,b)=>a.id.localeCompare(b.id,'en');
+  const roster=people.map(s=>{
+    const n=s.profile?.name || {};
+    const names=[mask(n.fullName)];
+    if (n.givenName && n.familyName) names.push(mask(n.givenName+' '+n.familyName),mask(n.familyName+' '+n.givenName));
+    return {id:id(s.userId),names:[...new Set(names.filter(Boolean))]};
+  }).sort(byId);
+  if (new Set(roster.map(s=>s.id)).size!==roster.length) throw Error('batch_source');
+  const tasks=[];
+  for (let start=0; start<selected.length; start+=3) {
+    const chunk=selected.slice(start,start+3);
+    tasks.push(...await Promise.all(chunk.map(async task=>{
+      const endpoint=base+'/courseWork/'+id(task.id)+'/studentSubmissions';
+      const entries=await pages(get,endpoint+'?fields=nextPageToken,studentSubmissions(courseId,courseWorkId,userId,assignedGrade)','studentSubmissions');
+      const seen=new Set();
+      const grades=entries.map(e=>{
+        const user=id(e.userId);
+        if (seen.has(user) || e.courseWorkId!==task.id || e.courseId!==courseId) throw Error('batch_source');
+        seen.add(user);
+        return [user,e.assignedGrade ?? null];
+      }).sort(([a],[b])=>a.localeCompare(b,'en'));
+      return {...task,grades};
+    })));
+  }
+  return {courseId,roster,tasks};
+}
+
+function classroom({mode,origin,signal,openBrowser,fetcher=request,loadClient=desktopClient,localOnly=false,receiptDir}) {
   let oauth,access,withDrive=false,courses=[],works=[],course,work,records=[],grids=[],plan,browser,source;
+  const allowBatch=mode==='transfer' || (mode==='grades' && localOnly);
+  let sheet,batch,store,progress,batchBrowser=false;
   const get=(url,text=false)=>{
     if(!access || ![api,drive].some(prefix=>url.startsWith(prefix))) throw Error('access');
     return fetcher(url,{headers:{Authorization:'Bearer '+access},signal},text);
@@ -99,6 +174,7 @@ function classroom({mode,origin,signal,openBrowser,fetcher=request,loadClient=de
       files:r.files.map(f=>mask(f.title))}))});
   async function reset() {
     access=oauth=source=course=work=plan=undefined;
+    sheet=batch=progress=undefined; batchBrowser=false;
     withDrive=false; courses=[]; works=[]; records=[]; grids=[];
     const previous=browser; browser=undefined;
     await previous?.close();
@@ -117,6 +193,12 @@ function classroom({mode,origin,signal,openBrowser,fetcher=request,loadClient=de
     signal.throwIfAborted();
     const action=input.action;
     plan=action==='apply' ? plan : undefined;
+    if (action!=='batchApply') batch=undefined;
+    if (!action?.startsWith('batch') && batchBrowser) {
+      sheet=undefined; batchBrowser=false;
+      const old=browser; browser=undefined;
+      await old.close();
+    }
     if(action==='state') return {mode,ready:!!access,configured:!!await loadClient().catch(()=>undefined)};
     if(action==='authorize'){
       if (Object.keys(input).some(key=>!['action','drive'].includes(key))) throw Error('client');
@@ -141,7 +223,50 @@ function classroom({mode,origin,signal,openBrowser,fetcher=request,loadClient=de
     if(action==='works'){
       course=select(courses,input.index); work=undefined; records=[]; works=[];
       works=await pages(get,'courses/'+id(course.id)+'/courseWork','courseWork');
-      return {options:works.map(w=>w.title+' · '+String(w.creationTime || '').slice(0,10))};
+      return {options:works.map(w=>w.title+' · '+String(w.creationTime || '').slice(0,10)),
+        ...(allowBatch ? {assignments:batchChoices(works),courseName:[course.name,course.section].filter(Boolean).join(' · ')} : {})};
+    }
+    if (allowBatch && action?.startsWith('batch') && access && course && works.length) {
+      if (action==='batchOpen') {
+        sheet=progress=undefined; grids=[]; records=[]; batchBrowser=false;
+        await browser?.close();
+        browser=await openBrowser({regular:true,grades:true,batch:true});
+        if (signal.aborted) {await browser.close();signal.throwIfAborted();}
+        batchBrowser=true;
+        return {opened:true};
+      }
+      if (!batchBrowser) throw Error('batch_book');
+      if (action==='batchScan') {
+        sheet=undefined;
+        sheet=await browser.read('teacher_grades',{mode:'batch-scan',initial:true});
+        store=assessmentStore(receiptDir,sheet.context);
+        const creates=input.selected ? locateTasks(id(course.id),validSelection(input.selected,works),
+          sheet.book.events,await store.records()).filter(t=>t.index<0).length : undefined;
+        return {context:sheet.context,count:sheet.book.students.length,events:sheet.book.events.length,creates};
+      }
+      if (!sheet) throw Error('batch_stale');
+      if (action==='batchPlan') {
+        const selected=validSelection(input.selected,works);
+        const settings={type:Number.isInteger(input.type) ? sheet.context.types[input.type] : undefined,weight:input.weight};
+        const data=await batchSource(get,course,selected);
+        const prepared=await prepareBatch(data,sheet,settings,store);
+        const {overview,count,creates}=prepared;
+        if (!creates && !count) return {overview,count,creates};
+        const ticket=crypto.randomBytes(32).toString('hex');
+        batch={ticket,selected,prepared};
+        return {ticket,overview,count,creates};
+      }
+      if (action==='batchApply' && batch && input.ticket===batch.ticket && input.confirm===true &&
+          Object.keys(input).every(k=>['action','ticket','confirm'].includes(k))) {
+        const approved=batch;
+        batch=sheet=undefined;
+        progress={finished:0,remaining:approved.selected.length};
+        try {
+          return await applyBatch(approved.prepared,{browser,store,signal,
+            refresh:()=>batchSource(get,course,approved.selected),onProgress:value=>{progress=value;}});
+        } finally { progress=undefined; }
+      }
+      throw Error('action');
     }
     if(action==='submissions'){
       work=select(works,input.index); records=[];
@@ -224,6 +349,6 @@ function classroom({mode,origin,signal,openBrowser,fetcher=request,loadClient=de
     }
     throw Error('action');
   }
-  return {run,callback,close:reset};
+  return {run,callback,close:reset,progress:()=>progress};
 }
-module.exports={classroom,csv,pages,desktopClient};
+module.exports={classroom,csv,pages,desktopClient,calendarDate};

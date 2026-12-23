@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const { findReports, describe, relevance } = require('./search.cjs');
 const { gradeEditor } = require('./transfer.cjs');
-const { visibleGrades } = require('./gradebook.cjs');
+const { visibleGrades, assessmentPage } = require('./gradebook.cjs');
 const origin = 'https://webtop.smartschool.co.il';
 const gradesOrigin = 'https://www.smartschool.co.il';
 
@@ -91,8 +91,7 @@ async function schoolData(operation, args) {
 
 // A private pipe to a fresh child process. No listening browser port and no
 // connection to any running personal profile. No page access during sign-in.
-async function openWebtop({regular = false, grades = false} = {}) {
-  const expected = grades ? gradesOrigin : origin;
+async function openWebtop({regular = false, grades = false, batch = false} = {}) {
   const entry = grades ? gradesOrigin + '/login.aspx?mode=&auto=0' : origin + '/';
   const exe = chromePath();
   const tmp = fs.realpathSync(os.tmpdir());
@@ -169,7 +168,7 @@ async function openWebtop({regular = false, grades = false} = {}) {
     if (child.exitCode === null && child.signalCode === null) child.kill();
     await exited;
   }
-  let target;
+  let target,uncertain;
   function close() { return closing ??= shutdown(); }
   try { await send('Browser.getVersion',{},undefined,8000); }
   catch { await close(); throw Error('chrome'); }
@@ -177,12 +176,17 @@ async function openWebtop({regular = false, grades = false} = {}) {
     close,
     async read(operation,args) {
       const {targetInfos} = await send('Target.getTargets');
-      const pages = targetInfos.filter(p => p.type === 'page' && p.url.startsWith(expected + '/'));
       const reading = grades && operation === 'teacher_grades';
-      if (reading && (pages.length !== 1 || !['tables','selection','search','editor','fill'].includes(args.mode))) throw Error('grade_page');
+      const assessments=batch && reading && ['batch-scan','batch-create','batch-write'].includes(args.mode);
+      if (batch && !assessments) throw Error('batch_book');
+      const allowed=assessments ? [gradesOrigin,origin] : [grades ? gradesOrigin : origin];
+      const pages=targetInfos.filter(p=>p.type==='page' && allowed.some(host=>p.url.startsWith(host+'/')));
+      if (assessments && pages.length!==1) throw Error('batch_book');
+      if (reading && !assessments && (pages.length !== 1 || !['tables','selection','search','editor','fill'].includes(args.mode))) throw Error('grade_page');
       if (grades && !reading && (operation !== 'grades_connection' || pages.length !== 1 ||
           new URL(pages[0].url).pathname !== '/default.aspx')) throw Error('grades_home');
       if (pages.length !== 1) throw Error('sign_in');
+      const expected=new URL(pages[0].url).origin;
       const {sessionId} = await send('Target.attachToTarget',{targetId:pages[0].targetId,flatten:true});
       try {
         const {frameTree} = await send('Page.getFrameTree',{},sessionId);
@@ -193,12 +197,20 @@ async function openWebtop({regular = false, grades = false} = {}) {
           return 'grades_home';
         }
         if (reading && args.mode==='editor') target=[pages[0].targetId,frameTree.frame.loaderId];
+        if (assessments) {
+          const current=[pages[0].targetId,frameTree.frame.loaderId,expected];
+          if (uncertain && current.every((v,i)=>uncertain[i]===v)) throw Error('batch_reload');
+          if (args.mode==='batch-scan' && args.initial) {target=current;uncertain=undefined;}
+          else if (!target || current.some((v,i)=>target[i]!==v)) throw Error('batch_stale');
+        }
         if (reading && args.mode==='fill') {
           const previous=target; target=undefined;
           if (!previous || previous[0]!==pages[0].targetId || previous[1]!==frameTree.frame.loaderId) throw Error('stale');
         }
         const {executionContextId} = await send('Page.createIsolatedWorld',{frameId:frameTree.frame.id},sessionId);
-        const expression = reading && ['editor','fill'].includes(args.mode)
+        const expression = assessments
+          ? '('+assessmentPage.toString()+')('+JSON.stringify(expected)+','+JSON.stringify(args)+')'
+          : reading && ['editor','fill'].includes(args.mode)
           ? '(' + gradeEditor.toString() + ')(' + JSON.stringify(expected) + ',' + JSON.stringify(args.mode==='fill' ? args.plan : null) + ')'
           : reading && args.mode === 'search'
           ? '(' + findReports.toString() + ')(' + [JSON.stringify(expected),JSON.stringify(describe(args.question)),
@@ -207,9 +219,13 @@ async function openWebtop({regular = false, grades = false} = {}) {
           ? '(' + visibleGrades.toString() + ')(' + JSON.stringify(args.mode) + ',' + JSON.stringify(expected) + ')'
           : '(' + schoolData.toString() + ')(' + JSON.stringify(operation) + ',' +
           JSON.stringify(args) + ')';
+        // After an interrupted edit the visible inputs may not be persisted.
+        // Do not count that page as evidence on a retry until it is reloaded.
+        if (assessments && args.mode!=='batch-scan') uncertain=target;
         const {result,exceptionDetails} = await send('Runtime.evaluate',
-          {expression,contextId:executionContextId,returnByValue:true,awaitPromise:true},sessionId);
+          {expression,contextId:executionContextId,returnByValue:true,awaitPromise:true},sessionId,assessments?65000:20000);
         if (exceptionDetails || !result.value) throw Error('portal');
+        if (assessments && (!result.value.error || result.value.error==='batch_before_save')) uncertain=undefined;
         if (result.value.error) throw Error(result.value.error);
         return result.value.data;
       } finally { await send('Target.detachFromTarget',{sessionId}).catch(() => {}); }

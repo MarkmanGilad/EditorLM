@@ -9,6 +9,7 @@ const { openWebtop } = require('./webtop.cjs');
 const { validQuestion, describe, rankTables } = require('./search.cjs');
 const { snapshot } = require('./gradebook.cjs');
 const { vault } = require('./vault.cjs');
+const { batchError } = require('./transfer.cjs');
 
 const closed = 'No school content shared.';
 const pending = new Set();
@@ -78,6 +79,10 @@ async function present(section, signal, options = {}) {
     if (req.method !== 'POST' || req.url !== '/local' || req.headers.origin !== origin ||
         req.headers['x-school-request'] !== token || req.headers['content-type'] !== 'application/json')
       return reply(403, {});
+    if (google && req.headers['x-school-progress']==='yes') {
+      req.resume();
+      return reply(200,{progress:classroom.progress() || null});
+    }
     if (busy) {
       if (req.headers['x-school-cancel'] === 'yes') {
         reply(200, {});
@@ -108,7 +113,13 @@ async function present(section, signal, options = {}) {
       if (google) {
         if(action==='approve') return reply(403,{});
         preview=undefined;
-        const value=await classroom.run(input);
+        let value;
+        try { value=await classroom.run(input); }
+        catch (err) {
+          if (typeof action==='string' && action.startsWith('batch'))
+            return reply(400,{error:batchError(err)});
+          throw err;
+        }
         if (ended) return reply(410,{});
         if(value.preview) {
           preview={text:value.preview,ticket:crypto.randomBytes(32).toString('hex')};
@@ -273,6 +284,7 @@ async function present(section, signal, options = {}) {
     if (ended) return;
     origin = 'http://127.0.0.1:' + server.address().port;
     if (google) classroom=require('./classroom.cjs').classroom({mode:options.mode,origin,signal:stop.signal,
+      localOnly:!!options.localOnly,receiptDir:options.receiptDir,
       loadClient:options.loadClient,openBrowser:options.openWebtop ?? openWebtop,fetcher:options.fetcher});
     try {
       let url=origin + (checking || options.webtop ? '/#webtop-' : '/#') + token;

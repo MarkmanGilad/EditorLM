@@ -57,18 +57,26 @@ def main():
         tmp = Path(folder)
         check_pilot_controls(tmp)
         out = tmp / school_package.FILENAME
-        out.write_bytes(school_package.archive())
+        data = school_package.archive()
+        out.write_bytes(data)
         with ZipFile(out) as archive:
+            assert archive.testzip() is None
+            assert archive.namelist() == ["EditorLM-School-MCP/" + name for name in school_package.FILES]
             archive.extractall(tmp)
         base = tmp / "EditorLM-School-MCP"
+        assert (base / "START.txt").read_text(encoding="utf-8").startswith("EditorLM School MCP " + school_package.VERSION + " ")
+        print(f"{out.name} | {len(data)} bytes | SHA-256 {hashlib.sha256(data).hexdigest()}", flush=True)
         env = dict(os.environ, EDITORLM_TEST_SCHOOL_DIR=str(base))
         for file in [*base.glob("*.cjs"), *base.glob("*.js")]:
             subprocess.run(["node", "--check", file], check=True)
         subprocess.run(["node", base / "school.cjs", "config"], check=True)
-        tests = ["desktop/test/school-mcp.test.cjs","desktop/test/classroom.test.cjs"]
+        tests = ["desktop/test/school-mcp.test.cjs", "desktop/test/classroom.test.cjs",
+                 "desktop/test/classroom-batch.test.cjs"]
         if sys.platform == "win32" or os.environ.get("EDITORLM_TEST_BROWSER"):
-            tests.append("desktop/test/school-mcp-browser.cjs")
-        subprocess.run(["node", "--test", *tests], cwd=ROOT, env=env, check=True)
+            tests.extend(["desktop/test/school-mcp-browser.cjs", "desktop/test/school-batch-browser.cjs"])
+        # Both browser suites verify the lifecycle of temporary Chrome profiles.
+        subprocess.run(["node", "--test", "--test-concurrency=1", *tests], cwd=ROOT, env=env, check=True)
+        assert school_package.archive() == data, "The add-on changed during verification"
 
 
 if __name__ == "__main__":
