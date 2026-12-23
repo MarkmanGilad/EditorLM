@@ -5,7 +5,7 @@ const messages={checking:'בודקים אם קיים עדכון…',current:'ה�
   saving:'שומרים את העבודה לפני ההתקנה…',
   offerChanged:'העדכון הזמין השתנה. בדוק שוב ועדכן מתוך פאנל EditorLM.',
   componentReady:'עדכון הרכיבים מוכן. סגור את כל חלונות EditorLM ופתח מחדש כדי להפעיל אותו.',
-  opening:'פותחים את מתקין העדכון…',installer:'המתקין הופעל. ייתכן ש־Windows יבקש אישור. בסיום ההתקנה EditorLM ייפתח מחדש.',
+  opening:'פותחים את מתקין העדכון…',installer:'ההתקנה התחילה. העורך ייפתח מחדש בסיום העדכון.',
   waitingWindows:'אם כבר אישרתם, המתינו. בדיקת הקובץ עלולה להימשך יותר מדקה. אם טרם אישרתם, חפשו חלון אישור ב־Alt+Tab.',
   saveIncomplete:'השמירה לא הושלמה. העורך נשאר פתוח. שמרו את העבודה ונסו שוב.',
   windowsStopped:'המתקין לא נפתח. העורך נשאר פתוח. אפשר לנסות שוב מתוך העורך בלי להוריד מחדש.',
@@ -16,10 +16,10 @@ let countdown;
 window.editorlmUpdate.status(state=>{
   document.body.dataset.phase=state.phase;
   document.getElementById('version').textContent=state.version;
-  const finalCheck=state.windows && state.phase==='verifying';
+  const finalCheck=state.phase==='verifying' && typeof state.windows==='boolean';
   const waitingForWindows=state.windows && ['opening','waitingWindows'].includes(state.phase);
   const message=document.getElementById('message');
-  if (finalCheck) message.textContent='בודקים את הקובץ לפני פתיחת המתקין…';
+  if (finalCheck) message.textContent=state.windows?'בודקים את הקובץ לפני פתיחת המתקין…':'בודקים את החתימה ואת תקינות העדכון למק…';
   else if (waitingForWindows && state.phase==='opening') message.textContent='ממתינים לפתיחת המתקין ב־Windows. זה עשוי לקחת כמה עשרות שניות.';
   else message.textContent=messages[state.phase]||messages.connecting;
   document.getElementById('warning').hidden=!state.unsigned || !!state.finished;
