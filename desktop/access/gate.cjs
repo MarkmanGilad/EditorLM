@@ -11,6 +11,7 @@ const {checkForUpdate, waitForUpdateStep} = require('./manual-update.cjs');
 const {updateStatus} = require('./update-status.cjs');
 const {prepareAgents, preparationMessage} = require('./prepare-agents.cjs');
 const {openWindowsUpdate} = require('./windows-update.cjs');
+const macUpdate = require('./macos-update.cjs');
 const {clearIncompleteGitConfig} = require('./inherited-git-config.cjs');
 const {refreshBuiltinCache} = require('./builtin-cache.cjs');
 
@@ -117,7 +118,8 @@ async function unlock() {
     if (component && (!status.availableVersion || updates.compare(component.version, status.availableVersion) > 0))
       return {...status, availableVersion:component.version, componentUpdate:true, componentReady:stagedComponentHash === component.sha256};
     if (!status.availableVersion) return status;
-    const file = path.join(app.getPath('downloads'), 'EditorLM Updates', release.file);
+    const file = platform === 'macos' ? path.join(macUpdate.updateDirectory(app.getPath('userData')), release.file)
+      : path.join(app.getPath('downloads'), 'EditorLM Updates', release.file);
     try {
       const saved = fs.lstatSync(file);
       if (saved.isFile() && saved.size === release.bytes)
@@ -134,7 +136,8 @@ async function unlock() {
       || !Number.isSafeInteger(release.bytes) || release.bytes <= 0 || release.bytes > 4 * 1024 ** 3) {
       openedProgress?.close(); return;
     }
-    const file = path.join(app.getPath('downloads'), 'EditorLM Updates', filename);
+    const file = platform === 'macos' ? path.join(macUpdate.updateDirectory(app.getPath('userData')), filename)
+      : path.join(app.getPath('downloads'), 'EditorLM Updates', filename);
     proposing = true;
     let verified = false, openingWindows = false, progress=openedProgress;
     // A result must not keep the lock while an OS prompt is in front of it.
@@ -144,11 +147,11 @@ async function unlock() {
       progress = undefined;
     }
     try {
-      if (!progress) progress = showUpdateProgress({version:release.version, bytes:release.bytes, unsigned:release.signatureStatus === 'unsigned'});
+      if (!progress) progress = showUpdateProgress({version:release.version, bytes:release.bytes, unsigned:platform === 'windows' && release.signatureStatus === 'unsigned'});
       const wait = operation => waitForUpdateStep(progress.signal, operation);
       await wait(progress.ready);
       progress.signal.throwIfAborted();
-      progress.update({phase:'connecting',version:release.version,total:release.bytes,unsigned:release.signatureStatus === 'unsigned'});
+      progress.update({phase:'connecting',version:release.version,total:release.bytes,unsigned:platform === 'windows' && release.signatureStatus === 'unsigned'});
       await wait(updates.prepareInstaller(file, {origin:config.origin, access:session.accessToken, route:release.path,
         blobPath:release.version + '/' + platform + '/' + filename, bytes:release.bytes, sha256:release.sha256,
         signal:progress.signal, report:progress.update}));
@@ -159,22 +162,48 @@ async function unlock() {
       progress.window?.focus?.();
       progress.window?.flashFrame?.(true);
       const confirmed = await wait(dialog.showMessageBox(progress.window, { type:'question',
-        buttons:[windows ? 'שמירה, יציאה והתקנה' : 'פתיחת המתקין','מאוחר יותר','הצגה בתיקייה'], cancelId:1,
+        buttons:['שמירה, יציאה והתקנה','מאוחר יותר','הצגה בתיקייה'], cancelId:1,
         message:'מתקין העדכון מוכן. להתקין עכשיו?', detail:windows
           ? 'העבודה תישמר. ייתכן שתופיע בקשת אישור של Windows. העורך ייסגר רק לאחר פתיחת המתקין. בסיום ההתקנה הוא ייפתח מחדש.'
-          : file }));
+          : 'העבודה תישמר בכל החלונות. העורך ייסגר, העדכון יותקן בחשבון המשתמש שלך והעורך ייפתח מחדש אוטומטית. אם השמירה לא תושלם, העורך יישאר פתוח.' }));
       if (!progress.window?.isDestroyed?.()) progress.window?.flashFrame?.(false);
       if (confirmed.response === 2) shell.showItemInFolder(file);
       if (confirmed.response === 0) {
         progress.signal.throwIfAborted();
-        if (windows) {
-          progress.update({phase:'saving', windows:true});
-          const editors = BrowserWindow.getAllWindows().filter(win => /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()));
+        let macJob;
+        try {
+          if (!windows) {
+            verified = false;
+            progress.update({phase:'verifying', windows:false});
+            macJob = await macUpdate.prepareMacUpdate(file, release, progress.signal);
+            progress.signal.throwIfAborted();
+            verified = true;
+          }
+          progress.update({phase:'saving', windows});
+          const workbenches = () => BrowserWindow.getAllWindows().filter(win =>
+            /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()));
+          const editors = workbenches();
           const saved = await wait(saveBeforeLock(ipcMain, editors, progress.signal));
           progress.signal.throwIfAborted();
-          if (!saved) {
+          if (!saved || (!windows && (!editors.length || closing || workbenches().some(win=>!editors.includes(win))))) {
             record('update_save_incomplete');
             finish('saveIncomplete');
+            return;
+          }
+          if (macJob) {
+            const current = () => {
+              const offer = session?.lease?.releases?.macos;
+              return !closing && expiry() > Date.now() && offer?.version === release.version &&
+                offer.sha256 === release.sha256 && offer.bytes === release.bytes;
+            };
+            if (!current()) { finish('offerChanged'); return; }
+            if (!macJob.running()) { finish('installerFailed'); return; }
+            // The workbench owns final shutdown, including its asynchronous veto.
+            // Once the progress view closes it must not cancel a committed job.
+            progress.close();
+            progress = undefined;
+            await macUpdate.quitForUpdate(app, macJob, current);
+            macJob = undefined;
             return;
           }
           // A file can change while the user is answering the confirmation.
@@ -196,11 +225,7 @@ async function unlock() {
           progress.close();
           progress = undefined;
           app.quit(); // Normal workbench shutdown can still be vetoed.
-        } else {
-          progress.update({phase:'opening', windows:false});
-          if (await shell.openPath(file)) throw Error('Unable to open installer');
-          finish('installer');
-        }
+        } finally { macJob?.cancel(); }
       }
     } catch (error) {
       if (progress?.signal.aborted && progress.signal.reason?.name === 'AbortError') {
@@ -518,7 +543,7 @@ async function unlock() {
           }
           return {...status, ...(status.busy && downloadProgress()),
             ...(status.availableVersion && !status.componentUpdate && {
-              inlineOffer: true, unsigned:release.signatureStatus === 'unsigned', sizeMB: Math.ceil(release.bytes / 1048576)
+              inlineOffer: true, unsigned:platform === 'windows' && release.signatureStatus === 'unsigned', sizeMB: Math.ceil(release.bytes / 1048576)
             })};
         }
         if (action === '/show-update') { revealDownload(); return {opened:true}; }
@@ -543,7 +568,7 @@ async function unlock() {
           let progress;
           try {
             progress=showUpdateProgress({version:initial.availableVersion||base,bytes:initial.componentUpdate?0:cached?.bytes||0,
-              unsigned:!initial.componentUpdate&&cached?.signatureStatus==='unsigned',phase:installerReady?'verifying':'checking'});
+              unsigned:platform==='windows'&&!initial.componentUpdate&&cached?.signatureStatus==='unsigned',phase:installerReady?'verifying':'checking'});
           } catch (error) {
             record('update_failed');
             record('update_window_failed');
@@ -742,7 +767,10 @@ async function unlock() {
   }
   // On Windows the OS starts another copy to deliver a callback.
   if (!app.requestSingleInstanceLock()) { app.quit(); return new Promise(() => {}); }
-  if (process.platform === 'darwin') app.setAsDefaultProtocolClient('editorlm');
+  if (process.platform === 'darwin') {
+    if (base && macUpdate.installing(app.getPath('userData'))) { app.quit(); return new Promise(() => {}); }
+    app.setAsDefaultProtocolClient('editorlm');
+  }
   app.on('open-url', onUrl);
   app.on('second-instance', onInstance);
   if (process.argv.some(arg => arg.startsWith(callback + '?'))) { app.quit(); return new Promise(() => {}); }
@@ -764,6 +792,10 @@ async function unlock() {
   if (openSignIn) status('דף הכניסה לחשבון EditorLM ייפתח בדפדפן שלך.', 'openingBrowser');
   else status(session ? 'בודקים את החשבון ומכינים את סביבת העבודה…' : message, session ? 'checking' : 'initial');
   show(); // Paint before account/network checks or first-run preparation.
+  if (base && platform === 'macos' && macUpdate.takeFailure(app.getPath('userData'))) {
+    record('update_failed');
+    void dialog.showMessageBox(screen,{type:'warning',message:'העדכון לא הושלם. אפשר לנסות שוב מתוך העורך.'});
+  }
   if (returnedFromUpdate) {
     screen.focus();
     if (!screen.isFocused()) {
