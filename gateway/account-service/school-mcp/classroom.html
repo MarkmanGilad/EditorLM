@@ -1,0 +1,23 @@
+<!doctype html><html lang="he" dir="rtl"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EditorLM · Classroom</title>
+<style>
+body{font:17px/1.55 system-ui;background:#f1f6f5;color:#133747;padding:2vw;margin:auto;max-width:850px}
+main{background:white;border:1px solid #cfdfdd;border-radius:18px;padding:4%}
+h1{font-size:1.6rem}h2{font-size:1.15rem;margin:0 0 .6rem}section{border-top:1px solid #d3e0df;padding:1rem 0}
+select,button,input{font:inherit;max-width:100%;margin:.35rem 0;padding:.45rem;border:1px solid #92b2ad;border-radius:8px}
+button{background:#006c62;color:white;padding:.55rem 1rem;cursor:pointer;border:0}button:disabled{opacity:.45}
+label{display:block}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;max-height:42vh;overflow:auto;background:#f0f6f5;padding:1rem}
+#status{position:sticky;bottom:0;background:#fff4dd;color:#743612}#close,.secondary{background:#e7f1ef;color:#17423f}
+*{box-sizing:border-box}button+button{margin-inline-start:.5rem}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #986300}
+.task,.summary{padding:.7rem 0;border-top:1px solid #d3e0df;display:flex;justify-content:space-between;flex-wrap:wrap;align-items:center;gap:.3rem 1rem}
+.task label:first-child{flex:1 1 240px;overflow-wrap:anywhere}.task input[type=checkbox]{margin-inline-end:.45rem}
+.task small,small{display:block;color:#405f69}.task input[type=date]{padding:.25rem}
+.summary{padding:.8rem;background:#eff7f6;margin:.7rem 0;border-radius:8px}
+details{border-top:1px solid #d3e0df;padding:.65rem 0}summary{cursor:pointer;overflow-wrap:anywhere;font-weight:600}
+.warn{color:#823c00}table{width:100%;border-collapse:collapse}th,td{text-align:start;padding:.3rem .4rem;overflow-wrap:anywhere;border-bottom:1px solid #d3e0df}
+th{font-size:.91em}p,small,h2{overflow-wrap:anywhere}.settings{display:flex;gap:.4rem 1rem;flex-wrap:wrap}
+.settings>label{max-width:100%}input[type=number]{width:6rem}
+@media(max-width:520px){body{font-size:16px}.task label:first-child{flex-basis:100%}button+button{margin-inline-start:0}button{width:100%}main{padding:3%}}
+</style><main><b dir="ltr">EditorLM / Google Classroom</b><h1 id="heading"></h1>
+<p>חלון מקומי לעשר דקות. אין למסור סיסמה או קובץ הגדרות בצ׳אט.</p>
+<section id="body"></section><p id="status" role="status"></p><button id="close">סיום ללא שיתוף</button></main><script src="view.js"></script></html>

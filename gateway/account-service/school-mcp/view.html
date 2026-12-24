@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EditorLM · בית הספר</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f6f5;color:#183237;font:17px/1.55 system-ui,Arial;margin:0}
+main{width:min(94%,620px);margin:5vh auto;padding:clamp(18px,5vw,38px);background:white;border:1px solid #d4e1df;border-radius:20px}
+header{display:flex;align-items:center;justify-content:space-between;color:#006b63;font-size:15px}
+h1{font-size:1.75rem;line-height:1.25;margin:1.1rem 0 .6rem}p{margin:.6rem 0 1rem}
+label{display:block;margin:12px 0 4px}input,select,button{font:inherit;border-radius:9px;padding:10px 14px}
+input:not([type=checkbox]),select,textarea{width:100%;border:1px solid #9ab4b1;background:#fbfdfd;color:inherit}
+button{margin:8px 0 0 6px;color:white;background:#006961;border:0;font-weight:600;cursor:pointer}
+button.secondary{background:#e9f1f0;color:#174c49}button:disabled{opacity:.5;cursor:wait}
+small,#note{font-size:.93rem;color:#456468}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f7f6;padding:14px;border-radius:10px}
+#problem{color:#9c340c}#problem:empty{display:none}#remove{color:#9c340c;background:none;font-size:15px}
+#columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px;max-height:220px;overflow:auto}
+#columns label{margin:0;padding:6px;background:#f2f6f5;overflow-wrap:anywhere}
+#preview{overflow:auto;max-height:46vh;tab-size:4;unicode-bidi:plaintext}
+textarea{font:inherit;border-radius:9px;padding:10px;resize:vertical}
+#find{margin-top:1em;background:#f2f6f5;padding:12px 16px;border-radius:12px}
+#find label{margin-top:6px}#match:empty,#summary:empty{display:none}
+#match,#summary{font-size:.95rem;color:#30555b}
+#share{margin-bottom:4px}
+[hidden]{display:none}
+</style>
+<main>
+<header><b dir="ltr">EditorLM / School</b><span>תצוגה מקומית</span></header>
+<h1 id="title">בית הספר</h1>
+<p id="note">התוכן יוצג כאן לפני כל שיתוף.</p>
+<small id="remaining" hidden>זמן שנותר <bdi id="clock" dir="ltr"></bdi></small>
+<section id="find" hidden>
+<label for="question"><b>חיפוש בדוחות המורה</b></label>
+<textarea id="question" rows="2" maxlength="400" dir="auto" spellcheck="false" autocomplete="off" placeholder="למשל, מי קיבל פחות מ־60 במבחן במתמטיקה בכיתה יא2?"></textarea>
+<label><input type="checkbox" id="names"> לכלול עמודות שמות תלמידים כשזוהו</label>
+<label><input type="checkbox" id="links" checked> לחפש גם בקישורי דוחות באתר</label>
+<small>החיפוש מקומי. אפשר לקרוא עד שלושה דוחות מקושרים בסמארטסקול. שום תוצאה לא תישלח למודל ללא אישור נפרד כאן.</small>
+<div><button id="search" hidden>חיפוש חוזר בעמוד הנוכחי</button></div>
+<p id="summary" role="status"></p>
+</section>
+<form id="credentials" hidden autocomplete="off">
+<label for="site">מערכת בית הספר</label>
+<select id="site"><option value="mashov">משו״ב</option><option value="webtop">סמארטסקול · Webtop</option></select>
+<div id="webtop" hidden>
+<p>הכניסה תיפתח בחלון Chrome נפרד באתר <b id="portalHost" dir="ltr">webtop.smartschool.co.il</b>. הזינו את פרטי הכניסה וקוד האימות באתר הרשמי בלבד.</p>
+<label><input id="regular" type="checkbox"> פתיחה בחלון Chrome רגיל עם פרופיל זמני נפרד</label>
+<p><small>כברירת מחדל האתר נפתח בגלישה בסתר. בחלון רגיל Chrome עשוי לשמור נתוני אתר במחשב עד למחיקת הפרופיל בסיום. אל תשמרו סיסמה בדפדפן.</small></p>
+<button id="openWebtop" type="button">פתיחת האתר הרשמי של סמארטסקול</button>
+<div id="returnToApp" hidden>
+<p id="instructions">כשהעמוד הראשי של Webtop מוצג, השאירו את החלון פתוח וחזרו לכאן כדי לטעון את רשימת הילדים בחשבון ההורה.</p>
+<button id="connect" type="button">השלמתי את האימות</button>
+</div>
+<p><small>החלון זמני וייסגר בסיום הבקשה. התוסף אינו שומר את סיסמת סמארטסקול או את קוד האימות.</small></p>
+</div>
+<div id="mashov">
+<div id="fresh">
+<div id="school"><label for="semel">סמל מוסד</label><input id="semel" dir="ltr" inputmode="numeric" pattern="[0-9]{1,9}"></div>
+<label for="username">שם משתמש</label><input id="username" dir="auto" spellcheck="false" maxlength="256">
+<label for="password">סיסמת בית הספר</label><input id="password" type="password" dir="ltr" maxlength="512" autocomplete="off">
+<label id="saveOption"><input type="checkbox" id="remember"> שמירת פרטי הכניסה בחשבון המשתמש במחשב הזה</label>
+</div>
+<p id="saved" hidden>פרטי הכניסה שמורים בחשבון המשתמש במחשב. לחצו על התחברות כדי להשתמש בהם.</p>
+<p id="storageNotice" role="status" hidden></p>
+<p><small>פרטי הכניסה יישלחו ישירות למערכת שבחרת. אין להזין אותם בצ׳אט. החיבור עצמאי ואינו נתמך רשמית על ידי בית הספר.</small></p>
+<button type="submit">התחברות</button>
+</div>
+<button type="button" id="remove" hidden>מחיקת פרטי הכניסה מהמחשב</button>
+</form>
+<div id="choose" hidden>
+<div id="student"><label for="kid">תלמיד או תלמידה</label><select id="kid"></select></div>
+<p id="scope"></p>
+<button id="read">הצגה במחשב בלבד</button>
+</div>
+<section id="grades" hidden>
+<p><span id="manualHelp">פתחו דוח או טבלה בחלון סמארטסקול. חזרו לכאן ובחרו איך לקרוא את העמוד הנוכחי.</span></p>
+<button id="tables">זיהוי טבלאות בעמוד</button>
+<button id="selection" class="secondary">קריאת טקסט שסימנתי באתר</button>
+<p><small>נקרא רק טקסט מוצג. שדות עריכה ועמודים נוספים אינם נכללים. קו מפריד מסמן תא ללא טקסט זמין. אחרי שינוי באתר יש לקרוא שוב.</small></p>
+<div id="gradeChoice" hidden>
+<label for="table">טבלה להצגה</label>
+<select id="table"></select>
+<p id="match"></p>
+<p>בחרו עמודות לפי השורה הראשונה. השוו לדוח לפני השיתוף. כללו רק את המידע הדרוש לבקשה.</p>
+<div id="columns"></div>
+<button id="gradeRead">הצגה במחשב בלבד</button>
+</div>
+</section>
+<section id="result" hidden>
+<pre id="preview" dir="auto"></pre>
+<div id="gradeActions" hidden>
+<p>הנתונים מוצגים במחשב בלבד. בחרו מה להכין לאישור חד־פעמי.</p>
+<button id="prepare">הכנת הנתונים המוצגים לשיתוף</button>
+<button id="receipt" class="secondary">הכנת אישור קריאה בלבד</button>
+</div>
+<div id="consent" hidden>
+<p>אישור ישלח את הטקסט שמופיע למעלה ליישום שהפעיל את הבקשה. הוא עשוי להעביר אותו לספק הבינה המלאכותית ולשמור אותו בהיסטוריית הצ׳אט. יש לאשר רק בקשה שיזמת.</p>
+<button id="share">אישור ושליחה חד־פעמית למודל</button>
+</div>
+</section>
+<p role="alert" id="problem"></p>
+<button class="secondary" id="cancel" hidden>סיום ללא שיתוף</button>
+</main>
+<script src="/view.js"></script>
+</html>
