@@ -403,6 +403,11 @@ test("School controls require desktop state and reflect install, update and conf
   state.school = {version:"0.7.0"};
   assert.match(panel.getEditorLmPanelHtml(state, 3),/disable-school/);
   assert.match(panel.getEditorLmPanelHtml(state, 3),/connect-classroom/);
+  state.school = {version:"0.8.2",needsUpdate:true};
+  const needsUpdate=panel.getEditorLmPanelHtml(state,4);
+  assert.equal(needsUpdate.match(/data-command="install-school"/g)?.length,1);
+  assert.doesNotMatch(needsUpdate,/connect-classroom/);
+  assert.match(needsUpdate,/disable-school/);
   state.school = {conflict:true};
   assert.doesNotMatch(panel.getEditorLmPanelHtml(state, 4),/install-school|disable-school/);
 });

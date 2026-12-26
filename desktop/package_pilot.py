@@ -112,6 +112,8 @@ def add_extensions(app, assets, config, vsix=None, vsix_sha256=None):
         raise ValueError("Explicit OCR public configuration required")
     write_json(extension/"desktop-ocr.json", ocr)
     add_viewers(extensions, assets)
+    # The full installer must retain the same local behavior as component releases.
+    subprocess.run(["node", ROOT / "desktop" / "package_components.cjs", "--verify-base", extensions], check=True)
 
 
 def add_viewers(extensions, assets):

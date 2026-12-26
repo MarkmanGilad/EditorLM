@@ -1,8 +1,10 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { setTimeout as pause } from "node:timers/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { safeProjectFile } from "./sourceRegistry.js";
-import { OcrGatewayError, azureOcrLocales, type OcrGateway } from "../gateway/ocrGatewayClient.js";
+import { OcrGatewayError, azureOcrLocales, type OcrGateway, type OcrReply } from "../gateway/ocrGatewayClient.js";
 import type { SourceProcessingRequest } from "./sourceProcessingRequests.js";
 import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
@@ -45,6 +47,19 @@ function validatePages(pages: unknown, count: number): void {
         || w.polygon.some((v: unknown) => !finite(v) || Math.abs(v) > Math.max(p.width,p.height)*2))) throw new OcrGatewayError("azure_ocr_result_invalid");
     }
   }
+}
+
+function checkedResult(reply: OcrReply, batch: Batch, expected?: string): string {
+  const raw = reply.resultJson;
+  if (reply.status !== "succeeded" || typeof raw !== "string" || sha(raw) !== reply.resultSha256
+    || (expected !== undefined && reply.resultSha256 !== expected)) throw new OcrGatewayError("azure_ocr_result_invalid");
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { throw new OcrGatewayError("azure_ocr_result_invalid"); }
+  const result = parsed?.analyzeResult;
+  if (parsed?.status !== "succeeded" || result?.modelId !== "prebuilt-read" || result?.apiVersion !== "2024-11-30")
+    throw new OcrGatewayError("azure_ocr_result_invalid");
+  validatePages(result.pages, batch.pages.length);
+  return raw;
 }
 
 export function ocrRequestDirectory(root: string, request: SourceProcessingRequest): string {
@@ -129,6 +144,63 @@ export async function hasRecoverableAzureOcr(root: string, request: SourceProces
   return found;
 }
 
+// Explicit retries can retain the same provider job in two request folders.
+// The provider may delete a result as soon as we acknowledge it. A matching
+// older copy can then be the only remaining source of these exact bytes.
+async function retainedResult(root: string, request: SourceProcessingRequest, descriptor: unknown,
+  batch: Batch, name: string, job: Journal, signal: AbortSignal): Promise<string | undefined> {
+  const parent = path.dirname(ocrRequestDirectory(root, request));
+  for await (const item of await fs.opendir(parent)) {
+    signal.throwIfAborted();
+    if (!item.isDirectory() || item.name === request.id || !/^[a-f0-9-]{36}$/.test(item.name)) continue;
+    const read = async (file: string, limit: number) => {
+      const target = await safeProjectFile(root, ".editorlm/ocr-jobs/" + item.name + "/" + file);
+      if ((await fs.stat(target)).size > limit) throw new Error("Oversized OCR recovery candidate");
+      return fs.readFile(target, "utf8");
+    };
+    try {
+      const candidate: Journal = JSON.parse(await read(name, 4096));
+      if (candidate.id !== job.id || candidate.resultSha256 !== job.resultSha256
+        || !["saved", "acknowledged"].includes(candidate.phase)) continue;
+      validJournal(candidate);
+      // Require the same source/version/hash, processing signature, languages,
+      // original page numbers, payload identities and batch order.
+      if (!isDeepStrictEqual(JSON.parse(await read("request.json", 1024 * 1024)), descriptor)) continue;
+      signal.throwIfAborted();
+      const raw = await read(batch.result, 128 * 1024 * 1024);
+      return checkedResult({ status: "succeeded", resultJson: raw, resultSha256: candidate.resultSha256 }, batch, job.resultSha256);
+    } catch {
+      signal.throwIfAborted();
+      // An unrelated or incomplete historical job is never a reason to
+      // replace a result, prevent remote recovery or abandon a later match.
+    }
+  }
+  return undefined;
+}
+
+async function restoreMissing(target: string, raw: string, signal: AbortSignal): Promise<void> {
+  const pending = target + "." + randomUUID() + ".restore";
+  await atomicWrite(pending, raw);
+  try {
+    // Create the file only if the sync client hasn't restored its own copy.
+    // A hard link publishes all bytes together without truncating a live file.
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      try { await fs.link(pending, target); break; }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "EEXIST") return;
+        if (process.platform !== "win32" || attempt >= 7 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
+        await pause(50, undefined, { signal });
+      }
+    }
+    if (process.platform !== "win32") {
+      const directory = await fs.open(path.dirname(target), "r");
+      try { await directory.sync(); } finally { await directory.close(); }
+    }
+  } finally { await fs.rm(pending, { force: true }); }
+}
+
 async function runAzureOcr(root: string, request: SourceProcessingRequest, signal: AbortSignal,
   work: OcrWork): Promise<void> {
   const service = work.service;
@@ -139,33 +211,55 @@ async function runAzureOcr(root: string, request: SourceProcessingRequest, signa
     const name = `batch-${String(b.index).padStart(4,"0")}.job.json`;
     const journalPath = await output(name);
     let job: Journal;
+    let created = false;
     try { job = await read(name); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       if (work.kind === "recovery" || !work.canSubmit()) throw new SourceProcessingDeferred(Date.now() + 5000);
+      // A result with a missing receipt is evidence of earlier work. Creating
+      // a fresh id here could bill for the source again during folder sync.
+      const orphan = await safeProjectFile(root, prefix + b.result).catch(error => {
+        if (error.code !== "ENOENT") throw error;
+        return undefined;
+      });
+      if (orphan) throw new OcrGatewayError("azure_ocr_receipt_missing");
+      created = true;
       job = { id: randomUUID(), phase: "submitting", failures: 0, retryAt: 0 };
       await atomicWrite(journalPath, JSON.stringify(job));
     }
     validJournal(job);
     if (job.retryAt > Date.now()) throw new SourceProcessingDeferred(job.retryAt);
-    if (job.phase === "acknowledged") {
-      const result = await fs.readFile(await safeProjectFile(root, prefix+b.result), "utf8");
-      if (sha(result) !== job.resultSha256) throw new OcrGatewayError("azure_ocr_result_invalid");
-      return;
-    }
     try {
-      if (job.phase !== "saved") {
+      if (job.phase === "submitting" || job.phase === "running") {
         let response;
         if (job.phase === "submitting" && work.kind === "funded") {
           if (!work.canSubmit()) throw new SourceProcessingDeferred(Date.now() + 5000);
-          const payload = await safeProjectFile(root, prefix+b.payload);
-          if ((await fs.stat(payload)).size !== b.bytes) throw new OcrGatewayError("azure_ocr_request_invalid");
-          const data = await fs.readFile(payload);
-          if (data.length !== b.bytes || sha(data) !== b.sha256) throw new OcrGatewayError("azure_ocr_request_invalid");
+          let data: Buffer | undefined;
+          try {
+            const payload = await safeProjectFile(root, prefix + b.payload);
+            if ((await fs.stat(payload)).size !== b.bytes) throw new OcrGatewayError("azure_ocr_request_invalid");
+            data = await fs.readFile(payload);
+            if (data.length !== b.bytes || sha(data) !== b.sha256) throw new OcrGatewayError("azure_ocr_request_invalid");
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            if (created) throw new OcrGatewayError("azure_ocr_payload_missing");
+          }
           signal.throwIfAborted();
-          if (!work.canSubmit()) throw new SourceProcessingDeferred(Date.now() + 5000);
-          response = await work.service.submit(job.id, data, b.sha256, b.pages.length, b.contentType, signal, locale);
-          job.phase = "running";
+          if (data) {
+            if (!work.canSubmit()) throw new SourceProcessingDeferred(Date.now() + 5000);
+            response = await work.service.submit(job.id, data, b.sha256, b.pages.length, b.contentType, signal, locale);
+            job.phase = "running";
+          } else {
+            // The upload may have finished before its local payload disappeared.
+            // Even a funded restart can read that job without sending new bytes.
+            try { response = await service.poll(job.id, signal); }
+            catch (error) {
+              if (error instanceof OcrGatewayError && error.code === "azure_ocr_request_not_found") {
+                throw new OcrGatewayError("azure_ocr_payload_missing");
+              }
+              throw error;
+            }
+          }
         } else {
           // A submitting journal may predate the upload, or its reply may have
           // been lost. Poll that exact id without reading/uploading the payload.
@@ -180,20 +274,42 @@ async function runAzureOcr(root: string, request: SourceProcessingRequest, signa
           await atomicWrite(journalPath, JSON.stringify(job));
           throw new SourceProcessingDeferred(job.retryAt);
         }
-        const raw = response.resultJson!;
-        if (sha(raw) !== response.resultSha256) throw new OcrGatewayError("azure_ocr_result_invalid");
-        const parsed = JSON.parse(raw), result = parsed.analyzeResult;
-        if (parsed.status !== "succeeded" || result?.modelId !== "prebuilt-read" || result?.apiVersion !== "2024-11-30"
-          || !Array.isArray(result.pages) || result.pages.length !== b.pages.length
-          || result.pages.some((p: { pageNumber: number }, i: number) => p.pageNumber !== i+1)) throw new OcrGatewayError("azure_ocr_result_invalid");
-        validatePages(result.pages, b.pages.length);
+        const raw = checkedResult(response, b);
+        signal.throwIfAborted();
         await atomicWrite(await output(b.result), raw);
         job.phase = "saved"; job.resultSha256 = response.resultSha256; job.retryAt = 0;
         await atomicWrite(journalPath, JSON.stringify(job));
       }
       // Result survives a failed ACK; retries cannot repeat the provider POST.
-      const saved = await fs.readFile(await safeProjectFile(root,prefix+b.result), "utf8");
+      const readSaved = async () => {
+        const file = await safeProjectFile(root, prefix + b.result);
+        if ((await fs.stat(file)).size > 128 * 1024 * 1024) throw new OcrGatewayError("azure_ocr_result_invalid");
+        return fs.readFile(file, "utf8");
+      };
+      let saved: string;
+      try { saved = await readSaved(); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        signal.throwIfAborted();
+        let raw = await retainedResult(root, request, descriptor, b, name, job, signal);
+        signal.throwIfAborted();
+        if (raw === undefined) {
+          if (job.phase === "acknowledged") throw new OcrGatewayError("azure_ocr_result_missing");
+          const remote = await service.poll(job.id, signal);
+          if (remote.status === "running") {
+            job.retryAt = Date.now() + 5000;
+            await atomicWrite(journalPath, JSON.stringify(job));
+            throw new SourceProcessingDeferred(job.retryAt);
+          }
+          raw = checkedResult(remote, b, job.resultSha256);
+        }
+        signal.throwIfAborted();
+        await restoreMissing(await output(b.result), raw, signal);
+        saved = await readSaved();
+      }
       if (sha(saved) !== job.resultSha256) throw new OcrGatewayError("azure_ocr_result_invalid");
+      signal.throwIfAborted();
+      if (job.phase === "acknowledged") return;
       const ack = await service.acknowledge(job.id, job.resultSha256!, signal);
       if (ack.status !== "acknowledged") throw new OcrGatewayError("azure_ocr_response_invalid");
       job.phase = "acknowledged"; job.retryAt = 0;

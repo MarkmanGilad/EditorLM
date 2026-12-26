@@ -593,3 +593,94 @@ test("registered content replacement aborts an old worker without failing the ne
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("a denied registry replacement during claim or completion does not strand a queued source or repeat processing",async t=>{
+  const {SourceProcessingQueue}=await import("../src/sources/sourceProcessingQueue.js");
+  const {root}=await fixture();
+  let calls=0;
+  const errors:unknown[]=[];
+  const source="sources/a.txt",target=path.join(root,".editorlm","state","source-registry.json");
+  const api=require("node:fs/promises") as typeof fs;
+  const rename=api.rename;
+  const attempts=[0,0];
+  const queue=new SourceProcessingQueue(root,async()=>{calls++;},e=>errors.push(e),30);
+  try {
+    const request=await enqueueSourceProcessingRequest(root,source,{mode:"ocr",languages:["eng"]});
+    const prior=await fs.readFile(target,"utf8");
+    const mock=t.mock.method(api,"rename",async (from:string,to:string)=>{
+      if(to===target) {
+        const stage=calls===0?0:1;
+        // Exhaust the entire low-level retry window. The next attempt has to
+        // release the registry lock, re-read the request and obtain a fresh claim.
+        if (++attempts[stage] <= 21) {
+          if(stage===0)assert.equal(await fs.readFile(target,"utf8"),prior);
+          throw Object.assign(Error("synthetic registry sharing violation"),{code:"EPERM",path:from,dest:to});
+        }
+      }
+      return rename(from,to);
+    });
+    try {
+      const started=await queue.wake();
+      assert.ok(started.has(request.id),"claim failed to recover after the registry lock cleared");
+      const until=Date.now()+10000;
+      while(queue.hasPendingWork && Date.now()<until)await new Promise(resolve=>setTimeout(resolve,25));
+      assert.equal(queue.hasPendingWork,false);
+    } finally {mock.mock.restore();}
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(attempts,[22,22]);
+    assert.equal(calls,1);
+    const current=(await readSourceRegistry(root)).sources[source]!;
+    assert.equal(current.activeOperations?.extraction,undefined);
+    assert.equal(current.extractionRequest,undefined);
+    assert.equal(current.sourceId,request.sourceId);
+    assert.equal(JSON.parse(await fs.readFile(target+".bak","utf8")).sources[source].extractionRequest.id,request.id);
+  } finally {
+    queue.dispose();
+    await fs.rm(root,{recursive:true,force:true,maxRetries:5});
+  }
+});
+
+test("closing during a denied registry claim leaves the original OCR request available to another session", async t => {
+  const { SourceProcessingQueue } = await import("../src/sources/sourceProcessingQueue.js");
+  const { root } = await fixture();
+  const source = "sources/a.txt", target = path.join(root, ".editorlm", "state", "source-registry.json");
+  const api = require("node:fs/promises") as typeof fs;
+  const rename = api.rename;
+  const errors: unknown[] = [];
+  let attempts = 0, runs = 0;
+  const queue = new SourceProcessingQueue(root, async () => { runs++; }, error => errors.push(error), 30);
+  try {
+    const request = await enqueueSourceProcessingRequest(root, source, { mode: "ocr", languages: ["eng"] });
+    const mock = t.mock.method(api, "rename", async (from: string, to: string) => {
+      if (to === target) {
+        if (++attempts === 20) queue.dispose();
+        throw Object.assign(Error("synthetic sharing violation"), { code: "EBUSY" });
+      }
+      return rename(from, to);
+    });
+    try { assert.equal((await queue.wake()).size, 0); }
+    finally { mock.mock.restore(); }
+    assert.equal(attempts, 20);
+    assert.equal(runs, 0);
+    assert.equal(errors.length, 0);
+    const record = (await readSourceRegistry(root)).sources[source]!;
+    assert.equal(record.activeOperations?.extraction, undefined);
+    assert.deepEqual(record.extractionRequest, request);
+    const resumed = new SourceProcessingQueue(root, async (_source, job) => {
+      assert.equal(job.id, request.id);
+      runs++;
+    }, error => errors.push(error), 30);
+    try {
+      assert.ok((await resumed.wake()).has(request.id));
+      const until = Date.now() + 10_000;
+      while (resumed.hasPendingWork && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 25));
+      assert.equal(resumed.hasPendingWork, false);
+      assert.equal(runs, 1);
+      assert.deepEqual(errors, []);
+      assert.equal((await readSourceRegistry(root)).sources[source]!.extractionRequest, undefined);
+    } finally { resumed.dispose(); }
+  } finally {
+    queue.dispose();
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});

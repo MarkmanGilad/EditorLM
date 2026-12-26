@@ -169,3 +169,21 @@ test('an unavailable release cannot become the common target during a staggered 
     assert.ok(rows.every(row => !row.commonVersion));
   }
 });
+
+test('a newer preview never hides a shared stable candidate or becomes the stable recommendation',async()=>{
+  for(const stable of [true,false]){
+    const rows=await check(agents,store((data,id,platform)=>{
+      data.allVersions['2.2.0']='';
+      if(stable || platform==='windows') data.allVersions['2.1.0']='';
+      if(data.version==='2.2.0'){
+        data.preRelease=true;
+        data.timestamp='2026-02-01T00:00:00Z';
+      }
+      if(data.version==='2.1.0')data.timestamp='2026-01-30T00:00:00Z';
+    }));
+    for(const row of rows){
+      assert.equal(row.commonVersion,'2.2.0');
+      assert.equal(row.commonStableVersion,stable?'2.1.0':null);
+    }
+  }
+});

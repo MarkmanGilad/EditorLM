@@ -115,7 +115,12 @@ export function desktopHelpHtml(locale: string, hosts: readonly AgentHost[], ima
         <button type="button" class="plain" data-command="open-setup">${t("EditorLM Settings","הגדרות EditorLM")}</button></div>`}
       <div class="actions"><button type="button" class="plain" data-jump="sources">${t("How to add documents", "איך מוסיפים מסמכים?")}</button>
       <button type="button" class="plain" data-guide="topics">${t("All help topics","כל נושאי העזרה")}</button></div>
-    </section>${guide.panels}</main>
+    </section>${guide.panels}
+    <details><summary>${t("Report a problem", "דיווח על תקלה")}</summary>
+      <p>${t("Ask your assistant to report the problem. Review the summary and confirm before sending. Keep the receipt number.", "אפשר לבקש מהסוכן לדווח על תקלה. לפני השליחה בדקו את התיאור ואשרו אותו. כדאי לשמור את מספר הדיווח.")}</p>
+      <p>${t("If the assistant is unavailable, use the form. Leave out personal data, document content and passwords.", "אם הסוכן אינו זמין, אפשר לדווח בטופס. אין לכלול מידע אישי, תוכן מסמכים או סיסמאות.")}</p>
+      <button type="button" class="plain" data-command="report-issue">${t("Open the support form", "פתיחת טופס הדיווח")}</button>
+    </details></main>
     <script nonce="${nonce}">
     const api=acquireVsCodeApi(), buttons=[...document.querySelectorAll('[data-host]')];
     const select=host=>{

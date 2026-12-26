@@ -18,6 +18,8 @@ test("desktop Help starts with one provider's sign-in, separate help topics and 
       assert.equal(page.match(/data-topic="/g)?.length, 7);
       assert.match(page, /data-directory hidden/);
       assert.match(page, /data-command="help-language"/);
+      assert.match(page, /data-command="report-issue"/);
+      assert.match(page, locale === "he" ? /מספר הדיווח/ : /receipt number/);
       assert.match(page, /data-jump="sources"/);
       assert.match(page, /data-command="openExplorer"/);
       assert.match(page, /Sign in with ChatGPT/);

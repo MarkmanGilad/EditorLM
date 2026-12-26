@@ -6,6 +6,15 @@ const os = require('node:os');
 const fs = require('node:fs/promises');
 const {generateKeyPairSync} = require('node:crypto');
 const {build} = require('../package_components.cjs');
+const {coreAdaptations,checkStagedExtensions} = require('../component_continuity.cjs');
+
+async function fixtureCore(folder) {
+  for (const [file,markers] of Object.entries(coreAdaptations)) {
+    const target = path.join(folder,file);
+    await fs.mkdir(path.dirname(target),{recursive:true});
+    await fs.writeFile(target,markers.join(' '));
+  }
+}
 const {refreshBuiltinCache} = require('../access/builtin-cache.cjs');
 const {components, validateEnvelope, prepareComponent} = require('../access/updates.cjs');
 
@@ -16,7 +25,7 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   await fs.mkdir(path.join(core, 'out', 'src'),{recursive:true});
   await fs.writeFile(path.join(core,'package.json'),JSON.stringify({publisher:'editorlm',name:'editorlm',version:'1.0.0',main:'./out/src/extension.js'}));
   const entry = path.join('out','src','extension.js');
-  await fs.writeFile(path.join(core,entry),'exports.activate = () => {};');
+  await fixtureCore(core);
   const {privateKey,publicKey} = generateKeyPairSync('ed25519');
   const keys = [{id:'test',publicKey:publicKey.export({format:'pem',type:'spki'})}];
   const platform = process.platform === 'darwin' ? 'macos' : 'windows';
@@ -25,7 +34,7 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   async function issue(v,minBase='0.9.0',feature=v) {
     version=v;
     await fs.writeFile(path.join(core,'feature.txt'),feature);
-    release = await build({platform,version,minBase,directories:[core],key:privateKey,keys});
+    release = await build({previous:null,platform,version,minBase,directories:[core],key:privateKey,keys});
     return release.envelope;
   }
   const original = global.fetch;
@@ -95,7 +104,7 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   const settings = path.join(context.userData,'User','settings.json');
   await fs.writeFile(settings, '{"custom":"keep"}');
   version='1.3.0'; mode='ok';
-  release = await build({platform,version,minBase:context.base,directories:[],agents:approved,key:privateKey,keys});
+  release = await build({previous:null,platform,version,minBase:context.base,directories:[],agents:approved,key:privateKey,keys});
   const updated = await apply(release.envelope);
   assert.equal(updated.version,version);
   const agentPath = path.join(updated.folder,'.agent-versions.json');
@@ -107,7 +116,7 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
   const afterUpdate = grants;
   assert.equal((await apply(release.envelope)).folder, updated.folder);
   assert.equal(grants,afterUpdate, 'Reopening a verified agent snapshot needs no additional download');
-  await assert.rejects(build({platform,version,minBase:context.base,directories:[],agents:[approved[0]],key:privateKey,keys}),/agent versions/);
+  await assert.rejects(build({previous:null,platform,version,minBase:context.base,directories:[],agents:[approved[0]],key:privateKey,keys}),/agent versions/);
   assert.equal(await fs.readFile(settings,'utf8'),'{"custom":"keep"}');
 
   // Simulate storage cleanup between launches. Never point the editor to a
@@ -191,8 +200,18 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
     assert.equal((await apply(undefined)).version,'1.4.2');
   });
   // An incomplete but correctly signed build must not replace a working editor.
-  await fs.unlink(path.join(core,entry));
   const incomplete = await issue('1.5.0');
+  await fs.unlink(path.join(core,entry));
+  await assert.rejects(issue('1.5.0'),/entry point/);
+  // A test-only signer models an incomplete archive from an older packager.
+  const {createHash,sign}=require('node:crypto'), {gzipSync,gunzipSync}=require('node:zlib');
+  const content=JSON.parse(gunzipSync(release.archive));
+  content.files=content.files.filter(row=>row.path!=='editorlm.editorlm/out/src/extension.js');
+  release.archive=gzipSync(JSON.stringify(content));
+  const payload=Buffer.from(JSON.stringify({...validateEnvelope(incomplete,keys,platform),
+    bytes:release.archive.length,sha256:createHash('sha256').update(release.archive).digest('hex')}));
+  incomplete.payload=payload.toString('base64url');
+  incomplete.signature=sign(null,payload,privateKey).toString('base64url');
   assert.equal((await apply(incomplete)).folder,fixed.folder);
   assert.equal((await components({...context,readOnly:true})).folder,fixed.folder);
 });
@@ -282,4 +301,110 @@ test('the gate uses the same manifest for cache refresh and Codex and skips a fi
   await fs.writeFile(path.join(root, 'component-trust.json'), '{"keys":[]}');
   assert.equal(await startGate(), bundled);
   await assert.rejects(fs.stat(file), {code:'ENOENT'});
+});
+
+test('every follow-up snapshot carries prior overrides, retains approvals, and replaces only whole extensions',async t => {
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'elm-snapshot-history-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const core=path.join(dir,'core'), item=path.join(core,'file.txt');
+  await fs.mkdir(core);
+  const setVersion=v=>fs.writeFile(path.join(core,'package.json'),JSON.stringify({name:'editorlm',publisher:'editorlm',version:v,main:'./out/src/extension.js'}));
+  await fixtureCore(core);
+  await setVersion('1.2.0');
+  await fs.writeFile(item,'first');
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+  const settings={key:privateKey,keys:[{id:'qa',publicKey:publicKey.export({type:'spki',format:'pem'})}],
+    platform:'windows',minBase:'1.0.0',directories:[core],version:'1.2.0'};
+  const unpack=release=>JSON.parse(require('node:zlib').gunzipSync(release.archive));
+  const agents=require('../access/agents.json');
+  await assert.rejects(build(settings),/previous signed snapshot/);
+  const original=await build({...settings,previous:null});
+  const update={...settings,version:'1.3.0',previous:original,agents,directories:[]};
+  const next=await build(update);
+  assert.deepEqual(unpack(next).files,unpack(original).files,'agent-only changes must not reset the editor');
+  assert.deepEqual(unpack(next).agents,agents);
+  const replaced={...settings,version:'1.4.0',previous:next};
+  assert.deepEqual(unpack(await build(replaced)),unpack(next));
+  await fs.writeFile(item,'different');
+  await assert.rejects(build(replaced),/newer version/);
+  await setVersion('1.1.0');
+  await assert.rejects(build(replaced),/newer version/);
+  await setVersion('1.3.0');
+  await fs.unlink(item);
+  const final=unpack(await build(replaced));
+  assert.deepEqual(final.files.map(f=>f.path).sort(),
+    ['package.json',...Object.keys(coreAdaptations)].map(name=>'editorlm.editorlm/'+name).sort());
+  const invalid=agents.map((agent,i)=>i ? agent : {...agent,windows:'f'.repeat(64)});
+  await assert.rejects(build({...replaced,agents:invalid}),/checksums changed/);
+  await fs.unlink(path.join(core,'desktop-ocr.json'));
+  await assert.rejects(build(replaced),/adaptation.*desktop-ocr/);
+  await fs.unlink(path.join(core,'out/src/extension.js'));
+  await assert.rejects(build(replaced),/entry point/);
+  assert.deepEqual(final.agents,agents);
+  for (const [change,pattern] of [
+    [{minBase:'1.1.0'},/same base/],
+    [{platform:'macos'},/manifest/],
+    [{version:'1.2.0'},/older/],
+    [{version:'1.1.0'},/older/],
+    [{keys:[]},/signature/],
+    [{previous:{...original,archive:next.archive}},/signed manifest/]
+  ]) await assert.rejects(build({...update,...change}),pattern);
+});
+
+test('packaging rejects unadapted viewers and missing navigation, direction, refresh and worker changes',async t=>{
+  const {completeSnapshot}=require('../component_continuity.cjs');
+  const input={previous:null,version:'2.1.0',platform:'windows',minBase:'2.0.0'};
+  function pack(name,source,extra={}) {
+    const data={'package.json':JSON.stringify({name,publisher:'editorlm',version:'1.1.1',main:'./dist/extension.js',...extra}),
+      'dist/editorlm-preview-refresh.cjs':'watchLocalFile closedOfficePackage markdownSnapshot',...source};
+    return Object.entries(data).map(([p,text])=>({path:'editorlm.'+name+'/'+p,data:Buffer.from(text).toString('base64')}));
+  }
+  const check=rows=>completeSnapshot(input,rows);
+  const refresh='editorlm-preview-refresh.cjs';
+  const links=refresh+' editorlm.openSlideAt editorlm.openSlideEvidenceLink editorlm.openPdfEvidenceLink editorlm.openPdfAtPage';
+  const mail=pack('email-reader',{'dist/extension.js':refresh+' dir="auto" decode:'});
+  const rich=pack('rtf-markdown-editor',{'dist/extension.js':links+' editorlm_attachment','media/editor.bundle.js':'/open-media /open-slide /open-pdf'});
+  const office=active=>pack('office-open-xml-viewer',{
+    'dist/extension.js':links+' editorlm-slide-navigation.cjs',
+    'dist/editorlm-slide-navigation.cjs':'registerSlideNavigation ooxmlViewer.openSlide editorlm-slide-result',
+    'dist/webview.js':'editorlm-slides-ready editorlm-show-slide editorlm-slide-result scrollToSlide bytes=0- function sharesParagraphSpacing assets/render-worker-word.js assets/render-worker-sheet.js',
+    'dist/assets/render-worker-word.js':'word/document.xml flowBounds function sharesParagraphSpacing',
+    'dist/assets/render-worker-sheet.js':'spreadsheet'
+  },{activationEvents:['onCommand:ooxmlViewer.openSlide'],contributes:{configuration:{properties:{'ooxmlViewer.mcpServer.enabled':{default:active}}}}});
+  const all=[...mail,...rich,...office('never')];
+  assert.deepEqual(check(all).files,all);
+  const main = './out/src/extension.js';
+  const core = pack('editorlm',Object.fromEntries(Object.entries(coreAdaptations).map(([n,m])=>[n,m.join(' ')])),{main});
+  const markdown = {
+    'extension.js':'editorlm-markdown-direction.cjs editorlm-preview-refresh.cjs markdownSnapshot editorlm.openSlideAt editorlm.openPdfEvidenceLink editorlm-evidence pdf|media|slide',
+    'editorlm-markdown-direction.cjs':'direction rtl',
+    'editorlm-preview-refresh.cjs':'markdownSnapshot watchLocalFile'
+  };
+  const full=[...core,...all];
+  checkStagedExtensions(full,markdown);
+  assert.throws(()=>checkStagedExtensions(all,markdown),/Missing staged/);
+  for (const name of Object.keys(markdown))
+    assert.throws(()=>checkStagedExtensions(full,{...markdown,[name]:''}),/Markdown adaptation/);
+  for (const marker of ['recoverAzureOcr','checkSchoolAccess','openSystemPdf','editorlm.openSlideAt',
+    'registerClaudeGuidance','prepareDesktopMcp','codexQueuePatchVersionFamily','RegistryBusyError','initialPage']) {
+    const broken = core.map(row => ({...row,
+      data:Buffer.from(Buffer.from(row.data,'base64').toString().replace(marker,'missing')).toString('base64')}));
+    assert.throws(()=>check(broken),/adaptation/,marker);
+    assert.throws(()=>checkStagedExtensions([...broken,...all],markdown),/adaptation/,marker);
+  }
+  for (const file of all) assert.throws(()=>check(all.filter(f=>f!==file)),/adaptation|manifest|worker|entry point/);
+  for (const marker of ['editorlm.openSlideAt','/open-slide','dir="auto"','editorlm-slide-result','bytes=0-','closedOfficePackage']) {
+    const damaged=all.map(row=>({...row,data:Buffer.from(Buffer.from(row.data,'base64').toString().replace(marker,'missing')).toString('base64')}));
+    assert.throws(()=>check(damaged),/adaptation/);
+  }
+  const stock=all.map(row=>row.path.endsWith('worker-word.js')?{...row,data:Buffer.from('word/document.xml flowBounds').toString('base64')}:row);
+  const old=all.find(row=>row.path.endsWith('worker-word.js'));
+  assert.throws(()=>check([...stock,{...old,path:old.path.replace('word.js','old.js')}]),/worker/);
+  const badIcon=pack('email-reader',{'dist/extension.js':refresh+' dir="auto" decode:'},
+    {contributes:{viewsContainers:{activitybar:[{icon:'media/missing.svg'}]}}});
+  assert.throws(()=>check(badIcon),/icon/);
+  assert.throws(()=>check(office('always')),/MCP/);
+  assert.throws(()=>check([...mail,mail[0]]),/duplicate/);
+  assert.throws(()=>check([...mail,{...mail[1],path:mail[1].path.replace('dist','Dist')}]),/duplicate/);
+  assert.throws(()=>check([...mail,{...mail[1],path:'editorlm.email-reader/../secret'}]),/Invalid/);
 });

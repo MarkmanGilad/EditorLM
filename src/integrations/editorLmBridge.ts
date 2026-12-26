@@ -21,7 +21,7 @@ import { secureSecretMatch } from "./bridgeSecurity.js";
 import { ManagedToolService, type SourcePageOpener } from "../tools/managedToolService.js";
 import { dispatchRenderedRequest } from "../tools/renderedSourcePage.js";
 import { sameWorkspace } from "../shared/workspaceIdentity.js";
-import { readProjectCapabilities, requireProjectCapability, medicalCapabilityId } from "../capabilities/projectState.js";
+import { readProjectCapabilities, readProjectCapabilitiesOptional, requireProjectCapability, medicalCapabilityId } from "../capabilities/projectState.js";
 import { capabilityService } from "./capabilityIntegration.js";
 import { publicError, fallbackErrorDiagnostic } from "../shared/publicError.js";
 import { managedReadOperation, managedReadSignal, withManagedReadDeadline } from "../gateway/managedReadDeadline.js";
@@ -146,6 +146,22 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       throw codedError("workspace_mismatch", "The MCP request does not match the active VS Code workspace.");
     }
     if (!vscode.workspace.isTrusted) throw codedError("workspace_trust_required", "Trust this project before using EditorLM tools.");
+    if (request.method === "confirm_issue_report") {
+      // No account query or project content access. This is a local prompt only.
+      const text = request.params?.summary;
+      if (!isAgentHost(request.host) || typeof text !== "string" || !text.trim() || text.length > 1850
+          || Object.keys(request.params ?? {}).join() !== "summary" || /[\u0000-\u0008\u000b-\u001f\u202a-\u202e\u2066-\u2069]/.test(text)) {
+        throw codedError("invalid_tool_request", "Invalid report summary.");
+      }
+      const selection = await readProjectCapabilitiesOptional(workspace);
+      if (selection && !selection.hosts.includes(request.host)) throw codedError("capability_provider_not_enabled", "This agent is not enabled for this project.");
+      const he = context.globalState.get("editorlm.interfaceLocale") === "he" || /[\u0590-\u05ff]/.test(text);
+      const action = he ? "שליחת הדיווח" : "Send report";
+      const answer = await vscode.window.showInformationMessage(he ? "האם לשלוח דיווח לצוות EditorLM?" : "Send a report to EditorLM support?",
+        { modal: true, detail: text + "\n\n" + (he ? "יש לוודא שאין בדיווח מידע אישי. הדיווח יישמר עד 90 יום."
+          : "Check for personal data before sending. Reports are kept for up to 90 days.") }, action);
+      return answer === action ? "accept" : "decline";
+    }
     if (request.method === "project_capabilities") {
       // Discovery, including the installer's own probe, is not an assistant readiness receipt.
       return await readProjectCapabilities(workspace);

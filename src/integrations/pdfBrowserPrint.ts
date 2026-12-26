@@ -25,8 +25,9 @@ export async function createPdfPrintServer(pdf: Uint8Array, filename: string) {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);
   });
+  const closed = new Promise<void>(resolve => server.once("close", resolve));
   const dispose = () => { clearTimeout(timer); server.close(); server.closeAllConnections(); };
   const timer = setTimeout(dispose, 5 * 60_000);
   timer.unref();
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}${resource}`, dispose };
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}${resource}`, dispose, closed };
 }

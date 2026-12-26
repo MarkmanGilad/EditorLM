@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { OfficeError } from "../gateway/officeClient.js";
+import { ExternalPdfViewer, openSystemPdf } from "../integrations/externalPdf.js";
 import { listTemplates, officeAppFor, openOfficeFile, personalTemplateFolders, projectOfficeFile, templateExtensions, type OfficeApp } from "../integrations/localOffice.js";
 import { ManagedToolError, ManagedToolService } from "../tools/managedToolService.js";
 import { readProjectSettings } from "../core/projectSettings.js";
@@ -168,8 +169,30 @@ export function registerOfficeDocumentCommands(context: vscode.ExtensionContext)
   }
   context.subscriptions.push(vscode.window.registerCustomEditorProvider(officeLauncherViewType, new OfficeLauncher(), { supportsMultipleEditorsPerDocument: false }));
   if (!process.env.EDITORLM_DESKTOP_SESSION_FILE) return;
+  registerExternalPdfCommands(context, new ExternalPdfViewer(openSystemPdf, url => vscode.env.openExternal(vscode.Uri.parse(url))));
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
     if (event.affectsConfiguration("editorlm.office.doubleClickOpens")) void applyDoubleClickPreference().catch(() => undefined);
   }));
   void applyDoubleClickPreference().catch(() => undefined);
+}
+
+/** Keep file selection, project trust and progress in the editor. Only the
+ * external file association and the browser depend on the host platform. */
+export function registerExternalPdfCommands(context: Pick<vscode.ExtensionContext, "subscriptions">, pdf: ExternalPdfViewer): void {
+  context.subscriptions.push(pdf);
+  for (const suffix of ["", "He"]) {
+    context.subscriptions.push(vscode.commands.registerCommand(`editorlm.openPdfExternally${suffix}`, async (selected?: vscode.Uri) => {
+      try {
+        const uri = selectedUri(selected);
+        const root = projectRoot(uri);
+        await vscode.window.withProgress({location: vscode.ProgressLocation.Window,
+          title: text("Opening PDF…", "פותחים את קובץ ה־PDF…")}, () => pdf.open(root, uri!.fsPath));
+      } catch {
+        void vscode.window.showWarningMessage(text(
+          "Could not open this PDF in an external viewer or browser.",
+          "לא ניתן לפתוח את קובץ ה־PDF במציג חיצוני או בדפדפן.",
+        ));
+      }
+    }));
+  }
 }

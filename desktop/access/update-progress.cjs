@@ -7,7 +7,9 @@ function downloadProgress() {
   return activeDownload?.snapshot();
 }
 function revealDownload() {
-  activeDownload?.reveal();
+  if (!activeDownload) return false;
+  activeDownload.reveal();
+  return true;
 }
 
 function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
@@ -29,7 +31,7 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
     // app-owned view isolated, just like the account screen, without sharing cookies.
     webPreferences:{partition:'editorlm-update',preload:path.join(__dirname,'update-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
   let state = {version, total:bytes, bytes:0, unsigned, phase};
-  let revealFile;
+  let revealFile, restartAction;
   const close = () => { if (!window.isDestroyed()) window.close(); };
   const active = {
     dismissResult: () => { if (state.finished) close(); },
@@ -55,10 +57,12 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
       if (revealAfterConfirmation) active.reveal();
     }
   };
-  const finish = (phase, showFile) => {
+  const finish = (phase, showFile, restart) => {
     if (state.finished || abort.signal.aborted) return;
     revealFile = showFile;
-    update({phase, finished:true, canReveal:!!showFile});
+    restartAction = restart;
+    update({phase, finished:true, canReveal:!!showFile, canRestart:!!restart});
+    if (restart) active.reveal();
   };
   const owns = event => !window.isDestroyed() && activeDownload === active &&
     event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame;
@@ -69,6 +73,20 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
       close();
     }
   };
+  const restart = async event => {
+    if (!owns(event) || !state.finished || !restartAction || abort.signal.aborted) return;
+    const request = restartAction;
+    restartAction = undefined;
+    state.finished = false;
+    update({phase:'saving', canRestart:false, component:true});
+    try {
+      const result = await request();
+      if (abort.signal.aborted) return;
+      if (result === 'requested') close();
+      else finish(result, undefined, result === 'saveIncomplete' ? request : undefined);
+    } catch { finish('restartFailed'); }
+  };
+  ipcMain.on('editorlm:update-restart', restart);
   ipcMain.on('editorlm:update-show-file', reveal);
   ipcMain.on('editorlm:update-close', cancel);
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -77,6 +95,7 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
   window.on('closed',()=>{
     if (activeDownload === active) activeDownload = undefined;
     abort.abort();
+    ipcMain.removeListener('editorlm:update-restart',restart);
     ipcMain.removeListener('editorlm:update-close',cancel);
     ipcMain.removeListener('editorlm:update-show-file',reveal);
   });

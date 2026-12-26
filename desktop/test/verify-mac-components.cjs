@@ -1,0 +1,185 @@
+'use strict';
+// Run with scripts/test-report.cjs. This exercises the installed updater on a
+// disposable profile, without changing the bundle, a login or any opened project.
+const assert = require('node:assert/strict');
+const {spawnSync} = require('node:child_process');
+const {createHash} = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {gunzipSync} = require('node:zlib');
+const {pathToFileURL} = require('node:url');
+
+const sha = value => createHash('sha256').update(value).digest('hex');
+const json = p => JSON.parse(fs.readFileSync(p, 'utf8'));
+const {join} = path;
+const hex = /^[0-9a-f]{64}$/;
+const native = process.platform === 'darwin';
+const [application, archiveFile, envelopeFile, base, target, digest, mode, host] = process.argv.slice(2);
+const portable = !native && process.platform === 'win32' && mode === '--archive-only';
+const platform = 'macos';
+
+function validateMac() {
+  const run = (file, args) => {
+    const r = spawnSync(file, args, {encoding:'utf8', timeout:120000});
+    assert.equal(r.status, 0, path.basename(file) + ' validation failed: ' + String(r.stderr).slice(0, 220));
+    return r.stdout + r.stderr;
+  };
+  run('/usr/bin/codesign', ['--verify', '--deep', '--strict', application]);
+  const info = run('/usr/bin/codesign', ['-d', '--verbose=4', application]);
+  const hash = info.match(/^CDHash=([a-f0-9]+)$/mi)?.[1];
+  assert(hash && /^TeamIdentifier=3N5S2U6L22$/m.test(info), 'Unexpected publisher or missing CDHash');
+  const gate = run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', application]);
+  assert.match(gate, /Notarized Developer ID/);
+  console.log('Apple signature, Gatekeeper and CDHash', hash);
+  return hash;
+}
+
+async function main() {
+  assert(native ? (mode === undefined || (mode === '--workbench' && host)) : portable, 'Expected native macOS or explicit portable archive test');
+  assert(hex.test(digest) && process.env.EDITORLM_TEST_REPORT, 'Expected pinned SHA-256 and test report');
+  const tmp = fs.realpathSync(os.tmpdir());
+  assert(/^elm-[A-Za-z0-9]+$/.test(path.basename(tmp)) && !/dropbox/i.test(tmp), 'Use the isolated report runner');
+  if (native) assert.equal(process.arch, 'arm64');
+  const before = native ? validateMac() : null;
+  const app = native ? join(application, 'Contents', 'Resources', 'app') : application;
+  const builtin = join(app, 'extensions'), access = join(app, 'out', 'editorlm-access');
+  const tools = require(join(access, 'updates.cjs'));
+  const {refreshBuiltinCache} = require(join(access, 'builtin-cache.cjs'));
+  const keys = json(join(access, 'component-trust.json')).keys;
+  assert.equal(json(join(access, 'product-version.json')).version, base);
+  assert.equal(json(join(builtin, 'editorlm', 'package.json')).version, base);
+  const envelope = json(envelopeFile);
+  const manifest = tools.validateEnvelope(envelope, keys, platform);
+  const bytes = fs.readFileSync(archiveFile);
+  assert.equal(manifest.minBase, base);
+  assert.equal(manifest.version, target);
+  assert(tools.compare(target, base) > 0);
+  assert.equal(manifest.bytes, bytes.length);
+  assert.equal(manifest.sha256, digest);
+  assert.equal(sha(bytes), digest);
+  assert.throws(() => tools.validateEnvelope(envelope, keys, 'windows'));
+  const bad = {...envelope, signature:(envelope.signature[0] === 'a' ? 'b' : 'a') + envelope.signature.slice(1)};
+  assert.throws(() => tools.validateEnvelope(bad, keys, platform));
+  const bundle = JSON.parse(gunzipSync(bytes,{maxOutputLength:384*1024*1024}));
+  assert.equal(bundle.agents, undefined, 'Unexpected agent change');
+  assert(bundle.files.length > 0 && bundle.files.every(x => tools.validComponentPath(x.path)
+    && x.path.startsWith('editorlm.editorlm/') && !x.path.includes('/school-mcp/')));
+  const runtime = join(app, 'editorlm-runtime');
+  process.env.EDITORLM_DESKTOP_RUNTIME = runtime;
+  const origin = 'https://test-account.editorlm.com';
+  const url = 'https://editorlmpilotfilesilc.blob.core.windows.net/desktop-installers/' + target
+    + '/macos/EditorLM-Components-' + target + '.json.gz?sp=r&sr=b&spr=https';
+  const root = fs.mkdtempSync(join(tmp,'mac-check-'));
+  const userData = join(root, 'profile'), project = join(root, 'project');
+  const options = {base, userData, builtin, origin, access:'test-fixture', envelope, keys, platform};
+  const originalFetch = global.fetch;
+  let grants = 0, copies = 0, badBody = false, offline = false;
+  global.fetch = async (input, opts) => {
+    if (offline) throw new Error('Simulated offline session');
+    if (String(input) === origin + '/download/components?platform=macos') {
+      assert.equal(opts.redirect, 'manual');
+      assert.equal(opts.headers.Authorization, 'Bearer test-fixture');
+      grants++;
+      return new Response(null, {status:303, headers:{location:url}});
+    }
+    if (String(input) !== url) throw Error('Unexpected network call');
+    copies++;
+    const data = Buffer.from(bytes);
+    if (badBody) data[120] ^= 1;
+    return new Response(data, {headers:{'Content-Length':String(data.length)}});
+  };
+  try {
+    const unsupported = await tools.components({...options, base:'0.0.1'});
+    assert(unsupported.needsBase && !unsupported.folder);
+    assert(!(await tools.components({...options,envelope:bad})).folder);
+    assert.equal(grants, 0);
+    badBody = true;
+    assert(!(await tools.components({...options,userData:join(root,'damaged')})).folder);
+    badBody = false;
+    assert.equal(copies, 1);
+    fs.mkdirSync(project);
+    const note = join(project, 'example.md');
+    const noteBytes = Buffer.from('# Example\n\nTrial text from a synthetic project.\n');
+    fs.writeFileSync(note, noteBytes);
+    const workbench = host && require('./component-workbench.cjs').createWorkbench(host,root,userData);
+    const open = fs.openSync(note, 'r');
+    let state;
+    try {
+      const prepare = async () => {
+        await tools.prepareComponent({...options,manifest});
+        assert(!(await tools.components({...options,readOnly:true})).folder, 'Staging switched an active profile');
+      };
+      if (workbench) await workbench('before',builtin,base,prepare);
+      else await prepare();
+      state = await tools.components(options);
+      assert.equal(state.version,target);
+      assert.equal(copies,2);
+      assert.equal(grants,2);
+      assert.deepEqual(fs.readFileSync(open),noteBytes);
+    } finally { fs.closeSync(open); }
+    const snapshot = state.folder, ext = join(snapshot,'editorlm.editorlm');
+    assert.equal(fs.realpathSync(snapshot), join(tools.componentRoot(userData,base),digest));
+    for (const f of bundle.files) {
+      const file = join(snapshot,f.path);
+      assert(fs.lstatSync(file).isFile() && fs.readFileSync(file).equals(Buffer.from(f.data,'base64')), f.path);
+    }
+    let other = 0;
+    for (const entry of fs.readdirSync(builtin,{withFileTypes:true})) {
+      if (!entry.isDirectory() || entry.name === 'editorlm') continue;
+      assert.equal(fs.realpathSync(join(snapshot,entry.name)), fs.realpathSync(join(builtin,entry.name)));
+      other++;
+    }
+    assert(other > 0);
+    assert.equal(json(join(ext,'package.json')).version,target);
+    const cacheDir=join(userData,'CachedProfilesData','__default__profile__');
+    fs.mkdirSync(cacheDir,{recursive:true});
+    const cache=join(cacheDir,'extensions.builtin.cache');
+    if (!workbench) fs.writeFileSync(cache,JSON.stringify({input:{type:0},result:[{identifier:{id:'editorlm.editorlm'},manifest:{version:base}}]}));
+    await refreshBuiltinCache(userData,ext);
+    if (!workbench) assert(!fs.existsSync(cache));
+    const moduleAt = name => import(pathToFileURL(join(ext,'out','src',name)).href);
+    const school = await moduleAt('integrations/schoolMcp.js');
+    const fixture={userId:'ordinary',accessToken:'synthetic',expiresAt:Date.now()+300000};
+    const grant = user => async () => Response.json({kind:'editorlm.school-access.v1',version:'0.8.2',allowed:true,subject:user});
+    assert.equal(await school.checkSchoolAccess(fixture,async()=>new Response(null,{status:403})),false);
+    assert.equal(await school.checkSchoolAccess(fixture,grant('other')),false);
+    assert.equal(await school.checkSchoolAccess(fixture,grant('ordinary')),true);
+    assert.equal(await school.checkSchoolAccess(fixture,async()=>{throw Error('offline');}),false);
+    fs.mkdirSync(join(project,'sources'));
+    await (await moduleAt('core/projectSettings.js')).writeProjectSettings(project,
+      {conversation:'English',artifact:'English',layoutVersion:2});
+    fs.writeFileSync(join(project,'sources','sample.txt'),'Synthetic acceptance test for local registration.');
+    const processed=await (await moduleAt('sources/basicProcessing.js')).processExistingBasicTextSources(project);
+    assert.equal(processed.length,1);
+    assert.equal(processed[0].outcome,'processed');
+    if (workbench) await workbench('after',snapshot,target);
+    await state.confirm();
+    const confirmed = await tools.components(options);
+    assert.equal(confirmed.folder,snapshot);
+    if (workbench) {
+      await refreshBuiltinCache(userData,ext);
+      await workbench('reopened',confirmed.folder,target);
+    }
+    assert.equal(copies,2);
+    assert.equal(grants,2);
+    offline=true;
+    assert.equal((await tools.components({...options,envelope:undefined})).folder,snapshot);
+    assert.deepEqual(fs.readFileSync(note),noteBytes);
+    offline=false;
+    const rollback = {...options,userData:join(root,'rollback')};
+    assert.equal((await tools.components(rollback)).version,target);
+    const rejected=await tools.components(rollback);
+    assert.equal(rejected.rejected,digest);
+    assert(!rejected.folder);
+    console.log(JSON.stringify({platform:process.platform,arch:process.arch,version:target,base,sha256:digest,
+      bytes:bytes.length,files:bundle.files.length,otherBuiltins:other,activeDownloads:1,secondLaunchDownloads:0,
+      registration:true,restoredAfterFailure:true,simulatedGrants:true,realSchoolConnection:false}));
+  } finally {
+    global.fetch = originalFetch;
+    if (native) assert.equal(validateMac(),before,'Application signature changed');
+    assert.equal(json(join(access,'product-version.json')).version,base);
+  }
+  console.log(native ? 'MAC_UPDATER_OK' : 'PORTABLE_ONLY: native verification remains required');
+}
+main().catch(e=>{console.error(e.stack || e);process.exitCode=1;});

@@ -61,6 +61,22 @@ def stage(source, destination, target):
     (destination / "ThirdPartyNotices.txt").write_bytes("\n\n".join(sorted(notices)).encode("utf-8"))
 
 
+def verify_copilot(folder, target):
+    runtime = "@github/copilot-" + target
+    package = json.loads((folder / "package.json").read_bytes())
+    entry = (folder / "dist/extension.js").read_text(encoding="utf-8")
+    if (package.get("publisher", "").lower() != "github" or package.get("name") != "copilot-chat" or
+            package.get("version") != VERSION or package.get("engines", {}).get("vscode") != "^" + TAG):
+        raise ValueError("Review installed Copilot identity and editor version")
+    if (entry.count(f'import("{runtime}/sdk")') != 1 or 'import("@github/copilot/sdk")' in entry or
+            not (folder / "node_modules" / runtime / "LICENSE.md").is_file() or
+            not (folder / "node_modules" / runtime / "package.json").is_file()):
+        raise ValueError("Review installed Copilot SDK for " + target)
+    if ("this._ensureShimsPromise=this.ensureShims()" in entry or
+            entry.count("this._ensureShimsPromise=Promise.resolve()") != 1):
+        raise ValueError("Review installed Copilot shim suppression")
+
+
 def build_copilot(destination, target):
     with tempfile.TemporaryDirectory(prefix="elm-cp-") as temp:
         repo = Path(temp) / "src"

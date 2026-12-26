@@ -2,10 +2,72 @@ name: Desktop agent compatibility
 on:
   push:
     branches: [desktop]
-    paths: ['scripts/check-desktop-agents.cjs', 'desktop/test/check-desktop-agents.test.cjs', 'package.json', 'src/extension.ts', 'src/integrations/desktopStartup.ts', 'src/project/desktopFolders.ts', 'desktop/test/components.test.cjs', 'desktop/test/prepare-agents.test.cjs', 'desktop/test/workspace-startup.test.cjs', 'src/ui/desktopAgents.ts', 'desktop/test/agent-probe/**', 'desktop/test/native.mjs', 'desktop/access/**', '.github/workflows/desktop-agent-install.yml']
+    paths:
+      - '.github/workflows/desktop-agent-install.yml'
+      - 'desktop/access/**'
+      - 'desktop/build_gate.py'
+      - 'desktop/bundled_copilot.py'
+      - 'desktop/component_continuity.cjs'
+      - 'desktop/evidence_viewers.py'
+      - 'desktop/package_components.cjs'
+      - 'desktop/package_pilot.py'
+      - 'desktop/test/agent-probe/**'
+      - 'desktop/test/assert-update-window.cjs'
+      - 'desktop/test/check-desktop-agents.test.cjs'
+      - 'desktop/test/components.test.cjs'
+      - 'desktop/test/first-signin.test.cjs'
+      - 'desktop/test/manual-update.test.cjs'
+      - 'desktop/test/native-update-probe.cjs'
+      - 'desktop/test/native.mjs'
+      - 'desktop/test/prepare-agents.test.cjs'
+      - 'desktop/test/save-before-lock.test.cjs'
+      - 'desktop/test/trust-registration.test.cjs'
+      - 'desktop/test/update-progress.test.cjs'
+      - 'desktop/test/update-status.test.cjs'
+      - 'desktop/test/workspace-startup.test.cjs'
+      - 'package.json'
+      - 'scripts/check-desktop-agents.cjs'
+      - 'src/extension.ts'
+      - 'src/gateway/desktopSession.ts'
+      - 'src/integrations/desktopStartup.ts'
+      - 'src/project/desktopFolders.ts'
+      - 'src/ui/desktopAgents.ts'
+      - 'src/ui/panel.ts'
+      - 'test/desktopPanelUpdate.test.ts'
   pull_request:
     branches: [desktop]
-    paths: ['scripts/check-desktop-agents.cjs', 'desktop/test/check-desktop-agents.test.cjs', 'package.json', 'src/extension.ts', 'src/integrations/desktopStartup.ts', 'src/project/desktopFolders.ts', 'desktop/test/components.test.cjs', 'desktop/test/prepare-agents.test.cjs', 'desktop/test/workspace-startup.test.cjs', 'src/ui/desktopAgents.ts', 'desktop/test/agent-probe/**', 'desktop/test/native.mjs', 'desktop/access/**', '.github/workflows/desktop-agent-install.yml']
+    paths:
+      - '.github/workflows/desktop-agent-install.yml'
+      - 'desktop/access/**'
+      - 'desktop/build_gate.py'
+      - 'desktop/bundled_copilot.py'
+      - 'desktop/component_continuity.cjs'
+      - 'desktop/evidence_viewers.py'
+      - 'desktop/package_components.cjs'
+      - 'desktop/package_pilot.py'
+      - 'desktop/test/agent-probe/**'
+      - 'desktop/test/assert-update-window.cjs'
+      - 'desktop/test/check-desktop-agents.test.cjs'
+      - 'desktop/test/components.test.cjs'
+      - 'desktop/test/first-signin.test.cjs'
+      - 'desktop/test/manual-update.test.cjs'
+      - 'desktop/test/native-update-probe.cjs'
+      - 'desktop/test/native.mjs'
+      - 'desktop/test/prepare-agents.test.cjs'
+      - 'desktop/test/save-before-lock.test.cjs'
+      - 'desktop/test/trust-registration.test.cjs'
+      - 'desktop/test/update-progress.test.cjs'
+      - 'desktop/test/update-status.test.cjs'
+      - 'desktop/test/workspace-startup.test.cjs'
+      - 'package.json'
+      - 'scripts/check-desktop-agents.cjs'
+      - 'src/extension.ts'
+      - 'src/gateway/desktopSession.ts'
+      - 'src/integrations/desktopStartup.ts'
+      - 'src/project/desktopFolders.ts'
+      - 'src/ui/desktopAgents.ts'
+      - 'src/ui/panel.ts'
+      - 'test/desktopPanelUpdate.test.ts'
 permissions:
   contents: read
 
@@ -39,7 +101,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: node --test desktop/test/components.test.cjs desktop/test/lease-renewal.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/update-status.test.cjs
+      - run: node --test desktop/test/first-signin.test.cjs desktop/test/trust-registration.test.cjs desktop/test/components.test.cjs desktop/test/lease-renewal.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/update-status.test.cjs desktop/test/manual-update.test.cjs desktop/test/update-progress.test.cjs
       - run: node desktop/test/native.mjs
       - uses: actions/upload-artifact@v4
         with:
@@ -70,7 +132,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: node node_modules/typescript/bin/tsc -p .
-      - run: node --test desktop/test/check-desktop-agents.test.cjs desktop/test/prepare-agents.test.cjs desktop/test/workspace-startup.test.cjs out/test/desktopFolders.test.js out/test/codexQueuePatch.test.js out/test/desktopMcpStartup.test.js
+      - run: node --test desktop/test/check-desktop-agents.test.cjs desktop/test/prepare-agents.test.cjs desktop/test/workspace-startup.test.cjs out/test/desktopFolders.test.js out/test/codexQueuePatch.test.js out/test/desktopMcpStartup.test.js out/test/desktopPanelUpdate.test.js
       - run: node desktop/test/native.mjs --agents
       - uses: actions/upload-artifact@v4
         with:

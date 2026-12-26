@@ -132,24 +132,29 @@ async function prepareInstaller(file, options, fetchPackage = download) {
   return prepareDownload(file, options, fetchPackage, markInstallerOrigin);
 }
 
+async function verifiedDownload(file, {bytes, sha256, signal, report = () => {}}) {
+  signal.throwIfAborted();
+  const existing = await fs.lstat(file).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (!existing?.isFile() || existing.size !== bytes) return false;
+  report({phase:'verifying', bytes, total:bytes});
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file, {signal})) hash.update(chunk);
+  signal.throwIfAborted();
+  return hash.digest('hex') === sha256;
+}
+
 async function prepareDownload(file, options, fetchPackage, markOrigin) {
-  const {bytes, sha256, signal, report = () => {}} = options;
+  const {bytes, signal, report = () => {}} = options;
   const ready = () => {
     signal.throwIfAborted();
     report({phase:'verified', bytes, total:bytes});
   };
   signal.throwIfAborted();
-  const existing = await fs.lstat(file).catch(error => {
-    if (error.code !== 'ENOENT') throw error;
-  });
-  if (existing?.isFile() && existing.size === bytes) {
-    report({phase:'verifying', bytes, total:bytes});
-    const hash = createHash('sha256');
-    for await (const chunk of createReadStream(file, {signal})) hash.update(chunk);
-    if (hash.digest('hex') === sha256) {
-      if (markOrigin) await markOrigin(file);
-      return ready();
-    }
+  if (await verifiedDownload(file, options)) {
+    if (markOrigin) await markOrigin(file);
+    return ready();
   }
   await fs.mkdir(path.dirname(file), {recursive:true, mode:0o700});
   const partial = file + '.' + randomUUID() + '.part';
@@ -353,4 +358,4 @@ async function components({ base, userData, builtin, origin, access, envelope, k
   } };
 }
 
-module.exports = { managed, validComponentPath, validateAgents, compare, validateEnvelope, download, prepareInstaller, prepareComponent, componentRoot, installSnapshot, components };
+module.exports = { managed, validComponentPath, validateAgents, compare, validateEnvelope, download, verifiedDownload, prepareInstaller, prepareComponent, componentRoot, installSnapshot, components };

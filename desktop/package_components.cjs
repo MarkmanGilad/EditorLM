@@ -7,6 +7,8 @@ const { createHash, createPrivateKey, createPublicKey, sign } = require('node:cr
 const { gzipSync } = require('node:zlib');
 const { compare, validateEnvelope, managed, validComponentPath, validateAgents } = require('./access/updates.cjs');
 
+const { completeSnapshot, checkStagedExtensions } = require('./component_continuity.cjs');
+
 async function collect(root, prefix, files) {
   for (const entry of (await fs.readdir(root, {withFileTypes:true})).sort((a,b) => a.name.localeCompare(b.name, 'en'))) {
     const relative = prefix + '/' + entry.name;
@@ -20,11 +22,7 @@ async function collect(root, prefix, files) {
   }
 }
 
-async function prepare({version, minBase, platform, directories, agents}) {
-  compare(version, version); compare(minBase, minBase);
-  if (!['windows','macos'].includes(platform)) throw Error('Unsupported platform');
-  if (agents !== undefined) validateAgents(agents);
-  if (!directories.length && !agents) throw Error('Empty component release');
+async function extensionFiles(directories) {
   const files = [], ids = new Set();
   for (const folder of directories) {
     const manifest = JSON.parse(await fs.readFile(path.join(folder,'package.json'),'utf8'));
@@ -34,8 +32,29 @@ async function prepare({version, minBase, platform, directories, agents}) {
     ids.add(id);
     await collect(folder,id,files);
   }
-  const raw = Buffer.from(JSON.stringify({format:1, files, agents}));
-  if (raw.length > 384 * 1024 ** 2 || files.length > 25000) throw Error('Component bundle too large');
+  return files;
+}
+
+async function checkBase(extensions) {
+  const files = await extensionFiles([...managed].map(id =>
+    path.join(extensions,id === 'editorlm.editorlm' ? 'editorlm' : id)));
+  const folder = path.join(extensions,'markdown-language-features','dist');
+  const markdown = {};
+  for (const file of ['extension.js','editorlm-markdown-direction.cjs','editorlm-preview-refresh.cjs'])
+    markdown[file] = await fs.readFile(path.join(folder,file),'utf8');
+  checkStagedExtensions(files,markdown);
+}
+
+async function prepare(options) {
+  const {version, minBase, platform, directories, agents} = options;
+  compare(version, version); compare(minBase, minBase);
+  if (!['windows','macos'].includes(platform)) throw Error('Unsupported platform');
+  if (agents !== undefined) validateAgents(agents);
+  if (!directories.length && !agents) throw Error('Empty component release');
+  const files = await extensionFiles(directories);
+  const snapshot = completeSnapshot(options,files);
+  const raw = Buffer.from(JSON.stringify(snapshot));
+  if (raw.length > 384 * 1024 ** 2 || snapshot.files.length > 25000) throw Error('Component bundle too large');
   const archive = gzipSync(raw);
   const payload = Buffer.from(JSON.stringify({kind:'editorlm.desktop-components.v1', platform, version, minBase,
     bytes:archive.length, sha256:createHash('sha256').update(archive).digest('hex')}));
@@ -55,6 +74,11 @@ async function build(options) {
 
 module.exports = {build,prepare};
 if (require.main === module) (async () => {
+  if (process.argv[2] === '--verify-base') {
+    if (process.argv.length !== 4) throw Error('Expected the staged extensions folder');
+    await checkBase(process.argv[3]);
+    return;
+  }
   if (process.argv[2] === '--verify-envelope') {
     const [file, target] = process.argv.slice(3);
     if (process.argv.length !== 5 || !['windows','macos'].includes(target)) throw Error('Expected envelope and target platform');
@@ -63,13 +87,22 @@ if (require.main === module) (async () => {
     console.log(JSON.stringify(validateEnvelope(envelope,require('../resources/capability-trust.json').keys,target)));
     return;
   }
-  const [platform,version,minBase,output,keyFile,agentFile,...directories] = process.argv.slice(2);
-  if (!agentFile) throw Error('Usage: node desktop/package_components.cjs windows|macos VERSION MIN_BASE NEW_OUTPUT KEY_FILE AGENTS_JSON_OR_DASH [EXTENSION_DIR ...]');
+  const [platform,version,minBase,output,keyFile,agentFile,mode,...directories] = process.argv.slice(2);
+  if (!agentFile || !['--previous','--from-base'].includes(mode) || (mode === '--previous' && !directories.length))
+    throw Error('Usage: node desktop/package_components.cjs windows|macos VERSION MIN_BASE NEW_OUTPUT KEY_FILE AGENTS_JSON_OR_DASH (--previous SIGNED_FOLDER | --from-base) [EXTENSION_DIR ...]');
+  const keys = require('../resources/capability-trust.json').keys;
+  let previous = null;
+  if (mode === '--previous') {
+    const folder = directories.shift();
+    const envelope = JSON.parse(await fs.readFile(path.join(folder,'envelope.json'),'utf8'));
+    const parent = validateEnvelope(envelope,keys,platform);
+    const archive = await fs.readFile(path.join(folder,'EditorLM-Components-'+parent.version+'.json.gz'));
+    previous = {archive,envelope};
+  }
   const bytes = await fs.readFile(keyFile,'utf8');
   const key = bytes.trimStart().startsWith('{') ? require('../scripts/protected-signing-key.cjs').loadProtectedKey(JSON.parse(bytes)) : createPrivateKey(bytes);
-  const keys = require('../resources/capability-trust.json').keys;
   const agents = agentFile === '-' ? undefined : JSON.parse(await fs.readFile(agentFile,'utf8'));
-  const result = await build({platform,version,minBase,directories,agents,key,keys});
+  const result = await build({platform,version,minBase,directories,agents,key,keys,previous});
   await fs.mkdir(output);
   await fs.writeFile(path.join(output,'EditorLM-Components-' + version + '.json.gz'),result.archive,{flag:'wx'});
   await fs.writeFile(path.join(output,'envelope.json'),JSON.stringify(result.envelope,null,2) + '\n',{flag:'wx'});

@@ -3,6 +3,8 @@ import { copilotAgentHost } from "../core/agentHosts.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
+import { parseServiceDeployment } from "../gateway/serviceDeployment.js";
+import { approvedSupportOrigin } from "../shared/issueReport.js";
 import { hostMcpConfigPath, listTrackedRegistrations } from "./registrationInventory.js";
 
 interface RuntimeContext {
@@ -46,6 +48,13 @@ export async function installMcpRuntime(context: RuntimeContext): Promise<{ serv
     }
     await fs.mkdir(path.join(staging, "node_modules", "@dqbd"), { recursive: true });
     await fs.cp(path.join(context.extensionPath, "resources", "runtime-dependencies", "tiktoken"), path.join(staging, "node_modules", "@dqbd", "tiktoken"), { recursive: true });
+    // Copy only the approved public origin. No provider keys or account data go into the runtime.
+    let supportOrigin: string | undefined;
+    try {
+      const raw = await fs.readFile(path.join(context.extensionPath, "desktop-service.json"), "utf8");
+      supportOrigin = approvedSupportOrigin(parseServiceDeployment(JSON.parse(raw)).origins["account-web"]);
+    } catch { /* Missing or invalid installation metadata disables support submission only. */ }
+    if (supportOrigin) await fs.writeFile(path.join(staging, "support-origin"), supportOrigin, { flag: "wx", mode: 0o600 });
     await fs.writeFile(path.join(staging, "complete"), version, { flag: "wx" });
     await fs.rename(staging, destination).catch(async error => {
       // Another host may have published this same immutable version concurrently.

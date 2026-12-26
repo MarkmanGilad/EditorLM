@@ -20,6 +20,7 @@ import { CreditUsageWarningMonitor, monthlyCreditWarningText, machineBalanceWarn
 import { automaticCloudWork } from "./gateway/automaticCloudWork.js";
 import { cloudSourceActivity } from "./sources/sourceBackgroundActivity.js";
 import { registeredProcessingRequest } from "./sources/sourceProcessingRequests.js";
+import { supportOrigin } from "./shared/issueReport.js";
 import { protectedAccountConfiguration, serviceDeployment } from "./gateway/serviceDeployment.js";
 import { readCloudAccountBinding } from "./gateway/cloudAccountConnection.js";
 import { registerCloudProjectManagement } from "./ui/cloudProjectManagement.js";
@@ -803,6 +804,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           helpLanguage = (helpLanguage ?? getInterfaceLocale()) === "he" ? "en" : "he";
           await render();
         }
+        else if (message?.command === "report-issue" && process.env.EDITORLM_DESKTOP_SESSION_FILE) {
+          const language = (helpLanguage ?? getInterfaceLocale()) === "he" ? "he" : "en";
+          const url = (supportOrigin() ?? "https://editorlm.com") + "/support/report?lang=" + language;
+          if (!await vscode.env.openExternal(vscode.Uri.parse(url)).then(ok => ok, () => false)) {
+            void vscode.window.showWarningMessage((language === "he" ? "אפשר לפתוח בדפדפן את " : "Open this address in your browser ") + url);
+          }
+        }
         else if (message?.command === "openExplorer") await vscode.commands.executeCommand("workbench.view.explorer");
         else if (message?.command === "open-setup") await provider.startSetup();
         else if (message?.command === "focus-agent") await vscode.commands.executeCommand("editorlm.focusAgent", message?.host);
@@ -1089,7 +1097,16 @@ async function checkForDesktopUpdates() {
   const result = await vscode.window.withProgress({location:vscode.ProgressLocation.Window,
     title:he ? "בודקים עדכונים…" : "Checking for updates…"}, () => desktopCheckForUpdates().catch(() => undefined));
   if (result?.componentReady) {
-    void vscode.window.showInformationMessage(he ? `עדכון ${result.availableVersion} מוכן. סגור את כל חלונות EditorLM ופתח מחדש להפעלתו.` : `Update ${result.availableVersion} is ready. Close all EditorLM windows and reopen to apply it.`);
+    if (result.componentRestart) {
+      const show = he ? "הצגת אפשרויות העדכון" : "Show update options";
+      const message = he ? `עדכון ${result.availableVersion} מוכן להפעלה מחדש.` : `Update ${result.availableVersion} is ready to apply on restart.`;
+      if (await vscode.window.showInformationMessage(message, show) === show) {
+        try { await desktopSession("show-update"); }
+        catch { void vscode.window.showWarningMessage(he ? "אפשר לנסות שוב בפאנל EditorLM." : "Try again in the EditorLM panel."); }
+      }
+    } else {
+      void vscode.window.showInformationMessage(he ? `עדכון ${result.availableVersion} מוכן. יש לסגור את כל חלונות EditorLM ולפתוח את היישום מחדש. רענון חלון אינו מספיק.` : `Update ${result.availableVersion} is ready. Close all EditorLM windows and reopen the app. Reload Window cannot apply this update.`);
+    }
   } else if (result?.state === "available") {
     void vscode.window.showInformationMessage(he
       ? `גרסה ${result.availableVersion} זמינה. כפתור ״הורדת עדכון״ מופיע בפאנל EditorLM.`
@@ -1724,6 +1741,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       }
       if (message.command === "connect-classroom") {
         if (this.context) await connectClassroom(this.context.extensionPath,this.interfaceLocale()==="he");
+        this.refresh();
         return;
       }
       if (message.command === "install-school" || message.command === "disable-school") {
@@ -1879,7 +1897,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
 
   private async renderState(view: vscode.WebviewView, revision: number): Promise<void> {
     const [desktopUpdate, snapshot, usageConsentAccepted, accountDisplay, school] = await Promise.all([
-      desktopUpdateStatus(), getInitializationSnapshot(), hasUsageConsent(), this.accountService.getDisplayState(), schoolStatus(),
+      desktopUpdateStatus(), getInitializationSnapshot(), hasUsageConsent(), this.accountService.getDisplayState(), schoolStatus(()=>{ if (this.view===view) void this.render(); }),
     ]);
     if (revision !== this.renderRevision || this.view !== view) return;
     const accountState = accountDisplay.state;

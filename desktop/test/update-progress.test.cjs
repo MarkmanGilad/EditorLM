@@ -265,6 +265,32 @@ test('progress window is immediate, replays current state on load and accepts ca
   reveal(valid,valid.mainFrame);
   assert.equal(revealed,1);
   assert.equal(final.window.isDestroyed(),true);
+  assert.equal(ipcMain.listenerCount('editorlm:update-restart'),0);
+  const manual=next(), current=manual.window.webContents;
+  const request=(sender,frame)=>ipcMain.emit('editorlm:update-restart',{sender,senderFrame:frame});
+  const authorized=()=>request(current,current.mainFrame);
+  let attempts=0;
+  authorized();
+  manual.finish('componentReady',undefined,async()=>++attempts===1?'saveIncomplete':'requested');
+  assert.equal(messages.at(-1).canRestart,true);
+  request(sender,current.mainFrame);
+  request(current,{});
+  assert.equal(attempts,0);
+  authorized(); authorized();
+  assert.equal(attempts,1);
+  await new Promise(setImmediate);
+  assert.equal(messages.at(-1).phase,'saveIncomplete');
+  assert.equal(messages.at(-1).canRestart,true);
+  assert.equal(manual.window.isDestroyed(),false);
+  authorized();
+  await new Promise(setImmediate);
+  assert.equal(attempts,2);
+  assert.equal(manual.window.isDestroyed(),true);
+  assert.equal(ipcMain.listenerCount('editorlm:update-restart'),0);
+  const later=next();
+  later.finish('componentReady',undefined,async()=>{throw Error('unsolicited');});
+  later.close();
+  assert.equal(ipcMain.listenerCount('editorlm:update-restart'),0);
   assert.equal(ipcMain.listenerCount('editorlm:update-show-file'),0);
   assert.equal(ipcMain.listenerCount('editorlm:update-close'),0);
 });
@@ -272,15 +298,23 @@ test('progress window is immediate, replays current state on load and accepts ca
 test('the Windows hand-off shows guidance and cancels waiting without showing a fake percentage',async()=>{
   const {runInNewContext}=require('node:vm');
   const elements=new Map();
-  for (const id of ['progress','amount','version','message','warning','close','showFile'])
+  for (const id of ['progress','amount','version','message','warning','close','showFile','restart'])
     elements.set(id,{removeAttribute(name){delete this[name];}});
-  let publish,closed=0,shown=0,tick,delay,now=10000;
-  const window={editorlmUpdate:{status:fn=>{publish=fn;},close:()=>closed++,showFile:()=>shown++}};
+  let publish,closed=0,shown=0,restarted=0,tick,delay,now=10000;
+  const window={editorlmUpdate:{status:fn=>{publish=fn;},close:()=>closed++,showFile:()=>shown++,restart:()=>restarted++}};
   const document={body:{dataset:{}},getElementById:id=>elements.get(id)};
   runInNewContext(await fs.readFile(path.join(__dirname,'../access/update.js'),'utf8'),{window,document,
     Date:{now:()=>now},setTimeout:(fn,ms)=>{delay=ms;tick=()=>{tick=undefined;fn();};return 7;},
     clearTimeout:id=>{assert.equal(id,7);tick=undefined;}});
+  publish({phase:'componentReady',finished:true,canRestart:true});
+  assert.equal(elements.get('restart').hidden,false);
+  assert.equal(elements.get('progress').hidden,true);
+  assert.equal(elements.get('close').textContent,'מאוחר יותר');
+  assert.equal(restarted,0);
+  elements.get('restart').onclick();
+  assert.equal(restarted,1);
   publish({phase:'downloading',bytes:100,total:100});
+  assert.equal(elements.get('restart').hidden,true);
   assert.equal(elements.get('progress').value,100);
   publish({phase:'saving',windows:true,bytes:100,total:100});
   assert.match(elements.get('message').textContent,/שומר/);

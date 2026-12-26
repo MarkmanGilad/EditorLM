@@ -146,7 +146,9 @@ def prepare(project, original, binding, pages, frames=None, languages='eng+heb')
                         shutil.copyfileobj(incoming,outgoing);outgoing.flush();os.fsync(outgoing.fileno())
                     os.replace(root/(name+'.tmp'),root/name)
             write_json(descriptor,prior)
-            break
+            # Even a complete-looking copy may still have an outstanding ACK.
+            # Return to the queue for receipt verification before publishing.
+            raise AzureOcrPending('Azure OCR is verifying the retained result.')
     if descriptor.exists():
         request = json.loads(descriptor.read_text(encoding='utf-8'))
         if any(request.get(k) != v for k,v in contract.items()):
@@ -195,12 +197,26 @@ def prepare(project, original, binding, pages, frames=None, languages='eng+heb')
         if digest(original) != binding['sourceSha256']: raise ValueError('source_changed_during_ocr')
         write_json(descriptor, request)
     results = {}
-    for batch in request['batches']:
+    for index,batch in enumerate(request['batches']):
+        stem=f'batch-{index:04d}'
+        if batch.get('index')!=index or batch.get('result')!=stem+'.result.json':
+            raise ValueError('azure_ocr_request_invalid')
         try: target = existing_project_path(project, (root/batch['result']).relative_to(project).as_posix())
         except FileNotFoundError: raise AzureOcrPending('Azure OCR is queued or waiting for the service.') from None
         if not target.is_file(): raise AzureOcrPending('Azure OCR is queued or waiting for the service.')
         if target.stat().st_size > 128*1024*1024: raise ValueError('azure_ocr_result_invalid')
-        result = json.loads(target.read_text(encoding='utf-8'))
+        # The filesystem can change between the queue check and this process.
+        # Decode exactly the bytes checked here, never a second read.
+        try:
+            journal=existing_project_path(project,(root/(stem+'.job.json')).relative_to(project).as_posix())
+            if journal.stat().st_size>4096: raise ValueError('azure_ocr_request_invalid')
+            receipt=json.loads(journal.read_bytes())
+            raw=target.read_bytes()
+        except FileNotFoundError:
+            raise AzureOcrPending('Azure OCR is waiting for its retained receipt.') from None
+        if receipt.get('phase')!='acknowledged' or hashlib.sha256(raw).hexdigest()!=receipt.get('resultSha256'):
+            raise AzureOcrPending('Azure OCR is verifying the local result.')
+        result = json.loads(raw.decode('utf-8'))
         data = result.get('analyzeResult', {})
         found = data.get('pages', [])
         if (result.get('status') != 'succeeded' or data.get('modelId') != MODEL

@@ -244,3 +244,157 @@ test('funding is rechecked after asynchronous payload preparation before an uplo
   }),SourceProcessingDeferred);
   assert.equal(JSON.parse(await fs.readFile(journalFile(dir),'utf8')).phase,'submitting');
 }));
+
+test('a missing saved result is recovered by the exact request and digest, with no upload or second acknowledgement', async () => fixture(async (root,dir,request) => {
+  const id=await saveJob(dir,'saved'), file=path.join(dir,'batch-0000.result.json');
+  await fs.unlink(file);
+  await fs.unlink(path.join(dir,'batch-0000.payload'));
+  const calls:string[]=[];
+  const service:Pick<OcrGateway,'poll'|'acknowledge'>={
+    async poll(received){ assert.equal(received,id); calls.push("read"); return success; },
+    async acknowledge(received,hash){
+      assert.equal(received,id); assert.equal(hash,sha(raw)); assert.equal(await fs.readFile(file,'utf8'),raw);
+      calls.push("ack"); return {status:'acknowledged'};
+    },
+  };
+  await recoverAzureOcr(root,request,signal(),service);
+  await recoverAzureOcr(root,request,signal(),service);
+  assert.deepEqual(calls,["read","ack"]);
+  assert.equal((await fs.readdir(dir)).some(f=>f.endsWith(".restore")),false);
+  await fs.unlink(file);
+  await assert.rejects(recoverAzureOcr(root,request,signal(),service),{code:"azure_ocr_result_missing"});
+  assert.deepEqual(calls,["read","ack"]);
+}));
+
+test('receipt repair rejects another result, respects cancellation and preserves concurrent local writes',async()=>{
+  for (const mode of ['wrong','cancel','concurrent']) await fixture(async(root,dir,request)=>{
+    const id=await saveJob(dir,'saved'), file=path.join(dir,'batch-0000.result.json');
+    await fs.unlink(file);
+    const controller=new AbortController();
+    await assert.rejects(recoverAzureOcr(root,request,controller.signal,{
+      async poll(received){
+        assert.equal(received,id);
+        if (mode==='cancel') controller.abort();
+        if (mode==='concurrent') await fs.writeFile(file,'another-writer');
+        return mode!=='wrong' ? success : {...success,resultJson:raw+' ',resultSha256:sha(raw+' ')};
+      },acknowledge:forbidden,
+    }), mode==='cancel' ? {name:'AbortError'} : /azure_ocr_result_invalid/);
+    assert.equal(JSON.parse(await fs.readFile(journalFile(dir),'utf8')).phase,'saved');
+    if(mode==='concurrent')assert.equal(await fs.readFile(file,'utf8'),'another-writer');
+    else await assert.rejects(fs.access(file),{code:'ENOENT'});
+    assert.equal((await fs.readdir(dir)).some(f=>f.endsWith(".restore")),false);
+  });
+});
+
+test('an acknowledged result can be restored from another exact retry without a gateway or payload',async t=>{
+  for (const phase of ["acknowledged","saved"]) await fixture(async(root,dir,request)=>{
+    const id=await saveJob(dir,phase);
+    const copy=path.join(path.dirname(dir),randomUUID());
+    await fs.cp(dir,copy,{recursive:true});
+    const target=path.join(dir,"batch-0000.result.json");
+    await fs.unlink(target);
+    for (const d of [copy,dir]) await fs.unlink(path.join(d,"batch-0000.payload"));
+    let acknowledgements=0;
+    const service = {poll:forbidden, async acknowledge(job:string,hash:string) {
+      assert.equal(job,id);assert.equal(hash,sha(raw));acknowledgements++;
+      assert.equal(await fs.readFile(target,"utf8"),raw);
+      return {status:"acknowledged" as const};
+    }};
+    const nativeFs=require("node:fs/promises") as typeof fs;
+    const link=nativeFs.link;
+    let interrupted=false;
+    const stub=t.mock.method(nativeFs,"link",async (from:string,to:string)=>{
+      if (process.platform==="win32" && !interrupted) {
+        interrupted=true;throw Object.assign(Error("sync lock"),{code:"EPERM"});
+      }
+      return link(from,to);
+    });
+    try {
+      await recoverAzureOcr(root,request,signal(),service);
+      await recoverAzureOcr(root,request,signal(),service);
+    } finally {stub.mock.restore();}
+    assert.equal(await fs.readFile(target,"utf8"),raw);
+    assert.equal(acknowledgements,phase==="saved"?1:0);
+    if(process.platform==="win32")assert.equal(interrupted,true);
+    assert.equal((await fs.readdir(dir)).some(f=>f.endsWith(".restore")),false);
+  });
+});
+
+test('another source, batch order, provider ID or altered copy can never repair a settled result',async()=>{
+  for(const mistake of ["source","batch","id","receipt","raw","language"])await fixture(async(root,dir,request)=>{
+    await saveJob(dir,"acknowledged");
+    const copy=path.join(path.dirname(dir),randomUUID());
+    await fs.cp(dir,copy,{recursive:true});
+    const target=path.join(dir,"batch-0000.result.json");
+    await fs.unlink(target);
+    const descriptorFile=path.join(copy,"request.json");
+    const descriptor=JSON.parse(await fs.readFile(descriptorFile,"utf8"));
+    const job=JSON.parse(await fs.readFile(journalFile(copy),"utf8"));
+    if(mistake==="source") descriptor.binding.versionId="v2";
+    if(mistake==="batch") descriptor.batches[0].pages=[8];
+    if(mistake==="language") descriptor.languageSelection={selectedCodes:["heb"],locale:"he"};
+    if(mistake==="id") job.id=randomUUID();
+    if(mistake==="receipt") job.resultSha256=sha(raw+" ");
+    if(mistake==="raw")await fs.appendFile(path.join(copy,"batch-0000.result.json")," ");
+    await fs.writeFile(journalFile(copy),JSON.stringify(job));
+    await fs.writeFile(descriptorFile,JSON.stringify(descriptor));
+    await assert.rejects(advanceAzureOcr(root,request,signal(),{submit:forbidden,poll:forbidden,acknowledge:forbidden},()=>true),
+      {code:"azure_ocr_result_missing"});
+    await assert.rejects(fs.access(target),{code:"ENOENT"});
+  });
+});
+
+test('an orphan result prevents a fresh upload when the journal has not finished syncing',async()=>fixture(async(root,dir,request)=>{
+  const target=path.join(dir,"batch-0000.result.json");
+  await fs.writeFile(target,raw);
+  await assert.rejects(advanceAzureOcr(root,request,signal(),{submit:forbidden,poll:forbidden,acknowledge:forbidden},()=>true),
+    {code:"azure_ocr_receipt_missing"});
+  assert.equal(await fs.readFile(target,"utf8"),raw);
+  await assert.rejects(fs.access(journalFile(dir)),{code:"ENOENT"});
+}));
+
+test('a poll after provider cleanup is a specific missing-result error and never a retryable bad response',async()=>{
+  const client=new OcrGatewayClient({getActiveAccessToken:async()=>"fixture"},async (_url,options)=>{
+    assert.equal(options?.method,"GET");return Response.json({status:"acknowledged"});
+  });
+  await assert.rejects(client.poll(randomUUID(),signal()),{code:"azure_ocr_result_missing",retryable:false});
+});
+
+test('a funded restart without the upload file still recovers the existing job by ID',async()=>fixture(async(root,dir,request)=>{
+  const id=await saveJob(dir,'submitting');
+  await fs.unlink(path.join(dir,'batch-0000.payload'));
+  const events:string[]=[];
+  await advanceAzureOcr(root,request,signal(),{submit:forbidden,
+    async poll(job){assert.equal(job,id); events.push("get"); return success;},
+    async acknowledge(job,digest){assert.equal(job,id);assert.equal(digest,sha(raw));
+      assert.equal(await fs.readFile(path.join(dir,"batch-0000.result.json"),"utf8"),raw);
+      events.push("ack"); return {status:"acknowledged"};}
+  },()=>true);
+  assert.deepEqual(events,["get","ack"]);
+  assert.equal(JSON.parse(await fs.readFile(journalFile(dir),"utf8")).phase,"acknowledged");
+}));
+
+test('a missing input and absent remote job cannot trigger a new upload',async()=>fixture(async(root,dir,request)=>{
+  await fs.unlink(path.join(dir,'batch-0000.payload'));
+  await assert.rejects(advanceAzureOcr(root,request,signal(),{submit:forbidden,poll:forbidden,acknowledge:forbidden},()=>true),
+    {code:"azure_ocr_payload_missing"});
+  const id=JSON.parse(await fs.readFile(journalFile(dir),"utf8")).id;
+  await assert.rejects(advanceAzureOcr(root,request,signal(),{submit:forbidden,acknowledge:forbidden,
+    async poll(job){assert.equal(job,id);throw new OcrGatewayError('azure_ocr_request_not_found');}},()=>true),
+    {code:"azure_ocr_payload_missing"});
+  assert.equal(JSON.parse(await fs.readFile(journalFile(dir),"utf8")).id,id);
+}));
+
+test('a transient running reply while recovering a saved result preserves its receipt and schedules a read',async()=>fixture(async(root,dir,request)=>{
+  const id=await saveJob(dir,'saved');
+  await fs.unlink(path.join(dir,'batch-0000.result.json'));
+  await assert.rejects(recoverAzureOcr(root,request,signal(),{acknowledge:forbidden,
+    async poll(job){assert.equal(job,id);return {status:"running"};}}),SourceProcessingDeferred);
+  const journal=JSON.parse(await fs.readFile(journalFile(dir),"utf8"));
+  assert.equal(journal.id,id);assert.equal(journal.phase,"saved");
+  assert.equal(journal.resultSha256,sha(raw));assert.ok(journal.retryAt>Date.now());
+  await fs.writeFile(journalFile(dir),JSON.stringify({...journal,retryAt:0}));
+  await recoverAzureOcr(root,request,signal(),{async poll(){return success;},
+    async acknowledge(job,digest){assert.equal(job,id);assert.equal(digest,sha(raw));return {status:"acknowledged"};}});
+  assert.equal(await fs.readFile(path.join(dir,"batch-0000.result.json"),"utf8"),raw);
+}));

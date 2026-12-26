@@ -25,6 +25,12 @@ def line(text,x,y,w=1): return dict(content=text,polygon=[x,y,x+w,y,x+w,y+.2,x,y
 def page(lines=None): return dict(pageNumber=1,width=8.5,height=11,unit='inch',angle=0,lines=lines or [line('Synthetic evidence',1,1,5)],words=[])
 def result(): return dict(status='succeeded',analyzeResult=dict(modelId=azure_ocr.MODEL,apiVersion=azure_ocr.API_VERSION,pages=[page()]))
 
+def acknowledge_fixture(folder):
+    target=folder/'batch-0000.result.json'
+    job=dict(id=uid(),phase='acknowledged',failures=0,retryAt=0,resultSha256=azure_ocr.digest(target))
+    azure_ocr.write_json(folder/'batch-0000.job.json',job)
+    return job
+
 class Provider:
     host='synthetic.cognitiveservices.azure.com'
     def __init__(self): self.calls=0; self.deleted=[]; self.error=None; self.value=result()
@@ -161,6 +167,7 @@ class AzureOcrTests(unittest.TestCase):
                 raw,styles=self.handwriting_fixture();provider=result()
                 provider['analyzeResult'].update(pages=[raw],styles=styles,stringIndexType='utf16CodeUnit')
                 target=azure_ocr.job_root(root)/'batch-0000.result.json';target.write_text(json.dumps(provider));before=target.read_bytes()
+                acknowledge_fixture(target.parent)
                 actual=azure_ocr.prepare(root,source,binding,{1},[frame])
                 self.assertEqual(actual[1][0],raw)
                 self.assertTrue(actual[1][1]['handwritingQuality']['reviewRequired'])
@@ -491,9 +498,39 @@ class AzureOcrTests(unittest.TestCase):
             payload=folder/descriptor['batches'][0]['payload']; reader=PdfReader(payload)
             self.assertEqual(len(reader.pages),1);self.assertEqual(reader.pages[0].mediabox.width,102)
             saved=payload.read_bytes();azure_ocr.write_json(folder/'batch-0000.result.json',result())
+            acknowledge_fixture(folder)
             self.assertEqual(set(azure_ocr.prepare(root,original,binding,{3})),{3})
             self.assertEqual(payload.read_bytes(),saved)
             with self.assertRaisesRegex(ValueError,'mismatch'): azure_ocr.prepare(root,original,binding,{1})
+
+    def test_retry_requires_a_matching_ack_before_reading_copied_or_changed_text(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,EDITORLM_OCR_REQUEST_ID=uid()):
+            root=Path(d)
+            source=root/'work.png'
+            with Image.new('RGB',(100,100),'white') as frame:
+                frame.save(source)
+                binding=dict(sourceId=uid(),versionId='v1',sourceSha256=azure_ocr.digest(source))
+                def prepare(): return azure_ocr.prepare(root,source,binding,{1},[frame])
+                with self.assertRaises(azure_ocr.AzureOcrPending): prepare()
+                initial=azure_ocr.job_root(root)
+                azure_ocr.write_json(initial/'batch-0000.result.json',result())
+                with self.assertRaises(azure_ocr.AzureOcrPending): prepare()
+                job=acknowledge_fixture(initial)
+                azure_ocr.write_json(initial/'batch-0000.job.json',dict(job,phase='saved'))
+                os.environ['EDITORLM_OCR_REQUEST_ID']=uid()
+                with self.assertRaises(azure_ocr.AzureOcrPending): prepare()
+                dest=azure_ocr.job_root(root)
+                self.assertNotEqual(initial,dest)
+                self.assertEqual(json.loads((dest/'batch-0000.job.json').read_bytes())['id'],job['id'])
+                with self.assertRaises(azure_ocr.AzureOcrPending): prepare()
+                azure_ocr.write_json(dest/'batch-0000.job.json',job)
+                self.assertEqual(set(prepare()),{1})
+                changed=result()
+                changed['analyzeResult']['pages'][0]['lines'][0]['content']='changed after validation'
+                azure_ocr.write_json(dest/'batch-0000.result.json',changed)
+                with self.assertRaises(azure_ocr.AzureOcrPending): prepare()
+                self.assertEqual(azure_ocr.digest(initial/'batch-0000.result.json'),job['resultSha256'])
 
     def test_explicit_retry_retains_unfinished_provider_identity(self):
         from pypdf import PdfWriter

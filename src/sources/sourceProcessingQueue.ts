@@ -5,13 +5,31 @@ import { hasRecoverableAzureOcr, SourceProcessingDeferred } from "./azureOcrWork
 import { observeStableSource, SourceFileUnstableError, maximumSourceStabilityAttempts } from "./sourceFileStability.js";
 import { randomUUID } from "node:crypto";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
-import type { SourceOperation } from "../shared/sourceOperations.js";
+import { operationMatchesCurrentRevision, type SourceOperation } from "../shared/sourceOperations.js";
 import { readSourceRegistry } from "./sourceRegistry.js";
 import { acquireRegisteredSourceOperation, availableExtractionSlots, finishRegisteredSourceOperation, recoverInterruptedSourceOperations } from "./sourceOperationRegistry.js";
 import { failQueuedProcessingRequest, enqueueSourceProcessingRequest, registeredProcessingRequest, type SourceProcessingRequest, type SourceProcessingRequestInput } from "./sourceProcessingRequests.js";
 
+// Registry publishing already retries a single rename for about one second.
+// A longer sharing violation can outlast it. Retry only a metadata transaction
+// after releasing the lock. No provider call or Python worker is in this loop.
+async function registryStep<T>(action: () => Promise<T>, finalizing = false): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await action(); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      // Waiting on a live owner already consumed the full lock timeout.
+      if (code === "registry_busy") {
+        if (!finalizing || attempt >= 3) throw error;
+      } else if (attempt >= 4 || !["EBUSY", "EPERM", "EACCES"].includes(code ?? "")) throw error;
+      await new Promise(resolve => setTimeout(resolve, 150 * 2 ** attempt));
+    }
+  }
+}
+
 type SourceWorkMode = "funded" | "recovery";
-export type SourceWorker = (source: string, request: SourceProcessingRequest, operation: SourceOperation, signal: AbortSignal) => Promise<void>;
+export type SourceWorker = (source: string, request: SourceProcessingRequest, operation: SourceOperation,
+  pathSignal: AbortSignal, ocrSignal: AbortSignal) => Promise<void>;
 
 /** Scheduling only. Registry ownership is authoritative across windows; the
  * local promise chain merely avoids redundant pumps in the same instance. */
@@ -26,7 +44,7 @@ export class SourceProcessingQueue {
   get hasPendingWork(): boolean {
     return this.workers.size > 0 || !this.waitingForFunding && (this.queuedPumps > 0 || !!this.timer);
   }
-  private readonly workers = new Map<AbortController, { source: string; operation: SourceOperation }>();
+  private readonly workers = new Map<AbortController, { source: string; operation: SourceOperation; ocr: AbortController }>();
   private readonly errors = new Set<string>();
   private readonly stabilityAttempts = new Map<string, number>();
   private readonly deferredUntil = new Map<string, number>();
@@ -72,7 +90,10 @@ export class SourceProcessingQueue {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
-    for (const worker of this.workers.keys()) worker.abort();
+    for (const [worker, { ocr }] of this.workers) {
+      worker.abort();
+      ocr.abort();
+    }
   }
 
   private schedule(): void {
@@ -89,14 +110,23 @@ export class SourceProcessingQueue {
   private async pump(): Promise<Set<string>> {
     const started = new Set<string>();
     if (this.stopped || !await projectMigrationReady(this.root) || this.stopped) return started;
-    await recoverInterruptedSourceOperations(this.root);
-    const registry = await readSourceRegistry(this.root);
-    for (const [controller, { source, operation }] of this.workers) {
+    await registryStep(() => recoverInterruptedSourceOperations(this.root));
+    const registry = await registryStep(() => readSourceRegistry(this.root));
+    for (const [controller, { source, operation, ocr }] of this.workers) {
       const current = registry.sources[source] as SourceLifecycle | undefined;
       const version = current?.versions[current.currentVersion];
       if (!current || registry.unresolvedIdentities[source] || current.sourceId !== operation.sourceId
         || current.currentVersion !== operation.versionId || version?.sourceSha256 !== operation.sourceSha256
-        || current.activeOperations?.extraction?.operationId !== operation.operationId) controller.abort();
+        || current.activeOperations?.extraction?.operationId !== operation.operationId) {
+        // Python publishes by path. An in-flight OCR response belongs to the
+        // request directory instead, and must survive a verified rename.
+        controller.abort();
+        const matches = Object.entries(registry.sources).filter(([, r]) => r.sourceId === operation.sourceId);
+        const moved = matches.length === 1 ? matches[0] : undefined;
+        if (!moved || registry.unresolvedIdentities[moved[0]] || recordMigrationHold(moved[1])
+          || moved[1].activeOperations?.extraction?.operationId !== operation.operationId
+          || !operationMatchesCurrentRevision(moved[1] as SourceLifecycle, operation)) ocr.abort();
+      }
     }
 
     const candidates = Object.entries(registry.sources).flatMap(([source, record]) => {
@@ -127,7 +157,10 @@ export class SourceProcessingQueue {
         await assertSourceMigrationReady(this.root, source);
         await observeStableSource(this.root, source, request.sourceSha256);
         if (this.stopped) break;
-        const operation = await acquireRegisteredSourceOperation(this.root, source, revision, "extraction", this.owner, request.id);
+        // Each acquisition rechecks the exact request and revision. A rename,
+        // replacement or a second window claiming it during backoff wins.
+        const operation = await registryStep(async () => this.stopped ? undefined :
+          acquireRegisteredSourceOperation(this.root, source, revision, "extraction", this.owner, request.id));
         if (!operation) { waiting = true; continue; }
         if (this.stopped) {
           await this.finish(operation, undefined, true);
@@ -178,15 +211,8 @@ export class SourceProcessingQueue {
   private async finish(operation: SourceOperation, failure: string | undefined, deferred: boolean, failureCode?: string): Promise<void> {
     // Retry only the idempotent, operation-fenced final write. Rerunning the
     // worker here could repeat OCR calls that were already paid for.
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await finishRegisteredSourceOperation(this.root, "extraction", operation, failure, deferred, failureCode);
-        return;
-      } catch (error) {
-        if (attempt >= 3 || !["registry_busy","EBUSY","EPERM","EACCES"].includes((error as NodeJS.ErrnoException)?.code ?? "")) throw error;
-        await new Promise(resolve => setTimeout(resolve, 150 * 2 ** attempt));
-      }
-    }
+    await registryStep(() =>
+      finishRegisteredSourceOperation(this.root, "extraction", operation, failure, deferred, failureCode), true);
   }
 
   private async execute(source: string, request: SourceProcessingRequest, operation: SourceOperation, release: () => void, mode: SourceWorkMode): Promise<void> {
@@ -194,11 +220,12 @@ export class SourceProcessingQueue {
     let failureCode: string | undefined;
     let deferred = false;
     const controller = new AbortController();
-    this.workers.set(controller, { source, operation });
+    const ocr = new AbortController();
+    this.workers.set(controller, { source, operation, ocr });
     try {
       const worker = mode === "recovery" ? this.recover : this.run;
       if (!worker) throw new Error("source_recovery_worker_required");
-      await worker(source, request, operation, controller.signal);
+      await worker(source, request, operation, controller.signal, ocr.signal);
     }
     catch (error) {
       if (error instanceof SourceProcessingDeferred && Number.isFinite(error.retryAt)) {

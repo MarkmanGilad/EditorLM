@@ -33,7 +33,7 @@ function preparationStep(product, step, bytes, total) {
 }
 const diagnostics = require('./diagnostics.cjs');
 const { startBroker } = require('./session-broker.cjs');
-const { saveBeforeLock } = require('./save-before-lock.cjs');
+const { saveBeforeLock, restartForComponents } = require('./save-before-lock.cjs');
 const callback = 'editorlm://account/sign-in';
 const callbackPattern = /^editorlm:\/\/account\/sign-in\?state=([a-f0-9]{64})&code=([A-Za-z0-9_-]{43})$/;
 
@@ -76,6 +76,7 @@ async function unlock() {
   let leaseTimer, saving = false, quitting = false, admittedUser;
   const hidden = new Set();
   let preparingWorkspace = false, reviewingTrust = false, workspacePresented = false, preparationTimer;
+  let lastPreparingEditorClosed = false;
   function startPreparationTimer() {
     clearTimeout(preparationTimer);
     preparationTimer = setTimeout(() => {
@@ -116,7 +117,8 @@ async function unlock() {
     }
     const component = componentOffer();
     if (component && (!status.availableVersion || updates.compare(component.version, status.availableVersion) > 0))
-      return {...status, availableVersion:component.version, componentUpdate:true, componentReady:stagedComponentHash === component.sha256};
+      return {...status, availableVersion:component.version, componentUpdate:true, componentReady:stagedComponentHash === component.sha256,
+        ...(stagedComponentHash === component.sha256 && {componentRestart:true})};
     if (!status.availableVersion) return status;
     const file = platform === 'macos' ? path.join(macUpdate.updateDirectory(app.getPath('userData')), release.file)
       : path.join(app.getPath('downloads'), 'EditorLM Updates', release.file);
@@ -126,6 +128,29 @@ async function unlock() {
         return {...status, installerReady:true};
     } catch { /* No saved installer. */ }
     return status;
+  }
+  async function restartComponent(manifest, progress) {
+    if (checkingUpdate || proposing) return 'offerChanged';
+    checkingUpdate = true;
+    try {
+      const current = () => {
+        if (closing || preparingWorkspace || !workbenchReady || admittedUser !== session?.userId ||
+            !(expiry() > Date.now()) || stagedComponentHash !== manifest.sha256) return false;
+        const status = currentUpdateStatus();
+        return status.componentReady && status.availableVersion === manifest.version;
+      };
+      return await restartForComponents({
+        ipcMain, signal:progress.signal, current, folder:componentState?.folder,
+        editors:() => BrowserWindow.getAllWindows().filter(win => !win.isDestroyed() &&
+          !win.webContents.isDestroyed() && /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL())),
+        verify:async () => {
+          const file = path.join(updates.componentRoot(app.getPath('userData'),base),manifest.sha256+'.gz');
+          const valid = await updates.verifiedDownload(file, {...manifest, signal:progress.signal}).catch(() => false);
+          if (!valid && !progress.signal.aborted) stagedComponentHash = undefined;
+          return valid;
+        }
+      });
+    } finally { checkingUpdate = false; }
   }
   async function offerBase({download = false, progress:openedProgress} = {}) {
     if (!download || preparingWorkspace || !workbenchReady || proposing || closing || !base) { openedProgress?.close(); return; }
@@ -285,9 +310,9 @@ async function unlock() {
     });
     screen.on('closed', () => {
       screen = undefined;
-      // Closing the hidden setup after the last trust prompt also emits
-      // window-all-closed. Let the workbench own that single shutdown.
-      if (platform === 'windows' && admitted && reviewingTrust) return;
+      // Disposing setup with the last editor also emits window-all-closed.
+      // Let the workbench own that single shutdown and flush its storage.
+      if (platform === 'windows' && admitted && (reviewingTrust || lastPreparingEditorClosed)) return;
       if ((!admitted || preparingWorkspace) && !closing) app.quit();
     });
     screen.show();
@@ -320,20 +345,28 @@ async function unlock() {
         hidden.add(win); win.hide();
       }
     });
-    // During the native folder prompt the setup window is hidden. It must
-    // not keep a second copy of the editor running after the user exits.
-    // Capture the URL before disposal, but respect a cancelled close.
-    let closingEditor = false;
-    win.on('close', () => {
-      closingEditor = platform === 'windows' && win !== screen && reviewingTrust && !win.webContents.isDestroyed() &&
-        /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL());
-    });
+    // A visible progress screen (or a hidden one during a folder prompt)
+    // must not keep a second copy running when its last editor exits.
+    // Renderer-driven shutdown can emit only "closed". Remember the window
+    // while the URL is readable, and act only after any save veto has cleared.
+    let isEditor = false;
+    if (platform === 'windows') {
+      const rememberEditor = () => {
+        if (!win.webContents.isDestroyed())
+          isEditor = win !== screen && /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL());
+      };
+      win.webContents.on('did-finish-load', rememberEditor);
+      win.on('close', rememberEditor);
+    }
     win.once('closed', () => {
       hidden.delete(win);
-      if (!closingEditor || !admitted || closing || !preparingWorkspace || !reviewingTrust ||
-          !screen || screen.isDestroyed()) return;
-      if (BrowserWindow.getAllWindows().every(other => other === win || other === screen || other.isDestroyed()))
-        screen.destroy();
+      if (!isEditor || !admitted || closing || !preparingWorkspace || !screen || screen.isDestroyed()) return;
+      if (BrowserWindow.getAllWindows().some(other => other !== win && other !== screen && !other.isDestroyed())) return;
+      // /ready confirms the component before /workspace-ready presents its
+      // project. Closing here can leave setup waiting for a dead renderer.
+      lastPreparingEditorClosed = true;
+      clearTimeout(preparationTimer);
+      screen.destroy();
     });
   });
   app.once('will-quit', () => { if (closing) app.relaunch(); });
@@ -546,7 +579,19 @@ async function unlock() {
               inlineOffer: true, unsigned:platform === 'windows' && release.signatureStatus === 'unsigned', sizeMB: Math.ceil(release.bytes / 1048576)
             })};
         }
-        if (action === '/show-update') { revealDownload(); return {opened:true}; }
+        if (action === '/show-update') {
+          if (revealDownload()) return {opened:true};
+          if (checkingUpdate || proposing || closing || !workbenchReady || preparingWorkspace ||
+              !(expiry() > Date.now()) || !currentUpdateStatus().componentReady) return {opened:false};
+          // A dismissed result can be reopened without fetching the update again.
+          // The broker may only show the choice. A native button owns the restart.
+          const manifest = componentOffer();
+          const progress = showUpdateProgress({version:manifest.version, bytes:manifest.bytes, unsigned:false});
+          void progress.ready.then(() => {
+            progress.finish('componentReady', undefined, () => restartComponent(manifest, progress));
+          }).catch(() => progress.close());
+          return {opened:true};
+        }
         if (action === '/update' || action === '/download-update') {
           if (checkingUpdate || proposing) {
             if (action === '/download-update') revealDownload();
@@ -595,7 +640,7 @@ async function unlock() {
                   access:session.accessToken, manifest, signal:progress.signal, report:progress.update}));
                 progress.signal.throwIfAborted();
                 stagedComponentHash=manifest.sha256;
-                progress.finish('componentReady');
+                progress.finish('componentReady', undefined, () => restartComponent(manifest, progress));
               } else if(result.state==='available') await offerBase({download:true,progress});
               else progress.finish(result.state==='current'?'current':'unavailable');
             }
@@ -649,7 +694,8 @@ async function unlock() {
           // vetoes will-quit once while it flushes storage. A second quit
           // here would bypass that veto and tear down SQLite mid-callback.
           let fallback;
-          const shouldExit = () => reviewingTrust || (!preparingWorkspace && (workspacePresented || workbenchReady));
+          const shouldExit = () => lastPreparingEditorClosed || reviewingTrust ||
+            (!preparingWorkspace && (workspacePresented || workbenchReady));
           app.prependListener('window-all-closed', () => {
             if (fallback || !shouldExit()) return;
             fallback = setImmediate(() => {

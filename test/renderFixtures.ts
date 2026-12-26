@@ -2,11 +2,14 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { homedir } from "node:os";
 
-export const renderPython = process.platform === "win32"
+// Use the same interpreter as ManagedToolService in a desktop session.
+// The standalone runtime is not installed beside a bundled Desktop build.
+const bundledPython = process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_PYTHON;
+export const renderPython = bundledPython || (process.platform === "win32"
   ? path.join(process.env.LOCALAPPDATA!, "EditorLM/runtime/python-3.12.10/Scripts/python.exe")
   : process.platform === "darwin"
     ? path.join(homedir(), "Library/Application Support/EditorLM/runtime/python-3.12.10/bin/python3")
-    : path.join(process.env.XDG_DATA_HOME || path.join(homedir(), ".local/share"), "EditorLM/runtime/python-3.12.10/bin/python3");
+    : path.join(process.env.XDG_DATA_HOME || path.join(homedir(), ".local/share"), "EditorLM/runtime/python-3.12.10/bin/python3"));
 
 export const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0XcAAAAASUVORK5CYII=", "base64");
 

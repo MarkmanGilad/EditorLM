@@ -9,7 +9,8 @@ import { readSourceRegistry, saveSourceRegistry, withRegistryLock } from "../sou
 import { publishDomainState, sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
 import { embeddingMaintenanceEligible, readEmbeddingFailure } from "./embeddingFailure.js";
 import { EmbeddingIndexStore } from "./indexStore.js";
-import type { EmbeddingMaintenanceResult } from "./embeddingService.js";
+import { sameChunkSet, type EmbeddingMaintenanceResult } from "./embeddingService.js";
+import { chunkSource } from "./chunker.js";
 
 interface RetryClock {
   now(): number;
@@ -74,9 +75,30 @@ export class SourceEmbeddingMaintenance {
       try { await fs.access(path.join(this.root, ".editorlm/index.sqlite")); }
       catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
       const revision = sourceRevision(record as SourceLifecycle);
+      const failure = readEmbeddingFailure(record.versions[record.currentVersion]!.domains.embedding.note);
       const store = new EmbeddingIndexStore(this.root, true);
       try {
-        if (!store.hasCompletePublication(source, canonical.sourceFingerprint, revision)) return false;
+        if (!store.hasCompletePublication(source, canonical.sourceFingerprint, revision)) {
+          // The file can move before the watcher reconciles it, leaving paid
+          // inputs on disk but no published occurrences. Never send a retry.
+          if (failure?.code !== "ENOENT") return false;
+          const saved = store.interruptedPublication(failure.quoteId, failure.requestId);
+          if (!saved || saved.quote.sourcePaths[0] === source) return false;
+          const chunks = chunkSource(canonical);
+          if (!chunks.length || !sameChunkSet(chunks, saved.chunks)) return false;
+          const vectors: number[][] = [];
+          for (const chunk of chunks) {
+            const vector = store.reusableVectorForChunk(chunk);
+            if (!vector?.length || vectors.length && vector.length !== vectors[0]!.length) return false;
+            vectors.push(vector);
+          }
+          const writer = new EmbeddingIndexStore(this.root);
+          try {
+            writer.replaceSourceVectors(source, canonical.sourceFingerprint, chunks, vectors, revision);
+            if (!writer.hasCompletePublication(source, canonical.sourceFingerprint, revision)) return false;
+            writer.markQuoteStatus(saved.quote.quoteId, "completed");
+          } finally { writer.close(); }
+        }
       } finally { store.close(); }
       publishDomainState(record as SourceLifecycle, revision, "embedding", {
         status: "finished", note: "Verified the complete saved search index for the current source revision.",
@@ -168,7 +190,7 @@ export class SourceEmbeddingMaintenance {
           this.transientRetries.delete(lifecycle.sourceId);
           this.attempted.delete(lifecycle.sourceId);
         }
-        const key = JSON.stringify([sourceRevision(lifecycle), this.accountEpoch]);
+        const key = JSON.stringify([source, sourceRevision(lifecycle), this.accountEpoch]);
         if (this.attempted.get(lifecycle.sourceId) === key) continue;
         if (!await this.canRun()) break;
         const release = this.admission.begin();

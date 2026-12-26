@@ -67,6 +67,25 @@ test("component status shows the active version, installer base and next-launch 
   assert.equal(parseDesktopUpdateCheck({...metadata, state:"available", componentUpdate:false, availableVersion:"2.7.22"}).availableVersion, "2.7.22");
 });
 
+test("only a ready component on a compatible host can reopen the native restart choice", () => {
+  const data = {currentVersion:"2.7.50", availableVersion:"2.7.51", busy:false,
+    componentUpdate:true, componentReady:true, componentRestart:true};
+  const render = (metadata:unknown) => getEditorLmPanelHtml({
+    initialized:true,accountState:"active",interfaceLocale:"he",desktopUpdate:parseDesktopUpdateStatus(metadata)
+  });
+  const html = render(data);
+  assert.match(html,/הצגת אפשרויות העדכון/);
+  assert.match(html,/data-command="show-desktop-update"/);
+  assert.doesNotMatch(html,/data-command="download-desktop-update"|רענון חלון אינו מספיק/);
+  for (const change of [{componentReady:false},{componentUpdate:false},{componentRestart:"true"},
+    {componentRestart:undefined},{availableVersion:"2.7.50"}]) {
+    assert.equal(parseDesktopUpdateStatus({...data,...change}).componentRestart,undefined);
+    assert.doesNotMatch(render({...data,...change}),/הצגת אפשרויות העדכון/);
+  }
+  assert.match(render({...data,componentRestart:undefined}),/רענון חלון אינו מספיק/);
+  assert.doesNotMatch(render({...data,busy:true}),/הצגת אפשרויות העדכון/);
+});
+
 test("the panel shows desktop-only check/download controls, isolated version text and a disabled busy state", () => {
   for (const interfaceLocale of ["he", "en"]) {
     const state = {initialized:true, interfaceLocale, accountState:"active" as const};

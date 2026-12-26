@@ -6,7 +6,7 @@ import { writeLocalError, localErrorLogNotice } from "../shared/localErrorLog.js
 import { assertCanonicalWriterAvailable } from "../sources/sourceRegistry.js";
 import { enqueueAutomaticSourceExtraction } from "../sources/automaticSourceExtraction.js";
 import { SourceProcessingQueue } from "../sources/sourceProcessingQueue.js";
-import { advanceAzureOcr, recoverAzureOcr, ocrRequestDirectory } from "../sources/azureOcrWork.js";
+import { advanceAzureOcr, recoverAzureOcr, ocrRequestDirectory, SourceProcessingDeferred } from "../sources/azureOcrWork.js";
 import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
 import { failedOcrJournalRename, failedOcrRoute, registeredProcessingRequest, sourceOcrLanguages, type SourceProcessingRequest } from "../sources/sourceProcessingRequests.js";
 import type { SourceOperation } from "../shared/sourceOperations.js";
@@ -282,7 +282,10 @@ export class ManagedToolService {
           if (ocrRetry) item.nextActionArgs = { source: item.path, ...ocrRetry };
           else delete item.nextActionArgs;
         }
-        if (item.errorCode === "azure_ocr_submission_unknown" || item.errorCode === "azure_ocr_result_expired") {
+        if (["azure_ocr_payload_missing", "azure_ocr_receipt_missing", "azure_ocr_result_missing", "azure_ocr_result_invalid"].includes(item.errorCode ?? "")) {
+          item.nextAction = "Wait for folder sync or restore the matching OCR files from backup. Contact support if this persists. Do not resubmit the source.";
+          delete item.nextActionArgs;
+        } else if (item.errorCode === "azure_ocr_submission_unknown" || item.errorCode === "azure_ocr_result_expired") {
           item.nextAction = "Contact support to reconcile the existing OCR job before retrying.";
           delete item.nextActionArgs;
         } else if (item.errorCode === "source_review_route_conflict") {
@@ -438,10 +441,11 @@ export class ManagedToolService {
     const key = path.resolve(this.projectRoot);
     let queue = processingQueues.get(key);
     if (!queue) {
-      queue = new SourceProcessingQueue(this.projectRoot, (source, request, operation, signal) => this.runQueuedSource(source, request, operation, signal),
+      queue = new SourceProcessingQueue(this.projectRoot,
+        (source, request, operation, signal, ocrSignal) => this.runQueuedSource(source, request, operation, signal, ocrSignal, false),
         error => console.warn("Local source processing queue:", error instanceof Error ? error.message : String(error)),
         2000, automaticCloudWork,
-        (source, request, operation, signal) => this.runQueuedSource(source, request, operation, signal, true));
+        (source, request, operation, signal, ocrSignal) => this.runQueuedSource(source, request, operation, signal, ocrSignal, true));
       processingQueues.set(key, queue);
     }
     return queue;
@@ -1024,7 +1028,9 @@ export class ManagedToolService {
     }
   }
 
-  private async runQueuedSource(source: string, request: SourceProcessingRequest, operation: SourceOperation, signal: AbortSignal, recovery = false): Promise<void> {
+  private async runQueuedSource(source: string, request: SourceProcessingRequest, operation: SourceOperation,
+    signal: AbortSignal, ocrSignal: AbortSignal, recovery: boolean): Promise<void> {
+    signal.throwIfAborted();
     if (request.processor === "pdf_inventory") {
       await this.continuePdfInventory(source, operation, signal);
       return;
@@ -1038,8 +1044,14 @@ export class ManagedToolService {
     if (script === "ocr-source.py") args.push("--languages", request.languages.join("+"));
     if (request.mode === "agent_vision") args.push("--agent-vision");
     if (request.mode === "agent_vision_pages") args.push("--agent-vision-pages", request.pages!);
-    const advance = () => recovery ? recoverAzureOcr(this.projectRoot, request, signal)
-      : advanceAzureOcr(this.projectRoot, request, signal);
+    const advance = async () => {
+      signal.throwIfAborted();
+      if (recovery) await recoverAzureOcr(this.projectRoot, request, ocrSignal);
+      else await advanceAzureOcr(this.projectRoot, request, ocrSignal, undefined,
+        () => !signal.aborted && automaticCloudWork.canStart());
+      // Finish saving the receipt before handing publication to the new path.
+      signal.throwIfAborted();
+    };
     if (script === "ocr-source.py") {
       const descriptor = path.join(ocrRequestDirectory(this.projectRoot, request), "request.json");
       const exists = await fs.stat(descriptor).then(() => true, error => {
@@ -1072,9 +1084,20 @@ export class ManagedToolService {
       });
     });
     } catch (error) {
-      if (script !== "ocr-source.py" || !(error instanceof ManagedToolError) || error.code !== "azure_ocr_pending") throw error;
+      if (script !== "ocr-source.py" || !(error instanceof ManagedToolError)) throw error;
+      if (error.code !== "azure_ocr_pending") {
+        // The OS move may precede both the watcher and the next queue scan.
+        // Preserve the journal and let normal registration and stability
+        // checks resolve the path before another attempt at publication.
+        if (error.code === "managed_file_missing" || error.code === "managed_tool_failed") {
+          const missing = await safeProjectFile(this.projectRoot, source).then(() => false,
+            cause => cause.code === "ENOENT" || cause.code === "ENOTDIR");
+          if (missing) throw new SourceProcessingDeferred(Date.now());
+        }
+        throw error;
+      }
       await advance();
-      return this.runQueuedSource(source, request, operation, signal, recovery);
+      return this.runQueuedSource(source, request, operation, signal, ocrSignal, recovery);
     }
     if (script === "convert-msg.py") {
       // The body and each attachment use ordinary source registration/extraction.

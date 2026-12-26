@@ -8,12 +8,11 @@ import { boundedJson, transportOptions, trustedServiceUrl } from "../gateway/tra
 import { accountWebOrigin } from "../gateway/serviceDeployment.js";
 import { findSqliteCapableNodeRuntime } from "./nodeRuntime.js";
 
-const pinned = "31f2771fc1d319f26ec8b7613258bab67a4eee802f132074918c1664c3551cc6";
-const first = "0.7.0";
+const first = "0.8.2";
 const pattern = /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/;
 const limit = 2_000_000;
 const header = "[mcp_servers.editorlm_school]";
-const files = ["package.json","school.cjs","portal.cjs","vault.cjs","local.cjs","webtop.cjs","classroom.cjs",
+const files = ["package.json","school.cjs","access.cjs","portal.cjs","vault.cjs","local.cjs","webtop.cjs","classroom.cjs",
   "classroom.html","classroom.js","transfer.cjs","gradebook.cjs","search.cjs","view.html","view.js","START.txt","NOTICE.txt"].sort();
 type Manifest = {kind:string; version:string; bytes:number; sha256:string; signature:string};
 type Release = {manifest:unknown; bundle:unknown; keys:ReadonlyMap<string,string>};
@@ -27,11 +26,8 @@ function authenticate(value:unknown, keys:ReadonlyMap<string,string>):Manifest {
   check(m?.kind==="editorlm.school-mcp.v1" && typeof m.version==="string" && pattern.test(m.version)
     && !older(m.version,first) && typeof m.sha256==="string" && /^[a-f0-9]{64}$/.test(m.sha256)
     && Number.isSafeInteger(m.bytes) && m.bytes>0 && m.bytes<=limit);
-  if (m.version===first) check(m.sha256===pinned);
-  else {
-    const payload=Buffer.from([m.kind,m.version,m.sha256,m.bytes].join("\n"));
-    check(typeof m.signature==="string" && [...keys.values()].some(key=>verify(null,payload,key,Buffer.from(m.signature,"base64"))));
-  }
+  const payload=Buffer.from([m.kind,m.version,m.sha256,m.bytes].join("\n"));
+  check(typeof m.signature==="string" && [...keys.values()].some(key=>verify(null,payload,key,Buffer.from(m.signature,"base64"))));
   return m;
 }
 export function verifySchoolRelease(release:Release) {
@@ -48,6 +44,28 @@ export function verifySchoolRelease(release:Release) {
   const pkg=JSON.parse(Buffer.from(raw["package.json"],"base64").toString("utf8"));
   check(pkg.name==="editorlm-school-mcp" && pkg.version===m.version && pkg.main==="school.cjs");
   return {version:m.version,entries};
+}
+
+export async function permittedSchoolVersion(session:{userId:string;accessToken:string;expiresAt:number},request:typeof fetch=fetch) {
+  try {
+    if (!session.accessToken || !session.userId || !(session.expiresAt>Date.now())) return undefined;
+    const base=trustedServiceUrl(accountWebOrigin(),"account-web");
+    const response=await request(new URL("/download/school-mcp/access",base),{
+      ...transportOptions(4500),headers:{Authorization:"Bearer "+session.accessToken,"Cache-Control":"no-store"}
+    });
+    if (response.status!==200 || !response.headers.get("content-type")?.startsWith("application/json")) {
+      await response.body?.cancel();
+      return undefined;
+    }
+    const grant=await boundedJson(response,1024) as Record<string,unknown>;
+    return grant.kind==="editorlm.school-access.v1" && grant.allowed===true && grant.subject===session.userId
+      && typeof grant.version==="string" && pattern.test(grant.version) && !older(grant.version,first)
+      && session.expiresAt>Date.now() ? grant.version : undefined;
+  } catch { return undefined; }
+}
+
+export async function checkSchoolAccess(session:{userId:string;accessToken:string;expiresAt:number},request:typeof fetch=fetch) {
+  return !!await permittedSchoolVersion(session,request);
 }
 
 export async function downloadSchool(token:string,keys:ReadonlyMap<string,string>,request:typeof fetch=fetch):Promise<Release> {
@@ -77,10 +95,15 @@ export function desktopSchoolHome() {
   check(home && isAbsolute(home) && /[\\/]agents[\\/]codex$/.test(home) && process.env.EDITORLM_DESKTOP_SESSION_FILE);
   return home;
 }
-function section(home:string, version:string, command:string) {
+// Track just the separator we add when the original TOML has no final newline.
+// On disconnect only remove it if our section still ends the file.
+const insertedLine = "# EditorLM School inserted the preceding line break";
+function section(home:string, version:string, command:string, inserted:boolean) {
   check(isAbsolute(command) && ["node","node.exe"].includes(basename(command)));
-  return [header,"# EditorLM School "+version,"command = "+JSON.stringify(command),
-    "args = "+JSON.stringify([join(home,"school-mcp",version,"school.cjs")]),"tool_timeout_sec = 660"].join("\n");
+  return [header,"# EditorLM School "+version,...(inserted ? [insertedLine] : []),"command = "+JSON.stringify(command),
+    "args = "+JSON.stringify([join(home,"school-mcp",version,"school.cjs")]),
+    ...(older(version,first) ? [] : ['env_vars = ["EDITORLM_DESKTOP_SESSION_FILE", "EDITORLM_DESKTOP_OWNER"]']),
+    "tool_timeout_sec = 660"].join("\n");
 }
 async function readConfig(home:string) {
   check(isAbsolute(home) && (await fs.lstat(home)).isDirectory());
@@ -91,7 +114,7 @@ async function readConfig(home:string) {
   // Never claim quoted, inline, duplicate, nested or user-edited tables.
   check(!/^[ \t]*(?:["']?mcp_servers["']?\s*=|\[\s*["']?mcp_servers["']?\s*\][\s\S]*?^\s*["']?editorlm_school["']?\s*=)/m.test(raw),"school_conflict");
   const hits=[...raw.matchAll(/^[ \t]*(?:\[[^\r\n]*\beditorlm_school\b|[^#\r\n]*\beditorlm_school\b[^\r\n]*=|[ \t]*mcp_servers\s*=).*$/gm)];
-  if (!hits.length) return {raw,config,version:"",start:raw.length,end:raw.length};
+  if (!hits.length) return {raw,config,version:"",start:raw.length,end:raw.length,inserted:!!raw && !raw.endsWith("\n")};
   const start=hits[0].index!;
   check(hits.length===1 && hits[0][0]===header,"school_conflict");
   const rest=raw.slice(start+header.length);
@@ -100,8 +123,9 @@ async function readConfig(home:string) {
   const text=block.replace(/\r\n/g,"\n");
   const version=/^# EditorLM School ([0-9.]+)$/m.exec(text)?.[1];
   const command=/^command = (.*)$/m.exec(text)?.[1];
-  check(version && pattern.test(version) && command && section(home,version,JSON.parse(command))===text,"school_conflict");
-  return {raw,config,version,start,end:start+block.length};
+  const inserted=text.split("\n").includes(insertedLine);
+  check(version && pattern.test(version) && command && section(home,version,JSON.parse(command),inserted)===text,"school_conflict");
+  return {raw,config,version,start,end:start+block.length,inserted};
 }
 export async function schoolVersion(home:string) { return (await readConfig(home)).version; }
 // Never allow a downloaded identity to specify a teacher, endpoint, token or scope.
@@ -175,12 +199,12 @@ export async function changeSchool(home:string,install?:{release:Release; comman
   check(isAbsolute(home) && (await fs.lstat(home)).isDirectory());
   const lock=await acquireOwnedFileLock(join(home,"config.toml.editorlm.lock"),"school-registration");
   try {
-    const {raw,config,version,start,end}=await readConfig(home);
+    const {raw,config,version,start,end,inserted}=await readConfig(home);
     const eol=raw.includes("\r\n")?"\r\n":"\n";
     let replacement="";
     let classroomChanged=false;
     if (target && install) {
-      replacement=section(home,target.version,install.command).replaceAll("\n",eol);
+      replacement=section(home,target.version,install.command,inserted).replaceAll("\n",eol);
       const root=join(home,"school-mcp");
       await fs.mkdir(root,{recursive:true,mode:0o700});
       check((await fs.lstat(root)).isDirectory());
@@ -203,9 +227,14 @@ export async function changeSchool(home:string,install?:{release:Release; comman
       await atomicReplace(join(root,target.version+".manifest.json"),
         JSON.stringify({kind,version:target.version,sha256,bytes,signature}));
       classroomChanged=await syncClassroomApp(root,app);
-      if (!version) replacement=(raw && !raw.endsWith("\n") ? eol : "")+replacement+eol;
+      if (!version) replacement=(inserted ? eol : "")+replacement+eol;
     }
-    const after=raw.slice(0,start)+replacement+raw.slice(end);
+    let prefix=raw.slice(0,start), suffix=raw.slice(end);
+    if (!install && version) {
+      if (inserted && suffix===eol && prefix.endsWith(eol)) prefix=prefix.slice(0,-eol.length);
+      suffix=suffix.replace(/^\r?\n/,"");
+    }
+    const after=prefix+replacement+suffix;
     check((await readConfig(home)).raw===raw,"school_conflict");
     if (after!==raw) await atomicReplace(config,after);
     // Removing the registration must still work if the optional app file was moved or edited.

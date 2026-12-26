@@ -3,7 +3,7 @@
   "displayName": "EditorLM",
   "icon": "media/editorlm.png",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.7.46",
+  "version": "2.7.51",
   "publisher": "editorlm",
   "repository": {
     "type": "git",
@@ -311,6 +311,18 @@
         "enablement": "editorlm.projectTransfer || editorlm.desktopImport"
       },
       {
+        "command": "editorlm.openPdfExternally",
+        "title": "Open in External PDF Viewer",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openPdfExternallyHe",
+        "title": "‫פתח במציג PDF חיצוני‬",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "editorlm.openInWord",
         "title": "Open in Word",
         "icon": "$(link-external)",
@@ -401,6 +413,16 @@
     ],
     "menus": {
       "explorer/context": [
+        {
+          "command": "editorlm.openPdfExternally",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale != he",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openPdfExternallyHe",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == he",
+          "group": "navigation@8"
+        },
         {
           "command": "editorlm.editInOffice",
           "when": "editorlm.officeEnabled && !editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|xlsx|pptx)$/i",
@@ -569,6 +591,14 @@
         {
           "command": "editorlm.project.importHe",
           "when": "false"
+        },
+        {
+          "command": "editorlm.openPdfExternally",
+          "when": "editorlm.desktopPilot && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.openPdfExternallyHe",
+          "when": "editorlm.desktopPilot && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == he"
         },
         {
           "command": "editorlm.openInWord",
@@ -787,6 +817,16 @@
         }
       ],
       "editor/title": [
+        {
+          "command": "editorlm.openPdfExternally",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale != he",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openPdfExternallyHe",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == he",
+          "group": "navigation"
+        },
         {
           "command": "editorlm.openInWord",
           "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale != he",
@@ -1035,6 +1075,8 @@
     "compile": "npm run clean && tsc -p .",
     "watch": "tsc -watch -p .",
     "test": "node scripts/test-report.cjs unit npm-script test:compiled",
+    "test:ocr-recovery": "node scripts/test-report.cjs test-ocr-recovery node --test scripts/test-ocr-upload-recovery.cjs scripts/test-desktop-ocr-roundtrip.cjs",
+    "test:issue-report": "node scripts/test-report.cjs test-issue-report node --test scripts/test-issue-report-flow.cjs",
     "test:compiled": "npm run compile && node scripts/run-tests.cjs",
     "test:accounts-db": "node scripts/test-report.cjs test-accounts-db node scripts/test-accounts-db.cjs",
     "test:accounts-reset": "node scripts/test-report.cjs test-accounts-reset node scripts/test-accounts-reset.cjs",

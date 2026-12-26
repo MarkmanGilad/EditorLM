@@ -11,8 +11,9 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from xml.etree import ElementTree
 from urllib.parse import urlsplit
-from bundled_copilot import build_copilot, VERSION as COPILOT_VERSION, replace_once
+from bundled_copilot import build_copilot, verify_copilot, VERSION as COPILOT_VERSION, replace_once
 
 VERSION = "1.143.17232"
 ARCHIVES = {"win32-x64": "a1090868af8ac0ac04c22d79fdd02246fa115a78daf38a741d8db06df1753c1d",
@@ -82,6 +83,31 @@ def configure_copilot_workbench(source):
     return replace_once(source, anchor, anchor + "if(await this.editorlmPromptForAccount())return;")
 
 
+def register_extension_trust_before_restore(source):
+    # The pinned editor starts workspaceContains extensions before its idle
+    # Restored contributions. An immediate answer to the native trust prompt
+    # must still reach the built-in extension enablement participant. Keep the
+    # participant, initial trust calculation and both decision paths intact.
+    # The older registration API accepts only Restored and Eventually.
+    participant = re.compile(
+        r"var ([\w$]+)=class extends [\w$]+\{constructor\([^)]{1,160}\)\{super\(\),"
+        r"[\w$]+\.isWorkspaceTrustEnabled\(\)&&[\w$]+\.workspaceTrustInitialized\.then\(\(\)=>\{"
+        r"let [\w$]+=new class\{async participate\(([\w$]+)\)\{if\(\2\)await "
+        r"[\w$]+\.updateExtensionsEnablementsWhenWorkspaceTrustChanges\(\)"
+        r".{0,512}?\.addWorkspaceTrustTransitionParticipant\([\w$]+\)"
+    )
+    matches = list(participant.finditer(source))
+    key = "editorlm.workbench.extensionEnablementTrust"
+    if len(matches) != 1 or key in source or "registerWorkbenchContribution2(" not in source:
+        raise ValueError("Review extension enablement after workspace trust in this editor")
+    symbol = matches[0][1]
+    old = f".registerWorkbenchContribution({symbol},3)"
+    if source.count(old) != 1:
+        raise ValueError("Review workspace trust registration phase in this editor")
+    # WorkbenchPhase.BlockRestore (2) runs before editors can show a prompt.
+    return source.replace(old, f'.registerWorkbenchContribution2("{key}",{symbol},2)')
+
+
 def configure_codex_draft_paste(source):
     # Use the same focused webview service as the pinned editor's native Paste.
     # A normal editor paste command could write into a document after focus changes.
@@ -103,6 +129,62 @@ def brand_workbench_titlebar(source):
     if matches != 1:
         raise ValueError("Review upstream native title bar before updating this build")
     return source
+
+
+def verify_workbench_hooks(renderer):
+    """Require each IPC listener and the early trust participant once in the packaged workbench."""
+    script = renderer.read_bytes()
+    for marker in (b'vscode:editorlmSaveBeforeLock', b'vscode:editorlmSavedBeforeLock',
+                   b'vscode:editorlmRestartForComponents', b'editorlm.workbench.extensionEnablementTrust'):
+        if script.count(marker) != 1:
+            raise ValueError("Review packaged workbench integration " + marker.decode("ascii"))
+
+
+def verify_editor_adaptations(payload, target):
+    """Read back the staged editor. Do not infer the installed state from patch inputs."""
+    if target == "darwin-arm64":
+        contents = payload / "EditorLM.app/Contents"
+        app = contents / "Resources/app"
+        info = plistlib.loads((contents / "Info.plist").read_bytes())
+        # Helper applications depend on the original internal name.
+        expected = {"CFBundleName": "VSCodium", "CFBundleDisplayName": "EditorLM",
+                    "CFBundleIdentifier": "com.editorlm.desktop", "CFBundleIconFile": "EditorLM.icns"}
+        if (any(info.get(k) != v for k, v in expected.items()) or "CFBundleIconName" in info or
+                not any("editorlm" in entry.get("CFBundleURLSchemes", []) for entry in info.get("CFBundleURLTypes", [])) or
+                (contents / "Resources/EditorLM.icns").read_bytes() != (ICONS / "editorlm.icns").read_bytes()):
+            raise ValueError("Review macOS bundle identity, icon and editorlm callback")
+    elif target == "win32-x64":
+        app = payload / "resources/app"
+        visual = ElementTree.fromstring((payload / "EditorLM.VisualElementsManifest.xml").read_bytes()).find("VisualElements")
+        if visual is None or visual.get("ShortDisplayName") != "EditorLM":
+            raise ValueError("Review Windows Start menu branding")
+        for size in ("70x70", "150x150"):
+            icon = f"code_{size}.png"
+            expected = BRAND_MARK if size == "150x150" else ICONS / icon
+            if (visual.get(f"Square{size}Logo", "").replace("\\", "/") != f"resources/app/resources/win32/{icon}" or
+                    (app / "resources/win32" / icon).read_bytes() != expected.read_bytes()):
+                raise ValueError("Review Windows Start menu tile " + size)
+        if (app / "resources/win32/code.ico").read_bytes() != (ICONS / "editorlm.ico").read_bytes():
+            raise ValueError("Review Windows application icon")
+    else:
+        raise ValueError("Unknown editor target")
+
+    product = json.loads((app / "product.json").read_bytes())
+    meta = json.loads((app / "package.json").read_bytes())
+    identity = {"nameShort": "EditorLM", "nameLong": "EditorLM", "applicationName": "editorlm",
+                "dataFolderName": ".editorlm-desktop", "sharedDataFolderName": ".editorlm-desktop-shared",
+                "win32MutexName": "editorlm-desktop", "win32AppUserModelId": "EditorLM.Desktop",
+                "urlProtocol": "editorlm", "darwinBundleIdentifier": "com.editorlm.desktop"}
+    if (any(product.get(k) != v for k, v in identity.items()) or "updateUrl" in product or
+            meta.get("productName") != "EditorLM" or meta.get("name") != "editorlm-desktop" or
+            "workspaceTrust" not in product.get("extensionEnabledApiProposals", {}).get("editorlm.editorlm", [])):
+        raise ValueError("Review EditorLM identity, profile, trust and updater")
+    css = (app / "out/vs/workbench/workbench.desktop.main.css").read_bytes().replace(b"\r\n", b"\n")
+    branding = (HERE / "access/workbench-branding.css").read_bytes().replace(b"\r\n", b"\n")
+    if (b".editorlm-wordmark" not in branding or css.count(branding) != 1 or
+            (app / "out/media/editorlm.png").read_bytes() != BRAND_MARK.read_bytes()):
+        raise ValueError("Review workbench title bar assets")
+    verify_copilot(app / "extensions/copilot", target)
 
 
 def build(destination, archive, config, native_test=False):
@@ -151,10 +233,10 @@ def build(destination, archive, config, native_test=False):
         strings = [item for key, value in names.items() for item in ("--set-version-string", key, value)]
         subprocess.run([editor, executable, "--set-icon", icon, *strings], check=True)
         described = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                                    "$v=(Get-Item -LiteralPath $env:ELM_EXE).VersionInfo; $v.FileDescription + '|' + $v.ProductName"],
+                                    "$v=(Get-Item -LiteralPath $env:ELM_EXE).VersionInfo; $v.FileDescription + '|' + $v.ProductName + '|' + $v.CompanyName + '|' + $v.InternalName + '|' + $v.OriginalFilename"],
                                    env={**os.environ, "ELM_EXE": str(executable)},
                                    capture_output=True, text=True, check=True).stdout.strip()
-        if described != "EditorLM|EditorLM":
+        if described != "|".join(names.values()):
             raise ValueError("Executable still describes itself as: " + described)
         shell_icons = app / "resources/win32"
         shutil.copyfile(icon, shell_icons / "code.ico")
@@ -189,8 +271,10 @@ def build(destination, archive, config, native_test=False):
     source, matches = run_action.subn(lambda m: hook.replace("EDITORLM_NATIVE_IPC", m[1]) + m[0], source)
     if matches != 1:
         raise ValueError("Review native workbench saving before updating this build")
+    source = register_extension_trust_before_restore(source)
     source = configure_codex_draft_paste(source)
     renderer.write_bytes(configure_copilot_workbench(brand_workbench_titlebar(source)).encode("utf-8"))
+    verify_workbench_hooks(renderer)
     css = renderer.with_suffix(".css")
     with css.open("ab") as stream:
         stream.write(b"\n" + (HERE / "access/workbench-branding.css").read_bytes())
@@ -208,6 +292,7 @@ def build(destination, archive, config, native_test=False):
     write_json(access / "bundled-copilot.json", {"version": COPILOT_VERSION})
     shutil.copyfile(BRAND_MARK, access / "account-mark.png")
     write_json(access / "deployment.json", cfg)
+    verify_editor_adaptations(destination, target)
     if native_test:
         # Real-window regression probe after the workbench installs its file protocol
         # guard. Production bundles contain neither the test hook nor the probe.

@@ -53,6 +53,89 @@ test('closing the updater stops pending save listeners before any workbench repl
   assert.equal(alreadyCancelled.webContents.request, undefined);
 });
 
+test('a component restart requires every window, a current offer and a verified local archive', async () => {
+  const {restartForComponents} = require('../access/save-before-lock.cjs');
+  for (const mode of ['ok','none','declined','cancelled','revoked','changed','new window','closed','damaged','aborted']) {
+    const ipcMain = new EventEmitter(), calls = [], controller = new AbortController();
+    const make = n => {
+      const webContents = Object.assign(new EventEmitter(), {mainFrame:{},send(channel,request,multiple) {
+        if (channel === 'vscode:editorlmRestartForComponents') { calls.push([n,request,multiple]); return; }
+        assert.equal(channel,'vscode:editorlmSaveBeforeLock');
+        setImmediate(() => ipcMain.emit('vscode:editorlmSavedBeforeLock',
+          {sender:webContents,senderFrame:webContents.mainFrame},request,mode !== 'declined' || n !== 2));
+      }});
+      return {id:n,webContents};
+    };
+    let list = mode === 'none' ? [] : [make(2),make(1)], active = mode !== 'revoked';
+    const outcome = restartForComponents({ipcMain, folder:'/old/dir', signal:controller.signal,
+      current:()=>active, editors:()=>[...list], verify:async()=>{
+        if (mode === 'changed') active = false;
+        if (mode === 'new window') list.push(make(3));
+        if (mode === 'closed') list.shift();
+        if (mode === 'aborted') controller.abort();
+        return mode !== 'damaged';
+      }});
+    if (mode === 'cancelled') controller.abort();
+    assert.equal(await outcome,mode==='ok'?'requested':
+      mode==='damaged'?'componentInvalid':['revoked','changed','aborted'].includes(mode)?'offerChanged':'saveIncomplete',mode);
+    assert.deepEqual(calls,mode === 'ok' ? [[1,'/old/dir',true]] : [],mode);
+    assert.equal(ipcMain.listenerCount('vscode:editorlmSavedBeforeLock'),0);
+  }
+});
+
+test('the native restart keeps the workbench quit veto and drops the old component argument', async () => {
+  const source = require('node:fs').readFileSync(require.resolve('../access/workbench-save.js'),'utf8');
+  const listeners = new Map(), requests = [], warnings = [];
+  const context = {
+    EDITORLM_NATIVE_IPC:{on:(name,fn)=>listeners.set(name,fn)},
+    nativeHostService:{async relaunch(options){requests.push(JSON.parse(JSON.stringify(options)));}},
+    notificationService:{warn:text=>warnings.push(text)}
+  };
+  require('node:vm').runInNewContext(source+'\nvoid 0',context);
+  const restart = listeners.get('vscode:editorlmRestartForComponents');
+  await restart({},undefined);
+  await restart({},'/old components/א');
+  assert.deepEqual(requests,[{},{removeArgs:['--builtin-extensions-dir','/old components/א']}]);
+  const path = '/tmp/דוגמה לשני חלונות';
+  const uri = {scheme:'file',fsPath:path};
+  const args = {_: [path]};
+  context.nativeEnvironmentService = {args};
+  context.contextService = {getWorkspace:()=>({folders:[{uri}]})};
+  await restart({},'/old',true);
+  assert.deepEqual(requests.pop(),{removeArgs:['--builtin-extensions-dir','/old',path]});
+  await restart({},undefined,false);
+  assert.deepEqual(requests.pop(),{});
+  args['user-data-dir'] = path;
+  await restart({},undefined,true);
+  assert.deepEqual(requests.pop(),{});
+  delete args['user-data-dir'];
+  for (const values of [[path,'notes.md'],['/unrelated'],[]]) {
+    args._ = values;
+    await restart({},undefined,true);
+    assert.deepEqual(requests.pop(),{});
+  }
+  args._ = [path];
+  context.contextService = {getWorkspace:()=>({folders:[],configuration:uri})};
+  await restart({},undefined,true);
+  assert.deepEqual(requests.pop(),{removeArgs:[path]});
+  const windowsFolder = 'C:\\Temp\\Project א';
+  uri.fsPath = 'c:\\Temp\\Project א';
+  args._ = [windowsFolder];
+  await restart({},undefined,true);
+  assert.deepEqual(requests.pop(),{removeArgs:[windowsFolder]});
+  args._ = [windowsFolder.toLowerCase()];
+  await restart({},undefined,true);
+  assert.deepEqual(requests.pop(),{});
+  uri.fsPath = path;
+  args._ = [path];
+  uri.scheme = 'vscode-remote';
+  await restart({},undefined,true);
+  assert.deepEqual(requests.pop(),{});
+  context.nativeHostService.relaunch = async()=>{throw Error('request rejected');};
+  await restart({},undefined);
+  assert.equal(warnings.length,1);
+});
+
 test('one dirty Markdown preview and source save together without discarding genuine failures', async () => {
   const source = require('node:fs').readFileSync(require.resolve('../access/workbench-save.js'),'utf8');
   for (const mode of ['pair','unrelated','other-view','untitled','clean-preview','declined','threw','other-failed','remaining']) {
@@ -68,7 +151,7 @@ test('one dirty Markdown preview and source save together without discarding gen
     const options = [];
     const context = {
       EDITORLM_NATIVE_IPC:{
-        on(event,call){assert.equal(event,'vscode:editorlmSaveBeforeLock');handler=call;},
+        on(event,call){if(event==='vscode:editorlmSaveBeforeLock')handler=call;},
         send(...args){replies.push(args);}
       },
       editorService:{

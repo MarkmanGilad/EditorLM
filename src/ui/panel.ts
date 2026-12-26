@@ -14,7 +14,7 @@ export type PanelAction = "connect-classroom" | "install-school" | "disable-scho
 
 export interface EditorLmPanelState {
   desktopUpdate?: DesktopUpdateStatus;
-  school?: {version?:string;conflict?:boolean};
+  school?: {version?:string;conflict?:boolean;needsUpdate?:boolean};
   checkingDesktopUpdate?: boolean;
   confirmedDesktopVersion?: string;
   desktopInstallation?: AgentInstallation[];
@@ -229,11 +229,12 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     <header class="panel-head"><p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError, he)}</header>
     ${getDesktopUpdateHtml(state, he)}
-    ${state.school?.version && !state.school.conflict ? `<button type="button" data-command="connect-classroom">${t("Google Classroom or grade import", "פתיחת Google Classroom או ייבוא ציונים")}</button>` : ""}
+    ${state.school?.version && state.school.needsUpdate && !state.school.conflict ? `<button type="button" data-command="install-school">${t("Update the School add-on", "עדכון תוסף המורה")}</button>` : ""}
+    ${state.school?.version && !state.school.conflict && !state.school.needsUpdate ? `<p>${t("Fictional data only. Do not connect school systems or work accounts.","לנתונים בדויים בלבד. אין לחבר מערכות בית ספר או חשבונות ארגוניים.")}</p><button type="button" data-command="connect-classroom">${t("Classroom, practice or grade import", "פתיחת תרגול, Classroom או ייבוא ציונים")}</button>` : ""}
     ${state.school ? `<details data-disclosure="school"><summary>${t("School MCP", "חיבור לבית הספר")} ${escapeHtml(state.school.version || "")}</summary>
-      <p>${t("Optional local tools for Mashov, SmartSchool and Classroom. You approve each disclosure.", "תוסף מקומי לבחירה למשוב, סמארטסקול ו־Classroom. כל שיתוף דורש אישור שלך.")}</p>
+      <p>${t("Private testing with fictional data only. Do not connect school or organizational accounts or enter personal information.", "לניסוי פרטי בנתונים בדויים בלבד. אין לחבר מערכות בית ספר או חשבונות ארגוניים ואין להזין פרטים מזהים.")}</p>
       ${state.school.conflict ? t("Check your existing Codex configuration.", "יש לבדוק את הגדרות Codex הקיימות.") :
-        `<button data-command="install-school">${state.school.version ? t("Check and install update", "בדיקה והתקנה של עדכון") : t("Install and enable", "התקנה והפעלה")}</button>
+        `${state.school.needsUpdate ? "" : `<button data-command="install-school">${state.school.version ? t("Check and install update", "בדיקה והתקנה של עדכון") : t("Install and enable", "התקנה והפעלה")}</button>`}
         ${state.school.version ? `<button data-command="disable-school">${t("Disconnect", "ניתוק")}</button>` : ""}`}
     </details>` : ""}
     ${state.migration ? `<div class="notice"><strong>${state.migration.running ? t("Upgrading…", "משדרג…") : state.migration.state === "upgrade_available" ? t("Project upgrade required", "הפרויקט דורש שדרוג") : t("Project recovery required", "נדרשת בדיקה לפני המשך העבודה")}</strong><p>${state.migration.state === "upgrade_available" ? t("This project was created with an earlier version of EditorLM. Upgrade it to continue. A backup of changed and removed files will be saved first.", "הפרויקט נוצר בגרסה קודמת של EditorLM. יש לשדרג אותו כדי להמשיך. לפני השינוי יישמר גיבוי של הקבצים שיוחלפו או יימחקו.") : t("This project needs recovery or a compatibility check before work can continue. Keep its files intact.", "נדרש שחזור או בירור תאימות לפני המשך העבודה. יש לשמור את קובצי הפרויקט כפי שהם.")}</p><details><summary>${t("Technical details", "פרטים טכניים")}</summary><p dir="ltr">${escapeHtml(state.migration.reasons.join(" "))}</p></details>${!state.migration.running && state.migration.state === "upgrade_available" ? `<button data-command="upgrade-project">${t("Upgrade Project", "שדרוג הפרויקט")}</button>` : !state.migration.running && state.migration.operationId ? `<button data-command="recover-project-upgrade">${t("Restore before upgrade", "שחזור למצב שלפני השדרוג")}</button>` : ""}</div>` : action}
@@ -319,9 +320,11 @@ function getDesktopUpdateHtml(state: EditorLmPanelState, he: boolean): string {
   const available = status.availableVersion;
   // Without a live window only offer a status check. Do not start a second installer.
   const download = available && !status.componentReady && !status.busy;
+  const restart = status.componentReady && status.componentRestart && !status.busy;
   const reveal = status.busy && status.phase;
   const disabled = checkingDesktopUpdate;
   const label = checkingDesktopUpdate ? t("Checking for updates…", "בודקים עדכונים…")
+    : restart ? t("Show update options", "הצגת אפשרויות העדכון")
     : reveal ? t("Show update window", "הצגת חלון העדכון")
     : status.busy ? updateProgressText(status, he)
     : !download ? t("Check for update", "בדיקת עדכון")
@@ -329,11 +332,11 @@ function getDesktopUpdateHtml(state: EditorLmPanelState, he: boolean): string {
     : t("Download update", "הורדת עדכון") + (status.sizeMB ? " · " + status.sizeMB + " MB" : "");
   return `<section class="desktop-update${available ? " available" : ""}" aria-label="${t("EditorLM update", "עדכון EditorLM")}">
     ${status.baseVersion ? `<p>${t("Active version", "גרסה פעילה")} ${version(status.currentVersion!)} · ${t("Base", "בסיס")} ${version(status.baseVersion)}</p>` : ""}
-    ${status.componentReady ? `<p>${t("Downloaded", "הורד")} ${version(available!)} · ${t("Reopen EditorLM to apply", "יש לסגור ולפתוח מחדש את EditorLM להפעלת העדכון")}</p>` : available ? `<p>${status.componentUpdate ? t("Component update available", "עדכון רכיבים זמין") : t("Update available", "זמין עדכון")} <strong>${version(available)}</strong></p>`
+    ${status.componentReady ? `<p>${t("Downloaded", "הורד")} ${version(available!)} · ${status.componentRestart ? t("Ready to restart", "מוכן להפעלה מחדש") : t("Reopen EditorLM to apply. Reload Window is not enough.", "יש לסגור את כל חלונות EditorLM ולפתוח מחדש. רענון חלון אינו מספיק.")}</p>` : available ? `<p>${status.componentUpdate ? t("Component update available", "עדכון רכיבים זמין") : t("Update available", "זמין עדכון")} <strong>${version(available)}</strong></p>`
       : status.currentVersion && !status.baseVersion ? `<span>${t("Version", "גרסה")} ${version(status.currentVersion)} · </span>` : ""}
     ${status.unsigned ? `<p>${t("Unsigned Windows installer. Windows may show a warning or block it.", "המתקין אינו חתום. Windows עשוי להציג אזהרה או לחסום אותו.")}</p>` : ""}
     ${reveal ? `<p role="status" data-panel-text="updateProgress">${updateProgressText(status, he)}</p>` : ""}
-    <button type="button" class="${download ? "update-download" : "update-check"}" data-command="${reveal ? "show-desktop-update" : download ? "download-desktop-update" : "check-desktop-update"}"${reveal ? ' data-reveal="true"' : download && status.installerReady ? ' data-installer-ready="true"' : ''}${disabled ? ' disabled aria-busy="true"' : ""}>${label}</button>
+    <button type="button" class="${download ? "update-download" : "update-check"}" data-command="${reveal || restart ? "show-desktop-update" : download ? "download-desktop-update" : "check-desktop-update"}"${reveal ? ' data-reveal="true"' : download && status.installerReady ? ' data-installer-ready="true"' : ''}${disabled ? ' disabled aria-busy="true"' : ""}>${label}</button>
     ${!checkingDesktopUpdate && !status.busy && !available && confirmedDesktopVersion && confirmedDesktopVersion === status.currentVersion
       ? `<p role="status">${t("The editor is up to date.", "העורך מעודכן.")}</p>` : ""}
   </section>`;

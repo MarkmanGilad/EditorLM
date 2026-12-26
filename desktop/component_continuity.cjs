@@ -1,0 +1,185 @@
+'use strict';
+// Operator-side checks only. The installed updater consumes a complete snapshot
+// relative to the base, even if the user skipped several component releases.
+const {createHash} = require('node:crypto');
+const {gunzipSync} = require('node:zlib');
+const {compare, validateEnvelope, validComponentPath, validateAgents} = require('./access/updates.cjs');
+
+function previousSnapshot(previous, keys, platform, version, minBase) {
+  if (previous === null) return {files:[]}; // Explicit first snapshot on a base.
+  if (!previous) throw Error('Specify the previous signed snapshot or explicitly start from the installed base');
+  const {archive, envelope} = previous;
+  const parent = validateEnvelope(envelope, keys, platform);
+  if (parent.minBase !== minBase || compare(parent.version,version) >= 0)
+    throw Error('Previous snapshot must be older and use the same base');
+  if (!Buffer.isBuffer(archive) || archive.length !== parent.bytes ||
+      createHash('sha256').update(archive).digest('hex') !== parent.sha256)
+    throw Error('Previous component archive differs from its signed manifest');
+  const data = JSON.parse(gunzipSync(archive,{maxOutputLength:384*1024**2}));
+  if (data?.format !== 1 || !Array.isArray(data.files) || data.files.length > 25000 ||
+      (!data.files.length && data.agents === undefined)) throw Error('Invalid previous snapshot');
+  if (data.agents !== undefined) validateAgents(data.agents);
+  return data;
+}
+
+function groupExtensions(files) {
+  const groups = new Map(), seen = new Set();
+  for (const row of files) {
+    if (!validComponentPath(row?.path) || seen.has(row.path.toLowerCase()) || typeof row.data !== 'string' ||
+        (row.executable !== undefined && typeof row.executable !== 'boolean'))
+      throw Error('Invalid or duplicate component file');
+    seen.add(row.path.toLowerCase());
+    const [id,...parts] = row.path.split('/');
+    if (!groups.has(id)) groups.set(id,{files:new Map()});
+    groups.get(id).files.set(parts.join('/'),row);
+  }
+  for (const [id,group] of groups) {
+    const pkg = group.files.get('package.json');
+    if (!pkg) throw Error('Missing manifest for '+id);
+    const manifest = JSON.parse(Buffer.from(pkg.data,'base64'));
+    if (manifest.publisher+'.'+manifest.name !== id) throw Error('Invalid manifest identity for '+id);
+    compare(manifest.version,manifest.version);
+    group.manifest = manifest;
+    const content = name => typeof name === 'string' && group.files.get(name.replace(/^\.\//,''))?.data;
+    if (!content(manifest.main)) throw Error('Missing extension entry point for '+id);
+    for (const icon of [manifest.icon, ...(manifest.contributes?.viewsContainers?.activitybar ?? []).map(v=>v.icon)]) {
+      if (icon !== undefined && !content(icon)) throw Error('Missing extension icon for '+id);
+    }
+  }
+  return groups;
+}
+
+function sameFiles(a,b) {
+  return a.size === b.size && [...a].every(([file,row]) => {
+    const old = b.get(file);
+    return old && old.data === row.data && !!old.executable === !!row.executable;
+  });
+}
+
+// An intentional move or replacement must update this list alongside its tests.
+// Other obsolete files (e.g. a vendor worker with a new content hash) stay deleted.
+const coreAdaptations = {
+  'desktop-ocr.json':['schemaVersion','deploymentId'],
+  'desktop-service.json':['accountDeployment'],
+  'out/src/extension.js':['editorlm.openSlideAt','editorlm.openSlideEvidenceLink','editorlm.openPdfAtPage','editorlm.openPdfEvidenceLink','componentRestart','show-desktop-update'],
+  'out/src/gateway/desktopSession.js':['componentReady','componentRestart'],
+  'out/src/ui/panel.js':['show-desktop-update','componentRestart'],
+  'out/src/integrations/desktopMcpStartup.js':['prepareDesktopMcp'],
+  'out/src/integrations/claudeMcpRegistration.js':['persistClaudeMcpRegistration'],
+  'out/src/integrations/claudeGuidanceRegistration.js':['registerClaudeGuidance'],
+  'out/src/integrations/codexMcpRegistration.js':['applyInstallationMcpRegistration'],
+  'out/src/integrations/codexQueuePatch.js':['codexQueuePatchVersionFamily'],
+  'out/src/integrations/copilotMcpProvider.js':['registerCopilotMcpProvider'],
+  'out/src/integrations/externalPdf.js':['openSystemPdf'],
+  'out/src/integrations/pdfPageNavigation.js':['resolvePdfPageTarget'],
+  'out/src/integrations/schoolMcp.js':['checkSchoolAccess','verifySchoolRelease'],
+  'out/src/sources/slideEvidenceLink.js':['buildSlideLink','resolveSlideLink'],
+  'out/src/sources/azureOcrWork.js':['recoverAzureOcr','hasRecoverableAzureOcr'],
+  'out/src/sources/sourceRegistry.js':['RegistryBusyError','withRegistryLock'],
+  'out/src/gateway/ocrGatewayClient.js':['OcrGatewayClient'],
+  'out/src/ui/desktopAgents.js':['prepareDesktopAgents'],
+  'out/src/mcp/issueApproval.js':['IssueApproval'],
+  'out/src/shared/issueReport.js':['buildIssueReport','redactIssueText'],
+  'resources/pdf-viewer/assets/main.mjs':['initialPage','goToPage']
+};
+
+// Check executable paths and their calling sites, not only the vendor version.
+// Markers detect missing adaptations at packaging. Native tests cover behavior.
+function checkAdaptations(id, group) {
+  function requireText(name, ...markers) {
+    const body = Buffer.from(group.get(name)?.data || '', 'base64').toString('utf8');
+    if (!body || markers.some(marker => !body.includes(marker)))
+      throw Error('Missing EditorLM adaptation in '+id+'/'+name);
+    return body;
+  }
+  if (id === 'editorlm.editorlm') {
+    const main = JSON.parse(requireText('package.json')).main.replace(/^\.\//,'');
+    if (main !== 'out/src/extension.js') throw Error('Review the active EditorLM entry point');
+    for (const [name,markers] of Object.entries(coreAdaptations)) requireText(name,...markers);
+    return;
+  }
+  const host = 'dist/extension.js';
+  requireText('dist/editorlm-preview-refresh.cjs','watchLocalFile','closedOfficePackage','markdownSnapshot');
+  requireText(host,'editorlm-preview-refresh.cjs');
+  if (id === 'editorlm.email-reader') {
+    requireText(host,'dir="auto"','decode:');
+    return;
+  }
+  requireText(host,'editorlm.openSlideAt','editorlm.openSlideEvidenceLink','editorlm.openPdfEvidenceLink','editorlm.openPdfAtPage');
+  if (id === 'editorlm.rtf-markdown-editor') {
+    requireText(host,'editorlm_attachment');
+    requireText('media/editor.bundle.js','/open-slide','/open-pdf','/open-media');
+    return;
+  }
+  if (id !== 'editorlm.office-open-xml-viewer') throw Error('Review unrecognized viewer '+id);
+  const pkg = JSON.parse(requireText('package.json'));
+  if (!pkg.activationEvents?.includes('onCommand:ooxmlViewer.openSlide') ||
+      pkg.contributes?.configuration?.properties?.['ooxmlViewer.mcpServer.enabled']?.default !== 'never')
+    throw Error('Review Office slide activation and MCP settings');
+  requireText(host,'editorlm-slide-navigation.cjs');
+  requireText('dist/editorlm-slide-navigation.cjs','registerSlideNavigation','ooxmlViewer.openSlide','editorlm-slide-result');
+  const spacing = 'function sharesParagraphSpacing';
+  const webview = requireText('dist/webview.js','editorlm-slides-ready','editorlm-show-slide','editorlm-slide-result','scrollToSlide','bytes=0-',spacing);
+  // Word, slides and spreadsheets share the render-worker filename prefix.
+  // Inspect only workers actually selected by this webview, including the DOCX renderer.
+  const workers = new Set(webview.match(/assets\/render-worker-[\w-]+\.js/g));
+  let wordWorker = false;
+  for (const name of workers) {
+    const body = requireText('dist/'+name);
+    if (body.includes('word/document.xml') && body.includes('flowBounds')) {
+      if (!body.includes(spacing)) throw Error('Review Office worker paragraph spacing');
+      wordWorker = true;
+    }
+  }
+  if (!wordWorker) throw Error('Missing Office Word worker');
+}
+
+function completeSnapshot(options, files) {
+  const {previous,keys,platform,version,minBase} = options;
+  const parent = previousSnapshot(previous,keys,platform,version,minBase);
+  const before = groupExtensions(parent.files), changed = groupExtensions(files);
+  for (const [id,group] of changed) {
+    const old = before.get(id);
+    if (old) {
+      const order = compare(group.manifest.version,old.manifest.version);
+      if (order < 0 || (order === 0 && !sameFiles(group.files,old.files)))
+        throw Error('A changed extension needs a newer version: '+id);
+    }
+    // Always replace a whole extension. Never merge deleted vendor files back in.
+    before.set(id,group);
+  }
+  const result = [];
+  for (const [id,group] of before) {
+    // An omitted, previously signed core is copied byte-for-byte. Only
+    // require the current code contract for cores supplied by this build.
+    if (changed.has(id) || id !== 'editorlm.editorlm') checkAdaptations(id,group.files);
+    for (const row of group.files.values()) result.push(row);
+  }
+  const agents = options.agents === undefined ? parent.agents : options.agents;
+  if (agents !== undefined) validateAgents(agents);
+  for (const prior of parent.agents ?? []) {
+    const next = agents.find(a=>a.id === prior.id);
+    // The installed updater treats the same id/version as already installed.
+    if (next.version === prior.version && (next.windows !== prior.windows || next.macos !== prior.macos))
+      throw Error('Agent checksums changed without a new version: '+next.id);
+  }
+  return {format:1,files:result,agents};
+}
+
+function checkStagedExtensions(files, markdown) {
+  const groups = groupExtensions(files);
+  for (const id of ['editorlm.editorlm','editorlm.email-reader','editorlm.rtf-markdown-editor','editorlm.office-open-xml-viewer']) {
+    if (!groups.has(id)) throw Error('Missing staged extension: '+id);
+    checkAdaptations(id,groups.get(id).files);
+  }
+  const required = {
+    'extension.js':['editorlm-markdown-direction.cjs','editorlm-preview-refresh.cjs','markdownSnapshot',
+      'editorlm.openSlideAt','editorlm.openPdfEvidenceLink','editorlm-evidence','pdf|media|slide'],
+    'editorlm-markdown-direction.cjs':['rtl','direction'],
+    'editorlm-preview-refresh.cjs':['markdownSnapshot','watchLocalFile']
+  };
+  for (const [name,markers] of Object.entries(required))
+    if (!markers.every(marker=>markdown[name]?.includes(marker))) throw Error('Missing Markdown adaptation in '+name);
+}
+
+module.exports = {completeSnapshot,checkStagedExtensions,coreAdaptations};

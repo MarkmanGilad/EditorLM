@@ -17,7 +17,7 @@ function closingFixture(platform = 'windows', hostFirst = false) {
   assert.ok(start > 0 && end > start);
   const app = new EventEmitter();
   const open = new Set();
-  const state = {screen:{}, platform, app, preparingWorkspace:true, setImmediate, clearImmediate,
+  const state = {screen:{}, platform, app, preparingWorkspace:true, lastPreparingEditorClosed:false, setImmediate, clearImmediate,
     BrowserWindow:{getAllWindows:() => [...open]}, reviewingTrust:false, workbenchReady:false, workspacePresented:false};
   let quits = 0, exited = false;
   app.quit = () => {
@@ -61,6 +61,11 @@ test('closing the last Windows editor releases the process after account handoff
   prompt.app.emit('window-all-closed');
   await tick();
   assert.equal(prompt.quits(), 1, 'closing the last trust-prompt editor must exit');
+  const interrupted = closingFixture();
+  interrupted.state.lastPreparingEditorClosed = true;
+  interrupted.app.emit('window-all-closed');
+  await tick();
+  assert.equal(interrupted.quits(), 1, 'the last actual editor closed during setup');
   const mac = closingFixture('macos');
   mac.state.preparingWorkspace = false;
   mac.state.workbenchReady = true;
@@ -71,11 +76,13 @@ test('closing the last Windows editor releases the process after account handoff
 
 test('the workbench can finish its asynchronous storage shutdown before the final quit', async () => {
   for (const hostFirst of [true, false]) {
-    for (const step of ['trust', 'visible', 'ready']) {
+    for (const step of ['trust', 'visible', 'ready', 'setup']) {
       const trial = closingFixture('windows', hostFirst);
       const {app, state, host} = trial;
-      state.reviewingTrust = state.preparingWorkspace = step === 'trust';
-      state.workspacePresented = step !== 'trust';
+      state.lastPreparingEditorClosed = step === 'setup';
+      state.reviewingTrust = step === 'trust';
+      state.preparingWorkspace = state.reviewingTrust || state.lastPreparingEditorClosed;
+      state.workspacePresented = !state.preparingWorkspace;
       state.workbenchReady = step === 'ready';
       // VSCodium's will-quit handler consumes one event, waits for the DB,
       // unregisters its listener and only then calls quit a second time.
@@ -122,11 +129,12 @@ test('the Windows fallback respects a quit veto, a new window and duplicate clos
   assert.equal(trial.exited(), true);
 });
 
-test('the hidden Windows setup defers to the last-window handler only at an admitted prompt', () => {
+test('Windows setup defers to the last-window handler when its last editor already closed', () => {
   const start = gate.indexOf("screen.on('closed'");
   const end = gate.indexOf('    screen.show();', start);
   assert.ok(start > 0 && end > start);
-  for (const [platform, admitted, reviewingTrust, preparingWorkspace, closing, expected] of [
+  for (const [platform, admitted, reviewingTrust, preparingWorkspace, closing, expected, lastPreparingEditorClosed=false] of [
+    ['windows', true, false, true, false, 0, true],
     ['windows', true, true, true, false, 0],
     ['windows', false, false, false, false, 1],
     ['windows', true, false, true, false, 1],
@@ -136,7 +144,7 @@ test('the hidden Windows setup defers to the last-window handler only at an admi
   ]) {
     let quits = 0;
     const state = {screen:new EventEmitter(), app:{quit() { quits++; }}, platform,
-      admitted, reviewingTrust, preparingWorkspace, closing};
+      admitted, reviewingTrust, preparingWorkspace, closing, lastPreparingEditorClosed};
     runInNewContext(gate.slice(start, end), state);
     state.screen.emit('closed');
     assert.equal(state.screen, undefined);
@@ -144,22 +152,29 @@ test('the hidden Windows setup defers to the last-window handler only at an admi
   }
 });
 
-test('closing the last Windows editor during a folder confirmation also closes the hidden setup', () => {
+test('closing the last Windows editor dismisses its visible progress or hidden setup', () => {
   const fixture = (extra = {}) => {
     const app = new EventEmitter(), windows = new Set(), hidden = new Set();
     const screen = {destroy() { windows.delete(screen); }, isDestroyed: () => !windows.has(screen)};
     windows.add(screen);
     const state = {app, hidden, screen, BrowserWindow: {getAllWindows: () => [...windows]},
+      lastPreparingEditorClosed:false, clearTimeout(){state.timerCleared=true;}, preparationTimer:{},
       admitted:true, preparingWorkspace:true, reviewingTrust:true, closing:false, platform:'windows', ...extra};
     const start = gate.indexOf("app.on('browser-window-created'");
     runInNewContext(gate.slice(start, gate.indexOf("app.once('will-quit'", start)), state);
     function open(url = 'vscode-file://vscode-app/out/vs/code/electron-browser/workbench/workbench.html#startup') {
-      const win = Object.assign(new EventEmitter(), {webContents:{
-        isDestroyed:() => Boolean(extra.disposed),
-        getURL:() => { assert.ok(!extra.disposed); return url; }
-      },isDestroyed:() => !windows.has(win)});
+      let disposed = Boolean(extra.disposed);
+      const webContents = Object.assign(new EventEmitter(), {
+        isDestroyed:() => disposed, getURL:() => { assert.ok(!disposed); return url; }
+      });
+      const win = Object.assign(new EventEmitter(), {webContents, isDestroyed:() => !windows.has(win)});
       windows.add(win); hidden.add(win); app.emit('browser-window-created', {}, win);
-      return {request:() => win.emit('close'), finish() { windows.delete(win); win.emit('closed'); }};
+      return {
+        load(next = url) { url = next; webContents.emit('did-finish-load'); },
+        request:() => win.emit('close'),
+        dispose() { disposed = true; },
+        finish() { disposed = true; windows.delete(win); win.emit('closed'); }
+      };
     }
     return {screen, hidden, open, state};
   };
@@ -172,7 +187,43 @@ test('closing the last Windows editor during a folder confirmation also closes t
   second.finish();
   assert.equal(screen.isDestroyed(), true);
   assert.equal(hidden.size, 0);
-  for (const overrides of [{closing:true}, {preparingWorkspace:false}, {reviewingTrust:false},
+  // Real renderer exits may never emit "close". The workbench usually
+  // loads before the native folder prompt appears.
+  const exit = fixture({reviewingTrust:false});
+  const left = exit.open(), right = exit.open();
+  left.load(); right.load();
+  exit.state.reviewingTrust = true;
+  left.finish();
+  assert.equal(exit.screen.isDestroyed(), false, 'a second project is still open');
+  right.finish();
+  assert.equal(exit.screen.isDestroyed(), true, 'last renderer closed without a close event');
+  assert.equal(exit.hidden.size, 0);
+
+  const veto = fixture(), editor = veto.open();
+  editor.load(); editor.request();
+  assert.equal(veto.screen.isDestroyed(), false);
+  editor.load('file:///account.html'); editor.finish();
+  assert.equal(veto.screen.isDestroyed(), false, 'updated identity after navigation');
+
+  const tearingDown = fixture(), disposed = tearingDown.open();
+  disposed.load(); disposed.dispose(); disposed.request(); disposed.finish();
+  assert.equal(tearingDown.screen.isDestroyed(), true, 'URL no longer available on close');
+
+  for (const workbenchReady of [false,true]) {
+    const preparing = fixture({reviewingTrust:false,workbenchReady});
+    const primary = preparing.open(), other = preparing.open();
+    primary.load(); other.load(); primary.finish();
+    assert.equal(preparing.state.lastPreparingEditorClosed, false);
+    assert.equal(preparing.screen.isDestroyed(), false);
+    other.request();
+    assert.equal(preparing.screen.isDestroyed(), false, 'save veto remains possible');
+    other.finish();
+    assert.equal(preparing.state.lastPreparingEditorClosed, true);
+    assert.equal(preparing.state.timerCleared, true);
+    assert.equal(preparing.screen.isDestroyed(), true);
+  }
+
+  for (const overrides of [{closing:true}, {preparingWorkspace:false},
     {platform:'macos'}, {admitted:false}, {utility:true}, {disposed:true}]) {
     const other = fixture(overrides);
     const win = other.open(overrides.utility ? 'file:///account.html' : undefined);

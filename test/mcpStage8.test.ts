@@ -167,6 +167,7 @@ test("MCP stdio server exposes the approved task-level tool surface", async () =
   const listed = responses[1] as { result?: { tools?: Array<{ name?: string; inputSchema?: { properties?: Record<string, unknown> } }> } };
   assert.equal(initialize.result?.serverInfo?.name, "editorlm");
   assert.deepEqual(listed.result?.tools?.map((tool) => tool.name), [
+    "editorlm_prepare_issue_report", "editorlm_submit_issue_report",
     "editorlm_manage_capabilities", "editorlm_add_ocr_language",
     "editorlm_project_status", "editorlm_quote_embedding", "editorlm_embed_sources",
     "editorlm_embedding_status", "semantic_search_sources", "editorlm_open_project_file",

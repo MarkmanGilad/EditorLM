@@ -22,6 +22,9 @@ async function verifyRetry(view) {
         phase:document.body.dataset.phase,
         countdown:document.getElementById('amount').textContent,
         file:!document.getElementById('showFile').hidden,
+        restart:(()=>{const button=document.getElementById('restart'),rect=button.getBoundingClientRect();
+          return !button.hidden && !button.disabled && rect.width>0 && rect.height>0 &&
+            rect.top>=0 && rect.bottom<=innerHeight && rect.left>=0 && rect.right<=innerWidth;})(),
         progress:!document.getElementById('progress').hidden,
         percent:document.getElementById('progress').hasAttribute('value'),
         close:document.getElementById('close').getBoundingClientRect().bottom<=innerHeight
@@ -32,7 +35,19 @@ async function verifyRetry(view) {
     throw Error('missing_'+phase);
   };
   const start=()=>showUpdateProgress({version:'9.9.9',bytes:256,unsigned:true});
-  let timedOut,retry;
+  let timedOut,retry,component;
+  let requests=0;
+  const offerRestart=async()=>{
+    const candidate=showUpdateProgress({version:'9.9.9',bytes:256,unsigned:false});
+    component=candidate;
+    await candidate.ready;
+    // Exercise the real preload and buttons without restarting the CI process.
+    candidate.finish('componentReady',undefined,async()=>++requests===1?'saveIncomplete':'requested');
+    const visible=await getPhase(candidate,'componentReady');
+    if(!visible.restart || !visible.close || visible.progress || visible.file || downloadProgress())
+      throw Error('component_restart_not_visible');
+    return candidate.window.webContents;
+  };
   try{
     const pending=waitForUpdateStep(view.signal,new Promise(()=>{}))
       .then(()=>false,error=>error.name==='AbortError');
@@ -57,9 +72,22 @@ async function verifyRetry(view) {
     retry.close();
     await requireClosed(retry);
     if(downloadProgress())throw Error('update_retry_still_busy');
+    const deferred=await offerRestart();
+    await deferred.executeJavaScript("setTimeout(()=>document.getElementById('close').click(),0);true");
+    await requireClosed(component);
+    if(requests)throw Error('component_defer_restarted');
+    const resultPage=await offerRestart();
+    const clickRestart=()=>resultPage.executeJavaScript("setTimeout(()=>document.getElementById('restart').click(),0);true");
+    await clickRestart();
+    const refused=await getPhase(component,'saveIncomplete');
+    if(requests!==1 || !refused.restart || !refused.close || refused.progress)throw Error('component_save_retry_failed');
+    await clickRestart();
+    await requireClosed(component);
+    if(requests!==2 || downloadProgress())throw Error('component_restart_failed');
   }finally{
     timedOut?.close();
     retry?.close();
+    component?.close();
   }
 }
 function install(root){
@@ -105,7 +133,7 @@ function install(root){
           const loaded=await contents.executeJavaScript(`new FontFace('EditorLMSetiProbe','url('+JSON.stringify(${JSON.stringify(url)})+')').load().then(f=>f.status)`);
           if(loaded!=='loaded')throw Error('component_icon_font_not_loaded');
         } finally {await fs.promises.rm(sample,{recursive:true,force:true});}
-        fs.writeFileSync(resultFile,JSON.stringify({passed:true,closeReleasedWait:true,retryDismissedResult:true,componentIconFontLoaded:true,platform:process.platform,isolatedSession:true,phase:dom.phase,percent:dom.percent,realEditorProtocolActive:true}));
+        fs.writeFileSync(resultFile,JSON.stringify({passed:true,closeReleasedWait:true,retryDismissedResult:true,componentRestartRetry:true,componentIconFontLoaded:true,platform:process.platform,isolatedSession:true,phase:dom.phase,percent:dom.percent,realEditorProtocolActive:true}));
         console.log('EDITORLM_NATIVE_UPDATE_WINDOW_PASS');
       }catch(error){
         const reason=/^(?:component_|update_|missing_)[A-Za-z_]+$/.test(error.message)?error.message:'native_probe_failed';

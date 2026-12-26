@@ -24,7 +24,7 @@ test("desktop launcher selects the newest numeric version at each run, including
     await fs.writeFile(join(root, "release/candidates/EditorLM-Setup-2.10.0.exe"), "newer candidate");
     await fs.writeFile(join(root, "release/Other-99.0.0.exe"), "ignore");
     const run = () => spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-      join(root, "scripts/Start-Clean-Install-Test.ps1"), "-PrepareOnly"], { encoding: "utf8", timeout: 30_000, windowsHide: true });
+      join(root, "scripts/Start-Clean-Install-Test.ps1"), "-OutputRoot", join(root, "runs"), "-PrepareOnly"], { encoding: "utf8", timeout: 30_000, windowsHide: true });
     const first = run();
     assert.equal(first.status, 0, first.stdout + first.stderr);
     assert.match(first.stdout, /Installer: EditorLM-Setup-2\.10\.0\.exe/);
@@ -32,6 +32,7 @@ test("desktop launcher selects the newest numeric version at each run, including
     const second = run();
     assert.equal(second.status, 0, second.stdout + second.stderr);
     assert.match(second.stdout, /Installer: EditorLM-Setup-3\.0\.0\.exe/);
+    assert.equal((await fs.readdir(join(root, "runs"))).length, 2);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 

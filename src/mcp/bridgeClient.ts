@@ -72,6 +72,11 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
   async capabilities(projectRoot: string, request: Record<string, unknown>): Promise<unknown> {
     return this.request(projectRoot, "manage_capabilities", request);
   }
+  async confirmIssueReport(projectRoot: string, summary: string): Promise<"accept" | "decline" | "unavailable"> {
+    const reply = await this.request(projectRoot, "confirm_issue_report", { summary });
+    return reply === "accept" || reply === "decline" ? reply : "unavailable";
+  }
+
   async projectCapabilities(projectRoot: string): Promise<unknown> {
     return this.request(projectRoot, "project_capabilities", {});
   }
@@ -117,6 +122,7 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
         : undefined;
       const timeoutMs = method === "managed_tool" && operation === "start_source_ocr" ? 16 * 60_000
         : method === "managed_tool" && operation === "finalize_word" ? 270_000
+        : method === "confirm_issue_report" ? 95_000
         : method === "managed_tool" ? 150_000
         : managedReadOperation(method) ? MANAGED_READ_BRIDGE_TIMEOUT_MS : 30_000;
       const timer = setTimeout(() => socket.destroy(new Error("EditorLM extension bridge timed out.")), timeoutMs);

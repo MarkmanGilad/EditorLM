@@ -175,7 +175,9 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
       const measurements: Array<{ name: string; kind: string; tokens: number; transportBudgetTokens: number }> = [];
       try {
         const listed = await call('tools/list', {});
-        assert.equal(listed.result.tools.length, 42);
+        assert.equal(listed.result.tools.length, 44);
+        assert.deepEqual(listed.result.tools.filter((item: { name: string }) => item.name.endsWith("_issue_report")).map((item: { name: string }) => item.name),
+          ["editorlm_prepare_issue_report", "editorlm_submit_issue_report"]);
         const plan = await readFile(join(process.cwd(), 'Docs/Archive/Corrections/08A_Tool_Description_Revision.md'), 'utf8');
         const openings = new Map([...plan.matchAll(/^\| `([^`]+)` \| ([^|]+) \|$/gm)].map(match => [match[1], match[2]]));
         openings.set('editorlm_add_ocr_language', 'Check a source language for cloud OCR.');
@@ -194,6 +196,8 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
         openings.set('editorlm_set_transcription_provider', "Set the project's default transcription provider for new recordings, only when the user asks.");
         openings.set('editorlm_transcribe_source', 'Transcribe one registered audio or video source (audio track only).');
         openings.set('editorlm_select_active_transcript', "Make another provider's finished comparison transcript the searched and cited one, only when the user chooses it.");
+        openings.set('editorlm_prepare_issue_report', 'When the user wants to report an EditorLM failure, prepare a local, session-only summary.');
+        openings.set('editorlm_submit_issue_report', 'Request native user confirmation to send a prepared report to EditorLM support.');
         for (const tool of listed.result.tools) {
           if (!['get_skill', 'get_project_workflow', 'get_skill_reference'].includes(tool.name)) assert.equal(tool.description.match(/^.*?[.!?](?:\s|$)/s)?.[0].trim(), openings.get(tool.name), tool.name);
           assert.ok(tool.description.length <= 1900, `${tool.name}: ${tool.description.length}`);

@@ -84,7 +84,13 @@ async function check(agents, request = fetch) {
     // Review the newest build by the time it became available on both targets.
     const readyAt = build => Math.max(Date.parse(build.publishedAt), Date.parse(mac.get(build.version).publishedAt));
     common.sort((a,b) => readyAt(b) - readyAt(a) || Number(a.preRelease) - Number(b.preRelease));
-    for (const row of rows) row.commonVersion = common[0]?.version ?? null;
+    // Keep preview visibility for operators. Only show a stable candidate
+    // when the same non-preview build is available on both targets.
+    const stable = common.find(build => !build.preRelease);
+    for (const row of rows) {
+      row.commonVersion = common[0]?.version ?? null;
+      row.commonStableVersion = stable?.version ?? null;
+    }
     return rows;
   }));
   return results.flat();
@@ -102,7 +108,7 @@ if (require.main === module) {
     }
     for (const row of rows.filter(r => r.platform === 'windows' &&
       rows.some(peer => peer.agent === r.agent && peer.status === 'review'))) {
-      console.log(row.agent, row.commonVersion ? 'Available on both targets for review: ' + row.commonVersion : 'No matching update on both targets');
+      console.log(row.agent, row.commonStableVersion ? 'Stable on both targets for review: ' + row.commonStableVersion : 'No matching stable update on both targets');
     }
     if (rows.some(r => r.status === 'unknown')) process.exitCode = 1;
     else if (rows.some(r => r.status === 'review')) console.log('Review newer builds on both platforms before approving an update.');

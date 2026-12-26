@@ -272,6 +272,8 @@ export class EditorLmEmbeddingService {
       }
 
       failureContext.stage = "publication";
+      // A fully cached quote has no provider request ID to recover by.
+      failureContext.quoteId = quoteId;
       // A provider call may outlive a source edit. Never report completion or
       // replace the committed source index with an outdated set of locations.
       await withRegistryLock(this.projectRoot, async () => {
@@ -580,7 +582,7 @@ function sameSearchChunk(indexed: EmbeddingChunk, current: EmbeddingChunk | unde
     && JSON.stringify(indexed.pageSpans ?? []) === JSON.stringify(current.pageSpans ?? []);
 }
 
-function sameChunkSet(left: readonly EmbeddingChunk[], right: readonly EmbeddingChunk[]): boolean {
+export function sameChunkSet(left: readonly EmbeddingChunk[], right: readonly EmbeddingChunk[]): boolean {
   return left.length === right.length && left.every((chunk, index) => sameSearchChunk(chunk, right[index]) && chunk.sourceFingerprint === right[index]?.sourceFingerprint);
 }
 

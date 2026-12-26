@@ -40,7 +40,7 @@ async function notifyReady(action: "ready" | "workspace-ready") {
 const updatePhases = ["checking","connecting","downloading","verifying","verified","saving","opening","waitingWindows","retrying"] as const;
 export interface DesktopUpdateStatus {
   currentVersion?: string; baseVersion?: string; availableVersion?: string;
-  componentUpdate?: boolean; componentReady?: boolean; installerReady?: boolean; busy: boolean;
+  componentUpdate?: boolean; componentReady?: boolean; componentRestart?: boolean; installerReady?: boolean; busy: boolean;
   inlineOffer?: boolean; unsigned?: boolean; sizeMB?: number;
   phase?: typeof updatePhases[number]; percent?: number;
 }
@@ -62,7 +62,8 @@ export function parseDesktopUpdateStatus(value: unknown): DesktopUpdateStatus {
     ...(difference && difference > 0 ? {availableVersion: data.availableVersion as string,
       ...(!component && data.inlineOffer === true && {inlineOffer:true, unsigned:data.unsigned === true,
         ...(typeof sizeMB === "number" && Number.isInteger(sizeMB) && sizeMB > 0 && sizeMB <= 4096 && {sizeMB})}),
-      ...(component ? {componentUpdate:true, ...(data.componentReady === true ? {componentReady:true} : {})} : data.installerReady === true ? {installerReady:true} : {})} : {})};
+      ...(component ? {componentUpdate:true, ...(data.componentReady === true ?
+        {componentReady:true, ...(data.componentRestart === true ? {componentRestart:true} : {})} : {})} : data.installerReady === true ? {installerReady:true} : {})} : {})};
 }
 
 export async function desktopUpdateStatus(request: "update-status" | "update-offer" = "update-status"): Promise<DesktopUpdateStatus | undefined> {
