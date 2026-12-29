@@ -66,6 +66,27 @@ export function parseDesktopUpdateStatus(value: unknown): DesktopUpdateStatus {
         {componentReady:true, ...(data.componentRestart === true ? {componentRestart:true} : {})} : {})} : data.installerReady === true ? {installerReady:true} : {})} : {})};
 }
 
+const packageIds = ["openai.chatgpt", "anthropic.claude-code", "openai.codex-audio"];
+const agentSteps = ["queued", "connecting", "retrying", "downloading", "verifying", "installing", "extracting", "ready", "failed"] as const;
+export interface DesktopAgentStatus {
+  id: string;
+  phase: typeof agentSteps[number];
+  received?: number;
+  total?: number;
+  reason?: string;
+}
+
+export async function desktopAgentStatus(retry = false): Promise<DesktopAgentStatus[]> {
+  const response = await desktopRequest(retry ? "agent-retry" : "agent-status", 3000);
+  const items = response && (await response.json() as {items?:unknown})?.items;
+  const count = (v: unknown) => v === undefined || typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= 2**30;
+  if (!Array.isArray(items) || items.length > packageIds.length ||
+      items.some(row => !row || !packageIds.includes(row.id) || !agentSteps.includes(row.phase) ||
+        !count(row.received) || !count(row.total) || row.phase === "extracting" && !(row.total <= 100)) ||
+      new Set(items.map(row => row.id)).size !== items.length) throw Error("editorlm_desktop_agent_status_invalid");
+  return items;
+}
+
 export async function desktopUpdateStatus(request: "update-status" | "update-offer" = "update-status"): Promise<DesktopUpdateStatus | undefined> {
   if (!desktopSessionFile()) return undefined;
   try {

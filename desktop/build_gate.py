@@ -131,13 +131,85 @@ def brand_workbench_titlebar(source):
     return source
 
 
+def defer_new_agents(source):
+    # Only packages the authenticated launcher is adding to this live window.
+    # Launching either provider can synchronously block the extension host.
+    # Leave explicit views, commands, URIs and already installed providers alone.
+    pending = 'globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_BACKGROUND_AGENTS?.split(",")'
+    added = ('async _activateAddedExtensionIfNeeded(e){let t=null,i=!1,'
+             'n=this._activationEventReader.readActivationEvents(e);for(let r of n){')
+    source = replace_once(source, added, added + 'if(r==="onStartupFinished"&&' + pending +
+                          '?.includes(e.identifier.value.toLowerCase()))continue;')
+    # The session list triggers a second, independent eager activation of Codex.
+    # A direct request to open a session still goes through activateChatSessionItemProvider.
+    scan = ('this.getAllChatSessionContributions().map(async t=>{e&&!e.includes(t.type)||'
+            'await this.doActivateChatSessionItemController(t.type)')
+    guard = ('if(t.type==="openai-codex"&&!this._itemControllers.has(t.type)&&' + pending +
+             '?.includes("openai.chatgpt"))return;')
+    return replace_once(source, scan, scan.replace("=>{", "=>{" + guard))
+
+
 def verify_workbench_hooks(renderer):
     """Require each IPC listener and the early trust participant once in the packaged workbench."""
     script = renderer.read_bytes()
+    if script.count(b'EDITORLM_DESKTOP_BACKGROUND_AGENTS') != 2:
+        raise ValueError("Review deferred assistant activation")
     for marker in (b'vscode:editorlmSaveBeforeLock', b'vscode:editorlmSavedBeforeLock',
                    b'vscode:editorlmRestartForComponents', b'editorlm.workbench.extensionEnablementTrust'):
         if script.count(marker) != 1:
             raise ValueError("Review packaged workbench integration " + marker.decode("ascii"))
+
+
+CLI_MAIN = "vs/code/node/cliProcessMain.js"
+COPILOT_APIS = {"authIssuers", "languageModelRateLimit"}
+
+
+def configure_copilot_apis(app, product, *, verify=False):
+    """Allow only the two declared APIs present in both halves of this editor."""
+    manifest = json.loads((app / "extensions/copilot/package.json").read_bytes())
+    allowed = product["extensionEnabledApiProposals"]["GitHub.copilot-chat"]
+    requested = set(manifest["enabledApiProposals"])
+    if not COPILOT_APIS <= requested or requested.difference(allowed) != (set() if verify else COPILOT_APIS):
+        raise ValueError("Review the Copilot API list against this editor version")
+    for name in ("vs/workbench/workbench.desktop.main.js", "vs/workbench/api/node/extensionHostProcess.js"):
+        source = (app / "out" / name).read_text(encoding="utf-8")
+        if not all((api + ':{proposal:') in source for api in COPILOT_APIS):
+            raise ValueError("Missing Copilot API in " + name)
+    if not verify:
+        allowed.extend(sorted(COPILOT_APIS))
+
+
+def parallel_extractor():
+    helper = (HERE / "parallel-extract.cjs").read_text(encoding="utf-8").strip()
+    if helper.count("module.exports = function extractVerifiedCodex(") != 1 or not helper.endswith("};"):
+        raise ValueError("Review the bounded extension extraction helper")
+    return helper.split("module.exports = ", 1)[1][:-1]
+
+
+def configure_cli_progress(source):
+    # Count only successful file closes, not queued writes, VSIX metadata or
+    # directories. The second number counts all processed ZIP entries so the
+    # progress bar can include skipped metadata. Never emit paths or filenames.
+    # These are internal functions of the pinned editor. Refuse to patch a
+    # changed archive reader or file operation without another package review.
+    for marker in ('function ty(i,t){return new Promise', 'function Ab(i){let t=i.externalFileAttributes',
+                   'function Mb(i,t,e,n,r,o){let s=st(t),a=$(n,s);if(!a.startsWith(n))',
+                   'tp.mkdir(y,{recursive:!0})'):
+        if marker not in source:
+            raise ValueError("Review the VSCodium ZIP implementation")
+    source = replace_once(source, 'function Db(i,t,e,n){let r=Zt(',
+                          'function Db(i,t,e,n){let elmFiles=0,elmProgress=process.env.EDITORLM_INSTALL_PROGRESS==="1";'
+                          'const report=(f,p,z)=>process.stdout.write("EDITORLM_EXTRACT "+f+" "+p+" "+z+"\\n");'
+                          'if(elmProgress&&process.platform==="win32"&&process.env.EDITORLM_VERIFIED_CODEX==="1"'
+                          '&&i.entryCount>1000)return (' + parallel_extractor() + ')'
+                          '(i,t,e,n,{open:ty,write:Mb,mode:Ab,progress:report,'
+                          'mkdir:(d,s)=>tp.mkdir($(d,s),{recursive:true})});let r=Zt(')
+    source = replace_once(source, 'Mb(v,m,h,t,e,y).then(()=>d(y))',
+                          'Mb(v,m,h,t,e,y).then(()=>{if(elmProgress&&!y.isCancellationRequested)elmFiles++;d(y)})')
+    return replace_once(source, 'let c=new Na,d=p=>{p.isCancellationRequested||(o++,i.readEntry())}',
+                        'let c=new Na,d=p=>{if(p.isCancellationRequested)return;o++;'
+                        'if(elmProgress&&(o===i.entryCount||o%128===0||elmFiles===1))'
+                        'report(elmFiles,o,i.entryCount);i.readEntry()}')
 
 
 def verify_editor_adaptations(payload, target):
@@ -184,7 +256,23 @@ def verify_editor_adaptations(payload, target):
     if (b".editorlm-wordmark" not in branding or css.count(branding) != 1 or
             (app / "out/media/editorlm.png").read_bytes() != BRAND_MARK.read_bytes()):
         raise ValueError("Review workbench title bar assets")
+    renderer = app / "out/vs/workbench/workbench.desktop.main.js"
+    verify_workbench_hooks(renderer)
+    for file in (renderer, app / "out" / CLI_MAIN):
+        relative = file.relative_to(app / "out").as_posix()
+        checksum = base64.b64encode(hashlib.sha256(file.read_bytes()).digest()).decode("ascii").rstrip("=")
+        if product["checksums"].get(relative) != checksum:
+            raise ValueError("Review staged editor checksum " + relative)
+    audio = "codex-audio.json"
+    if (json.loads((app / "out/editorlm-access" / audio).read_bytes()) !=
+            json.loads((HERE / "access" / audio).read_bytes())):
+        raise ValueError("Review the staged voice package pin")
     verify_copilot(app / "extensions/copilot", target)
+    configure_copilot_apis(app, product, verify=True)
+    cli = (app / "out" / CLI_MAIN).read_bytes()
+    if (cli.count(b'EDITORLM_EXTRACT ') != 1 or cli.count(b'EDITORLM_INSTALL_PROGRESS') != 1 or
+            cli.count(parallel_extractor().encode("utf-8")) != 1 or b'elmFiles++' not in cli):
+        raise ValueError("Review extension installation progress")
 
 
 def build(destination, archive, config, native_test=False):
@@ -273,22 +361,25 @@ def build(destination, archive, config, native_test=False):
         raise ValueError("Review native workbench saving before updating this build")
     source = register_extension_trust_before_restore(source)
     source = configure_codex_draft_paste(source)
-    renderer.write_bytes(configure_copilot_workbench(brand_workbench_titlebar(source)).encode("utf-8"))
+    renderer.write_bytes(defer_new_agents(configure_copilot_workbench(brand_workbench_titlebar(source))).encode("utf-8"))
     verify_workbench_hooks(renderer)
     css = renderer.with_suffix(".css")
     with css.open("ab") as stream:
         stream.write(b"\n" + (HERE / "access/workbench-branding.css").read_bytes())
     shutil.copyfile(BRAND_MARK, app / "out/media/editorlm.png")
-    for asset in (renderer, css):
+    cli = app / "out" / CLI_MAIN
+    cli.write_bytes(configure_cli_progress(cli.read_text(encoding="utf-8")).encode("utf-8"))
+    for asset in (renderer, css, cli):
         key = asset.relative_to(app / "out").as_posix()
-        if key not in product["checksums"]:
+        if key not in product["checksums"] and key != CLI_MAIN:
             raise ValueError("Review upstream workbench integrity metadata: " + key)
         checksum = hashlib.sha256(asset.read_bytes()).digest()
         product["checksums"][key] = base64.b64encode(checksum).decode("ascii").rstrip("=")
-    write_json(product_file, product)
     access = app / "out/editorlm-access"
     shutil.copytree(HERE / "access", access)
     build_copilot(app / "extensions/copilot", target)
+    configure_copilot_apis(app, product)
+    write_json(product_file, product)
     write_json(access / "bundled-copilot.json", {"version": COPILOT_VERSION})
     shutil.copyfile(BRAND_MARK, access / "account-mark.png")
     write_json(access / "deployment.json", cfg)

@@ -4,6 +4,7 @@ import { cloudDocumentsRoot } from "../project/setupFolder.js";
 import { agentHosts, agentHostIds, claudeAgentHost, isAgentHost, isAgentHostList, type AgentHost } from "../core/agentHosts.js";
 import { readProjectCapabilitiesOptional } from "../capabilities/projectState.js";
 import { getInterfaceLocale } from "../ui/interfaceLocale.js";
+import { desktopAgentStatus } from "../gateway/desktopSession.js";
 
 function projectPath(): string | undefined {
   const roots = vscode.workspace.workspaceFolders;
@@ -23,6 +24,21 @@ export async function selectedProjectAgents(): Promise<AgentHost[]> {
 export async function focusSelectedAgent(host: unknown): Promise<boolean> {
   if (!isAgentHost(host) || !(await selectedProjectAgents()).includes(host)) return false;
   const metadata = agentHosts[host];
+  if (process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS?.split(",").includes(metadata.extensionId) &&
+      !vscode.extensions.getExtension(metadata.extensionId)) {
+    const item = (await desktopAgentStatus().catch(() => [])).find(entry => entry.id === metadata.extensionId);
+    if (item && item.phase !== "ready") {
+      const he = getInterfaceLocale() === "he";
+      const details = he ? "פרטי ההתקנה" : "Installation details";
+      const message = item.phase === "failed"
+        ? he ? "ההתקנה נעצרה. אפשר לנסות שוב במסך ההתקנה." : "Installation stopped. Retry from the installation screen."
+        : he ? "הסוכן עדיין מותקן ברקע. בינתיים אפשר להמשיך לעבוד." : "This assistant is still installing. You can keep working.";
+      void vscode.window.showInformationMessage(message, details).then(choice => {
+        if (choice === details) void vscode.commands.executeCommand("editorlm.openWelcome");
+      });
+      return false;
+    }
+  }
   try {
     // These native commands reveal existing conversations and own sign-in/input focus.
     await vscode.commands.executeCommand(metadata.panelCommand);

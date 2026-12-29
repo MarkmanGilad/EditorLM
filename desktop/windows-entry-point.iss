@@ -113,7 +113,36 @@ begin
   Result := (not WizardSilent) or InAppUpdate;
 end;
 
-var OpenSignIn: Boolean;
+var
+  OpenSignIn: Boolean;
+  FirstAgent: TNewComboBox;
+
+{ Use the existing Ready page. Do not add a wizard step or change upgrades. }
+procedure ShowFirstAgent;
+var LabelText: TNewStaticText;
+begin
+  if FirstAgent <> nil then Exit;
+  LabelText := TNewStaticText.Create(WizardForm);
+  LabelText.Parent := WizardForm.ReadyPage;
+  LabelText.Left := WizardForm.ReadyLabel.Left;
+  LabelText.Top := WizardForm.ReadyLabel.Top + WizardForm.ReadyLabel.Height + ScaleY(12);
+  LabelText.Width := WizardForm.ReadyLabel.Width;
+  LabelText.AutoSize := False;
+  LabelText.WordWrap := True;
+  LabelText.Caption := CustomMessage('FirstAgent');
+  WizardForm.AdjustLabelHeight(LabelText);
+  FirstAgent := TNewComboBox.Create(WizardForm);
+  FirstAgent.Parent := WizardForm.ReadyPage;
+  FirstAgent.Left := WizardForm.ReadyLabel.Left;
+  FirstAgent.Width := WizardForm.ReadyLabel.Width;
+  FirstAgent.Top := LabelText.Top + LabelText.Height + ScaleY(5);
+  FirstAgent.Style := csDropDownList;
+  FirstAgent.Items.Add('Codex (ChatGPT)');
+  FirstAgent.Items.Add('Claude Code');
+  FirstAgent.Items.Add('Copilot (GitHub)');
+  FirstAgent.ItemIndex := 0;
+  LabelText.FocusControl := FirstAgent;
+end;
 
 function SetProcessHint(Name, Value: String): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
@@ -133,6 +162,13 @@ begin
     A failure to pass the hint leaves the normal sign-in button available. }
   if OpenSignIn then SetProcessHint('EDITORLM_SETUP_SIGN_IN', '1')
   else SetProcessHint('EDITORLM_SETUP_SIGN_IN', '0');
+  if OpenSignIn and (FirstAgent <> nil) then begin
+    case FirstAgent.ItemIndex of
+      1: SetProcessHint('EDITORLM_SETUP_FIRST_AGENT', 'anthropic.claude-code');
+      2: SetProcessHint('EDITORLM_SETUP_FIRST_AGENT', 'github.copilot-chat');
+      else SetProcessHint('EDITORLM_SETUP_FIRST_AGENT', 'openai.chatgpt');
+    end;
+  end;
   if InAppUpdate then SetProcessHint('EDITORLM_SETUP_UPDATED', '1')
   else SetProcessHint('EDITORLM_SETUP_UPDATED', '0');
 end;
@@ -160,6 +196,7 @@ begin
     if OpenSignIn then WizardForm.ReadyLabel.Caption := CustomMessage('FirstSetup')
     else WizardForm.ReadyLabel.Caption := CustomMessage('UpgradeSetup');
     WizardForm.AdjustLabelHeight(WizardForm.ReadyLabel);
+    if OpenSignIn then ShowFirstAgent;
     PresentSetup;
   end;
 end;

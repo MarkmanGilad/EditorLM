@@ -54,6 +54,7 @@ function render(message, phase = 'initial', tasks) {
   }
   document.getElementById('tagline').textContent = phaseTaglines[phase] || taglines[step] || taglines[1];
   renderTasks(phase === 'preparing' || phase === 'prepareFailed' ? tasks : undefined);
+  document.getElementById('agent-choice').hidden = locked || phase !== 'initial';
   const retry = document.getElementById('retry');
   retry.textContent = phase === 'workspaceFailed' ? 'פתיחה מחדש וניסיון נוסף' : phase === 'prepareFailed' ? 'נסה שוב' : 'בדיקה חוזרת';
   retry.className = ['prepareFailed','workspaceFailed','unavailable','failed','saveFailed'].includes(phase) ? 'primary' : 'secondary';
@@ -77,6 +78,7 @@ function render(message, phase = 'initial', tasks) {
     account.textContent = 'ניהול וחידוש מנוי';
   }
 }
+document.getElementById('first-agent').onchange = event => window.editorlmAccount.act('first:' + event.target.value);
 for (const action of ['login','account','retry','diagnostics','save']) {
   document.getElementById(action).onclick = () => window.editorlmAccount.act(action);
 }

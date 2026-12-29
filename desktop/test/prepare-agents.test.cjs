@@ -4,7 +4,203 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
 const {createHash}=require('node:crypto');
-const {prepareAgents,downloadAgent,preparationMessage}=require('../access/prepare-agents.cjs');
+const {prepareAgents,downloadAgent,preparationMessage,extractionReporter,planAgents,backgroundAgents}=require('../access/prepare-agents.cjs');
+
+test('extraction progress counts completed files separately from archive entries and ignores unrelated output', () => {
+  const seen=[], read=extractionReporter((...args)=>seen.push(args));
+  read('installing extension\nEDITORLM_EXTRACT 1 3 ');
+  read('18473\r\nEDITORLM_EXTRACT 11544 11546 18473\nunexpected output\nEDITORLM_');
+  read('EXTRACT 30 20 22\nEDITORLM_EXTRACT 3 4 10\nEDITORLM_EXTRACT 18471 18473 18473\n');
+  assert.deepEqual(seen, [[1,0],[11544,62],[18471,99]]);
+});
+
+const extractVerifiedCodex = require('../parallel-extract.cjs');
+const {EventEmitter} = require('node:events');
+
+function archiveFixture(entries, {problem, expected=entries.length}={}) {
+  const zip = new EventEmitter(), seen = {active:0, peak:0, files:[], folders:[], progress:[], disposed:false};
+  let index = 0, cancelled, requested = false, closed = false;
+  zip.entryCount = expected;
+  zip.readEntry = () => {
+    assert.equal(requested,false);
+    requested=true;
+    setImmediate(() => {
+      requested=false;
+      if (closed) return;
+      if (index === entries.length) zip.close();
+      else zip.emit('entry',{fileName:entries[index++]});
+    });
+  };
+  zip.close = () => { if(!closed) { closed=true; zip.emit('close'); } };
+  const token={onCancellationRequested(fn) { cancelled=fn; return {dispose() {seen.disposed=true;}}; }};
+  const run = () => extractVerifiedCodex(zip, 'root', {sourcePathRegex:/^extension/}, token, {
+    open:async(_zip,entry)=>({entry,destroy() {}}), mode:()=>0o644,
+    mkdir:async(root,name)=>seen.folders.push([root,name]),
+    progress:(...args)=>seen.progress.push(args),
+    write:async(stream,name,mode,root,options,current)=>{
+      assert.equal(root,'root'); assert.equal(mode,0o644); assert.equal(current,token);
+      assert.equal(stream.entry.fileName,name === '.vsixmanifest' ? 'extension.vsixmanifest' : 'extension/'+name);
+      seen.active++;seen.peak=Math.max(seen.peak,seen.active);
+      try {
+        if (problem && name==='file3') {
+          if (problem==='cancel') cancelled();
+          else if (problem==='zip') zip.emit('error',Error('zip'));
+          else throw Error('write');
+        }
+        await new Promise(resolve=>setTimeout(resolve,3));
+        seen.files.push(name);
+      } finally {seen.active--;}
+    }
+  });
+  return {run,seen};
+}
+
+test('Codex extraction keeps native file modes and the manifest, skips package metadata and reports completed writes',async()=>{
+  const files=Array.from({length:133},(_,k)=>'file'+k);
+  const {run,seen}=archiveFixture(['extension.vsixmanifest','[Content_Types].xml','extension/doc/',...files.map(s=>'extension/'+s)]);
+  await run();
+  assert.ok(seen.peak>1 && seen.peak<=4);
+  assert.equal(seen.active,0); assert.ok(seen.disposed);
+  assert.deepEqual(seen.folders,[['root','doc']]);
+  assert.deepEqual(seen.files.sort(),[...files,'.vsixmanifest'].sort());
+  assert.deepEqual(seen.progress.at(-1),[134,136,136]);
+  assert.ok(seen.progress.some(([,entries])=>entries===128));
+});
+
+test('Codex extraction waits for open writers before reporting cancellation, read or write failure',async()=>{
+  for (const problem of ['cancel','write','zip']) {
+    const {run,seen}=archiveFixture(Array.from({length:18},(_,k)=>'extension/file'+k),{problem});
+    await assert.rejects(run(),new RegExp(problem));
+    assert.equal(seen.active,0); assert.ok(seen.disposed);
+    assert.ok(seen.files.length<18);
+  }
+  await assert.rejects(archiveFixture(['extension/one'],{expected:3}).run(),/Incomplete/);
+});
+
+test('Codex extraction rejects ambiguous paths and repeated Windows file names',async()=>{
+  for (const path of ['extensionX','extension//a','extension/../out','extension/f/..','extension/a.','extension/c:/a','extension/a\\b']) {
+    const {run,seen}=archiveFixture([path]);
+    await assert.rejects(run(),/Invalid extension/); assert.deepEqual(seen.files,[]);
+  }
+  await assert.rejects(archiveFixture(['extension/A','extension/a']).run(),/Duplicate/);
+});
+
+async function stagedFixture(t) {
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-install-test-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const bytes=Buffer.from('VSIX test content'), hash=createHash('sha256').update(bytes).digest('hex');
+  const ids=['openai.chatgpt','anthropic.claude-code'], audio=require('../access/codex-audio.json');
+  const savedHash=audio.sha256;
+  audio.sha256=hash;
+  t.after(()=>{ audio.sha256=savedHash; });
+  const events=[], requests=[];
+  const opts={appRoot:root,executable:process.execPath,extensions:path.join(root,'extensions'),userData:path.join(root,'profile'),
+    catalog:path.join(root,'agents.json'),platform:'windows',report:(...args)=>events.push(args)};
+  await fs.mkdir(path.join(root,'out')); await fs.mkdir(opts.extensions);
+  await fs.writeFile(opts.catalog,JSON.stringify(ids.map(id=>({id,version:'1.2.3',windows:hash}))));
+  const fail=path.join(root,'interrupt');
+  await fs.writeFile(path.join(root,'out','cli.js'), `
+    const fs=require('node:fs'),p=require('node:path'),a=process.argv,root=p.dirname(__dirname);
+    if(!a.includes('--do-not-include-pack-dependencies')||process.env.EDITORLM_INSTALL_PROGRESS!=='1')process.exit(4);
+    const dir=a[a.indexOf('--extensions-dir')+1],file=a[a.indexOf('--install-extension')+1],id=p.basename(file,'.vsix');
+    if(process.env.EDITORLM_VERIFIED_CODEX!==(id==='openai.chatgpt'?'1':'0'))process.exit(6);
+    if(fs.readFileSync(file,'utf8')!=='VSIX test content')process.exit(5);
+    fs.appendFileSync(p.join(root,'installs'),id+'\\n');
+    console.log('EDITORLM_EXTRACT 11544 11546 18473');
+    if(fs.existsSync(p.join(root,'interrupt')))process.exit(6);
+    const registry=p.join(dir,'extensions.json'), rows=fs.existsSync(registry)?JSON.parse(fs.readFileSync(registry)):[];
+    const [publisher,name]=id.split('.'),folder=p.join(dir,id);
+    fs.mkdirSync(folder,{recursive:true});
+    fs.writeFileSync(p.join(folder,'package.json'),JSON.stringify({publisher,name,version:'1.2.3',main:'entry.js'}));
+    fs.writeFileSync(p.join(folder,'entry.js'),'');
+    rows.push({identifier:{id},relativeLocation:id,version:'1.2.3'});
+    fs.writeFileSync(registry,JSON.stringify(rows));
+    console.log('EDITORLM_EXTRACT 18471 18473 18473');`);
+  t.mock.method(global,'fetch', async url => {
+    requests.push(url);
+    return new Response(bytes);
+  });
+  return {opts, requests, events, fail, audio:audio.id, ids, installs:async()=> (await fs.readFile(path.join(root,'installs'),'utf8')).trim().split('\n')};
+}
+
+test('a chosen assistant opens alone, then one writer registers other packages without a second API request',async t=>{
+  const {opts,requests,audio,ids,installs}=await stagedFixture(t);
+  for(const first of [...ids,'github.copilot-chat']) {
+    const p=await planAgents(opts,first);
+    assert.deepEqual(p.foreground,ids.filter(id=>id===first));
+    assert.deepEqual(p.deferred,[...ids.filter(id=>id!==first),audio]);
+  }
+  assert.equal(requests.length,0);
+  const p=await planAgents(opts,ids[1]);
+  await prepareAgents({...opts,ids:p.foreground});
+  assert.deepEqual(await installs(),[ids[1]]);
+  const queue=backgroundAgents(opts,p.deferred,()=>assert.fail('background failure'));
+  assert.ok(queue.status().every(row=>row.phase==='queued'));
+  const a=queue.start(); assert.equal(a,queue.start()); await a;
+  assert.deepEqual(await installs(),[ids[1],ids[0],audio]);
+  assert.ok(queue.status().every(row=>row.phase==='ready'));
+  const next=await planAgents(opts,ids[1]);
+  assert.deepEqual(next,{first:ids[1],foreground:[],deferred:[]});
+  await queue.start(); assert.equal(requests.length,3);
+});
+
+test('renewal waits for the cancelled background writer before continuing a partially prepared installation',async t=>{
+  const {opts,ids,installs}=await stagedFixture(t);
+  let aborting=false;
+  const {promise:started,resolve}=Promise.withResolvers();
+  global.fetch.mock.mockImplementationOnce(async (_url,{signal}) => {
+    resolve();
+    await new Promise(done=>signal.addEventListener('abort',done,{once:true}));
+    aborting=true;
+    throw signal.reason;
+  });
+  const queue=backgroundAgents(opts,ids,()=>assert.fail('lease pause is not a preparation failure'));
+  const first=queue.start();
+  await started;
+  queue.pause();
+  assert.ok(queue.status().every(row=>row.phase==='queued'));
+  await Promise.all([first,queue.start(),queue.start()]);
+  assert.ok(aborting);
+  assert.deepEqual(await installs(),ids);
+  assert.ok(queue.status().every(row=>row.phase==='ready'));
+});
+
+test('interrupted extraction keeps the verified package, rehashes it, and removes it only after registration',async t=>{
+  const {opts,requests,events,fail,ids}=await stagedFixture(t);
+  const run=()=>prepareAgents({...opts,ids:[ids[0]]});
+  const file=path.join(opts.userData,'agent-cache',ids[0],ids[0]+'.vsix');
+  await fs.writeFile(fail,'1');
+  await assert.rejects(run(),/agent_install_exit/);
+  assert.ok(events.some(e=>e[1]==='extracting' && e[2]===11544));
+  assert.equal(await fs.readFile(file,'utf8'),'VSIX test content');
+  await assert.rejects(run(),/agent_install_exit/);
+  assert.equal(requests.length,1);
+  await fs.writeFile(file,'VSIX test contenX');
+  await fs.unlink(fail);
+  await run();
+  assert.equal(requests.length,2);
+  assert.ok(events.some(e=>e[1]==='verifying'));
+  assert.equal(events.at(-1)[1],'ready');
+  await assert.rejects(fs.access(file),{code:'ENOENT'});
+});
+
+test('a failed voice install is independently retryable and does not reinstall Codex or Claude',async t=>{
+  const {opts,requests,fail,ids,audio,installs}=await stagedFixture(t);
+  await prepareAgents(opts);
+  const {foreground,deferred}=await planAgents(opts,ids[0]);
+  assert.deepEqual(foreground,[]); assert.deepEqual(deferred,[audio]);
+  let failures=0;
+  const queue=backgroundAgents(opts,deferred,()=>failures++);
+  await fs.writeFile(fail,'1'); await queue.start();
+  assert.equal(queue.status()[0].phase,'failed');assert.equal(failures,1);
+  await fs.unlink(fail);await queue.start();
+  assert.equal(queue.status()[0].phase,'ready');
+  assert.equal(requests.length,3);
+  assert.match(requests.at(-1),/\/openai\/codex-audio\/[\d.]+\/file\/openai\.codex-audio-[\d.]+\.vsix$/);
+  assert.deepEqual((await installs()).slice(2),[audio,audio]);
+  await fs.unlink(path.join(opts.extensions,ids[1],'entry.js'));
+  assert.deepEqual((await planAgents(opts,ids[0])).foreground,[ids[1]],'a broken existing provider requires repair before opening');
+});
 
 test('local storage failures are actionable even before download and diagnostics cannot mask them', async t => {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-storage-'));

@@ -55,10 +55,12 @@ export class DesktopStartup {
   }
 
   private async prepare(): Promise<void> {
+    const selected = process.env.EDITORLM_DESKTOP_FIRST_AGENT;
+    const initial = selected && desktopStarterHosts().find(host => agentHosts[host].extensionId.toLowerCase() === selected) || defaultAgentHost;
     const folders = vscode.workspace.workspaceFolders;
     const uri = folders?.length === 1 ? folders[0].uri : undefined;
     if (uri?.scheme !== "file") {
-      await vscode.commands.executeCommand(agentHosts[defaultAgentHost].panelCommand);
+      await vscode.commands.executeCommand(agentHosts[initial].panelCommand);
       this.setStage("ready"); return;
     }
     if (!vscode.workspace.isTrusted) { this.setStage("trust"); return; }
@@ -87,14 +89,14 @@ export class DesktopStartup {
       this.firstChatFolder = uri.fsPath;
     }
     const firstChat = own && this.firstChatFolder === uri.fsPath;
-    if (firstChat && hosts.includes(copilotAgentHost)) {
+    if (firstChat && !selected && hosts.includes(copilotAgentHost)) {
       await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args), vscode.extensions);
     }
-    const preferred = hosts.includes(defaultAgentHost) ? defaultAgentHost : hosts[0];
+    const preferred = hosts.includes(initial) ? initial : hosts[0];
     if (preferred) {
       if (!await focusSelectedAgent(preferred)) throw Error("desktop_agent_panel_unavailable");
     } else {
-      await vscode.commands.executeCommand(agentHosts[defaultAgentHost].panelCommand);
+      await vscode.commands.executeCommand(agentHosts[initial].panelCommand);
     }
     // Capture the owned waiting/consent tab before the ready callback disposes
     // it. Slow first runs show that tab while the native providers load.

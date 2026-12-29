@@ -1,7 +1,7 @@
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
 import { inspectSetupLocation, setupLocationBranches, createSetupLocation, deleteSetupLocation } from "../project/setupFolderTree.js";
 import { hasDesktopProjectShell, hasExistingEditorLmProject, cloudDocumentsRoot, cloudProjectRoot, prepareSetupFolder, type SetupFolderChoice } from "../project/setupFolder.js";
-import { noteDesktopIssue } from "../gateway/desktopSession.js";
+import { desktopAgentStatus, noteDesktopIssue } from "../gateway/desktopSession.js";
 import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
@@ -353,6 +353,21 @@ export async function startApprovedCloudStarter(context: vscode.ExtensionContext
   return true;
 }
 
+// The launcher alone owns a pending native install. Prepare its MCP and
+// project assets now, but keep the assistant unavailable until VS Code has
+// actually registered the expected version. Never infer a queue from a
+// missing/disabled extension, or skip a newly declared runtime dependency.
+async function preparingDesktopExtension(id: string): Promise<boolean> {
+  if (!process.env.EDITORLM_DESKTOP_SESSION_FILE || !process.env.EDITORLM_DESKTOP_FIRST_AGENT) return false;
+  if (id === "openai.codex-audio") {
+    const manifest = vscode.extensions.getExtension("openai.chatgpt")?.packageJSON;
+    return !manifest?.extensionDependencies?.includes(id);
+  }
+  if (!process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS?.split(",").includes(id) ||
+      vscode.extensions.getExtension(id)) return false;
+  return (await desktopAgentStatus()).some(item => item.id === id && item.phase !== "ready" && item.phase !== "failed");
+}
+
 export async function capabilityService(context: vscode.ExtensionContext, account: EditorLmAccountService, project: string, registry: string): Promise<CapabilityService> {
   if (!vscode.workspace.isTrusted || !await hasUsageConsent()) throw new Error("capability_consent_required");
   const token = await account.getActiveAccessToken();
@@ -397,6 +412,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
     },
     isHostConfigured: async host => {
       for (const extensionId of hostExtensionIdsForPlatform(host, process.platform, vscode.extensions.getExtension(agentHosts[host].extensionId)?.packageJSON)) {
+        if (await preparingDesktopExtension(extensionId)) continue;
         if (!await waitForExtensionRegistration(extensionId, vscodeExtensionRegistry, 10_000)) throw Error(`setup_check:${host}:extension`);
       }
       const command = await findSqliteCapableNodeRuntime({ includeCodexRuntime: host === "codex" }).catch(() => { throw Error(`setup_check:${host}:runtime`); });
@@ -441,12 +457,14 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
             return;
           }
           const preinstalledOnly = Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE || cloudDocumentsRoot(process.platform, true, homedir()));
+          if (preinstalledOnly && await preparingDesktopExtension(extensionId)) return;
           if (preinstalledOnly && !await ensureExtensionRegistration(extensionId, vscodeExtensionRegistry)) {
             throw new CapabilityContractError("provider_installation_pending");
           }
           // Cloud images already contain agents; only registration may be pending.
           // Desktop setup can still install a missing extension with consent.
           for (const requiredExtensionId of hostExtensionIdsForPlatform(host, process.platform, vscode.extensions.getExtension(agentHosts[host].extensionId)?.packageJSON)) {
+            if (await preparingDesktopExtension(requiredExtensionId)) continue;
             try {
               const registered = await ensureExtensionRegistration(requiredExtensionId, vscodeExtensionRegistry,
                 preinstalledOnly ? undefined : async id => { await vscode.commands.executeCommand("workbench.extensions.installExtension", id); });

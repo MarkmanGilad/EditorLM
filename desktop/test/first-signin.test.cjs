@@ -281,7 +281,7 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
     return timer;
   };
   const module={exports:{}};
-  runInNewContext(gate, {module, __dirname, process:proc, fetch:fakeFetch, URL, AbortSignal,
+  runInNewContext(gate, {module, __dirname, process:proc, fetch:fakeFetch, URL, AbortSignal, AbortController,
     Date:{now:()=>now}, clearTimeout:timer=>timers.delete(timer), setTimeout:schedule,
     require:id=>modules[id]??(id.startsWith('node:')?require(id):{})});
   let rejection;

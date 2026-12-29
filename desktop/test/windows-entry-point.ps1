@@ -60,6 +60,7 @@ if(!(Test-Path -LiteralPath $receipt)){throw 'Confirmed update did not finish an
 $reopened=Get-Content -LiteralPath $receipt
 if($reopened[0] -ne $stable){throw 'Updater did not reopen the stable entry point'}
 if($reopened[2] -ne '0'){throw 'An in-app upgrade must not trigger first sign-in'}
+if($reopened[4]){throw 'An in-app upgrade must not change the initial assistant'}
 if($reopened[3] -ne '1'){throw 'The in-app restart did not notify the new editor to reveal its window'}
 Write-Output 'Installer fixture launched and reopened the stub. Live in-app update remains a separate check.'
 if((Get-FileHash -LiteralPath $pin).Hash -ne $stablePinHash){throw 'Stable pin was rewritten on ordinary upgrade'}

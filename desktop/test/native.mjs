@@ -242,6 +242,21 @@ try {
     } finally { render(message, phase); }
   })()`);
   assert.equal(actionsVisible, true, 'retry and support must be visible without scrolling');
+  if (agentMode && mac) {
+    await wait(() => evaluate(account, 'document.body.dataset.phase === "initial"'), 'manual account screen');
+    assert.equal(await evaluate(account, `(() => {
+      const choice = document.getElementById('first-agent');
+      const button = document.getElementById('login');
+      if (choice.options.length !== 3 || choice.value !== 'openai.chatgpt' ||
+          ![choice, button].every(el => {
+            const r = el.getBoundingClientRect();
+            return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+          })) return false;
+      choice.value = 'anthropic.claude-code';
+      choice.dispatchEvent(new Event('change', {bubbles:true}));
+      return true;
+    })()`), true, 'existing manual login includes the initial assistant');
+  }
   if (!firstWindowsSetup) await evaluate(account, 'document.getElementById("login").click()');
   try { await wait(() => start, 'PKCE login request'); }
   catch (error) {
@@ -398,6 +413,8 @@ try {
     await verifyUpdateWindow();
     const pid=await finishWindow();
     const first=sample('agent-probe/activation.json');
+    assert.equal(first.selected, mac ? 'anthropic.claude-code' : 'openai.chatgpt');
+    assert.deepEqual(first.pendingAtLaunch, [mac ? 'openai.chatgpt' : 'anthropic.claude-code', 'openai.codex-audio']);
     for(const file of ['result.json','activation.json']) renameSync(path.join(probe,file),path.join(probe,'first-'+file));
     const leases=issuedDeadlines.length;
     const openedAt=Date.now();
@@ -406,7 +423,9 @@ try {
     assert.notEqual(sample('workbench-pid'),pid);
     assert.ok(issuedDeadlines.length>leases,'reopened with a renewed desktop lease');
     assert.deepEqual(repeated,result);
-    const {started,activationMs}=sample('agent-probe/activation.json');
+    const {started,activationMs,registrationMs,activationCallMs,selected,pendingAtLaunch}=sample('agent-probe/activation.json');
+    assert.equal(selected, first.selected);
+    assert.deepEqual(pendingAtLaunch, [], 'second launch must reuse every installed package');
     assert.ok(started>=openedAt);
     const readyMs=Object.fromEntries(Object.entries(activationMs).map(([name,ms])=>[name,started-openedAt+ms]));
     for (const name of ['Codex','Claude Code','Copilot']) assert.ok(Number.isFinite(readyMs[name]),name);
@@ -414,7 +433,10 @@ try {
       platform:process.platform,
       revision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
       installedAndActivated:result, reopened:repeated,
-      firstActivationMs:first.activationMs, secondLaunchToProbeMs:started-openedAt, secondLaunchToActivationMs:readyMs
+      selected, firstRegistrationMs:first.registrationMs, firstActivationMs:first.activationMs, firstActivationCallMs:first.activationCallMs,
+      background:first.pendingAtLaunch, activeBeforeRequest:first.activeBeforeRequest, secondBackground:pendingAtLaunch,
+      secondLaunchToProbeMs:started-openedAt, secondLaunchToActivationMs:readyMs,
+      secondRegistrationMs:registrationMs, secondActivationCallMs:activationCallMs
     };
     console.log('Native provider timings',JSON.stringify(timing));
     writeFileSync(path.join(process.env.EDITORLM_TEST_REPORT,'native-agents.json'),JSON.stringify(timing));

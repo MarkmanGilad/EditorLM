@@ -9,7 +9,7 @@ const updates = require('./updates.cjs');
 const {showUpdateProgress, downloadProgress, revealDownload} = require('./update-progress.cjs');
 const {checkForUpdate, waitForUpdateStep} = require('./manual-update.cjs');
 const {updateStatus} = require('./update-status.cjs');
-const {prepareAgents, preparationMessage} = require('./prepare-agents.cjs');
+const {prepareAgents, preparationMessage, planAgents, backgroundAgents} = require('./prepare-agents.cjs');
 const {openWindowsUpdate} = require('./windows-update.cjs');
 const macUpdate = require('./macos-update.cjs');
 const {clearIncompleteGitConfig} = require('./inherited-git-config.cjs');
@@ -17,7 +17,7 @@ const {refreshBuiltinCache} = require('./builtin-cache.cjs');
 
 const editorOpeningTask = 'פתיחת העורך וחלון השיחה';
 const openingEditorMessage = 'העורך וחלון השיחה נפתחים כעת.';
-/** One line saying what happens now. Percent only while the download size is known. */
+/** Percent from network response bytes or completed archive entries only. */
 function preparationStep(product, step, bytes, total) {
   const mb = size => Math.max(1, Math.round(size / 1048576));
   // Isolate the Latin product name and mark the percent so the Hebrew line keeps its order.
@@ -27,6 +27,8 @@ function preparationStep(product, step, bytes, total) {
     return `מוריד את ${name}` + (bytes ? ` · ${mb(bytes)} MB` : '');
   }
   if (step === 'retrying') return `הורדת ${name} נקטעה. מנסים שוב אוטומטית.`;
+  if (step === 'verifying') return `בודקים את חבילת ההתקנה השמורה של ${name}`;
+  if (step === 'extracting') return `חילוץ ${name} · ${bytes.toLocaleString('he-IL')} קבצים`;
   if (step === 'installing') return `מתקין את ${name}`;
   if (step === 'connecting') return `מתחבר לחנות ההרחבות כדי להוריד את ${name}`;
   return `הסוכן ${name} מוכן`;
@@ -57,6 +59,16 @@ async function unlock() {
   // This hint grants no account, OCR, browser or workspace authorization.
   const startFromSetup = process.platform === 'win32' && process.env.EDITORLM_SETUP_SIGN_IN === '1';
   delete process.env.EDITORLM_SETUP_SIGN_IN;
+  const choices = ['openai.chatgpt','anthropic.claude-code','github.copilot-chat'];
+  let firstAgent = startFromSetup && choices.includes(process.env.EDITORLM_SETUP_FIRST_AGENT)
+    ? process.env.EDITORLM_SETUP_FIRST_AGENT : undefined;
+  delete process.env.EDITORLM_SETUP_FIRST_AGENT;
+  delete process.env.EDITORLM_DESKTOP_FIRST_AGENT;
+  delete process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS;
+  const agentsStop = new AbortController();
+  let background;
+  // A cancelled save can veto will-quit. Only cancel the writer on real exit.
+  app.once('quit', () => agentsStop.abort());
   // Inno sets this only for a confirmed in-app update. It affects window
   // presentation once, never the account, trust or starter-project checks.
   const returnedFromUpdate = process.platform === 'win32' && process.env.EDITORLM_SETUP_UPDATED === '1';
@@ -392,6 +404,7 @@ async function unlock() {
   }
   function relock() {
     if (closing) return;
+    background?.pause();
     preparingWorkspace = false; reviewingTrust = false; clearTimeout(preparationTimer);
     suspend();
     closing = true;
@@ -446,6 +459,7 @@ async function unlock() {
     if (closing) {
       if (quitting || admittedUser !== session.userId) return;
       closing = false;
+      if (workspacePresented) void background?.start();
     }
     if (!admitted) {
       if (base && ![1, 2].includes(session.starterConsentVersion)) {
@@ -466,18 +480,20 @@ async function unlock() {
       admittedUser = session.userId;
       const bundled = path.join(app.getAppPath(), 'extensions', 'editorlm');
       let extensionPath = bundled;
+      let peer = false;
       if (base) {
         const root = app.getPath('userData'), ownerFile = path.join(root, 'components-owner.json');
         // Keep later file-open processes from changing the active snapshot while its owner is running.
-        let owner = false, peer = false;
+        let owner = false;
         try {
           const {pid} = JSON.parse(fs.readFileSync(ownerFile, 'utf8'));
+          if (pid === process.pid && componentState) owner = true;
           if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid) {
             try { process.kill(pid, 0); peer = true; } catch (error) { if (error.code === 'ESRCH') fs.unlinkSync(ownerFile); }
           }
         } catch {}
         try { fs.writeFileSync(ownerFile, JSON.stringify({pid:process.pid}), {flag:'wx',mode:0o600}); owner = true; } catch {}
-        if (owner) {
+        if (owner && !componentState) {
           process.on('exit', () => { try { if (JSON.parse(fs.readFileSync(ownerFile,'utf8')).pid === process.pid) fs.unlinkSync(ownerFile); } catch {} });
           componentState = await updates.components({base, userData:root, builtin:path.join(app.getAppPath(),'extensions'),
             origin:config.origin, access:session.accessToken, envelope:session.lease.components?.[platform],
@@ -509,16 +525,30 @@ async function unlock() {
         status('בודקים את הרכיבים המותקנים.', 'preparing');
         show();
         try {
-          await prepareAgents({appRoot:app.getAppPath(), executable:process.execPath,
+          const options = {appRoot:app.getAppPath(), executable:process.execPath, signal:agentsStop.signal,
             extensions:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), userData:privateRoot, catalog, platform,
             report(name, step, bytes, total) {
               const mb = size => Math.max(1, Math.round(size / 1048576));
               if (step === 'ready') setTask(name, 'done');
+              else if (step === 'extracting') setTask(name, 'run', total + '%', total);
+              else if (step === 'verifying') setTask(name, 'run', 'בודק');
               else if (step === 'downloading') setTask(name, 'run', total ? `${mb(bytes || 0)} / ${mb(total)} MB` : bytes ? `${mb(bytes)} MB` : 'מוריד', total ? Math.floor((bytes || 0) * 100 / total) : undefined);
               else if (step === 'retrying') setTask(name, 'run', 'מנסה שוב');
               else setTask(name, 'run', step === 'installing' ? 'מתקין' : 'מתחבר');
               status(preparationStep(name, step, bytes, total), 'preparing');
-            }});
+            }};
+          const plan = await planAgents(options, session.firstAgent || firstAgent || 'openai.chatgpt');
+          for (const id of plan.deferred) {
+            if (id === 'openai.chatgpt') setTask('Codex', 'wait', 'יותקן ברקע');
+            if (id === 'anthropic.claude-code') setTask('Claude Code', 'wait', 'יותקן ברקע');
+          }
+          if (!peer) {
+            await prepareAgents({...options, ids:plan.foreground});
+            if (plan.deferred.length) background = backgroundAgents(options, plan.deferred, () => record('agent_install_failed'));
+            else await fs.promises.rm(path.join(privateRoot, 'agent-preparation-failure.json'), {force:true}).catch(()=>{});
+          }
+          process.env.EDITORLM_DESKTOP_FIRST_AGENT = plan.first;
+          process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS = plan.deferred.join(',');
         } catch (error) {
           record('agent_install_failed');
           for (const task of tasks || []) if (agentNames.includes(task.name) && task.state !== 'done')
@@ -529,6 +559,11 @@ async function unlock() {
         if (!expiry() || expiry() <= Date.now()) { status('נדרש אימות מנוי מחודש לפני הכניסה לעורך.', 'unavailable'); return; }
       }
       await startBroker(path.dirname(file), async action => {
+        if (action === '/agent-status' || action === '/agent-retry') {
+          if (!admitted || closing || !expiry() || expiry() <= Date.now()) return undefined;
+          if (action === '/agent-retry' && workspacePresented) void background?.start();
+          return {items:background?.status() || []};
+        }
         if (action.startsWith('/workspace-')) {
           if (!preparingWorkspace || closing || !expiry()) return {acknowledged:false};
           if (action === '/workspace-ready') {
@@ -537,6 +572,7 @@ async function unlock() {
             workspacePresented = true;
             preparingWorkspace = false; reviewingTrust = false;
             clearTimeout(preparationTimer); restoreWindows();
+            if (expiry() > Date.now()) void background?.start();
           } else if (action === '/workspace-trust' || action === '/workspace-consent' || action === '/workspace-agent-recovery') {
             clearTimeout(preparationTimer);
             reviewingTrust = true;
@@ -727,7 +763,11 @@ async function unlock() {
         status(openingEditorMessage, 'preparing');
         show();
         startPreparationTimer();
-      } else if (screen) screen.destroy();
+      } else {
+        if (screen) screen.destroy();
+        // The isolated native extension probe has no starter project.
+        void background?.start();
+      }
       admit();
     }
     restoreWindows();
@@ -806,7 +846,7 @@ async function unlock() {
         status(err.status === 410 ? expired : 'החיבור לחשבון נקטע. בדוק את החיבור לאינטרנט ונסה להיכנס שוב.', 'loginFailed');
         return;
       }
-      session = { starterConsentVersion: 2, userId: user.userId, accessToken: user.accessToken, refreshToken: user.refreshToken, tokenEnd: Date.now() + user.expiresIn * 1000 };
+      session = { starterConsentVersion: 2, firstAgent, userId: user.userId, accessToken: user.accessToken, refreshToken: user.refreshToken, tokenEnd: Date.now() + user.expiresIn * 1000 };
       persist(); await check();
     };
     Promise.resolve(pending).then(() => run(finish));
@@ -824,6 +864,8 @@ async function unlock() {
   powerMonitor.on('resume', () => { suspend(); run(check); });
   ipcMain.on('editorlm:account-action', (event, action) => {
     if (!screen || event.senderFrame !== screen.webContents.mainFrame) return;
+    if (phase === 'initial' && !session && typeof action === 'string' && action.startsWith('first:') &&
+        choices.includes(action.slice(6))) { firstAgent = action.slice(6); return; }
     if (action === 'diagnostics') void showDiagnostics();
     if (action === 'save' && closing) void saveAndRestart();
     if (action === 'login' && phase === 'starterConsent' && session && expiry() && !admitted) {

@@ -70,7 +70,7 @@ test("only selected assistants have instructions, reloading restores the selecti
   assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{command:"focus-agent", host:"claude-code"}]);
 });
 
-async function starter(options: {trusted?: boolean; installed?: boolean; own?: boolean; shell?: boolean;
+async function starter(options: {trusted?: boolean; installed?: boolean; own?: boolean; shell?: boolean; first?:string;
   evidence?: boolean; document?: boolean; customEditor?: boolean; waitingTab?: boolean; missingHost?: boolean; failFocusOnce?: boolean} = {}) {
   const source = await readFile("out/src/integrations/desktopStartup.js", "utf8");
   const events: string[] = [];
@@ -87,7 +87,7 @@ async function starter(options: {trusted?: boolean; installed?: boolean; own?: b
     "../gateway/desktopSession.js":{desktopSession:async (stage:string)=>events.push(stage)},
     "../project/desktopFolders.js":{ownsDesktopStarter:async()=>options.own!==false},
     "../project/setupFolder.js":{hasDesktopProjectShell:async()=>options.shell!==false},
-    "../core/agentHosts.js":{desktopStarterHosts:()=>agentHostIds,defaultAgentHost:"codex",copilotAgentHost:"github-copilot"},
+    "../core/agentHosts.js":{...require("../src/core/agentHosts.js"), desktopStarterHosts:()=>agentHostIds},
     "../core/usageConsent.js":{hasUsageConsent:async()=>true, missingHostConsent:async()=>[]},
     "./capabilityIntegration.js":{installDesktopStarter:async()=>events.push("install")},
     "./agentPanels.js":{openAgentPanels:async()=>events.push("tabs")},
@@ -96,7 +96,7 @@ async function starter(options: {trusted?: boolean; installed?: boolean; own?: b
   };
   const output: any = {};
   runInNewContext(source, {exports:output,require:(id:string)=>modules[id]??require(id),console:{error:()=>{}},
-    process:{env:{EDITORLM_DESKTOP_STARTER_OWNER:"user", EDITORLM_DESKTOP_OPENING_EVIDENCE:options.evidence?"1":undefined}}});
+    process:{env:{EDITORLM_DESKTOP_STARTER_OWNER:"user", EDITORLM_DESKTOP_FIRST_AGENT:options.first, EDITORLM_DESKTOP_OPENING_EVIDENCE:options.evidence?"1":undefined}}});
   let waiting = Boolean(options.waitingTab);
   const startup=new output.DesktopStartup(context,{},"user",async()=>"registry",()=>{
     if (complete && waiting) { waiting=false; events.push("close-wait"); }
@@ -104,6 +104,21 @@ async function starter(options: {trusted?: boolean; installed?: boolean; own?: b
   await Promise.all([startup.finish(),startup.finish()]);
   return {startup, events, complete:()=>complete};
 }
+
+test("a staged first chat focuses the selected assistant once and help opens with the matching sign-in", async () => {
+  const saved=process.env.EDITORLM_DESKTOP_FIRST_AGENT;
+  try {
+    for (const [first,host] of [["openai.chatgpt","codex"],["anthropic.claude-code","claude-code"],["github.copilot-chat","github-copilot"]]) {
+      const start = await starter({first});
+      assert.deepEqual(start.events,["workspace-preparing","install",host,"workspace-ready","editorlm.gettingStarted/first-desktop-chat"]);
+      process.env.EDITORLM_DESKTOP_FIRST_AGENT=first;
+      assert.ok(desktopHelpHtml("he",agentHostIds).includes("b.dataset.host==='" + host + "'"));
+    }
+  } finally {
+    if (saved === undefined) delete process.env.EDITORLM_DESKTOP_FIRST_AGENT;
+    else process.env.EDITORLM_DESKTOP_FIRST_AGENT=saved;
+  }
+});
 
 test("first-chat help waits for all selected assistants, preserves focus and never interrupts a document or return visit", async () => {
   const guide = "editorlm.gettingStarted/first-desktop-chat";

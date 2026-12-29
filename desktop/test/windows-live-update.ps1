@@ -4,6 +4,8 @@
 # In the synthetic work\sample.md type the marker below WITHOUT saving it.
 # For the forward test keep the built-in Markdown preview open alongside its
 # source. Both tabs should show the same pending edit before confirmation.
+# From is the installed base. If a newer component is already active, pass
+# its exact version in FromComponent. Verify both before starting Setup.
 # Run cancellations separately. Any return to idle invalidates this trial.
 # Do not use the entry-point fixture or a manually launched copy of Setup here.
 param(
@@ -12,7 +14,8 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$To,
   [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$InstallerSha256,
   [Parameter(Mandatory)][ValidateSet('installed','development')][string]$Updater,
-  [ValidateRange(30,3600)][int]$Seconds=1200
+  [ValidateRange(30,3600)][int]$Seconds=1200,
+  [ValidatePattern('^\d+\.\d+\.\d+$')][string]$FromComponent
 )
 $ErrorActionPreference='Stop'
 $homeDir=Join-Path $env:LOCALAPPDATA 'Programs\EditorLM Desktop'
@@ -63,12 +66,14 @@ function Get-UpdateStatus {
     }
   }catch{return} # expected while the app exits and reopens
 }
+$effective=if($FromComponent){$FromComponent}else{$From}
+if($FromComponent -and [version]$FromComponent -le [version]$From){throw 'Expected a component newer than the installed base'}
 $watch=[diagnostics.stopwatch]::StartNew()
 function Write-Stage([string]$stage,[bool]$passed=$false){
-  [pscustomobject]@{stage=$stage;from=$From;to=$To;updater=$Updater;ms=$watch.ElapsedMilliseconds;
+  [pscustomobject]@{stage=$stage;from=$From;effective=$effective;to=$To;updater=$Updater;ms=$watch.ElapsedMilliseconds;
     utc=[DateTime]::UtcNow.ToString('o');passed=$passed}
 }
-if([version]$To -le [version]$From -or (Test-Path -LiteralPath $file) -or
+if([version]$To -le [version]$effective -or (Test-Path -LiteralPath $file) -or
    !(Test-Path -LiteralPath (Join-Path $Project '.editorlm\PROJECT_MAP.md')) -or
    !(Test-Path -LiteralPath (Join-Path $data 'desktop-account.bin'))){throw 'Start in the test project before downloading the upgrade'}
 $original=[IO.File]::ReadAllText($work)
@@ -76,7 +81,9 @@ if(!$original.StartsWith('# Update acceptance') -or $original.Contains($marker))
 $before=@(Get-FixtureHashes)
 $versionFile=Join-Path $access 'product-version.json'
 $first=Get-UpdateStatus
-if(!$first -or $first.status.currentVersion -ne $From -or $first.status.availableVersion -ne $To -or
+if(!$first -or $first.status.currentVersion -ne $effective -or $first.status.availableVersion -ne $To -or
+   (($FromComponent -or $first.status.baseVersion) -and $first.status.baseVersion -ne $From) -or
+   $first.status.componentUpdate -or
    $first.status.busy -or $first.status.installerReady -or (Get-InstalledVersion $versionFile) -ne $From -or
    (Get-InstalledVersion $extension) -ne $From -or (Get-ItemPropertyValue -LiteralPath $registration -Name DisplayVersion) -ne $From){
   throw 'Open the old editor, sign in and wait for the selected upgrade offer'
