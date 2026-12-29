@@ -6,7 +6,7 @@ Path-preservation exception: disposable workspace compute was explicitly approve
 
 | Proposal | Open decision |
 | --- | --- |
-| [Tagging Markdown and processed sources](Markdown_Tagging_Plan_HE.md) | Pending approval. Stage 0 tests Markdown only in the cloud and on Windows. The first version proposes whole-file and passage tagging, prefix filtering, and in-app review in Explorer using Markdown or current, mapped source text. Direct selection in PDF and Word viewers follows in the second version. |
+| [Tagging documents and passages](Markdown_Tagging_Plan_HE.md) | Pending approval. Stage 0 tests Markdown only in the cloud and on Windows. The proposed first version supports direct selection and tagging in the built-in PDF and Word (DOCX) viewers, restores highlights on reopening, and uses verified word positions for scans. It also covers whole files, Markdown and mapped source text, tag filtering by initial, and in-app review in Explorer. |
 | [Product help and agent issue reporting](Agent_Product_Help_Plan_HE.md) | Proposed guide audit, full guide and chapter reads, hosted semantic help, and user-approved incident reports delivered to the administrator. |
 | [Office web: OneDrive first, CSPP second](Office_Web_Personal_Connection_Plan_HE.md) | Canonical-path exception: Phase A implementation is approved and underway on `codex/office-web-wopi`; old Azure first for all active users, independent of new billing, then the new environment. Local tests only; live setup/acceptance pending. CSPP remains conditional. |
 | [Detected text defects and visual review](Detected_Text_Defects_Visual_Review_Plan_HE.md) | Principle/order agreed; proposed corrective tool/publication changes are not yet approved for implementation. |
