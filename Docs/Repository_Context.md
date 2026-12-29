@@ -926,7 +926,7 @@ Retained-disk billing checkpoint (2026-10-09): after completed shared-lifecycle 
 
 ### Future_Plans
 
-- [תיוג מסמכי Markdown ומקורות מעובדים ב־EditorLM](Future_Plans/Markdown_Tagging_Plan_HE.md) — שלב 0 מוגבל ל־Markdown. הגרסה הראשונה כוללת תיוג מסמכים שלמים וקטעים ב־Markdown ובכל מקור עם טקסט מעובד עדכני ומיפוי תקף. סימון ישיר במציגי PDF ו־Word מתוכנן לגרסה השנייה. ההצעה ממתינה לאישור.
+- [תיוג מסמכי Markdown ומקורות מעובדים ב־EditorLM](Future_Plans/Markdown_Tagging_Plan_HE.md) — הצעה לאישור. הניסוי הראשון מוגבל ל־Markdown. בגרסה הראשונה מוצעים תיוג מסמכים וקטעים ב־Markdown ובטקסט מעובד ממופה, סינון תגיות לפי אות ראשונה, קריאת קטעים בסייר וחזרה למקור בתוך היישום. סימון ישיר במציגי PDF ו־Word מתוכנן לגרסה השנייה.
 
 - [תוכנית הדרכה, אבחון ודיווח תקלות למנהל המערכת](Future_Plans/Agent_Product_Help_Plan_HE.md) — עדכון המדריכים, קריאה מלאה, חיפוש וקטורי ושילוב מסלול הדיווח המאושר בידי המשתמש. הצעה לאישור.
 
