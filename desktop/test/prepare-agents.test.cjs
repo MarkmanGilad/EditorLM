@@ -107,7 +107,13 @@ async function stagedFixture(t) {
     if(fs.readFileSync(file,'utf8')!=='VSIX test content')process.exit(5);
     fs.appendFileSync(p.join(root,'installs'),id+'\\n');
     console.log('EDITORLM_EXTRACT 11544 11546 18473');
-    if(fs.existsSync(p.join(root,'interrupt')))process.exit(6);
+    const ticket=process.env.EDITORLM_INSTALL_TICKET;
+    if(!/^[a-f0-9]{24}$/.test(ticket))process.exit(7);
+    if(fs.existsSync(p.join(root,'interrupt'))){
+      const stage=p.join(dir,'.elm-'+ticket+'-'+process.pid);
+      fs.mkdirSync(stage);fs.writeFileSync(p.join(stage,'partial'),'interrupted');
+      process.exit(6);
+    }
     const registry=p.join(dir,'extensions.json'), rows=fs.existsSync(registry)?JSON.parse(fs.readFileSync(registry)):[];
     const [publisher,name]=id.split('.'),folder=p.join(dir,id);
     fs.mkdirSync(folder,{recursive:true});
@@ -173,6 +179,8 @@ test('interrupted extraction keeps the verified package, rehashes it, and remove
   await assert.rejects(run(),/agent_install_exit/);
   assert.ok(events.some(e=>e[1]==='extracting' && e[2]===11544));
   assert.equal(await fs.readFile(file,'utf8'),'VSIX test content');
+  assert.deepEqual(await fs.readdir(opts.extensions),[]);
+  assert.deepEqual(await fs.readdir(path.dirname(file)),[path.basename(file)]);
   await assert.rejects(run(),/agent_install_exit/);
   assert.equal(requests.length,1);
   await fs.writeFile(file,'VSIX test contenX');
@@ -182,6 +190,53 @@ test('interrupted extraction keeps the verified package, rehashes it, and remove
   assert.ok(events.some(e=>e[1]==='verifying'));
   assert.equal(events.at(-1)[1],'ready');
   await assert.rejects(fs.access(file),{code:'ENOENT'});
+});
+
+test('after shutdown, recover only a stopped CLI with a matching private extraction ticket',async t=>{
+  const {opts,ids,requests}=await stagedFixture(t);
+  const folder=path.join(opts.userData,'agent-cache',ids[0]);
+  await fs.mkdir(folder,{recursive:true});
+  const token='a'.repeat(24);
+  const pid=await new Promise((resolve,reject)=>{
+    const child=require('node:child_process').execFile(process.execPath,['-e',''],{windowsHide:true},error=>error?reject(error):resolve(child.pid));
+  });
+  const receipt=path.join(folder,'stage-'+token+'.pending');
+  await fs.writeFile(receipt,'EditorLM VSIX 1');
+  const own=path.join(opts.extensions,'.elm-'+token+'-'+pid);
+  const unrelated=path.join(opts.extensions,'.elm-'+'b'.repeat(24)+'-'+pid);
+  const foreign=path.join(opts.extensions,'.temporary');
+  for(const dir of [own,unrelated,foreign]) {
+    await fs.mkdir(dir);
+    await fs.writeFile(path.join(dir,'keep'),'fixture');
+  }
+  await prepareAgents({...opts,ids:[ids[0]]});
+  await assert.rejects(fs.access(own),{code:'ENOENT'});
+  await assert.rejects(fs.access(receipt),{code:'ENOENT'});
+  for(const dir of [unrelated,foreign]) assert.equal(await fs.readFile(path.join(dir,'keep'),'utf8'),'fixture');
+  assert.equal(requests.length,1);
+});
+
+test('never follow a staged directory link or collect a running process, even with a ticket',async t=>{
+  const {opts,ids,requests}=await stagedFixture(t);
+  const folder=path.join(opts.userData,'agent-cache',ids[0]);
+  await fs.mkdir(folder,{recursive:true});
+  const token='c'.repeat(24), receipt=path.join(folder,'stage-'+token+'.pending');
+  await fs.writeFile(receipt,'EditorLM VSIX 1');
+  const own=path.join(opts.extensions,'.elm-'+token+'-'+process.pid);
+  const other=path.join(opts.appRoot,'external');
+  await fs.mkdir(other);
+  await fs.writeFile(path.join(other,'keep'),'fixture');
+  await fs.symlink(other,own,process.platform==='win32'?'junction':'dir');
+  const run=()=>prepareAgents({...opts,ids:[ids[0]]});
+  await assert.rejects(run(),/agent_write_denied/);
+  assert.equal(await fs.readFile(path.join(other,'keep'),'utf8'),'fixture');
+  await fs.unlink(own);
+  await fs.mkdir(own);
+  await fs.writeFile(path.join(own,'in-flight'),'fixture');
+  await assert.rejects(run(),/agent_install_exit/);
+  assert.equal(await fs.readFile(path.join(own,'in-flight'),'utf8'),'fixture');
+  assert.equal(requests.length,1);
+  assert.equal(await fs.readFile(receipt,'utf8'),'EditorLM VSIX 1');
 });
 
 test('a failed voice install is independently retryable and does not reinstall Codex or Claude',async t=>{

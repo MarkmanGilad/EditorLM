@@ -1,7 +1,7 @@
 'use strict';
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
-const {createHash} = require('node:crypto');
+const {createHash, randomBytes} = require('node:crypto');
 const fs = require('node:fs/promises');
 const {setTimeout:delay} = require('node:timers/promises');
 const path = require('node:path');
@@ -124,6 +124,36 @@ async function downloadAgent({id,agent,file,target,platform,report,signal}) {
   } finally { await output.close(); }
 }
 
+// VSCodium normally discards its extraction directory on error. A killed
+// process cannot do that. Only collect directories tied to our private
+// per-package ticket and a finished CLI. Never sweep unrelated dot folders.
+async function recoverExtractions(folder, extensions) {
+  for (const ticket of await fs.readdir(folder, {withFileTypes:true})) {
+    const match = /^stage-([a-f0-9]{24})\.pending$/.exec(ticket.name);
+    if (!ticket.isFile() || !match) continue;
+    const receipt = path.join(folder, ticket.name);
+    if (await fs.readFile(receipt,'utf8') !== 'EditorLM VSIX 1') continue;
+    const prefix = '.elm-' + match[1] + '-';
+    const root = await fs.lstat(extensions).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    if (root) {
+      if (!root.isDirectory() || root.isSymbolicLink()) throw Error('agent_write_denied');
+      const resolved = await fs.realpath(extensions);
+      for (const entry of await fs.readdir(extensions, {withFileTypes:true})) {
+        if (!entry.name.startsWith(prefix)) continue;
+        const pid = entry.name.slice(prefix.length);
+        if (!/^[1-9]\d{0,9}$/.test(pid) || Number(pid) > 0x7fffffff ||
+            !entry.isDirectory() || entry.isSymbolicLink()) throw Error('agent_write_denied');
+        try { process.kill(Number(pid), 0); throw Error('agent_install_exit'); }
+        catch (error) { if (error.code !== 'ESRCH') throw error; }
+        const target = path.join(resolved, entry.name);
+        if (path.dirname(target) !== resolved || await fs.realpath(target) !== target) throw Error('agent_write_denied');
+        await fs.rm(target, {recursive:true, maxRetries:3});
+      }
+    }
+    await fs.unlink(receipt);
+  }
+}
+
 // Single application instance. Each verified file survives a failed extraction
 // or a closed window. Never infer integrity from the name or the file length.
 async function verifiedPackage({userData, id, agent, platform, report, signal, ...options}) {
@@ -198,16 +228,29 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
       const install = installing.then(async () => {
         signal?.throwIfAborted();
         stage = 'install'; started = Date.now();
+        const folder = path.dirname(file);
+        await recoverExtractions(folder, extensions);
+        signal?.throwIfAborted();
+        const ticket = randomBytes(12).toString('hex');
+        const receipt = path.join(folder, 'stage-' + ticket + '.pending');
+        await fs.writeFile(receipt, 'EditorLM VSIX 1', {flag:'wx',mode:0o600});
         report(providers[id], 'installing');
         const env = {...process.env, ELECTRON_RUN_AS_NODE:'1', EDITORLM_INSTALL_PROGRESS:'1',
+          EDITORLM_INSTALL_TICKET:ticket,
           EDITORLM_VERIFIED_CODEX:id === 'openai.chatgpt' && platform === 'windows' ? '1' : '0'};
         delete env.VSCODE_IPC_HOOK_CLI;
         const job = execute(executable, [path.join(appRoot, 'out', 'cli.js'), '--user-data-dir', userData, '--extensions-dir', extensions,
           '--install-extension', file, '--do-not-include-pack-dependencies', '--force'], {env, timeout:installTimeout, windowsHide:true, signal});
         job.child.stdout.on('data', extractionReporter((files, percent) => report(providers[id], 'extracting', files, percent)));
-        await job;
+        try { await job; }
+        catch (error) {
+          // On shutdown the OS may end us too. The ticket survives for retry.
+          await recoverExtractions(folder, extensions).catch(()=>{});
+          throw error;
+        }
         stage = 'registration';
         if (!await complete(await readExtensions(extensions))) throw Error('agent_registration');
+        await fs.unlink(receipt).catch(()=>{});
         await fs.unlink(file).catch(()=>{});
         report(providers[id], 'ready');
       });
@@ -215,7 +258,7 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
       await install;
     } catch (error) {
       // Never persist provider output, request URLs, local paths or credentials.
-      const known = new Set(['agent_store','agent_size','agent_checksum','agent_registration','agent_incomplete']);
+      const known = new Set(['agent_store','agent_size','agent_checksum','agent_registration','agent_incomplete','agent_write_denied']);
       const reason = storageFailure(error) || (known.has(error.message) ? error.message : stage === 'install'
         ? (error.killed ? 'agent_install_timeout' : 'agent_install_exit')
         : (error.name === 'TimeoutError' ? 'agent_download_timeout' : 'agent_download_network'));

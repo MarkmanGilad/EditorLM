@@ -197,6 +197,14 @@ def configure_cli_progress(source):
                    'tp.mkdir(y,{recursive:!0})'):
         if marker not in source:
             raise ValueError("Review the VSCodium ZIP implementation")
+    # A hard exit skips the CLI's normal catch/delete path. Only our
+    # authenticated launcher supplies a fresh ticket for a managed VSIX.
+    # The upstream rename stays inside the original extensions directory.
+    location = 'this.extensionsScannerService.userExtensionsLocation.fsPath,'
+    source = replace_once(source, location + '`.${qe()}`',
+                          location + 'process.env.EDITORLM_INSTALL_PROGRESS==="1"&&'
+                          '/^[a-f0-9]{24}$/.test(process.env.EDITORLM_INSTALL_TICKET||"")?'
+                          '`.elm-${process.env.EDITORLM_INSTALL_TICKET}-${process.pid}`:`.${qe()}`')
     source = replace_once(source, 'function Db(i,t,e,n){let r=Zt(',
                           'function Db(i,t,e,n){let elmFiles=0,elmProgress=process.env.EDITORLM_INSTALL_PROGRESS==="1";'
                           'const report=(f,p,z)=>process.stdout.write("EDITORLM_EXTRACT "+f+" "+p+" "+z+"\\n");'
@@ -270,7 +278,8 @@ def verify_editor_adaptations(payload, target):
     verify_copilot(app / "extensions/copilot", target)
     configure_copilot_apis(app, product, verify=True)
     cli = (app / "out" / CLI_MAIN).read_bytes()
-    if (cli.count(b'EDITORLM_EXTRACT ') != 1 or cli.count(b'EDITORLM_INSTALL_PROGRESS') != 1 or
+    if (cli.count(b'EDITORLM_EXTRACT ') != 1 or cli.count(b'EDITORLM_INSTALL_PROGRESS') != 2 or
+            cli.count(b'.elm-${process.env.EDITORLM_INSTALL_TICKET}-${process.pid}') != 1 or
             cli.count(parallel_extractor().encode("utf-8")) != 1 or b'elmFiles++' not in cli):
         raise ValueError("Review extension installation progress")
 
