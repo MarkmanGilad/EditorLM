@@ -21,7 +21,12 @@ type Paper = {
   pages: Map<number, ViewPage>;
   connected: boolean;
 };
-export interface Destination { id: string; serial: number; finish(ok: boolean): void }
+export interface Destination {
+  id: string;
+  serial: number;
+  accepts?(snapshot: ViewerSnapshot): boolean;
+  finish(ok: boolean): void;
+}
 function number(n: number): boolean { return Number.isSafeInteger(n) && n > 0 && n <= 1000000; }
 
 /** One host-side session per webview. Messages never choose a project, path, saved
@@ -30,6 +35,8 @@ function number(n: number): boolean { return Number.isSafeInteger(n) && n > 0 &&
 export class ReadingSession implements vscode.Disposable {
   private generation = 0;
   private instance = "";
+  private readonly retired = new Set<string>();
+  private retried?: number;
   private paper?: Paper;
   private disposed = false;
   private saving = false;
@@ -52,9 +59,11 @@ export class ReadingSession implements vscode.Disposable {
     this.subscriptions.push(
       port.onMessage(packet => { void this.receive(packet).catch(() => { if (!this.disposed) this.onError(); }); }),
       port.onVisible(() => {
-        if (port.visible && this.dirty) this.refresh();
-        else if (port.visible && !this.instance) void this.send("discover");
-        else if (port.visible && this.destination()) this.navigate();
+        // A hidden webview may drop the binding reply or lose its DOM. Invalidate
+        // in-flight work while hidden, and only read again after returning.
+        if (!port.visible || this.dirty && this.instance) this.refresh();
+        else if (!this.instance) void this.send("discover");
+        else if (this.destination()) this.navigate();
       }),
       port.onClose(() => { this.dispose(); close(); })
     );
@@ -69,8 +78,9 @@ export class ReadingSession implements vscode.Disposable {
 
   dispose() {
     if (this.disposed) return;
-    this.disposed = true;
     this.generation++;
+    if (this.instance) void this.send("clear");
+    this.disposed = true;
     this.paper = undefined;
     this.drawing.clear();
     for (const d of this.subscriptions.splice(0)) d.dispose();
@@ -121,6 +131,11 @@ export class ReadingSession implements vscode.Disposable {
   navigate() {
     const destination = this.destination(), paper = this.paper;
     if (!destination || !paper?.connected || !this.port.visible) return;
+    if (destination.accepts && !destination.accepts(paper.snapshot)) {
+      if (this.retried === destination.serial) return destination.finish(false);
+      this.retried = destination.serial;
+      return this.refresh();
+    }
     const mark = paper.marks.find(m => m.id === destination.id);
     if (!mark) return destination.finish(false);
     const unit = paper.units.find(u => u.start <= mark.start && mark.start < u.end);
@@ -134,7 +149,11 @@ export class ReadingSession implements vscode.Disposable {
   private async receive(m: any) {
     if (this.disposed || !m || typeof m !== "object" || !this.trusted()) return;
     if (m.action === "ready" && typeof m.instance === "string" && /^[a-z0-9-]{8,80}$/i.test(m.instance)) {
-      if (this.instance === m.instance) return;
+      if (this.instance === m.instance || this.retired.has(m.instance)) return;
+      if (this.instance) this.retired.add(this.instance);
+      if (this.retired.size > 16) this.retired.delete(this.retired.values().next().value!);
+      // An existing iframe may have survived the old host's disposal.
+      if (number(m.gen)) this.generation = Math.max(this.generation, m.gen);
       this.instance = m.instance;
       this.refresh();
       return;
