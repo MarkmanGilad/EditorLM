@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { createPdfPrintServer } from "./pdfBrowserPrint";
+import { trackPdfView } from "../tagging/viewerPorts.js";
 import { pdfFragmentPage } from "./pdfPageNavigation";
 
 export const editorLmPdfViewType = "editorlm.pdfView";
@@ -163,6 +164,7 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
       enableScripts: true,
       localResourceRoots: [documentDirectory, viewerRoot],
     };
+    trackPdfView(document.uri, panel);
     panel.webview.html = this.getHtml(document.uri, panel.webview, initialPage);
     let printing = false;
     panel.webview.onDidReceiveMessage(async (message: unknown) => {

@@ -7,11 +7,13 @@ import re
 OFFICE_SOURCE = Path(__file__).resolve().parents[1] / "vendor/office-viewer-source/packages/vscode-extension/src"
 
 
-def adapt_word_story_spacing(folder):
+def adapt_word_story_spacing(folder, rebuilt=False):
     predicate = Path(__file__).with_name("docx-story-spacing.js").read_bytes().strip()
     # Cover the main-thread viewer and the renderer's separate worker bundle.
+    main = ((b"if((y||M||P)&&CP(u.flowBounds,f.flowBounds))", b"(x,u,f)") if rebuilt else
+            (b"if((b||k||P)&&CP(u.flowBounds,m.flowBounds))", b"(x,u,m)"))
     for relative, condition, arguments in (
-        ("dist/webview.js", b"if((b||k||P)&&CP(u.flowBounds,m.flowBounds))", b"(x,u,m)"),
+        ("dist/webview.js", *main),
         ("dist/assets/render-worker-D21h5TGR.js", b"if((s||l||u)&&sN(n.flowBounds,i.flowBounds))", b"(a,n,i)"),
     ):
         file = folder / relative
@@ -56,17 +58,19 @@ def adapt_preview_refresh(folder, name):
         if len(refresh) != 1:
             raise ValueError("Review Office refresh function before adapting the viewer")
         built_in = b'"ooxmlViewer.openSlide"' in data
-        before = b'k.add(i),n.onDidDispose(()=>{' if built_in else b'S.add(i),o.onDidDispose(()=>{'
-        remove = b'k.delete(i)' if built_in else b'S.delete(i)'
+        before = b'k.add(r),o.onDidDispose(()=>{' if built_in else b'S.add(i),o.onDidDispose(()=>{'
+        remove = b'k.delete(r)' if built_in else b'S.delete(i)'
+        view = b'r' if built_in else b'i'
         track = b''
         if built_in:
             # Break the comma expression before the new const declaration.
-            calls = re.findall(rb'\(0,[\w$]+\.trackPresentation\)\(t\.uri,i\),', data)
+            calls = re.findall(rb'\(0,[\w$]+\.trackPresentation\)\(t\.uri,r\),'
+                               rb'\(0,[\w$]+\.trackWord\)\(t\.uri,r\),', data)
             if len(calls) != 1:
                 raise ValueError("Review built-in Office presentation tracking")
             track = calls[0]
         data = replace_one(data, track + before + remove, (track[:-1] + b';' if track else b'') +
-                           b'const disk=' + helper + b'.watchLocalFile(t.uri,()=>' + refresh[0] + b'(i),undefined,()=>'
+                           b'const disk=' + helper + b'.watchLocalFile(t.uri,()=>' + refresh[0] + b'(' + view + b'),undefined,()=>'
                            b'require("vscode").window.showWarningMessage("The Office preview still shows the previous save. '
                            b'The new file is incomplete or busy. EditorLM will keep checking."));' +
                            before + b'disk.dispose(),' + remove)
@@ -173,13 +177,17 @@ def adapt_desktop_links(folder, name):
             if any(needle not in data for needle in requirements):
                 raise ValueError(f"Review Markdown desktop link integration in {entry}")
     elif name == "office-open-xml-viewer":
-        adapt_word_story_spacing(folder)
         file = folder / "dist/extension.js"
         data = file.read_bytes()
+        adapt_word_story_spacing(folder, rebuilt=b'"ooxmlViewer.openSlide"' in data)
         if b'"ooxmlViewer.openSlide"' in data:
             # A rebuilt maintained extension already has both handlers. Never
             # inject a second copy or accept a partial upstream implementation.
             manifest = json.loads((folder / "package.json").read_bytes())
+            if (manifest.get("version") != "0.86.6" or b'wordReadingApi' not in data
+                    or b'editorlm-reading-tags/v1' not in data
+                    or b'elm-reading-chip' not in (folder / "dist/webview.js").read_bytes()):
+                raise ValueError("Review built-in Office reading integration")
             if manifest.get("activationEvents", []).count("onCommand:ooxmlViewer.openSlide") != 1:
                 raise ValueError("Review Office slide activation")
             for payload, markers in (
@@ -202,6 +210,7 @@ def adapt_desktop_links(folder, name):
         data = replace_one(data, marker, b'if(r===".pptx"&&/^slide=/i.test(n.fragment)){'
                            b'await l.commands.executeCommand("editorlm.openSlideAt",i,n.fragment);return}' + marker)
         data = adapt_office_slides(folder, data)
+        data = adapt_office_reading(folder, data)
         file.write_bytes(data)
 
 
@@ -226,4 +235,35 @@ def adapt_office_slides(folder, data):
     manifest = json.loads(manifest_file.read_bytes())
     manifest.setdefault("activationEvents", []).append("onCommand:ooxmlViewer.openSlide")
     manifest_file.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return data
+
+
+def adapt_office_reading(folder, data):
+    """Carry the versioned Word selection bridge in the staged viewer, never mutate the VSIX."""
+    helper = b'require("./editorlm-word-reading.cjs")'
+    (folder / "dist/editorlm-word-reading.cjs").write_bytes((OFFICE_SOURCE / "wordReading.cjs").read_bytes())
+    data = replace_one(data, b'S.add(i),o.onDidDispose(', helper + b'.trackWord(t.uri,i);S.add(i),o.onDidDispose(')
+    data = replace_one(data, b'Te(e,t)}function mt(){}', b'Te(e,t);return ' + helper + b'.wordReadingApi}function mt(){}')
+
+    browser = folder / "dist/webview.js"
+    shared = Path(__file__).resolve().parents[1] / "resources/pdf-viewer/assets/readingTags.mjs"
+    install = replace_one(shared.read_bytes(), b'export function installReadingTags', b'function installReadingTags')
+    adapter = replace_one((OFFICE_SOURCE / "webview/wordReading.js").read_bytes(),
+                          b'export function enableWordReading', b'function enableWordReading')
+    script = browser.read_bytes()
+    if not all(part in script for part in (b'collectPageRuns', b'data-ooxml-selection-surface', b'getScale()', b'topVisiblePage')):
+        raise ValueError("Review Word text-layer API before adapting the Office viewer")
+    # DocxDocument.load transfers the buffer. Bind the view to its original bytes first.
+    before = b'let i=await rL.load(await vB(e),'
+    script = replace_one(script, before, b'const elmDigest=crypto.subtle.digest("SHA-256",e).then(bytes=>'
+                         b'Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,"0")).join("")).catch(()=>"");' + before)
+    marker = b'Zi({format:"docx",pageIndex:n.topVisiblePage})'
+    browser.write_bytes(replace_one(script, marker, marker + b';(' + adapter + b')(n,i,jm,elmDigest,_L,AC,(' + install + b'))'))
+
+    manifest_path = folder / "package.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    if manifest.get("version") != "0.86.5":
+        raise ValueError("Review the Word reading adapter and version before changing Office")
+    manifest["version"] = "0.86.6"
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return data

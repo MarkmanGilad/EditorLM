@@ -27,6 +27,8 @@ import { loadParserAsset } from './parserAsset';
 import { PptxScrollViewer } from '@silurus/ooxml-pptx';
 import { svgExtents, type ZoomableViewer } from '@silurus/ooxml-core';
 import { loadAtContainerFit } from './naturalScale';
+import { enableWordReading } from './wordReading.js';
+import { installReadingTags } from '../../../../../../resources/pdf-viewer/assets/readingTags.mjs';
 import { enableSlideNavigation } from './slideNavigation.js';
 import { captureUnhandledWheelZoom } from './wheelZoomFallback';
 import { FindPopupController, type FindableViewer } from './findPopup';
@@ -235,6 +237,9 @@ async function initXlsx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
 // ── DOCX (virtualized continuous scroll) ─────────────────────────────────────
 
 async function initDocx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<void> {
+  // The parser transfers the ArrayBuffer. Hash the original bytes before normalization.
+  const digest = crypto.subtle.digest('SHA-256', buffer).then(bytes =>
+    Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, '0')).join('')).catch(() => '');
   const document = await DocxDocument.load(await preserveExternalAnchors(buffer), {
     wasmUrl: await loadParserAsset('docx'),
     math,
@@ -285,6 +290,7 @@ async function initDocx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
   hideStatus();
   publishSelectionContext(viewer.getSelectionContext());
   publishViewerLocation({ format: 'docx', pageIndex: viewer.topVisiblePage });
+  enableWordReading(viewer, document, viewerContainer, digest, vscodeApi, selectionSession, installReadingTags);
 }
 
 // ── PPTX (virtualized continuous scroll) ─────────────────────────────────────

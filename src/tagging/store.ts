@@ -196,7 +196,7 @@ function commit(root: string, token: string, action: Action, automatic: boolean)
   try {
     const result = transaction(db, () => {
       if (!fileId) initialize(db, project);
-      const meta = identity(db, project);
+      const meta = identity(db, project, !fileId);
       if (meta.token !== token) throw new TagError("changed");
       if (fileId) remember(file, fileId, meta);
       if (Array.isArray(action)) {

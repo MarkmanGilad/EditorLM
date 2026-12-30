@@ -2,13 +2,14 @@ import * as vscode from 'vscode';
 import { DocxEditorProvider } from './providers/docxEditor';
 import { XlsxEditorProvider } from './providers/xlsxEditor';
 import { PptxEditorProvider } from './providers/pptxEditor';
+import { wordReadingApi } from './wordReading.cjs';
 import { registerSlideNavigation } from './slideNavigation.cjs';
 import { refreshAllWebviews, showFindInActiveWebview } from './providers/baseEditor';
 import { USE_GOOGLE_FONTS_CONFIG_ID } from './config';
 import { activateMcp } from './mcp';
 import { SelectionContextRegistry } from './selectionContextRegistry';
 
-export function activate(context: vscode.ExtensionContext): void {
+export function activate(context: vscode.ExtensionContext): typeof wordReadingApi {
   const selectionContexts = new SelectionContextRegistry();
   context.subscriptions.push(
     DocxEditorProvider.register(context, selectionContexts),
@@ -34,6 +35,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   activateMcp(context, selectionContexts);
+  return wordReadingApi;
 }
 
 export function deactivate(): void {

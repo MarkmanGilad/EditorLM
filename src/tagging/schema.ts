@@ -28,12 +28,12 @@ function intact(assertion: unknown): asserts assertion {
   if (!assertion) throw new TagError("recovery_required");
 }
 
-export function identity(db: DatabaseSync, project: string) {
+export function identity(db: DatabaseSync, project: string, initializing = false) {
   const value = db.prepare("SELECT * FROM metadata WHERE id=1").get();
   if (value && value.project !== project) throw new TagError("outside_project");
   intact(value?.schema === 1 && typeof value.token === "string"
     && Number.isSafeInteger(value.revision) && Number(value.revision) >= 0
-    && (value.revision === 0 ? value.token === "" : validId(value.token)));
+    && (initializing ? value.revision === 0 && value.token === "" : value.revision !== 0 && validId(value.token)));
   return { token: value.token, revision: Number(value.revision) };
 }
 
