@@ -108,7 +108,12 @@ jobs:
           host="$PWD/editor/Visual Studio Code.app"
           codesign --verify --deep --strict "$host"
           spctl --assess --type execute "$host"
-          echo "HOST=$host/Contents/MacOS/Electron" >> "$GITHUB_ENV"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$host/Contents/Info.plist")"
+          [[ "$executable" == [a-zA-Z0-9]* && "$executable" != *[!a-zA-Z0-9._\ -]* ]]
+          binary="$host/Contents/MacOS/$executable"
+          test -f "$binary" && test -x "$binary" && test ! -L "$binary" || exit 1
+          echo "Verified signed host executable: $executable"
+          echo "HOST=$binary" >> "$GITHUB_ENV"
       - uses: azure/login@v2
         with:
           client-id: ${{ vars.PILOT_BUILD_CLIENT_ID }}
