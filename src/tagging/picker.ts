@@ -26,10 +26,15 @@ export interface PickOptions {
 
 export function groupSummary(group: GroupEdit, remove = false) {
   const { documents, changes, unchanged, additions } = group;
-  return [documents + tr(" מסמכים", " documents"),
-    changes + (remove ? tr(" שיוכים להסרה", " to remove") : tr(" שיוכים חדשים", " new links")),
-    unchanged ? unchanged + (remove ? tr(" לא משויכים", " not linked") : tr(" קיימים", " existing")) : "",
-    additions ? additions + tr(" תוספות סוכן", " agent additions") : ""].filter(Boolean).join(" · ");
+  const links = changes === 1
+    ? remove ? tr("שיוך אחד להסרה", "1 link to remove") : tr("שיוך חדש אחד", "1 new link")
+    : changes + (remove ? tr(" שיוכים להסרה", " links to remove") : tr(" שיוכים חדשים", " new links"));
+  const existing = unchanged === 1
+    ? remove ? tr("שיוך אחד אינו קיים", "1 not linked") : tr("שיוך קיים אחד", "1 existing link")
+    : unchanged + (remove ? tr(" שיוכים אינם קיימים", " not linked") : tr(" שיוכים קיימים", " existing links"));
+  return [documents === 1 ? tr("מסמך אחד", "1 document") : documents + tr(" מסמכים", " documents"),
+    links, unchanged ? existing : "", additions === 1 ? tr("תוספת סוכן אחת", "1 agent addition")
+      : additions ? additions + tr(" תוספות סוכן", " agent additions") : ""].filter(Boolean).join(" · ");
 }
 
 export function askNote(value = "") {
