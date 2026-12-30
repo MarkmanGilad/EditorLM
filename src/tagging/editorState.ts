@@ -16,6 +16,19 @@ function projectOwner(root: string) {
   return { directory, id: marker ? readProjectIdentity(root).id : undefined };
 }
 
+// Keep a read-only request tied to the same on-disk project, even while the
+// bridge awaits a final entitlement check. Unlike an editor doing a first save,
+// a reader cannot create an identity or adopt a new one during the request.
+export function pinTagProject(root: string) {
+  const owner = projectOwner(root);
+  return () => {
+    try {
+      const current = projectOwner(root);
+      return owner.directory === current.directory && owner.id === current.id;
+    } catch { return false; }
+  };
+}
+
 // A per-window projection of the last committed rows. Never shared with agent queries,
 // imports, undo, backups or other projects. File and source checks still run independently.
 export class TagEditorState {

@@ -184,13 +184,23 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
     }
     const tagRead = request.method === "managed_tool" &&
       (request.params?.operation === "list_tags" || request.params?.operation === "find_tagged");
-    if (tagRead) await checkTagReader(workspace, request.host, capabilities);
+    let sameTagProject: (() => boolean) | undefined;
+    if (tagRead) {
+      await checkTagReader(workspace, request.host, capabilities);
+      const { pinTagProject } = await import("../tagging/editorState.js");
+      try { sameTagProject = pinTagProject(workspace); }
+      catch { throw codedError("workspace_mismatch", "Check the original project before reading tags."); }
+    }
     const operation = managedReadOperation(request.method);
     const run = () => handleWorkspaceBridgeRequest(request, workspace, accountService, context, openSourcePage);
     try {
       const result = await (operation ? withManagedReadDeadline(operation, run) : run());
       // Source verification may outlive the host's selection or workspace grant.
-      if (tagRead) await checkTagReader(workspace, request.host);
+      if (sameTagProject) {
+        await checkTagReader(workspace, request.host);
+        // This is intentionally synchronous after the final asynchronous check.
+        if (!sameTagProject()) throw codedError("workspace_mismatch", "The project changed. Check it before trying again.");
+      }
       return result;
     } catch (error) {
       const failure = publicError(error, "bridge_error", context.globalState.get<string>("editorlm.interfaceLocale", "en"));

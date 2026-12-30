@@ -166,7 +166,8 @@ test("only non-billable read methods acquire the shared deadline and IPC leaves 
   // Keep the deadline on the request itself. A saved-tag read checks access
   // once more after the result is available and before it leaves the bridge.
   assert.match(bridge, /const result = await \(operation \? withManagedReadDeadline\(operation, run\) : run\(\)\);/);
-  assert.match(bridge, /if \(tagRead\) await checkTagReader\(workspace, request\.host\);\s*return result;/);
+  assert.match(bridge, /sameTagProject = pinTagProject\(workspace\);/);
+  assert.match(bridge, /if \(sameTagProject\) \{\s*await checkTagReader\(workspace, request\.host\);[\s\S]*?if \(!sameTagProject\(\)\) throw codedError\("workspace_mismatch", [^\n]+;\s*\}\s*return result;/);
   const client = await readFile("src/mcp/bridgeClient.ts", "utf8");
   assert.match(client, /managedReadOperation\(method\) \? MANAGED_READ_BRIDGE_TIMEOUT_MS/);
 });

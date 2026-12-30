@@ -11,6 +11,7 @@ import { agentHostIds, agentHosts } from "../src/core/agentHosts.js";
 import { installMcpRuntime } from "../src/integrations/mcpRuntime.js";
 import { editorLmMcpTools } from "../src/integrations/codexMcpConfig.js";
 import { tagDatabase } from "../src/tagging/store.js";
+import { randomUUID } from "node:crypto";
 import { sandbox, saveExample } from "./taggingFixture.js";
 
 // Retained server → authenticated OS pipe → native dispatcher → real local SQLite.
@@ -29,7 +30,16 @@ test("retained stdio runtimes discover and call both read-only tools in all thre
   const enabled = (hosts: string[]) => fs.writeFile(capabilities, JSON.stringify({ ...original, hosts }));
   const current = { uri: { scheme: "file", fsPath: project } };
   let onRead: (() => void) | undefined;
-  const vscode = { workspace: { isTrusted: true, workspaceFolders: [current],
+  let onReturn: (() => void) | undefined;
+  let trusted = true;
+  const vscode = { workspace: { workspaceFolders: [current],
+    get isTrusted() {
+      const next = onReturn;
+      onReturn = undefined;
+      next?.();
+      return trusted;
+    },
+    set isTrusted(value: boolean) { trusted = value; },
     // This getter is evaluated when the real query verifies a document. Initial
     // tool discovery and the bridge's admission checks have already succeeded.
     get textDocuments() {
@@ -121,6 +131,25 @@ test("retained stdio runtimes discover and call both read-only tools in all thre
         for (const update of [{ pendingReload:true }, { enabled:{} }]) {
           await pending(()=>writeFileSync(capabilities, JSON.stringify({ ...original, hosts:[host], ...update })));
           await enabled([host]);
+        }
+        // The query and its SQLite validation have finished. Replace the
+        // identity at the very same workspace path during the final trust check.
+        const identity = join(project, ".editorlm", "project-identity.json");
+        const initial = await fs.readFile(identity, "utf8");
+        for (const op of ["editorlm_list_tags", "editorlm_find_tagged"]) {
+          let replaced = false;
+          try {
+            await pending(() => {
+              onReturn = () => {
+                writeFileSync(identity, JSON.stringify({ ...JSON.parse(initial), id: randomUUID() }));
+                replaced = true;
+              };
+            }, op);
+            assert.ok(replaced, "the project must change on return");
+          } finally {
+            onReturn = undefined;
+            writeFileSync(identity, initial);
+          }
         }
         const name = "editorlm_list_tags";
         const restored = await call("tools/call", { name, arguments: {} });
