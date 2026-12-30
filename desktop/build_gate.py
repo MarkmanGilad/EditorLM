@@ -131,10 +131,29 @@ def brand_workbench_titlebar(source):
     return source
 
 
+def provider_delay():
+    helper = (HERE / "provider-startup.cjs").read_text(encoding="utf-8").strip()
+    if helper.count("module.exports = function secondaryDelay(") != 1 or not helper.endswith("};"):
+        raise ValueError("Review the native provider startup hook")
+    return helper.split("module.exports = ", 1)[1][:-1]
+
+
+def prioritize_returning_agent(source):
+    # The original activation path deduplicates explicit requests. A delayed
+    # callback must not activate a removed/replaced extension or keep Node alive.
+    original = '_activateOneStartupFinished(e,n){'
+    hook = ('_activateOneStartupFinished(e,n,editorlmDeferred=false){'
+            'if(!editorlmDeferred&&process.platform==="win32"){'
+            'const ms=(' + provider_delay() + ')(process.env.EDITORLM_DESKTOP_RESUME_AGENT,e.identifier.value.toLowerCase());'
+            'if(ms){setTimeout(()=>{if(this._myRegistry.getExtensionDescription(e.identifier)===e)'
+            'this._activateOneStartupFinished(e,n,true)},ms).unref();return}}')
+    return replace_once(source, original, hook)
+
+
 def defer_new_agents(source):
     # Only packages the authenticated launcher is adding to this live window.
     # Launching either provider can synchronously block the extension host.
-    # Leave explicit views, commands, URIs and already installed providers alone.
+    # Leave explicit views, commands and URIs alone.
     pending = 'globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_BACKGROUND_AGENTS?.split(",")'
     added = ('async _activateAddedExtensionIfNeeded(e){let t=null,i=!1,'
              'n=this._activationEventReader.readActivationEvents(e);for(let r of n){')
@@ -146,6 +165,12 @@ def defer_new_agents(source):
             'await this.doActivateChatSessionItemController(t.type)')
     guard = ('if(t.type==="openai-codex"&&!this._itemControllers.has(t.type)&&' + pending +
              '?.includes("openai.chatgpt"))return;')
+    # On return, let the secondary controller's own initialRefresh and
+    # onDidChangeItemsProviders populate the list. Bound this to early startup.
+    guard += ('if(performance.now()<15500&&!this._itemControllers.has(t.type)){'
+              'const id=t.type==="openai-codex"?"openai.chatgpt":'
+              '(t.type==="copilotcli"||t.type==="copilot-cloud-agent")?"github.copilot-chat":null;'
+              'if(id&&(' + provider_delay() + ')(globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_RESUME_AGENT,id))return;}')
     return replace_once(source, scan, scan.replace("=>{", "=>{" + guard))
 
 
@@ -155,12 +180,15 @@ def verify_workbench_hooks(renderer):
     if script.count(b'EDITORLM_DESKTOP_BACKGROUND_AGENTS') != 2:
         raise ValueError("Review deferred assistant activation")
     for marker in (b'vscode:editorlmSaveBeforeLock', b'vscode:editorlmSavedBeforeLock',
+                   b'vscode:editorlmFolderRestored', b'vscode:editorlmResuming', b'_editorlm.keepStartupFocus',
+                   b'function secondaryDelay(',
                    b'vscode:editorlmRestartForComponents', b'editorlm.workbench.extensionEnablementTrust'):
         if script.count(marker) != 1:
             raise ValueError("Review packaged workbench integration " + marker.decode("ascii"))
 
 
 CLI_MAIN = "vs/code/node/cliProcessMain.js"
+EXTENSION_HOST = "vs/workbench/api/node/extensionHostProcess.js"
 COPILOT_APIS = {"authIssuers", "languageModelRateLimit"}
 
 
@@ -266,7 +294,10 @@ def verify_editor_adaptations(payload, target):
         raise ValueError("Review workbench title bar assets")
     renderer = app / "out/vs/workbench/workbench.desktop.main.js"
     verify_workbench_hooks(renderer)
-    for file in (renderer, app / "out" / CLI_MAIN):
+    host = app / "out" / EXTENSION_HOST
+    if host.read_bytes().count(b'function secondaryDelay(') != 1:
+        raise ValueError("Review packaged provider activation")
+    for file in (renderer, app / "out" / CLI_MAIN, host):
         relative = file.relative_to(app / "out").as_posix()
         checksum = base64.b64encode(hashlib.sha256(file.read_bytes()).digest()).decode("ascii").rstrip("=")
         if product["checksums"].get(relative) != checksum:
@@ -377,7 +408,9 @@ def build(destination, archive, config, native_test=False):
     shutil.copyfile(BRAND_MARK, app / "out/media/editorlm.png")
     cli = app / "out" / CLI_MAIN
     cli.write_bytes(configure_cli_progress(cli.read_text(encoding="utf-8")).encode("utf-8"))
-    for asset in (renderer, css, cli):
+    host = app / "out" / EXTENSION_HOST
+    host.write_bytes(prioritize_returning_agent(host.read_text(encoding="utf-8")).encode("utf-8"))
+    for asset in (renderer, css, cli, host):
         key = asset.relative_to(app / "out").as_posix()
         if key not in product["checksums"] and key != CLI_MAIN:
             raise ValueError("Review upstream workbench integrity metadata: " + key)

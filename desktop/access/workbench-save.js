@@ -1,3 +1,38 @@
+// This registration is inside the pinned workbench's native controller.
+// Signal only a restored, initialized project. The main process still owns
+// admission and the extension still owns workspace setup and trust.
+(() => {
+  if (!globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_RESUME_AGENT) return;
+  let interacted = false, finish;
+  this._register(Ke.registerCommand("_editorlm.keepStartupFocus", () => interacted));
+  EDITORLM_NATIVE_IPC.on("vscode:editorlmResuming", (_event, opening) => {
+    finish?.();
+    if (!opening) return;
+    const events = new AbortController();
+    // Only a boolean, never a key, pointer location or document value.
+    const keepFocus = () => { interacted = true; events.abort(); };
+    const options = {capture:true, signal:events.signal};
+    globalThis.addEventListener("pointerdown", keepFocus, options);
+    globalThis.addEventListener("keydown", keepFocus, options);
+    const untilReady = new Promise(resolve => {
+      const timer = setTimeout(() => finish?.(), 120000);
+      finish = () => { finish = undefined; clearTimeout(timer); events.abort(); resolve(); };
+    });
+    const title = globalThis.document?.documentElement.lang === "he" ? "פותחים את חלון השיחה…" : "Opening assistant…";
+    void this.progressService.withProgress({location:10, title}, () => untilReady).catch(() => finish?.());
+  });
+  this.lifecycleService.when(3).then(async () => {
+    const folder = () => {
+      const folders = this.contextService.getWorkspace().folders;
+      return folders.length === 1 ? folders[0].uri : undefined;
+    };
+    const uri = folder();
+    if (uri?.scheme !== "file" || uri.authority) return;
+    const marker = uri.with({path:uri.path.replace(/\/$/, "") + "/.editorlm/PROJECT_MAP.md"});
+    if (await this.fileService.exists(marker) && folder()?.toString() === uri.toString())
+      EDITORLM_NATIVE_IPC.send("vscode:editorlmFolderRestored");
+  }).catch(() => { /* Normal workspace-ready still reveals the editor. */ });
+})(),
 // Use the native relaunch path. The current component directory was added
 // by the gate. Let the next process select its own verified directory.
 EDITORLM_NATIVE_IPC.on("vscode:editorlmRestartForComponents", async (_event, folder, multiple) => {

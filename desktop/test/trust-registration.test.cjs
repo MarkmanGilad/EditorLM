@@ -41,8 +41,10 @@ test('workbench starts the existing trust participant before restore and rejects
 
 test('the packaged editor retains each save, restart and trust hook exactly once', () => {
   const markers = ['vscode:editorlmSaveBeforeLock','vscode:editorlmSavedBeforeLock',
-    'vscode:editorlmRestartForComponents','editorlm.workbench.extensionEnablementTrust'];
-  const valid = require('node:fs').readFileSync(require.resolve('../access/workbench-save.js'),'utf8') + markers[3];
+    'vscode:editorlmRestartForComponents','editorlm.workbench.extensionEnablementTrust',
+    'vscode:editorlmFolderRestored','vscode:editorlmResuming','_editorlm.keepStartupFocus','function secondaryDelay('];
+  const valid = require('node:fs').readFileSync(require.resolve('../access/workbench-save.js'),'utf8') +
+    markers[3] + require('../provider-startup.cjs').toString() + ' EDITORLM_DESKTOP_BACKGROUND_AGENTS'.repeat(2);
   const cases = [valid, ...markers.flatMap(m=>[valid.replace(m,'disabled'),valid+m])];
   const script = [
     'import json, sys',

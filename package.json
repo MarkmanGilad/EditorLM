@@ -3,7 +3,7 @@
   "displayName": "EditorLM",
   "icon": "media/editorlm.png",
   "description": "A source-grounded document-development environment for VS Code.",
-  "version": "2.7.53",
+  "version": "2.7.54",
   "publisher": "editorlm",
   "repository": {
     "type": "git",
@@ -1070,6 +1070,7 @@
   },
   "scripts": {
     "prepackage:vsix": "node scripts/verify-capability-publication.cjs",
+    "vscode:prepublish": "tsc -p . && node scripts/bundle-desktop.cjs",
     "vscode:uninstall": "node ./out/src/integrations/uninstall.js",
     "clean": "node scripts/clean-output.cjs",
     "compile": "npm run clean && tsc -p .",
@@ -1102,6 +1103,7 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.100.0",
+    "esbuild": "0.25.12",
     "typescript": "^5.8.0"
   },
   "dependencies": {

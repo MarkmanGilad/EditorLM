@@ -42,4 +42,18 @@ test('starter waits for trust and project initialization before releasing the ed
   events.length=0; workspace.workspaceFolders=[]; const second=create();
   assert.ok(await second.selectFolder()); assert.equal(workspace.workspaceFolders[0].uri.fsPath,original);
   await second.finish(); assert.deepEqual(events,['panel','workspace-ready']);
+  for (const keep of [true, false, undefined]) {
+    events.length=0;
+    overrides.vscode.commands.executeCommand=async command=>{
+      assert.equal(command,'_editorlm.keepStartupFocus');
+      if(keep===undefined) throw Error('no native listener');
+      return keep;
+    };
+    const next={};
+    runInNewContext(await fs.readFile(filename,'utf8'), {exports:next, require:id=>overrides[id]||localRequire(id),process:{env:{
+      EDITORLM_DESKTOP_DOCUMENTS:documents,EDITORLM_DESKTOP_RESUME_AGENT:'openai.chatgpt'
+    }}});
+    await new next.DesktopStartup(context,{},owner,async()=>'registry',()=>{}).finish();
+    assert.deepEqual(events,keep?['workspace-ready']:['panel','workspace-ready']);
+  }
 });

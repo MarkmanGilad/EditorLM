@@ -93,10 +93,16 @@ export class DesktopStartup {
       await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args), vscode.extensions);
     }
     const preferred = hosts.includes(initial) ? initial : hosts[0];
-    if (preferred) {
-      if (!await focusSelectedAgent(preferred)) throw Error("desktop_agent_panel_unavailable");
-    } else {
-      await vscode.commands.executeCommand(agentHosts[initial].panelCommand);
+    // If someone has already started working in the restored window, avoid
+    // switching them out of their document or a different assistant.
+    const keepFocus = !firstChat && process.env.EDITORLM_DESKTOP_RESUME_AGENT &&
+      await Promise.resolve(vscode.commands.executeCommand<boolean>("_editorlm.keepStartupFocus")).catch(() => false);
+    if (!keepFocus) {
+      if (preferred) {
+        if (!await focusSelectedAgent(preferred)) throw Error("desktop_agent_panel_unavailable");
+      } else {
+        await vscode.commands.executeCommand(agentHosts[initial].panelCommand);
+      }
     }
     // Capture the owned waiting/consent tab before the ready callback disposes
     // it. Slow first runs show that tab while the native providers load.

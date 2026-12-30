@@ -65,6 +65,7 @@ async function unlock() {
   delete process.env.EDITORLM_SETUP_FIRST_AGENT;
   delete process.env.EDITORLM_DESKTOP_FIRST_AGENT;
   delete process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS;
+  delete process.env.EDITORLM_DESKTOP_RESUME_AGENT;
   const agentsStop = new AbortController();
   let background;
   // A cancelled save can veto will-quit. Only cancel the writer on real exit.
@@ -87,13 +88,16 @@ async function unlock() {
   const base = fs.existsSync(baseFile) ? JSON.parse(fs.readFileSync(baseFile, 'utf8')).version : undefined;
   let leaseTimer, saving = false, quitting = false, admittedUser;
   const hidden = new Set();
+  let resumedEditor;
   let preparingWorkspace = false, reviewingTrust = false, workspacePresented = false, preparationTimer;
   let lastPreparingEditorClosed = false;
   function startPreparationTimer() {
     clearTimeout(preparationTimer);
     preparationTimer = setTimeout(() => {
-      if (preparingWorkspace && !reviewingTrust && !closing)
+      if (preparingWorkspace && !reviewingTrust && !closing) {
+        if (resumedEditor) { finishResume(); show(); }
         status('ההכנה עדיין לא הסתיימה. אפשר להמשיך להמתין. אם אין התקדמות, הכפתור יפתח מחדש את EditorLM וינסה שוב.', 'workspaceFailed');
+      }
     }, 120000);
   }
   let componentState, proposing = false, checkingUpdate = false, accountOnline = false, workbenchReady = false;
@@ -300,6 +304,33 @@ async function unlock() {
     fs.renameSync(tmp, file);
   }
   try { session = JSON.parse(safeStorage.decryptString(fs.readFileSync(file))); } catch { /* Initial sign-in. */ }
+  const returningUser = session?.userId;
+
+  // Only expose an already restored local editor after entitlement, consent,
+  // installation and admission. Neither this IPC nor the folder marker can
+  // finish setup, confirm a component, grant trust or enable an update.
+  function finishResume() {
+    const win = resumedEditor;
+    resumedEditor = undefined;
+    if (win && !win.isDestroyed() && !win.webContents.isDestroyed())
+      win.webContents.send('vscode:editorlmResuming', false);
+  }
+  ipcMain.on('vscode:editorlmFolderRestored', event => {
+    if (!process.env.EDITORLM_DESKTOP_RESUME_AGENT || platform !== 'windows' || !base ||
+        !admitted || closing || !preparingWorkspace || reviewingTrust || resumedEditor ||
+        !returningUser || returningUser !== admittedUser || session?.userId !== admittedUser ||
+        !(expiry() > Date.now()) || !screen || screen.isDestroyed() || !screen.isVisible() ||
+        phase !== 'preparing' || process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE ||
+        event.sender.isDestroyed() || !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
+        !/^vscode-file:\/\/vscode-app\/.*\/workbench\.html(?:[?#]|$)/.test(event.sender.getURL())) return;
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed() || win === screen || !hidden.has(win)) return;
+    resumedEditor = win;
+    hidden.delete(win);
+    screen.hide();
+    win.webContents.send('vscode:editorlmResuming', true);
+    win.show();
+  });
 
   function status(value, nextPhase = phase) {
     phase = nextPhase;
@@ -340,6 +371,7 @@ async function unlock() {
   }
   function suspend() {
     if (!admitted || closing) return;
+    finishResume();
     for (const win of BrowserWindow.getAllWindows()) {
       if (win !== screen && win.isVisible()) hidden.add(win);
     }
@@ -353,7 +385,7 @@ async function unlock() {
   }
   app.on('browser-window-created', (_event, win) => {
     win.on('show', () => {
-      if ((closing || preparingWorkspace && !reviewingTrust) && win !== screen) {
+      if ((closing || preparingWorkspace && !reviewingTrust && win !== resumedEditor) && win !== screen) {
         hidden.add(win); win.hide();
       }
     });
@@ -372,6 +404,11 @@ async function unlock() {
     }
     win.once('closed', () => {
       hidden.delete(win);
+      if (win === resumedEditor) {
+        resumedEditor = undefined;
+        if (preparingWorkspace && !closing && !reviewingTrust && screen && !screen.isDestroyed() &&
+            BrowserWindow.getAllWindows().some(other => other !== win && other !== screen && !other.isDestroyed())) show();
+      }
       if (!isEditor || !admitted || closing || !preparingWorkspace || !screen || screen.isDestroyed()) return;
       if (BrowserWindow.getAllWindows().some(other => other !== win && other !== screen && !other.isDestroyed())) return;
       // /ready confirms the component before /workspace-ready presents its
@@ -549,6 +586,9 @@ async function unlock() {
           }
           process.env.EDITORLM_DESKTOP_FIRST_AGENT = plan.first;
           process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS = plan.deferred.join(',');
+          if (platform === 'windows' && base && !peer && returningUser === admittedUser &&
+              !plan.foreground.length && !plan.deferred.length && !process.argv.some(evidenceUrl) && !waitingEvidence.length)
+            process.env.EDITORLM_DESKTOP_RESUME_AGENT = plan.first;
         } catch (error) {
           record('agent_install_failed');
           for (const task of tasks || []) if (agentNames.includes(task.name) && task.state !== 'done')
@@ -565,7 +605,8 @@ async function unlock() {
           return {items:background?.status() || []};
         }
         if (action.startsWith('/workspace-')) {
-          if (!preparingWorkspace || closing || !expiry()) return {acknowledged:false};
+          if (!preparingWorkspace || closing || !(expiry() > Date.now())) return {acknowledged:false};
+          finishResume();
           if (action === '/workspace-ready') {
             record('workspace_ready');
             // The editor can become visible before /ready finishes confirming a component.
