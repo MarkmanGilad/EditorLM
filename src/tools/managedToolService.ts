@@ -1094,15 +1094,22 @@ export class ManagedToolService {
       if (exists || recovery) await advance();
     }
     const runtimeVersion = await privatePythonVersion(python);
+    const conversion = script === "convert-msg.py" || script === "convert-doc.py";
+    let receipt: string | undefined = "";
     try {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(python, ["-B", scriptPath, "--project-root", this.projectRoot, ...args], {
-        cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
+        cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", conversion ? "pipe" : "ignore", "pipe"],
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000, killSignal: "SIGKILL", signal,
         env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: runtimeVersion,
           EDITORLM_NODE_EXECUTABLE: process.execPath,
           EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1", EDITORLM_OCR_REQUEST_ID: request.id,
           EDITORLM_PROCESS_DEADLINE: String((Date.now() + (script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000)) / 1000) },
+      });
+      // Metadata only, bounded to the current conversion. Never write it to the diagnostics log.
+      child.stdout?.setEncoding("utf8");
+      child.stdout?.on("data", (chunk: string) => {
+        if (receipt !== undefined) receipt = receipt.length + chunk.length <= 1024 * 1024 ? receipt + chunk : undefined;
       });
       let stderrTail = "";
       let launchError: NodeJS.ErrnoException | undefined;
@@ -1145,6 +1152,12 @@ export class ManagedToolService {
       if (result.outcome !== "processed") throw new ManagedToolError("docx_registration_failed", "DOCX conversion succeeded but registration needs a source refresh.");
       await enqueueAutomaticSourceExtraction(this.projectRoot);
     } else if (!signal.aborted) await this.continuePdfInventory(source, operation, signal);
+    if (conversion && receipt && !signal.aborted) {
+      try {
+        const { followConversion } = await import("../tagging/conversion.js");
+        if (!signal.aborted) await followConversion(this.projectRoot, source, operation, receipt);
+      } catch { /* Keep the old assignment for review. A tag conflict cannot fail a completed source conversion. */ }
+    }
   }
 
   private async schedulePdfInventory(source: string): Promise<void> {
