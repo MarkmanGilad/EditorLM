@@ -5,6 +5,7 @@ export function installReadingTags(adapter, api, selectionSession) {
   const instance = crypto.randomUUID();
   const controller = new AbortController();
   const { signal } = controller;
+  const printMedia = window.matchMedia('print');
   const pages = new Map();
   let language = 'en', generation = 0, serial = 0;
   let animation, resize, observer, timer, hoverTimer, previewTimer;
@@ -113,7 +114,7 @@ export function installReadingTags(adapter, api, selectionSession) {
   }
 
   function schedule() {
-    if (enabled && !animation) animation = requestAnimationFrame(refresh);
+    if (enabled && !printMedia.matches && !animation) animation = requestAnimationFrame(refresh);
   }
 
   function watch() {
@@ -165,7 +166,7 @@ export function installReadingTags(adapter, api, selectionSession) {
 
   function refresh() {
     animation = 0;
-    if (!enabled) return;
+    if (!enabled || printMedia.matches) return;
     const visible = adapter.visible().slice(0, 16);
     const keep = new Set(visible.map(v => v.number));
     for (const page of pages.values()) {
@@ -276,6 +277,9 @@ export function installReadingTags(adapter, api, selectionSession) {
 
   function paint(page, packet) {
     if (!currentText(page)) return;
+    // A pending reply can arrive after print CSS has hidden the overlay.
+    // Remap on return using the current text and screen dimensions.
+    if (printMedia.matches) { drop(page); return; }
     page.painted = true;
     if (packet.scan && !page.groups.size) {
       const g = scanGroup(page, packet.scan);
@@ -605,6 +609,10 @@ export function installReadingTags(adapter, api, selectionSession) {
   }, { signal });
   window.addEventListener('pagehide', dispose, { signal, once: true });
   window.addEventListener('resize', schedule, { signal });
+  // Print preview need not resize the document. Its media transition is
+  // the only indication that a refresh requested during printing may run.
+  printMedia.addEventListener('change', schedule, { signal });
+  window.addEventListener('afterprint', schedule, { signal });
   window.addEventListener('scroll', () => {
     detail.hidden = action.hidden = true;
     if (fallback !== adapter.current()) fallback = undefined;

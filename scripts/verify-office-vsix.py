@@ -22,7 +22,7 @@ with ZipFile(sys.argv[1]) as archive:
     if manifest['version'] == '0.86.6':
         for token in ('editorlm-reading-tags/v1', 'wordReadingApi', 'trackWord'):
             assert token in script, token
-        for token in ('editorlm-reading-tags/v1', 'elm-reading-chip', 'collectPageRuns', 'elm-word-selected'):
+        for token in ('editorlm-reading-tags/v1', 'elm-reading-chip', 'collectPageRuns', 'elm-word-selected', 'afterprint'):
             assert token in webview, token
     if len(sys.argv) > 2:
         assert manifest['version'] == '0.86.6'

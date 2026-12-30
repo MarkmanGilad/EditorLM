@@ -373,7 +373,7 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
     'dist/extension.js':links+' editorlm-slide-navigation.cjs editorlm-word-reading.cjs trackWord wordReadingApi',
     'dist/editorlm-word-reading.cjs':'editorlm-reading-tags/v1 trackWord wordReadingApi selectionSession',
     'dist/editorlm-slide-navigation.cjs':'registerSlideNavigation ooxmlViewer.openSlide editorlm-slide-result',
-    'dist/webview.js':'editorlm-reading-tags/v1 elm-reading-chip data-ooxml-selection-surface @media print editorlm-slides-ready editorlm-show-slide editorlm-slide-result scrollToSlide bytes=0- function sharesParagraphSpacing assets/render-worker-word.js assets/render-worker-sheet.js',
+    'dist/webview.js':'editorlm-reading-tags/v1 elm-reading-chip data-ooxml-selection-surface @media print afterprint editorlm-slides-ready editorlm-show-slide editorlm-slide-result scrollToSlide bytes=0- function sharesParagraphSpacing assets/render-worker-word.js assets/render-worker-sheet.js',
     'dist/assets/render-worker-word.js':'word/document.xml flowBounds function sharesParagraphSpacing',
     'dist/assets/render-worker-sheet.js':'spreadsheet'
   },{activationEvents:['onCommand:ooxmlViewer.openSlide'],contributes:{configuration:{properties:{'ooxmlViewer.mcpServer.enabled':{default:active}}}}});
@@ -416,7 +416,7 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
   }
   for (const marker of ['recoverAzureOcr','checkSchoolAccess','openSystemPdf','editorlm.openSlideAt',
     'registerClaudeGuidance','prepareDesktopMcp','codexQueuePatchVersionFamily','RegistryBusyError','initialPage',
-    'attachPdfTags','pdfQuad','currentText','sameText','editorlm-reading-tags/v1','TagResults','registerWebviewViewProvider']) {
+    'attachPdfTags','pdfQuad','currentText','sameText','afterprint','editorlm-reading-tags/v1','TagResults','registerWebviewViewProvider']) {
     const broken = core.map(row => ({...row,
       data:Buffer.from(Buffer.from(row.data,'base64').toString().replace(marker,'missing')).toString('base64')}));
     assert.throws(()=>check(broken),/adaptation/,marker);
@@ -424,7 +424,7 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
   }
   for (const file of all) assert.throws(()=>check(all.filter(f=>f!==file)),/adaptation|manifest|worker|entry point/);
   for (const marker of ['editorlm.openSlideAt','/open-slide','dir="auto"','editorlm-slide-result','bytes=0-','closedOfficePackage',
-    'wordReadingApi','trackWord','editorlm-reading-tags/v1','elm-reading-chip','data-ooxml-selection-surface']) {
+    'wordReadingApi','trackWord','editorlm-reading-tags/v1','elm-reading-chip','data-ooxml-selection-surface','afterprint']) {
     const damaged=all.map(row=>({...row,data:Buffer.from(Buffer.from(row.data,'base64').toString().replace(marker,'missing')).toString('base64')}));
     assert.throws(()=>check(damaged),/adaptation/);
   }

@@ -51,6 +51,31 @@ def pdf(target):
     writer.write(target)
 
 
+
+def scaled(target, fmt):
+    # The same 1,000 unique selections, 20 on each of 50 pages.
+    lines = [f"Source passage Number{i:04d} in a separate line" for i in range(1000)]
+    if fmt == "docx":
+        document = docx.Document()
+        for i, line in enumerate(lines):
+            p = document.add_paragraph(line)
+            if i and i % 20 == 0:
+                p.paragraph_format.page_break_before = True
+        document.save(target)
+        return
+    writer = PdfWriter()
+    font = DictionaryObject({NameObject("/" + key): NameObject("/" + val)
+                             for key, val in (("Type", "Font"), ("Subtype", "Type1"), ("BaseFont", "Helvetica"))})
+    for i in range(0, len(lines), 20):
+        page = writer.add_blank_page(width=612, height=792)
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F"): font})})
+        body = DecodedStreamObject()
+        content = "\n".join(f"BT /F 14 Tf 60 {720 - n * 30} Td ({line}) Tj ET" for n, line in enumerate(lines[i:i+20]))
+        body.set_data(content.encode("ascii"))
+        page[NameObject("/Contents")] = writer._add_object(body)
+    writer.write(target)
+
+
 def write(file, obj):
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf8")
@@ -106,14 +131,18 @@ if __name__ == "__main__":
         snapshot(output, "hebrew", path, text, entries, {})
         sys.exit(0)
     output.mkdir(exist_ok=False)
+    load_test = sys.argv[2:] == ["scale"]
     for fmt, generate in [("docx", word), ("pdf", pdf)]:
         path = output / ("בדיקה # 1." + fmt)
-        generate(path)
+        if load_test:
+            scaled(path, fmt)
+        else:
+            generate(path)
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         source = "sources/" + path.name
         text, entries = extractor["extract_" + fmt](path)
         processed = {}
-        if fmt == "pdf":
+        if fmt == "pdf" and not load_test:
             processed = scan(output, source, digest, entries)
             text = text.replace("\n\n", "\n\nFirst second\n\n")
         snapshot(output, fmt, path, text, entries, processed)

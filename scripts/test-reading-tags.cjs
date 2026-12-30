@@ -96,7 +96,78 @@ async function makeHebrewFixture(browser, lab) {
     ['-B', path.join(__dirname, 'qa-tag-viewer-sources.py'), lab, 'hebrew'], { stdio: 'inherit' });
 }
 
-async function run(browser, lab, origin, format) {
+// Optional scale run. The normal reader must expose the same 1,000 marks, with no eager
+// paint of hidden pages. Time the verified adapter-to-screen path separately from navigation.
+// The fixture has an already published location map, so storage and opening the host are excluded.
+async function measurePages(page, events, go, size, start, format) {
+  const p95 = values => Math.round(values.slice().sort((a, b) => a - b)[Math.ceil(.95 * values.length) - 1]);
+  const memory = async () => {
+    const { JSHeapUsedSize, Nodes } = await page.metrics();
+    return { heapMiB: Math.round(JSHeapUsedSize / 1048576), nodes: Nodes };
+  };
+  // The cold-open comparison includes polling delay. Repeat navigation uses the exact two-frame acknowledgement.
+  await waitFor(() => events.some(e => e.out === 'paint' && e.keys?.length && e.page === 1), 'first mapped page', 15000);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const chips = () => page.evaluate(() => document.querySelectorAll('.elm-reading-chip:not([hidden])').length);
+  const initial = await chips();
+  assert.equal(initial > 0, size > 0);
+  assert.ok(initial <= 60, 'only visible pages should be painted');
+  const stats = { format, size, firstMs: Math.round(performance.now() - start), initial, before: await memory() };
+  if (size) {
+    const transit = [], draw = [], seen = new Set(), targets = new Set();
+    let peak = initial;
+    // Step by a coprime number to visit every page in each pass, skipping adjacent pages.
+    for (let j = 1; j <= 100; j++) {
+      const index = (17 * j % 50) * 20 + (j <= 50 ? 2 : 16);
+      const quote = 'Number' + String(index).padStart(4, '0');
+      const at = performance.now(), first = events.length;
+      await go(quote);
+      const batch = events.slice(first);
+      const last = batch.find(e => e.in === 'arrived');
+      assert.ok(last?.shown);
+      const begin = batch.find(e => e.in === 'page' && e.page === last.page && e.request === last.request);
+      assert.ok(begin, 'the selection layer must be available before a fresh destination is shown');
+      transit.push(last.at - at);
+      draw.push(last.at - begin.at);
+      targets.add(last.page);
+      // Acknowledgement must correspond to the exact word under the visible outline.
+      const result = await page.evaluate(token => {
+        const node = document.querySelector('.elm-reading-chip.elm-destination');
+        const box = node?.getBoundingClientRect();
+        if (!box || box.top >= innerHeight || box.bottom <= 0) return false;
+        for (const el of node.parentElement.parentElement.querySelectorAll('.textLayer span[dir],[data-ooxml-selection-run="docx"]')) {
+          const first = el.firstChild;
+          const pos = first?.data?.indexOf(token) ?? -1;
+          if (pos < 0) continue;
+          const r = document.createRange();
+          r.setStart(first, pos);
+          r.setEnd(first, pos + token.length);
+          const expected = r.getBoundingClientRect();
+          if (Math.abs(box.left - expected.left) < 4 && Math.abs(box.right - expected.right) < 4 &&
+              box.top <= expected.top + expected.height / 2 && box.bottom >= expected.top + expected.height / 2) return true;
+        }
+        return false;
+      }, quote);
+      assert.ok(result, 'visible outline did not cover ' + quote);
+      peak = Math.max(peak, await chips());
+      if (j === 50) stats.midpoint = await memory();
+    }
+    for (const event of events) if (event.out === 'paint') {
+      for (const [, ids] of event.keys) for (const id of ids) seen.add(id);
+    }
+    assert.equal(seen.size, size);
+    assert.equal(targets.size, 50);
+    assert.ok(peak <= 80, 'hidden pages cannot retain active overlays');
+    Object.assign(stats, { samples: draw.length, uniqueMarks: seen.size, pages: targets.size, peak,
+      mappedLayerToVisibleP95: p95(draw), navigateToVisibleP95: p95(transit),
+      timingsMs: { mappedLayerToVisible: draw, navigateToVisible: transit } });
+  }
+  stats.after = await memory();
+  fs.writeFileSync(path.join(report, format + '-scale-' + size + '.json'), JSON.stringify(stats, null, 2));
+  console.log('scale', JSON.stringify({ ...stats, timingsMs: undefined }));
+}
+
+async function run(browser, lab, origin, format, size) {
   const snap = JSON.parse(fs.readFileSync(path.join(lab, format + '.json'), 'utf8'));
   const input = path.join(lab, snap.file);
   snap.root = lab;
@@ -111,11 +182,16 @@ async function run(browser, lab, origin, format) {
   const quote = isWord || he ? 'ליווי שבועי' : 'evidence';
   const pos = canonical.indexOf(quote, canonical.indexOf(quote) + 1);
   const last = isWord ? 'Last paragraph' : he ? 'הדוגמה השנייה' : 'Last page';
-  add('second', quote, pos);
-  add('last', last);
-  if (isWord) {
-    add('table', 'ליווי שבועי', canonical.lastIndexOf('ליווי שבועי'));
-    add('header', 'עליונה');
+  if (size === undefined) {
+    add('second', quote, pos);
+    add('last', last);
+    if (isWord) {
+      add('table', 'ליווי שבועי', canonical.lastIndexOf('ליווי שבועי'));
+      add('header', 'עליונה');
+    }
+  } else if (size) {
+    for (const hit of canonical.matchAll(/Number\d{4}/g)) add(hit[0], hit[0], hit.index);
+    assert.equal(snap.highlights.length, size);
   }
   const page = await browser.newPage();
   await page.setViewport({ width: 1100, height: 830 });
@@ -157,7 +233,7 @@ async function run(browser, lab, origin, format) {
   await page.exposeFunction('toHost', m => {
     assert.equal(m.selectionSession, isWord ? 1 : undefined);
     const packet = m.packet;
-    events.push({ in: packet.action, request: packet.request, page: packet.page, parts: packet.parts, shown: packet.shown,
+    events.push({ at: performance.now(), in: packet.action, request: packet.request, page: packet.page, parts: packet.parts, shown: packet.shown,
       groups: packet.groups?.map(g => [g.key, g.text]), positions: packet.positions });
     listener(packet);
   });
@@ -165,7 +241,14 @@ async function run(browser, lab, origin, format) {
   const ready = () => page.waitForSelector('.elm-reading-chip', { visible: true, timeout: 10000 });
   const count = () => page.$$eval('.elm-reading-chip', list => list.filter(n => !n.hidden).length);
   try {
+    const start = performance.now();
     await page.goto(origin + (isWord ? '/docx' : '/pdf.js/web/viewer.html' + (he ? '?hebrew' : '')));
+    if (size !== undefined) {
+      await measurePages(page, events, go, size, start, format);
+      assert.deepEqual(errors, []);
+      assert.equal(snap.canonical.version.sourceSha256, createHash('sha256').update(fs.readFileSync(input)).digest('hex'));
+      return;
+    }
     await ready();
     await screenshot('first');
     assert.equal(selected.length, 0);
@@ -269,6 +352,15 @@ async function run(browser, lab, origin, format) {
     for (let turn = 0; turn < 3; turn++) {
       await page.emulateMediaType('print');
       await page.waitForFunction(() => matchMedia('print').matches, { timeout: 3000 });
+      if (turn === 1) {
+        // A file watcher or a late viewer redraw may publish a new mapping
+        // while print CSS deliberately gives the screen overlay zero area.
+        const previous = events.filter(e => e.out === 'render').length;
+        reader.refresh();
+        await waitFor(() => events.filter(e => e.out === 'render').length > previous, 'bind while printing');
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+      }
       // Read live elements and layout in a single renderer task. Puppeteer
       // handles captured before a Word redraw can refer to detached layers.
       const printed = await page.evaluate(() => {
@@ -286,6 +378,7 @@ async function run(browser, lab, origin, format) {
       await page.waitForFunction(() => matchMedia('screen').matches, { timeout: 3000 });
       await ready();
       await page.waitForSelector(toggle, { visible: true, timeout: 3000 });
+      if (turn === 1) await go('second');
     }
     if (format === 'pdf') {
       await page.evaluate(() => { window.PDFViewerApplication.pdfViewer.currentPageNumber = 2; });
@@ -334,7 +427,7 @@ async function run(browser, lab, origin, format) {
     throw error;
   } finally {
     reader.dispose();
-    fs.writeFileSync(path.join(report, format + '-events.json'), JSON.stringify({ events, errors, selected, opened, viewed }, null, 2));
+    fs.writeFileSync(path.join(report, format + (size === undefined ? '' : '-' + size) + '-events.json'), JSON.stringify({ events, errors, selected, opened, viewed }, null, 2));
     await page.close();
   }
 }
@@ -345,12 +438,19 @@ async function run(browser, lab, origin, format) {
   try {
     const fixtures = path.join(lab, 'sources');
     execFileSync(process.env.EDITORLM_TEST_SERVICE_PYTHON || process.env.EDITORLM_TEST_PYTHON || 'python',
-      ['-B', path.join(__dirname, 'qa-tag-viewer-sources.py'), fixtures], { stdio: 'inherit' });
+      ['-B', path.join(__dirname, 'qa-tag-viewer-sources.py'), fixtures, ...(only === 'scale' ? ['scale'] : [])], { stdio: 'inherit' });
     const server = controlledServer(fixtures);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     await require('./qa-browser.cjs').withTestBrowser(puppeteer, async browser => {
       const origin = 'http://127.0.0.1:' + server.address().port;
       const failures = [];
+      if (only === 'scale') {
+        for (const kind of ['pdf', 'docx']) for (const size of [0, 1000]) {
+          try { await run(browser, fixtures, origin, kind, size); } catch (error) { failures.push(error); }
+        }
+        if (failures.length) throw new AggregateError(failures, 'Large viewer checks failed');
+        return;
+      }
       if (!only || only === 'hebrew') await makeHebrewFixture(browser, fixtures);
       for (const kind of only ? [only] : ['pdf', 'docx', 'hebrew']) {
         try { await run(browser, fixtures, origin, kind); }

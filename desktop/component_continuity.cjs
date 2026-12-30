@@ -113,7 +113,7 @@ const coreAdaptations = {
   'resources/tagging/rows.js':['function isolated','Tag passage'],
   'resources/pdf-viewer/assets/main.mjs':['initialPage','goToPage','attachPdfTags'],
   'resources/pdf-viewer/assets/pdfReadingTags.mjs':['attachPdfTags','installReadingTags','convertToPdfPoint','pdfQuad'],
-  'resources/pdf-viewer/assets/readingTags.mjs':['installReadingTags','editorlm-reading-tags/v1','elm-reading-chip','@media print','sameText','currentText']
+  'resources/pdf-viewer/assets/readingTags.mjs':['installReadingTags','editorlm-reading-tags/v1','elm-reading-chip','@media print','afterprint','sameText','currentText']
 };
 
 // Check executable paths and their calling sites, not only the vendor version.
@@ -167,7 +167,7 @@ function checkAdaptations(id, group) {
   requireText(inline ? host : 'dist/editorlm-word-reading.cjs','editorlm-reading-tags/v1','trackWord','wordReadingApi','selectionSession');
   const spacing = 'function sharesParagraphSpacing';
   const webview = requireText('dist/webview.js','editorlm-slides-ready','editorlm-show-slide','editorlm-slide-result','scrollToSlide','bytes=0-',spacing,
-    'editorlm-reading-tags/v1','elm-reading-chip','data-ooxml-selection-surface','@media print');
+    'editorlm-reading-tags/v1','elm-reading-chip','data-ooxml-selection-surface','@media print','afterprint');
   // Word, slides and spreadsheets share the render-worker filename prefix.
   // Inspect only workers actually selected by this webview, including the DOCX renderer.
   const workers = new Set(webview.match(/assets\/render-worker-[\w-]+\.js/g));
