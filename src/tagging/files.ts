@@ -64,11 +64,20 @@ export class TagFiles {
   private registryRead?: Promise<SourceRegistry>;
   private readonly snapshots = new Map<string, { transcript: Transcript; corrections?: TextCorrections }>();
 
+  // A missing original can still have a saved quote. Track its ownership even when
+  // there is no file stamp or the source has already left the registry.
+  private readonly targets = new Set<string>();
   private readonly boundary: ProjectBoundary;
   constructor(readonly root: string) { this.boundary = new ProjectBoundary(root); }
 
+  private async own(relative: string) {
+    if (this.targets.has(relative)) return;
+    if (await this.boundary.excludes(relative)) throw new TagError("outside_project");
+    this.targets.add(relative);
+  }
+
   private async observe(relative: string, optional = false) {
-    if (!relative.startsWith(".editorlm/") && await this.boundary.excludes(relative)) throw new TagError("outside_project");
+    if (!relative.startsWith(".editorlm/")) await this.own(relative);
     let observed;
     try { observed = await track(this.root, relative); }
     catch (error) { if (!optional || !missing(error)) throw error; }
@@ -103,9 +112,7 @@ export class TagFiles {
       try {
         const entries = [...this.checked];
         const boundary = new ProjectBoundary(this.root);
-        for (const [file] of entries) {
-          if (!file.startsWith(".editorlm/") && await boundary.excludes(file)) throw new TagError("changed");
-        }
+        for (const file of this.targets) if (await boundary.excludes(file)) throw new TagError("changed");
         for (let i = 0; i < entries.length; i += 12)
           await Promise.all(entries.slice(i, i + 12).map(([file, stamp]) => this.observe(file, stamp === undefined)));
         if (this.registryRead) {
@@ -207,6 +214,7 @@ export class TagFiles {
   }
 
   async resolve(saved: DocumentIdentity, wantContent = true) {
+    await this.own(checkedTarget(saved.path));
     let relative = saved.path;
     if (saved.sourceId) {
       const { sources } = await this.records;

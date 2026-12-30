@@ -1,5 +1,6 @@
 import { added, searchable } from "./content.js";
 import { validateToolArguments } from "../mcp/argumentValidation.js";
+import { ProjectBoundary } from "../shared/projectBoundary.js";
 import { responseFitsBudget } from "../shared/responseBudget.js";
 import { tagListProperties, taggedProperties, type TagOperation, type TagQuery } from "../shared/taggingQuery.js";
 import { readProjectIdentity } from "../usage/projectIdentity.js";
@@ -7,7 +8,7 @@ import { mappedSourceLink } from "../sources/sourceText.js";
 import { eligibility, type TagDocument } from "./files.js";
 import { filterTags, orderedTags, sha, TagError, type Anchor, type Link, type Passage, type TagState } from "./model.js";
 import { passageSearchKey, tagSearchKey } from "./panelContract.js";
-import { verifyTags, type VerifiedTags } from "./review.js";
+import { verifyTags, visibleTags, type VerifiedTags } from "./review.js";
 import { readTags } from "./store.js";
 
 class QueryError extends Error {
@@ -189,12 +190,19 @@ export async function readTagQuery(root: string, operation: TagOperation, reques
       (!query.document_ids || query.document_ids.includes(d.id)) && matches(d.links, docTags, query.document_match)
       && (!narrowed || withPassages.has(d.id) || !!query.document_ids || !!docTags)
       && (!query.all_tagged || query.scope !== "documents" || !!d.links.length)).map(d => d.id));
-    const state = await verifyTags(root, { data, ids: selected, includeText: operation === "find_tagged", dirty });
+    const explicit = new Set([...(query.document_ids ?? []), ...(query.passage_ids ?? []).map(id => data.passages.get(id)!.documentId)]);
+    // Contradictory filters must not turn ID validation into a way to probe a hidden
+    // document. Check only parent directory names when its content is not requested.
+    const boundary = new ProjectBoundary(root);
+    for (const id of explicit) if (!selected.has(id) && await boundary.excludes(data.documents.get(id)!.path)) invalid();
+    const verified = await verifyTags(root, { data, ids: selected, includeText: operation === "find_tagged", dirty });
+    const state = { ...verified, data: visibleTags(verified) };
+    for (const id of explicit) if (verified.issues.get(id)?.code === "outside_project") invalid();
     const { cursor, ...filters } = query;
     const version = sha(JSON.stringify([operation, state.fingerprint, Object.entries(filters).sort(([a], [b]) => a.localeCompare(b))]));
     if (operation === "list_tags") {
       const rows = listRows(state, query);
-      return page(rows, { count: rows.length, excludedDocuments: state.issues.size }, version, query);
+      return page(rows, { count: rows.length, excludedDocuments: state.data.documents.size - state.loaded.size }, version, query);
     }
     const result = search(state, query, selected, relevant, data.token ? readProjectIdentity(root).id : undefined);
     return page(result.rows, result.info, version, query);

@@ -16,6 +16,17 @@ export interface VerifiedTags {
   fingerprint: string;
 }
 
+/** Never mutate the complete editor rows. Hidden records must survive unrelated saves.
+ * A missing file still belongs to this project. An unchecked or foreign file does not. */
+export function visibleTags({ data, loaded, issues }: VerifiedTags): TagState {
+  if (loaded.size === data.documents.size) return data;
+  const documents = new Map([...data.documents].filter(([id]) =>
+    loaded.has(id) || issues.has(id) && issues.get(id)!.code !== "outside_project"));
+  if (documents.size === data.documents.size) return data;
+  const passages = new Map([...data.passages].filter(([, item]) => documents.has(item.documentId)));
+  return { ...data, documents, passages };
+}
+
 interface Check {
   data?: TagState;
   files?: TagFiles;
@@ -66,6 +77,7 @@ function refreshAnnotation(result: VerifiedTags, edit: TagEdit, passage: Passage
 
 function inspect(result: VerifiedTags, edit: TagEdit, saved: TaggedDocument, items: Passage[], options: Check, doc: TagDocument) {
   try {
+    if (doc.error?.code === "outside_project") throw doc.error;
     if (options.dirty?.(doc.physical)) throw new TagError("changed");
     if (documentFor(edit.data, doc.identity)?.id !== saved.id) throw new TagError("conflict");
     if (!sameTarget(saved, doc.identity)) {
