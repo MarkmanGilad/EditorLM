@@ -10,7 +10,7 @@ function trackWord(uri, view) {
   if (view.fileType !== 'docx' || !['file', 'vscode-remote'].includes(uri.scheme)) return;
   const { panel } = view;
   const port = Object.freeze({
-    uri: uri.with({ query: '', fragment: '' }),
+    uri: uri.query || uri.fragment ? uri.with({ query: '', fragment: '' }) : uri,
     get active() { return panel.active; },
     get visible() { return panel.visible; },
     reveal: () => panel.reveal(panel.viewColumn),

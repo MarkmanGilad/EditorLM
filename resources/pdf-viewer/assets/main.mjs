@@ -16,6 +16,14 @@
 
 import { PDFViewerApplicationOptions } from "./pdf.js/web/viewer.mjs";
 
+import { attachPdfTags } from "./pdfReadingTags.mjs";
+
+let detachTags;
+function enableReading() {
+  try { detachTags = attachPdfTags(window.PDFViewerApplication, vscode); }
+  catch { /* A missing tagging capability must never break ordinary PDF navigation. */ }
+}
+
 function loadConfig() {
   const elem = document.getElementById("pdf-view-config");
   if (elem) {
@@ -100,6 +108,7 @@ let pendingViewUpdate = (async () => {
     );
   }
   vscode.postMessage({ pdfViewerReady: true });
+  enableReading();
 })().catch(console.error);
 
 window.addEventListener("message", event => {
@@ -116,12 +125,15 @@ async function updateView(event) {
       await applyPage(event.data.page);
       break;
     case "reload":
+      detachTags?.();
+      detachTags = undefined;
       await window.PDFViewerApplication.open(config);
       await window.PDFViewerApplication.pdfViewer.pagesPromise;
       window.PDFViewerApplication.pdfViewer.currentPageNumber = Math.min(
         currentPageNumber,
         window.PDFViewerApplication.pdfViewer.pagesCount
       );
+      enableReading();
       break;
   }
 }

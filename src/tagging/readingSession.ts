@@ -54,6 +54,7 @@ export class ReadingSession implements vscode.Disposable {
       port.onVisible(() => {
         if (port.visible && this.dirty) this.refresh();
         else if (port.visible && !this.instance) void this.send("discover");
+        else if (port.visible && this.destination()) this.navigate();
       }),
       port.onClose(() => { this.dispose(); close(); })
     );

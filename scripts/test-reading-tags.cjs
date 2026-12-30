@@ -1,0 +1,290 @@
+if (require.main === module) require('./test-report.cjs').superviseEntry('test-reading-tags');
+// Headless acceptance with real pinned viewers, a real host mapping session and
+// synthetic sources. No real user profile, provider traffic, account or document.
+const { createHash } = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const http = require('node:http');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..');
+const { ReadingSession } = require('../out/src/tagging/readingSession.js');
+const { viewerChannel } = require('../out/src/tagging/viewerPorts.js');
+const puppeteer = require(path.join(root, 'vendor/rtf-markdown-editor/node_modules/puppeteer-core'));
+const report = process.env.EDITORLM_TEST_REPORT;
+const plain = path.join(root, 'resources/pdf-viewer/assets');
+const office = path.resolve(process.argv[2] || path.join(root, 'vendor/office-viewer-build/extension'));
+const only = process.argv[3];
+
+function html(kind) {
+  const mock = '<script>window.acquireVsCodeApi=()=>({getState:()=>null,setState:()=>{},postMessage:m=>{' +
+    'if(m.type==="webview-ready")setTimeout(()=>window.postMessage({type:"ooxml-init",fileType:"docx",url:"/source.docx",useGoogleFonts:false,selectionSession:1},"*"),0);' +
+    'if(m.type==="editorlm-reading-tags/v1")window.toHost(m)}});</script>';
+  if (kind === 'pdf') return fs.readFileSync(path.join(plain, 'pdf.js/web/viewer.html'), 'utf8')
+    .replace('<head>', '<head><meta id="pdf-view-config" data-config=\'{"url":"/source.pdf"}\'>' + mock)
+    .replace('src="viewer.mjs"', 'src="/main.mjs"');
+  return '<!doctype html><html><meta charset="utf-8"><style>body{margin:0;background:#ddd}' +
+    '#viewer-container{height:calc(100vh - 28px);overflow:auto}#find-popup{display:none}</style><body>' +
+    '<button id="zoom-out">-</button><span id="zoom-label"></span><button id="zoom-in">+</button>' +
+    '<div id="find-popup"><input id="find-input"><span id="find-status"></span>' +
+    '<button id="find-previous"></button><button id="find-next"></button><button id="find-close"></button></div>' +
+    '<div id="viewer-container"><div id="status">Loading</div></div>' +
+    '<script>window.__OOXML_FILE_TYPE__="docx";window.__OOXML_SELECTION_SESSION__=1;</script>' + mock +
+    '<script src="/dist/webview.js"></script></body></html>';
+}
+
+function controlledServer(lab) {
+  return http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost').pathname;
+    if (url === '/docx' || url === '/pdf.js/web/viewer.html') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.end(html(url === '/docx' ? 'docx' : 'pdf').replace('/source.pdf', req.url.endsWith('?hebrew') ? '/hebrew.pdf' : '/source.pdf'));
+    }
+    if (url === '/source.docx' || url === '/source.pdf' || url === '/hebrew.pdf') {
+      const ext = url.split('.')[1];
+      const source = JSON.parse(fs.readFileSync(path.join(lab, (url === '/hebrew.pdf' ? 'hebrew' : ext) + '.json'), 'utf8'));
+      res.setHeader('Content-Type', ext === 'docx' ? 'application/octet-stream' : 'application/pdf');
+      return res.end(fs.readFileSync(path.join(lab, source.file)));
+    }
+    const base = url.startsWith('/dist/') ? path.join(office, 'dist') : plain;
+    const file = path.resolve(base, '.' + (base === plain ? url : url.slice(5)));
+    if (!file.startsWith(base + path.sep) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+      res.statusCode = 404;
+      return res.end();
+    }
+    const mime = { '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm',
+      '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.ftl': 'text/plain' };
+    res.setHeader('Content-Type', mime[path.extname(file)] || 'application/octet-stream');
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+async function waitFor(check, message, timeout = 7000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const result = await check();
+    if (result) return result;
+    await new Promise(resolve => setTimeout(resolve, 35));
+  }
+  throw Error('Timeout: ' + message);
+}
+
+const tip = '.elm-reading-popup:not(.elm-secondary)';
+const details = '.elm-reading-popup.elm-secondary';
+const toggle = '.elm-reading-actions > button:first-child';
+async function drag(page, from, to) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 13 });
+  await page.mouse.up();
+}
+async function act(page) {
+  await page.waitForSelector(tip, { visible: true, timeout: 3000 });
+  await page.click(tip);
+}
+
+async function makeHebrewFixture(browser, lab) {
+  const creator = await browser.newPage();
+  try {
+    await creator.setContent('<!DOCTYPE html><meta charset="utf-8"><style>@page{size:A4;margin:22mm}body{font:22px Arial;direction:rtl}section{break-before:page}</style>' +
+      '<p>קיבלתי ליווי שבועי והמשכתי לקבל ליווי שבועי.</p><p>ההמלצה ניתנה ב־2026 לאחר 52 בקשות.</p>' +
+      '<p>אותה מילה עם <b>עיצוב נפרד</b> במסמך.</p><section>הדוגמה השנייה כוללת שורה נוספת</section>');
+    await creator.pdf({ path: path.join(lab, 'hebrew.pdf'), preferCSSPageSize: true });
+  } finally { await creator.close(); }
+  execFileSync(process.env.EDITORLM_TEST_SERVICE_PYTHON || process.env.EDITORLM_TEST_PYTHON || 'python',
+    ['-B', path.join(__dirname, 'qa-tag-viewer-sources.py'), lab, 'hebrew'], { stdio: 'inherit' });
+}
+
+async function run(browser, lab, origin, format) {
+  const snap = JSON.parse(fs.readFileSync(path.join(lab, format + '.json'), 'utf8'));
+  const input = path.join(lab, snap.file);
+  snap.root = lab;
+  snap.uri = { scheme: 'file', path: '/' + snap.source };
+  snap.highlights = [];
+  const canonical = snap.canonical.text;
+  const add = (id, quote, start = canonical.indexOf(quote)) => {
+    assert.ok(start >= 0 && canonical.slice(start, start + quote.length) === quote, 'invalid fixture quote');
+    snap.highlights.push({ id, quote, start, end: start + quote.length, label: 'בדיקה', color: '#efbd19' });
+  };
+  const isWord = format === 'docx', he = format === 'hebrew';
+  const quote = isWord || he ? 'ליווי שבועי' : 'evidence';
+  const pos = canonical.indexOf(quote, canonical.indexOf(quote) + 1);
+  const last = isWord ? 'Last paragraph' : he ? 'הדוגמה השנייה' : 'Last page';
+  add('second', quote, pos);
+  add('last', last);
+  if (isWord) {
+    add('table', 'ליווי שבועי', canonical.lastIndexOf('ליווי שבועי'));
+    add('header', 'עליונה');
+  }
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1100, height: 830 });
+  await page.setRequestInterception(true);
+  page.on('request', r => /^(blob:|data:)/.test(r.url()) || r.url().startsWith(origin + '/') ? r.continue() : r.abort());
+  const errors = [], events = [], selected = [], opened = [], viewed = [];
+  let listener, destination, serial = 0;
+  page.on('pageerror', e => errors.push(String(e)));
+  const dummy = () => ({ dispose() {} });
+  const port = {
+    uri: snap.uri, active: true, visible: true, onClose: dummy, onVisible: dummy,
+    onMessage(fn) { listener = fn; return dummy(); },
+    async send(packet) {
+      events.push({ out: packet.action, page: packet.page, request: packet.request,
+        keys: packet.groups?.map(g => [g.key, g.marks.map(m => m.id)]), count: packet.scan?.length });
+      if (page.url() === 'about:blank') return false;
+      await page.evaluate(msg => window.postMessage(msg, '*'), {
+        type: viewerChannel, ...(isWord ? { selectionSession: 1 } : {}), packet
+      });
+      return true;
+    }
+  };
+  const hooks = {
+    snapshot: async () => snap,
+    tag: async s => { selected.push(s); },
+    details: async id => { viewed.push(id); },
+    openText: async (uri, page) => { opened.push({ uri, page }); },
+  };
+  const reader = new ReadingSession(port, hooks, () => 'he', () => true,
+    () => destination, dummy, () => errors.push('host dispatch failed'));
+  const go = async id => {
+    const ack = new Promise(resolve => {
+      destination = { id, serial: ++serial, finish(ok) { resolve(ok); destination = undefined; } };
+      reader.navigate();
+    });
+    const value = await Promise.race([ack, new Promise(resolve => setTimeout(() => resolve(false), 13000).unref())]);
+    assert.equal(value, true, 'target verified only after actual visible paint ' + id);
+  };
+  await page.exposeFunction('toHost', m => {
+    assert.equal(m.selectionSession, isWord ? 1 : undefined);
+    const packet = m.packet;
+    events.push({ in: packet.action, request: packet.request, page: packet.page, parts: packet.parts, shown: packet.shown,
+      groups: packet.groups?.map(g => [g.key, g.text]), positions: packet.positions });
+    listener(packet);
+  });
+  const screenshot = name => page.screenshot({ path: path.join(report, format + '-' + name + '.png') });
+  const ready = () => page.waitForSelector('.elm-reading-chip', { visible: true, timeout: 10000 });
+  const count = () => page.$$eval('.elm-reading-chip', list => list.filter(n => !n.hidden).length);
+  try {
+    await page.goto(origin + (isWord ? '/docx' : '/pdf.js/web/viewer.html' + (he ? '?hebrew' : '')));
+    await ready();
+    await screenshot('first');
+    assert.equal(selected.length, 0);
+    assert.equal(opened.length, 0);
+    const area = await page.evaluate((word, he) => {
+      if (!word) {
+        const el = Array.from(document.querySelectorAll('.textLayer span[dir]')).find(s => s.textContent.includes(he ? 'והמשכתי' : 'another'));
+        const n = el.firstChild, range = document.createRange();
+        const start = n.data.lastIndexOf(he ? 'ליווי שבועי' : 'evidence');
+        range.setStart(n, start); range.setEnd(n, start + (he ? 'ליווי שבועי' : 'evidence').length);
+        const r = range.getBoundingClientRect();
+        return { from: { x: r.left + 0.5, y: r.y + r.height / 2 }, to: { x: r.right - 0.5, y: r.y + r.height / 2 }, left: r.left, right: r.right };
+      }
+      const [a,b] = Array.from(document.querySelectorAll('[data-source-path="[1]"][data-source-story=body]'));
+      const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
+      return { from: { x: x.left + 0.5, y: x.top + x.height / 2 }, to: { x: y.right - 0.5, y: y.top + y.height / 2 }, left: x.left, right: y.right };
+    }, isWord, he);
+    const placement = await page.evaluate(bounds => Array.from(document.querySelectorAll('.elm-reading-chip')).map(el => el.getBoundingClientRect())
+      .filter(r => r.top <= bounds.from.y && r.bottom >= bounds.from.y).map(r => [r.left, r.right]), area);
+    assert.ok(placement.length && placement.every(([a,b]) => a >= area.left - 2 && b <= area.right + 2), 'only the intended repeated phrase is painted');
+    assert.ok(Math.abs(Math.min(...placement.map(p => p[0])) - area.left) < 5 &&
+      Math.abs(Math.max(...placement.map(p => p[1])) - area.right) < 5, 'complete extent');
+    await drag(page, area.from, area.to);
+    await act(page);
+    await waitFor(() => selected.length, 'real drag selection');
+    assert.deepEqual([selected[0].start, selected[0].quote], [pos, quote]);
+    assert.equal(selected[0].sourceSha256, snap.canonical.version.sourceSha256);
+    await page.keyboard.press('Escape');
+    await page.mouse.move((area.left + area.right) / 2, area.from.y);
+    await page.waitForSelector(details, { visible: true, timeout: 2000 });
+    await page.click(details);
+    await waitFor(() => viewed.length, 'passage details');
+    assert.equal(viewed[0], 'second');
+    await page.click(toggle);
+    assert.equal(await count(), 0, 'toggle hides only this view');
+    await go('last');
+    await screenshot('jump-hidden');
+    assert.equal(await count(), await page.$$eval('.elm-destination', a => a.length));
+    await page.click(toggle);
+    await go('second');
+    if (isWord) await go('table');
+    if (isWord) await page.click('#zoom-in');
+    else await page.evaluate(() => { window.PDFViewerApplication.pdfViewer.currentScaleValue = '1.35'; });
+    await waitFor(() => events.filter(e => e.out === 'paint' && e.page === 1).length >= 2, 'zoom redraw');
+    await ready();
+    await go('second');
+    await screenshot('zoom');
+    await page.emulateMediaType('print');
+    assert.ok(await page.$$eval('.elm-reading-layer,.elm-reading-ui,.elm-scan-layer',
+      nodes => nodes.every(n => getComputedStyle(n).display === 'none')), 'print never contains tags');
+    await page.emulateMediaType('screen');
+    if (format === 'pdf') {
+      await page.evaluate(() => { window.PDFViewerApplication.pdfViewer.currentPageNumber = 2; });
+      await page.waitForSelector('.elm-scan-layer>span', { visible: true, timeout: 4500 });
+      const words = await page.$$eval('.elm-scan-layer>span', spans => spans.map(s => {
+        const r = s.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      }));
+      assert.equal(words.length, 2);
+      await drag(page, words[0], words[1]);
+      await screenshot('scan');
+      await act(page);
+      await waitFor(() => selected.length === 2, 'retained OCR selection');
+      assert.equal(selected[1].quote, 'First second');
+      add('scan', selected[1].quote);
+      reader.refresh();
+      await waitFor(() => events.some(e => e.out === 'paint' && e.keys?.some(k => k[1].includes('scan'))), 'scan redrawn');
+      await go('scan');
+      await page.evaluate(() => { window.PDFViewerApplication.pdfViewer.pagesRotation = 90; });
+      await waitFor(() => events.filter(e => e.out === 'paint' && e.keys?.some(k => k[1].includes('scan'))).length >= 2, 'scan rotation');
+      await go('scan');
+      await screenshot('rotated');
+      await page.evaluate(() => { window.PDFViewerApplication.pdfViewer.pagesRotation = 0; });
+      await go('second');
+    }
+    const handshake = events.filter(e => e.out === 'render').length;
+    await page.reload();
+    await waitFor(() => events.filter(e => e.out === 'render').length > handshake, 'new webview session');
+    await ready();
+    await go('second');
+    const old = snap.canonical.version.sourceSha256;
+    snap.canonical.version.sourceSha256 = '0'.repeat(64);
+    reader.refresh();
+    await waitFor(() => events.some(e => e.out === 'inactive'), 'stale document rejected');
+    assert.equal(await count(), 0);
+    assert.equal(old, createHash('sha256').update(fs.readFileSync(input)).digest('hex'));
+    assert.deepEqual(errors, []);
+    console.log(format + ' exact repeated text, selection, hover details, visibility, zoom, navigation, print, reopen and stale rejection passed');
+  } catch (error) {
+    await screenshot('failed').catch(() => {});
+    const selection = await page.evaluate(() => window.getSelection()?.toString()).catch(() => '');
+    console.error(format, String(error), 'errors', errors.slice(0,2), 'selection', selection);
+    throw error;
+  } finally {
+    reader.dispose();
+    fs.writeFileSync(path.join(report, format + '-events.json'), JSON.stringify({ events, errors, selected, opened, viewed }, null, 2));
+    await page.close();
+  }
+}
+
+(async () => {
+  assert.ok(report, 'Run with scripts/test-report.cjs');
+  const lab = fs.mkdtempSync(path.join(os.tmpdir(), 'read-fixtures-'));
+  try {
+    const fixtures = path.join(lab, 'sources');
+    execFileSync(process.env.EDITORLM_TEST_SERVICE_PYTHON || process.env.EDITORLM_TEST_PYTHON || 'python',
+      ['-B', path.join(__dirname, 'qa-tag-viewer-sources.py'), fixtures], { stdio: 'inherit' });
+    const server = controlledServer(fixtures);
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    await require('./qa-browser.cjs').withTestBrowser(puppeteer, async browser => {
+      const origin = 'http://127.0.0.1:' + server.address().port;
+      const failures = [];
+      if (!only || only === 'hebrew') await makeHebrewFixture(browser, fixtures);
+      for (const kind of only ? [only] : ['pdf', 'docx', 'hebrew']) {
+        try { await run(browser, fixtures, origin, kind); }
+        catch (error) { failures.push(error); }
+      }
+      if (failures.length) throw new AggregateError(failures, 'Viewer tagging check failed');
+    }, server);
+  } finally {
+    fs.rmSync(lab, { recursive: true, force: true });
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

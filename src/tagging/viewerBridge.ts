@@ -49,10 +49,16 @@ export function registerTagViewers(context: vscode.ExtensionContext, hooks: View
   };
   // A previous Office build can still be active until the editor restarts.
   // An unavailable capability must not disable text or PDF tagging.
-  void connectWord().catch(() => {});
-  subscriptions.push(vscode.extensions.onDidChange(() => {
-    if (!office) void connectWord().catch(() => {});
-  }));
+  // Do not activate the large Office extension on every project launch.
+  // connect() also attaches any tabs which opened before this listener.
+  const watchWord = () => {
+    if (disposed || office) return;
+    const hasWord = vscode.window.tabGroups.all.some(group => group.tabs.some(tab =>
+      tab.input instanceof vscode.TabInputCustom && tab.input.viewType === "ooxmlViewer.docxEditor"));
+    if (hasWord) void connectWord().catch(() => {});
+  };
+  subscriptions.push(vscode.extensions.onDidChange(watchWord), vscode.window.tabGroups.onDidChangeTabs(watchWord));
+  watchWord();
 
   return {
     refresh(uri) {
@@ -66,14 +72,17 @@ export function registerTagViewers(context: vscode.ExtensionContext, hooks: View
       target?.finish(false);
       const pdf = /\.pdf$/i.test(uri.path);
       if (!trusted() || !id || !["vscode-remote", "file"].includes(uri.scheme)
-          || (!pdf && (!office || !/\.docx$/i.test(uri.path)))) return false;
+          || (!pdf && !/\.docx$/i.test(uri.path))) return false;
+      const requestId = ++serial;
+      if (!pdf && !office) await connectWord().catch(() => {});
+      if (serial !== requestId || !trusted() || (!pdf && !office)) return false;
       const clean = uri.with({ query: "", fragment: "" });
       const file = key(clean);
       const matches = [...readers].filter(s => key(s.port.uri) === file);
       const reader = matches.find(s => s.port.active) ?? matches.find(s => s.port.visible) ?? matches[0];
       return new Promise<boolean>(resolve => {
         let timer: NodeJS.Timeout;
-        const request = target = { id, key: file, serial: ++serial, session: reader,
+        const request = target = { id, key: file, serial: requestId, session: reader,
           finish(ok: boolean) {
             if (target !== request) return;
             target = undefined;

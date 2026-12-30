@@ -7,7 +7,8 @@ from zipfile import ZipFile
 with ZipFile(sys.argv[1]) as archive:
     names = archive.namelist()
     manifest = json.loads(archive.read('extension/package.json'))
-    assert (manifest['publisher'], manifest['name'], manifest['version']) == ('editorlm', 'office-open-xml-viewer', '0.86.5')
+    assert (manifest['publisher'], manifest['name']) == ('editorlm', 'office-open-xml-viewer')
+    assert manifest["version"] in ("0.86.5", "0.86.6")
     for name in ('LICENSE.txt', 'JSZIP_LICENSE.md', 'THIRD_PARTY_NOTICES.md', 'dist/extension.js', 'dist/webview.js'):
         assert len(archive.read('extension/' + name)) > 0, name
     for file_type in ('docx', 'xlsx', 'pptx'):
@@ -18,7 +19,13 @@ with ZipFile(sys.argv[1]) as archive:
     assert 'readAsDataURL' in webview
     assert not any('/node_modules/' in name or name.endswith(('.ts', '.map')) for name in names)
     script = archive.read('extension/dist/extension.js').decode()
+    if manifest['version'] == '0.86.6':
+        for token in ('editorlm-reading-tags/v1', 'wordReadingApi', 'trackWord'):
+            assert token in script, token
+        for token in ('editorlm-reading-tags/v1', 'elm-reading-chip', 'collectPageRuns', 'elm-word-selected'):
+            assert token in webview, token
     if len(sys.argv) > 2:
+        assert manifest['version'] == '0.86.6'
         built_dist = Path(sys.argv[2])
         # Newly built sources include navigation; the old pinned archive gets
         # the same implementation from the desktop adapter during staging.
