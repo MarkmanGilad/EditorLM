@@ -405,11 +405,13 @@ async function run({archive,assets,puppeteer,preparedViewers,suite}) {
   await visit(launch(),profile,puppeteer,test,report,suite?.verify ?? verify,'');
   if (suite?.reopen) {
     fs.renameSync(p.join(report,'tabs.jsonl'),p.join(report,'tabs-before-restart.jsonl'));
-    await visit(launch(),profile,puppeteer,test,report,suite.reopen,'-reopened');
+    const file = p.join(profile,'DevToolsActivePort');
+    const prior = fs.existsSync(file) ? fs.readFileSync(file,'utf8') : '';
+    await visit(launch(),profile,puppeteer,test,report,suite.reopen,'-reopened',prior);
   }
 }
 
-async function visit(child,profile,puppeteer,test,report,check,suffix) {
+async function visit(child,profile,puppeteer,test,report,check,suffix,prior='') {
   let browser,page,log='',early;
   child.on('error',err=>{early=err;});
   const collect = data=>{ log=(log+data.toString()).slice(-32000); };
@@ -419,7 +421,9 @@ async function visit(child,profile,puppeteer,test,report,check,suffix) {
       if (early || child.exitCode!==null) throw early || Error('Exit '+child.exitCode);
       const url = /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[\w-]+)/.exec(log);
       if (url) return url[1];
-      const [port,endpoint] = fs.readFileSync(p.join(profile,'DevToolsActivePort'),'utf8').split(/\r?\n/);
+      const active = fs.readFileSync(p.join(profile,'DevToolsActivePort'),'utf8');
+      if (active === prior) return;
+      const [port,endpoint] = active.split(/\r?\n/);
       if (/^\d+$/.test(port) && endpoint.startsWith('/devtools/browser/')) return 'ws://127.0.0.1:'+port+endpoint;
     });
     browser = await puppeteer.connect({browserWSEndpoint:ws,defaultViewport:null,protocolTimeout:15000});
