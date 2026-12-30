@@ -3,13 +3,37 @@ on:
   workflow_dispatch:
   push:
     branches: [desktop]
-    paths: ['desktop/**', 'gateway/account-service/**', '.github/workflows/desktop-pilot.yml', 'resources/project-shell/tools/office*', 'test/office*_test.py']
+    paths: ['desktop/**', 'gateway/account-service/**', '.github/workflows/desktop-pilot.yml', 'resources/project-shell/tools/office*', 'test/office*_test.py', 'resources/project-shell/tools/pdf*.py', 'resources/project-shell/tools/*-source.py', 'test/pdf*_test.py', 'test/pdf_extraction_benchmark.py']
 permissions:
   contents: read
 concurrency:
   group: desktop-pilot-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  pdf-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check -r installer/python-requirements-runtime.txt
+      - run: python -B -X utf8 -m unittest discover -s test -p 'pdf*_test.py'
+      - run: python -B -X utf8 test/ocr_runtime_test.py
+      - run: python -B -X utf8 test/office_renderer_environment_test.py
+      - run: python -B -X utf8 test/pdf_extraction_benchmark.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify published table details, search and Linux runtime behavior
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run compile
+          export EDITORLM_TEST_SERVICE_PYTHON="$(command -v python)"
+          node scripts/test-report.cjs pdf-linux-integration node --test \
+            --test-name-pattern='published PDF table values|flattened PDF warnings|Unix bridge directories|native Linux ancestry|cloud OCR languages|Linux project instructions|Linux runs the read-only' \
+            out/test/{embeddingService,sourceText,bridgeEndpoint,bridgeProcessAffinity,capabilityService,linuxCapabilities,writerEnvironment}.test.js
   native:
     strategy:
       fail-fast: false
@@ -28,11 +52,18 @@ jobs:
           node-version: '22'
       - run: node --test desktop/test/components.test.cjs desktop/test/diagnostics.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/lease-renewal.test.cjs desktop/test/first-signin.test.cjs
       - run: node desktop/test/native.mjs
+      - name: Check the native macOS credential store with an isolated fixture
+        if: runner.os == 'macOS'
+        run: node scripts/test-report.cjs native-keychain node --test --test-name-pattern='native macOS Keychain round trip' desktop/test/school-mcp.test.cjs
       - name: Office live editing engines (file route)
         run: |
           python -m pip install --disable-pip-version-check -r installer/python-requirements-runtime.txt
           python -B test/office_live_test.py
           python -B test/office_images_test.py
+      - name: Hebrew PDF text, table bindings and publication
+        run: python -B -X utf8 -m unittest discover -s test -p 'pdf*_test.py'
+      - name: Compare both offline PDF routes on 100 physical pages
+        run: python -B -X utf8 test/pdf_extraction_benchmark.py
       - name: Office live automation script parses and runs in Windows PowerShell 5.1
         if: runner.os == 'Windows'
         shell: powershell

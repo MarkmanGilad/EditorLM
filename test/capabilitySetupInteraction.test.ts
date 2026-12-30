@@ -658,6 +658,33 @@ test("cloud setup always prepares all agents while preserving languages and opti
   }
 });
 
+test("selected desktop agents show installation progress in the existing settings form", () => {
+  const session = process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  const agents = process.env.EDITORLM_DESKTOP_SELECTED_AGENTS;
+  try {
+    process.env.EDITORLM_DESKTOP_SESSION_FILE = "session.json";
+    process.env.EDITORLM_DESKTOP_SELECTED_AGENTS = "anthropic.claude-code";
+    const providers: CapabilityRelease[] = ["codex", "claude-code"].map(host => ({schemaVersion:1, keyId:"fixture",
+      id:`provider.${host}`, version:"1.4.0", category:"provider", minimumClientVersion:"1.4.0", defaultLocale:"en",
+      locales:{en:{title:host,description:"Assistant"}}, targets:[], dependencies:[], components:[], assets:[]}));
+    for (const locale of ["en","he"]) {
+      const page = render({maintenance:true,ids:["provider.claude-code"]}, undefined, locale, "", providers);
+      assert.doesNotMatch(page.html, /(?:Version|גרסה) 1\.4\.0/);
+      assert.doesNotMatch(page.html, /data-focus-host="codex"/);
+      assert.match(page.html, /data-focus-host="claude-code"/);
+      const line = locale === "en" ? "Setting up Codex · Extracting 47%" : "מכינים את Codex · מחלצים 47%";
+      page.receive({state:"applying",agentProgress:line});
+      assert.equal(page.elements.get("status")!.textContent,line);
+      page.receive({state:"completed",hosts:[]});
+      assert.notEqual(page.elements.get("status")!.textContent,line);
+      assert.equal(page.elements.get("agent-visibility")!.hidden,true);
+    }
+  } finally {
+    if (session === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE; else process.env.EDITORLM_DESKTOP_SESSION_FILE = session;
+    if (agents === undefined) delete process.env.EDITORLM_DESKTOP_SELECTED_AGENTS; else process.env.EDITORLM_DESKTOP_SELECTED_AGENTS = agents;
+  }
+});
+
 test("desktop project settings show installed assistants, open each one and link Office, without changing the selection logic", () => {
   const providers: CapabilityRelease[] = ["codex", "claude-code"].map(host => ({ schemaVersion: 1, keyId: "fixture", id: `provider.${host}`, version: "1.4.0", category: "provider",
     minimumClientVersion: "1.4.0", defaultLocale: "en", locales: { en: { title: host, description: "Assistant" } }, targets: [], dependencies: [], components: [], assets: [] }));

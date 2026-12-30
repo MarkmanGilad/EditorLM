@@ -5,7 +5,7 @@ const {writeFile} = require('node:fs/promises');
 const fs = require('node:fs');
 const dc = require('node:diagnostics_channel');
 const path = require('node:path');
-const {prepareDesktopAgents} = require('./ui/desktopAgents.js');
+const {prepareDesktopAgents,monitorDesktopAgents,desktopAgentInstallation} = require('./ui/desktopAgents.js');
 
 async function exercise() {
   const trace = text => fs.appendFileSync(path.join(__dirname, 'progress.txt'), text + '\n');
@@ -33,24 +33,42 @@ async function exercise() {
     for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR']) {
       if (!fs.statSync(process.env[key]).isDirectory()) throw Error('Missing private provider directory: ' + key);
     }
-    for (const id of ['openai.chatgpt', 'anthropic.claude-code','github.copilot-chat']) {
-      if (!vscode.extensions.getExtension(id)) throw Error('Workbench opened before provider installation: ' + id);
-    }
-    const started = Date.now(), activationMs = {};
-    await prepareDesktopAgents(rows => {
-      for (const row of rows) if (row.phase === 'ready') activationMs[row.name] ??= Date.now() - started;
-    });
-    await writeFile(path.join(__dirname, 'activation.json'), JSON.stringify({started, activationMs}));
+    const first = process.env.EDITORLM_DESKTOP_FIRST_AGENT;
+    if (!first || !vscode.extensions.getExtension(first)) throw Error('First provider absent from workbench');
+    const started = Date.now(), activationMs = {}, registrationMs = {}, activationCallMs = {};
+    const progress = new Map();
+    const observeState = rows => {
+      for (const row of rows) {
+        if (row.phase === 'ready') registrationMs[row.name] ??= Date.now() - started;
+        const bucket = row.total ? 5 * Math.floor(20 * (row.received || 0) / row.total) + '%' :
+          row.received ? Math.floor(row.received / 1048576) + ' MB' : '';
+        const state = [row.phase, bucket].join(' ').trim();
+        if (progress.get(row.name) !== state) { trace(row.name + ' ' + state); progress.set(row.name, state); }
+      }
+    };
+    await prepareDesktopAgents(observeState);
+    if (!desktopAgentInstallation().some(row => row.primary && row.phase === 'ready')) throw Error('First provider unavailable');
+    await monitorDesktopAgents(observeState);
+    if (desktopAgentInstallation().some(row => row.phase !== 'ready')) throw Error('Incomplete live registration');
+    const pendingAtLaunch = (process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS || '').split(',').filter(Boolean);
+    const activeBeforeRequest = pendingAtLaunch.filter(id => vscode.extensions.getExtension(id)?.isActive);
     for (const id of ['openai.chatgpt', 'anthropic.claude-code','github.copilot-chat']) {
       const extension = vscode.extensions.getExtension(id);
       if (!extension) throw Error('Required provider missing: ' + id);
       trace('Activating ' + id);
+      const before = Date.now();
       await extension.activate();
+      activationCallMs[id] = Date.now() - before;
+      activationMs[{'openai.chatgpt':'Codex','anthropic.claude-code':'Claude Code','github.copilot-chat':'Copilot'}[id]] =
+        id === first ? registrationMs[desktopAgentInstallation().find(row => row.primary).name] : Date.now() - started;
       const commands = await vscode.commands.getCommands(true);
       const registered = extension.packageJSON.contributes?.commands?.some(item => commands.includes(item.command));
       if (!extension.isActive || !registered) throw Error('Provider did not activate its commands: ' + id);
       report[id] = extension.packageJSON.version;
     }
+    await writeFile(path.join(__dirname, 'activation.json'), JSON.stringify({
+      started, selected:first, registrationMs, activationMs, activationCallMs, pendingAtLaunch, activeBeforeRequest
+    }));
     // Reveal each native panel without credentials or submitting a provider request.
     for (const command of ['workbench.action.chat.open', 'claude-vscode.sidebar.open', 'chatgpt.openSidebar']) {
       await vscode.commands.executeCommand(command);

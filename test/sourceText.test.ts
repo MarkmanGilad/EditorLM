@@ -201,6 +201,39 @@ test("direct correction preserves original and invalidates summaries without inv
   await processBasicTextSource(root, source);
   assert.equal((await readSourceText(root, source)).version.canonicalTextSha256, correction.version.canonicalTextSha256);
 });
+test("flattened PDF warnings follow their exact columns across continuations", async t => {
+  const { root, source } = await fixture(t);
+  const file = path.join(root, ".editorlm/state/map.json");
+  const parsed = path.join(root, ".editorlm/state/text.txt");
+  const registry = await readSourceRegistry(root);
+  const map = JSON.parse(await fs.readFile(file, "utf8"));
+  const line = "אבג ".repeat(280) + "19%" + " xyz".repeat(320);
+  const text = line + "\n\nbeta hit\n\ngamma\ndelta hit\n";
+  await fs.writeFile(parsed, text);
+  map.canonicalTextSha256 = hash(text);
+  Object.assign(map.entries[0], { kind: "pdf-page", pageNumber: 1, pdfTextExtraction: { version: 2,
+    method: "pdfium-positions", warnings: [{ line: 1, startColumn: line.indexOf("19%") + 1,
+      length: 3, reason: "table_column_uncertain" }] } });
+  await fs.writeFile(file, JSON.stringify(map));
+  Object.assign(registry.sources[source]!.lastProcessed!, { canonicalTextSha256: hash(text),
+    locationMapSha256: await fileSha256(file) });
+  await saveSourceRegistry(root, registry);
+  let request: any = { line_end: 1, max_chars: 1000, numbered: false };
+  const parts: string[] = [];
+  do {
+    const result = await readSourceText(root, source, request);
+    const segment = result.lines[0]!;
+    const marked = segment.text.includes("19%");
+    assert.equal(!!result.readingOrderWarnings?.length, marked);
+    assert.equal(!!(segment.locations[0] as any).readingOrderWarnings?.length, marked);
+    assert.equal(result.text.includes("?] "), marked);
+    parts.push(segment.text);
+    request = result.continuation;
+  } while (request);
+  assert.equal(parts.length, 3);
+  assert.equal(parts.join(""), line);
+});
+
 test("long lines continue at exact columns without losing text", async t => {
   const { root, source } = await fixture(t, false);
   const first = await readSourceText(root, source);

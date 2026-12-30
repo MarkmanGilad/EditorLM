@@ -113,7 +113,65 @@ begin
   Result := (not WizardSilent) or InAppUpdate;
 end;
 
-var OpenSignIn: Boolean;
+var
+  OpenSignIn: Boolean;
+  CodexBox, ClaudeBox, CopilotBox: TNewCheckBox;
+
+function SelectedAgents: String;
+begin
+  Result := '';
+  if CodexBox.Checked then Result := 'openai.chatgpt';
+  if ClaudeBox.Checked then begin
+    if Result <> '' then Result := Result + ',';
+    Result := Result + 'anthropic.claude-code';
+  end;
+  if CopilotBox.Checked then begin
+    if Result <> '' then Result := Result + ',';
+    Result := Result + 'github.copilot-chat';
+  end;
+end;
+
+procedure AgentChanged(Sender: TObject);
+begin
+  WizardForm.NextButton.Enabled := SelectedAgents <> '';
+end;
+
+function AddAgent(Caption: String; Index, RowTop: Integer): TNewCheckBox;
+var Cell: Integer;
+begin
+  Cell := WizardForm.ReadyLabel.Width div 3;
+  Result := TNewCheckBox.Create(WizardForm);
+  Result.Parent := WizardForm.ReadyPage;
+  Result.Left := WizardForm.ReadyLabel.Left + Index * Cell;
+  Result.Top := RowTop;
+  Result.Width := Cell - ScaleX(2);
+  Result.Height := ScaleY(22);
+  Result.Caption := Caption;
+end;
+
+{ Use the existing Ready page. Do not add a wizard step or change upgrades. }
+procedure ShowFirstAgent;
+var LabelText: TNewStaticText;
+begin
+  if CodexBox <> nil then begin AgentChanged(nil); Exit; end;
+  LabelText := TNewStaticText.Create(WizardForm);
+  LabelText.Parent := WizardForm.ReadyPage;
+  LabelText.Left := WizardForm.ReadyLabel.Left;
+  LabelText.Top := WizardForm.ReadyLabel.Top + WizardForm.ReadyLabel.Height + ScaleY(12);
+  LabelText.Width := WizardForm.ReadyLabel.Width;
+  LabelText.AutoSize := False;
+  LabelText.WordWrap := True;
+  LabelText.Caption := CustomMessage('FirstAgent');
+  WizardForm.AdjustLabelHeight(LabelText);
+  CodexBox := AddAgent('Codex (ChatGPT)', 0, LabelText.Top + LabelText.Height + ScaleY(5));
+  ClaudeBox := AddAgent('Claude Code', 1, CodexBox.Top);
+  CopilotBox := AddAgent('Copilot (GitHub)', 2, CodexBox.Top);
+  CodexBox.Checked := True;
+  CodexBox.OnClick := @AgentChanged;
+  ClaudeBox.OnClick := @AgentChanged;
+  CopilotBox.OnClick := @AgentChanged;
+  LabelText.FocusControl := CodexBox;
+end;
 
 function SetProcessHint(Name, Value: String): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
@@ -133,6 +191,9 @@ begin
     A failure to pass the hint leaves the normal sign-in button available. }
   if OpenSignIn then SetProcessHint('EDITORLM_SETUP_SIGN_IN', '1')
   else SetProcessHint('EDITORLM_SETUP_SIGN_IN', '0');
+  if OpenSignIn and (CodexBox <> nil) then
+    SetProcessHint('EDITORLM_SETUP_AGENTS', SelectedAgents)
+  else SetProcessHint('EDITORLM_SETUP_AGENTS', '');
   if InAppUpdate then SetProcessHint('EDITORLM_SETUP_UPDATED', '1')
   else SetProcessHint('EDITORLM_SETUP_UPDATED', '0');
 end;
@@ -160,6 +221,7 @@ begin
     if OpenSignIn then WizardForm.ReadyLabel.Caption := CustomMessage('FirstSetup')
     else WizardForm.ReadyLabel.Caption := CustomMessage('UpgradeSetup');
     WizardForm.AdjustLabelHeight(WizardForm.ReadyLabel);
+    if OpenSignIn then ShowFirstAgent;
     PresentSetup;
   end;
 end;

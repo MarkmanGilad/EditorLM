@@ -54,11 +54,25 @@ export class DesktopStartup {
     return this.active;
   }
 
+  private async waitForChat(opened: keyof typeof agentHosts): Promise<void> {
+    // Codex and Claude render in an asynchronously resolved native webview.
+    // Copilot's built-in panel is opened by its own awaited chat command.
+    if (process.env.EDITORLM_DESKTOP_WAIT_CHAT === "1" && opened !== copilotAgentHost &&
+        !process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE &&
+        !await vscode.commands.executeCommand<boolean>("_editorlm.waitForAssistantView", opened))
+      throw Error("desktop_agent_panel_unavailable");
+  }
+
   private async prepare(): Promise<void> {
+    const selected = process.env.EDITORLM_DESKTOP_FIRST_AGENT;
+    const starters = desktopStarterHosts();
+    const initial = starters.find(host => agentHosts[host].extensionId.toLowerCase() === selected) ??
+      starters[0] ?? defaultAgentHost;
     const folders = vscode.workspace.workspaceFolders;
     const uri = folders?.length === 1 ? folders[0].uri : undefined;
     if (uri?.scheme !== "file") {
-      await vscode.commands.executeCommand(agentHosts[defaultAgentHost].panelCommand);
+      await vscode.commands.executeCommand(agentHosts[initial].panelCommand);
+      await this.waitForChat(initial);
       this.setStage("ready"); return;
     }
     if (!vscode.workspace.isTrusted) { this.setStage("trust"); return; }
@@ -87,15 +101,21 @@ export class DesktopStartup {
       this.firstChatFolder = uri.fsPath;
     }
     const firstChat = own && this.firstChatFolder === uri.fsPath;
-    if (firstChat && hosts.includes(copilotAgentHost)) {
+    if (firstChat && !selected && hosts.includes(copilotAgentHost)) {
       await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args), vscode.extensions);
     }
-    const preferred = hosts.includes(defaultAgentHost) ? defaultAgentHost : hosts[0];
+    // Only report readiness after the selected native panel has opened.
+    if (process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_FIRST_AGENT)
+      void desktopSession("workspace-chat").catch(() => {});
+    const preferred = hosts.includes(initial) ? initial : hosts[0];
     if (preferred) {
       if (!await focusSelectedAgent(preferred)) throw Error("desktop_agent_panel_unavailable");
     } else {
-      await vscode.commands.executeCommand(agentHosts[defaultAgentHost].panelCommand);
+      await vscode.commands.executeCommand(agentHosts[initial].panelCommand);
     }
+    await this.waitForChat(preferred ?? initial);
+    if (!vscode.workspace.isTrusted || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath !== uri.fsPath)
+      throw Error("desktop_project_changed");
     // Capture the owned waiting/consent tab before the ready callback disposes
     // it. Slow first runs show that tab while the native providers load.
     const showHelp = firstChat && preferred && !process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE &&

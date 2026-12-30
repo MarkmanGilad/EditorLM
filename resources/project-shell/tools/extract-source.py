@@ -414,17 +414,14 @@ def extract_pdf(path, metadata=None, previous_inventory=None):
         metadata["pageCount"] = len(reader.pages)
         metadata["pdfReadDiagnostics"] = read_diagnostics
     lines, entries = [], []
-    from pdf_text import PdfTextExtractor
+    from pdf_text import PdfTextExtractor, flatten_page
     with PdfTextExtractor(reader) as extractor:
         for page_number in range(1, len(reader.pages) + 1):
             text, method = extractor.page(page_number)
             if not clean(text):
                 continue
             append_block(lines, entries, f"page[{page_number}]", "pdf-page", clean(text))
-            # The direct route flattens a page to one line.
-            if method.get('warnings'):
-                method['warnings'] = [{'line': 1, 'reason': reason}
-                                      for reason in sorted({w['reason'] for w in method['warnings']})]
+            flatten_page(text, method)
             entries[-1]['pdfTextExtraction'] = method
     if metadata is not None:
         metadata['pdfInventory'] = bounded_inventory_pdf(path, previous=previous_inventory)

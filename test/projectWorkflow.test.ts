@@ -54,6 +54,7 @@ const managedPythonAssets = [
   "email_source.py",
   "pdf_source.py",
   "pdf_reader.py",
+  "pdf_tables.py",
   "pdf_text.py",
   "pdf_inventory.py",
   "pdf_inventory_contract.py",
@@ -2847,7 +2848,9 @@ test("an existing project refreshes the EditorLM-managed source extractor", asyn
     const extractorPath = join(root, ".editorlm", "tools", "extract-source.py");
     await writeFile(extractorPath, "# old generated extractor\n", "utf8");
     const sharedPath = join(root, ".editorlm", "tools", "pdf_text.py");
+    const tablePath = join(root, ".editorlm", "tools", "pdf_tables.py");
     await rm(sharedPath);
+    await rm(tablePath);
     const registryPath = join(root, ".editorlm", "state", "source-registry.json");
     await writeFile(join(root, "sources", "existing.txt"), "Existing canonical source");
     await processBasicTextSource(root, "sources/existing.txt");
@@ -2860,6 +2863,7 @@ test("an existing project refreshes the EditorLM-managed source extractor", asyn
     const extractor = await readFile(extractorPath, "utf8");
     assert.match(extractor, /from pdf_text import PdfTextExtractor/);
     assert.equal(await readFile(sharedPath, "utf8"), await readFile(join("resources", "project-shell", "tools", "pdf_text.py"), "utf8"));
+    assert.equal(await readFile(tablePath, "utf8"), await readFile(join("resources", "project-shell", "tools", "pdf_tables.py"), "utf8"));
     assert.equal(await readFile(registryPath, "utf8"), previous);
     assert.doesNotMatch(extractor, /old generated extractor/);
     assert.equal(await readFile(lockHelperPath, "utf8"), await readFile(join("resources", "project-shell", "tools", "registry_state.py"), "utf8"));

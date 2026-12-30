@@ -1,14 +1,19 @@
 'use strict';
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
-const {createHash} = require('node:crypto');
+const {createHash, randomBytes} = require('node:crypto');
 const fs = require('node:fs/promises');
 const {setTimeout:delay} = require('node:timers/promises');
 const path = require('node:path');
-const os = require('node:os');
+const audio = require('./codex-audio.json');
+const {wantsPackage} = require('./agent-selection.cjs');
+const {isolatedEnvironment} = require('./codex-engine.cjs');
+const {createReadStream} = require('node:fs');
+const primaryIds = ['openai.chatgpt','anthropic.claude-code'];
+const bundledId = 'github.copilot-chat';
 const execute = promisify(execFile);
 const installTimeout = 15 * 60000;
-const providers = {'openai.chatgpt':'Codex', 'anthropic.claude-code':'Claude Code'};
+const providers = {'openai.chatgpt':'Codex', 'anthropic.claude-code':'Claude Code', 'openai.codex-audio':'Codex Audio'};
 
 function storageFailure(error) {
   if (['ENOSPC','EDQUOT'].includes(error?.code)) return 'agent_disk_full';
@@ -40,18 +45,46 @@ async function readExtensions(extensions) {
 async function registered(extensions, records, id, version) {
   try {
     const row = records.find(item => item.identifier?.id === id && (!version || item.version === version));
-    if (!row || typeof row.relativeLocation !== 'string' || path.basename(row.relativeLocation) !== row.relativeLocation) return false;
+    if (!row || typeof row.relativeLocation !== 'string' || !row.relativeLocation || ['.','..'].includes(row.relativeLocation) || path.basename(row.relativeLocation) !== row.relativeLocation) return false;
     const manifest = JSON.parse(await fs.readFile(path.join(extensions, row.relativeLocation, 'package.json'), 'utf8'));
     if ((manifest.publisher + '.' + manifest.name).toLowerCase() !== id || manifest.version !== row.version) return false;
     if (manifest.main) await fs.access(path.join(extensions, row.relativeLocation, manifest.main));
-    return true;
+    return row.relativeLocation;
   } catch { return false; }
+}
+
+function checksEngine(agent, platform) {
+  return platform === 'windows' && agent.id === 'openai.chatgpt' && !!agent.windowsEngineSha256;
+}
+
+// A process exit after the CLI registered the extension must not bypass the
+// one-time check. Reuse the installed bytes and the original extraction ticket.
+async function pendingEngine(agent, platform, userData) {
+  if (!checksEngine(agent, platform)) return false;
+  try {
+    const folder = await cacheFolder(userData,agent.id,false);
+    const entries = await fs.readdir(folder, {withFileTypes:true});
+    return entries.some(item => item.isFile() && /^stage-[a-f0-9]{24}\.pending$/.test(item.name));
+  } catch (error) { if (error.code !== 'ENOENT') throw error; return false; }
+}
+
+async function checkEngine({agent, location, executable, extensions, report, signal}) {
+  report(providers[agent.id], 'verifying');
+  const temp = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'elm-engine-'));
+  try {
+    const env = isolatedEnvironment(temp,process.env.SystemRoot || 'C:\\Windows');
+    await execute(executable, [path.join(__dirname, 'codex-engine.cjs'),extensions,location,agent.version,agent.windowsEngineSha256],
+      {cwd:temp, windowsHide:true, env:{...env,ELECTRON_RUN_AS_NODE:'1'}, timeout:75000, signal, maxBuffer:16384});
+  } catch { throw Error('agent_registration'); }
+  finally { await fs.rm(temp,{recursive:true,force:true,maxRetries:3}).catch(()=>{}); }
 }
 
 // Provider VSIXs are hundreds of MB. Resume a known-length interrupted file
 // only within this attempt, and always verify the complete catalog digest.
-async function downloadAgent({id,agent,file,target,platform,report}) {
-  const url = 'https://open-vsx.org/api/' + id.replace('.', '/') + '/' + target + '/' + agent.version + '/file/' + id + '-' + agent.version + '@' + target + '.vsix';
+async function downloadAgent({id,agent,file,target,platform,report,signal}) {
+  const universal = id === audio.id;
+  const url = 'https://open-vsx.org/api/' + id.replace('.', '/') + '/' + (universal ? '' : target + '/') +
+    agent.version + '/file/' + id + '-' + agent.version + (universal ? '' : '@' + target) + '.vsix';
   const output = await fs.open(file,'wx',0o600);
   const limit = 1024 ** 3;
   let hash = createHash('sha256'), bytes = 0, total = 0, last = 0;
@@ -70,7 +103,7 @@ async function downloadAgent({id,agent,file,target,platform,report}) {
         reset();
         const response = await fetch(url, {
           headers:{'Accept-Encoding':'identity', ...(resume && {Range:'bytes=' + bytes + '-'})},
-          signal:AbortSignal.any([idle.signal,AbortSignal.timeout(30*60000)])
+          signal:AbortSignal.any([idle.signal,AbortSignal.timeout(30*60000),...(signal ? [signal] : [])])
         });
         if (!response.ok || !response.body) throw Object.assign(Error('agent_store'),
           {retryable:response.status === 408 || response.status === 429 || response.status >= 500});
@@ -109,66 +142,182 @@ async function downloadAgent({id,agent,file,target,platform,report}) {
         if (hash.digest('hex') !== agent[platform]) throw Error('agent_checksum');
         return;
       } catch (error) {
-        if (attempt || ['agent_checksum','agent_size'].includes(error.message) ||
+        if (signal?.aborted || attempt || ['agent_checksum','agent_size'].includes(error.message) ||
             storageFailure(error) ||
             error.message === 'agent_store' && !error.retryable) throw error;
         report(providers[id], 'retrying', bytes, total);
       } finally {clearTimeout(timer);idle.abort();}
-      await delay(750);
+      await delay(750, undefined, {signal});
     }
   } finally { await output.close(); }
 }
 
-async function prepareAgents({appRoot, executable, extensions, userData, catalog, platform, report}) {
-  const rows = JSON.parse(await fs.readFile(catalog, 'utf8'));
-  const ids = Object.keys(providers);
-  if (!['windows','macos'].includes(platform) || !Array.isArray(rows) || rows.length !== ids.length) throw Error('agent_catalog');
-  const target = platform === 'windows' ? 'win32-x64' : 'darwin-arm64';
-  for (const id of ids) {
-    const agent = rows.find(row => row.id === id);
-    if (!agent || !/^\d+\.\d+\.\d+$/.test(agent.version) || !/^[0-9a-f]{64}$/.test(agent[platform])) throw Error('agent_catalog');
+// VSCodium normally discards its extraction directory on error. A killed
+// process cannot do that. Only collect directories tied to our private
+// per-package ticket and a finished CLI. Never sweep unrelated dot folders.
+async function recoverExtractions(folder, extensions) {
+  for (const ticket of await fs.readdir(folder, {withFileTypes:true})) {
+    const match = /^stage-([a-f0-9]{24})\.pending$/.exec(ticket.name);
+    if (!ticket.isFile() || !match) continue;
+    const receipt = path.join(folder, ticket.name);
+    if (await fs.readFile(receipt,'utf8') !== 'EditorLM VSIX 1') continue;
+    const prefix = '.elm-' + match[1] + '-';
+    const root = await fs.lstat(extensions).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    if (root) {
+      if (!root.isDirectory() || root.isSymbolicLink()) throw Error('agent_write_denied');
+      const resolved = await fs.realpath(extensions);
+      for (const entry of await fs.readdir(extensions, {withFileTypes:true})) {
+        if (!entry.name.startsWith(prefix)) continue;
+        const pid = entry.name.slice(prefix.length);
+        if (!/^[1-9]\d{0,9}$/.test(pid) || Number(pid) > 0x7fffffff ||
+            !entry.isDirectory() || entry.isSymbolicLink()) throw Error('agent_write_denied');
+        try { process.kill(Number(pid), 0); throw Error('agent_install_exit'); }
+        catch (error) { if (error.code !== 'ESRCH') throw error; }
+        const target = path.join(resolved, entry.name);
+        if (path.dirname(target) !== resolved || await fs.realpath(target) !== target) throw Error('agent_write_denied');
+        await fs.rm(target, {recursive:true, maxRetries:3});
+      }
+    }
+    await fs.unlink(receipt);
   }
-  // The downloads are independent, but the installation CLI shares a single
-  // extensions.json. Allow at most one writer, even when both finish together.
+}
+
+async function cacheFolder(userData, id, create) {
+  let folder = userData;
+  for (const segment of ['agent-cache', id]) {
+    folder = path.join(folder, segment);
+    if (create) await fs.mkdir(folder, {recursive:true, mode:0o700});
+    const stat = await fs.lstat(folder);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw Object.assign(Error('cache'),{code:'EACCES'});
+  }
+  return folder;
+}
+
+// Single application instance. Each verified file survives a failed extraction
+// or a closed window. Never infer integrity from the name or the file length.
+async function verifiedPackage({userData, id, agent, platform, report, signal, ...options}) {
+  const folder = await cacheFolder(userData,id,true);
+  const file = path.join(folder, id + '.vsix');
+  const partial = file + '.download';
+  await fs.rm(partial, {force:true});
+  const stat = await fs.lstat(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  if (stat) {
+    if (stat.isFile() && stat.size > 0 && stat.size <= 1024 ** 3) {
+      report(providers[id], 'verifying');
+      const hash = createHash('sha256');
+      for await (const bytes of createReadStream(file,{signal,highWaterMark:1048576})) hash.update(bytes);
+      if (hash.digest('hex') === agent[platform]) return file;
+    }
+    await fs.unlink(file);
+  }
+  try {
+    await downloadAgent({...options, id, agent, platform, report, signal, file:partial});
+    await fs.rename(partial, file);
+    return file;
+  } finally { await fs.rm(partial, {force:true}).catch(()=>{}); }
+}
+
+function extractionReporter(report) {
+  let tail = '', previous = 0;
+  return chunk => {
+    const lines = (tail + chunk).split(/\r?\n/);
+    tail = lines.pop().slice(-128);
+    for (const line of lines) {
+      const match = /^EDITORLM_EXTRACT (\d{1,7}) (\d{1,7}) (\d{1,7})$/.exec(line);
+      if (!match) continue;
+      const [files, processed, total] = match.slice(1).map(Number);
+      if (processed <= previous || files > processed || processed > total) continue;
+      previous = processed;
+      report(files, Math.min(99, Math.floor(processed * 100 / total)));
+    }
+  };
+}
+
+async function readCatalog(catalog, platform) {
+  const rows = JSON.parse(await fs.readFile(catalog, 'utf8'));
+  if (!['windows','macos'].includes(platform) || !Array.isArray(rows) || rows.length !== primaryIds.length) throw Error('agent_catalog');
+  for (const id of primaryIds) {
+    const agent = rows.find(row => row.id === id);
+    if (!agent || !/^\d+\.\d+\.\d+$/.test(agent.version) || !/^[0-9a-f]{64}$/.test(agent[platform]) ||
+        (agent.windowsEngineSha256 !== undefined && (id !== 'openai.chatgpt' || typeof agent.windowsEngineSha256 !== 'string' ||
+            !/^[0-9a-f]{64}$/.test(agent.windowsEngineSha256)))) throw Error('agent_catalog');
+  }
+  if (audio.id !== 'openai.codex-audio' || !/^\d+\.\d+\.\d+$/.test(audio.version) || !/^[0-9a-f]{64}$/.test(audio.sha256)) throw Error('agent_catalog');
+  return [...rows, {...audio, [platform]:audio.sha256}];
+}
+
+async function prepareAgents({appRoot, executable, extensions, userData, catalog, platform, report, signal, ids=primaryIds}) {
+  const rows = await readCatalog(catalog, platform);
+  const target = platform === 'windows' ? 'win32-x64' : 'darwin-arm64';
+  // The CLI shares a single extensions.json. Never use two writers.
   const initial = await readExtensions(extensions);
   let installing = Promise.resolve();
   const results = await Promise.allSettled(ids.map(async id => {
     const agent = rows.find(row => row.id === id);
-    const complete = async records => (await Promise.all([registered(extensions, records, id, agent.version),
-      id !== 'openai.chatgpt' || registered(extensions, records, 'openai.codex-audio')])).every(Boolean);
-    if (await complete(initial)) { report(providers[id], 'ready'); return; }
-    let folder, stage = 'download', started = Date.now();
+    if (!agent) throw Error('agent_catalog');
+    const complete = records => registered(extensions, records, id, id === audio.id ? undefined : agent.version);
+    const installed = await complete(initial);
+    let stage = 'download', started = Date.now();
     try {
-      folder = await fs.mkdtemp(path.join(os.tmpdir(), 'editorlm-agent-'));
-      const file = path.join(folder, id + '.vsix');
-      await downloadAgent({id,agent,file,target,platform,report});
+      if (installed) {
+        if (await pendingEngine(agent, platform, userData)) {
+          stage = 'registration';
+          await checkEngine({agent,location:installed,executable,extensions,report,signal});
+          const folder = await cacheFolder(userData,id,false);
+          await recoverExtractions(folder,extensions);
+          await fs.unlink(path.join(folder,id+'.vsix')).catch(()=>{});
+        }
+        report(providers[id], 'ready');
+        return;
+      }
+      const file = await verifiedPackage({userData,id,agent,target,platform,report,signal});
       const install = installing.then(async () => {
+        signal?.throwIfAborted();
         stage = 'install'; started = Date.now();
+        const folder = path.dirname(file);
+        await recoverExtractions(folder, extensions);
+        signal?.throwIfAborted();
+        const ticket = randomBytes(12).toString('hex');
+        const receipt = path.join(folder, 'stage-' + ticket + '.pending');
+        await fs.writeFile(receipt, 'EditorLM VSIX 1', {flag:'wx',mode:0o600});
         report(providers[id], 'installing');
-        const env = {...process.env, ELECTRON_RUN_AS_NODE:'1'};
+        const env = {...process.env, ELECTRON_RUN_AS_NODE:'1', EDITORLM_INSTALL_PROGRESS:'1',
+          EDITORLM_INSTALL_TICKET:ticket,
+          EDITORLM_VERIFIED_CODEX:id === 'openai.chatgpt' && platform === 'windows' ? '1' : '0'};
         delete env.VSCODE_IPC_HOOK_CLI;
-        await execute(executable, [path.join(appRoot, 'out', 'cli.js'), '--user-data-dir', userData, '--extensions-dir', extensions,
-          '--install-extension', file, '--force'], {env, timeout:installTimeout, windowsHide:true});
+        const job = execute(executable, [path.join(appRoot, 'out', 'cli.js'), '--user-data-dir', userData, '--extensions-dir', extensions,
+          '--install-extension', file, '--do-not-include-pack-dependencies', '--force'], {env, timeout:installTimeout, windowsHide:true, signal});
+        job.child.stdout.on('data', extractionReporter((files, percent) => report(providers[id], 'extracting', files, percent)));
+        try { await job; }
+        catch (error) {
+          // On shutdown the OS may end us too. The ticket survives for retry.
+          await recoverExtractions(folder, extensions).catch(()=>{});
+          throw error;
+        }
         stage = 'registration';
-        if (!await complete(await readExtensions(extensions))) throw Error('agent_registration');
+        const location = await complete(await readExtensions(extensions));
+        if (!location) throw Error('agent_registration');
+        if (checksEngine(agent, platform)) await checkEngine({agent,location,executable,extensions,report,signal});
+        await fs.unlink(receipt).catch(()=>{});
+        await fs.unlink(file).catch(()=>{});
         report(providers[id], 'ready');
       });
       installing = install.catch(() => {});
       await install;
     } catch (error) {
       // Never persist provider output, request URLs, local paths or credentials.
-      const known = new Set(['agent_store','agent_size','agent_checksum','agent_registration','agent_incomplete']);
+      const known = new Set(['agent_store','agent_size','agent_checksum','agent_registration','agent_incomplete','agent_write_denied']);
       const reason = storageFailure(error) || (known.has(error.message) ? error.message : stage === 'install'
         ? (error.killed ? 'agent_install_timeout' : 'agent_install_exit')
         : (error.name === 'TimeoutError' ? 'agent_download_timeout' : 'agent_download_network'));
       const failure = {schema:1, agent:id, stage, reason, elapsedMs:Date.now()-started, time:Math.floor(Date.now()/1000)};
       throw Object.assign(Error(reason), {preparation:failure});
-    } finally { if (folder) await fs.rm(folder, {recursive:true, force:true, maxRetries:5, retryDelay:250}).catch(() => {}); }
+    }
   }));
   const failed = results.find(result => result.status === 'rejected');
   const evidence = path.join(userData, 'agent-preparation-failure.json');
   if (failed) {
-    if (failed.reason?.preparation) {
+    if (failed.reason?.preparation && !signal?.aborted) {
       try {
         await fs.mkdir(userData, {recursive:true, mode:0o700});
         await fs.writeFile(evidence, JSON.stringify(failed.reason.preparation)+'\n', {mode:0o600});
@@ -176,6 +325,70 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
     }
     throw failed.reason;
   }
-  await fs.rm(evidence, {force:true}).catch(()=>{});
+  if (ids === primaryIds) await fs.rm(evidence, {force:true}).catch(()=>{});
 }
-module.exports = {prepareAgents,downloadAgent,preparationMessage};
+
+// A mismatched installed provider must be repaired before the extension host
+// can see it. Only genuinely absent extensions can be added to a live window.
+async function planAgents(options, selection, selected) {
+  const {extensions, catalog, platform} = options;
+  const rows = await readCatalog(catalog,platform);
+  const records = await readExtensions(extensions);
+  const existing = primaryIds.filter(id => records.some(row => row.identifier?.id === id));
+  const first = selected?.[0] ?? ([...primaryIds, bundledId].includes(selection) ? selection : existing[0]);
+  if (!first) return undefined;
+  const foreground = [], deferred = [];
+  for (const id of [...primaryIds, audio.id]) {
+    if (!wantsPackage(selected, id)) continue;
+    const agent = rows.find(row => row.id === id);
+    if (await registered(extensions, records, id, id === audio.id ? undefined : agent.version) &&
+        !await pendingEngine(agent, platform, options.userData)) {
+      options.report(providers[id], 'ready');
+    } else if (selected || id === first || existing.includes(id)) foreground.push(id);
+    else deferred.push(id);
+  }
+  return {first,foreground,deferred};
+}
+
+function backgroundAgents(options, deferred, onFailure) {
+  const state = new Map(deferred.map(id => [id, {id,phase:'queued'}]));
+  const status = () => [...state.values()];
+  let running, controller, paused = false;
+  async function work(signal) {
+    for (const id of deferred) {
+      if (signal.aborted) return;
+      if (state.get(id).phase === 'ready') continue;
+      try {
+        await prepareAgents({...options,signal,ids:[id],report(_name,phase,received,total) {
+          if (!signal.aborted) state.set(id, {id,phase,received,total});
+        }});
+      } catch (error) {
+        if (signal.aborted) return;
+        state.set(id,{id,phase:'failed',reason:error.preparation?.reason});
+        onFailure();
+      }
+    }
+    if (status().every(item => item.phase === 'ready')) {
+      await fs.rm(path.join(options.userData, 'agent-preparation-failure.json'), {force:true}).catch(()=>{});
+    }
+  }
+  function start() {
+    paused = false;
+    // A renewed lease must wait for the interrupted writer to release the
+    // registry and partial file before starting another verified install.
+    if (running && controller.signal.aborted) return running.then(() => paused ? undefined : start());
+    if (!running) {
+      controller = new AbortController();
+      const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
+      for (const id of deferred) if (state.get(id).phase === 'failed') state.set(id,{id,phase:'queued'});
+      running = work(signal).finally(()=>{running=undefined;});
+    }
+    return running;
+  }
+  return {status, start, pause() {
+    paused = true;
+    controller?.abort();
+    for (const id of deferred) if (!['ready','failed'].includes(state.get(id).phase)) state.set(id, {id,phase:'queued'});
+  }};
+}
+module.exports = {prepareAgents,downloadAgent,preparationMessage,extractionReporter,planAgents,backgroundAgents};

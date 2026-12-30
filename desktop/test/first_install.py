@@ -48,12 +48,29 @@ def verify(out, compiler):
         script = once(script, r"{userappdata}\EditorLM\desktop-account.bin", r"{app}\desktop-account.bin")
         # Instrument the Ready page only. The separate in-app Installing
         # page also requests foreground attention and must stay unchanged.
-        ready_label = "    WizardForm.AdjustLabelHeight(WizardForm.ReadyLabel);"
+        ready_label = "    if OpenSignIn then ShowFirstAgent;"
         script = once(script, ready_label + "\n    PresentSetup;", ready_label + r"""
     WizardForm.Left := -20000;
     Log('QA_LANG=' + ActiveLanguage);
     Log('QA_CAPTION=' + StringChangeTest(WizardForm.ReadyLabel.Caption));
     Log('QA_REM=' + IntToStr(WizardForm.ReadyLabel.Parent.ClientHeight - WizardForm.ReadyLabel.Top - WizardForm.ReadyLabel.Height));
+    if (CodexBox <> nil) and (ClaudeBox <> nil) and (CopilotBox <> nil) then begin
+      Log('QA_CHOICES=3');
+      Log('QA_MARGIN=' + IntToStr(CodexBox.Parent.ClientHeight - CodexBox.Top - CodexBox.Height));
+      Log('QA_DEFAULT=' + SelectedAgents);
+      CodexBox.Checked := False;
+      if not WizardForm.NextButton.Enabled then Log('QA_BLOCKED=1');
+      CodexBox.Checked := ExpandConstant('{param:QA_AGENT|}') = '';
+      ClaudeBox.Checked := ExpandConstant('{param:QA_AGENT|}') = 'claude';
+      CopilotBox.Checked := ExpandConstant('{param:QA_AGENT|}') = 'copilot';
+      if ExpandConstant('{param:QA_AGENT|}') = 'both' then begin
+        ClaudeBox.Checked := True; CopilotBox.Checked := True;
+      end;
+      if ExpandConstant('{param:QA_AGENT|}') = 'all' then begin
+        CodexBox.Checked := True; ClaudeBox.Checked := True; CopilotBox.Checked := True;
+      end;
+      if WizardForm.NextButton.Enabled then Log('QA_ENABLED=1');
+    end;
     Log('QA_PROGRESS=' + FmtMessage(CustomMessage('InstallProgress'), ['50']));
     PostMessage(WizardForm.NextButton.Handle, $00F5, 0, 0);""")
         script = once(script, "procedure CurPageChanged", r"""
@@ -97,7 +114,10 @@ procedure CurPageChanged""")
                 raise AssertionError(f"Unexpected duplicate installer result: {duplicate.returncode}")
         finally:
             kernel.CloseHandle(lock)
-        for i, (language, new) in enumerate([("en", True), ("he", False), ("he", True), ("en", False)]):
+        for i, (language, new, agent) in enumerate([("en", True, ""), ("he", False, ""),
+                                                   ("he", True, "claude"), ("en", False, ""),
+                                                   ("en", True, "copilot"), ("he", True, "both"),
+                                                   ("en", True, "all")]):
             if new and app.exists():
                 if app.resolve().parent != root or app.name != "app":
                     raise ValueError("Unexpected test path")
@@ -108,7 +128,8 @@ procedure CurPageChanged""")
             startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             startup.wShowWindow = subprocess.SW_HIDE
             try:
-                with subprocess.Popen([str(exe), "/LANG=" + language, "/LOG=" + str(logfile), "/NORESTART"],
+                with subprocess.Popen([str(exe), "/LANG=" + language, "/LOG=" + str(logfile),
+                                       "/QA_AGENT=" + agent, "/NORESTART"],
                                       cwd=root, startupinfo=startup) as result:
                     try:
                         result.wait(timeout=32)
@@ -131,14 +152,23 @@ procedure CurPageChanged""")
                 raise AssertionError(fields)
             if new != ("Azure" in fields["CAPTION"]) or new and "||" not in fields["CAPTION"]:
                 raise AssertionError(fields)
+            if new != ("CHOICES" in fields) or new and (fields["CHOICES"] != "3" or fields["DEFAULT"] != "openai.chatgpt"
+                                                         or fields.get("BLOCKED") != "1" or fields.get("ENABLED") != "1"
+                                                         or int(fields["MARGIN"]) < 0):
+                raise AssertionError(fields)
             for _ in range(150):
                 if receipt.is_file() and receipt.stat().st_size:
                     break
                 time.sleep(.05)
             lines = receipt.read_text(encoding="utf-8-sig").splitlines()
-            if Path(lines[0]).resolve() != app / "EditorLM.exe" or lines[2] != str(int(new)) or lines[3] != "0":
+            selected = {"": "openai.chatgpt", "claude": "anthropic.claude-code", "copilot": "github.copilot-chat",
+                        "both": "anthropic.claude-code,github.copilot-chat",
+                        "all": "openai.chatgpt,anthropic.claude-code,github.copilot-chat"}
+            if (Path(lines[0]).resolve() != app / "EditorLM.exe" or lines[2] != str(int(new)) or lines[3] != "0"
+                    or lines[4] != (selected[agent] if new else "")):
                 raise AssertionError("Wrong first sign-in hint for " + str((language, new, lines[2:])))
             proof.append(dict(language=language, fresh=new, clicks=text.count("QA_LANG="),
-                              margin=int(fields["REM"]), progress=fields["PROGRESS"], browserHint=lines[2]))
+                              margin=int(fields.get("MARGIN", fields["REM"])), progress=fields["PROGRESS"],
+                              browserHint=lines[2], agents=lines[4].split(",") if new else [], firstAgent=lines[4].split(",")[0]))
         (out / "first-install.json").write_text(json.dumps(proof, ensure_ascii=False), encoding="utf8")
         print("Real Ready pages and launch hints verified in English and Hebrew.", flush=True)

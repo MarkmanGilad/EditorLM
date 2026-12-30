@@ -1,6 +1,7 @@
 """Build the Code OSS Copilot extension for the same native target as the editor."""
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,6 +18,20 @@ def replace_once(source, before, after):
     if source.count(before) != 1:
         raise ValueError("Review the pinned Copilot integration: " + before)
     return source.replace(before, after)
+
+
+def production_loader(js):
+    # VSCE excludes devDependencies. A production copy must not try to load
+    # source-map-support or read a development .env on activation. Preserve the
+    # upstream callback and all production error handling.
+    loader = re.compile(
+        r'function ([\w$]+)\(\)\{try\{require\("source-map-support"\)\.install\(\),'
+        r'require\("dotenv"\)\.config\(\{path:\[[\w$]+\(__dirname,"\.\./\.env"\)\]\}\)\}'
+        r'catch\(([\w$]+)\)\{console\.error\(\2\)\}\}')
+    matches = list(loader.finditer(js))
+    if len(matches) != 1 or js.count("configureDevPackages:" + matches[0][1] + ",") != 1:
+        raise ValueError("Review the development-only Copilot loader")
+    return loader.sub(r'function \1(){/* EditorLM production build */}', js)
 
 
 def stage(source, destination, target):
@@ -49,7 +64,7 @@ def stage(source, destination, target):
     # The complete native package already contains its own PTY and ripgrep.
     # A signed macOS application must never write shims into its own bundle.
     js = replace_once(js, "this._ensureShimsPromise=this.ensureShims()", "this._ensureShimsPromise=Promise.resolve()")
-    entry.write_bytes(js.encode("utf-8"))
+    entry.write_bytes(production_loader(js).encode("utf-8"))
     notices = []
     for directory, dirs, names in os.walk(source / "node_modules"):
         dirs[:] = [d for d in dirs if d != ".bin"]
@@ -75,6 +90,8 @@ def verify_copilot(folder, target):
     if ("this._ensureShimsPromise=this.ensureShims()" in entry or
             entry.count("this._ensureShimsPromise=Promise.resolve()") != 1):
         raise ValueError("Review installed Copilot shim suppression")
+    if entry.count("/* EditorLM production build */") != 1 or 'require("source-map-support")' in entry:
+        raise ValueError("Review packaged Copilot development dependencies")
 
 
 def build_copilot(destination, target):

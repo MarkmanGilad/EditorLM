@@ -51,7 +51,14 @@ export const claudeAgentHost: AgentHost = "claude-code";
 export const cloudStarterHosts: readonly AgentHost[] = ["codex", "claude-code"];
 /** The desktop base advertises its bundled Copilot version to independently updated components. */
 export function desktopStarterHosts(): readonly AgentHost[] {
-  return process.env.EDITORLM_DESKTOP_COPILOT_VERSION ? agentHostIds : cloudStarterHosts;
+  const supported = process.env.EDITORLM_DESKTOP_COPILOT_VERSION ? agentHostIds : cloudStarterHosts;
+  const chosen = process.env.EDITORLM_DESKTOP_SELECTED_AGENTS;
+  if (!process.env.EDITORLM_DESKTOP_SESSION_FILE || chosen === undefined) return supported;
+  const ids = chosen.split(",");
+  const hosts = ids.map(id => supported.find(host => agentHosts[host].extensionId.toLowerCase() === id));
+  if (!isAgentHostList(hosts, {allowEmpty:false, duplicates:"reject", maxLength:supported.length}))
+    throw Error("invalid_desktop_assistant_selection");
+  return hosts;
 }
 export function isAgentHost(value: unknown): value is AgentHost {
   return typeof value === "string" && Object.hasOwn(agentHosts, value);

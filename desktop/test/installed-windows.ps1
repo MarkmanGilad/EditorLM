@@ -67,8 +67,15 @@ try {
   if ($LASTEXITCODE) { throw 'Document conversion check failed' }
   $pictureTest = Join-Path $here 'office_images_test.py'
   if (!(Test-Path -LiteralPath $pictureTest -PathType Leaf)) { $pictureTest = Join-Path $repo 'test\office_images_test.py' }
-  & "$runtime\python\python.exe" -IB $pictureTest --installed-tools (Join-Path $product 'extensions\editorlm\resources\project-shell\tools')
-  if ($LASTEXITCODE) { throw 'Installed Office picture and layout checks failed' }
+  # In a Windows PowerShell 5.1 remote session, unittest progress on stderr
+  # becomes a terminating error under Stop. Keep that stream for diagnostics
+  # and judge this process by its exit code, including assertion failures.
+  $officeLog = Join-Path $results 'office-images.log'
+  $tools = Join-Path $product 'extensions\editorlm\resources\project-shell\tools'
+  $officeArgs = @('-IB', ('"' + $pictureTest + '"'), '--installed-tools', ('"' + $tools + '"'))
+  $officeCheck = Start-Process -FilePath "$runtime\python\python.exe" -ArgumentList $officeArgs -WindowStyle Hidden -RedirectStandardError $officeLog -Wait -PassThru
+  if (Test-Path -LiteralPath $officeLog) { Get-Content -LiteralPath $officeLog }
+  if ($officeCheck.ExitCode -ne 0) { throw "Installed Office picture and layout checks failed ($($officeCheck.ExitCode))" }
   & "$runtime\node\node.exe" -e "require('node:sqlite')"
   if ($LASTEXITCODE) { throw 'Bundled Node failed' }
   & "$runtime\pandoc\pandoc.exe" --version
@@ -80,7 +87,7 @@ try {
   if (!$entry.Contains("$target\EditorLM.exe")) { throw 'Wrong editor registration' }
   $project = Join-Path $env:TEMP 'clean-editorlm-project'
   New-Item -ItemType Directory -Path $project | Out-Null
-  $appProcess = Start-Process "$target\EditorLM.exe" -PassThru -ArgumentList @('--remote-debugging-port=19247', '--disable-extensions', ('"' + $project + '"'))
+  $appProcess = Start-Process "$target\EditorLM.exe" -WindowStyle Hidden -PassThru -ArgumentList @('--remote-debugging-port=19247', '--disable-extensions', ('"' + $project + '"'))
   $locked = $false
   for ($i=0; $i -lt 50; $i++) {
     Start-Sleep -Seconds 1

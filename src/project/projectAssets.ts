@@ -23,6 +23,7 @@ const managedToolAssets = [
   "email_source.py",
   "pdf_source.py",
   "pdf_reader.py",
+  "pdf_tables.py",
   "pdf_text.py",
   "pdf_inventory.py",
   "pdf_inventory_contract.py",

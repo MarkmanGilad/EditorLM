@@ -260,6 +260,7 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
   const modules = {
     electron: {app, BrowserWindow, safeStorage, shell, ipcMain, powerMonitor:new EventEmitter()},
     './deployment.json':{origin}, './lease.cjs':{leaseExpiry:()=>0},
+    './agent-selection.cjs':require('../access/agent-selection.cjs'),
     './diagnostics.cjs':{diagnosticAction:()=>()=>{}},
     './inherited-git-config.cjs':{clearIncompleteGitConfig(){}},
     'node:fs':{existsSync:name=>saved && name.endsWith('desktop-account.bin'),
@@ -281,7 +282,7 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
     return timer;
   };
   const module={exports:{}};
-  runInNewContext(gate, {module, __dirname, process:proc, fetch:fakeFetch, URL, AbortSignal,
+  runInNewContext(gate, {module, __dirname, process:proc, fetch:fakeFetch, URL, AbortSignal, AbortController,
     Date:{now:()=>now}, clearTimeout:timer=>timers.delete(timer), setTimeout:schedule,
     require:id=>modules[id]??(id.startsWith('node:')?require(id):{})});
   let rejection;

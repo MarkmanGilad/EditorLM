@@ -1,4 +1,4 @@
-import { readingOrderWarnings } from "../shared/pdfReview.js";
+import { compactReadingWarnings, pdfTableContext, readingOrderWarnings } from "../shared/pdfReview.js";
 import { snapshotUnits, embeddingAllowance } from "../gateway/accountSnapshot.js";
 import { cloudStorageState, type CloudStorageState } from "../gateway/cloudStorage.js";
 import { assertProjectMigrationReady, assertSourceMigrationReady } from "../project/projectMigrationGate.js";
@@ -530,6 +530,7 @@ export class EditorLmEmbeddingService {
       // A corrected transcript must not be served from its older wording while it is re-embedded:
       // the current text of the same time ranges replaces the stale excerpt, or the excerpt is withheld.
       const currentMedia = new Map(initial.sources.filter(source => source.format === "media").map(source => [source.relativePath, source]));
+      const pdfLines = new Map<string, string[]>();
       const currentExcerpt = (item: { sourcePath: string; lineStart: number; lineEnd: number; sourceLocations: string[]; text: string }, stale: boolean) => {
         const document = currentDocuments.get(item.sourcePath);
         if (document) {
@@ -538,10 +539,36 @@ export class EditorLmEmbeddingService {
           if (stale) return { excerpt: "", excerptWithheld: true as const,
             sourceLocations: [], pageStart: undefined, pageEnd: undefined, pages: undefined, pageSpans: undefined };
           if (document.format === "pdf") {
-            const warnings = document.locations.flatMap(readingOrderWarnings)
-              .filter(w => w.lineEnd >= item.lineStart && w.lineStart <= item.lineEnd);
-            if (warnings.length) return { excerpt: item.text, readingOrderWarnings: warnings,
-              readingOrderNote: "Verify the marked lines against the original PDF before quoting." };
+            const entries = document.locations.filter(e => e.parsedTextLineEnd >= item.lineStart && e.parsedTextLineStart <= item.lineEnd);
+            let warnings = entries.flatMap(readingOrderWarnings).filter(w => w.lineEnd >= item.lineStart && w.lineStart <= item.lineEnd);
+            if (!warnings.length && !entries.some(e => e.pdfTextExtraction?.tables?.length))
+              return { excerpt: item.text };
+            const lines = pdfLines.get(item.sourcePath) ?? document.text.split(/\r?\n/);
+            pdfLines.set(item.sourcePath, lines);
+            // A chunk may include only part of a flattened page. Attribute only
+            // whole values inside an unambiguous occurrence of the excerpt.
+            const span = lines.slice(item.lineStart - 1, item.lineEnd).join("\n");
+            const offset = span.indexOf(item.text);
+            const columns = new Map<number, number>();
+            if (offset >= 0 && offset === span.lastIndexOf(item.text)) {
+              let at = 0;
+              for (let line = item.lineStart; line <= item.lineEnd; line++) {
+                columns.set(line, at);
+                at += (lines[line - 1]?.length ?? 0) + 1;
+              }
+            }
+            if (columns.size) warnings = warnings.filter(w => {
+              if (!w.startColumn || !w.length) return true;
+              const at = (columns.get(w.lineStart) ?? NaN) + w.startColumn - 1 - offset;
+              return at < item.text.length && at + w.length > 0;
+            });
+            const table = pdfTableContext(entries, lines, (line, column, length) => {
+              const at = (columns.get(line) ?? NaN) + column - 1 - offset;
+              return at >= 0 && at + length <= item.text.length;
+            }, 12);
+            return { excerpt: item.text, ...table,
+              ...(warnings.length ? { readingOrderWarnings: compactReadingWarnings(warnings),
+                readingOrderNote: "Verify the marked passages against the PDF before quoting or assigning a value to a header." } : {}) };
           }
         }
         const media = stale ? currentMedia.get(item.sourcePath) : undefined;
@@ -590,7 +617,14 @@ export class EditorLmEmbeddingService {
         hasMore: next < results.length, nextOffset: next < results.length ? next : null,
         ...(truncated ? { truncatedByBudget: true as const } : {}) });
       for (let next = offset; next < end; next++) {
-        page.push(results[next]!);
+        const hit: SemanticSearchResult = { ...results[next]! };
+        page.push(hit);
+        // Full table details remain available through the source reader. Do
+        // not lose an otherwise valid first result to optional cell context.
+        while (page.length === 1 && hit.tableCells?.length && !responseFitsBudget(response(next + 1, true))) {
+          hit.tableCells = hit.tableCells.slice(0, Math.floor(hit.tableCells.length / 2));
+          hit.tableCellsTruncated = true;
+        }
         // Reserve the budget-stop field even on a tentative result.
         if (!responseFitsBudget(response(next + 1, true))) {
           page.pop();

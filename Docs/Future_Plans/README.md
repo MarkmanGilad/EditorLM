@@ -4,9 +4,10 @@ This folder contains only ideas whose implementation has not been decided. It is
 
 Path-preservation exception: disposable workspace compute was explicitly approved for development in the new Azure environment on 2026-10-09. Its directly referenced source plan remains here; the [dedicated Azure implementation record](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) tracks implementation, deployment and unfinished acceptance. Location does not make this approved work undecided again.
 
+The [Hebrew PDF extraction record](Hebrew_PDF_Text_Extraction_Fix_Plan_HE.md#verification) and [public audit sample](Hebrew_PDF_Text_Extraction_Sample_HE.md) retain their existing links for the tagging proposal. Desktop 2.7.57 implements both extraction phases and manual reprocessing. Tagging remains undecided.
+
 | Proposal | Open decision |
 | --- | --- |
-| [Hebrew PDF text extraction](Hebrew_PDF_Text_Extraction_Fix_Plan_HE.md) · [Audit data](Hebrew_PDF_Text_Extraction_Sample_HE.md) | Proposed fix for missing page content streams and Hebrew reading order. Preserve published text during routine retries, allow targeted review, and reuse exact embedding inputs. Table header matching is a separate phase. Implementation is pending approval. |
 | [Tagging decision brief](Markdown_Tagging_Decision_Brief_HE.md) · [Detailed tagging plan](Markdown_Tagging_Plan_HE.md) | Pending approval. Validate Hebrew PDF extraction, then test direct selection and restored highlights in the PDF and Word viewers before usability trials. The proposed first version includes mapped scans, whole documents, manual passage selection, tag filtering by initial, and review of saved passages. File search stays with existing tools. |
 | [Product help and agent issue reporting](Agent_Product_Help_Plan_HE.md) | Proposed guide audit, full guide and chapter reads, hosted semantic help, and user-approved incident reports delivered to the administrator. |
 | [Office web: OneDrive first, CSPP second](Office_Web_Personal_Connection_Plan_HE.md) | Canonical-path exception: Phase A implementation is approved and underway on `codex/office-web-wopi`; old Azure first for all active users, independent of new billing, then the new environment. Local tests only; live setup/acceptance pending. CSPP remains conditional. |

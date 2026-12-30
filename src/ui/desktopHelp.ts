@@ -53,6 +53,7 @@ function signInSteps(host: AgentHost, t: Text): string {
 export function desktopHelpHtml(locale: string, hosts: readonly AgentHost[], images?: GuideImageSource): string {
   const he = locale === "he", t: Text = (en, hebrew) => he ? hebrew : en;
   const selected = [...new Set(hosts.filter(isAgentHost))];
+  const firstHost = selected.find(host => agentHosts[host].extensionId.toLowerCase() === process.env.EDITORLM_DESKTOP_FIRST_AGENT) ?? defaultAgentHost;
   const nonce = randomBytes(16).toString("base64");
   const shortcuts = {
     sources: `<button type="button" data-command="openExplorer">${t("Open project folders", "פתיחת תיקיות הפרויקט")}</button>
@@ -129,7 +130,7 @@ export function desktopHelpHtml(locale: string, hosts: readonly AgentHost[], ima
       for(const card of document.querySelectorAll('[data-instructions]'))card.hidden=card.dataset.instructions!==host;
       api.setState({...api.getState(),host});
     };
-    select(buttons.find(b=>b.dataset.host===api.getState()?.host)?.dataset.host || buttons.find(b=>b.dataset.host==='${defaultAgentHost}')?.dataset.host || buttons[0]?.dataset.host);
+    select(buttons.find(b=>b.dataset.host===api.getState()?.host)?.dataset.host || buttons.find(b=>b.dataset.host==='${firstHost}')?.dataset.host || buttons[0]?.dataset.host);
     for(const button of buttons)button.onclick=()=>{
       select(button.dataset.host);
       api.postMessage({command:'focus-agent',host:button.dataset.host});

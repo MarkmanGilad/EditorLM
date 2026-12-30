@@ -15,6 +15,7 @@ export interface SourceLocation {
   kind?: string;
   parsedTextLineStart: number;
   parsedTextLineEnd: number;
+  pdfTextExtraction?: { version: number; method: string; tables?: unknown[]; warnings?: unknown[] };
 }
 
 export interface EmbeddableSource {
@@ -115,6 +116,8 @@ export interface SemanticSearchResult {
   excerptFromCurrentText?: true;
   readingOrderWarnings?: import("../shared/pdfReview.js").ReadingOrderWarning[];
   readingOrderNote?: string;
+  tableCells?: import("../shared/pdfReview.js").PdfTableCell[];
+  tableCellsTruncated?: true;
   score: number;
   stale?: true;
 }

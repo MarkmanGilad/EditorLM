@@ -36,7 +36,7 @@ ENGLISH = 'weekly guidance'
 VOWELS = 'שָׁלוֹם עוֹלָם מִשְׁפָּט מְנֻקָּד שֶׁנִּקְרָא בְּעִבְרִית'
 
 
-def digital_pdf(path, *, blanks=False, overlap=False, columns=False, numbered=False, rotated=False, negative_font=False):
+def digital_pdf(path, *, blanks=False, overlap=False, columns=False, numbered=False, rotated=False, negative_font=False, paint=None):
     """Fixed-pitch visual Hebrew encoded with a real PDF ToUnicode CMap."""
     writer = PdfWriter()
     codes = {chr(0x5d0 + i): 65 + i for i in range(27)}
@@ -67,10 +67,13 @@ def digital_pdf(path, *, blanks=False, overlap=False, columns=False, numbered=Fa
             hexes = [f'{codes.get(ch, ord(ch)):02X}' for ch in text]
             for index, piece in enumerate(hexes if separate else [''.join(hexes)]):
                 commands.append(f'BT /F1 {font_spec} {x+index*6} {y} Td <{piece}> Tj ET')
-        for row in range(2):
-            y = 700 - 30 * row
-            draw(HEBREW[::-1] + (str(row+1) if columns else ''), 400, y)
-            draw(ENGLISH + (str(row+1) if columns else ''), 70, y if columns else y - 15)
+        if paint:
+            paint(commands, draw, separate)
+        else:
+            for row in range(2):
+                y = 700 - 30 * row
+                draw(HEBREW[::-1] + (str(row+1) if columns else ''), 400, y)
+                draw(ENGLISH + (str(row+1) if columns else ''), 70, y if columns else y - 15)
         if numbered:
             draw('page two' if separate else 'page one', 80, 610)
         if overlap:
@@ -88,11 +91,11 @@ def digital_pdf(path, *, blanks=False, overlap=False, columns=False, numbered=Fa
     writer.close()
 
 
-def local_project(root, **options):
+def local_project(root, factory=digital_pdf, **options):
     rel = 'sources/input.pdf'
     (root / 'sources').mkdir()
     original = root / rel
-    digital_pdf(original, **options)
+    factory(original, **options)
     sha = ocr.file_fingerprint(original)
     state = root / '.editorlm/state/source-registry.json'
     state.parent.mkdir(parents=True)
@@ -149,7 +152,7 @@ class PdfReadingOrder(unittest.TestCase):
             manifest = json.loads((root / record['lastProcessed']['ocrManifestPath']).read_text(encoding='utf-8'))
             for page, entry in zip(manifest['pages'], mapping['entries']):
                 self.assertEqual(page['pdfTextExtraction'], entry['pdfTextExtraction'])
-                self.assertEqual(page['pdfTextExtraction']['version'], 1)
+                self.assertEqual(page['pdfTextExtraction']['version'], 2)
                 lines = value.splitlines()[entry['parsedTextLineStart']-1:entry['parsedTextLineEnd']]
                 if page['page'] in (1, 4):
                     self.assertEqual(page['pdfTextExtraction']['method'], 'no-contents')

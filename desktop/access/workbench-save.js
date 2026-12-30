@@ -1,3 +1,7 @@
+// Register only the local, payload-free readiness check on Windows.
+(globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_WAIT_CHAT === "1" &&
+  this._register(Ke.registerCommand("_editorlm.waitForAssistantView", (_services, host) =>
+    editorlmAssistantViews.wait(host)))),
 // Use the native relaunch path. The current component directory was added
 // by the gate. Let the next process select its own verified directory.
 EDITORLM_NATIVE_IPC.on("vscode:editorlmRestartForComponents", async (_event, folder, multiple) => {

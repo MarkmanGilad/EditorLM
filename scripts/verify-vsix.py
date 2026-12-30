@@ -2,6 +2,7 @@
 import pathlib
 import fnmatch
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,10 @@ with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
         package.extractall(directory)
     root = pathlib.Path(directory) / "extension"
     manifest = json.loads((root / "package.json").read_text(encoding="utf-8"))
+    if "/.github/workflows/cloud-release-candidate.yml@" not in os.environ.get("GITHUB_WORKFLOW_REF", ""):
+        entry = (root / "out/src/extension.js").read_bytes()
+        if not entry.startswith(b"// EditorLM desktop activation bundle\n"):
+            raise SystemExit("Missing the packaged Desktop activation bundle")
     expected = json.loads((pathlib.Path(__file__).resolve().parent.parent / "package.json").read_text(encoding="utf-8"))
     if manifest["version"] != expected["version"]:
         raise SystemExit("VSIX version does not match the current source manifest.")
@@ -45,6 +50,7 @@ with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
     for name in ("AGENTS.md", "tools/office-live.py", "tools/office_images.py", "tools/office_slide_layout.py",
                  "tools/office-live-com.ps1", "tools/office_pptx_xlsx_ooxml.py", "tools/email_source.py",
                  "tools/html_source.py", "tools/extract-source.py", "tools/source_coverage.py", "tools/registry_state.py",
+                 "tools/ocr-source.py", "tools/pdf_reader.py", "tools/pdf_text.py", "tools/pdf_tables.py",
                  "tools/project_layout.py", "tools/render-source-page.py", "tools/docx_page_view.py"):
         relative = pathlib.Path("resources/project-shell") / name
         def lines(file):

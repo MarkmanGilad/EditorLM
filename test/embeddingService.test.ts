@@ -23,7 +23,7 @@ import { writeProjectSettings } from "../src/core/projectSettings.js";
 import { collectUsage } from "../src/usage/usageCollector.js";
 import { loadEmbeddableSources } from "../src/embedding/projectCorpus.js";
 import { chunkSource } from "../src/embedding/chunker.js";
-import { readSourceText } from "../src/sources/sourceText.js";
+import { getSourceLineMetadata, readSourceText } from "../src/sources/sourceText.js";
 import { initializeTestProject } from "./projectFixture.js";
 import { coverageAdapter } from "../src/shared/sourceCoverage.js";
 import { execFile } from "node:child_process";
@@ -292,6 +292,49 @@ test("credit quotes round-trip exact available units without subtracting token c
     await assert.rejects(service.quoteEmbedding(), /allowance|credit|balance/i);
     assert.equal(original.calls.length, 0, "quoting and rejecting exhausted balances do not buy embeddings");
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("published PDF table values carry verified row and column labels through read, metadata and retrieval", async t => {
+  const runtime = process.env.EDITORLM_TEST_SERVICE_PYTHON ??
+    path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe");
+  if (!await stat(runtime).then(() => true, () => false)) {
+    t.skip("The packaged PDF runtime is required."); return;
+  }
+  for (const route of ["direct", "auto"]) {
+    const root = await mkdtemp(path.join(tmpdir(), "editorlm-pdf-table-"));
+    const source = "sources/table.pdf";
+    const service = new EditorLmEmbeddingService(root, new FakeBridge());
+    try {
+      await initializeTestProject(root);
+      const run = promisify(execFile);
+      await run(runtime, ["-B", "-X", "utf8", "-c",
+        "import sys;sys.path.insert(0,'test');from pathlib import Path;from pdf_tables_test import table_pdf;table_pdf(Path(sys.argv[1]))",
+        path.join(root, source)]);
+      await processExistingBasicTextSources(root);
+      await run(runtime, ["-B", "-X", "utf8", path.join(root, ".editorlm/tools",
+        route === "direct" ? "extract-source.py" : "ocr-source.py"), "--project-root", root, "--source", source]);
+      const read = await readSourceText(root, source, { location: "page[2]", query: "19%", context_lines: 0 });
+      assert.equal(read.tableCells.length, 1);
+      const cell = read.tableCells[0];
+      assert.equal(cell.pageNumber, 2);
+      assert.equal(cell.rowHeader, "בוקר");
+      assert.equal(cell.value, "19%");
+      assert.equal(cell.unit, "%");
+      assert.deepEqual(cell.headers, ["משקל", "מזרח"]);
+      assert.equal(read.matches[0], cell.line);
+      const result = await getSourceLineMetadata(root, source, { version: read.version, line_ranges: [cell.line], detail: "full" });
+      assert.ok(result.locations.some(location => location.tableCells?.some((item: any) =>
+        item.startColumn === cell.startColumn && item.value === cell.value && item.pageNumber === 2)));
+      await service.projectStatus();
+      await service.embedSources((await service.quoteEmbedding([source])).quoteId);
+      const hits = await service.semanticSearch("19%", [source]);
+      assert.ok(hits.results.some(hit => hit.tableCells?.some(value => value.pageNumber === 2 &&
+        value.value === "19%" && value.headers.join("/") === "משקל/מזרח" && value.rowHeader === "בוקר")));
+      assert.ok(hits.results.every(hit => !hit.stale && !hit.excerptWithheld));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
 });
 
 test("one confirmed document restart replaces only its own publication and withholds stale PDF quotes", async t => {

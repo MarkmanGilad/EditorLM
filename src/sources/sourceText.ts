@@ -1,4 +1,4 @@
-import { readingOrderWarnings, type ReadingOrderWarning } from "../shared/pdfReview.js";
+import { compactReadingWarnings, pdfTableContext, readingOrderWarnings, type ReadingOrderWarning } from "../shared/pdfReview.js";
 import { ensureProjectIdentity } from "../usage/projectIdentity.js";
 import { currentDocxPageView, wordPageLimitation } from "./docxPageView.js";
 import { assertCanonicalWriterAvailable } from "./sourceRegistry.js";
@@ -71,12 +71,13 @@ function rangesFromLines(lines: Iterable<number>): Array<{ start: number; end: n
   return ranges;
 }
 
-function mappingLocation(projectId: string | undefined, source: string, version: SourceVersion, entry: MappingEntry, requestedLines: Iterable<number>, slideCount?: number, detail: SourceLineMetadataDetail = "full") {
+function mappingLocation(projectId: string | undefined, source: string, version: SourceVersion, entry: MappingEntry, requestedLines: Iterable<number>, slideCount?: number,
+  detail: SourceLineMetadataDetail = "full", entryWarnings = readingOrderWarnings(entry)) {
   const requestedRanges = rangesFromLines(requestedLines);
-  const warnings = readingOrderWarnings(entry).filter(issue => requestedRanges.some(r => r.start <= issue.lineEnd && r.end >= issue.lineStart));
+  const warnings = entryWarnings.filter(issue => requestedRanges.some(r => r.start <= issue.lineEnd && r.end >= issue.lineStart));
   const location = {
     requestedRanges, sourceLocation: entry.sourceLocation,
-    ...(warnings.length ? { readingOrderWarnings: warnings } : {}),
+    ...(warnings.length ? { readingOrderWarnings: compactReadingWarnings(warnings) } : {}),
     link: linkFor(projectId, source, version, entry, requestedRanges[0]!.start, slideCount),
   };
   if (detail === "links") return location;
@@ -184,6 +185,11 @@ export async function readSourceText(root: string, source: string, request: Sour
   let next: { line_start: number; start_column: number } | null = null;
   const qualification = sourceWideQualification(record);
   const warnings = new Map<string, ReadingOrderWarning>();
+  const warningCache = new Map<MappingEntry, ReadingOrderWarning[]>();
+  const warningsFor = (entry: MappingEntry) => {
+    if (!warningCache.has(entry)) warningCache.set(entry, readingOrderWarnings(entry));
+    return warningCache.get(entry)!;
+  };
   const resultFor = (text: string, truncated: boolean, continuation: unknown) => ({
     source, version, totalLines: lines.length, range: { start, end }, rangeClipped: request.line_end !== undefined && requestedEnd > end,
     ...(Object.keys(appliedLimits).length ? { appliedLimits } : {}),
@@ -192,8 +198,8 @@ export async function readSourceText(root: string, source: string, request: Sour
     textOrigin: record.lastProcessed?.textOrigin ?? (entries.length ? "mapped_per_location" : "original"),
     ...(record.supersededCorrection ? { supersededCorrection: record.supersededCorrection } : {}),
     ...(qualification ? { qualification: { scope: "all", message: qualification } } : {}),
-    ...(warnings.size ? { readingOrderWarnings: [...warnings.values()],
-      readingOrderNote: "Check the marked lines against the original page before quoting." } : {}),
+    ...(warnings.size ? { readingOrderWarnings: compactReadingWarnings([...warnings.values()]),
+      readingOrderNote: "Check the marked passages against the original page before quoting or associating a value with a header." } : {}),
     legend: "[line] marks canonical text; ? marks a passage requiring qualification.",
     limitation: entries.length ? "Use editorlm_get_source_line_metadata with this version and the cited line range for exact source locations." : "No conversion map; line numbers refer only to canonical text.",
     truncated, continuation,
@@ -204,17 +210,31 @@ export async function readSourceText(root: string, source: string, request: Sour
     if (returned.length >= maxLines || body.join("\n").length >= maxChars) { next = { line_start: n, start_column: offset + 1 }; break; }
     const raw = lines[n - 1]!.slice(offset);
     const entry = entries.find(e => e.parsedTextLineStart <= n && e.parsedTextLineEnd >= n);
-    const issues = entry ? readingOrderWarnings(entry).filter(w => w.lineStart <= n && n <= w.lineEnd) : [];
+    const issues = entry ? warningsFor(entry).filter(w => w.lineStart <= n && n <= w.lineEnd) : [];
     const addedWarnings: string[] = [];
-    for (const issue of issues) {
-      const key = JSON.stringify(issue);
-      if (!warnings.has(key)) { warnings.set(key, issue); addedWarnings.push(key); }
+    // Direct extraction flattens a page to a single line. A continuation
+    // must carry only qualifications that intersect its own UTF-16 slice.
+    function markSegment(size: number) {
+      for (const key of addedWarnings) warnings.delete(key);
+      addedWarnings.length = 0;
+      let marked = false;
+      for (const issue of issues) {
+        if (issue.startColumn && issue.length && (issue.startColumn + issue.length <= offset + 1
+            || issue.startColumn > offset + size)) continue;
+        marked = true;
+        const key = JSON.stringify(issue);
+        if (!warnings.has(key)) { warnings.set(key, issue); addedWarnings.push(key); }
+      }
+      return prefixFor(n, offset + 1, !qualification && (marked || lineNeedsQualification(entry)));
     }
-    const prefix = prefixFor(n, offset + 1, !qualification && (issues.length > 0 || lineNeedsQualification(entry)));
-    const availableChars = Math.max(0, maxChars - body.join("\n").length - (body.length ? 1 : 0) - prefix.length);
-    let length = Math.min(raw.length, availableChars);
-    const fits = (size: number) => responseFitsBudget(resultFor([...body, prefix + raw.slice(0, size)].join("\n"), size < raw.length, { ...request, cursor_line: n, start_column: offset + size + 1, version }));
-    while (length > 0 && !fits(length)) length = Math.floor(length / 2);
+    const space = maxChars - body.join("\n").length - (body.length ? 1 : 0);
+    let length = Math.min(raw.length, Math.max(0, space - prefixFor(n, offset + 1, false).length));
+    let prefix = markSegment(length);
+    const fits = () => responseFitsBudget(resultFor([...body, prefix + raw.slice(0, length)].join("\n"), length < raw.length, { ...request, cursor_line: n, start_column: offset + length + 1, version }));
+    while (length && (prefix.length + length > space || !fits())) {
+      length = prefix.length + length > space ? Math.max(0, space - prefix.length) : Math.floor(length / 2);
+      prefix = markSegment(length);
+    }
     if (raw.length && !length) {
       for (const key of addedWarnings) warnings.delete(key);
       next = { line_start: n, start_column: offset + 1 };
@@ -227,7 +247,21 @@ export async function readSourceText(root: string, source: string, request: Sour
   }
   if (next && !body.length) throw new SourceTextError("Output budget cannot hold one numbered line; request a smaller range or shorter line.");
   const continuation = next ? { ...request, cursor_line: next.line_start, start_column: next.start_column, version } : null;
-  const result = resultFor(body.join("\n"), next !== null, continuation);
+  const base = resultFor(body.join("\n"), next !== null, continuation);
+  const contextForTables = pdfTableContext(entries, lines, (line, start, length) => {
+    const span = returnedSegments.get(line);
+    return !!span && start >= span.column && start + length <= span.column + span.length;
+  }, 24, request.query);
+  const result = { ...base, ...contextForTables };
+  // Never lose text or a warning to a large table. Details remain available by range.
+  while (result.tableCells?.length && !responseFitsBudget(result)) {
+    result.tableCells.splice(Math.floor(result.tableCells.length / 2));
+    result.tableCellsTruncated = true;
+  }
+  if (result.tableCellsTruncated && !responseFitsBudget(result)) {
+    delete result.tableCells;
+    delete result.tableCellsTruncated;
+  }
   if (!responseFitsBudget(result)) throw new SourceTextError("Output exceeds the response budget; request a smaller range.");
   // Keep the direct TypeScript helper usable by in-process callers while the
   // MCP result remains compact: non-enumerable properties are not serialized.
@@ -235,7 +269,9 @@ export async function readSourceText(root: string, source: string, request: Sour
   const legacyLines = returned.map(n => {
     const segment = returnedSegments.get(n)!;
     const entryLocations = entries.filter(entry => entry.parsedTextLineStart <= n && entry.parsedTextLineEnd >= n)
-      .map(entry => mappingLocation(projectId, source, version, entry, [n], slideCount));
+      .map(entry => mappingLocation(projectId, source, version, entry, [n], slideCount, "full",
+        warningsFor(entry).filter(w => !w.startColumn || !w.length || (w.startColumn < segment.column + segment.length
+          && w.startColumn + w.length > segment.column))));
     return { line: n, column: segment.column, text: `${request.numbered === false ? "" : `${n}: `}${lines[n - 1]!.slice(segment.column - 1, segment.column - 1 + segment.length)}`,
       match: matches.includes(n), locations: entryLocations };
   });
@@ -271,6 +307,11 @@ export async function getSourceLineMetadata(root: string, source: string, reques
   }
   const projectId = localCitationProject(root);
   const locations: any[] = [...mapped].map(([entry, requestedLines]) => mappingLocation(projectId, source, version, entry, requestedLines, slideCount, detail));
+  if (detail === "full") {
+    [...mapped].forEach(([entry, requestedLines], i) => {
+      Object.assign(locations[i], pdfTableContext([entry], lines, line => requestedLines.has(line)));
+    });
+  }
   if (isMediaSourcePath(source)) {
     // A recording quote carries two links: the moment in the recording and the line in the visible transcript.
     const segments = [...mapped.keys()].map(entry => entry.segmentId).filter((id): id is number => Number.isSafeInteger(id));
@@ -314,7 +355,17 @@ export async function getSourceLineMetadata(root: string, source: string, reques
       limitation: "The requested version is no longer current. The returned locations and currentLineTexts describe the current lines with the same numbers and may not match the passage relied on. Do not cite through them: refresh the relied-on reading, then look up again.",
     } : {}),
   };
-  if (!responseFitsBudget(result)) throw new SourceTextError("Metadata exceeds the response budget. Request fewer line ranges.");
+  // Keep the source locations available even when the selected pages have
+  // more structured cells than one tool response can contain.
+  while (!responseFitsBudget(result)) {
+    const withTables = locations.filter(location => location.tableCells?.length);
+    if (!withTables.length) throw new SourceTextError("Metadata exceeds the response budget. Request fewer line ranges.");
+    for (const location of withTables) {
+      location.tableCells.splice(Math.floor(location.tableCells.length / 2));
+      location.tableCellsTruncated = true;
+      if (!location.tableCells.length) delete location.tableCells;
+    }
+  }
   return result;
 }
 

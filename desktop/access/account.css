@@ -41,6 +41,14 @@ button[hidden], [hidden] { display: none !important; }
 .primary:hover { background: var(--button-hover); }
 .secondary { color: var(--ink); background: var(--chip); border-color: #d3dbe8; }
 .secondary:hover { border-color: var(--accent); }
+#agent-options { margin: 8px 0 0; border: 0; padding: 0; font-size: 13px; }
+#agent-options legend { padding: 0; margin: 0 0 3px; }
+#agent-options label { display: inline-flex; gap: 4px; margin-inline-end: 12px; align-items: center; cursor: pointer; }
+#agent-options input { margin: 0; accent-color: var(--accent); }
+#login:disabled { opacity: .55; cursor: default; }
+#agent-choice { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 14px; }
+#first-agent { font: inherit; border: 1px solid var(--line); padding: 4px 7px; background: var(--chip); color: var(--ink); border-radius: 6px; }
+body[data-phase="initial"] .actions { margin-top: 12px; }
 .arrow { font-size: 17px; line-height: 1; }
 footer { margin-top: auto; padding: 10px 0 12px; border-top: 1px solid var(--line); }
 .links { display: flex; justify-content: space-between; gap: 12px; }

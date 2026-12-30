@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { projectPdfReview, validPdfPageInventory, validPdfAppearanceDecision, pdfInventoryNeedsContinuation, type PdfAppearanceDecision } from "../src/shared/pdfReview.js";
+import { compactReadingWarnings, pdfTableContext, readingOrderWarnings, projectPdfReview, validPdfPageInventory, validPdfAppearanceDecision, pdfInventoryNeedsContinuation, type PdfAppearanceDecision } from "../src/shared/pdfReview.js";
 
 async function inventory() {
   const result = await promisify(execFile)("python", ["-B", "-c", `import sys,tempfile,json
@@ -172,4 +172,76 @@ test("Azure handwriting OCR remains reviewable and unknown reasons return a prec
     assert.match(failure.message, /producer and review reader/);
     return true;
   });
+});
+
+function tableEntry() {
+  const lines = ["earlier page", "💡 Results west east units north 17 kg", "18"];
+  const row = lines[1]!;
+  const cell = (role: string, r: number, column: number, text: string) =>
+    ({ role, row: r, column, line: 1, startColumn: row.indexOf(text)+1, length: text.length });
+  const cells = [
+    { ...cell("column-header", 1, 2, "Results"), columnSpan: 2 },
+    cell("column-header", 2, 2, "west"), cell("column-header", 2, 3, "east"),
+    cell("column-header", 1, 4, "units"), { ...cell("row-header", 3, 1, "north"), rowSpan: 2 },
+    { ...cell("unit", 3, 4, "kg"), rowSpan: 2 },
+    { ...cell("value", 3, 3, "17"), headers: [0, 2], rowHeader: 4, unitCell: 5, unit: "kg" },
+    { ...cell("value", 4, 2, "18"), line: 2, startColumn: 1, headers: [0, 1], rowHeader: 4, unitCell: 5, unit: "kg" },
+  ];
+  return { lines, cells, entry: { pageNumber: 2, parsedTextLineStart: 2, parsedTextLineEnd: 3,
+    pdfTextExtraction: { version: 2, tables: [{ cells }] } } };
+}
+
+test("table details use the selected published UTF-16 ranges and support wrapped labels and unit columns", () => {
+  const { lines, entry } = tableEntry();
+  const result = pdfTableContext([entry], lines, () => true);
+  assert.deepEqual(result.tableCells, [
+    { pageNumber: 2, table: 1, row: 3, column: 3, value: "17", headers: ["Results", "east"],
+      line: 2, startColumn: lines[1]!.indexOf("17")+1, rowHeader: "north", unit: "kg" },
+    { pageNumber: 2, table: 1, row: 4, column: 2, value: "18", headers: ["Results", "west"],
+      line: 3, startColumn: 1, rowHeader: "north", unit: "kg" },
+  ]);
+  assert.deepEqual(pdfTableContext([entry], lines, n => n === 3).tableCells, result.tableCells!.slice(1));
+  assert.deepEqual(pdfTableContext([entry], lines, () => true, 1, "east").tableCells, result.tableCells!.slice(0, 1));
+  assert.equal(pdfTableContext([entry], lines, () => true, 1).tableCellsTruncated, true);
+  assert.deepEqual(pdfTableContext([entry], lines, () => false), {});
+});
+
+test("a malformed, ambiguous or out-of-scope cell reference cannot attach a correct-looking but wrong heading", () => {
+  for (const overrides of [{ headers: [0, 1] }, { headers: [2, 0] }, { headers: [0, -1] },
+    { rowHeader: 3 }, { unitCell: 6 }, { unit: "lb" }, { unit: undefined }, { reason: "table_unit_uncertain" },
+    { startColumn: 2, length: 1 }, { length: 99 }, { row: 5 }, { rowSpan: 2 }, { column: 2 }]) {
+    const { lines, entry, cells } = tableEntry();
+    Object.assign(cells[6]!, overrides);
+    assert.deepEqual(pdfTableContext([entry], lines, n => n === 2), {}, JSON.stringify(overrides));
+  }
+  const { lines, entry } = tableEntry();
+  entry.pdfTextExtraction.version = 1;
+  assert.deepEqual(pdfTableContext([entry], lines, () => true), {});
+});
+
+test("dense uncertainty warnings keep page and reason boundaries and cover every affected line", () => {
+  const warnings = readingOrderWarnings({ pageNumber: 7, parsedTextLineStart: 22, parsedTextLineEnd: 49,
+    pdfTextExtraction: { warnings: Array.from({ length: 20 }, (_, i) =>
+      ({ line: i + 1, startColumn: 3, length: 2, reason: "table_column_uncertain" })) } });
+  assert.equal(warnings[0]!.startColumn, 3);
+  assert.deepEqual(compactReadingWarnings([...warnings, { ...warnings[0]!, reason: "table_unit_uncertain" },
+    { ...warnings[0]!, pageNumber: 8 }]), [
+    { pageNumber: 7, lineStart: 22, lineEnd: 41, reason: "table_column_uncertain" },
+    { pageNumber: 7, lineStart: 22, lineEnd: 22, reason: "table_unit_uncertain" },
+    { pageNumber: 8, lineStart: 22, lineEnd: 22, reason: "table_column_uncertain" },
+  ]);
+});
+
+test("two amounts printed in a single cell retain their respective suffixes, never a shared unit", () => {
+  const { entry, cells, lines } = tableEntry();
+  const composite = "125.3 אלף 2.7%";
+  lines[2] = composite;
+  const parts = [{ length: 9, unit: "אלף" }, { length: 4, unit: "%" }];
+  Object.assign(cells[7]!, { unit: undefined, unitCell: undefined, length: composite.length, measurements: parts });
+  const read = () => pdfTableContext([entry], lines, n => n === 3).tableCells?.[0];
+  assert.equal(read()?.value, composite);
+  assert.equal(read()?.unit, undefined);
+  assert.deepEqual(read()?.measurements, [{ value: "125.3 אלף", unit: "אלף" }, { value: "2.7%", unit: "%" }]);
+  parts[0]!.unit = "%";
+  assert.equal(read(), undefined);
 });

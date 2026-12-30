@@ -5,6 +5,91 @@ import { readFile } from "node:fs/promises";
 import { mountAgentInstallation, requiredDesktopAgentsReady, type AgentInstallation } from "../src/ui/agentInstallation.js";
 import { getWelcomeHtml } from "../src/ui/welcome.js";
 
+test("a verified Settings addition refreshes the live desktop list once without exposing other providers", async () => {
+  const source = await readFile("out/src/ui/desktopAgents.js", "utf8");
+  const env = {EDITORLM_DESKTOP_SESSION_FILE:"fixture", EDITORLM_DESKTOP_SELECTED_AGENTS:"anthropic.claude-code",
+    EDITORLM_DESKTOP_COPILOT_VERSION:"0.71.0"};
+  const api = {} as typeof import("../src/ui/desktopAgents.js");
+  class EventEmitter {
+    callback?: () => void;
+    event(callback: () => void) { this.callback = callback; return {dispose: () => { this.callback = undefined; }}; }
+    fire() { this.callback?.(); }
+  }
+  runInNewContext(source, {exports:api, process:{env}, require:(id:string) => id === "vscode" ? {EventEmitter} : {}});
+  let changes = 0;
+  const listener = api.onDesktopAgentAdded(() => { changes++; });
+  const names = () => Array.from(api.desktopAgentInstallation(), row => row.name);
+  api.desktopAgentVerified("GitHub.copilot-chat");
+  api.desktopAgentVerified("openai.chatgpt");
+  assert.deepEqual(names(),["Claude Code"]);
+  assert.equal(changes,0);
+  env.EDITORLM_DESKTOP_SELECTED_AGENTS += ",openai.chatgpt";
+  api.desktopAgentVerified("openai.codex-audio");
+  api.desktopAgentVerified("openai.chatgpt");
+  api.desktopAgentVerified("openai.chatgpt");
+  assert.equal(changes,1);
+  assert.deepEqual(names(),["Claude Code","Codex"]);
+  assert.equal(api.desktopAgentInstallation()[1].phase,"ready");
+  listener.dispose();
+  env.EDITORLM_DESKTOP_SELECTED_AGENTS += ",github.copilot-chat";
+  api.desktopAgentVerified("GitHub.copilot-chat");
+  assert.equal(changes,1);
+  assert.deepEqual(names(),["Claude Code","Codex","Copilot"]);
+});
+
+test("staged startup admits the selected agent, waits for live registration and retries only the failed background job", async () => {
+  const source = await readFile("out/src/ui/desktopAgents.js", "utf8");
+  for (const first of ["openai.chatgpt","anthropic.claude-code","github.copilot-chat"]) {
+    const loaded: {exports:Record<string,unknown>} = {exports:{}};
+    const calls:string[] = [], checks:boolean[] = [], snapshots:AgentInstallation[][] = [];
+    const ids=["openai.chatgpt","anthropic.claude-code"], second=ids.find(id=>id!==first)!;
+    const extension = (id:string, version="1.2.3") => ({packageJSON:{version},isActive:false,
+      async activate(){calls.push(id);this.isActive=true;}});
+    const known = new Map([first,"github.copilot-chat",...ids.filter(id=>id!==second)].map(id=>[id,extension(id)]));
+    const audio="openai.codex-audio";
+    const listeners = new Set<()=>void>();
+    let step=0;
+    const bridge = {
+      desktopSession: async () => undefined,
+      desktopAgentStatus: async (retry:boolean) => {
+        checks.push(retry); step++;
+        if (step===1) return [{id:second,phase:"extracting",received:11544,total:62},{id:audio,phase:"queued"}];
+        if (step===2) {
+          setImmediate(()=>{known.set(second,extension(second));for(const listen of listeners) listen();});
+          return [{id:second,phase:"ready"},{id:audio,phase:"failed",reason:"agent_store"}];
+        }
+        known.set(audio,extension(audio));
+        return [{id:second,phase:"ready"},{id:audio,phase:"ready"}];
+      }
+    };
+    const vscode = {extensions:{getExtension:(id:string)=>known.get(id),
+      onDidChange:(listen:()=>void)=>{listeners.add(listen);return {dispose:()=>listeners.delete(listen)};}},
+      workspace:{isTrusted:true,getConfiguration:()=>({get:()=>"off"})}};
+    runInNewContext(source,{module:loaded,exports:loaded.exports,process:{env:{
+      EDITORLM_DESKTOP_SESSION_FILE:"test",EDITORLM_DESKTOP_COPILOT_VERSION:"1.2.3",EDITORLM_DESKTOP_FIRST_AGENT:first,
+      EDITORLM_DESKTOP_BACKGROUND_AGENTS:second+","+audio}}, clearTimeout,
+      setTimeout:(fn:()=>void,ms:number)=>setTimeout(fn,ms===1000?1:ms),
+      require:(id:string)=>id==="vscode"?vscode:id==="node:fs/promises"?{readFile:async()=>JSON.stringify(ids.map(id=>({id,version:"1.2.3"})))}:bridge});
+    const {prepareDesktopAgents,monitorDesktopAgents}=loaded.exports as Record<string,(report:(rows:AgentInstallation[])=>void,retry?:boolean)=>Promise<void>>;
+    const report=(rows:AgentInstallation[])=>{snapshots.push(rows);};
+    await prepareDesktopAgents(report);
+    assert.ok(requiredDesktopAgentsReady(snapshots.at(-1)));
+    assert.deepEqual(calls,[first]);
+    assert.equal(checks.length,0);
+    const watching=monitorDesktopAgents(report);
+    assert.equal(watching,monitorDesktopAgents(report));
+    await watching;
+    assert.equal(listeners.size,0);
+    assert.ok(snapshots.some(rows=>rows.some(row=>row.phase==="extracting"&&row.files===11544&&row.received===62)));
+    assert.ok(snapshots.at(-1)?.some(row=>row.name==="Codex Audio"&&row.reason==="store"));
+    assert.ok(requiredDesktopAgentsReady(snapshots.at(-1)));
+    await monitorDesktopAgents(report,true);
+    assert.deepEqual(calls,[first]);
+    assert.deepEqual(checks,[false,false,true]);
+    assert.ok(snapshots.at(-1)?.every(row=>row.phase==="ready"));
+  }
+});
+
 test("trust waits only for missing providers, then activates once or reports genuine failures", async () => {
   const source = await readFile("out/src/ui/desktopAgents.js", "utf8");
   for (const scenario of ["ready","delayed","in-between","no-event","disabled","mismatch","rejected","lost-trust","normal-start"]) {

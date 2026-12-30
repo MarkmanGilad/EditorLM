@@ -5,7 +5,7 @@ import { parseSlideFragment, resolveSlideLink } from "./sources/slideEvidenceLin
 import { safeProjectFile } from "./sources/sourceRegistry.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
 import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckForUpdates, noteDesktopIssue } from "./gateway/desktopSession.js";
-import { desktopAgentExtension, desktopAgentInstallation, prepareDesktopAgents } from "./ui/desktopAgents.js";
+import { desktopAgentExtension, desktopAgentInstallation, monitorDesktopAgents, onDesktopAgentAdded, prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { requiredDesktopAgentsReady } from "./ui/agentInstallation.js";
 import { MediaRangePlayer, transcriptRangeLinks, watchTranscriptEdits } from "./integrations/mediaRangePlayer.js";
 import { configureTranscription } from "./transcription/transcriptionTools.js";
@@ -213,6 +213,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider),
     getInterfaceLocale, context, () => sourceFeedback.summary, () => transfers.pendingCount(), desktopFailures);
+  if (process.env.EDITORLM_DESKTOP_SELECTED_AGENTS)
+    context.subscriptions.push(onDesktopAgentAdded(() => provider.refresh()));
   const finishStarterView = async () => {
     const waitingPanel = pendingInitializationPanel;
     if (!waitingPanel || !await provider.desktopStartup?.ownsCurrent()) return;
@@ -237,6 +239,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         provider.refresh();
         if (provider.desktopStartup?.stage === "ready") {
           whenFocused();
+          void provider.followBackgroundAgents();
           if (pendingInitializationPanel) void finishStarterView().catch(() => {});
         }
         if (provider.desktopStartup?.stage === "failed") void openWelcome(accountService, provider);
@@ -1398,7 +1401,12 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
       await provider.desktopStartup.finish();
       return;
     }
-    if (message.command === "retry-desktop-agents" && provider.desktopInstallation) { void provider.prepareAgents(); return; }
+    if (message.command === "retry-desktop-agents" && provider.desktopInstallation) {
+      if (provider.desktopStartup?.stage === "ready" && process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS)
+        void provider.followBackgroundAgents(true);
+      else void provider.prepareAgents();
+      return;
+    }
     if (await handleEditorGuideCommand(message.command)) return;
     switch (message.command) {
       case "accept-usage-consent":
@@ -1546,6 +1554,37 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
   get desktopInstallation() {
     return process.env.EDITORLM_DESKTOP_SESSION_FILE ? desktopAgentInstallation() : undefined;
+  }
+  private packageStatus?: vscode.StatusBarItem;
+  async followBackgroundAgents(retry = false): Promise<void> {
+    if (!process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS || !this.context) return;
+    if (!this.packageStatus) {
+      this.packageStatus = vscode.window.createStatusBarItem("editorlm.assistants", vscode.StatusBarAlignment.Left, 98);
+      this.packageStatus.command = "editorlm.openWelcome";
+      this.context.subscriptions.push(this.packageStatus);
+    }
+    const status = this.packageStatus;
+    const he = this.locale === "he";
+    status.name = he ? "התקנת סוכנים" : "Assistant installation";
+    await monitorDesktopAgents(rows => {
+      void activeWelcomePanel?.webview.postMessage({type:"agent-installation",rows});
+      const active = rows.find(row => !["queued","ready","failed"].includes(row.phase)) ??
+        rows.find(row => row.phase === "queued");
+      const failed = rows.find(row => row.phase === "failed");
+      if (!active && !failed) { status.hide(); return; }
+      if (active) {
+        const percent = active.total ? Math.min(99, Math.floor(100 * (active.received ?? 0) / active.total)) + "%" : "";
+        const task = active.phase === "extracting" ? he ? "חילוץ" : "Extracting" :
+          active.phase === "downloading" ? he ? "הורדת" : "Downloading" : he ? "התקנת" : "Installing";
+        status.text = "$(sync~spin) " + task + " \u2068" + active.name + " " + percent + "\u2069";
+        status.tooltip = he ? "אפשר לעבוד בזמן ההתקנה. לחצו לפרטים." : "You can keep working. Click for installation details.";
+      } else {
+        status.text = "$(warning) " + failed!.name;
+        status.tooltip = he ? "ההתקנה לא הסתיימה. לחצו לניסיון נוסף." : "Installation did not finish. Click to retry.";
+      }
+      status.show();
+    }, retry);
+    this.refresh();
   }
   async prepareAgents(options?: {trustGranted: boolean}): Promise<void> {
     if (this.desktopStartup && !vscode.workspace.isTrusted) {

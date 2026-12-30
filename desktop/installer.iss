@@ -38,7 +38,8 @@ en.WizardInstalling=Installing EditorLM
 en.InstallingLabel=Please keep this window open. EditorLM will open when installation is complete.
 
 [CustomMessages]
-en.FirstSetup=Choose Install to set up EditorLM and open your browser to sign in.%n%nConnecting your account sets up the first project with Codex, Claude Code and Copilot. Local document processing and semantic search are enabled. Search indexing uses EditorLM credits. Assistant usage is covered by your provider.%n%nRecognition of scanned pages with Microsoft Azure is optional.
+en.FirstAgent=Choose one or more assistants. You can add more in Settings.
+en.FirstSetup=Choose Install to set up EditorLM and open your browser to sign in.%n%nConnecting your account sets up the first project with the assistants you choose. Local document processing and semantic search are enabled. Search indexing uses EditorLM credits. Assistant usage is covered by your provider.%n%nRecognition of scanned pages with Microsoft Azure is optional.
 en.UpgradeSetup=Choose Install to update EditorLM. Your projects and account settings stay in place. The editor will reopen automatically.
 en.InstallProgress=Installing the editor and document tools (%1%%)
 en.CloseEditor=EditorLM is still open. Save your work and choose File > Exit in EditorLM. Then click Retry in this window.

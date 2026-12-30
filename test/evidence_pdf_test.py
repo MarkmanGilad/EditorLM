@@ -412,7 +412,8 @@ class EvidenceTest(unittest.TestCase):
 
     def test_cleanup_failure_does_not_mask_success(self):
         # Simulate Windows access denial during TemporaryDirectory's recursive removal.
-        def denied(path, onexc):
+        # Recent Python patch versions also pass dir_fd and _onexc_kwargs.
+        def denied(path, onexc, **kwargs):
             locked = Path(path) / 'locked'
             locked.touch()
             onexc(os.unlink, str(locked), PermissionError('locked'))

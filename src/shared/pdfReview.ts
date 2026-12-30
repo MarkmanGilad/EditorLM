@@ -6,6 +6,8 @@ export interface ReadingOrderWarning {
   lineStart: number;
   lineEnd: number;
   reason: string;
+  startColumn?: number;
+  length?: number;
 }
 
 /** Relative line numbers survive a change to the length of earlier pages. */
@@ -17,8 +19,154 @@ export function readingOrderWarnings(entry: Record<string, any>): ReadingOrderWa
     const line = Number.isSafeInteger(issue.line) && issue.line > 0
       ? entry.parsedTextLineStart + issue.line - 1 : undefined;
     return [{ pageNumber: entry.pageNumber, lineStart: line ?? entry.parsedTextLineStart,
-      lineEnd: line ?? entry.parsedTextLineEnd, reason: issue.reason }];
+      lineEnd: line ?? entry.parsedTextLineEnd, reason: issue.reason,
+      ...(line && positive(issue.startColumn) && positive(issue.length)
+        ? { startColumn: issue.startColumn, length: issue.length } : {}) }];
   });
+}
+
+export interface PdfTableCell {
+  pageNumber: number;
+  table: number;
+  row: number;
+  column: number;
+  line: number;
+  startColumn: number;
+  value: string;
+  headers: string[];
+  rowHeader?: string;
+  unit?: string;
+  measurements?: Array<{ value: string; unit: string }>;
+}
+
+export interface PdfTableContext {
+  tableCells?: PdfTableCell[];
+  tableCellsTruncated?: true;
+}
+
+interface PdfCellRange {
+  role: string;
+  row: number;
+  column: number;
+  line: number;
+  startColumn: number;
+  length: number;
+  headers?: number[];
+  rowSpan?: number;
+  columnSpan?: number;
+  rowHeader?: number;
+  unitCell?: number;
+  measurements?: Array<{ length: number; unit: string }>;
+  reason?: string;
+  unit?: string;
+}
+
+function positive(value: number) { return Number.isSafeInteger(value) && value > 0; }
+
+/** Resolve references only against the bound publication, never an old chunk
+ * or a new extraction. Source text stays verbatim, associations are metadata.
+ * Line and column coordinates are one-based, columns count UTF-16 code units. */
+export function pdfTableContext(entries: ReadonlyArray<Record<string, any>>, lines: readonly string[],
+  selected: (line: number, startColumn: number, length: number) => boolean, limit = 24,
+  query?: string): PdfTableContext {
+  const tableCells: PdfTableCell[] = [];
+  let available = Math.min(3600, limit * 160);
+  let limited = false;
+  for (const entry of entries) {
+    const tables = entry.pdfTextExtraction?.tables;
+    if (entry.pdfTextExtraction?.version !== 2 || !Array.isArray(tables) || !positive(entry.pageNumber)
+        || !positive(entry.parsedTextLineStart) || !positive(entry.parsedTextLineEnd)) continue;
+    const lineOf = (cell: PdfCellRange) => entry.parsedTextLineStart + cell.line - 1;
+    function literal(cell: PdfCellRange | undefined, role: string) {
+      if (!cell || cell.role !== role || cell.reason || !positive(cell.row) || !positive(cell.column) || !positive(cell.line) ||
+        !positive(cell.startColumn) || !positive(cell.length) || lineOf(cell) > entry.parsedTextLineEnd) return;
+      const line = lines[lineOf(cell) - 1];
+      const begin = cell.startColumn - 1;
+      if (!line || begin + cell.length > line.length) return;
+      const part = line.slice(begin, begin + cell.length);
+      if (part.trim() && !/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/.test(part)) return part;
+    }
+    for (const [index, table] of tables.entries()) {
+      if (!Array.isArray(table?.cells)) continue;
+      const cells: PdfCellRange[] = table.cells;
+      for (const cell of cells) {
+        if (cell?.role !== "value" || cell.reason || (cell.rowSpan ?? 1) !== 1 || (cell.columnSpan ?? 1) !== 1
+            || !positive(cell.line) || !positive(cell.startColumn) || !positive(cell.length)
+            || !selected(lineOf(cell), cell.startColumn, cell.length)) continue;
+        const value = literal(cell, "value");
+        if (!value || !Array.isArray(cell.headers) || !cell.headers.length || cell.headers.length > 16) continue;
+        // The path must descend through this column, including merged group
+        // headings. A valid string at an unrelated cell is not a valid link.
+        let nextRow = 1;
+        const headers = cell.headers.map(i => {
+          const h = Number.isSafeInteger(i) ? cells[i] : undefined;
+          if (!h || h.row !== nextRow || !positive(h.rowSpan ?? 1) || !positive(h.columnSpan ?? 1)
+              || h.column > cell.column || h.column + (h.columnSpan ?? 1) <= cell.column) return;
+          nextRow += h.rowSpan ?? 1;
+          if (nextRow <= cell.row) return literal(h, "column-header");
+        });
+        if (!headers.every((h): h is string => !!h)) continue;
+        const sameRow = (i: number | undefined, role: string) => {
+          const ref = i !== undefined && Number.isSafeInteger(i) ? cells[i] : undefined;
+          if (ref && ref.column !== cell.column && (ref.columnSpan ?? 1) === 1 && ref.row >= nextRow
+              && positive(ref.rowSpan ?? 1) && ref.row <= cell.row && ref.row + (ref.rowSpan ?? 1) > cell.row)
+            return literal(ref, role);
+        };
+        const rowHeader = sameRow(cell.rowHeader, "row-header");
+        if (cell.rowHeader !== undefined && !rowHeader) continue;
+        const unitCell = sameRow(cell.unitCell, "unit");
+        if (cell.unitCell !== undefined && !unitCell) continue;
+        const text = [value, ...headers, rowHeader ?? "", unitCell ?? ""];
+        if (query && !text.some(t => t.includes(query))) continue;
+        const unit = cell.unit;
+        if (unit !== undefined && (typeof unit !== "string" || !unit || !text.some(t => t.includes(unit)))) continue;
+        if (unitCell !== undefined && !unit) continue;
+        let measurements: PdfTableCell["measurements"];
+        if (cell.measurements !== undefined) {
+          if (unit || unitCell || !Array.isArray(cell.measurements)
+              || cell.measurements.length < 2 || cell.measurements.length > 3) continue;
+          measurements = [];
+          let start = 0;
+          for (const part of cell.measurements) {
+            if (!part || !positive(part.length) || typeof part.unit !== "string" || !part.unit) break;
+            const literal = value.slice(start, start + part.length);
+            if (literal.length !== part.length || !literal.endsWith(part.unit)) break;
+            measurements.push({ value: literal, unit: part.unit });
+            start += part.length + 1;
+          }
+          if (measurements.length !== cell.measurements.length
+              || measurements.map(m => m.value).join(" ") !== value) continue;
+        }
+        const size = text.reduce((n, t) => n + t.length, 0) + (measurements ? value.length : 0);
+        if (tableCells.length >= limit || size > available) {
+          limited = true;
+          if (tableCells.length >= limit) break;
+          continue;
+        }
+        available -= size;
+        tableCells.push({ pageNumber: entry.pageNumber, table: index + 1, row: cell.row, column: cell.column,
+          line: lineOf(cell), startColumn: cell.startColumn, value, headers,
+          ...(rowHeader ? { rowHeader } : {}), ...(unit ? { unit } : {}), ...(measurements ? { measurements } : {}) });
+      }
+      if (limited && tableCells.length >= limit) break;
+    }
+    if (limited && tableCells.length >= limit) break;
+  }
+  return { ...(tableCells.length ? { tableCells } : {}), ...(limited ? { tableCellsTruncated: true } : {}) };
+}
+
+/** A dense page of unresolved cells must remain readable within the tool
+ * budget. Coalesce by page and reason without dropping any affected line. */
+export function compactReadingWarnings(warnings: ReadingOrderWarning[]): ReadingOrderWarning[] {
+  if (warnings.length <= 16) return warnings;
+  const groups = new Map<string, ReadingOrderWarning>();
+  for (const { pageNumber, lineStart, lineEnd, reason } of warnings) {
+    const key = pageNumber + "/" + reason;
+    const existing = groups.get(key);
+    groups.set(key, { pageNumber, reason, lineStart: Math.min(existing?.lineStart ?? lineStart, lineStart),
+      lineEnd: Math.max(existing?.lineEnd ?? lineEnd, lineEnd) });
+  }
+  return [...groups.values()];
 }
 
 /** Page text includes accepted, bound transcription alternatives. Appearance descriptions have a separate role. */

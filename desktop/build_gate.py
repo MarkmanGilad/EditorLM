@@ -59,6 +59,11 @@ def configure_copilot_workbench(source):
     source, count = re.subn(pattern, lambda m: m[1] + title + m[3] + title, source)
     if count != 1:
         raise ValueError("Review native Copilot tab registration")
+    # Only the chat view is conditional. Keep the native container, its
+    # layout and policy checks intact. Settings can enable it in this window.
+    condition = 'when:D.and(ee.accountPolicyGateActive.negate(),D.or(D.and(D.has("config.chat.disableAIFeatures")'
+    source = replace_once(source, condition, condition.replace('when:D.and(',
+        'when:D.and(editorlmAssistantViews.selected("github.copilot-chat")?void 0:D.has("editorlm.copilotSelected"),'))
     # Set the distribution default, leaving explicit profile and policy values effective.
     setting = re.search(r'([\w$]+)="chat\.disableAIFeatures"', source)[1]
     source, count = re.subn(rf'(\[{re.escape(setting)}\]:\{{type:"boolean",description:[^,]+\(\d+,null\),default:)!0',
@@ -131,13 +136,187 @@ def brand_workbench_titlebar(source):
     return source
 
 
+def provider_delay():
+    helper = (HERE / "provider-startup.cjs").read_text(encoding="utf-8").strip()
+    if helper.count("module.exports = function secondaryDelay(") != 1 or not helper.endswith("};"):
+        raise ValueError("Review the native provider startup hook")
+    return helper.split("module.exports = ", 1)[1][:-1]
+
+
+def prioritize_returning_agent(source):
+    # The original activation path deduplicates explicit requests. A delayed
+    # callback must not activate a removed/replaced extension or keep Node alive.
+    original = '_activateOneStartupFinished(e,n){'
+    hook = ('_activateOneStartupFinished(e,n,editorlmDeferred=false){'
+            'if(!editorlmDeferred&&process.platform==="win32"){'
+            'const ms=(' + provider_delay() + ')(process.env.EDITORLM_DESKTOP_RESUME_AGENT,e.identifier.value.toLowerCase(),'
+            'process.env.EDITORLM_DESKTOP_SELECTED_AGENTS);if(ms<0)return;'
+            'if(ms){setTimeout(()=>{if(this._myRegistry.getExtensionDescription(e.identifier)===e)'
+            'this._activateOneStartupFinished(e,n,true)},ms).unref();return}}')
+    return replace_once(source, original, hook)
+
+
+def defer_new_agents(source):
+    # Only packages the authenticated launcher is adding to this live window.
+    # Launching either provider can synchronously block the extension host.
+    # Leave explicit views, commands and URIs alone.
+    pending = 'globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_BACKGROUND_AGENTS?.split(",")'
+    added = ('async _activateAddedExtensionIfNeeded(e){let t=null,i=!1,'
+             'n=this._activationEventReader.readActivationEvents(e);for(let r of n){')
+    # On first trust, newly enabled extensions take this workbench path
+    # instead of the extension host's startup pass. Keep explicit triggers.
+    source = replace_once(source, added, added + 'if(r==="onStartupFinished"){'
+                          'const id=e.identifier.value.toLowerCase();'
+                          'if(!editorlmAssistantViews.selected(id)||' + pending + '?.includes(id))continue;}')
+    # The session list triggers a second, independent eager activation of Codex.
+    # A direct request to open a session still goes through activateChatSessionItemProvider.
+    scan = ('this.getAllChatSessionContributions().map(async t=>{e&&!e.includes(t.type)||'
+            'await this.doActivateChatSessionItemController(t.type)')
+    guard = ('if(t.type==="openai-codex"&&!this._itemControllers.has(t.type)&&' + pending +
+             '?.includes("openai.chatgpt"))return;')
+    # On return, let the secondary controller's own initialRefresh and
+    # onDidChangeItemsProviders populate the list. Bound this to early startup.
+    guard += ('if(!this._itemControllers.has(t.type)){'
+              'const id=t.type==="openai-codex"?"openai.chatgpt":'
+              '(t.type==="copilotcli"||t.type==="copilot-cloud-agent")?"github.copilot-chat":null;'
+              'if(id){const env=globalThis.vscode?.process?.env;const ms=(' + provider_delay() + ')'
+              '(env?.EDITORLM_DESKTOP_RESUME_AGENT,id,env?.EDITORLM_DESKTOP_SELECTED_AGENTS);'
+              'if(ms<0||(ms>0&&performance.now()<15500))return;}}')
+    return replace_once(source, scan, scan.replace("=>{", "=>{" + guard))
+
+
+ASSISTANT_FRAME = "vs/workbench/contrib/webview/browser/pre/index.html"
+
+
+def frame_script_digest(source):
+    """Use the upstream strict, hash-only inline script policy."""
+    scripts = re.findall(r'<script async type="module">(.*?)</script>', source, re.DOTALL)
+    if len(scripts) != 1:
+        raise ValueError("Review native webview bootstrap")
+    return "'sha256-" + base64.b64encode(hashlib.sha256(scripts[0].encode()).digest()).decode() + "'"
+
+
+def configure_assistant_frame(original):
+    if hashlib.sha256(original).hexdigest() != "e8f4fba4a170dc8c9a459b474fd422a12a525de904593e84c1f86f31302bb021":
+        raise ValueError("Review the pinned Windows webview before updating")
+    source = original.decode("utf-8").replace("\r\n", "\n")
+    digest = frame_script_digest(source)
+    source = replace_once(source, "const postSize = () => {", "let editorlmInteractive = false;\nconst postSize = () => {")
+    source = replace_once(source, "height: docEl.offsetHeight", "height: docEl.offsetHeight, editorlmInteractive")
+    anchor = "resizeObserver.observe(docEl);"
+    code = (HERE / "assistant-controls.js").read_text(encoding="utf-8")
+    source = replace_once(source, anchor, anchor + "\n" + code)
+    return replace_once(source, digest, frame_script_digest(source)).encode("utf-8")
+
+
+def hold_startup_editor(source):
+    # Only affect the native workbench constructor and its maximized state.
+    # Leave auxiliary windows, permission dialogs and all later opens alone.
+    source = replace_once(source, 'this._win=new Wn.BrowserWindow(it),se("code/didCreateCodeBrowserWindow")',
+                          'this._win=new Wn.BrowserWindow(Wn.app.editorlmHoldStartupEditor?.()?{...it,show:!1}:it),'
+                          'it.show&&Wn.app.editorlmHoldStartupEditor?.(this._win),se("code/didCreateCodeBrowserWindow")')
+    return replace_once(source, 'this._win?.show())}setRepresentedFilename',
+                        'Wn.app.editorlmHoldStartupEditor?.(this._win)||this._win?.show())}setRepresentedFilename')
+
+
+def watch_assistant_view(source):
+    helper = (HERE / "assistant-view.cjs").read_text(encoding="utf-8").strip()
+    if helper.count("module.exports = function assistantViews(") != 1 or not helper.endswith("};"):
+        raise ValueError("Review the native assistant readiness probe")
+    for part in ("sideBar", "panel", "auxiliaryBar"):
+        slot = "this.state.initialization.views.containerToRestore." + part
+        anchor = "await i," + slot + "&&"
+        source = replace_once(source, anchor, anchor + "editorlmAssistantViews.restore(" + slot + ")&&")
+    anchor = "await this.webviewViewService.resolve(this.id,r,i.token)"
+    observer = ('const editorlmResolved=globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_WAIT_CHAT'
+                '==="1"?editorlmAssistantViews.watch(this,t,ue):void 0;')
+    if source.count("this._webviewEvents.add(ue(i=>{this.intrinsicContentSize.set(i.readObservable(t.intrinsicContentSize)") != 1:
+        raise ValueError("Review the webview layout observable")
+    source = replace_once(source, anchor, observer + anchor + ';editorlmResolved?.()')
+    anchor = 'i.purpose&&(r.purpose=i.purpose),oCe.addSearchParam(r,!0,!0);'
+    source = replace_once(source, anchor, anchor +
+        'if(globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_WAIT_CHAT==="1"&&'
+        'editorlmAssistantViews.host(this.providedViewType))r.editorlmAssistant="1";')
+    source = replace_once(source, 'this.intrinsicContentSize.set({width:f.width,height:f.height},',
+                          'this.intrinsicContentSize.set({width:f.width,height:f.height,editorlmInteractive:f.editorlmInteractive===true},')
+    return 'const editorlmAssistantViews=(' + helper.split("module.exports = ", 1)[1][:-1] + ')();\n' + source
+
+
 def verify_workbench_hooks(renderer):
     """Require each IPC listener and the early trust participant once in the packaged workbench."""
     script = renderer.read_bytes()
+    if script.count(b'EDITORLM_DESKTOP_BACKGROUND_AGENTS') != 2:
+        raise ValueError("Review deferred assistant activation")
+    if script.count(b'EDITORLM_DESKTOP_SELECTED_AGENTS') != 2 or script.count(b'editorlmAssistantViews.restore(') != 3:
+        raise ValueError("Review automatic assistant view restoration")
     for marker in (b'vscode:editorlmSaveBeforeLock', b'vscode:editorlmSavedBeforeLock',
+                   b'!editorlmAssistantViews.selected(id)||', b'editorlmAssistantViews.selected("github.copilot-chat")?void 0:D.has("editorlm.copilotSelected")',
+                   b'_editorlm.waitForAssistantView', b'editorlmAssistantViews.watch(this,t,ue)',
+                   b'function secondaryDelay(', b'r.editorlmAssistant="1"', b'editorlmInteractive:f.editorlmInteractive',
                    b'vscode:editorlmRestartForComponents', b'editorlm.workbench.extensionEnablementTrust'):
         if script.count(marker) != 1:
             raise ValueError("Review packaged workbench integration " + marker.decode("ascii"))
+
+
+CLI_MAIN = "vs/code/node/cliProcessMain.js"
+EXTENSION_HOST = "vs/workbench/api/node/extensionHostProcess.js"
+COPILOT_APIS = {"authIssuers", "languageModelRateLimit"}
+
+
+def configure_copilot_apis(app, product, *, verify=False):
+    """Allow only the two declared APIs present in both halves of this editor."""
+    manifest = json.loads((app / "extensions/copilot/package.json").read_bytes())
+    allowed = product["extensionEnabledApiProposals"]["GitHub.copilot-chat"]
+    requested = set(manifest["enabledApiProposals"])
+    if not COPILOT_APIS <= requested or requested.difference(allowed) != (set() if verify else COPILOT_APIS):
+        raise ValueError("Review the Copilot API list against this editor version")
+    for name in ("vs/workbench/workbench.desktop.main.js", "vs/workbench/api/node/extensionHostProcess.js"):
+        source = (app / "out" / name).read_text(encoding="utf-8")
+        if not all((api + ':{proposal:') in source for api in COPILOT_APIS):
+            raise ValueError("Missing Copilot API in " + name)
+    if not verify:
+        allowed.extend(sorted(COPILOT_APIS))
+
+
+def parallel_extractor():
+    helper = (HERE / "parallel-extract.cjs").read_text(encoding="utf-8").strip()
+    if helper.count("module.exports = function extractVerifiedCodex(") != 1 or not helper.endswith("};"):
+        raise ValueError("Review the bounded extension extraction helper")
+    return helper.split("module.exports = ", 1)[1][:-1]
+
+
+def configure_cli_progress(source):
+    # Count only successful file closes, not queued writes, VSIX metadata or
+    # directories. The second number counts all processed ZIP entries so the
+    # progress bar can include skipped metadata. Never emit paths or filenames.
+    # These are internal functions of the pinned editor. Refuse to patch a
+    # changed archive reader or file operation without another package review.
+    for marker in ('function ty(i,t){return new Promise', 'function Ab(i){let t=i.externalFileAttributes',
+                   'function Mb(i,t,e,n,r,o){let s=st(t),a=$(n,s);if(!a.startsWith(n))',
+                   'tp.mkdir(y,{recursive:!0})'):
+        if marker not in source:
+            raise ValueError("Review the VSCodium ZIP implementation")
+    # A hard exit skips the CLI's normal catch/delete path. Only our
+    # authenticated launcher supplies a fresh ticket for a managed VSIX.
+    # The upstream rename stays inside the original extensions directory.
+    location = 'this.extensionsScannerService.userExtensionsLocation.fsPath,'
+    source = replace_once(source, location + '`.${qe()}`',
+                          location + 'process.env.EDITORLM_INSTALL_PROGRESS==="1"&&'
+                          '/^[a-f0-9]{24}$/.test(process.env.EDITORLM_INSTALL_TICKET||"")?'
+                          '`.elm-${process.env.EDITORLM_INSTALL_TICKET}-${process.pid}`:`.${qe()}`')
+    source = replace_once(source, 'function Db(i,t,e,n){let r=Zt(',
+                          'function Db(i,t,e,n){let elmFiles=0,elmProgress=process.env.EDITORLM_INSTALL_PROGRESS==="1";'
+                          'const report=(f,p,z)=>process.stdout.write("EDITORLM_EXTRACT "+f+" "+p+" "+z+"\\n");'
+                          'if(elmProgress&&process.platform==="win32"&&process.env.EDITORLM_VERIFIED_CODEX==="1"'
+                          '&&i.entryCount>1000)return (' + parallel_extractor() + ')'
+                          '(i,t,e,n,{open:ty,write:Mb,mode:Ab,progress:report,'
+                          'mkdir:(d,s)=>tp.mkdir($(d,s),{recursive:true})});let r=Zt(')
+    source = replace_once(source, 'Mb(v,m,h,t,e,y).then(()=>d(y))',
+                          'Mb(v,m,h,t,e,y).then(()=>{if(elmProgress&&!y.isCancellationRequested)elmFiles++;d(y)})')
+    return replace_once(source, 'let c=new Na,d=p=>{p.isCancellationRequested||(o++,i.readEntry())}',
+                        'let c=new Na,d=p=>{if(p.isCancellationRequested)return;o++;'
+                        'if(elmProgress&&(o===i.entryCount||o%128===0||elmFiles===1))'
+                        'report(elmFiles,o,i.entryCount);i.readEntry()}')
 
 
 def verify_editor_adaptations(payload, target):
@@ -184,7 +363,36 @@ def verify_editor_adaptations(payload, target):
     if (b".editorlm-wordmark" not in branding or css.count(branding) != 1 or
             (app / "out/media/editorlm.png").read_bytes() != BRAND_MARK.read_bytes()):
         raise ValueError("Review workbench title bar assets")
+    renderer = app / "out/vs/workbench/workbench.desktop.main.js"
+    verify_workbench_hooks(renderer)
+    host = app / "out" / EXTENSION_HOST
+    if host.read_bytes().count(b'function secondaryDelay(') != 1:
+        raise ValueError("Review packaged provider activation")
+    verified = [renderer, app / "out" / CLI_MAIN, host]
+    if target == "win32-x64":
+        frame = app / "out" / ASSISTANT_FRAME
+        if (app / "out/mainImpl.js").read_bytes().count(b"Wn.app.editorlmHoldStartupEditor?.(") != 3:
+            raise ValueError("Review the native editor presentation hook")
+        content = frame.read_text(encoding="utf-8")
+        if (content.count(frame_script_digest(content)) != 1 or
+                content.count((HERE / "assistant-controls.js").read_text(encoding="utf-8")) != 1):
+            raise ValueError("Review packaged assistant readiness and webview script policy")
+        verified.append(frame)
+    for file in verified:
+        relative = file.relative_to(app / "out").as_posix()
+        checksum = base64.b64encode(hashlib.sha256(file.read_bytes()).digest()).decode("ascii").rstrip("=")
+        if product["checksums"].get(relative) != checksum:
+            raise ValueError("Review staged editor checksum " + relative)
+    for asset in ("agents.json", "codex-audio.json", "codex-engine.cjs", "prepare-agents.cjs", "agent-selection.cjs"):
+        if (app / "out/editorlm-access" / asset).read_bytes() != (HERE / "access" / asset).read_bytes():
+            raise ValueError("Review the staged provider files: " + asset)
     verify_copilot(app / "extensions/copilot", target)
+    configure_copilot_apis(app, product, verify=True)
+    cli = (app / "out" / CLI_MAIN).read_bytes()
+    if (cli.count(b'EDITORLM_EXTRACT ') != 1 or cli.count(b'EDITORLM_INSTALL_PROGRESS') != 2 or
+            cli.count(b'.elm-${process.env.EDITORLM_INSTALL_TICKET}-${process.pid}') != 1 or
+            cli.count(parallel_extractor().encode("utf-8")) != 1 or b'elmFiles++' not in cli):
+        raise ValueError("Review extension installation progress")
 
 
 def build(destination, archive, config, native_test=False):
@@ -263,6 +471,8 @@ def build(destination, archive, config, native_test=False):
     code, matches = re.subn(anchor, r'\1await (await import("./editorlm-access/gate.cjs")).default.unlock();', code)
     if matches != 1:
         raise ValueError("Review upstream startup before updating this build")
+    if target == "win32-x64":
+        code = hold_startup_editor(code)
     main.write_text(code, encoding="utf-8")
     renderer = app / "out/vs/workbench/workbench.desktop.main.js"
     source = renderer.read_text(encoding="utf-8")
@@ -271,24 +481,34 @@ def build(destination, archive, config, native_test=False):
     source, matches = run_action.subn(lambda m: hook.replace("EDITORLM_NATIVE_IPC", m[1]) + m[0], source)
     if matches != 1:
         raise ValueError("Review native workbench saving before updating this build")
-    source = register_extension_trust_before_restore(source)
+    source = watch_assistant_view(register_extension_trust_before_restore(source))
     source = configure_codex_draft_paste(source)
-    renderer.write_bytes(configure_copilot_workbench(brand_workbench_titlebar(source)).encode("utf-8"))
+    renderer.write_bytes(defer_new_agents(configure_copilot_workbench(brand_workbench_titlebar(source))).encode("utf-8"))
     verify_workbench_hooks(renderer)
     css = renderer.with_suffix(".css")
     with css.open("ab") as stream:
         stream.write(b"\n" + (HERE / "access/workbench-branding.css").read_bytes())
     shutil.copyfile(BRAND_MARK, app / "out/media/editorlm.png")
-    for asset in (renderer, css):
+    cli = app / "out" / CLI_MAIN
+    cli.write_bytes(configure_cli_progress(cli.read_text(encoding="utf-8")).encode("utf-8"))
+    host = app / "out" / EXTENSION_HOST
+    host.write_bytes(prioritize_returning_agent(host.read_text(encoding="utf-8")).encode("utf-8"))
+    assets = [renderer, css, cli, host]
+    if target == "win32-x64":
+        frame = app / "out" / ASSISTANT_FRAME
+        frame.write_bytes(configure_assistant_frame(frame.read_bytes()))
+        assets.append(frame)
+    for asset in assets:
         key = asset.relative_to(app / "out").as_posix()
-        if key not in product["checksums"]:
+        if key not in product["checksums"] and key not in {CLI_MAIN, ASSISTANT_FRAME}:
             raise ValueError("Review upstream workbench integrity metadata: " + key)
         checksum = hashlib.sha256(asset.read_bytes()).digest()
         product["checksums"][key] = base64.b64encode(checksum).decode("ascii").rstrip("=")
-    write_json(product_file, product)
     access = app / "out/editorlm-access"
     shutil.copytree(HERE / "access", access)
     build_copilot(app / "extensions/copilot", target)
+    configure_copilot_apis(app, product)
+    write_json(product_file, product)
     write_json(access / "bundled-copilot.json", {"version": COPILOT_VERSION})
     shutil.copyfile(BRAND_MARK, access / "account-mark.png")
     write_json(access / "deployment.json", cfg)
