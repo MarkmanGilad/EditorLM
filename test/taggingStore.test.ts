@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { spawnSync } from "node:child_process";
 import { checkEntity } from "../src/tagging/schema.js";
 import { checkedTarget, cleanName, documentFor, emptyState, filterTags, sha, TagEdit, TagError, type Anchor } from "../src/tagging/model.js";
 import { availableBackups, backupTags, maintainTags, portableTags, purgePreview, purgeTags,
@@ -43,6 +44,40 @@ async function prepare(root: string) {
   await writeTags(root, "", op.changes());
   return { documents, docTag, theme, passages };
 }
+
+test("a persisted zero revision cannot impersonate an empty project during import or export", async t => {
+  const root = workspace(t);
+  settleStagedTags(root); // an absent DB is legitimate
+  await prepare(root);
+  const file = path.join(root, tagDatabase);
+  const db = new DatabaseSync(file);
+  try { db.exec("UPDATE metadata SET revision=0,token=''"); } finally { db.close(); }
+  const bytes = fs.readFileSync(file);
+  assert.throws(() => settleStagedTags(root), failure("recovery_required"));
+  assert.throws(() => portableTags(root, path.join(root, "copy")), failure("recovery_required"));
+  assert.throws(() => tagToken(root), failure("recovery_required"));
+  assert.deepEqual(fs.readFileSync(file), bytes);
+});
+
+test("only an editor can recover the hot journal left by an interrupted writer", async t => {
+  const root = workspace(t);
+  const { passages } = await prepare(root);
+  const file = path.join(root, tagDatabase);
+  const interrupted = spawnSync(process.execPath, ["-e", [
+    "const db = new (require('node:sqlite').DatabaseSync)(process.argv[1]);",
+    "db.exec('PRAGMA synchronous=FULL; PRAGMA cache_size=1; BEGIN IMMEDIATE; UPDATE memos SET content=hex(randomblob(200000))');",
+    "process.kill(process.pid, 'SIGKILL');",
+  ].join("\n"), file], { timeout: 10000, windowsHide: true });
+  assert.ifError(interrupted.error);
+  assert.notEqual(interrupted.status, 0);
+  const journal = fs.readFileSync(file + "-journal");
+  assert.ok(journal.length > 512);
+  assert.throws(() => readTags(root), failure("recovery_required"));
+  assert.deepEqual(fs.readFileSync(file + "-journal"), journal);
+  assert.equal(readTags(root, "editor").passages.get(passages[0]!.id)?.note?.text, "הערה פרטית!");
+  assert.equal(fs.existsSync(file + "-journal"), false);
+  assert.equal(readTags(root).passages.size, 5);
+});
 
 test("read-only requests create no files and refuse a lost, malformed or conflicting database", async t => {
   const root = workspace(t);
