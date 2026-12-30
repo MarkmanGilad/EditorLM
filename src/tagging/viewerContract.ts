@@ -12,6 +12,13 @@ export interface ViewerSnapshot {
   highlights: { id: string; start: number; end: number; quote: string; color: string; label?: string }[];
 }
 
+// Raw canonical UTF-16 range, half-open. PDF coordinates are unrotated and zoom independent.
+// Structural Word offsets refer to the matched text unit in the original source part.
+export type ViewerFragment = { start: number; end: number } & (
+  | { kind: "pdf"; page: number; basis: "pdf-user-space"; quads: number[][] }
+  | { kind: "docx"; sourcePart: string; elementId: string; structuralPath: string; from: number; to: number }
+);
+
 export interface ViewerSelection {
   uri: vscode.Uri;
   sourceSha256: string;
@@ -19,6 +26,7 @@ export interface ViewerSelection {
   start: number;
   end: number;
   quote: string;
+  fragments?: ViewerFragment[];
 }
 
 export interface ViewerHooks {
